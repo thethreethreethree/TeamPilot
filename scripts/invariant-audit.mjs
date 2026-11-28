@@ -933,6 +933,7 @@ const PUBLIC_ROUTE_ALLOWLIST = new Map([
   ["src/app/api/care/conversations/route.ts", "Public chat widget: a website visitor opens a conversation with no account. Scoped by resolveCareTenant (the embed token identifies + validates the tenant) + rate-limited; a visitor is anonymous BY DESIGN."],
   ["src/app/api/care/demo/ask/route.ts", "Public C.A.R.E demo: reachable without login. Scoped by resolveCareTenant + rate-limited + maxDuration-bounded; no tenant data beyond the demo tenant."],
   ["src/app/api/security-report/route.ts", "Public vulnerability disclosure BY DESIGN (0312; linked from /.well-known/security.txt): a researcher usually has no account. Rate-limited 5 per 10 min per address + a hidden bot field; the only write is one row in the sealed security_reports table (no policy; read only by the vendor inbox). No tenant data is read, no IP stored."],
+  ["src/app/api/share/route.ts", "A customer share link BY DESIGN (RSS Phase 10, 0399): the customer has no account. Off unless EXTERNAL_SHARING_ENABLED; the body's token must hash to a live, unrevoked, unexpired link (sha256, 24 random bytes); rate-limited 30/min per IP; a hidden call refused; every read pinned to the link's company; the only write is one call_share_views row (when, nothing about who)."],
   ["src/app/api/auth/sign-in/route.ts", "Pre-auth BY DESIGN (RSS Phase 0 step 7): it IS the password sign-in, so there is no session to require. Rate-limited 20/min per IP; the only writes are the caller's own login_attempts row and the Supabase session cookies for a correct password."],
   ["src/app/api/care/widget/presence/route.ts", "Public chat-widget presence beacon: a visitor's typing/online signal. Scoped by resolveCareTenantByEmbedToken (VALIDATES the embed token: care_tenant_config lookup + active + origin allowlist), not the pass-through resolveCareTenant; no session by design."],
 ]);
@@ -2799,6 +2800,7 @@ const RAW_STORAGE_WRITERS = new Map([
 // Fixed in two commits (0349ef69 and this one). The rule: the LAST .order() of a statement that calls .range(from, to)
 // is "id", or the read is listed here with the key that is unique for it.
 const PAGING_UNIQUE_ALLOWLIST = new Map([
+  ["src/app/api/coach/remote/[id]/share-links/route.ts::rss_share_link_list::", "the function orders by (working, created_at desc, id) itself (0400); id is the link's primary key, so pages never repeat or skip."],
   ["src/lib/coach/remote/revenue/daily.ts::agent_fires::agent_id,fire_key", "agent_fires primary key (agent_id, fire_key) (0383): one row per pair."],
   ["src/lib/coach/remote/prospects.ts::deal_contacts_current::prospect_id,contact_id", "the view is distinct on (prospect_id, contact_id) (0370): one row per pair."],
   ["src/app/api/coach/remote/hide-phrases/route.ts::call_unhides::hide_id", "call_unhides_once: unique (hide_id) (0337)."],

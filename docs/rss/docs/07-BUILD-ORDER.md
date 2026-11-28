@@ -103,6 +103,19 @@ off** platform-wide until the recording-notice wording (D11) is settled: nothing
 erased, can't be shared and its links stop.
 **Looked at:** with sharing off, the share button explains why; on a preview with it on, a link opens the clip signed out.
 
+## Phase 11 — Score visibility (founder picker 2026-11-29 "Score visibility")
+
+A company admin sets, per scorecard (rubric version), who sees its results: **the scored rep and their managers**
+(today's rule, the default), **everyone in the company**, **managers and above** (not the scored rep), or **company
+admins only** (Gong's "scorer only": an AI score has no person who scored it, so it goes to the admins, who manage the
+setting). The setting is append-only (the latest is in force) and applies to every result of that scorecard, past and
+future. One database function decides; the row policies on scores call it and every server read of scores asks it,
+so no screen re-derives the rule (§2.2). A result someone can't see is left out; a restricted result a person can see
+carries a badge saying who else can. Not built: a per-call override by a manual scorer (Gong lets one; our manual path
+is a manager's logged correction of an AI score, not a separate score).
+**Looked at:** set "managers and above" on a scorecard; the rep's score screens no longer show those scores; the
+manager's do, with the badge.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

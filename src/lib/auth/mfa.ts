@@ -32,7 +32,10 @@ export function isMfaExempt(path: string): boolean {
     path === "/sales-coach/login" ||
     path.startsWith("/api/auth/") ||
     path === "/api/me/mfa/verify" ||
-    path === "/api/health"
+    path === "/api/health" ||
+    // A customer share link is public (RSS Phase 10): a session that owes its code still opens it signed-out-style.
+    path === "/share" ||
+    path === "/api/share"
   );
 }
 

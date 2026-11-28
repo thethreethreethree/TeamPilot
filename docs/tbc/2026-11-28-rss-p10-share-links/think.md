@@ -97,7 +97,7 @@ doc_integrity:
   {
     "id": "§3.1.1",
     "source_file": "CLAUDE.md",
-    "line_range": "353-372",
+    "line_range": "347-362",
     "read_at": "2026-11-28T22:21:00Z",
     "why_it_governs": "Erasure: a link points at a call; erasing the call's words leaves the link nothing to show, and the public route answers 410 for an empty call.",
     "how_this_build_will_embody_it": "No customer words stored in 0399."
@@ -105,7 +105,7 @@ doc_integrity:
   {
     "id": "§3.2",
     "source_file": "CLAUDE.md",
-    "line_range": "374-378",
+    "line_range": "363-367",
     "read_at": "2026-11-28T22:21:00Z",
     "why_it_governs": "Not a problem surface; nothing surfaced to users as a diagnosis.",
     "how_this_build_will_embody_it": "None."
@@ -113,7 +113,7 @@ doc_integrity:
   {
     "id": "§3.3",
     "source_file": "CLAUDE.md",
-    "line_range": "380-388",
+    "line_range": "368-379",
     "read_at": "2026-11-28T22:21:00Z",
     "why_it_governs": "Guide, don't overtake: the rep decides what to share; nothing is sent automatically.",
     "how_this_build_will_embody_it": "A link is made only on the rep's click and copied by them."
@@ -121,7 +121,7 @@ doc_integrity:
   {
     "id": "§3.4",
     "source_file": "CLAUDE.md",
-    "line_range": "389-402",
+    "line_range": "380-391",
     "read_at": "2026-11-28T22:21:00Z",
     "why_it_governs": "No claims the system can't back: the shared page says nothing about notice or consent (D11 is the founder's).",
     "how_this_build_will_embody_it": "No legal wording drafted."
@@ -129,7 +129,7 @@ doc_integrity:
   {
     "id": "§3.5",
     "source_file": "CLAUDE.md",
-    "line_range": "403-418",
+    "line_range": "392-407",
     "read_at": "2026-11-28T22:21:00Z",
     "why_it_governs": "Measurement: view counts are counted opens, not engagement claims.",
     "how_this_build_will_embody_it": "The panel shows views and last open only."

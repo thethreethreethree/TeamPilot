@@ -744,3 +744,5 @@ founder decision, 12 open and buildable now.
       window, see the open counted, revoke it, see the link stop.
 - [ ] 2026-11-28 · rss-p10 · a clip shares its transcript only (the recording file can't be cut yet); a whole call's
       recording is shared only when it has no active trims.
+- [ ] 2026-11-29 · rss-p10 review · a shared page shows the call's label as the rep typed it; if reps put internal
+      names there, the share panel could say "the customer sees this name". Decide once sharing is on.

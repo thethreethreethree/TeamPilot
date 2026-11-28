@@ -115,11 +115,19 @@ Every feature in the Remote Sales System, tagged:
 | Trim a section out of a recording | DESIGNED | F9.17 Lack | 0278 |
 | Number redaction in transcript and audio | DESIGNED, off (D15) | F33.3 Lack | `redaction.ts` |
 
+## Phase 11 — Score visibility
+
+| Feature | Tag | Gong | Where |
+|---|---|---|---|
+| Per scorecard: who sees its results (rep + managers · everyone · managers and above · admins only); the default is today's rule | DESIGNED (founder picker 2026-11-29) | F15.12 | 0401, scorecard settings |
+| A restricted result carries a badge saying who can see it | DESIGNED | F15.12 | score panel |
+| Per-call override of visibility by a manual scorer | PROPOSAL (not built: no separate manual score) | F15.12 | — |
+
 ## Phase 10 — Share with customers
 
 | Feature | Tag | Gong | Where |
 |---|---|---|---|
-| Share a call or clip with a customer by link (expiry, revoke, token hashed), signed-out page with transcript and audio; a hidden or erased call can't be shared | DESIGNED, off (D11) | F9.11 Lack | 0399, `/share/[token]` |
+| Share a call or clip with a customer by link (expiry, revoke, token hashed), signed-out page with transcript and audio; a hidden or erased call can't be shared | DESIGNED, off (D11) | F9.11 Lack | 0399, `/share#<token>` |
 | Views of a shared link counted for the rep (how many, last) — no viewer details kept | DESIGNED, off (D11) | F9.12 Lack | 0399 |
 
 ## Phase 9 — Reach

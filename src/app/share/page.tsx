@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 /**
  * A call shared with a customer (RSS Phase 10, 0399; Gong F9.11), signed out. Shows what was shared — the call's name
@@ -10,19 +10,20 @@ import { use, useEffect, useState } from "react";
 type Shared = { call: { label: string | null; startedAt: string }; clip: { startMs: number; endMs: number } | null; audioUrl: string | null; lines: Array<{ speaker: string; text: string; atMs: number | null }> };
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 
-export default function SharedCallPage({ params }: { params: Promise<{ token: string }> }) {
-  const { token } = use(params);
+export default function SharedCallPage() {
   const [data, setData] = useState<Shared | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
-    fetch(`/api/share/${encodeURIComponent(token)}`, { cache: "no-store" })
+    // The token is after "#" (never sent to a server, so never in a request log); it goes in the request body.
+    const token = window.location.hash.slice(1);
+    fetch("/api/share", { method: "POST", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) })
       .then(async (r) => {
         const j = (await r.json().catch(() => ({}))) as Shared & { error?: string };
         if (!r.ok) setErr(j.error ?? "This link isn't available.");
         else setData(j);
       })
       .catch(() => setErr("Couldn't open the link. Try again."));
-  }, [token]);
+  }, []);
   return (
     <main className="mx-auto min-h-screen max-w-2xl bg-base px-4 py-8 text-primary">
       {err ? (

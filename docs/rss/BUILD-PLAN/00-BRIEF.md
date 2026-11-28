@@ -109,6 +109,7 @@ Append only. Never rewrite a row.
 | 2026-11-15 | F25.9 required outcome for phone/video | Not adopted: the outcome prompt stays skippable on every channel | Founder picker; the 2026-08-29 ruling (a forced field gets rushed taps, §3.5) stands |
 | 2026-11-15 | Segment end times for Phase 2 stats | Store real end times for new calls; older calls estimated ("until the next person speaks") and labelled so | Founder picker |
 | 2026-11-28 | Customer share links (F9.11, F9.12) | Built as Phase 10, switched off platform-wide (EXTERNAL_SHARING_ENABLED) until the D11 wording is settled; no consent claim on the page | Founder picker: "Customer share links (Recommended)" |
+| 2026-11-29 | Score visibility (F15.12) | Built as Phase 11: each scorecard sets who sees its results (everyone · the scored rep and their managers · managers and above · the scorer only); restricted results carry a badge; enforced in the database | Founder picker: "Score visibility (Recommended)" |
 
 ## Open questions
 

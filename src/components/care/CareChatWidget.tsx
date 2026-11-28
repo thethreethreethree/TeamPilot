@@ -33,6 +33,8 @@ const WIDGET_HIDDEN_PREFIXES = [
   // render there — it can't escape the root layout, so without this it appears as a DUPLICATE chat
   // bubble on top of the embedded widget on a customer's own site (audit V5 2026-07-22).
   "/widget",
+  // A call shared with a customer shows only the call (RSS Phase 10; review 2026-11-29).
+  "/share",
 ];
 
 /**

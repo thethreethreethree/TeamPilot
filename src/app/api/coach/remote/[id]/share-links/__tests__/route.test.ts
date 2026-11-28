@@ -46,7 +46,8 @@ describe("making a share link", () => {
     const r = (await post({ days: 7 }))!;
     expect(r.status).toBe(200);
     const { url } = await r.json();
-    const token = String(url).split("/share/")[1];
+    expect(String(url)).toMatch(/\/share#[A-Za-z0-9_-]{32}$/);
+    const token = String(url).split("/share#")[1];
     const row = st.inserts[0] as Record<string, unknown>;
     expect(row.token_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(row)).not.toContain(token);
@@ -59,6 +60,8 @@ describe("making a share link", () => {
     expect((await post({ days: 7 })).status).toBe(409);
     st.hidden = new Set();
     expect((await post({ days: 7, startMs: 5000 })).status).toBe(400);
+    st.session = { id: S, agent_id: "rep-1", context: "phone", session_kind: "sales", status: "active" };
+    expect((await post({ days: 7 })).status).toBe(409);
     expect(st.inserts).toEqual([]);
   });
 });

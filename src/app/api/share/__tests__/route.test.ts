@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
-/** GET /api/share/[token] (0399). Pinned: off → 410 with the reason; unknown, expired, revoked or hidden → 410; a clip has no audio; a whole untrimmed call does; each open is counted. */
+/** POST /api/share { token } (0399; token in the body since the review of 2026-11-29). Pinned: off → 410 with the reason; unknown, expired, revoked or hidden → 410; a clip has no audio; a whole untrimmed call does; each open is counted. */
 const st = vi.hoisted(() => ({ link: null as Record<string, unknown> | null, hidden: new Set<string>(), trims: [] as unknown[], views: [] as unknown[], lines: [] as unknown[] }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async () => st.hidden) }));
@@ -19,10 +19,10 @@ vi.mock("@/lib/supabase/admin", () => ({
     },
   }),
 }));
-import { GET } from "../route";
+import { POST } from "../route";
 
 const TOKEN = "A".repeat(32);
-const get = () => GET(new NextRequest(`http://x/api/share/${TOKEN}`), { params: Promise.resolve({ token: TOKEN }) });
+const get = () => POST(new NextRequest("http://x/api/share", { method: "POST", body: JSON.stringify({ token: TOKEN }), headers: { "content-type": "application/json" } }));
 beforeEach(() => {
   process.env.EXTERNAL_SHARING_ENABLED = "true";
   st.link = { id: "l1", company_id: "co1", session_id: "s1", start_ms: null, end_ms: null, expires_at: new Date(Date.now() + 86_400_000).toISOString(), revoked_at: null };
@@ -50,6 +50,8 @@ describe("a shared call", () => {
     expect(j.audioUrl).toBe("https://signed.example/s1");
     expect(j.lines.map((l: { speaker: string }) => l.speaker)).toEqual(["rep", "customer"]);
     expect(st.views).toEqual([{ link_id: "l1", company_id: "co1" }]);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(r.headers.get("x-robots-tag")).toMatch(/noindex/);
   });
   it("a clip: its lines only, no recording", async () => {
     st.link = { ...st.link!, start_ms: 60_000, end_ms: 90_000 };
@@ -69,5 +71,9 @@ describe("a shared call", () => {
     st.link = null;
     expect((await get()).status).toBe(410);
     expect(st.views).toEqual([]);
+  });
+  it("a malformed token → 410 without a lookup", async () => {
+    const r = await POST(new NextRequest("http://x/api/share", { method: "POST", body: JSON.stringify({ token: "short" }) }));
+    expect(r.status).toBe(410);
   });
 });
