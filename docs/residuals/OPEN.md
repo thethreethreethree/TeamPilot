@@ -734,3 +734,13 @@ founder decision, 12 open and buildable now.
       transaction on production (6 deals, 3 accounts, 4 contacts, 3 calls, a 70/30 split; refuses a real company and a
       second seed). The sample calls aren't processed by the AI (no summaries or scores) until someone presses
       "Generate" on them.
+
+## Filed by RSS phase 10 (2026-11-28: customer share links, switched off)
+
+- [ ] 2026-11-28 · rss-p10 · FOUNDER STEP (§1.5.3, outside setting): sharing calls with customers is built and OFF.
+      Once the D11 recording-notice wording is settled, set `EXTERNAL_SHARING_ENABLED=true` in Vercel (Production)
+      and redeploy. Until then the call page's "Share with the customer" panel and any /share link say it is switched
+      off; nothing can be made or opened. Verify after: make a link on a finished phone call, open it in a private
+      window, see the open counted, revoke it, see the link stop.
+- [ ] 2026-11-28 · rss-p10 · a clip shares its transcript only (the recording file can't be cut yet); a whole call's
+      recording is shared only when it has no active trims.

@@ -55,6 +55,7 @@ import { CallNotes } from "@/components/remote-sales/CallNotes";
 import { CustomBriefs } from "@/components/remote-sales/CustomBriefs";
 import { TopicSections } from "@/components/remote-sales/TopicSections";
 import { PickYourVoice } from "@/components/remote-sales/PickYourVoice";
+import { ShareWithCustomer } from "@/components/remote-sales/ShareWithCustomer";
 import { CallCategoryPicker } from "@/components/remote-sales/CallCategoryPicker";
 import { ConsentStatus } from "@/components/remote-sales/RecordingConsent";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
@@ -561,6 +562,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         {/* Brief templates (0364, F13.2): the company's own questions, answered from this call with the lines cited. */}
         {session && isRemoteContext(session.context) && session.status !== "active" && <CustomBriefs sessionId={id} onSeek={seekTo} />}
         {session && isRemoteContext(session.context) && session.status !== "active" && isSalesCall(session.sessionKind) && <TopicSections sessionId={id} onSeek={seekTo} />}
+        {/* RSS Phase 10 (0399): share with the customer — switched off until D11; the call's rep and admins only. */}
+        {session && isRemoteContext(session.context) && session.status !== "active" && isSalesCall(session.sessionKind) && <ShareWithCustomer sessionId={id} />}
         {/* Manager comments on the call (F9.8). Coach Assessment → Recordings lists in-person calls only since 0301, so
             without this a remote call's feedback request had nowhere to be answered. */}
         {session && isRemoteContext(session.context) && session.status !== "active" && (

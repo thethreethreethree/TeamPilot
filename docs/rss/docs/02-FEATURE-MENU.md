@@ -115,6 +115,13 @@ Every feature in the Remote Sales System, tagged:
 | Trim a section out of a recording | DESIGNED | F9.17 Lack | 0278 |
 | Number redaction in transcript and audio | DESIGNED, off (D15) | F33.3 Lack | `redaction.ts` |
 
+## Phase 10 — Share with customers
+
+| Feature | Tag | Gong | Where |
+|---|---|---|---|
+| Share a call or clip with a customer by link (expiry, revoke, token hashed), signed-out page with transcript and audio; a hidden or erased call can't be shared | DESIGNED, off (D11) | F9.11 Lack | 0399, `/share/[token]` |
+| Views of a shared link counted for the rep (how many, last) — no viewer details kept | DESIGNED, off (D11) | F9.12 Lack | 0399 |
+
 ## Phase 9 — Reach
 
 | Feature | Tag | Gong | Where |

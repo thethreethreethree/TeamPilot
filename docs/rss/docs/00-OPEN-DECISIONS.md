@@ -138,7 +138,7 @@ See the table. Each has one constant or one row to change.
 | AI credits billing (M28) | Gong meters AI | The cost ledger (Phase 0) comes first; pricing is a business decision |
 | Slack / Teams (F30.4, F30.5) | Alerts where managers live | Your recorded decision: in-app only |
 | Streams (saved searches that alert, F12.7) | Push when a matching call lands | Pattern Interrupt covers the valuable case today |
-| Customer share links, embeds (F9.11, F9.14) | Send a call to a customer | Not asked for; consent surface |
+| Embeds (F9.14) | Put a call in another site | Not asked for; consent surface (share links moved to Phase 10 by founder picker 2026-11-28, built switched off until D11) |
 | Household / address record (F21.6) | Door revisits | Door, not remote |
 | Follow-up email draft (F13.7) | Phone and video follow-up | D20 — PROPOSAL only |
 | Translation, UI locales (F8.8, F8.10) | Non-English teams | D17 |

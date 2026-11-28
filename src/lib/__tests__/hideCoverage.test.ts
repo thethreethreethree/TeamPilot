@@ -14,6 +14,7 @@ import { join } from "node:path";
  */
 const MAY_STAY_VISIBLE: Record<string, string> = {
   call_hides: "the hide record itself — the call page reads it to say why a call is hidden",
+  call_share_links: "0399: no authenticated read policy; the share routes refuse a hidden call (hiddenFrom) before showing or making a link",
   call_access_grants: "0336: who was given access and the admin's reason; the granted view refuses a hidden call (hiddenFrom)",
   feedback_requests: "the rep's own request; lists that show it (coaching inbox, metrics) drop hidden calls via hiddenFrom",
   agent_point_ledger: "points — no call words; like the facts legal erasure keeps (§3.1.1)",

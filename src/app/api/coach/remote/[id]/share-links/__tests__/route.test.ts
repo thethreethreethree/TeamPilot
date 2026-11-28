@@ -1,0 +1,64 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { NextRequest } from "next/server";
+
+/** /api/coach/remote/[id]/share-links (0399). Pinned: only the call's rep or an admin; switched off → 403 with the reason; a hidden call refused; only the token's hash stored. */
+const st = vi.hoisted(() => ({ ctx: { userId: "rep-1", companyId: "co1", isAdmin: false } as Record<string, unknown>, session: { id: "s1", agent_id: "rep-1", context: "phone", session_kind: "sales" } as unknown, hidden: new Set<string>(), inserts: [] as unknown[] }));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => st.ctx) }));
+vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => {}) }));
+vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async () => st.hidden) }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: (table: string) => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "in", "is", "order", "limit"]) q[m] = () => q;
+      q.maybeSingle = async () => ({ data: table === "coaching_sessions" ? st.session : null, error: null });
+      q.then = (r: (v: unknown) => unknown) => r({ data: [], error: null });
+      q.insert = (row: unknown) => (st.inserts.push(row), { select: () => ({ single: async () => ({ data: { id: "l1" }, error: null }) }) });
+      return q;
+    },
+  }),
+}));
+import { POST } from "../route";
+
+const S = "11111111-1111-4111-8111-111111111111";
+const post = async (b: unknown) => (await POST(new NextRequest(`http://x/api/coach/remote/${S}/share-links`, { method: "POST", body: JSON.stringify(b), headers: { "content-type": "application/json" } }), { params: Promise.resolve({ id: S }) }))!;
+beforeEach(() => {
+  process.env.EXTERNAL_SHARING_ENABLED = "true";
+  st.ctx = { userId: "rep-1", companyId: "co1", isAdmin: false };
+  st.session = { id: S, agent_id: "rep-1", context: "phone", session_kind: "sales" };
+  st.hidden = new Set();
+  st.inserts = [];
+});
+afterEach(() => {
+  delete process.env.EXTERNAL_SHARING_ENABLED;
+});
+
+describe("making a share link", () => {
+  it("switched off → 403 with the reason, nothing stored", async () => {
+    delete process.env.EXTERNAL_SHARING_ENABLED;
+    const r = (await post({ days: 7 }))!;
+    expect(r.status).toBe(403);
+    expect((await r.json()).error).toMatch(/switched off/);
+    expect(st.inserts).toEqual([]);
+  });
+  it("the call's rep makes one: a URL shown once, only its hash stored", async () => {
+    const r = (await post({ days: 7 }))!;
+    expect(r.status).toBe(200);
+    const { url } = await r.json();
+    const token = String(url).split("/share/")[1];
+    const row = st.inserts[0] as Record<string, unknown>;
+    expect(row.token_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(row)).not.toContain(token);
+  });
+  it("someone else's call → 404; a hidden call → 409; a bad clip → 400", async () => {
+    st.ctx = { userId: "other", companyId: "co1", isAdmin: false };
+    expect((await post({ days: 7 })).status).toBe(404);
+    st.ctx = { userId: "rep-1", companyId: "co1", isAdmin: false };
+    st.hidden = new Set([S]);
+    expect((await post({ days: 7 })).status).toBe(409);
+    st.hidden = new Set();
+    expect((await post({ days: 7, startMs: 5000 })).status).toBe(400);
+    expect(st.inserts).toEqual([]);
+  });
+});

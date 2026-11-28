@@ -94,6 +94,15 @@ audit log shows who asked.
 Apply `0279`. Webhook sender · Google and Microsoft sign-in · CSV team import.
 **Looked at:** a test endpoint receives a signed `session.scored`, and `verify()` accepts it.
 
+## Phase 10 — Share with customers (founder picker 2026-11-28 "Customer share links")
+
+Apply `0399`. A rep shares a whole call or a clip with a customer by link: an expiry, a revoke, the token stored only as
+a hash. The public page shows the shared part's transcript and its audio; each open is counted for the rep. **Switched
+off** platform-wide until the recording-notice wording (D11) is settled: nothing can be shared and every link answers
+"sharing is switched off" until the founder turns `EXTERNAL_SHARING_ENABLED` on. A call with an active hide, or one
+erased, can't be shared and its links stop.
+**Looked at:** with sharing off, the share button explains why; on a preview with it on, a link opens the clip signed out.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).
