@@ -117,6 +117,15 @@ is a manager's logged correction of an AI score, not a separate score).
 **Looked at:** set "managers and above" on a scorecard; the rep's score screens no longer show those scores; the
 manager's do, with the badge.
 
+## Phase 12 — AI usage meter (founder picker 2026-11-29 "AI usage meter")
+
+Apply `0403`. A company admin sees, by month, which features used AI for their company and how much: calls, text
+read and written (tokens), audio transcribed (minutes) — from the ledger every model call already writes (ai_usage,
+0272). **No prices, credits or limits**: those are the founder's pricing decision (F11.6, F14.3, F28.1–F28.6 stay
+open). ELOSTATE's own background work (no company) isn't shown to anyone but the vendor. A feature's name is ours,
+from the engine each call is attributed to; a test fails when a new engine has no name.
+**Looked at:** Protection → AI usage shows this month's features with their counts, or says nothing is recorded yet.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

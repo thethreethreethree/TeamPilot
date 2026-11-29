@@ -755,3 +755,9 @@ founder decision, 12 open and buildable now.
 - [ ] 2026-11-29 · rss-p11 review · under "admins only", a non-admin manager's Coach Assessment board shows those reps
       as having no pitches (it counts what it can see) instead of saying the scores are hidden. Worth a line on the
       board when a company first sets a restricted level.
+
+## Filed by RSS phase 12 (2026-11-29: AI usage meter)
+
+- [ ] 2026-11-29 · rss-p12 · ai_usage has no rows on production yet: nothing has run since 2026-09-30 (the last session,
+      score and transcript). After the first real call, Protection → AI usage should show it under its feature; if it
+      doesn't, the ledger write (usageLedger.ts) is the place to look.

@@ -2800,6 +2800,7 @@ const RAW_STORAGE_WRITERS = new Map([
 // Fixed in two commits (0349ef69 and this one). The rule: the LAST .order() of a statement that calls .range(from, to)
 // is "id", or the read is listed here with the key that is unique for it.
 const PAGING_UNIQUE_ALLOWLIST = new Map([
+  ["src/app/api/coach/remote/ai-usage/route.ts::rss_ai_usage_by_month::", "the function groups by (month, engine) and orders by (month desc, calls desc, engine) itself (0403): one row per pair, so pages never repeat or skip."],
   ["src/app/api/coach/remote/[id]/share-links/route.ts::rss_share_link_list::", "the function orders by (working, created_at desc, id) itself (0400); id is the link's primary key, so pages never repeat or skip."],
   ["src/lib/coach/remote/revenue/daily.ts::agent_fires::agent_id,fire_key", "agent_fires primary key (agent_id, fire_key) (0383): one row per pair."],
   ["src/lib/coach/remote/prospects.ts::deal_contacts_current::prospect_id,contact_id", "the view is distinct on (prospect_id, contact_id) (0370): one row per pair."],

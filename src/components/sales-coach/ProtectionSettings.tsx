@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { HidePhrasesPanel } from "@/components/remote-sales/HidePhrasesPanel";
 import { CallCategoriesPanel } from "@/components/remote-sales/CallCategoriesPanel";
 import { ApiKeysPanel } from "@/components/remote-sales/ApiKeysPanel";
+import { AiUsagePanel } from "@/components/remote-sales/AiUsagePanel";
 import { ScoreVisibilityPanel } from "@/components/sales-coach/ScoreVisibilityPanel";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
@@ -293,6 +294,8 @@ export function ProtectionSettings() {
       <CallCategoriesPanel />
       {/* The public read API's keys (0378, Engage plan E3). Company admins only. */}
       <ApiKeysPanel />
+      {/* AI use by month and feature (0403, Gong F28.1). Company admins only; counts, no prices. */}
+      <AiUsagePanel />
     </div>
   );
 }

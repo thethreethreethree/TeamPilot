@@ -115,6 +115,13 @@ Every feature in the Remote Sales System, tagged:
 | Trim a section out of a recording | DESIGNED | F9.17 Lack | 0278 |
 | Number redaction in transcript and audio | DESIGNED, off (D15) | F33.3 Lack | `redaction.ts` |
 
+## Phase 12 — AI usage meter
+
+| Feature | Tag | Gong | Where |
+|---|---|---|---|
+| By month, per feature: AI calls, tokens read/written, audio minutes — company admins | DESIGNED (founder picker 2026-11-29) | F28.1 | 0403, Protection |
+| Prices, credits, quotas, blocking when credits run out | PROPOSAL (pricing is the founder's) | F11.6 F14.3 F28.2–F28.6 | — |
+
 ## Phase 11 — Score visibility
 
 | Feature | Tag | Gong | Where |
