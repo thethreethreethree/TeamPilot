@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { repMaySeeScore } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
  * Tell a rep that a manager corrected their Pitch Score.
@@ -24,6 +25,8 @@ export type PitchCorrectionNotice = {
   companyId: string;
   /** The rep whose score moved. Recipient AND subject — unusual for this table, and the point. */
   repId: string;
+  /** The corrected score — so the alert goes only to a rep who may see it (0401). */
+  pitchId: string;
   /** Null when the pitch has no session; the bell renders without a link rather than not at all. */
   sessionId: string | null;
   /** What was corrected, in the rubric's words, so the bell reads without a lookup. */
@@ -37,6 +40,12 @@ export type PitchCorrectionNotice = {
 export async function notifyPitchCorrected(notice: PitchCorrectionNotice): Promise<boolean> {
   try {
     const admin = createAdminClient();
+    // 0401 (Gong F15.12): the alert carries the score, so it goes only to a rep who may see it.
+    const may = await repMaySeeScore(admin, notice.companyId, { pitchId: notice.pitchId });
+    if (may !== true) {
+      if (may === null) console.error(`[notifyPitchCorrected] visibility unknown session=${notice.sessionId}; not sent`);
+      return false;
+    }
     const { error } = await admin.from("manager_notifications").upsert(
       {
         company_id: notice.companyId,

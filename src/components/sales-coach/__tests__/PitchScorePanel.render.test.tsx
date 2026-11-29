@@ -53,20 +53,25 @@ const queued: { ok: boolean; body?: unknown }[] = [];
 
 const isRecordingsRead = (input: unknown) =>
   typeof input === "string" && input.includes("/pitch-recordings");
+// The badge's read of who sees scores (0401) — answered on its own, not from the queue.
+const isVisibilityRead = (input: unknown) => typeof input === "string" && input.includes("/score-visibility");
+const visibility = { settings: { door: "rep_and_managers", remote: "rep_and_managers" } as Record<string, string> };
 
 const respond = (...responses: { ok: boolean; body?: unknown }[]) => {
   queued.push(...responses);
 };
 
 /** Calls the panel itself made — the number these tests mean by "called N times". */
-const panelCalls = () => fetchMock.mock.calls.filter((c) => !isRecordingsRead(c[0]));
+const panelCalls = () => fetchMock.mock.calls.filter((c) => !isRecordingsRead(c[0]) && !isVisibilityRead(c[0]));
 
 beforeEach(() => {
   vi.clearAllMocks();
   queued.length = 0;
+  visibility.settings = { door: "rep_and_managers", remote: "rep_and_managers" };
   fetchMock.mockImplementation(async (input: unknown) => {
     // ManagerComments: no comments, which is the normal state of a pitch and renders nothing.
     if (isRecordingsRead(input)) return { ok: true, json: async () => ({ moments: [] }) };
+    if (isVisibilityRead(input)) return { ok: true, json: async () => visibility };
     const next = queued.shift();
     if (!next) return { ok: false, json: async () => ({}) };
     return { ok: next.ok, json: async () => next.body ?? {} };
@@ -150,6 +155,23 @@ describe("a failed scoring run says WHICH failure", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Score this pitch/i }));
     expect(await screen.findByText("80.4")).toBeTruthy();
     expect(panelCalls()).toHaveLength(3);
+  });
+});
+
+// Gong F15.12 (0401): who sees a scorecard's results.
+describe("score visibility", () => {
+  it("a restricted result carries a badge saying who sees it", async () => {
+    visibility.settings = { door: "managers", remote: "rep_and_managers" };
+    respond({ ok: true, body: { pitch: SCORED } });
+    render(<PitchScorePanel sessionId="s1" />);
+    expect(await screen.findByText(/Managers only — the rep doesn't see this score/)).toBeTruthy();
+  });
+  it("a score hidden from you says it's scored and who sees it, and offers no scoring run", async () => {
+    respond({ ok: true, body: { pitch: null, hidden: { visibility: "admins" } } });
+    render(<PitchScorePanel sessionId="s1" />);
+    expect(await screen.findByText(/This call is scored/)).toBeTruthy();
+    expect(screen.getByText(/Company admins only/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Score this pitch/i })).toBeNull();
   });
 });
 

@@ -20,6 +20,13 @@ vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: vi.fn(() => null) }
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({})) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: vi.fn(() => null) }));
 vi.mock("@/lib/coach/pitchScore/readPitchPeriod", () => ({ readPitchPeriod: vi.fn() }));
+// Score visibility (0401): the database decides; here the decision is stubbed per test.
+const vis = vi.hoisted(() => ({ visible: null as Set<string> | null, settings: { door: "rep_and_managers", remote: "rep_and_managers" } as Record<string, string> }));
+vi.mock("@/lib/coach/pitchScore/scoreVisibility", async (orig) => ({
+  ...(await orig<typeof import("@/lib/coach/pitchScore/scoreVisibility")>()),
+  visiblePitchIds: vi.fn(async (_a: unknown, _v: string, ids: string[]) => vis.visible ?? new Set(ids)),
+  companyVisibility: vi.fn(async () => vis.settings),
+}));
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
@@ -40,7 +47,10 @@ const req = (period = "all") =>
   ) as never;
 
 /** A qualifying pitch worth `total`, attributed to `repId`. */
-const pitch = (repId: string, total: number) => ({
+let pitchSeq = 0;
+const pitch = (repId: string, total: number, rubricVersion = "attfiber-v1") => ({
+  id: `p${++pitchSeq}`,
+  rubricVersion,
   repId,
   score: {
     base: 45,
@@ -64,6 +74,8 @@ let profileFilters: Record<string, unknown>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vis.visible = null;
+  vis.settings = { door: "rep_and_managers", remote: "rep_and_managers" };
   vi.spyOn(console, "error").mockImplementation(() => {});
   asMock(rateLimit).mockReturnValue(null);
   asMock(resolveApiAuth).mockResolvedValue({ userId: ME, companyId: "co1" });
@@ -277,5 +289,27 @@ describe("whose board", () => {
     expect((asMock(readPitchPeriod).mock.calls[0]![0] as { module?: string }).module).toBe("remote_sales");
     await GET(new Request("https://x.test/api/coach/sales-session/pitch-score/leaderboard?period=all&module=other") as never);
     expect((asMock(readPitchPeriod).mock.calls[1]![0] as { module?: string }).module).toBe("sales_coach");
+  });
+});
+
+// Gong F15.12 (0401): who sees a scorecard's results.
+describe("score visibility on the board", () => {
+  it("a manager's board holds only the scores the database lets them see (their tree, the setting)", async () => {
+    asMock(requireSalesCoachManager).mockResolvedValue({ userId: ME, companyId: "co1" });
+    asMock(readPitchPeriod).mockResolvedValue({ pitches: [pitch(OTHER, 90), pitch(ME, 60)], skippedPreVerdict: 0 });
+    vis.visible = new Set<string>();
+    const body = await (await GET(req())).json();
+    expect(body.rows).toEqual([]);
+  });
+  it("a rep's board leaves out a scorecard whose reps don't see their own scores", async () => {
+    vis.settings = { door: "managers", remote: "rep_and_managers" };
+    const body = await (await GET(req())).json();
+    expect(body.standing).toBeNull();
+    expect(body.gaps.behind).toBeNull();
+  });
+  it("a failed visibility read is a 500, not an empty board", async () => {
+    const { companyVisibility } = await import("@/lib/coach/pitchScore/scoreVisibility");
+    asMock(companyVisibility).mockRejectedValueOnce(new Error("down"));
+    expect((await GET(req())).status).toBe(500);
   });
 });

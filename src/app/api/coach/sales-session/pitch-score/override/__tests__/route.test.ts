@@ -21,6 +21,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  *      happen: recomputing from a pitch you could not load is guessing.
  */
 
+// Score visibility (0401): stubbed per test; by default every score is visible to the caller.
+const scoreVis = vi.hoisted(() => ({ hidden: new Set<string>() }));
+vi.mock("@/lib/coach/pitchScore/scoreVisibility", async (orig) => ({
+  ...(await orig<typeof import("@/lib/coach/pitchScore/scoreVisibility")>()),
+  visiblePitchIds: vi.fn(async (_a: unknown, _v: string, ids: string[]) => new Set(ids.filter((i) => !scoreVis.hidden.has(String(i))))),
+}));
 vi.mock("@/lib/api/treeAccess", () => ({
   // RSS Phase 0 step 8: pass-through here (not on the tree); the tree refusal has its own cases.
   treeAllowsRep: vi.fn(async () => true),

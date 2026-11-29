@@ -11,6 +11,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+// 0401: whether the rep may see the score is the database's answer; stubbed per test.
+const seen = vi.hoisted(() => ({ may: true as boolean | null }));
+vi.mock("@/lib/coach/pitchScore/scoreVisibility", () => ({ repMaySeeScore: vi.fn(async () => seen.may) }));
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyPitchCorrected } from "../notifyCorrection";
@@ -19,6 +22,7 @@ const asMock = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 
 let upsert: ReturnType<typeof vi.fn>;
 const mockDb = (result: { error?: { message: string } } = {}) => {
+  seen.may = true;
   upsert = vi.fn().mockResolvedValue({ error: result.error ?? null });
   asMock(createAdminClient).mockReturnValue({ from: () => ({ upsert }) });
 };
@@ -26,6 +30,7 @@ const mockDb = (result: { error?: { message: string } } = {}) => {
 const NOTICE = {
   companyId: "co1",
   repId: "rep1",
+  pitchId: "pitch1",
   sessionId: "sess1",
   itemLabel: "Options close",
   total: 72.5,
@@ -113,5 +118,18 @@ describe("it never fails the caller", () => {
 
   it("reports success as success", async () => {
     await expect(notifyPitchCorrected(NOTICE)).resolves.toBe(true);
+  });
+});
+
+// Gong F15.12 (0401): the alert carries the score.
+describe("a score the rep may not see", () => {
+  it("sends nothing when the scorecard hides the score from the rep, or the answer is unknown", async () => {
+    mockDb();
+    seen.may = false;
+    expect(await notifyPitchCorrected(NOTICE)).toBe(false);
+    seen.may = null;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await notifyPitchCorrected(NOTICE)).toBe(false);
+    expect(upsert).not.toHaveBeenCalled();
   });
 });

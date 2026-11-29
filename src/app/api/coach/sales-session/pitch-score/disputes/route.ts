@@ -9,6 +9,7 @@ import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readDisputes } from "@/lib/coach/pitchScore/readDisputes";
 import { treeAllowsRep, treeFilterReps } from "@/lib/api/treeAccess";
+import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
  * GET  /api/coach/sales-session/pitch-score/disputes   → the manager's queue
@@ -71,7 +72,16 @@ export async function GET(req: NextRequest) {
     console.error(`[pitch-disputes] hidden check failed: ${e instanceof Error ? e.message : String(e)}`);
     return NextResponse.json({ error: "Could not load the dispute queue." }, { status: 500 });
   }
-  const mine = disputes.filter((d) => visible.has(d.repId) && !(d.sessionId && hidden.has(String(d.sessionId))));
+  // 0401 (Gong F15.12): a dispute on a score this manager may not see (its scorecard set to admins only) leaves the
+  // queue — the database's verdict, never re-derived here.
+  let seeable: Set<string>;
+  try {
+    seeable = await visiblePitchIds(createAdminClient(), mgr.userId, disputes.map((d) => String(d.pitchId)));
+  } catch (e) {
+    console.error(`[pitch-disputes] visibility check failed: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Could not load the dispute queue." }, { status: 500 });
+  }
+  const mine = disputes.filter((d) => visible.has(d.repId) && seeable.has(String(d.pitchId)) && !(d.sessionId && hidden.has(String(d.sessionId))));
 
   // Each module's queue holds its own calls' disputes (founder 2026-11-22: Remote Sales separate from Sales Coach):
   // ?module=remote_sales → phone/video; default → in-person. The channel comes from pitch_scores_by_channel (0301), the

@@ -13,6 +13,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { archivePitchScore } from "@/lib/coach/pitchScore/scoreHistory";
 import { resolveScoreRequest, RescoreRefused } from "@/lib/coach/remote/rescore";
 import { recordAudit } from "@/lib/audit/recordAudit";
+import { companyVisibility, scorecardOf, visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
  * POST /api/coach/sales-session/pitch-score  { sessionId }
@@ -113,16 +114,24 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Session not found or not accessible." }, { status: 404 });
   }
 
-  // Already scored? Read through the caller's client. A failed read must not be taken as "not scored":
-  // that would run a paid grading over a stored score with no archive and no reason.
-  const { data: existing, error: existingErr } = await supabase
+  // Already scored? A failed read must not be taken as "not scored": that would run a paid grading over a stored
+  // score with no archive and no reason. Read with the service role, pinned to the proven company (0401, Gong
+  // F15.12): through the caller's client a score hidden from them by its scorecard's setting reads as "not scored",
+  // and a first-score run would replace it unarchived. Someone the score is hidden from can't re-score it.
+  const { data: existing, error: existingErr } = await createAdminClient()
     .from("pitch_scores")
     .select("id")
+    .eq("company_id", companyId)
     .eq("session_id", body.sessionId)
     .maybeSingle();
   if (existingErr) {
     console.error(`[pitch-score] existing-score read failed session=${body.sessionId}: ${existingErr.message}`);
     return NextResponse.json({ error: "Couldn't check whether this pitch is already scored." }, { status: 500 });
+  }
+  if (existing?.id) {
+    const seeable = await visiblePitchIds(createAdminClient(), auth.user.id, [String(existing.id)]).then((v) => v.size > 0, () => null);
+    if (seeable === null) return NextResponse.json({ error: "Couldn't check whether this pitch is already scored." }, { status: 500 });
+    if (!seeable) return NextResponse.json({ error: "This pitch is already scored.", failure: "rescore_refused" }, { status: 403 });
   }
 
   /**
@@ -252,7 +261,21 @@ export async function GET(req: NextRequest) {
   // re-score of a pitch that may already be scored (2026-10-08, PitchScoreReadError).
   try {
     const pitch = await readPitchScore(sessionId, supabase);
-    return NextResponse.json({ pitch });
+    if (pitch) return NextResponse.json({ pitch });
+    // 0401 (Gong F15.12): none visible may mean "scored, but its scorecard hides results from you". Said, so the panel
+    // doesn't read it as unscored and offer a scoring run. Existence only — no number leaves.
+    const companyId = await callerCompanyId(supabase, auth.user.id);
+    if (!companyId) return NextResponse.json({ pitch: null });
+    const { data: hiddenRow, error: hErr } = await createAdminClient().from("pitch_scores").select("rubric_version").eq("company_id", companyId).eq("session_id", sessionId).maybeSingle();
+    if (hErr) return NextResponse.json({ error: "Couldn't read this pitch's score right now." }, { status: 500 });
+    if (!hiddenRow) return NextResponse.json({ pitch: null });
+    let visibility: string;
+    try {
+      visibility = (await companyVisibility(createAdminClient(), companyId))[scorecardOf(hiddenRow.rubric_version as string | null)];
+    } catch {
+      return NextResponse.json({ error: "Couldn't read this pitch's score right now." }, { status: 500 });
+    }
+    return NextResponse.json({ pitch: null, hidden: { visibility } });
   } catch (err) {
     if (!(err instanceof PitchScoreReadError)) throw err;
     return NextResponse.json({ error: "Couldn't read this pitch's score right now." }, { status: 500 });

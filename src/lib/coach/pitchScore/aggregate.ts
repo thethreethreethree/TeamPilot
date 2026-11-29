@@ -64,6 +64,8 @@ export type AggregableScore = Pick<
 >;
 
 export type AggregablePitch = {
+  /** The pitch_scores id — so a board can keep only the scores its viewer may see (0401). */
+  id?: string;
   /**
    * Whose pitch it is. Optional because the per-rep aggregate never needed it — a rep board is
    * read with a repId filter, so every row already belongs to one person. The company-wide read

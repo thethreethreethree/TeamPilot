@@ -8,6 +8,7 @@ import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import type { SalesContext } from "@/lib/coach/sessionContext";
 import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
+import { scorecardOf, VISIBILITY_BADGE, VISIBILITY_LABEL, type ScoreVisibility } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
  * The Pitch Score, on the session it came from.
@@ -29,6 +30,7 @@ import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
 type State =
   | { kind: "loading" }
   | { kind: "unscored" }
+  | { kind: "hidden"; visibility: ScoreVisibility }
   | { kind: "scoring" }
   | { kind: "failed"; message: string; retryable: boolean }
   | { kind: "scored"; pitch: StoredPitch };
@@ -51,6 +53,7 @@ export function PitchScorePanel({
   const [state, setState] = useState<State>({ kind: "loading" });
   const [rubricOpen, setRubricOpen] = useState(false);
   const [disputing, setDisputing] = useState<{ itemId?: string; timestampS?: number } | null>(null);
+  const [badge, setBadge] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -65,8 +68,16 @@ export function PitchScorePanel({
         });
         return;
       }
-      const body = (await res.json()) as { pitch: StoredPitch | null };
-      setState(body.pitch ? { kind: "scored", pitch: body.pitch } : { kind: "unscored" });
+      const body = (await res.json()) as { pitch: StoredPitch | null; hidden?: { visibility: ScoreVisibility } };
+      setState(body.pitch ? { kind: "scored", pitch: body.pitch } : body.hidden ? { kind: "hidden", visibility: body.hidden.visibility } : { kind: "unscored" });
+      if (body.pitch) {
+        // The badge: who else sees this score, when its scorecard is set to something other than today's rule (0401).
+        fetch("/api/coach/sales-session/score-visibility")
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error("visibility"))))
+          .then((v: { settings?: Record<string, ScoreVisibility> } | null) => { const lvl = v?.settings?.[scorecardOf(body.pitch!.rubricVersion)]; setBadge(lvl ? VISIBILITY_BADGE[lvl] ?? null : null); })
+          // A failed read is not "unrestricted": say it couldn't be checked.
+          .catch(() => setBadge("Couldn't check who else sees this score."));
+      }
     } catch {
       setState({ kind: "failed", message: "Could not load this pitch's score.", retryable: true });
     }
@@ -172,8 +183,18 @@ export function PitchScorePanel({
         </div>
       )}
 
+      {state.kind === "hidden" && (
+        <p className="rounded-xl border border-default bg-surface p-3 text-xs text-secondary">
+          This call is scored. Its results are shown to: {VISIBILITY_LABEL[state.visibility] ?? "other people"} (a company
+          admin&apos;s setting).
+        </p>
+      )}
+
       {state.kind === "scored" && (
         <>
+          {badge && (
+            <p className="mb-2 inline-flex rounded-full border border-default bg-surface px-2 py-0.5 text-[11px] text-secondary">{badge}</p>
+          )}
           {/* D6 (approved 2026-11-22): a phone/video score says which rubric it was made under — the SCORE's own
               version, so a call scored on the door rubric before approval keeps saying so (never hidden). */}
           {channel && channel !== "in_person" && (

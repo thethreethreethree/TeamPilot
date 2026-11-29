@@ -194,6 +194,7 @@ export async function readPitchPeriod(
     const outcome = r.outcome as string | null;
 
     pitches.push({
+      id: String(r.id),
       repId: (r.rep_id as string | null) ?? undefined,
       recordedAt: (r.recorded_at as string | null) ?? undefined,
       rubricVersion: (r.rubric_version as string | null) ?? undefined,

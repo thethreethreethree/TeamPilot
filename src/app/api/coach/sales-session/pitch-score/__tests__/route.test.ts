@@ -17,6 +17,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  *      fails the CHECK and loses the whole write AFTER the LLM has been paid for.
  */
 
+// Score visibility (0401): stubbed per test; by default every score is visible to the caller.
+const scoreVis = vi.hoisted(() => ({ hidden: new Set<string>() }));
+vi.mock("@/lib/coach/pitchScore/scoreVisibility", async (orig) => ({
+  ...(await orig<typeof import("@/lib/coach/pitchScore/scoreVisibility")>()),
+  visiblePitchIds: vi.fn(async (_a: unknown, _v: string, ids: string[]) => new Set(ids.filter((i) => !scoreVis.hidden.has(String(i))))),
+}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: vi.fn(() => null) }));
 vi.mock("@/lib/api/callerCompanyId", () => ({ callerCompanyId: vi.fn(async () => "co1") }));
@@ -29,7 +35,18 @@ vi.mock("@/lib/coach/pitchScore/generatePitchScore", () => ({ generatePitchScore
 vi.mock("@/lib/coach/pitchScore/storePitchScore", () => ({ storePitchScore: vi.fn() }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn() }));
 // The route builds the service-role client for the (mocked) archive; no key exists in tests.
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
+// The existing-score check reads with the service role, pinned to the company (0401); `existingPitch` answers it.
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: vi.fn(() => {
+    const q: Record<string, unknown> = {};
+    q.select = () => q;
+    q.eq = () => q;
+    q.maybeSingle = () => existingPitch();
+    q.order = () => q;
+    q.limit = async () => ({ data: [{ scorecard: "door", visibility: "managers" }], error: null });
+    return { from: () => q };
+  }),
+}));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => true) }));
 vi.mock("@/lib/coach/pitchScore/scoreHistory", () => ({
   archivePitchScore: vi.fn(),
@@ -325,6 +342,16 @@ describe("re-score (RSS Phase 0 step 5, Gong F15.15, D3)", () => {
     expect(storePitchScore).not.toHaveBeenCalled();
   });
 
+  it("a score hidden from the caller by its scorecard can't be re-scored by them (0401)", async () => {
+    scored();
+    scoreVis.hidden = new Set(["pitch-1"]);
+    const res = await POST(postReq({ sessionId: SID, reason: "audio fixed" }));
+    scoreVis.hidden = new Set();
+    expect(res.status).toBe(403);
+    expect(generatePitchScore).not.toHaveBeenCalled();
+    expect(archivePitchScore).not.toHaveBeenCalled();
+  });
+
   it("a failed existing-score read is a 500, never treated as unscored", async () => {
     existingPitch.mockResolvedValue({ data: null, error: { message: "boom" } });
     expect((await POST(postReq())).status).toBe(500);
@@ -355,6 +382,13 @@ describe("GET readback", () => {
     const res = await GET(getReq(SID));
     expect(res.status).toBe(200);
     expect((await res.json()).pitch).toBeNull();
+  });
+
+  it("a score hidden from the caller by its scorecard (0401) says scored-and-hidden, never 'not scored'", async () => {
+    asMock(readPitchScore).mockResolvedValue(null);
+    existingPitch.mockResolvedValue({ data: { id: "p9" }, error: null });
+    const body = await (await GET(getReq(SID))).json();
+    expect(body).toEqual({ pitch: null, hidden: { visibility: "managers" } });
   });
 
   it("a FAILED read is a 500, never { pitch: null } — null shows 'Not scored yet' and a paid re-score (2026-10-08)", async () => {

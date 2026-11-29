@@ -9,6 +9,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { readPitchPeriod } from "@/lib/coach/pitchScore/readPitchPeriod";
 import { buildPitchLeaderboard, standingOf, gapsAround } from "@/lib/coach/pitchScore/leaderboard";
 import type { CallModule } from "@/lib/coach/sessionContext";
+import { companyVisibility, repSeesOwn, scorecardOf, visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
  * GET /api/coach/sales-session/pitch-score/leaderboard?period=week|month|all
@@ -103,7 +104,24 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't load the board right now." }, { status: 500 });
   }
 
-  const rows = buildPitchLeaderboard(read.pitches);
+  // Score visibility (0401, Gong F15.12). A manager's board holds only the scores the database lets them see — which
+  // also keeps it inside their reporting tree (before 0401 this board read the whole company for every manager). A
+  // rep's board counts only scorecards whose reps see their own results, so a rep's totals and distance never rest on
+  // a score hidden from them.
+  let pitches = read.pitches;
+  try {
+    if (manager) {
+      const ok = await visiblePitchIds(admin, ctx.userId, pitches.map((p) => String(p.id)));
+      pitches = pitches.filter((p) => ok.has(String(p.id)));
+    } else {
+      const vis = await companyVisibility(admin, companyId);
+      pitches = pitches.filter((p) => repSeesOwn(vis[scorecardOf(p.rubricVersion)]));
+    }
+  } catch (e) {
+    console.error(`[pitch-leaderboard] visibility read failed: ${e instanceof Error ? e.message : e}`);
+    return NextResponse.json({ error: "Couldn't load the board right now." }, { status: 500 });
+  }
+  const rows = buildPitchLeaderboard(pitches);
   const standing = standingOf(rows, ctx.userId);
   // Distances, not identities. This is what lets a rep see it at all — a gap is not a person,
   // so it carries the competition without cross-agent ranking becoming how results are framed.

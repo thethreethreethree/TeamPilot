@@ -53,6 +53,7 @@ export const AUDIT_ACTIONS = [
   // Customer share links (0399, F9.11): a rep or admin made / revoked a link to a call or clip.
   "call.share_create",
   "call.share_revoke",
+  "score.visibility_set",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

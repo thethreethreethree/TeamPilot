@@ -746,3 +746,9 @@ founder decision, 12 open and buildable now.
       recording is shared only when it has no active trims.
 - [ ] 2026-11-29 · rss-p10 review · a shared page shows the call's label as the rep typed it; if reps put internal
       names there, the share panel could say "the customer sees this name". Decide once sharing is on.
+
+## Filed by RSS phase 11 (2026-11-28: score visibility)
+
+- [ ] 2026-11-28 · rss-p11 · the public read API (v1/scores) and the score webhook send scores whatever a scorecard's
+      visibility is: both are the company's own integrations, set up by a company admin (who sees every level). If a
+      company wants "admins only" to reach integrations too, that's a per-key scope to add.

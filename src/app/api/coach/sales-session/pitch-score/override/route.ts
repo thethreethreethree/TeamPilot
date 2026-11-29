@@ -11,6 +11,7 @@ import { notifyPitchCorrected } from "@/lib/coach/pitchScore/notifyCorrection";
 import { rubricByVersion } from "@/lib/coach/pitchScore/rubricRegistry";
 import { treeAllowsRep } from "@/lib/api/treeAccess";
 import { recordAudit } from "@/lib/audit/recordAudit";
+import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
  * POST /api/coach/sales-session/pitch-score/override
@@ -98,6 +99,10 @@ export async function POST(req: NextRequest) {
   if (!(await treeAllowsRep(req, String(row.rep_id)))) {
     return NextResponse.json({ error: "Pitch not found." }, { status: 404 });
   }
+  // 0401 (Gong F15.12): a score this manager may not see (its scorecard set to admins only) can't be corrected by them.
+  const seeable = await visiblePitchIds(admin, mgr.userId, [String(row.id ?? body.pitchId)]).then((s) => s.size > 0, () => null);
+  if (seeable === null) return NextResponse.json({ error: "Couldn't check this score. Try again." }, { status: 500 });
+  if (!seeable) return NextResponse.json({ error: "Pitch not found." }, { status: 404 });
   // 0337: a call a company phrase hid from this manager can't be commented on, shared or corrected — they can't open
   // it. The database's verdict (hiddenFrom); a failed check is a 500, never a write to a call it couldn't clear.
   if (row.session_id) {
@@ -159,6 +164,7 @@ export async function POST(req: NextRequest) {
     await notifyPitchCorrected({
       companyId: mgr.companyId,
       repId: pitch.repId,
+      pitchId: String(row.id),
       sessionId: row.session_id as string,
     // The rubric's own label, so the alert names the item the same way every other screen does.
     // Falls back to the raw id rather than blanking: an alert about "" is worse than a technical one.

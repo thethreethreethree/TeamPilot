@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { NotificationType } from "./rubric";
 import { managerChain, type Person } from "@/lib/coach/remote/access";
+import { repMaySeeScore } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
  * Gamification Phase 4 — manager notifications (in-app only). Exactly two triggers: a strong session (points at/above
@@ -285,6 +286,12 @@ export async function notifyCallScored(args: { companyId: string; sessionId: str
       .eq("id", args.sessionId)
       .maybeSingle();
     if (!s || !["phone", "video"].includes(String(s.context))) return false;
+    // 0401 (Gong F15.12): the alert carries the total, so it goes only to a rep who may see the score.
+    const may = await repMaySeeScore(admin, args.companyId, { sessionId: args.sessionId });
+    if (may !== true) {
+      if (may === null) console.error(`[gamification-notify] call_scored visibility unknown session=${args.sessionId}; not sent`);
+      return false;
+    }
     const { error } = await admin.from("manager_notifications").insert({
       company_id: args.companyId,
       recipient_id: s.agent_id,

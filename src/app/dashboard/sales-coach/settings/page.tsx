@@ -16,6 +16,7 @@ import { useToast } from "@/components/ui/toast";
 import { LearningModePanel } from "@/components/settings/LearningModePanel";
 import { ExperienceModePanel } from "@/components/settings/ExperienceModePanel";
 import { QuotaTargetPanel } from "@/components/sales-coach/QuotaTargetPanel";
+import { ScoreVisibilityPanel } from "@/components/sales-coach/ScoreVisibilityPanel";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { LoadingButton } from "@/components/sales-coach/ui/LoadingButton";
 import { DocUploadButton } from "@/components/sales-coach/DocUploadButton";
@@ -171,6 +172,8 @@ export default function SalesCoachSettingsPage() {
             {tab === "coaching" && isManager && ctx && (
               <div className="space-y-4">
                 <QuotaTargetPanel />
+                {/* Who sees each scorecard's results (RSS Phase 11, 0401; Gong F15.12) — an admin picks, others read. */}
+                <ScoreVisibilityPanel />
                 {/* Per-rep daily sales goal — the door tracker's target works back from it (9/2 door screen). */}
                 <RepGoalPanel />
                 <CorpusEditor />
