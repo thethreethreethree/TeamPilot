@@ -170,6 +170,20 @@ describe("the team cards", () => {
     render(<CoachAssessmentBoard />);
     expect(await screen.findByText(/are not attached to a rep/i)).toBeTruthy();
   });
+
+  // 0406 (Gong F15.12): pitches the company's score setting hides from this manager are said, never read as none.
+  it("says how many pitches the score visibility setting hides; an uncounted number says so", async () => {
+    respond(wire({ hiddenBySetting: 3 }));
+    andNotes();
+    render(<CoachAssessmentBoard />);
+    expect(await screen.findByText(/3 scored pitches are hidden from you by/i)).toBeTruthy();
+  });
+  it("an uncountable hidden number says it couldn't check", async () => {
+    respond(wire({ hiddenBySetting: null }));
+    andNotes();
+    render(<CoachAssessmentBoard />);
+    expect(await screen.findByText(/Couldn.t check whether any scores are hidden/i)).toBeTruthy();
+  });
 });
 
 describe("the reps table", () => {
