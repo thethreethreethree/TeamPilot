@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+// Score visibility (0401): stubbed; by default every score is visible to the caller.
+const scoreVis = vi.hoisted(() => ({ hidden: new Set<string>() }));
+vi.mock("@/lib/coach/pitchScore/scoreVisibility", async (orig) => ({
+  ...(await orig<typeof import("@/lib/coach/pitchScore/scoreVisibility")>()),
+  visiblePitchIds: vi.fn(async (_a: unknown, _v: string, ids: string[]) => new Set(ids.filter((i) => !scoreVis.hidden.has(String(i))))),
+}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
 vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRep: vi.fn(async () => true) }));
@@ -105,5 +111,16 @@ describe("a call hidden by a company phrase (0337)", () => {
     expect((await post({ sendToRep: true })).status).toBe(404);
     expect(commentRows()).toEqual([]);
     expect(db.rpcs.map((r) => r.fn)).toEqual(["rss_call_hidden_for"]);
+  });
+});
+
+describe("a score hidden by its scorecard's setting (0401)", () => {
+  it("a manager it's hidden from (admins only) can't comment — 404, nothing written", async () => {
+    scoreVis.hidden = new Set(["p1", "pitch-1"]);
+    const { visiblePitchIds } = await import("@/lib/coach/pitchScore/scoreVisibility");
+    (visiblePitchIds as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(new Set());
+    expect((await post({ sendToRep: true })).status).toBe(404);
+    expect(commentRows()).toEqual([]);
+    scoreVis.hidden = new Set();
   });
 });

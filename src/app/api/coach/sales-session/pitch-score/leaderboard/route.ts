@@ -9,7 +9,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { readPitchPeriod } from "@/lib/coach/pitchScore/readPitchPeriod";
 import { buildPitchLeaderboard, standingOf, gapsAround } from "@/lib/coach/pitchScore/leaderboard";
 import type { CallModule } from "@/lib/coach/sessionContext";
-import { companyVisibility, repSeesOwn, scorecardOf, visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
+import { companyVisibility, repSeesOwn, visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
  * GET /api/coach/sales-session/pitch-score/leaderboard?period=week|month|all
@@ -114,8 +114,9 @@ export async function GET(req: NextRequest) {
       const ok = await visiblePitchIds(admin, ctx.userId, pitches.map((p) => String(p.id)));
       pitches = pitches.filter((p) => ok.has(String(p.id)));
     } else {
+      // Each board is one channel's (Sales Coach in person, Remote Sales phone and video), so one scorecard (0402).
       const vis = await companyVisibility(admin, companyId);
-      pitches = pitches.filter((p) => repSeesOwn(vis[scorecardOf(p.rubricVersion)]));
+      if (!repSeesOwn(vis[scope === "remote_sales" ? "remote" : "door"])) pitches = [];
     }
   } catch (e) {
     console.error(`[pitch-leaderboard] visibility read failed: ${e instanceof Error ? e.message : e}`);

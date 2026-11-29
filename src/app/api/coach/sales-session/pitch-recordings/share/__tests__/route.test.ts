@@ -2,6 +2,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /** POST pitch-recordings/share, the manager's "ask to save as a team example" path — 0337 (F33.8): a call a company
  *  phrase hid from the manager can't be asked about; a failed hide check writes nothing. */
+// Score visibility (0401): stubbed; by default every score is visible to the caller.
+const scoreVis = vi.hoisted(() => ({ hidden: new Set<string>() }));
+vi.mock("@/lib/coach/pitchScore/scoreVisibility", async (orig) => ({
+  ...(await orig<typeof import("@/lib/coach/pitchScore/scoreVisibility")>()),
+  visiblePitchIds: vi.fn(async (_a: unknown, _v: string, ids: string[]) => new Set(ids.filter((i) => !scoreVis.hidden.has(String(i))))),
+}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "m1", companyId: "co1", isAdmin: false })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));

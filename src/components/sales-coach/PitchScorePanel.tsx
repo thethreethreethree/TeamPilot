@@ -8,7 +8,7 @@ import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import type { SalesContext } from "@/lib/coach/sessionContext";
 import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
-import { scorecardOf, VISIBILITY_BADGE, VISIBILITY_LABEL, type ScoreVisibility } from "@/lib/coach/pitchScore/scoreVisibility";
+import { VISIBILITY_BADGE, VISIBILITY_LABEL, type ScoreVisibility } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
  * The Pitch Score, on the session it came from.
@@ -68,16 +68,10 @@ export function PitchScorePanel({
         });
         return;
       }
-      const body = (await res.json()) as { pitch: StoredPitch | null; hidden?: { visibility: ScoreVisibility } };
+      const body = (await res.json()) as { pitch: StoredPitch | null; visibility?: ScoreVisibility; hidden?: { visibility: ScoreVisibility } };
       setState(body.pitch ? { kind: "scored", pitch: body.pitch } : body.hidden ? { kind: "hidden", visibility: body.hidden.visibility } : { kind: "unscored" });
-      if (body.pitch) {
-        // The badge: who else sees this score, when its scorecard is set to something other than today's rule (0401).
-        fetch("/api/coach/sales-session/score-visibility")
-          .then((r) => (r.ok ? r.json() : Promise.reject(new Error("visibility"))))
-          .then((v: { settings?: Record<string, ScoreVisibility> } | null) => { const lvl = v?.settings?.[scorecardOf(body.pitch!.rubricVersion)]; setBadge(lvl ? VISIBILITY_BADGE[lvl] ?? null : null); })
-          // A failed read is not "unrestricted": say it couldn't be checked.
-          .catch(() => setBadge("Couldn't check who else sees this score."));
-      }
+      // The badge: who sees this score, when its scorecard (the call's channel) isn't on today's rule (0401/0402).
+      setBadge(body.visibility ? VISIBILITY_BADGE[body.visibility] ?? null : null);
     } catch {
       setState({ kind: "failed", message: "Could not load this pitch's score.", retryable: true });
     }

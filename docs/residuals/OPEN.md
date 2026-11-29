@@ -752,3 +752,6 @@ founder decision, 12 open and buildable now.
 - [ ] 2026-11-28 · rss-p11 · the public read API (v1/scores) and the score webhook send scores whatever a scorecard's
       visibility is: both are the company's own integrations, set up by a company admin (who sees every level). If a
       company wants "admins only" to reach integrations too, that's a per-key scope to add.
+- [ ] 2026-11-29 · rss-p11 review · under "admins only", a non-admin manager's Coach Assessment board shows those reps
+      as having no pitches (it counts what it can see) instead of saying the scores are hidden. Worth a line on the
+      board when a company first sets a restricted level.

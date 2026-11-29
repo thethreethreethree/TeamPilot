@@ -161,8 +161,7 @@ describe("a failed scoring run says WHICH failure", () => {
 // Gong F15.12 (0401): who sees a scorecard's results.
 describe("score visibility", () => {
   it("a restricted result carries a badge saying who sees it", async () => {
-    visibility.settings = { door: "managers", remote: "rep_and_managers" };
-    respond({ ok: true, body: { pitch: SCORED } });
+    respond({ ok: true, body: { pitch: SCORED, visibility: "managers" } });
     render(<PitchScorePanel sessionId="s1" />);
     expect(await screen.findByText(/Managers only — the rep doesn't see this score/)).toBeTruthy();
   });

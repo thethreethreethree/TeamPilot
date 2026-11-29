@@ -13,7 +13,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { archivePitchScore } from "@/lib/coach/pitchScore/scoreHistory";
 import { resolveScoreRequest, RescoreRefused } from "@/lib/coach/remote/rescore";
 import { recordAudit } from "@/lib/audit/recordAudit";
-import { companyVisibility, scorecardOf, visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
+import { companyVisibility, scorecardOfChannel, visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
  * POST /api/coach/sales-session/pitch-score  { sessionId }
@@ -226,6 +226,12 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // 0402 (review): a first score on a scorecard hidden from the caller (a rep under "managers only", a manager under
+  // "admins only") is stored, but its numbers don't come back to them.
+  const seesIt = await visiblePitchIds(createAdminClient(), auth.user.id, [String(outcome.pitchId)]).then((v) => v.size > 0, () => false);
+  if (!seesIt) {
+    return NextResponse.json({ pitchId: outcome.pitchId, hidden: true, rescored: decision.archiveFirst });
+  }
   return NextResponse.json({
     pitchId: outcome.pitchId,
     score: outcome.score,
@@ -261,21 +267,25 @@ export async function GET(req: NextRequest) {
   // re-score of a pitch that may already be scored (2026-10-08, PitchScoreReadError).
   try {
     const pitch = await readPitchScore(sessionId, supabase);
-    if (pitch) return NextResponse.json({ pitch });
-    // 0401 (Gong F15.12): none visible may mean "scored, but its scorecard hides results from you". Said, so the panel
-    // doesn't read it as unscored and offer a scoring run. Existence only — no number leaves.
+    // 0401/0402 (Gong F15.12): the setting for this call's scorecard (its channel) — the panel's badge, and, when no
+    // score is visible, whether one exists but is hidden from the caller (said, so the panel doesn't offer a scoring
+    // run; existence only, no number). The session was opened through the caller's own access above (getSession).
     const companyId = await callerCompanyId(supabase, auth.user.id);
-    if (!companyId) return NextResponse.json({ pitch: null });
-    const { data: hiddenRow, error: hErr } = await createAdminClient().from("pitch_scores").select("rubric_version").eq("company_id", companyId).eq("session_id", sessionId).maybeSingle();
-    if (hErr) return NextResponse.json({ error: "Couldn't read this pitch's score right now." }, { status: 500 });
-    if (!hiddenRow) return NextResponse.json({ pitch: null });
+    if (!companyId) return NextResponse.json({ pitch });
+    const admin = createAdminClient();
+    const [{ data: call, error: cErr }, { data: row, error: hErr }] = await Promise.all([
+      admin.from("coaching_sessions").select("context").eq("company_id", companyId).eq("id", sessionId).maybeSingle(),
+      pitch ? Promise.resolve({ data: null, error: null }) : admin.from("pitch_scores").select("id").eq("company_id", companyId).eq("session_id", sessionId).maybeSingle(),
+    ]);
+    if (cErr || hErr) return NextResponse.json({ error: "Couldn't read this pitch's score right now." }, { status: 500 });
     let visibility: string;
     try {
-      visibility = (await companyVisibility(createAdminClient(), companyId))[scorecardOf(hiddenRow.rubric_version as string | null)];
+      visibility = (await companyVisibility(admin, companyId))[scorecardOfChannel((call as { context?: string } | null)?.context)];
     } catch {
       return NextResponse.json({ error: "Couldn't read this pitch's score right now." }, { status: 500 });
     }
-    return NextResponse.json({ pitch: null, hidden: { visibility } });
+    if (pitch) return NextResponse.json({ pitch, visibility });
+    return NextResponse.json(row ? { pitch: null, hidden: { visibility } } : { pitch: null });
   } catch (err) {
     if (!(err instanceof PitchScoreReadError)) throw err;
     return NextResponse.json({ error: "Couldn't read this pitch's score right now." }, { status: 500 });

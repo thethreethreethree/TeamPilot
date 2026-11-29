@@ -109,7 +109,8 @@ A company admin sets, per scorecard (rubric version), who sees its results: **th
 (today's rule, the default), **everyone in the company**, **managers and above** (not the scored rep), or **company
 admins only** (Gong's "scorer only": an AI score has no person who scored it, so it goes to the admins, who manage the
 setting). The setting is append-only (the latest is in force) and applies to every result of that scorecard, past and
-future. One database function decides; the row policies on scores call it and every server read of scores asks it,
+future. A call's scorecard is its channel (in person; phone & video — review 0402), and what is built from the scores
+follows the setting too: the scored recordings list and the patterns. One database function decides; the row policies on scores call it and every server read of scores asks it,
 so no screen re-derives the rule (§2.2). A result someone can't see is left out; a restricted result a person can see
 carries a badge saying who else can. Not built: a per-call override by a manual scorer (Gong lets one; our manual path
 is a manager's logged correction of an AI score, not a separate score).

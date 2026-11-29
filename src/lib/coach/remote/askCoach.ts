@@ -95,7 +95,8 @@ const GRADE_WORD: Record<StoredPitch["elements"][number]["grade"], string> = { h
 /** The stored verdict as plain lines for the model. Pure; formats only — every number is the stored one. */
 export function scorecardText(label: string, pitch: StoredPitch | null | "unreadable"): string {
   if (pitch === "unreadable") return `=== Scorecard: ${label} — could not be read right now ===`;
-  if (!pitch) return `=== Scorecard: ${label} — not scored ===`;
+  // Not "not scored" (review 2026-11-28): a score hidden from the asker by its scorecard's setting (0401) reads null too.
+  if (!pitch) return `=== Scorecard: ${label} — no score you can see (not scored, or hidden from you by a company setting) ===`;
   const out = [
     `=== Scorecard: ${label} — ${pitch.total} points${pitch.band ? ` (${pitch.band})` : ""}${pitch.qualifying ? "" : `, not qualifying: ${pitch.notQualifyingReason ?? "no reason stored"}`} ===`,
   ];

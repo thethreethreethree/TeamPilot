@@ -177,6 +177,19 @@ describe("what gets written", () => {
   });
 });
 
+// 0402 (review): a first score on a scorecard hidden from the caller is stored, but its numbers don't come back.
+describe("a first score the caller may not see", () => {
+  it("is stored; the response says hidden and carries no score", async () => {
+    const { visiblePitchIds } = await import("@/lib/coach/pitchScore/scoreVisibility");
+    (visiblePitchIds as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(new Set());
+    const res = await POST(postReq());
+    const body = await res.json();
+    expect(storePitchScore).toHaveBeenCalled();
+    expect(body.hidden).toBe(true);
+    expect(body.score).toBeUndefined();
+  });
+});
+
 describe("the outcome vocabularies differ", () => {
   it.each(["sold", "follow_up", "no_sale"])("passes %s through", async (outcome) => {
     asMock(getSession).mockResolvedValue({ ...SESSION, outcome });

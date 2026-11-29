@@ -57,8 +57,10 @@ export function ScoreVisibilityPanel() {
         <h2 className="text-sm font-semibold text-primary">Who sees scores</h2>
       </div>
       <p className="text-xs text-secondary leading-relaxed">
-        For each scorecard, who can see its results — past and future. It applies on every screen: the score panel, boards,
-        search, disputes, Ask and alerts. {canEdit ? "" : "Only a company admin can change it."}
+        For each scorecard, who can see its results — past and future. A call&apos;s scorecard is its channel (in person, or
+        phone &amp; video). It applies on every screen: the score panel, boards, search, disputes, Ask and alerts — and to
+        what is built from the scores, so the scored recordings list and the patterns follow it too (the calls themselves
+        stay in each rep&apos;s history). {canEdit ? "" : "Only a company admin can change it."}
       </p>
       {failed ? (
         <p className="text-xs text-secondary">

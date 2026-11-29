@@ -257,11 +257,16 @@ async function scoreSessionOrThrow(args: {
   }
 
   if (skipIfScored) {
-    const { data: existing } = await db
+    // Existence only, with the service role pinned to the company (review 2026-11-28): through the caller's client a
+    // score hidden from them by its scorecard's setting (0401) reads as "not scored", and a re-run (finalize retried,
+    // a transcript relabelled) would re-grade and replace it unarchived. A failed read is not "not scored" either.
+    const { data: existing, error: existErr } = await createAdminClient()
       .from("pitch_scores")
       .select("id")
+      .eq("company_id", args.companyId)
       .eq("session_id", sessionId)
       .maybeSingle();
+    if (existErr) throw new Error(`existing-score read failed: ${existErr.message}`);
     if (existing?.id) return { ok: true, pitchId: String(existing.id), alreadyScored: true };
   }
 

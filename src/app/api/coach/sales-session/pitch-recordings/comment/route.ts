@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { notifyCommentMention, notifyRecordingEvent } from "@/lib/coach/recordings/notifyRecording";
 import { treeAllowsRep } from "@/lib/api/treeAccess";
+import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
  * POST /api/coach/sales-session/pitch-recordings/comment — guide Step 4, item 6.
@@ -85,6 +86,11 @@ export async function POST(req: NextRequest) {
   if (!(await treeAllowsRep(req, String(pitch.rep_id)))) {
     return NextResponse.json({ error: "Recording not found." }, { status: 404 });
   }
+  // 0401 (Gong F15.12): a score this manager may not see (its scorecard set to admins only) can't be commented on or
+  // shared by them. The database's verdict; a failed check is a 500.
+  const seeable = await visiblePitchIds(admin, manager.userId, [String(pitch.id)]).then((v) => v.size > 0, () => null);
+  if (seeable === null) return NextResponse.json({ error: "Couldn't check this recording. Try again." }, { status: 500 });
+  if (!seeable) return NextResponse.json({ error: "Recording not found." }, { status: 404 });
   // 0337: a call a company phrase hid from this manager can't be commented on, shared or corrected — they can't open
   // it. The database's verdict (hiddenFrom); a failed check is a 500, never a write to a call it couldn't clear.
   if (pitch.session_id) {
