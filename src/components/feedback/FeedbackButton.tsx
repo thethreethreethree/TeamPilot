@@ -87,7 +87,7 @@ export function FeedbackButton() {
   // end-user should never see (audit V5 2026-07-22). It can't escape the root layout, so suppress here.
   if (isEmbeddedWidgetRoute(pathname)) return null;
   // A call shared with a customer (/share) shows only the call — no ELOSTATE feedback (review 2026-11-29).
-  if (pathname === "/share") return null;
+  if (pathname === "/share" || pathname === "/embed" || pathname.startsWith("/embed/")) return null;
 
   // On the landing page the top-right nav now renders an inline
   // "Feedback" link next to Sign in / Request access per user

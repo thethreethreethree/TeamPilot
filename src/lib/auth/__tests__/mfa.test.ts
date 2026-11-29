@@ -22,7 +22,8 @@ describe("mfaVerdict", () => {
 describe("what a held session can still reach", () => {
   it("the code screen, its API, sign-in and the health check", () => {
     for (const p of ["/login/verify", "/login", "/sales-coach/login", "/api/auth/sign-in", "/api/me/mfa/verify", "/api/health", "/share", "/api/share"]) expect(isMfaExempt(p)).toBe(true);
-    for (const p of ["/shared", "/api/share/x", "/share/x"]) expect(isMfaExempt(p)).toBe(false);
+    for (const p of ["/shared", "/api/share/x", "/share/x", "/embed/call/x"]) expect(isMfaExempt(p)).toBe(false);
+    expect(isMfaExempt("/embed")).toBe(true);
   });
   it("nothing else — including enrolling or removing an authenticator", () => {
     for (const p of ["/dashboard", "/api/coach/remote/prospects", "/api/me/mfa", "/api/team/mfa-reset", "/api/me/mfa/verify/x"]) expect(isMfaExempt(p)).toBe(false);

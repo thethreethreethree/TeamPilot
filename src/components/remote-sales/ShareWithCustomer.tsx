@@ -8,8 +8,10 @@ import { Copy, Link2 } from "lucide-react";
  * revoke, and how often each link was opened. Switched off platform-wide until the recording-notice wording (D11) is
  * settled — then this says so and nothing can be made. A clip shares the transcript only. Shown to the call's rep and
  * company admins (the route answers 404 to anyone else, and this hides).
+ * Embeds (0405, F9.14): a player-only link to put the recording in another site's page, and the internal embed code
+ * (plays for someone signed in who may see the call) — under the same switch.
  */
-type Link = { id: string; clip: { startMs: number; endMs: number } | null; expiresAt: string; revokedAt: string | null; createdAt: string; views: number; lastViewedAt: string | null };
+type Link = { id: string; kind?: "link" | "player"; clip: { startMs: number; endMs: number } | null; expiresAt: string; revokedAt: string | null; createdAt: string; views: number; lastViewedAt: string | null };
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 const toMs = (s: string) => {
   const m = /^(\d{1,3}):([0-5]\d)$/.exec(s.trim());
@@ -22,6 +24,8 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [made, setMade] = useState<string | null>(null);
+  const [kind, setKind] = useState<"link" | "player">("link");
+  const [embedCode, setEmbedCode] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const load = useCallback(async () => {
     try {
@@ -39,14 +43,16 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
   const post = async (body: Record<string, unknown>) => {
     setMsg(null);
     const r = await fetch(`/api/coach/remote/${sessionId}/share-links`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const j = (await r.json().catch(() => ({}))) as { error?: string; url?: string };
+    const j = (await r.json().catch(() => ({}))) as { error?: string; url?: string; embedCode?: string };
     if (!r.ok) return setMsg(j.error ?? "Couldn't do that.");
     if (j.url) setMade(j.url);
+    setEmbedCode(j.embedCode ?? null);
     void load();
   };
   if (state === null || state === "hidden") return null;
   if (state === "failed") return <p className="text-xs text-secondary">Couldn&apos;t load this call&apos;s share links.</p>;
-  const clip = from.trim() || to.trim() ? { startMs: toMs(from), endMs: toMs(to) } : null;
+  const clip = kind === "player" ? null : from.trim() || to.trim() ? { startMs: toMs(from), endMs: toMs(to) } : null;
+  const internalEmbed = typeof window === "undefined" ? "" : `<iframe src="${window.location.origin}/embed/call/${sessionId}" width="100%" height="420" style="border:0" title="Call"></iframe>`;
   const clipBad = clip !== null && (clip.startMs === null || clip.endMs === null || clip.endMs <= clip.startMs);
   return (
     <section aria-label="Share with the customer" className="rounded-xl border border-default bg-surface p-3 text-xs">
@@ -56,11 +62,15 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
       ) : (
         <>
           <p className="mt-1 text-secondary">A link anyone with it can open, signed out, until it expires or you revoke it. A clip shares its transcript only; a whole call includes the recording unless part of it was trimmed.</p>
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-secondary" role="radiogroup" aria-label="What to make">
+            <label className="flex items-center gap-1"><input type="radio" name={`kind-${sessionId}`} checked={kind === "link"} onChange={() => setKind("link")} /> A link (transcript, and the recording)</label>
+            <label className="flex items-center gap-1"><input type="radio" name={`kind-${sessionId}`} checked={kind === "player"} onChange={() => setKind("player")} /> A player for another site (the recording only)</label>
+          </div>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-secondary">
-            Clip (optional) <input value={from} onChange={(e) => setFrom(e.currentTarget.value)} placeholder="m:ss" aria-label="Clip from" className="w-16 rounded border border-default bg-base px-1.5 py-0.5 text-primary" />
+            {kind === "link" && <>Clip (optional) <input value={from} onChange={(e) => setFrom(e.currentTarget.value)} placeholder="m:ss" aria-label="Clip from" className="w-16 rounded border border-default bg-base px-1.5 py-0.5 text-primary" />
             to <input value={to} onChange={(e) => setTo(e.currentTarget.value)} placeholder="m:ss" aria-label="Clip to" className="w-16 rounded border border-default bg-base px-1.5 py-0.5 text-primary" />
-            · expires in <input type="number" min={1} max={90} value={days} onChange={(e) => setDays(Math.min(90, Math.max(1, Math.round(Number(e.currentTarget.value) || 1))))} aria-label="Expires in days" className="w-14 rounded border border-default bg-base px-1.5 py-0.5 text-primary" /> days
-            <button type="button" disabled={clipBad} onClick={() => void post({ days, ...(clip ? { startMs: clip.startMs, endMs: clip.endMs } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Make a link</button>
+            ·</>} expires in <input type="number" min={1} max={90} value={days} onChange={(e) => setDays(Math.min(90, Math.max(1, Math.round(Number(e.currentTarget.value) || 1))))} aria-label="Expires in days" className="w-14 rounded border border-default bg-base px-1.5 py-0.5 text-primary" /> days
+            <button type="button" disabled={clipBad} onClick={() => void post({ days, kind, ...(clip ? { startMs: clip.startMs, endMs: clip.endMs } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{kind === "player" ? "Make a player" : "Make a link"}</button>
           </div>
           {clipBad && <p className="mt-1 text-amber-700 dark:text-amber-300">Give the clip as m:ss to m:ss, the end after the start.</p>}
         </>
@@ -72,6 +82,22 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
           <span className="text-muted">Shown once: only a fingerprint of it is kept.</span>
         </p>
       )}
+      {made && embedCode && (
+        <p className="mt-1 flex flex-wrap items-center gap-2">
+          <code className="break-all text-primary">{embedCode}</code>
+          <button type="button" onClick={() => void navigator.clipboard.writeText(embedCode).catch(() => setMsg("Couldn't copy — select the code instead."))} className="inline-flex items-center gap-1 rounded border border-default px-1.5 py-0.5"><Copy className="h-3 w-3" aria-hidden /> Copy embed code</button>
+        </p>
+      )}
+      {state.enabled && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-secondary">Embed in your team&apos;s wiki</summary>
+          <p className="mt-1 text-secondary">Plays for people signed in to EloState who may see this call. A wiki on another site usually can&apos;t pass on their sign-in, so there it shows &quot;Open this call in EloState&quot; instead.</p>
+          <p className="mt-1 flex flex-wrap items-center gap-2">
+            <code className="break-all text-primary">{internalEmbed}</code>
+            <button type="button" onClick={() => void navigator.clipboard.writeText(internalEmbed).catch(() => setMsg("Couldn't copy — select the code instead."))} className="inline-flex items-center gap-1 rounded border border-default px-1.5 py-0.5"><Copy className="h-3 w-3" aria-hidden /> Copy</button>
+          </p>
+        </details>
+      )}
       {msg && <p className="mt-1 text-amber-700 dark:text-amber-300">{msg}</p>}
       {state.links.length > 0 && (
         <ul className="mt-2 space-y-1">
@@ -79,7 +105,7 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
             const expired = Date.parse(l.expiresAt) <= Date.now();
             return (
               <li key={l.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-default p-2">
-                <span className="text-primary">{l.clip ? `Clip ${mmss(l.clip.startMs)}–${mmss(l.clip.endMs)}` : "Whole call"}</span>
+                <span className="text-primary">{l.kind === "player" ? "Player" : l.clip ? `Clip ${mmss(l.clip.startMs)}–${mmss(l.clip.endMs)}` : "Whole call"}</span>
                 <span className="text-muted">{l.revokedAt ? "revoked" : expired ? "expired" : `until ${new Date(l.expiresAt).toLocaleDateString()}`}</span>
                 <span className="text-secondary">opened {l.views} time{l.views === 1 ? "" : "s"}{l.lastViewedAt ? `, last ${new Date(l.lastViewedAt).toLocaleString()}` : ""}</span>
                 {!l.revokedAt && !expired && <button type="button" onClick={() => void post({ revoke: l.id })} className="ml-auto text-muted hover:text-primary">Revoke</button>}

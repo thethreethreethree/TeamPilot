@@ -771,3 +771,10 @@ founder decision, 12 open and buildable now.
 - [ ] 2026-11-29 · rss-p13 review · rule limits: short IDs without an ID word ("id 1234" is caught; "it's 1234" isn't),
       spoken ZIPs and 7-digit phone numbers aren't caught; promo codes like SAVE2024 are removed. Names and conditions
       need a model pass (PROPOSAL).
+
+## Filed by RSS phase 10b (2026-11-29: call embeds, switched off)
+
+- [ ] 2026-11-29 · rss-p10b · embeds are under the same switch as share links (EXTERNAL_SHARING_ENABLED, after D11).
+- [ ] 2026-11-29 · rss-p10b · FOUNDER DECISION if wanted: the internal embed can't play inside a wiki on another site,
+      because the browser doesn't send the EloState sign-in to that frame (it shows "Open this call in EloState").
+      Making it play there needs a cross-site sign-in cookie or the browser's storage-access prompt — a security trade.

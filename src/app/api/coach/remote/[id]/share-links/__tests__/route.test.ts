@@ -7,6 +7,8 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => st.ctx) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => {}) }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async () => st.hidden) }));
+const play = vi.hoisted(() => ({ ok: true as boolean | null }));
+vi.mock("@/lib/coach/remote/sharedCall", () => ({ callPlayable: vi.fn(async () => play.ok) }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
@@ -63,5 +65,18 @@ describe("making a share link", () => {
     st.session = { id: S, agent_id: "rep-1", context: "phone", session_kind: "sales", status: "active" };
     expect((await post({ days: 7 })).status).toBe(409);
     expect(st.inserts).toEqual([]);
+  });
+  // 0405 (F9.14): a player for another site's page.
+  it("a player: the whole call only, a playable recording only; its embed code points at /embed", async () => {
+    expect((await post({ days: 7, kind: "player", startMs: 0, endMs: 5000 })).status).toBe(400);
+    play.ok = false;
+    expect((await post({ days: 7, kind: "player" })).status).toBe(409);
+    play.ok = null;
+    expect((await post({ days: 7, kind: "player" })).status).toBe(500);
+    play.ok = true;
+    const j = await (await post({ days: 7, kind: "player" })).json();
+    expect(j.url).toMatch(/\/embed#[A-Za-z0-9_-]{32}$/);
+    expect(j.embedCode).toContain("<iframe");
+    expect((st.inserts.at(-1) as Record<string, unknown>).kind).toBe("player");
   });
 });

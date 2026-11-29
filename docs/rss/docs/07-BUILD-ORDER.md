@@ -103,6 +103,16 @@ off** platform-wide until the recording-notice wording (D11) is settled: nothing
 erased, can't be shared and its links stop.
 **Looked at:** with sharing off, the share button explains why; on a preview with it on, a link opens the clip signed out.
 
+## Phase 10b — Call embeds (founder picker 2026-11-29 "Call embeds, switched off")
+
+Apply `0405`. Under the same switch as share links (D11): a **player** link — the whole recording only, for another
+site's page (never a clip; only for a call with a recording and no active trims), with an embed code; and the
+**internal embed** code — the call in a frame for someone signed in to EloState who may see it, read through their own
+access. A browser doesn't pass the EloState sign-in to a frame inside another site, so there the internal embed says so
+and offers "Open this call in EloState" (nothing about the call shows). Only `/embed` pages may be framed by other sites.
+**Looked at:** with sharing on, a player plays in a test page; the internal embed plays on our own site and offers
+"Open in EloState" inside another site.
+
 ## Phase 11 — Score visibility (founder picker 2026-11-29 "Score visibility")
 
 A company admin sets, per scorecard (rubric version), who sees its results: **the scored rep and their managers**

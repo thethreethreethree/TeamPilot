@@ -144,6 +144,13 @@ Every feature in the Remote Sales System, tagged:
 | Share a call or clip with a customer by link (expiry, revoke, token hashed), signed-out page with transcript and audio; a hidden or erased call can't be shared | DESIGNED, off (D11) | F9.11 Lack | 0399, `/share#<token>` |
 | Views of a shared link counted for the rep (how many, last) — no viewer details kept | DESIGNED, off (D11) | F9.12 Lack | 0399 |
 
+## Phase 10b — Call embeds
+
+| Feature | Tag | Gong | Where |
+|---|---|---|---|
+| Player-only link with an embed code (whole recording; untrimmed calls only) | DESIGNED, off (D11) | F9.14 | 0405, `/embed#<token>` |
+| Internal embed for signed-in, allowed viewers; "Open in EloState" where a site can't pass the sign-in | DESIGNED, off (D11) | F9.14 | `/embed/call/[id]` |
+
 ## Phase 9 — Reach
 
 | Feature | Tag | Gong | Where |

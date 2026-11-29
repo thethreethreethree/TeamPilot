@@ -93,8 +93,19 @@ const nextConfig: NextConfig = {
       {
         // Every route EXCEPT the embeddable C.A.R.E widget gets the full set
         // (incl. X-Frame-Options: SAMEORIGIN for clickjacking protection).
-        source: "/((?!widget/care/).*)",
+        source: "/((?!widget/care/|embed$|embed/).*)",
         headers: SECURITY_HEADERS,
+      },
+      {
+        // Call embeds (RSS Phase 10b, F9.14) are DESIGNED to be framed in another site's page (a wiki, a CRM): no
+        // X-Frame-Options, and frame-ancestors open. They hold no action but play and "open in EloState" (a new tab),
+        // so being framed can't be used to make a viewer do anything; who may see what is decided by the API.
+        source: "/embed",
+        headers: [...BASE_SECURITY_HEADERS, { key: "Content-Security-Policy", value: "frame-ancestors *" }],
+      },
+      {
+        source: "/embed/:path*",
+        headers: [...BASE_SECURITY_HEADERS, { key: "Content-Security-Policy", value: "frame-ancestors *" }],
       },
       {
         // The C.A.R.E widget is DESIGNED to be iframe-embedded on customers'

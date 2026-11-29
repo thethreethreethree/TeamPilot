@@ -11,6 +11,7 @@ import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { newShareToken, sharingEnabled, SHARING_OFF_MESSAGE } from "@/lib/coach/remote/shareLinks";
 import { siteUrl } from "@/lib/siteUrl";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { callPlayable } from "@/lib/coach/remote/sharedCall";
 
 /**
  * /api/coach/remote/[id]/share-links — a call's customer share links (RSS Phase 10, 0399; Gong F9.11, F9.12).
@@ -23,7 +24,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
  * Service role after the explicit check (the rep or an admin, in their company); every statement pinned to it.
  */
 const Body = z.union([
-  z.object({ startMs: z.number().int().min(0).optional(), endMs: z.number().int().min(1).optional(), days: z.number().int().min(1).max(90) }),
+  z.object({ startMs: z.number().int().min(0).optional(), endMs: z.number().int().min(1).optional(), days: z.number().int().min(1).max(90), kind: z.enum(["link", "player"]).optional() }),
   z.object({ revoke: z.string().uuid() }),
 ]);
 
@@ -47,14 +48,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if ("res" in g) return g.res;
   const { ctx, admin } = g;
   // Every link with its count (0400, review 2026-11-29): a capped read hid older links and cut counts short.
-  type Row = { id: string; start_ms: number | null; end_ms: number | null; expires_at: string; revoked_at: string | null; created_at: string; views: number | string; last_viewed_at: string | null };
+  type Row = { id: string; kind?: string; start_ms: number | null; end_ms: number | null; expires_at: string; revoked_at: string | null; created_at: string; views: number | string; last_viewed_at: string | null };
   const listed = await fetchAllPagedResult<Row>((from, to) => admin.rpc("rss_share_link_list", { p_company: ctx.companyId, p_session: id }).range(from, to));
   if (listed.error) return NextResponse.json({ error: "Couldn't load the share links." }, { status: 500 });
   return NextResponse.json({
     enabled: sharingEnabled(),
     offMessage: sharingEnabled() ? null : SHARING_OFF_MESSAGE,
     links: (listed.data ?? []).map((l) => ({
-      id: l.id, clip: l.start_ms === null ? null : { startMs: l.start_ms, endMs: l.end_ms }, expiresAt: l.expires_at, revokedAt: l.revoked_at, createdAt: l.created_at,
+      id: l.id, kind: l.kind === "player" ? "player" : "link", clip: l.start_ms === null ? null : { startMs: l.start_ms, endMs: l.end_ms }, expiresAt: l.expires_at, revokedAt: l.revoked_at, createdAt: l.created_at,
       views: Number(l.views) || 0, lastViewedAt: l.last_viewed_at,
     })),
   });
@@ -91,17 +92,30 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   } catch {
     return NextResponse.json({ error: "Couldn't check the call. Nothing was shared." }, { status: 500 });
   }
+  // A player link (0405, F9.14) is the whole recording only: never a clip, and only for a call that can be played
+  // outside its page (a recording, no active trims) — the same reading the link will serve (readSharedCall).
+  const kind = body.kind ?? "link";
+  if (kind === "player") {
+    if (body.startMs !== undefined) return NextResponse.json({ error: "A player plays the whole call; it can't be a clip." }, { status: 400 });
+    const playable = await callPlayable(admin, ctx.companyId, id);
+    if (playable === null) return NextResponse.json({ error: "Couldn't check the recording. Nothing was shared." }, { status: 500 });
+    if (!playable) return NextResponse.json({ error: "This call can't be played outside its page: it has no recording, or part of it is trimmed." }, { status: 409 });
+  }
   const { token, hash } = newShareToken();
   // A minute short of the full days: the database checks against its own clock (≤ 90 days), and the two may differ.
   const expires = new Date(Date.now() + body.days * 86_400_000 - 60_000).toISOString();
   const { data, error } = await admin.from("call_share_links").insert({
-    company_id: ctx.companyId, session_id: id, created_by: ctx.userId, token_hash: hash, start_ms: body.startMs ?? null, end_ms: body.endMs ?? null, expires_at: expires,
+    company_id: ctx.companyId, session_id: id, created_by: ctx.userId, token_hash: hash, kind, start_ms: body.startMs ?? null, end_ms: body.endMs ?? null, expires_at: expires,
   }).select("id").single();
   if (error || !data) {
     console.error(`[share-links] create failed session=${id}: ${error?.message}`);
     return NextResponse.json({ error: "Couldn't make the link." }, { status: 500 });
   }
-  await recordAudit(admin, { companyId: ctx.companyId, actorId: ctx.userId, action: "call.share_create", objectType: "coaching_session", objectId: id, meta: { linkId: data.id, clip: body.startMs !== undefined, days: body.days } });
+  await recordAudit(admin, { companyId: ctx.companyId, actorId: ctx.userId, action: "call.share_create", objectType: "coaching_session", objectId: id, meta: { linkId: data.id, kind, clip: body.startMs !== undefined, days: body.days } });
   // The token sits after "#": a browser never sends that part to a server, so it stays out of request logs.
+  if (kind === "player") {
+    const url = `${siteUrl()}/embed#${token}`;
+    return NextResponse.json({ id: data.id, url, embedCode: `<iframe src="${url}" width="100%" height="96" style="border:0" title="Call recording"></iframe>` });
+  }
   return NextResponse.json({ id: data.id, url: `${siteUrl()}/share#${token}` });
 }

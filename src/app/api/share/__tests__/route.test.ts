@@ -76,4 +76,14 @@ describe("a shared call", () => {
     const r = await POST(new NextRequest("http://x/api/share", { method: "POST", body: JSON.stringify({ token: "short" }) }));
     expect(r.status).toBe(410);
   });
+  // 0405 (F9.14): a player link is the recording only.
+  it("a player link: the recording and no lines; without a playable recording, 410", async () => {
+    st.link = { ...st.link!, kind: "player" };
+    const j = await (await get()).json();
+    expect(j.player).toBe(true);
+    expect(j.lines).toEqual([]);
+    expect(j.audioUrl).toBe("https://signed.example/s1");
+    st.trims = [{ id: "t1", start_ms: 0, end_ms: 1000 }];
+    expect((await get()).status).toBe(410);
+  });
 });

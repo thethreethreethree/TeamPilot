@@ -35,6 +35,8 @@ const WIDGET_HIDDEN_PREFIXES = [
   "/widget",
   // A call shared with a customer shows only the call (RSS Phase 10; review 2026-11-29).
   "/share",
+  // An embedded call is framed in someone else's page (RSS Phase 10b).
+  "/embed",
 ];
 
 /**
