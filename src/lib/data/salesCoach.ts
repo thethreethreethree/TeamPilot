@@ -536,7 +536,9 @@ export async function appendCue(args: {
   const base = {
     session_id: args.sessionId,
     mode: args.mode,
-    text: args.text,
+    // A cue can quote what the customer just said, so it is stored like a transcript line (review 2026-11-29): D15
+    // numbers, and the company's health-detail setting (0404).
+    text: transcriptTextForStorage(args.text, { health: await healthForSession(sb, args.sessionId) }),
     latency_ms: args.latencyMs ?? null,
   };
   let { data, error } = await sb

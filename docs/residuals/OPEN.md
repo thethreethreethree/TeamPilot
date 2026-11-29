@@ -766,8 +766,8 @@ founder decision, 12 open and buildable now.
 
 ## Filed by RSS phase 13 (2026-11-29: health-detail redaction) and its review
 
-- [ ] 2026-11-29 · rss-p13 review · a live cue's text (coaching_cues) is stored as the model wrote it; a cue that quotes a
-      customer's detail keeps it, with redaction on. Cue text could pass through the same helper.
+- [x] 2026-11-29 · rss-p13 review · a live cue's text (coaching_cues) is stored as the model wrote it — FIXED 2026-11-30:
+      appendCue stores it through transcriptTextForStorage (D15 and the health setting); the guard test lists it.
 - [ ] 2026-11-29 · rss-p13 review · rule limits: short IDs without an ID word ("id 1234" is caught; "it's 1234" isn't),
       spoken ZIPs and 7-digit phone numbers aren't caught; promo codes like SAVE2024 are removed. Names and conditions
       need a model pass (PROPOSAL).
