@@ -126,6 +126,18 @@ open). ELOSTATE's own background work (no company) isn't shown to anyone but the
 from the engine each call is attributed to; a test fails when a new engine has no name.
 **Looked at:** Protection → AI usage shows this month's features with their counts, or says nothing is recorded yet.
 
+## Phase 13 — Health-detail redaction (founder picker 2026-11-29 "Health-detail redaction")
+
+Apply `0404`. A company admin can switch on, per company (off by default), removing health-type personal details from
+new transcript lines, on top of today's number removal (D15): dates (written, numeric and spoken), ages, ID-like codes
+and numbers after an ID word, street addresses and ZIP codes given as such, email addresses and links, and a
+profession named about a person ("I'm a nurse"). Applied where every line is stored (the D15 helper), so the AI, search,
+exports and the call page never see them. Stated limits, on the setting itself: names and medical conditions aren't
+caught (they need a language model reading each line); the audio isn't changed; lines already stored stay as they
+are. If the setting can't be read when a line is stored, the line is redacted (keeping details a company asked to
+remove is the worse failure). The product makes no compliance claim about it (that wording is the founder's).
+**Looked at:** switch it on; a new call's "born March 3rd 1985, I'm a nurse at 12 Oak Street" reads with each part removed.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

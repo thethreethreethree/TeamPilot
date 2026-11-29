@@ -111,6 +111,7 @@ Append only. Never rewrite a row.
 | 2026-11-28 | Customer share links (F9.11, F9.12) | Built as Phase 10, switched off platform-wide (EXTERNAL_SHARING_ENABLED) until the D11 wording is settled; no consent claim on the page | Founder picker: "Customer share links (Recommended)" |
 | 2026-11-29 | Score visibility (F15.12) | Built as Phase 11: each scorecard sets who sees its results (everyone · the scored rep and their managers · managers and above · the scorer only); restricted results carry a badge; enforced in the database | Founder picker: "Score visibility (Recommended)" |
 | 2026-11-29 | AI usage meter (F28.1) | Built as Phase 12: company admins see AI use by month and feature (calls, tokens, audio minutes) from the existing ledger; no prices, credits or limits | Founder picker: "AI usage meter (Recommended)" |
+| 2026-11-29 | Health-detail redaction (F33.4) | Built as Phase 13: per company, off by default; rule-based (dates, ages, IDs, addresses, emails/links, professions) at the one storage helper; names and conditions not caught; no compliance claim | Founder picker: "Health-detail redaction (Recommended)" |
 
 ## Open questions
 

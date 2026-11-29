@@ -23,7 +23,11 @@ function files(dir: string, out: string[] = []): string[] {
 
 describe("transcript number redaction on every write path", () => {
   it("the helper removes a card number and leaves short numbers alone", () => {
-    expect(transcriptTextForStorage("my card is 4111 1111 1111 1111 and it costs 49.99")).toBe(`my card is ${REDACTED} and it costs 49.99`);
+    expect(transcriptTextForStorage("my card is 4111 1111 1111 1111 and it costs 49.99", { health: false })).toBe(`my card is ${REDACTED} and it costs 49.99`);
+  });
+  it("with the company's health setting on (0404), health details go too; off, they stay", () => {
+    expect(transcriptTextForStorage("born March 3rd 1985, card 4111 1111 1111 1111", { health: true })).toBe(`born [date removed], card ${REDACTED}`);
+    expect(transcriptTextForStorage("born March 3rd 1985", { health: false })).toBe("born March 3rd 1985");
   });
   it("every file that writes transcript text uses transcriptTextForStorage", () => {
     const root = process.cwd();

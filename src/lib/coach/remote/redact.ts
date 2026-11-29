@@ -12,6 +12,7 @@
  * not altered; lines already stored stay as they are (redaction is for new calls).
  */
 import { REDACTION } from "./decisions";
+import { redactHealthDetails } from "./redactHealth";
 
 export const REDACTED = "[number removed]";
 
@@ -99,7 +100,12 @@ export function redactSpokenNumbers(text: string, minDigits: number): string {
  * pass through this: appendTranscriptSegment (live lines), replaceSessionTranscript (uploaded recordings, recovery)
  * and the line-correction route (typed text). Before 2026-11-23 only the first did, so an uploaded call's card number
  * was stored in full. A guard test (transcriptRedactionGate) fails if a writer stops using it.
+ * `health` is the company's health-detail setting (0404, healthRedactionForStorage) — required, so no writer can
+ * forget to ask.
  */
-export function transcriptTextForStorage(text: string): string {
-  return REDACTION.enabled ? redactNumbers(redactSpokenNumbers(text, REDACTION.minDigits), REDACTION.minDigits) : text;
+export function transcriptTextForStorage(text: string, opts: { health: boolean }): string {
+  // Health details (0404, a company's own setting) first, so a date or an ID is labelled as what it is rather than
+  // as a removed number; then D15's numbers.
+  const t = opts.health ? redactHealthDetails(text) : text;
+  return REDACTION.enabled ? redactNumbers(redactSpokenNumbers(t, REDACTION.minDigits), REDACTION.minDigits) : t;
 }

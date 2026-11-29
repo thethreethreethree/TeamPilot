@@ -63,6 +63,6 @@ describe("numbers spoken as words (2026-11-23)", () => {
     expect(redactSpokenNumbers("it's forty one, eleven, eleven, eleven, eleven, eleven, eleven, eleven", 9)).toBe("it's [number removed]");
   });
   it("stored text gets both passes", () => {
-    expect(transcriptTextForStorage("card four one one one one one one one one and 4111 1111 1111 1111")).toBe("card [number removed] and [number removed]");
+    expect(transcriptTextForStorage("card four one one one one one one one one and 4111 1111 1111 1111", { health: false })).toBe("card [number removed] and [number removed]");
   });
 });

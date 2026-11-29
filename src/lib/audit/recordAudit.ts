@@ -54,6 +54,7 @@ export const AUDIT_ACTIONS = [
   "call.share_create",
   "call.share_revoke",
   "score.visibility_set",
+  "redaction.health_set",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

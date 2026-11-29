@@ -6,6 +6,8 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { transcriptTextForStorage } from "@/lib/coach/remote/redact";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { healthRedactionForStorage } from "@/lib/coach/remote/redactionSettings";
 
 /**
  * /api/coach/sales-session/:id/notes — the rep's notes on a call (2026-11-23; migration 0316; Gong F9.20; founder picker:
@@ -72,7 +74,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   const { data, error } = await db
     .from("call_notes")
-    .insert({ company_id: ctx.companyId, session_id: id, author_id: ctx.userId, at_ms: atMs, body: transcriptTextForStorage(text) })
+    .insert({ company_id: ctx.companyId, session_id: id, author_id: ctx.userId, at_ms: atMs, body: transcriptTextForStorage(text, { health: await healthRedactionForStorage(createAdminClient(), ctx.companyId) }) })
     .select("id")
     .maybeSingle();
   if (error || !data) {

@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+// Health-detail redaction (0404): the company's setting, off here (its rules are pinned in redactHealth.test).
+vi.mock("@/lib/coach/remote/redactionSettings", () => ({ healthRedactionForStorage: vi.fn(async () => false) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn() }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));

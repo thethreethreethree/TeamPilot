@@ -115,6 +115,13 @@ Every feature in the Remote Sales System, tagged:
 | Trim a section out of a recording | DESIGNED | F9.17 Lack | 0278 |
 | Number redaction in transcript and audio | DESIGNED, off (D15) | F33.3 Lack | `redaction.ts` |
 
+## Phase 13 — Health-detail redaction
+
+| Feature | Tag | Gong | Where |
+|---|---|---|---|
+| Per company, off by default: remove dates, ages, IDs, addresses, emails and links, professions from new lines | DESIGNED (founder picker 2026-11-29) | F33.4 | 0404, Protection |
+| Names and medical conditions (needs a model pass per line) | PROPOSAL (cost and accuracy; not built) | F33.4 | — |
+
 ## Phase 12 — AI usage meter
 
 | Feature | Tag | Gong | Where |

@@ -1134,6 +1134,12 @@ for (const [path] of FALSE_LIMIT_ALLOWLIST) {
 // scope rather than assuming this gate saw it.
 const DATA_SWALLOW_ALLOWLIST = new Map([
   [
+    "src/lib/data/salesCoach.ts::companyOfSession",
+    "0404: an unknown company is not \"no data\" here — healthRedactionForStorage treats a null company as REDACT, so a\n" +
+      "failed lookup removes health details from the line rather than keeping them (fail-closed). Rethrowing would lose\n" +
+      "the transcript line itself.",
+  ],
+  [
     "src/lib/data/care.ts::fetchCareCommandStats",
     "Supplementary Command-Center stat ROW, not a primary display. It already distinguishes the two states the\n" +
       "      honesty thesis cares about: null = couldn't-load, { hasActivity:false, ...0 } = genuine zero. The\n" +
@@ -2856,6 +2862,7 @@ const PAGING_UNIQUE_ALLOWLIST = new Map([
 // reads a call table under the hide rules (or events about a call) calls hiddenFrom /
 // hiddenInCompanyFrom / hiddenCallsForCompany, or is listed here with why no hidden call can reach a person.
 const HIDE_ROUTE_ALLOWLIST = new Map([
+  ["src/app/api/coach/sales-session/[id]/notes/route.ts", "the call is opened through the CALLER's client (getSession: RLS hides a hidden call → 404); the service role only reads the company's redaction setting (0404), never a call."],
   ["src/app/api/coach/sales-session/[id]/attribute-unlabelled/route.ts", "the call is opened through the CALLER's client first (getSession(id, db): RLS hides a hidden call → 404) and only its own rep may answer; the service role reads only counts (made by API, consent) and writes through the RPCs."],
   ["src/app/api/coach/remote/[id]/topic-sections/route.ts", "the call and its lines are opened through the CALLER's client (RLS hides a hidden call: getSession returns null → 404); the service role only WRITES the result event afterwards."],
   ["src/app/api/coach/remote/settings/vocabulary/reapply/route.ts", "company admins only (a hide never hides a call from an admin, 0337), and it returns counts only — no call, line or label reaches the person."],

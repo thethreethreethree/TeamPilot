@@ -6,6 +6,7 @@ import { createAdminClient as createServiceRoleClient } from "@/lib/supabase/adm
 import { selectWinningLines } from "@/lib/coach/v5/winningLines";
 import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
 import { transcriptTextForStorage } from "@/lib/coach/remote/redact";
+import { healthRedactionForStorage } from "@/lib/coach/remote/redactionSettings";
 import { applyCorrections, readCompanyCorrections, type Correction } from "@/lib/coach/remote/vocabulary";
 
 /**
@@ -32,6 +33,27 @@ async function correctionsForSession(sb: ReturnType<typeof createServiceRoleClie
   if (correctionsCache.size > 500) correctionsCache.clear();
   correctionsCache.set(sessionId, { at: Date.now(), list });
   return list;
+}
+
+/** A session's company, cached like its corrections (a live call stores a line every few seconds). */
+const sessionCompanyCache = new Map<string, string>();
+async function companyOfSession(sb: ReturnType<typeof createServiceRoleClient>, sessionId: string): Promise<string | null> {
+  const hit = sessionCompanyCache.get(sessionId);
+  if (hit) return hit;
+  try {
+    const { data, error } = await sb.from("coaching_sessions").select("company_id").eq("id", sessionId).maybeSingle();
+    const companyId = (data as { company_id?: string } | null)?.company_id;
+    if (error || !companyId) return null;
+    if (sessionCompanyCache.size > 2000) sessionCompanyCache.clear();
+    sessionCompanyCache.set(sessionId, companyId);
+    return companyId;
+  } catch {
+    return null;
+  }
+}
+/** Health-detail redaction for a session's lines (0404): the company's setting; unreadable → redacted. */
+async function healthForSession(sb: ReturnType<typeof createServiceRoleClient>, sessionId: string): Promise<boolean> {
+  return healthRedactionForStorage(sb as never, await companyOfSession(sb, sessionId));
 }
 
 /**
@@ -388,7 +410,7 @@ export async function appendTranscriptSegment(args: {
   endedAt?: string | null;
 }): Promise<TranscriptSegment | null> {
   const sb = createServiceRoleClient();
-  const corrections = await correctionsForSession(sb, args.sessionId);
+  const [corrections, health] = await Promise.all([correctionsForSession(sb, args.sessionId), healthForSession(sb, args.sessionId)]);
   const base = {
     session_id: args.sessionId,
     speaker: args.speaker,
@@ -396,7 +418,7 @@ export async function appendTranscriptSegment(args: {
     // this path, replaceSessionTranscript and the line-correction route (transcriptRedactionGate.test.ts).
     // 0354 (F8.9): then the company's known mis-hearings are replaced by their term — AFTER redaction (review
     // 2026-11-26), so a correction can neither hide a number from redaction nor have its own name redacted.
-    text: applyCorrections(transcriptTextForStorage(args.text), corrections),
+    text: applyCorrections(transcriptTextForStorage(args.text, { health }), corrections),
     seq: args.seq,
     spoken_at: args.spokenAt ?? null,
   };
@@ -466,7 +488,7 @@ export async function replaceSessionTranscript(
   }[]
 ): Promise<{ ok: boolean; count: number }> {
   const sb = createServiceRoleClient();
-  const corrections = await correctionsForSession(sb, sessionId);
+  const [corrections, health] = await Promise.all([correctionsForSession(sb, sessionId), healthForSession(sb, sessionId)]);
   const { data, error } = await sb.rpc("replace_session_transcript", {
     p_session_id: sessionId,
     // `spokenAt` is read by the RPC from 0249 onward. Sending it against a
@@ -477,7 +499,7 @@ export async function replaceSessionTranscript(
       speaker: s.speaker,
       // D15 applies here too (2026-11-23): this is the uploaded-recording and recovery path, and it used to store
       // the text exactly as heard.
-      text: applyCorrections(transcriptTextForStorage(s.text), corrections), // 0354: mis-hearings after redaction
+      text: applyCorrections(transcriptTextForStorage(s.text, { health }), corrections), // 0354: mis-hearings after redaction
       seq: s.seq,
       spokenAt: s.spokenAt ?? null,
       speakerId: s.speakerId ?? null,
