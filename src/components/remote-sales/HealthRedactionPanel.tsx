@@ -39,7 +39,7 @@ export function HealthRedactionPanel() {
       const d = (await r.json().catch(() => null)) as { error?: string } | null;
       if (!r.ok) return setNote({ ok: false, text: d?.error ?? "Couldn't save. Nothing changed." });
       setOn(next);
-      setNote({ ok: true, text: next ? "On: lines stored from now on lose these details." : "Off: new lines keep these details (numbers are still removed)." });
+      setNote({ ok: true, text: next ? "On: lines stored from within a minute lose these details." : "Off: within a minute, new lines keep these details (long numbers are still removed)." });
     } catch {
       setNote({ ok: false, text: "Couldn't save. Nothing changed." });
     } finally {
@@ -56,8 +56,9 @@ export function HealthRedactionPanel() {
       <div className="text-xs text-secondary leading-relaxed space-y-1">
         <p>
           Long numbers (cards, accounts) are always removed. With this on, new transcript lines also lose: dates (written,
-          typed or spoken), ages, ID numbers and codes, street addresses and ZIP codes, email addresses and links, and a
-          person&apos;s job when it&apos;s said (&quot;I&apos;m a nurse&quot;). Each is replaced by a label, like [date removed].
+          typed or spoken), ages, ID numbers after a word like &quot;member&quot; or &quot;policy&quot; and letter-and-digit codes,
+          street addresses and ZIP codes, email addresses and links, and a customer&apos;s job when it&apos;s said (&quot;I&apos;m a
+          nurse&quot;). Each is replaced by a label, like [date removed]. It takes effect within a minute.
         </p>
         <p>
           Not caught: names and medical conditions. The recording itself isn&apos;t changed, and lines stored before you switch

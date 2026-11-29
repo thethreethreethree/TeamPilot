@@ -18,6 +18,8 @@ import { stitchPitchAudio, recordingIdFromAudioPath } from "./pitchAudioChunks";
 import { describeAudioBytes, truncateAtSecondInitSegment, startsWithNewRecordingHeader } from "@/lib/coach/v5/stitchSessionAudio";
 import { rollupRep } from "./rollupWorker";
 import { isProviderOutage } from "@/lib/llm/errors";
+import { transcriptTextForStorage } from "@/lib/coach/remote/redact";
+import { healthRedactionForStorage } from "@/lib/coach/remote/redactionSettings";
 
 /**
  * Pitch-processing worker (Macro Mode pipeline, build-spec 3.3). Nothing here is in the rep's request path:
@@ -206,6 +208,10 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
         await setPitchStatus({ pitchId: pitch.id, status: "failed", error: NO_SPEECH_ERROR });
         return;
       }
+      // Stored as every transcript line is (review 2026-11-29): D15 numbers, and the company's health-detail setting
+      // (0404). Before this, a door pitch's transcript — and the analysis read from it — kept both. The analysis
+      // below reads the stored text.
+      text = transcriptTextForStorage(text, { health: await healthRedactionForStorage(createAdminClient(), pitch.company_id) });
       await writePitchTranscript({
         pitchId: pitch.id,
         companyId: pitch.company_id,

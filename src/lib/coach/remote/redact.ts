@@ -103,9 +103,9 @@ export function redactSpokenNumbers(text: string, minDigits: number): string {
  * `health` is the company's health-detail setting (0404, healthRedactionForStorage) — required, so no writer can
  * forget to ask.
  */
-export function transcriptTextForStorage(text: string, opts: { health: boolean }): string {
+export function transcriptTextForStorage(text: string, opts: { health: boolean; speaker?: string | null }): string {
   // Health details (0404, a company's own setting) first, so a date or an ID is labelled as what it is rather than
-  // as a removed number; then D15's numbers.
-  const t = opts.health ? redactHealthDetails(text) : text;
+  // as a removed number; then D15's numbers. The speaker, when known, spares a rep's own job (redactHealth.ts).
+  const t = opts.health ? redactHealthDetails(text, { speaker: opts.speaker ?? null }) : text;
   return REDACTION.enabled ? redactNumbers(redactSpokenNumbers(t, REDACTION.minDigits), REDACTION.minDigits) : t;
 }

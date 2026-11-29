@@ -11,6 +11,8 @@ import {
   assetUrlToStoragePath,
 } from "@/lib/storage/assets";
 import { transcribeWithDiarization } from "@/lib/care/voice/elevenlabs";
+import { transcriptTextForStorage } from "@/lib/coach/remote/redact";
+import { healthRedactionForStorage } from "@/lib/coach/remote/redactionSettings";
 
 /**
  * POST /api/coach/sales-session/[id]/retranscribe (Live Sales Coach — recovery)
@@ -188,6 +190,11 @@ export async function POST(
         `[retranscribe] failed to stamp audio_duration_seconds session=${id}: ${durErr.message}`
       );
   }
+
+  // Redacted before anything keeps or returns it (review 2026-11-29): the cache below held the raw diarized text,
+  // served back on every repeat — D15 numbers and the company's health-detail setting (0404), as every stored line.
+  const health = await healthRedactionForStorage(admin, companyId);
+  segments = segments.map((s) => ({ ...s, text: transcriptTextForStorage(s.text, { health }) }));
 
   // 3. Distinct speakers + a sample line each, for the one-tap labeling UI — the
   // SAME shape upload-recording returns, so the existing speaker-tap flow consumes it.

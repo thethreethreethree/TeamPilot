@@ -9,7 +9,8 @@ import { transcriptTextForStorage, REDACTED } from "@/lib/coach/remote/redact";
  * text as heard, so a card number read out on an uploaded call was kept in full. A file that sends transcript text to
  * the database through any of these must also call transcriptTextForStorage.
  */
-const WRITERS = /rpc\(\s*["'](replace_session_transcript|edit_transcript_line)["']|from\(\s*["']coaching_transcript_segments["']\s*\)\s*\.insert/;
+// Every store of transcript text (review 2026-11-29 added the door-log transcript and the re-transcribe cache).
+const WRITERS = /rpc\(\s*["'](replace_session_transcript|edit_transcript_line)["']|from\(\s*["']coaching_transcript_segments["']\s*\)\s*\.insert|writePitchTranscript\(\{|from\(\s*["']coaching_retranscribe_cache["']\s*\)\s*\.upsert/;
 
 function files(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

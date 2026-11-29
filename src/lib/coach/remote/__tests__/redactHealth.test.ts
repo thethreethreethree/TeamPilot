@@ -44,4 +44,38 @@ describe("health-detail redaction", () => {
       "I'm a big fan of the product",
     ]) expect(r(s)).toBe(s);
   });
+  // Review 2026-11-29: what must go, and the ordinary sales talk that must stay.
+  it("review: whole details go, not part of them", () => {
+    expect(r("march fourth, two thousand and twenty four")).toBe("[date removed]");
+    expect(r("I'm a nurse practitioner")).toBe("I'm a [profession removed]");
+    expect(r("I'm a retired nurse")).toBe("I'm a [profession removed]");
+    expect(r("it's j doe 99 at gmail dot com")).toBe("it's j [email removed]");
+    expect(r("my email is jane at acme dot io")).toBe("my email is [email removed]");
+    expect(r("member id is 9876")).toBe("[ID removed]");
+    expect(r("suite 200 on the left")).toBe("[address removed] on the left");
+  });
+  it("review: ordinary sales talk stays", () => {
+    for (const s of [
+      "our suite of products is wide",
+      "the unit price drops",
+      "visit us at att dot com",
+      "we have a plan at verizon dot com",
+      "you get 2 lines road ready",
+      "500 dollars a month way better",
+      "the 1000mbps plan is fast",
+      "we're open 10am-12pm",
+      "a 2 year old router",
+      "he's a driver of growth",
+      "model SM-G991U",
+    ]) expect(r(s)).toBe(s);
+  });
+  it("a rep's own job stays; the customer's goes", () => {
+    expect(r("I'm a manager here", { speaker: "agent" })).toBe("I'm a manager here");
+    expect(r("I'm a manager here", { speaker: "customer" })).toBe("I'm a [profession removed] here");
+  });
+  it("a long line is fast (no runaway matching)", () => {
+    const t0 = Date.now();
+    r("a-".repeat(8000) + " " + "word ".repeat(2000) + "jane at gmail dot com");
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
 });

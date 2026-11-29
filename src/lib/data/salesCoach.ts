@@ -418,7 +418,7 @@ export async function appendTranscriptSegment(args: {
     // this path, replaceSessionTranscript and the line-correction route (transcriptRedactionGate.test.ts).
     // 0354 (F8.9): then the company's known mis-hearings are replaced by their term — AFTER redaction (review
     // 2026-11-26), so a correction can neither hide a number from redaction nor have its own name redacted.
-    text: applyCorrections(transcriptTextForStorage(args.text, { health }), corrections),
+    text: applyCorrections(transcriptTextForStorage(args.text, { health, speaker: args.speaker }), corrections),
     seq: args.seq,
     spoken_at: args.spokenAt ?? null,
   };
@@ -499,7 +499,7 @@ export async function replaceSessionTranscript(
       speaker: s.speaker,
       // D15 applies here too (2026-11-23): this is the uploaded-recording and recovery path, and it used to store
       // the text exactly as heard.
-      text: applyCorrections(transcriptTextForStorage(s.text, { health }), corrections), // 0354: mis-hearings after redaction
+      text: applyCorrections(transcriptTextForStorage(s.text, { health, speaker: s.speaker }), corrections), // 0354: mis-hearings after redaction
       seq: s.seq,
       spokenAt: s.spokenAt ?? null,
       speakerId: s.speakerId ?? null,
