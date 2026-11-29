@@ -53,6 +53,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (listed.error) return NextResponse.json({ error: "Couldn't load the share links." }, { status: 500 });
   return NextResponse.json({
     enabled: sharingEnabled(),
+    // One host for every code the panel shows (review 2026-11-30: the internal embed used the browser's).
+    origin: siteUrl(),
     offMessage: sharingEnabled() ? null : SHARING_OFF_MESSAGE,
     links: (listed.data ?? []).map((l) => ({
       id: l.id, kind: l.kind === "player" ? "player" : "link", clip: l.start_ms === null ? null : { startMs: l.start_ms, endMs: l.end_ms }, expiresAt: l.expires_at, revokedAt: l.revoked_at, createdAt: l.created_at,

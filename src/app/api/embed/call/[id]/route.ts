@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
-import { sharingEnabled, SHARING_OFF_MESSAGE } from "@/lib/coach/remote/shareLinks";
+import { sharingEnabled } from "@/lib/coach/remote/shareLinks";
 import { readSharedCall } from "@/lib/coach/remote/sharedCall";
 
 /**
@@ -21,7 +21,7 @@ const reply = (body: unknown, status = 200) => NextResponse.json(body, { status,
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const limited = rateLimit(req, { id: "embed-call", windowMs: 60_000, max: 60 });
   if (limited) return limited;
-  if (!sharingEnabled()) return reply({ error: SHARING_OFF_MESSAGE, off: true }, 403);
+  if (!sharingEnabled()) return reply({ error: "Embedding calls is switched off until the recording-notice wording is settled.", off: true }, 403);
   const ctx = await resolveApiAuth(req);
   if (!ctx) return reply({ error: "Sign in to EloState to play this call." }, 401);
   const { id } = await params;

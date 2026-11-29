@@ -24,12 +24,18 @@ export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "share-open", windowMs: 60_000, max: 30 });
   if (limited) return limited;
   if (!sharingEnabled()) return GONE(SHARING_OFF_MESSAGE);
-  const token = String(((await req.json().catch(() => ({}))) as { token?: unknown }).token ?? "");
+  const body = (await req.json().catch(() => ({}))) as { token?: unknown; expect?: unknown; refresh?: unknown };
+  const token = String(body.token ?? "");
   if (!TOKEN_RE.test(token)) return GONE();
   const admin = createAdminClient();
   const { data: link, error } = await admin.from("call_share_links").select("id, company_id, session_id, kind, start_ms, end_ms, expires_at, revoked_at").eq("token_hash", hashShareToken(token)).maybeSingle();
   if (error) return RETRY();
   if (!link || link.revoked_at || Date.parse(link.expires_at) <= Date.now()) return GONE();
+  // The page says which kind it is (review 2026-11-30): a link opened as a player (or the reverse) answers without a
+  // read and without counting an open.
+  if ((body.expect === "player" || body.expect === "link") && (link.kind === "player" ? "player" : "link") !== body.expect) {
+    return GONE(body.expect === "player" ? "This link isn't a player." : "This link is a player: it only plays inside a page.");
+  }
   const companyId = String(link.company_id);
   const sessionId = String(link.session_id);
   try {
@@ -38,14 +44,18 @@ export async function POST(req: NextRequest) {
     return RETRY();
   }
   const clip = link.start_ms === null ? null : { startMs: Number(link.start_ms), endMs: Number(link.end_ms) };
-  const read = await readSharedCall(admin, companyId, sessionId, clip);
+  const player = link.kind === "player";
+  const read = await readSharedCall(admin, companyId, sessionId, clip, { lines: !player });
   if (!read.ok) return read.reason === "retry" ? RETRY() : GONE();
   // A player link (0405) is the recording only; a link is the lines (and the recording when allowed).
-  const player = link.kind === "player";
   if (player && !read.value.audioUrl) return GONE("There's nothing to play on this link.");
   // Erased words, or nothing in the clip: nothing to show, said plainly.
   if (!player && !read.value.lines.length) return GONE("There's nothing to show on this link.");
-  const { error: vErr } = await admin.from("call_share_views").insert({ link_id: link.id, company_id: companyId });
-  if (vErr) console.error(`[share] view not counted link=${link.id}: ${vErr.message}`);
-  return reply(player ? { ...read.value, lines: [], player: true } : { ...read.value, player: false });
+  // A refresh (a fresh signed recording for a page left open past ten minutes) isn't a new open.
+  if (body.refresh !== true) {
+    const { error: vErr } = await admin.from("call_share_views").insert({ link_id: link.id, company_id: companyId });
+    if (vErr) console.error(`[share] view not counted link=${link.id}: ${vErr.message}`);
+  }
+  // A player carries the recording and nothing else — no name, no date (review 2026-11-30: the label leaked).
+  return reply(player ? { audioUrl: read.value.audioUrl, player: true } : { ...read.value, player: false });
 }

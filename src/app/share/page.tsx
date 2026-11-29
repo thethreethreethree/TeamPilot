@@ -16,7 +16,7 @@ export default function SharedCallPage() {
   useEffect(() => {
     // The token is after "#" (never sent to a server, so never in a request log); it goes in the request body.
     const token = window.location.hash.slice(1);
-    fetch("/api/share", { method: "POST", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) })
+    fetch("/api/share", { method: "POST", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, expect: "link" }) })
       .then(async (r) => {
         const j = (await r.json().catch(() => ({}))) as Shared & { error?: string };
         if (!r.ok) setErr(j.error ?? "This link isn't available.");

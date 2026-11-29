@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 
 /**
  * A call embedded in an internal page (RSS Phase 10b, 0405; Gong F9.14): plays for someone signed in to EloState who
@@ -14,8 +14,9 @@ export default function EmbeddedCall({ params }: { params: Promise<{ id: string 
   const { id } = use(params);
   const [data, setData] = useState<Call | null>(null);
   const [state, setState] = useState<{ kind: "loading" } | { kind: "signin" } | { kind: "message"; text: string }>({ kind: "loading" });
-  useEffect(() => {
-    fetch(`/api/embed/call/${encodeURIComponent(id)}`, { cache: "no-store", credentials: "include" })
+  const refreshed = useRef(0);
+  const load = useCallback(() => {
+    return fetch(`/api/embed/call/${encodeURIComponent(id)}`, { cache: "no-store", credentials: "include" })
       .then(async (r) => {
         const j = (await r.json().catch(() => ({}))) as Call & { error?: string };
         if (r.status === 401) return setState({ kind: "signin" });
@@ -24,6 +25,15 @@ export default function EmbeddedCall({ params }: { params: Promise<{ id: string 
       })
       .catch(() => setState({ kind: "message", text: "Couldn't open the call. Try again." }));
   }, [id]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  // The signed recording lasts ten minutes; a page left open longer reloads it once (review 2026-11-30).
+  const onAudioError = () => {
+    if (Date.now() - refreshed.current < 120_000) return;
+    refreshed.current = Date.now();
+    void load();
+  };
   const open = `/dashboard/remote-sales/calls/${encodeURIComponent(id)}`;
   if (!data) {
     return (
@@ -50,7 +60,7 @@ export default function EmbeddedCall({ params }: { params: Promise<{ id: string 
         </a>
       </header>
       <p className="text-xs text-muted">{new Date(data.call.startedAt).toLocaleDateString()}</p>
-      {data.audioUrl ? <audio controls preload="none" src={data.audioUrl} className="w-full" /> : <p className="text-xs text-muted">The recording plays on the call&apos;s own page (part of it is trimmed, or there is none).</p>}
+      {data.audioUrl ? <audio controls preload="none" src={data.audioUrl} onError={onAudioError} className="w-full" /> : <p className="text-xs text-muted">The recording plays on the call&apos;s own page (part of it is trimmed, or there is none).</p>}
       <ol className="max-h-80 space-y-1.5 overflow-y-auto text-sm">
         {data.lines.map((l, i) => (
           <li key={i} className="leading-relaxed">

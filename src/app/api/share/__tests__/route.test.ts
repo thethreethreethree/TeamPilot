@@ -80,10 +80,24 @@ describe("a shared call", () => {
   it("a player link: the recording and no lines; without a playable recording, 410", async () => {
     st.link = { ...st.link!, kind: "player" };
     const j = await (await get()).json();
-    expect(j.player).toBe(true);
-    expect(j.lines).toEqual([]);
-    expect(j.audioUrl).toBe("https://signed.example/s1");
+    // The recording and nothing else: no name, no date, no lines (review 2026-11-30).
+    expect(j).toEqual({ audioUrl: "https://signed.example/s1", player: true });
     st.trims = [{ id: "t1", start_ms: 0, end_ms: 1000 }];
     expect((await get()).status).toBe(410);
+  });
+  it("a page expecting the other kind: refused, nothing read or counted; a refresh isn't an open", async () => {
+    const post = (b: unknown) => POST(new NextRequest("http://x/api/share", { method: "POST", body: JSON.stringify(b) }));
+    expect((await post({ token: TOKEN, expect: "player" })).status).toBe(410);
+    expect(st.views).toEqual([]);
+    expect((await post({ token: TOKEN, expect: "link", refresh: true })).status).toBe(200);
+    expect(st.views).toEqual([]);
+  });
+});
+
+describe("a recording that should play but can't be signed", () => {
+  it("is a retry (503), never 'nothing to play'", async () => {
+    const assets = await import("@/lib/storage/assets");
+    (assets.signAssetUrl as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
+    expect((await get()).status).toBe(503);
   });
 });

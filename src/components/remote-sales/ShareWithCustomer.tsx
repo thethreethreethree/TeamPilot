@@ -19,7 +19,7 @@ const toMs = (s: string) => {
 };
 
 export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
-  const [state, setState] = useState<{ enabled: boolean; offMessage: string | null; links: Link[] } | "hidden" | "failed" | null>(null);
+  const [state, setState] = useState<{ enabled: boolean; offMessage: string | null; origin?: string; links: Link[] } | "hidden" | "failed" | null>(null);
   const [days, setDays] = useState(14);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -32,7 +32,7 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
       const r = await fetch(`/api/coach/remote/${sessionId}/share-links`, { cache: "no-store" });
       if (r.status === 404) return setState("hidden");
       if (!r.ok) return setState("failed");
-      setState((await r.json()) as { enabled: boolean; offMessage: string | null; links: Link[] });
+      setState((await r.json()) as { enabled: boolean; offMessage: string | null; origin?: string; links: Link[] });
     } catch {
       setState("failed");
     }
@@ -45,14 +45,17 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
     const r = await fetch(`/api/coach/remote/${sessionId}/share-links`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = (await r.json().catch(() => ({}))) as { error?: string; url?: string; embedCode?: string };
     if (!r.ok) return setMsg(j.error ?? "Couldn't do that.");
-    if (j.url) setMade(j.url);
-    setEmbedCode(j.embedCode ?? null);
+    // Only a new link replaces what's shown (review 2026-11-30: a revoke cleared the embed code, shown once).
+    if (j.url) {
+      setMade(j.url);
+      setEmbedCode(j.embedCode ?? null);
+    }
     void load();
   };
   if (state === null || state === "hidden") return null;
   if (state === "failed") return <p className="text-xs text-secondary">Couldn&apos;t load this call&apos;s share links.</p>;
   const clip = kind === "player" ? null : from.trim() || to.trim() ? { startMs: toMs(from), endMs: toMs(to) } : null;
-  const internalEmbed = typeof window === "undefined" ? "" : `<iframe src="${window.location.origin}/embed/call/${sessionId}" width="100%" height="420" style="border:0" title="Call"></iframe>`;
+  const internalEmbed = `<iframe src="${state.origin ?? ""}/embed/call/${sessionId}" width="100%" height="420" style="border:0" title="Call"></iframe>`;
   const clipBad = clip !== null && (clip.startMs === null || clip.endMs === null || clip.endMs <= clip.startMs);
   return (
     <section aria-label="Share with the customer" className="rounded-xl border border-default bg-surface p-3 text-xs">

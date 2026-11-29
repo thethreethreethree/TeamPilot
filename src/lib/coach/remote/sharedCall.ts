@@ -21,12 +21,20 @@ export type SharedCall = {
 };
 export type SharedCallRead = { ok: true; value: SharedCall } | { ok: false; reason: "gone" | "retry" };
 
-export async function readSharedCall(admin: SupabaseClient, companyId: string, sessionId: string, clip: { startMs: number; endMs: number } | null): Promise<SharedCallRead> {
+export async function readSharedCall(
+  admin: SupabaseClient,
+  companyId: string,
+  sessionId: string,
+  clip: { startMs: number; endMs: number } | null,
+  /** lines: false reads the recording's state only (review 2026-11-30: a player check needn't load the transcript). */
+  opts: { lines?: boolean } = {},
+): Promise<SharedCallRead> {
   const { data: s, error: sErr } = await admin.from("coaching_sessions").select("id, client_label, started_at, audio_started_at, audio_asset_url").eq("company_id", companyId).eq("id", sessionId).maybeSingle();
   if (sErr) return { ok: false, reason: "retry" };
   if (!s) return { ok: false, reason: "gone" };
+  const wantLines = opts.lines !== false;
   const [loaded, trims] = await Promise.all([
-    loadLines(admin, sessionId, audioBaseIso(s.started_at as string, s.audio_started_at as string | null) ?? (s.started_at as string)),
+    wantLines ? loadLines(admin, sessionId, audioBaseIso(s.started_at as string, s.audio_started_at as string | null) ?? (s.started_at as string)) : Promise.resolve({ lines: [] }),
     admin.from("recording_trims").select("id, start_ms, end_ms").eq("company_id", companyId).eq("session_id", sessionId),
   ]);
   if (!loaded || trims.error) return { ok: false, reason: "retry" };
@@ -37,6 +45,8 @@ export async function readSharedCall(admin: SupabaseClient, companyId: string, s
   const lines = sharedLines(loaded.lines, live, clip);
   const path = shareAudio(clip, live) ? assetUrlToStoragePath(s.audio_asset_url as string | null) : null;
   const audioUrl = path ? await signAssetUrl({ storagePath: path, expiresInSeconds: 600 }) : null;
+  // A recording that should play but couldn't be signed is a failure to retry, never "no recording" (review 2026-11-30).
+  if (path && !audioUrl) return { ok: false, reason: "retry" };
   return {
     ok: true,
     value: {
@@ -50,7 +60,7 @@ export async function readSharedCall(admin: SupabaseClient, companyId: string, s
 
 /** Whether a whole call can be played outside its page: it has a recording and no active trims. For making a player link. */
 export async function callPlayable(admin: SupabaseClient, companyId: string, sessionId: string): Promise<boolean | null> {
-  const r = await readSharedCall(admin, companyId, sessionId, null);
+  const r = await readSharedCall(admin, companyId, sessionId, null, { lines: false });
   if (!r.ok) return r.reason === "retry" ? null : false;
   return r.value.audioUrl !== null;
 }
