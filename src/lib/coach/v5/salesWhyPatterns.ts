@@ -215,6 +215,7 @@ ${pairs
 Surface the recurring patterns tied to outcomes. JSON only.`;
 
     const r = await dissectCoachV5({
+      engine: "sales_why_patterns",
       companyId: args.companyId,
       systemPrompt: buildPatternSystemPrompt(),
       userMessage,

@@ -131,6 +131,7 @@ export async function generatePrep(args: {
     const systemPrompt = buildPrepSystemPrompt(corpus?.content, product?.content);
     const userMessage = buildPrepUserMessage(args.session);
     const r = await dissectCoachV5({
+      engine: "sales_prep",
       companyId: args.companyId,
       systemPrompt,
       userMessage,

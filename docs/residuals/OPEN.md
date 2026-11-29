@@ -761,3 +761,5 @@ founder decision, 12 open and buildable now.
 - [ ] 2026-11-29 · rss-p12 · ai_usage has no rows on production yet: nothing has run since 2026-09-30 (the last session,
       score and transcript). After the first real call, Protection → AI usage should show it under its feature; if it
       doesn't, the ledger write (usageLedger.ts) is the place to look.
+- [ ] 2026-11-29 · rss-p12 review · live transcription (the realtime token) and text-to-speech aren't metered on the
+      AI usage meter — their seconds aren't measured server-side. The panel says so.

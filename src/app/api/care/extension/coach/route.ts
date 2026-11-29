@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Not control-gated (external conversation, A3) — pass no companyId to the control window.
-    const r = await analyzeCoachV5({ systemPrompt, userMessage });
+    const r = await analyzeCoachV5({ systemPrompt, userMessage, meterCompanyId: user.companyId ?? null });
 
     let parsed: unknown;
     try {

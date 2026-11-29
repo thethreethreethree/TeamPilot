@@ -394,6 +394,9 @@ export async function transcribeSpeech(args: {
   audio: Buffer;
   /** Mime type the browser sent — passed verbatim to provider. */
   mimeType: string;
+  /** AI cost ledger (ai_usage, 0272) and the company's AI usage meter (0403): who the audio seconds are charged to.
+   *  Review 2026-11-29: this path recorded nothing, so door pitches and Care voice weren't counted. */
+  meter?: LlmAttribution;
 }): Promise<string> {
   const apiKey = getApiKey();
 
@@ -434,7 +437,18 @@ export async function transcribeSpeech(args: {
       `ElevenLabs STT failed: ${response.status} ${err.slice(0, 300)}`
     );
   }
-  const result = (await response.json()) as { text?: string };
+  const result = (await response.json()) as { text?: string; words?: Array<{ start?: number; end?: number; type?: string }> };
+  if (args.meter) {
+    // The audio's length: the end of the last spoken word (as transcribeWithDiarization measures it). No words → no
+    // row (an unmeasured length is never recorded as zero seconds).
+    let maxEnd = 0;
+    for (const w of result.words ?? []) {
+      if (w.type && w.type !== "word") continue;
+      const t = typeof w.end === "number" ? w.end : typeof w.start === "number" ? w.start : 0;
+      if (t > maxEnd) maxEnd = t;
+    }
+    if (maxEnd > 0) await recordSttUsage({ provider: "elevenlabs", model: "scribe_v1", audioSeconds: maxEnd, attribution: args.meter });
+  }
   return (result.text ?? "").trim();
 }
 

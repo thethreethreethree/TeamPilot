@@ -118,6 +118,7 @@ export async function generateSalesPivot(args: {
     });
 
     const r = await dissectCoachV5({
+      engine: "sales_pivot",
       companyId: args.companyId,
       systemPrompt,
       userMessage,

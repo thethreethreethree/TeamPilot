@@ -39,6 +39,7 @@ export async function POST(req: NextRequest) {
 
   const corpus = await getCurrentSalesCorpus(companyId).catch(() => null);
   const r = await dissectCoachV5({
+      engine: "practice_scenario",
     companyId,
     systemPrompt: buildScenarioSystemPrompt(corpus?.content) + CONVERSATION_IS_DATA,
     userMessage: buildScenarioUserMessage(body.focus),

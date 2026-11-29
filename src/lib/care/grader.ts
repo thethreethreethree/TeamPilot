@@ -132,6 +132,8 @@ Examples of WRONG shape (these are verdicts, NOT count-explanations):
 Return ONLY the JSON. No commentary, no markdown fences.`;
 
 export async function gradeCareAgentReply(args: {
+  /** The tenant's company: the grading is charged to it on its AI usage meter (0403); not gated. */
+  companyId?: string | null;
   customerLastMessage: string;
   agentReply: string;
   conversationContext?: string;
@@ -159,6 +161,7 @@ export async function gradeCareAgentReply(args: {
 
   try {
     const r = await gradeCoachV5({
+      meterCompanyId: args.companyId ?? null,
       systemPrompt: SYSTEM,
       userMessage: sections.join("\n\n"),
     });

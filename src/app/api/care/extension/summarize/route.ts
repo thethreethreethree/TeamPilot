@@ -63,6 +63,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const r = await generateCareReply({
+      meterCompanyId: user.companyId ?? null,
       systemPrompt: `${SUMMARIZE_SYSTEM}
 
 WHO IS WHO: the C.A.R.E user (the support agent) is ${agentName}. In the conversation, messages from ${agentName} are the agent's side; the other participant is the customer. Attribute who said what on that basis — do not swap the roles.`,

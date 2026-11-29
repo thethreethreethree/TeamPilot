@@ -58,6 +58,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const r = await generateCareReply({
+      meterCompanyId: user.companyId ?? null,
       systemPrompt: `${FORMULATE_SYSTEM}
 
 You are shaping the reply AS: ${agentName}. In the conversation, messages from ${agentName} are the agent's own words — continue ${agentName}'s side, and never address the reply to ${agentName}.

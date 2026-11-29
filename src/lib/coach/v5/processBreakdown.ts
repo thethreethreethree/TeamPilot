@@ -75,7 +75,8 @@ export async function generateProcessBreakdown(args: {
     const systemPrompt = buildSystemPrompt(corpus?.content, product?.content) + CONVERSATION_IS_DATA;
     const userMessage = buildSalesScoreUserMessage({ context: args.context, segments: args.segments });
 
-    const r = await dissectCoachV5({ companyId: args.companyId, systemPrompt, userMessage });
+    const r = await dissectCoachV5({
+      engine: "process_breakdown", companyId: args.companyId, systemPrompt, userMessage });
     if (r.suppressed) return [];
     return parseProcessBreakdown(r.text, args.segments);
   } catch {

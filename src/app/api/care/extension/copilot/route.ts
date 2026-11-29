@@ -148,7 +148,7 @@ ${productContext}`;
 
   // ── Non-streaming delivery (unchanged) ────────────────────────────────────────────────────────────────
   try {
-    const r = await generateCareReply({ systemPrompt, userMessage });
+    const r = await generateCareReply({ systemPrompt, userMessage, meterCompanyId: user.companyId ?? null });
     const { reply, reasoning } = splitCopilot(r.text);
     // Guard an empty draft (e.g. the model emitted the ===REASONING=== marker first) — consistent with the
     // formulate route. Without this the panel would fall through to rendering the raw JSON.

@@ -172,6 +172,7 @@ export async function generateSessionWhy(args: {
     const systemPrompt = buildWhySystemPrompt() + CONVERSATION_IS_DATA;
     const userMessage = buildWhyUserMessage(args);
     const r = await dissectCoachV5({
+      engine: "sales_why",
       companyId: args.companyId,
       systemPrompt,
       userMessage,

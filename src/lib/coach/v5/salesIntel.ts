@@ -34,6 +34,7 @@ export async function generateSalesIntel(args: {
   try {
     if (args.segments.length < MIN_SEGMENTS) return EMPTY;
     const r = await dissectCoachV5({
+      engine: "sales_intel",
       companyId: args.companyId,
       systemPrompt: buildSalesIntelSystemPrompt() + CONVERSATION_IS_DATA,
       userMessage: buildSalesIntelUserMessage({

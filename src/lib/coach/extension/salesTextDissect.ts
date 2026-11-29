@@ -154,6 +154,7 @@ export async function generateSalesTextDissect(args: {
   if (source.length < 40) return EMPTY_SALES_TEXT_DISSECT;
   try {
     const r = await dissectCoachV5({
+      engine: "extension_text_dissect",
       companyId: args.companyId,
       systemPrompt: salesTextDissectSystemPrompt(args.repName),
       userMessage: source.slice(0, MAX_SOURCE_CHARS),

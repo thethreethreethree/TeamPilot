@@ -33,6 +33,13 @@ type CallArgs = {
    *  "unattributed" rows and a new engine without a name does not compile. */
   engine: string;
   sessionId?: string | null;
+  /**
+   * The company the call is FOR, when it skips the brain gate (no companyId: Care, attribution, the extension). Cost
+   * attribution only — the ledger (ai_usage) and each company's AI usage meter (0403). It never applies the §3.4
+   * gate: that stays decided by companyId alone (review 2026-11-29: leaving companyId out to skip the gate also left
+   * the call charged to nobody).
+   */
+  meterCompanyId?: string | null;
 };
 
 type CallResult = {
@@ -86,7 +93,7 @@ async function call(args: CallArgs): Promise<CallResult> {
     expectJson: args.expectJson,
     experienceMode: args.experienceMode,
     model: args.model,
-    attribution: { engine: args.engine ?? "unattributed", companyId: null, sessionId: args.sessionId ?? null },
+    attribution: { engine: args.engine ?? "unattributed", companyId: args.meterCompanyId ?? null, sessionId: args.sessionId ?? null },
   });
   return {
     text: r.text,
@@ -423,11 +430,14 @@ ${args.recentThread ? `\nRecent thread context (for tone, not blame attribution)
  * Returns the raw text — the caller parses JSON and validates the shape.
  */
 export async function analyzeCoachV5(args: {
+  /** Cost attribution when companyId is left out to skip the gate (see CallArgs.meterCompanyId). */
+  meterCompanyId?: string | null;
   companyId?: string;
   systemPrompt: string;
   userMessage: string;
 }): Promise<CallResult> {
   return call({
+    meterCompanyId: args.meterCompanyId,
     engine: "analyze_coach_v5",
     companyId: args.companyId,
     expectJson: true,
@@ -450,11 +460,14 @@ export async function analyzeCoachV5(args: {
  * Knowledge Base is still in the system prompt.
  */
 export async function followUpCoachV5(args: {
+  /** Cost attribution when companyId is left out to skip the gate (see CallArgs.meterCompanyId). */
+  meterCompanyId?: string | null;
   companyId?: string;
   systemPrompt: string;
   userMessage: string;
 }): Promise<CallResult> {
   return call({
+    meterCompanyId: args.meterCompanyId,
     engine: "follow_up_coach_v5",
     companyId: args.companyId,
     expectJson: true,
@@ -470,11 +483,14 @@ export async function followUpCoachV5(args: {
  * internal reason. See docs/COACH_PROMPT_DESIGN.md §10.
  */
 export async function gradeCoachV5(args: {
+  /** Cost attribution when companyId is left out to skip the gate (see CallArgs.meterCompanyId). */
+  meterCompanyId?: string | null;
   companyId?: string;
   systemPrompt: string;
   userMessage: string;
 }): Promise<CallResult> {
   return call({
+    meterCompanyId: args.meterCompanyId,
     engine: "grade_coach_v5",
     companyId: args.companyId,
     expectJson: true,
@@ -494,6 +510,8 @@ export async function gradeCoachV5(args: {
  * src/lib/coach/v5/debriefPrompt.ts.
  */
 export async function debriefCoachV5(args: {
+  /** Cost attribution when companyId is left out to skip the gate (see CallArgs.meterCompanyId). */
+  meterCompanyId?: string | null;
   companyId?: string;
   systemPrompt: string;
   userMessage: string;
@@ -502,6 +520,7 @@ export async function debriefCoachV5(args: {
   controlExempt?: boolean;
 }): Promise<CallResult> {
   return call({
+    meterCompanyId: args.meterCompanyId,
     engine: "debrief_coach_v5",
     companyId: args.companyId,
     expectJson: true,
@@ -567,6 +586,8 @@ export async function liveMeetingCue(args: {
  * system only.
  */
 export async function dissectCoachV5(args: {
+  /** Cost attribution when companyId is left out to skip the gate (see CallArgs.meterCompanyId). */
+  meterCompanyId?: string | null;
   companyId?: string;
   systemPrompt: string;
   userMessage: string;
@@ -574,14 +595,16 @@ export async function dissectCoachV5(args: {
    *  (DEEPSEEK_NONREASONING_MODEL): a long meeting transcript starves the reasoning model to an empty answer. The
    *  sales dissect leaves it unset (its calls are shorter → the reasoning model finishes). */
   model?: string;
-  /** AI cost ledger labels (RSS Phase 0 step 6); unset → "unattributed". */
-  engine?: string;
+  /** AI cost ledger label (RSS Phase 0 step 6). REQUIRED (review 2026-11-29): a default lumped ~20 features into one
+   *  row on the company's AI usage meter (0403). */
+  engine: string;
   sessionId?: string | null;
 }): Promise<CallResult> {
   return call({
+    meterCompanyId: args.meterCompanyId,
     companyId: args.companyId,
     model: args.model,
-    engine: args.engine ?? "dissect_coach_v5",
+    engine: args.engine,
     sessionId: args.sessionId ?? null,
     expectJson: true,
     // maxTokens is the ANSWER budget only. The reasoning overhead of the deepseek reasoning model is added on TOP
@@ -609,10 +632,13 @@ export async function dissectCoachV5(args: {
  * prompt by the caller instead of via the brain composer.
  */
 export async function classifyTurnSpeaker(args: {
+  /** Cost attribution when companyId is left out to skip the gate (see CallArgs.meterCompanyId). */
+  meterCompanyId?: string | null;
   systemPrompt: string;
   userMessage: string;
 }): Promise<CallResult> {
   return call({
+    meterCompanyId: args.meterCompanyId,
     engine: "classify_turn_speaker",
     expectJson: true,
     maxTokens: 16, // just {"speaker":"prospect"}
@@ -659,6 +685,8 @@ export async function spawnTask(args: {
  * src/lib/care/prompt.ts for the discipline embedded in the prompt.
  */
 export async function generateCareReply(args: {
+  /** Cost attribution when companyId is left out to skip the gate (see CallArgs.meterCompanyId). */
+  meterCompanyId?: string | null;
   companyId?: string;
   systemPrompt: string;
   userMessage: string;
@@ -692,6 +720,7 @@ export async function generateCareReply(args: {
   // Text replies stay at 600 (1-4 sentences with headroom).
   const maxTokens = args.medium === "voice" ? 80 : 600;
   return call({
+    meterCompanyId: args.meterCompanyId,
     engine: "generate_care_reply",
     companyId: args.companyId,
     expectJson: false,

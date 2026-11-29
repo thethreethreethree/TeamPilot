@@ -294,6 +294,8 @@ export async function POST(
       systemPrompt,
       userMessage,
       medium,
+      // Charged to the tenant's company on its AI usage meter; not gated (Care, A3).
+      meterCompanyId: conversation.companyId ?? null,
     });
     aiText = r.text.trim();
   } catch (err) {

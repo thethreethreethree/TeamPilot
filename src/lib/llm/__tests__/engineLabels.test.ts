@@ -15,7 +15,10 @@ describe("engine labels", () => {
   it("every engine attributed in the code has a name", () => {
     const engines = new Set<string>();
     for (const f of files(join(process.cwd(), "src"))) {
-      for (const m of readFileSync(f, "utf8").matchAll(/engine:\s*["']([a-z_]+)["']/g)) engines.add(m[1]!);
+      const src = readFileSync(f, "utf8");
+      // Literal engines and defaults (`engine ?? "x"`), digits included (review 2026-11-29: the v5 engines were missed).
+      for (const m of src.matchAll(/engine:\s*["']([a-z0-9_]+)["']/g)) engines.add(m[1]!);
+      for (const m of src.matchAll(/engine\s*\?\?\s*["']([a-z0-9_]+)["']/g)) engines.add(m[1]!);
     }
     engines.delete("test");
     expect(engines.size).toBeGreaterThan(20);

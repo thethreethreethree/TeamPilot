@@ -269,6 +269,7 @@ async function handleRoleplay(req: NextRequest) {
 
   if (body.phase === "turn") {
     const r = await dissectCoachV5({
+      engine: "roleplay",
       companyId,
       systemPrompt: prospectSystem(body, corpus?.content) + CONVERSATION_IS_DATA,
       userMessage: `Conversation so far:\n${transcript || "(the rep is about to open)"}\n\nRespond as the PROSPECT with your next line only.`,
@@ -295,6 +296,7 @@ async function handleRoleplay(req: NextRequest) {
   if (assignment) body.focus = assignment.scenario.focus;
   if (body.focus) {
     const r = await dissectCoachV5({
+      engine: "roleplay",
       companyId,
       systemPrompt: practiceReviewSystem(body, corpus?.content) + CONVERSATION_IS_DATA,
       userMessage: `Full roleplay transcript:\n${transcript}\n\nReview how the REP applied the skill "${body.focus}".`,
@@ -346,6 +348,7 @@ async function handleRoleplay(req: NextRequest) {
   }
 
   const r = await dissectCoachV5({
+      engine: "roleplay",
     companyId,
     systemPrompt: reviewSystem(body, corpus?.content) + CONVERSATION_IS_DATA,
     userMessage: `Full roleplay transcript:\n${transcript}\n\nReview the REP's performance.`,

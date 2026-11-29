@@ -183,7 +183,8 @@ ${list}
 Write one short line for each. JSON only.`;
 
   try {
-    const r = await dissectCoachV5({ companyId, systemPrompt, userMessage });
+    const r = await dissectCoachV5({
+      engine: "skills_breakdown", companyId, systemPrompt, userMessage });
     if (r.suppressed) return fallback();
     // Pure parse + merge (unit-tested in skillAnalytics): a null-score skill can
     // never receive an AI line, and a malformed response degrades to reads.

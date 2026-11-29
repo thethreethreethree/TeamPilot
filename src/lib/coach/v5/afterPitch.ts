@@ -337,6 +337,7 @@ ${transcript}
 Judge each cue by its index. JSON only.`;
 
   const r = await dissectCoachV5({
+      engine: "after_pitch",
     companyId: args.companyId,
     systemPrompt,
     userMessage,

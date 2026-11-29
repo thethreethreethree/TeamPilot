@@ -29,17 +29,26 @@ export async function GET(req: NextRequest) {
     console.error(`[ai-usage] read failed company=${ctx.companyId}: ${read.error.message}`);
     return NextResponse.json({ error: "Couldn't load AI usage." }, { status: 500 });
   }
-  const byMonth = new Map<string, { month: string; calls: number; inputTokens: number; outputTokens: number; audioMinutes: number; features: Array<{ engine: string; label: string; calls: number; inputTokens: number; outputTokens: number; audioMinutes: number }> }>();
+  // Seconds are summed first and turned into minutes once (review 2026-11-29: rounding each feature hid small use).
+  type F = { engine: string; label: string; calls: number; inputTokens: number; outputTokens: number; audioSeconds: number };
+  const byMonth = new Map<string, { month: string; calls: number; inputTokens: number; outputTokens: number; audioSeconds: number; features: F[] }>();
   for (const r of read.data ?? []) {
     const key = String(r.month).slice(0, 7);
-    const m = byMonth.get(key) ?? { month: key, calls: 0, inputTokens: 0, outputTokens: 0, audioMinutes: 0, features: [] };
-    const f = { engine: r.engine, label: engineLabel(r.engine), calls: Number(r.calls) || 0, inputTokens: Number(r.input_tokens) || 0, outputTokens: Number(r.output_tokens) || 0, audioMinutes: Math.round(((Number(r.audio_seconds) || 0) / 60) * 10) / 10 };
+    const m = byMonth.get(key) ?? { month: key, calls: 0, inputTokens: 0, outputTokens: 0, audioSeconds: 0, features: [] };
+    const f: F = { engine: r.engine, label: engineLabel(r.engine), calls: Number(r.calls) || 0, inputTokens: Number(r.input_tokens) || 0, outputTokens: Number(r.output_tokens) || 0, audioSeconds: Number(r.audio_seconds) || 0 };
     m.features.push(f);
     m.calls += f.calls;
     m.inputTokens += f.inputTokens;
     m.outputTokens += f.outputTokens;
-    m.audioMinutes = Math.round((m.audioMinutes + f.audioMinutes) * 10) / 10;
+    m.audioSeconds += f.audioSeconds;
     byMonth.set(key, m);
   }
-  return NextResponse.json({ from: since.toISOString().slice(0, 10), months: [...byMonth.values()].sort((a, b) => (a.month < b.month ? 1 : -1)) });
+  const minutes = (s: number) => Math.round((s / 60) * 10) / 10;
+  const shaped = [...byMonth.values()].map(({ audioSeconds, features, ...m }) => ({
+    ...m,
+    audioMinutes: minutes(audioSeconds),
+    hasAudio: audioSeconds > 0,
+    features: features.map(({ audioSeconds: s, ...f }) => ({ ...f, audioMinutes: minutes(s), hasAudio: s > 0 })),
+  }));
+  return NextResponse.json({ from: since.toISOString().slice(0, 10), months: shaped.sort((a, b) => (a.month < b.month ? 1 : -1)) });
 }

@@ -1,15 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Cpu } from "lucide-react";
 
 /**
  * AI usage (RSS Phase 12, 0403; Gong F28.1): by month, which features used AI for this company and how much. Company
  * admins only. Counts only — no prices, credits or limits.
  */
-type Feature = { engine: string; label: string; calls: number; inputTokens: number; outputTokens: number; audioMinutes: number };
-type Month = { month: string; calls: number; inputTokens: number; outputTokens: number; audioMinutes: number; features: Feature[] };
+type Feature = { engine: string; label: string; calls: number; inputTokens: number; outputTokens: number; audioMinutes: number; hasAudio?: boolean };
+type Month = { month: string; calls: number; inputTokens: number; outputTokens: number; audioMinutes: number; hasAudio?: boolean; features: Feature[] };
 const n = (v: number) => v.toLocaleString();
+/** Minutes of audio: a dash only when there was none; under a tenth of a minute is said, never hidden as none. */
+const mins = (v: { audioMinutes: number; hasAudio?: boolean }) => (v.audioMinutes > 0 ? n(v.audioMinutes) : v.hasAudio ? "<0.1" : "—");
 const monthName = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
 
 export function AiUsagePanel() {
@@ -17,19 +19,24 @@ export function AiUsagePanel() {
   const [data, setData] = useState<{ from: string; months: Month[] } | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "failed" | "forbidden">("loading");
 
+  // The latest request wins (review 2026-11-29): a slow earlier reply must not replace a newer one's months.
+  const seq = useRef(0);
   const load = useCallback(async (months: number) => {
+    const mine = ++seq.current;
     setState("loading");
     try {
       const r = await fetch(`/api/coach/remote/ai-usage?months=${months}`);
+      if (mine !== seq.current) return;
       if (r.status === 403 || r.status === 401) return setState("forbidden");
       if (!r.ok) return setState("failed");
       const j = (await r.json()) as { from?: unknown; months?: unknown };
+      if (mine !== seq.current) return;
       // A reply without its months is a failed load, never "no use" (and never a crash of the page around it).
-      if (!Array.isArray(j.months) || typeof j.from !== "string") return setState("failed");
+      if (!Array.isArray(j.months) || typeof j.from !== "string" || !j.months.every((m) => Array.isArray((m as { features?: unknown }).features))) return setState("failed");
       setData(j as { from: string; months: Month[] });
       setState("ok");
     } catch {
-      setState("failed");
+      if (mine === seq.current) setState("failed");
     }
   }, []);
   useEffect(() => {
@@ -52,7 +59,8 @@ export function AiUsagePanel() {
       </div>
       <p className="text-xs text-secondary leading-relaxed">
         Which features used AI for your company, and how much: calls made, text read and written (in tokens — about ¾ of a
-        word each) and audio transcribed. Counts only.
+        word each) and audio transcribed from recordings. Counts only. Live calls&apos; audio (the live transcript and spoken
+        replies) isn&apos;t counted yet.
       </p>
       {state === "loading" ? (
         <p className="text-xs text-muted">Loading…</p>
@@ -87,7 +95,7 @@ export function AiUsagePanel() {
                       <td className="py-1 pr-2 text-right">{n(f.calls)}</td>
                       <td className="py-1 pr-2 text-right">{n(f.inputTokens)}</td>
                       <td className="py-1 pr-2 text-right">{n(f.outputTokens)}</td>
-                      <td className="py-1 text-right">{f.audioMinutes ? n(f.audioMinutes) : "—"}</td>
+                      <td className="py-1 text-right">{mins(f)}</td>
                     </tr>
                   ))}
                   <tr className="border-t border-default font-medium text-primary">
@@ -95,7 +103,7 @@ export function AiUsagePanel() {
                     <td className="py-1 pr-2 text-right">{n(m.calls)}</td>
                     <td className="py-1 pr-2 text-right">{n(m.inputTokens)}</td>
                     <td className="py-1 pr-2 text-right">{n(m.outputTokens)}</td>
-                    <td className="py-1 text-right">{m.audioMinutes ? n(m.audioMinutes) : "—"}</td>
+                    <td className="py-1 text-right">{mins(m)}</td>
                   </tr>
                 </tbody>
               </table>

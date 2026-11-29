@@ -269,6 +269,7 @@ export async function generateConversationDissect(args: {
   if (source.length < 40) return EMPTY_DISSECT;
   try {
     const r = await dissectCoachV5({
+      engine: "dissect",
       companyId: args.companyId,
       systemPrompt: dissectSystemPrompt(args.agentName),
       userMessage: source.slice(0, MAX_SOURCE_CHARS),

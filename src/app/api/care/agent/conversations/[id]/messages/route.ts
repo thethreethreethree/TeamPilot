@@ -256,6 +256,7 @@ async function gradeMessageAsync(args: {
     // transition. §A16 direction 2: pass coPilotReasoning when
     // present so deliberate shape choices aren't penalized.
     const result = await gradeCareAgentReply({
+      companyId: detail.conversation.companyId ?? null,
       customerLastMessage: lastCustomer.body,
       agentReply: args.agentReply,
       conversationContext: contextTurns || undefined,

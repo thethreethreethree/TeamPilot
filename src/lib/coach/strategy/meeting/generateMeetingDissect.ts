@@ -42,6 +42,7 @@ export async function generateMeetingDissect(args: {
     // "didn't generate"). Extraction needs no chain-of-thought, so route it to the non-reasoning model, which
     // answers the full transcript directly. (The sales dissect keeps the reasoning model — its calls are shorter.)
     const r = await dissectCoachV5({
+      engine: "meeting_dissect",
       companyId: args.companyId,
       systemPrompt,
       userMessage,

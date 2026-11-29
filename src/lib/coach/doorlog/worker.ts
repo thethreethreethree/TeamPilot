@@ -173,7 +173,7 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
       // the existing retry/terminal machinery is unchanged.
       let text: string;
       try {
-        text = await transcribeSpeech({ audio: dl.bytes, mimeType: dl.contentType ?? "audio/webm" });
+        text = await transcribeSpeech({ audio: dl.bytes, mimeType: dl.contentType ?? "audio/webm", meter: { engine: "stt_doorlog", companyId: pitch.company_id } });
       } catch (sttErr) {
         const sig = describeAudioBytes(dl.bytes, dl.contentType);
         const msg = sttErr instanceof Error ? sttErr.message : String(sttErr);
@@ -187,7 +187,7 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
         const salvaged = truncateAtSecondInitSegment(dl.bytes);
         if (!salvaged) throw new Error(`${msg} [audio ${sig}]`);
         try {
-          text = await transcribeSpeech({ audio: salvaged, mimeType: dl.contentType ?? "audio/webm" });
+          text = await transcribeSpeech({ audio: salvaged, mimeType: dl.contentType ?? "audio/webm", meter: { engine: "stt_doorlog", companyId: pitch.company_id } });
           console.error(
             `[pitch worker] recovered pitch ${pitch.id} from a bad concat — truncated ${dl.bytes.length}→${salvaged.length} bytes at the second init segment`
           );

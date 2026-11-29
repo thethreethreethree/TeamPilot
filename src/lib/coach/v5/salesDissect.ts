@@ -113,6 +113,7 @@ export async function generateSalesDissect(args: {
     });
 
     const r = await dissectCoachV5({
+      engine: "sales_dissect",
       companyId: args.companyId,
       systemPrompt,
       userMessage,

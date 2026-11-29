@@ -143,6 +143,7 @@ export async function generateSalesMoments(args: {
     });
 
     const r = await dissectCoachV5({
+      engine: "sales_moments",
       companyId: args.companyId,
       systemPrompt,
       userMessage,

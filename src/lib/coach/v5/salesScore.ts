@@ -197,6 +197,7 @@ export async function generateSalesScores(args: {
     });
 
     const r = await dissectCoachV5({
+      engine: "sales_score",
       companyId: args.companyId,
       systemPrompt,
       userMessage,

@@ -85,6 +85,7 @@ Their question: "${args.question}"
 Answer concisely.`;
 
     const r = await dissectCoachV5({
+      engine: "sales_prep_qa",
       companyId: args.companyId,
       systemPrompt,
       userMessage,

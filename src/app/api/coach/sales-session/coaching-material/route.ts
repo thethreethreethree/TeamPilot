@@ -56,6 +56,7 @@ export async function POST(req: NextRequest) {
 
   const corpus = await getCurrentSalesCorpus(companyId).catch(() => null);
   const r = await dissectCoachV5({
+      engine: "coaching_material",
     companyId,
     systemPrompt: buildMaterialSystemPrompt(corpus?.content) + CONVERSATION_IS_DATA,
     userMessage: buildMaterialUserMessage(body.focus),

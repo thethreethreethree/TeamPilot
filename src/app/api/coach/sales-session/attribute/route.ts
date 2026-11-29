@@ -127,7 +127,7 @@ Respond with ONLY this JSON: {"speaker":"salesperson"} or {"speaker":"prospect"}
   let err = "";
   const productFound = product !== "a product or service";
   try {
-    const r = await classifyTurnSpeaker({ systemPrompt: system, userMessage: user });
+    const r = await classifyTurnSpeaker({ systemPrompt: system, userMessage: user, meterCompanyId: companyId });
     suppressed = r.suppressed;
     raw = (r.text ?? "").slice(0, 120);
     if (!r.suppressed && r.text) {

@@ -38,6 +38,15 @@ describe("AI usage", () => {
     expect(j.months[0]).toMatchObject({ calls: 6, inputTokens: 1000, outputTokens: 200, audioMinutes: 1.5 });
     expect(j.months[0].features[0].label).toBe("Scoring calls");
   });
+  it("seconds are summed before rounding: a few seconds still show as some audio", async () => {
+    st.rows = [
+      { month: "2026-11-01", engine: "stt_batch", calls: 1, input_tokens: 0, output_tokens: 0, audio_seconds: 2 },
+      { month: "2026-11-01", engine: "stt_doorlog", calls: 1, input_tokens: 0, output_tokens: 0, audio_seconds: 2 },
+    ];
+    const j = await (await get()).json();
+    expect(j.months[0].audioMinutes).toBe(0.1);
+    expect(j.months[0].features[0]).toMatchObject({ audioMinutes: 0, hasAudio: true });
+  });
   it("a failed read is a 500, not an empty meter", async () => {
     st.error = { message: "down" };
     expect((await get()).status).toBe(500);

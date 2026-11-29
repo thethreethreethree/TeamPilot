@@ -70,6 +70,7 @@ export async function POST(req: NextRequest) {
 
   const corpus = await getCurrentSalesCorpus(companyId).catch(() => null);
   const r = await dissectCoachV5({
+      engine: "practice_scenario_from_pitch",
     companyId,
     systemPrompt: buildPitchReplaySystemPrompt(corpus?.content) + CONVERSATION_IS_DATA,
     userMessage: buildPitchReplayUserMessage(transcript, outcome),

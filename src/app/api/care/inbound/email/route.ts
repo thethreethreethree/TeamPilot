@@ -702,6 +702,8 @@ export async function runAiFirstResponder(args: {
     const reply = await generateCareReply({
       systemPrompt,
       userMessage,
+      // Charged to the tenant's company on its AI usage meter; not gated (Care).
+      meterCompanyId: args.companyId ?? null,
     });
 
     // Mirror the widget's AI-reply handoff handling (audit 2026-07-23 — §1.2 class-check of the widget

@@ -100,6 +100,8 @@ export async function POST(req: NextRequest) {
     transcript = await transcribeSpeech({
       audio: buffer,
       mimeType: contentType,
+      // Charged to the tenant's company on its AI usage meter (0403).
+      meter: { engine: "stt_care_voice", companyId: conversation.companyId ?? null },
     });
   } catch (e) {
     console.error("[care/stt] transcription failed:", e);
