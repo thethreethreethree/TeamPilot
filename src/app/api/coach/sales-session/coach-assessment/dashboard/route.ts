@@ -121,8 +121,18 @@ export async function GET(req: NextRequest) {
   // Spread FIRST, then the toggle — `assessment.period` is the {from,to} window and this one is
   // the toggle's name. Two different things that were briefly one key, which typescript caught.
   const { period: window, ...rest } = assessment;
+  // 0406 (Gong F15.12): scores the company's visibility setting hides from this manager — counted by the database
+  // from the one decision, so the board says so instead of reading them as no pitches. Null = couldn't count.
+  let hiddenBySetting: number | null = null;
+  {
+    const { data: n, error: hErr } = await admin.rpc("rss_pitches_hidden_by_setting", { p_viewer: manager.userId, p_company: manager.companyId, p_from: from ?? null, p_remote: false });
+    if (hErr) console.error(`[coach-assessment-dashboard] hidden count failed company=${manager.companyId}: ${hErr.message}`);
+    else hiddenBySetting = Number(n) || 0;
+  }
+
   return NextResponse.json({
     ...rest,
+    hiddenBySetting,
     period,
     window,
     /** Null when no brief exists yet — the surface says so rather than drawing three empty cards. */

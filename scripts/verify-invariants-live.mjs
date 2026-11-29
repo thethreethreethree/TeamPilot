@@ -662,6 +662,39 @@ async function main() {
     };
   });
 
+  await check("§3.1 every append-only rule a migration created is still live (derived from supabase/migrations)", async () => {
+    // The registry above is a hand list (23 tables, 2026-08). Every table added since (accounts, deals, splits, share
+    // links, score and redaction settings, …) relies on its own no_update/no_delete rules, which no hand list covered
+    // (ground-up audit 2026-11-30). Derived, so it can't fall behind: each `create rule … as on update|delete to T`
+    // in the migrations, minus any `drop rule` of it in a LATER migration, must exist live.
+    const { readdirSync, readFileSync: rf } = await import("node:fs");
+    const files = readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).sort();
+    const want = new Map();
+    for (const f of files) {
+      const sql = rf(`supabase/migrations/${f}`, "utf8").replace(/--[^\n]*/g, "");
+      const events = [];
+      for (const m of sql.matchAll(/create\s+(?:or\s+replace\s+)?rule\s+([a-z_0-9]+)\s+as\s+on\s+(?:update|delete)\s+to\s+(?:public\.)?([a-z_0-9]+)/gi)) events.push({ at: m.index, op: "add", rule: m[1].toLowerCase(), table: m[2].toLowerCase() });
+      for (const m of sql.matchAll(/drop\s+rule\s+(?:if\s+exists\s+)?([a-z_0-9]+)\s+on\s+(?:public\.)?([a-z_0-9]+)/gi)) events.push({ at: m.index, op: "drop", rule: m[1].toLowerCase(), table: m[2].toLowerCase() });
+      for (const e of events.sort((a, b) => a.at - b.at)) {
+        const key = `${e.table}.${e.rule}`;
+        if (e.op === "add") want.set(key, f);
+        else want.delete(key);
+      }
+    }
+    const live = await c.query("select tablename, rulename from pg_rules where schemaname='public'");
+    const have = new Set(live.rows.map((r) => `${r.tablename}.${r.rulename}`));
+    const missing = [...want.entries()].filter(([k]) => !have.has(k)).map(([k, f]) => `${k} (from ${f})`);
+    return {
+      pass: missing.length === 0,
+      detail: missing.length === 0 ? `all ${want.size} migration-created append-only rules are live` : `MISSING live:\n    ${missing.join("\n    ")}`,
+    };
+  });
+
+  await check("§3.1 share links change only by revoke: the guard trigger is live (0399)", async () => {
+    const t = await has("select 1 from pg_trigger tg join pg_class cl on cl.oid = tg.tgrelid where cl.relname = 'call_share_links' and tg.tgname = 'rss_guard_share_link_update' and not tg.tgisinternal");
+    return { pass: !!t };
+  });
+
   await check("§3.1 event UPDATE is a no-op (behavioral, rolled back)", async () => {
     // Wrapped in its own transaction so nothing persists; the finally guarantees the rollback even on error.
     await c.query("begin");

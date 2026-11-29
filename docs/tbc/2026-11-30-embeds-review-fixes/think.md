@@ -181,6 +181,14 @@ doc_integrity:
     "read_at": "2026-11-29T19:59:00Z",
     "why_it_governs": "Verified means the canonical command ran.",
     "how_this_build_will_embody_it": "npm run check, exit code read, before the commit."
+  },
+  {
+    "id": "§1.3",
+    "source_file": "CLAUDE.md",
+    "line_range": "58-62",
+    "read_at": "2026-11-29T19:59:00Z",
+    "why_it_governs": "Outside view: the audit reads this session's batches as if someone else built them — no investment in defending the choices made hours earlier.",
+    "how_this_build_will_embody_it": "Each layer's flags stated, including the founder-owned ones."
   }
 ]
 ```

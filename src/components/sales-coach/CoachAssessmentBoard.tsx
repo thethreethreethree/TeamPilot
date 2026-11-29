@@ -73,6 +73,9 @@ type Wire = {
   capped: boolean;
   unattributed: number;
   briefGeneratedAt: string | null;
+  /** In-person pitches this period hidden from this manager by the company's score visibility setting (0406);
+   *  null = couldn't be counted. Said, so hidden pitches never read as none. */
+  hiddenBySetting?: number | null;
   /** Null = the read failed. [] = every flag has been dealt with. Never conflate them. */
   reviewFlags: ReviewFlag[] | null;
   /**
@@ -138,7 +141,8 @@ export function CoachAssessmentBoard() {
   // The rep panel's two tabs, as the board shows them: the assessment, and "Recordings (n)".
   // Resets to the assessment when the manager picks a different rep — carrying "Recordings" over
   // would drop them into someone else's audio without having asked for it.
-  const [repTab, setRepTab] = useState<"assessment" | "recordings">("assessment");
+  const [repTab, setRepTab] = useState<"assessment" | "recordings">("assessment");
+
   /**
    * The rep's total scored-pitch count, for the "Recordings (7)" tab label.
    *
@@ -314,6 +318,17 @@ export function CoachAssessmentBoard() {
               <p className="text-[11px] text-amber-700 dark:text-amber-400">
                 This period has more pitches than one read returns, so these averages cover only
                 part of it. A shorter period will be complete.
+              </p>
+            )}
+            {typeof wire.hiddenBySetting === "number" && wire.hiddenBySetting > 0 && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                {wire.hiddenBySetting} scored {wire.hiddenBySetting === 1 ? "pitch is" : "pitches are"} hidden from you by
+                your company&apos;s score visibility setting, so the figures here leave {wire.hiddenBySetting === 1 ? "it" : "them"} out.
+              </p>
+            )}
+            {wire.hiddenBySetting === null && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                Couldn&apos;t check whether any scores are hidden from you by your company&apos;s setting.
               </p>
             )}
             {wire.unattributed > 0 && (
