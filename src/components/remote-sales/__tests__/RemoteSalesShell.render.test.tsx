@@ -27,14 +27,14 @@ describe("RemoteSalesShell tabs", () => {
     macro = true;
     manager = false;
     render(<RemoteSalesShell>x</RemoteSalesShell>);
-    expect(tabs()).toEqual(["Today", "Pipeline", "Calls"]);
+    expect(tabs()).toEqual(["Today", "Pipeline", "Calls", "Recordings"]); // Recordings: founder edits 2026-11-30 (E5)
   });
 
   it("a manager in Macro Mode sees the same three (their team section is on Pipeline)", () => {
     macro = true;
     manager = true;
     render(<RemoteSalesShell>x</RemoteSalesShell>);
-    expect(tabs()).toEqual(["Today", "Pipeline", "Calls"]);
+    expect(tabs()).toEqual(["Today", "Pipeline", "Calls", "Recordings"]); // Recordings: founder edits 2026-11-30 (E5)
   });
 
   it("with Macro Mode off (or still loading), the full module — Pipeline included", () => {

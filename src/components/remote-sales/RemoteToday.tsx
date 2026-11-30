@@ -25,6 +25,9 @@ type DayRes = {
   plan: Plan | null;
   yesterday: { calls: number; scored: number; averageScore: number | null; outcomes: Record<string, number> };
   today: { calls: Array<{ id: string; name: string | null }>; todos: Array<{ prospectId: string; name: string | null; title: string; due: string | null; overdue: boolean }>; pipelineFailed?: boolean };
+  /** Founder edits 2026-11-30 (E6): null = couldn't be read (said so); absent = an older server. */
+  yesterdayMetrics?: { scored: number; skills: Array<{ key: string; label: string; score: number | null; calls: number }> } | null;
+  nextMeeting?: { prospectId: string; name: string | null; date: string; agenda: string[]; bringUp: string[] } | null | "failed";
 };
 
 const localDay = () => {
@@ -232,8 +235,96 @@ export function RemoteToday() {
               </p>
             )}
           </section>
+
+          {/* Founder edits 2026-11-30 (E6): "Add this below YESTERDAY. Label it Yesterday's Metrics." */}
+          <YesterdaysMetrics metrics={d.yesterdayMetrics} next={d.nextMeeting} />
         </>
       )}
     </div>
+  );
+}
+
+const shortDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+
+/**
+ * Yesterday's Metrics (founder's sketch, 2026-11-30): Next Meeting's Focus, then five skills out of 100 from yesterday's
+ * scored calls, then Start Knocking. The sketch's door dials and "$ earned / my goal" are struck out; not built.
+ */
+function YesterdaysMetrics({ metrics, next }: { metrics: DayRes["yesterdayMetrics"]; next: DayRes["nextMeeting"] }) {
+  if (metrics === undefined && next === undefined) return null; // an older server
+  return (
+    <section aria-label="Yesterday's Metrics" className="rounded-xl border border-default bg-surface p-4">
+      <h3 className="text-sm font-semibold text-primary">Yesterday&apos;s Metrics</h3>
+
+      <div className="mt-3 rounded-lg border border-brand/30 bg-brand/5 p-3">
+        <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-brand">
+          <Target className="h-3.5 w-3.5" aria-hidden /> Next Meeting&apos;s Focus
+        </p>
+        {next === "failed" ? (
+          <p className="mt-1 text-xs text-muted">Couldn&apos;t read your next meeting right now.</p>
+        ) : !next ? (
+          <p className="mt-1 text-xs text-secondary">
+            No call booked yet. <Link href="/dashboard/remote-sales/pipeline" className="underline">Book one in your pipeline</Link>.
+          </p>
+        ) : (
+          <>
+            <Link href={`/dashboard/remote-sales/pipeline?p=${next.prospectId}`} className="mt-1 block text-sm font-medium text-primary hover:underline">
+              {next.name ?? "Your next prospect"} · {shortDate(next.date)}
+            </Link>
+            {next.agenda.length === 0 && next.bringUp.length === 0 ? (
+              <p className="mt-1 text-xs text-secondary">The last call with them has no plan for the next meeting yet — open the deal to set one.</p>
+            ) : (
+              <ul className="mt-1.5 space-y-1 text-xs text-primary">
+                {next.agenda.map((a, i) => (
+                  <li key={`a${i}`} className="flex gap-2"><span className="text-brand" aria-hidden>•</span>{a}</li>
+                ))}
+                {next.bringUp.map((b, i) => (
+                  <li key={`b${i}`} className="flex gap-2 text-secondary"><span className="text-muted" aria-hidden>↺</span>Bring up: {b}</li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="mt-4">
+        {metrics === null ? (
+          <p className="text-xs text-muted">Couldn&apos;t read yesterday&apos;s scores right now.</p>
+        ) : metrics && metrics.scored === 0 ? (
+          <p className="text-xs text-secondary">No scored calls yesterday — these fill in from your scored calls.</p>
+        ) : null}
+        <ul className="space-y-2.5">
+          {(metrics?.skills ?? []).map((k) => (
+            <li key={k.key}>
+              <div className="flex items-baseline justify-between text-xs">
+                <span className="text-primary">{k.label}</span>
+                <span className="tabular-nums font-semibold text-primary">
+                  {k.score === null ? <span className="font-normal text-muted">—</span> : <>{k.score}<span className="font-normal text-muted">/100</span></>}
+                </span>
+              </div>
+              <div className="mt-1 h-2 overflow-hidden rounded-full bg-surface-raised" role="meter" aria-label={`${k.label} out of 100`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={k.score ?? undefined}>
+                {k.score !== null && (
+                  <div
+                    className={`h-full rounded-full ${k.score >= 75 ? "bg-emerald-500" : k.score >= 50 ? "bg-ember-400" : "bg-rose-500"}`}
+                    style={{ width: `${Math.max(2, k.score)}%` }}
+                  />
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+        {metrics && metrics.scored > 0 && (
+          <p className="mt-2 text-[11px] text-muted">From {metrics.scored} scored {metrics.scored === 1 ? "call" : "calls"} yesterday, out of 100 on each part of the scorecard.</p>
+        )}
+      </div>
+
+      {/* The sketch's oval at the bottom: start the day's calls. */}
+      <Link
+        href="/dashboard/remote-sales"
+        className="mt-5 flex w-full items-center justify-center rounded-xl bg-gradient-to-br from-ember-300 via-ember-400 to-ember-500 px-6 py-4 text-base font-bold tracking-wide text-[#09090B] shadow-[0_0_30px_-6px_rgba(250,204,21,0.7)] transition-all hover:shadow-[0_0_40px_-4px_rgba(250,204,21,0.9)]"
+      >
+        Start Knocking
+      </Link>
+    </section>
   );
 }

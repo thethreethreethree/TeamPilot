@@ -319,15 +319,21 @@ export function LiveCoachingPanel({
           how="Start once your earpiece is in and you're ready. Stop when the conversation ends — that's what writes the transcript and unlocks the growth review."
           principle="The coach can only help the conversation it's actually in."
         >
-        <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 ${remoteCall && !live ? "w-full" : ""}`}>
           {!live ? (
             <LoadingButton
               pending={status === "connecting"}
               onClick={() => void startLive()}
               disabled={!canStartLive({ earpieceOk, remoteCall: !!remoteCall, consentOk })}
-              icon={<Radio className="w-3.5 h-3.5" aria-hidden />}
+              icon={<Radio className={remoteCall ? "w-6 h-6" : "w-3.5 h-3.5"} aria-hidden />}
               pendingLabel="Connecting…"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#09090B] bg-ember-400 hover:bg-ember-500 disabled:opacity-60 px-3 py-2 rounded-lg transition-colors"
+              // Founder edits 2026-11-30 (E4): on a phone/video call, "HEY CLICK HERE TO START YOUR SESSION" — full width,
+              // tall, large type and a glow, so it can't be mistaken for any other button.
+              className={
+                remoteCall
+                  ? "flex w-full items-center justify-center gap-2.5 rounded-xl bg-gradient-to-br from-ember-300 via-ember-400 to-ember-500 px-6 py-5 text-lg font-bold tracking-wide text-[#09090B] shadow-[0_0_34px_-6px_rgba(250,204,21,0.75)] transition-all hover:shadow-[0_0_44px_-4px_rgba(250,204,21,0.9)] active:scale-[0.99] disabled:opacity-60"
+                  : "inline-flex items-center gap-1.5 text-xs font-semibold text-[#09090B] bg-ember-400 hover:bg-ember-500 disabled:opacity-60 px-3 py-2 rounded-lg transition-colors"
+              }
             >
               Start live coaching
             </LoadingButton>
@@ -670,7 +676,7 @@ export function LiveCoachingPanel({
               className="accent-ember-400 mt-0.5"
             />
             <span>
-              Record and transcribe the <strong className="text-primary">prospect</strong> too. When you press Start, pick
+              Record and transcribe the <strong className="text-primary">prospect</strong>{" "}too. When you press Start, pick
               the call&apos;s tab (Meet, Zoom, Teams, your dialer) and tick <strong className="text-primary">Share tab audio</strong>.
             </span>
           </label>

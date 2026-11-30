@@ -141,6 +141,9 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   // Remote Sales Macro Mode (0303): a finished phone/video call shows the player and three tabs only. "Show the full
   // call page" opens everything for this visit without turning Macro Mode off — never a one-way door.
   const { enabled: remoteMacro } = useRemoteMacroMode();
+  // Founder edits 2026-11-30 (MACRO-MODE-SPEC "Founder edits", E1/E2): in Macro Mode the call page carries no access
+  // panels, and a LIVE call shows only what the call needs — no transcript, tracker chips or Prep me.
+  const macroOn = module === "remote_sales" && remoteMacro === true;
   const viewerId = useCurrentUserId();
   const [fullView, setFullView] = useState(false);
   const [pivot, setPivot] = useState<PivotMoment | null>(null);
@@ -496,9 +499,10 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
       <>
         <TopBar title={session.clientLabel ?? "Call"} subtitle={`${CONTEXT_LABEL[session.context] ?? "Call"} · Macro Mode`} />
         <div className="flex-1 overflow-y-auto px-4 py-6 max-w-6xl mx-auto w-full space-y-4 bg-base">
-          <Link href="/dashboard/remote-sales" className="inline-flex items-center gap-1.5 text-xs text-secondary hover:text-primary">
+          {/* Founder edits 2026-11-30 (E5): in Macro Mode the calls are listed under Recordings. */}
+          <Link href="/dashboard/remote-sales/recordings" className="inline-flex items-center gap-1.5 text-xs text-secondary hover:text-primary">
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden />
-            Back to calls
+            Back to recordings
           </Link>
           {/* The General Sales Interface PDF's picture: the three tabs on the left, the player and talk lanes on the
               right; on a phone the player comes first. "That's it. Nothing else." (founder 2026-11-25) — stage chips,
@@ -511,6 +515,10 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
             </div>
             <div className="min-w-0 lg:order-1">
               <MacroCallView sessionId={id} onFullView={() => setFullView(true)} onSeek={seekTo} />
+              {/* Founder edits 2026-11-30 (E2): the transcript comes with the feedback, after the call — not during it. */}
+              <div className="mt-4">
+                <SessionTranscript sessionId={id} startedAt={audioBaseIso(session.startedAt, session.audioStartedAt)} onSeek={seekTo} speakerNames />
+              </div>
             </div>
           </div>
         </div>
@@ -619,21 +627,21 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         )}
 
         {/* Which prospect this call belongs to — in the full view too (2026-11-23); before, only Macro Mode had it. */}
-        {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && <CallPipelineLink sessionId={id} />}
-        {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && <CallContacts sessionId={id} />}
+        {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && !(macroOn && session.status === "active") && <CallPipelineLink sessionId={id} />}
+        {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && !(macroOn && session.status === "active") && <CallContacts sessionId={id} />}
         {/* F17.3: a manager turns this call into a practice scenario (drafted by AI, edited, saved linked to the call). */}
         {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && session.status !== "active" && <ScenarioFromCallLink sessionId={id} />}
         {/* F3.8 (0336): company admins give one teammate access to this call; renders nothing for anyone else. */}
-        {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && <CallAccessGrants sessionId={id} />}
+        {!loading && module === "remote_sales" && !macroOn && session && isRemoteContext(session.context) && <CallAccessGrants sessionId={id} />}
         {/* RSS Phase 15c (0418; Gong F9.19): the call's rep makes it private (only they and admins see it). */}
-        {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && <PrivateCallToggle sessionId={id} />}
+        {!loading && module === "remote_sales" && !macroOn && session && isRemoteContext(session.context) && <PrivateCallToggle sessionId={id} />}
         {/* RSS Phase 15b (Gong F9.10): anyone who can open the call shares it with a colleague, with a note. */}
-        {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && <ShareWithColleague sessionId={id} repId={session.agentId ?? null} />}
+        {!loading && module === "remote_sales" && !macroOn && session && isRemoteContext(session.context) && <ShareWithColleague sessionId={id} repId={session.agentId ?? null} />}
         {/* The rep's notes on the call (0316) — during a live call too, stamped with the moment. */}
         {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && <CallNotes sessionId={id} onSeek={seekTo} />}
 
         {/* Full transcript (partner meeting 9/2) — collapsible; RLS-gated to the owner or a same-company admin. */}
-        {!loading && (
+        {!loading && !(macroOn && session?.status === "active") && (
           <SessionTranscript
             sessionId={id}
             {...(session && isRemoteContext(session.context) ? { startedAt: audioBaseIso(session.startedAt, session.audioStartedAt), onSeek: seekTo, speakerNames: true } : {})}
@@ -652,7 +660,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
           />
         )}
         {/* RSS Phase 3: keyword tracker hits (phone/video); a chip with a time plays from it via the call panel. */}
-        {session && isRemoteContext(session.context) && (
+        {session && isRemoteContext(session.context) && !(macroOn && session.status === "active") && (
           <TrackerHitChips sessionId={id} onSeek={seekTo} />
         )}
 
@@ -670,7 +678,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               {/* Step 3 — pre-knock prep. Expert only: spec p4 removes "Prep me"
                   from Standard's live screen (it is content before the call the
                   founder judged as clutter for door-to-door reps). */}
-              {!isStandard && (
+              {!isStandard && !(macroOn && session?.status === "active") && (
               <LearningHint
                 as="inline-block"
                 category="Sales Coach · Session"

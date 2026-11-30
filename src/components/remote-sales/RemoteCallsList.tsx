@@ -1,0 +1,100 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Loader2, Phone, Video } from "lucide-react";
+import { OutcomeBadge } from "@/components/sales-coach/OutcomeBadge";
+import { StageChips } from "@/components/sales-coach/StageChips";
+import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
+
+/**
+ * The list of phone and video calls (moved out of RemoteCallsHome, founder edits 2026-11-30, E5): in Macro Mode it is
+ * its own tab, Recordings — "Calls section should only be for the action of calling" — and with Macro Mode off it
+ * stays under Start a call on Calls, as before. Reads /api/coach/sales-session/list?context=remote: a rep sees their own
+ * calls, a manager their team. `onRows` lets Calls' at-a-glance tiles count the same rows (one read, not two).
+ */
+export type CallRow = {
+  id: string;
+  clientLabel: string | null;
+  context: "phone" | "video" | "in_person";
+  status: "active" | "ended" | "reviewed";
+  startedAt: string;
+  endedAt: string | null;
+  audioDurationSeconds: number | null;
+  outcome: string | null;
+  agentName: string | null;
+};
+
+const mmss = (s: number | null) => (s == null ? "—" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
+
+export function RemoteCallsList({ heading = "Calls", onRows }: { heading?: string; onRows?: (rows: CallRow[]) => void }) {
+  const [rows, setRows] = useState<CallRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [isManager, setIsManager] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    fetch("/api/coach/sales-session/list?context=remote", { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const j = (await r.json()) as { sessions?: CallRow[]; isManager?: boolean; degraded?: boolean };
+        if (!live) return;
+        if (j.degraded || !j.sessions) throw new Error("degraded");
+        setRows(j.sessions);
+        setIsManager(!!j.isManager);
+        onRows?.(j.sessions);
+      })
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+    // onRows is a callback from the parent; the list loads once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+      <section aria-label="Remote calls">
+        <h2 className="mb-2 text-sm font-semibold text-primary">{heading}</h2>
+        {failed ? (
+          <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">
+            Couldn&apos;t load your calls. Refresh to try again.
+          </p>
+        ) : rows === null ? (
+          <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading calls…
+          </p>
+        ) : rows.length === 0 ? (
+          <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-secondary">
+            No phone or video calls yet. Start one on Calls, then record it live or upload the recording on its page.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {rows.map((r) => (
+              <li key={r.id}>
+                <Link href={`/dashboard/remote-sales/calls/${r.id}`} className="flex flex-col gap-2 rounded-xl border border-default bg-surface p-4 hover:border-brand sm:flex-row sm:items-center">
+                  <span className="flex min-w-0 flex-1 items-center gap-3">
+                    <span className="shrink-0 text-muted">
+                      {r.context === "phone" ? <Phone className="h-4 w-4" aria-label="Phone" /> : <Video className="h-4 w-4" aria-label="Video" />}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm text-primary">{r.clientLabel ?? "Untitled call"}</span>
+                      <span className="block text-[11px] text-muted">
+                        {new Date(r.startedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} ·{" "}
+                        {mmss(conversationDurationSeconds(r.audioDurationSeconds, r.startedAt, r.endedAt))}
+                        {isManager && r.agentName ? ` · ${r.agentName}` : ""}
+                        {r.outcome ? " · " : r.status === "active" ? " · in progress" : " · no outcome yet"}
+                        {r.outcome && <OutcomeBadge outcome={r.outcome} />}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="sm:shrink-0">
+                    <StageChips sessionId={r.id} />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+  );
+}

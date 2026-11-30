@@ -123,3 +123,50 @@ Not opened: the linked video "Using Gong Engage to Manage My Pipeline" (a YouTub
 
 All 760 PNGs by eye (read as files by OCR only), and all 197 product-page tiles cut for viewing. Blog/customer pages beyond
 212, 022, 224, 076, 308, 383, 425 were OCR-ranked, not read.
+
+# EVIDENCE — "Macro Mode ON edits.pdf" (founder, 2026-11-30: "review this PDF and apply all of the edits")
+
+Phase 0 per the Evidence Protocol. Source: `/Users/elostate/Downloads/Macro Mode ON edits.pdf` · 1,616,165 bytes · 5
+pages · opened 2026-11-30 with the Read tool, which returned each page's text AND its rendered image; every page and
+every picture on it was viewed.
+
+| Page | Opened | Proof — a fact from inside |
+|---|---|---|
+| 1 | YES (text + image) | [OBSERVED] Heading "This section is for Calls section", four numbered edits: (1) "Take this out, adds an extra step. Everyone should be able to access their calls so they can learn from it."; (2) "Lets add Transcript when it generates the feedback not during the call … simplified during the call"; (3) "Add a space on PROSPECTTOO"; (4) "make the Start Live Coaching button bigger … like 'HEY CLICK HERE TO START YOUR SESSION'". |
+| 2 | YES (text + image) | [OBSERVED] Edit 5: "Having the recordings on here looks so messy … Separate tab called recordings. Calls section should only be for the action of calling." |
+| 3 | YES (text + image) | [OBSERVED] "Love the work flow for micro mode TODAY: PIPELINE: CALLS / Brain dump first thing when they log in … works great"; "Add this Section at the bottom of 'YESTERDAY'". |
+| 4 | YES (text + image) | [OBSERVED] "Add this below YESTERDAY. Label it Yesterday's Metrics. Instead of next 5 door focus, Replace it with Next Meeting's Focus. Then at the bottom Talk Listen Ratio out of 100, Rate Speech out of 100 etc. Then add the Start Knocking button." |
+| 5 | YES (text only — no picture on the page) | [OBSERVED] "Pipeline section: Looks great, exactly what I wanted." "Fixes: on micro — Clicking on Today, Pipeline, Calls is slow, not instant. 1 second delay." "I still need to test it out with someone via zoom for feedback edits." |
+
+## Images, one line each (R3) — 6 pictures across pages 1-4
+
+1. p1 picture 1 — a dark card titled "Who else can open this call" (key icon), sub-text "Besides the rep and their managers. Give one teammate read-only access, with a reason. The rep and the teammate are told, and every open is logged."; a row "Johns Ramos · manager · by Moses Maniquiz  Take back"; a "Choose a teammate…" select, a "Reason (e.g. trair" field, a gold "Give access" button; status line "Access given. They and the rep have been told." [This is CallAccessGrants.tsx's panel.]
+2. p1 picture 2 — the live-session screen's lower part: a collapsed row "Full transcript" (document icon, chevron) above a small outlined "End session" button.
+3. p1 picture 3 — a ticked yellow checkbox with the text "Record and transcribe the **prospect**too. When you press Start, pick the call's tab (Meet, Zoom, Teams, your dialer) and tick **Share tab audio**." — "prospect" bold and run into "too" with no space.
+4. p2 picture — Remote Sales, Macro Mode ON (tabs "Today · Pipeline · Calls", Calls selected; the Macro Mode toggle card on). "Start a call" with "Start a coaching session": an "Enroll your voice" banner, Online video / Phone toggle, the line "…To record and transcribe the **prospect**too, share the call's tab…" (the same missing space), "Client / campaign (required)", a wide gold "Start session" button, "+ Add details (where / how / what) — optional". Below, a "Calls" list (Gong · Nov 28 · in progress; New session · Sep 28 with stage chips Uploading/Transcribing/Analyzing·now/Scoring/Ready; New session · Aug 13; Test after feedback · Jul 15; "would like to learn how to sell expensive running shoes…" · Jul 8). The founder drew a blue line separating the start-a-call area from the calls list, enclosing the list.
+5. p3 picture — Today in Macro Mode: banner "1 phone/video call is waiting to be scored … Review and score in Coaching"; "Hello Moses, what's our to-do list for the day?" with two needle movers ("Schedule meetings with Ryan, John K, Loren, and Chris." / "See how the workflow is with John R's new edit with Elostate online sales.") and a three-line list incl. "We need a profile when they log in to see metrics like Whoop."; "Change my plan"; "From your pipeline — send a follow up email to john · Bangladesh Airways"; a "Yesterday — No phone or video calls yesterday." card circled in blue.
+6. p4 picture — a photo of a hand sketch on lined paper on a wooden desk. Top: three circles labelled "Doors Knocked", "Presentations", "Sales" — struck through in blue. A box "$'s earned today / My goal" — struck through. A box "Next 5 door focus" (kept; to be renamed per the text). Two columns: left "Talk Listen, Rate of speech, Tone, Questions, Objection handling"; "OR"; right "Intro, Discovery, Consultation, Close" — the right column crossed out with a blue X. At the bottom an oval "Start Knocking".
+
+## The edits, as written (scope: Macro Mode ON)
+
+- E1 Call page: remove "Who else can open this call" (CallAccessGrants) — "adds an extra step".
+- E2 Live session: no "Full transcript" during the call; the transcript appears when the feedback is generated.
+- E3 Copy: "prospecttoo" → "prospect too" (both places it appears: the checkbox line and the Start-a-call line).
+- E4 The Start button made big and unmistakable.
+- E5 Calls tab: only starting a call; the recordings list moves to its own tab, "Recordings".
+- E6 Today: below "Yesterday", a "Yesterday's Metrics" section — "Next Meeting's Focus" in place of "Next 5 door focus", then Talk/Listen, Rate of speech, Tone, Questions, Objection handling each out of 100, then a "Start Knocking" button. Dials and "$ earned / my goal" are struck out; the Intro/Discovery/Consultation/Close column is struck out.
+- E7 Macro Mode tab switching (Today, Pipeline, Calls) takes about a second — make it instant.
+- No change: Pipeline ("exactly what I wanted").
+
+## Flags (R3: mismatches)
+
+- F1 — "Start Knocking" is door-to-door wording on a phone/video screen. The text asks for that button; it is built with
+  the founder's words. [OBSERVED text; whether a different label is wanted is NOT DECIDED]
+- F2 — "micro mode" (p3, p5) means Macro Mode (the PDF's title and every screenshot say Macro Mode). [INFERRED]
+- F3 — E1's sentence "Everyone should be able to access their calls" is read as: a rep's own calls stay open to them,
+  and the grant panel goes. It is NOT read as opening every call to every teammate — that would change who can hear whom.
+  [INFERRED]
+
+## Not opened
+
+- none — all 5 pages and all 6 pictures were opened and viewed.

@@ -9,6 +9,7 @@ import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { dayPlanCoach } from "@/lib/claude";
 import { clampOffset, DAY_PLAN_SYSTEM, dayBounds, parseDayPlan, prevDay, summariseYesterday } from "@/lib/coach/remote/macroMode";
 import { listProspects } from "@/lib/coach/remote/prospects";
+import { meetingFocus, nextBookedCall, skillScores, YESTERDAY_SKILLS } from "@/lib/coach/remote/yesterdayMetrics";
 
 export const maxDuration = 60;
 
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest) {
   const [ys, ye] = dayBounds(prevDay(day.data), offset);
   const [calls, scores] = await Promise.all([
     db.from("coaching_sessions").select("id, outcome").eq("agent_id", ctx.userId).in("context", [...REMOTE_CONTEXTS]).gte("started_at", ys).lt("started_at", ye),
-    db.from("pitch_scores_by_channel").select("total").eq("rep_id", ctx.userId).in("channel", [...REMOTE_CONTEXTS]).gte("recorded_at", ys).lt("recorded_at", ye),
+    db.from("pitch_scores_by_channel").select("id, total, rubric_version").eq("rep_id", ctx.userId).in("channel", [...REMOTE_CONTEXTS]).gte("recorded_at", ys).lt("recorded_at", ye),
   ]);
   if (calls.error || scores.error) {
     console.error(`[day] yesterday read failed user=${ctx.userId}: ${calls.error?.message ?? scores.error?.message}`);
@@ -62,6 +63,40 @@ export async function GET(req: NextRequest) {
   const todos = (prospects ?? [])
     .filter((p) => p.nextTodo && (p.nextTodo.due === null || p.nextTodo.due <= day.data))
     .map((p) => ({ prospectId: p.id, name: p.name, title: p.nextTodo!.title, due: p.nextTodo!.due, overdue: !!p.nextTodo!.due && p.nextTodo!.due < day.data }));
+
+  // Founder edits 2026-11-30 (E6): Yesterday's Metrics — five skills out of 100 from yesterday's scored calls, read
+  // from the rubric elements they were graded on, through the rep's own access.
+  const pitchRows = (scores.data ?? []) as Array<{ id: string; rubric_version: string | null }>;
+  let metrics: ReturnType<typeof skillScores> | null = { scored: 0, skills: skillScores([], []).skills };
+  if (pitchRows.length) {
+    const { data: els, error: eErr } = await db
+      .from("pitch_score_elements")
+      .select("pitch_id, element_id, grade, points")
+      .in("pitch_id", pitchRows.slice(0, 150).map((p) => String(p.id)))
+      .in("element_id", YESTERDAY_SKILLS.map((k) => k.elementId));
+    if (eErr) {
+      console.error(`[day] skill read failed user=${ctx.userId}: ${eErr.message}`);
+      metrics = null; // said on the screen, never shown as zeros
+    } else metrics = skillScores(pitchRows.slice(0, 150), (els ?? []) as Array<{ pitch_id: string; element_id: string; grade: string; points: number | null }>);
+  }
+  // ...and Next Meeting's Focus: the soonest booked call on an open deal, with the agenda the deal's last call brief
+  // wrote for the next meeting (through the rep's own access; a hidden call's brief stays hidden).
+  let nextMeeting: { prospectId: string; name: string | null; date: string; agenda: string[]; bringUp: string[] } | null | "failed" = null;
+  const next = prospects ? nextBookedCall(prospects, day.data) : null;
+  if (next) {
+    const { data: links, error: lErr } = await db.from("remote_prospect_calls").select("session_id").eq("prospect_id", next.id).order("id", { ascending: false }).limit(20);
+    const ids = ((links ?? []) as Array<{ session_id: string }>).map((l) => String(l.session_id));
+    const { data: briefs, error: bErr } = ids.length
+      ? await db.from("remote_call_briefs").select("next_meeting, created_at").in("session_id", ids).order("created_at", { ascending: false }).limit(1)
+      : { data: [], error: null };
+    if (lErr || bErr) {
+      console.error(`[day] next meeting read failed user=${ctx.userId}: ${(lErr ?? bErr)!.message}`);
+      nextMeeting = "failed";
+    } else {
+      const f = meetingFocus(((briefs ?? []) as Array<{ next_meeting: unknown }>)[0]?.next_meeting);
+      nextMeeting = { prospectId: next.id, name: next.name ?? null, date: next.nextCallDate!, ...f };
+    }
+  }
 
   const plan = planRow
     ? {
@@ -76,6 +111,8 @@ export async function GET(req: NextRequest) {
     plan,
     yesterday: summariseYesterday((calls.data ?? []) as Array<{ outcome: string | null }>, (scores.data ?? []) as Array<{ total: number | null }>),
     today: { calls: todayCalls, todos, pipelineFailed: prospects === null },
+    yesterdayMetrics: metrics,
+    nextMeeting,
   });
 }
 

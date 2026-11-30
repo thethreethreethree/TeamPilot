@@ -52,7 +52,10 @@ describe("remote calls", () => {
     cleanup();
     nav.replace.mockClear();
     render(<RemoteCallsHome />);
-    expect(await screen.findByText("Pat Prospect")).toBeTruthy();
+    // Founder edits 2026-11-30 (E5): in Macro Mode Calls is for calling — the list lives under Recordings.
+    expect(await screen.findByLabelText("Start a remote call")).toBeTruthy();
+    expect(screen.queryByText("Pat Prospect")).toBeNull();
+    expect(screen.queryByLabelText("Remote calls")).toBeNull();
     expect(nav.replace).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Remote calls at a glance")).toBeNull();
   });
@@ -71,7 +74,15 @@ describe("remote calls", () => {
     markTodaySeen(); // what RemoteToday does on open
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ sessions: [ROW], isManager: false }) });
     render(<RemoteCallsHome />);
-    expect(await screen.findByText("Pat Prospect")).toBeTruthy();
+    expect(await screen.findByLabelText("Start a remote call")).toBeTruthy();
     expect(nav.replace).not.toHaveBeenCalled();
+  });
+
+  it("Recordings (founder edits 2026-11-30, E5): the list of calls, on its own", async () => {
+    const { RemoteCallsList } = await import("../RemoteCallsList");
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ sessions: [ROW], isManager: false }) });
+    render(<RemoteCallsList heading="Recordings" />);
+    expect(await screen.findByText("Pat Prospect")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Recordings" })).toBeTruthy();
   });
 });

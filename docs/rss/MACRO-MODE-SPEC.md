@@ -87,3 +87,19 @@ review it." (The team notes the call review already exists in sessions.)
 
 - Pushing to Salesforce/HubSpot (the team's fallback; own CRM comes first).
 - Calendar sync for reminders (Tasks due dates first).
+
+## Founder edits, 2026-11-30 ("Macro Mode ON edits.pdf"; evidence in EVIDENCE.md)
+
+Pipeline: no change ("exactly what I wanted"). Each edit, with Macro Mode on:
+
+| # | Edit (founder's words, short) | What changes |
+|---|---|---|
+| E1 | "Take this out, adds an extra step" — Who else can open this call | The call page shows no access panels (admin grants, share with a colleague, make private) while Macro Mode is on. They stay in the full call page with Macro Mode off. Who may open a call is unchanged. |
+| E2 | Transcript after the call, not during it; "simplified during the call" | A live call's page shows the live coaching and End session — no Full transcript, tracker chips, access panels or Prep me. A finished call's Macro page gains the Full transcript under the three tabs. |
+| E3 | "Add a space on PROSPECTTOO" | The space is written out explicitly in both sentences. |
+| E4 | Start Live Coaching button bigger — "HEY CLICK HERE TO START YOUR SESSION" | The start buttons (Start session; Start live coaching) become full-width, tall, bold, with a glow, so they can't be missed. |
+| E5 | Recordings in their own tab; "Calls section should only be for the action of calling" | Macro tabs: Today · Pipeline · Calls · Recordings. Calls holds starting a call; Recordings holds the list of calls. |
+| E6 | Below Yesterday: "Yesterday's Metrics" — Next Meeting's Focus; Talk/Listen, Rate of speech, Tone, Questions, Objection handling out of 100; Start Knocking | A section under Yesterday: the next booked call and its focus (the agenda the last call's brief wrote for it); five scores out of 100 from yesterday's scored calls (each the rubric element's points over its maximum, averaged; "doesn't apply" left out); a "Start Knocking" button that opens Calls to start one. The dials and "$ earned / my goal" (struck out in the sketch) are not built; nor the Intro/Discovery/Consultation/Close column (crossed out). |
+| E7 | Today / Pipeline / Calls take about a second | The Macro tabs are prefetched in full, and Remote Sales gets a loading screen, so a tap switches at once. |
+
+Open (founder): "Start Knocking" is door wording on a phone/video screen — built as written (AMD-012); a different label is one word to change.

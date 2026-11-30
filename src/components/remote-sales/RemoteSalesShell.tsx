@@ -38,6 +38,8 @@ const MACRO_TABS: Array<{ href: string; label: string; who: "all" | "manager" | 
   { href: "/dashboard/remote-sales/today", label: "Today", who: "all" },
   { href: "/dashboard/remote-sales/pipeline", label: "Pipeline", who: "all" },
   { href: "/dashboard/remote-sales", label: "Calls", who: "all" },
+  // Founder edits 2026-11-30 (E5): the calls list, out of Calls — "Calls section should only be for the action of calling".
+  { href: "/dashboard/remote-sales/recordings", label: "Recordings", who: "all" },
 ];
 
 export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
@@ -73,14 +75,22 @@ export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
           <nav className="-mb-px mt-4 flex gap-1 overflow-x-auto" aria-label="Remote Sales sections">
             {tabs.map((t) => {
               // Calls covers a call page; Training covers practising an assignment.
+              // In Macro Mode a call page belongs to Recordings (where the calls are listed); otherwise to Calls.
+              const onCall = pathname.startsWith("/dashboard/remote-sales/calls/");
               const active =
                 t.href === "/dashboard/remote-sales"
-                  ? pathname === t.href || pathname.startsWith("/dashboard/remote-sales/calls/")
-                  : pathname.startsWith(t.href) || (t.label === "Training" && pathname.startsWith("/dashboard/remote-sales/practice"));
+                  ? pathname === t.href || (onCall && !macro)
+                  : t.href === "/dashboard/remote-sales/recordings"
+                    ? pathname.startsWith(t.href) || (onCall && macro === true)
+                    : pathname.startsWith(t.href) || (t.label === "Training" && pathname.startsWith("/dashboard/remote-sales/practice"));
               return (
                 <Link
                   key={t.href}
                   href={t.href}
+                  // Founder edits 2026-11-30 (E7): "Clicking on Today, Pipeline, Calls is slow … 1 second delay". These
+                  // routes sit under a dynamic layout, so the default prefetch stops at the loading boundary and every
+                  // tap waited on the server (the auth middleware). Macro Mode's few tabs are prefetched in full.
+                  prefetch={macro === true ? true : undefined}
                   aria-current={active ? "page" : undefined}
                   className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${
                     active ? "border-brand font-medium text-primary" : "border-transparent text-muted hover:text-primary"

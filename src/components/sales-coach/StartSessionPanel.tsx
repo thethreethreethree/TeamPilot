@@ -152,7 +152,7 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
             <Mic className="w-3 h-3 mt-0.5 shrink-0" aria-hidden />
             <span>
               On {context === "phone" ? "a phone call" : "video"}, your mic hears <strong className="text-primary">your</strong> side. To
-              record and transcribe the <strong className="text-primary">prospect</strong> too, share the call&apos;s tab with its audio when
+              record and transcribe the <strong className="text-primary">prospect</strong>{" "}too, share the call&apos;s tab with its audio when
               you start live (desktop Chrome or Edge) — or upload the call&apos;s recording afterwards.
             </span>
           </p>
@@ -188,12 +188,17 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
           pending={starting}
           onClick={() => void start()}
           disabled={!clientLabel.trim() || starting}
-          icon={<Mic className="w-4 h-4" aria-hidden />}
-          className="w-full"
+          icon={<Mic className={micHearsRepOnly(context) ? "w-6 h-6" : "w-4 h-4"} aria-hidden />}
+          // Founder edits 2026-11-30 (E4): on a phone/video call the start button is the one thing on the screen —
+          // tall, large and glowing, so nobody wonders "how do I start the session".
+          className={micHearsRepOnly(context) ? "w-full !py-5 !text-lg tracking-wide shadow-[0_0_34px_-6px_rgba(250,204,21,0.75)]" : "w-full"}
         >
           Start session
         </DeckButton>
       </LearningHint>
+      {micHearsRepOnly(context) && !clientLabel.trim() && (
+        <p className="mt-1.5 text-center text-[11px] text-muted">Name the client above, then tap Start session.</p>
+      )}
       {error && <p className="text-[11px] text-amber-300 mt-2">{error}</p>}
       <button
         type="button"
