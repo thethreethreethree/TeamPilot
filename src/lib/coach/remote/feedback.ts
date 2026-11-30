@@ -18,6 +18,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FEEDBACK_POLICY, LISTENED_THRESHOLD, NotDecidedError } from "./decisions";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 export type CoachingEvent =
   | { kind: "comment_sent_to_rep"; managerId: string; repId: string; at: Date; sessionId: string }
@@ -25,6 +26,8 @@ export type CoachingEvent =
   | { kind: "score_override"; managerId: string; repId: string; at: Date; sessionId: string }
   | { kind: "dispute_answered"; managerId: string; repId: string; at: Date; sessionId: string }
   | { kind: "pattern_coached"; managerId: string; repId: string; at: Date }
+  /** 0415 (Phase 14a, Gong F16.3): the manager says they gave this call's feedback in person. */
+  | { kind: "feedback_in_person"; managerId: string; repId: string; at: Date; sessionId: string }
   | { kind: "ai_score"; repId: string; at: Date; sessionId: string }
   | { kind: "own_session_action"; managerId: string; repId: string; at: Date; sessionId: string };
 
@@ -36,6 +39,7 @@ export function gongRules(e: CoachingEvent): boolean {
     case "score_override":
     case "dispute_answered":
     case "pattern_coached":
+    case "feedback_in_person":
       return true;
     default:
       return false;
@@ -162,6 +166,22 @@ const ANSWER_KIND = "coach.pitch_score_answered";
  *  failed read does not know (INV22 — error is not no-data). Callers answer with an error, not a count. */
 export class FeedbackReadError extends Error {}
 
+/**
+ * Feedback given in person (0415), as coaching events: per call and manager, the latest row decides — a mark counts at
+ * the time it was made, a withdrawn one not at all; a manager's mark on their own call is never feedback. Pure.
+ */
+export function inPersonEvents(rows: Array<{ id: number | string; session_id: string; rep_id: string; manager_id: string; withdrawn: boolean; created_at: string }>): CoachingEvent[] {
+  const latest = new Map<string, (typeof rows)[number]>();
+  for (const r of rows) {
+    const k = `${r.session_id}|${r.manager_id}`;
+    const had = latest.get(k);
+    if (!had || Number(r.id) > Number(had.id)) latest.set(k, r);
+  }
+  return [...latest.values()]
+    .filter((r) => !r.withdrawn && String(r.manager_id) !== String(r.rep_id))
+    .map((r) => ({ kind: "feedback_in_person" as const, managerId: String(r.manager_id), repId: String(r.rep_id), at: new Date(r.created_at), sessionId: String(r.session_id) }));
+}
+
 export async function loadCoachingEvents(
   admin: SupabaseClient,
   companyId: string,
@@ -180,25 +200,38 @@ export async function loadCoachingEvents(
     if (p.session_id) bySession.set(String(p.id), { sessionId: String(p.session_id), repId: String(p.rep_id) });
   }
   const pitchIds = [...bySession.keys()];
+
+  // 0415: feedback given in person — read first, since a call may have marks before it has a score. The latest row per
+  // call and manager decides; a withdrawn one counts for nothing. Paged by the unique id (a capped read undercounts).
+  const { data: marks, error: mErr } = await fetchAllPagedResult<{ id: number; session_id: string; rep_id: string; manager_id: string; withdrawn: boolean; created_at: string }>(
+    (f, t) => admin.from("call_feedback_marks").select("id, session_id, rep_id, manager_id, withdrawn, created_at").eq("company_id", companyId).in("session_id", [...sessionIds]).order("id").range(f, t),
+    { label: "feedback marks" },
+  );
+  if (mErr) throw new FeedbackReadError(`feedback mark read failed: ${mErr.message}`);
+  out.push(...inPersonEvents(marks ?? []));
   if (pitchIds.length === 0) return out;
 
-  const { data: comments, error: cErr } = await admin
-    .from("recording_comments")
-    .select("id, pitch_id, author_id, sent_to_rep, created_at")
-    .eq("company_id", companyId)
-    .in("pitch_id", pitchIds);
+  // Paged by the unique id (Phase 14a review of the reads): 150 calls' comments can pass PostgREST's 1000.
+  const { data: comments, error: cErr } = await fetchAllPagedResult<{ id: string; pitch_id: string; author_id: string; sent_to_rep: boolean; created_at: string }>(
+    (f, t) => admin.from("recording_comments").select("id, pitch_id, author_id, sent_to_rep, created_at").eq("company_id", companyId).in("pitch_id", pitchIds).order("id").range(f, t),
+    { label: "coaching comments" },
+  );
   if (cErr) throw new FeedbackReadError(`comment read failed: ${cErr.message}`);
   // A comment its author REMOVED (0333) no longer reaches the rep, so it is not feedback given and doesn't answer a
   // request (review 2026-11-25). Its latest revision decides; an edit still counts.
   const commentRows = (comments ?? []) as Array<{ id: string; pitch_id: string; author_id: string; sent_to_rep: boolean; created_at: string }>;
   const removed = new Set<string>();
   if (commentRows.length) {
-    const { data: revs, error: rErr } = await admin
-      .from("recording_comment_revisions")
-      .select("id, comment_id, removed")
-      .eq("company_id", companyId)
-      .in("comment_id", commentRows.map((c) => String(c.id)));
-    if (rErr) throw new FeedbackReadError(`comment revision read failed: ${rErr.message}`);
+    const revs: Array<{ id: number; comment_id: string; removed: boolean }> = [];
+    const cids = commentRows.map((c) => String(c.id));
+    for (let i = 0; i < cids.length; i += 150) {
+      const r = await fetchAllPagedResult<{ id: number; comment_id: string; removed: boolean }>(
+        (f, t) => admin.from("recording_comment_revisions").select("id, comment_id, removed").eq("company_id", companyId).in("comment_id", cids.slice(i, i + 150)).order("id").range(f, t),
+        { label: "comment revisions" },
+      );
+      if (r.error) throw new FeedbackReadError(`comment revision read failed: ${r.error.message}`);
+      revs.push(...(r.data ?? []));
+    }
     const latest = new Map<string, { id: number; removed: boolean }>();
     for (const r of (revs ?? []) as Array<{ id: number; comment_id: string; removed: boolean }>) {
       const had = latest.get(String(r.comment_id));
@@ -218,11 +251,10 @@ export async function loadCoachingEvents(
     );
   }
 
-  const { data: overrides, error: oErr } = await admin
-    .from("pitch_score_overrides")
-    .select("pitch_id, actor_id, created_at")
-    .eq("company_id", companyId)
-    .in("pitch_id", pitchIds);
+  const { data: overrides, error: oErr } = await fetchAllPagedResult<{ id: string; pitch_id: string; actor_id: string; created_at: string }>(
+    (f, t) => admin.from("pitch_score_overrides").select("id, pitch_id, actor_id, created_at").eq("company_id", companyId).in("pitch_id", pitchIds).order("id").range(f, t),
+    { label: "score overrides" },
+  );
   if (oErr) throw new FeedbackReadError(`override read failed: ${oErr.message}`);
   for (const o of (overrides ?? []) as Array<{ pitch_id: string; actor_id: string; created_at: string }>) {
     const p = bySession.get(String(o.pitch_id));
@@ -231,12 +263,10 @@ export async function loadCoachingEvents(
     out.push(base.managerId === p.repId ? { kind: "own_session_action", ...base } : { kind: "score_override", ...base });
   }
 
-  const { data: answers, error: aErr } = await admin
-    .from("events")
-    .select("actor, subject, created_at")
-    .eq("company_id", companyId)
-    .eq("kind", ANSWER_KIND)
-    .in("subject", pitchIds.map((id) => `pitch:${id}`));
+  const { data: answers, error: aErr } = await fetchAllPagedResult<{ id: string; actor: string | null; subject: string; created_at: string }>(
+    (f, t) => admin.from("events").select("id, actor, subject, created_at").eq("company_id", companyId).eq("kind", ANSWER_KIND).in("subject", pitchIds.map((id) => `pitch:${id}`)).order("id").range(f, t),
+    { label: "dispute answers" },
+  );
   if (aErr) throw new FeedbackReadError(`answer read failed: ${aErr.message}`);
   for (const a of (answers ?? []) as Array<{ actor: string | null; subject: string; created_at: string }>) {
     const p = bySession.get(String(a.subject).replace(/^pitch:/, ""));
@@ -306,11 +336,21 @@ export function coachingByRep(args: {
  * with a comment sent to the rep (2026-11-25/26, ledger F16.8). The coaching-metrics route uses this for the current
  * 30 days and for the 30 before, so the comparison is the same rule over the same events. Pure.
  */
-export type FeedbackTotals = { feedbackGiven: Record<string, number>; callsWithFeedback: Record<string, number>; callsWithComments: Record<string, number> };
+export type FeedbackTotals = {
+  feedbackGiven: Record<string, number>;
+  callsWithFeedback: Record<string, number>;
+  callsWithComments: Record<string, number>;
+  /** Phase 14a (F16.8): distinct calls where the manager changed a score. */
+  callsScoreChanged: Record<string, number>;
+  /** Phase 14a (F16.3/F16.8): distinct calls marked as coached in person (0415). */
+  callsInPerson: Record<string, number>;
+};
 export function feedbackTotals(events: CoachingEvent[], fromIso: string, toIso: string): FeedbackTotals {
   const feedbackGiven: Record<string, number> = {};
   const feedbackCalls: Record<string, Set<string>> = {};
   const commentCalls: Record<string, Set<string>> = {};
+  const scoreCalls: Record<string, Set<string>> = {};
+  const inPersonCalls: Record<string, Set<string>> = {};
   for (const e of events) {
     if (!("managerId" in e)) continue;
     const at = e.at.toISOString();
@@ -319,8 +359,10 @@ export function feedbackTotals(events: CoachingEvent[], fromIso: string, toIso: 
     if ("sessionId" in e) {
       (feedbackCalls[e.managerId] ??= new Set()).add(e.sessionId);
       if (e.kind === "comment_sent_to_rep") (commentCalls[e.managerId] ??= new Set()).add(e.sessionId);
+      if (e.kind === "score_override") (scoreCalls[e.managerId] ??= new Set()).add(e.sessionId);
+      if (e.kind === "feedback_in_person") (inPersonCalls[e.managerId] ??= new Set()).add(e.sessionId);
     }
   }
   const sizes = (m: Record<string, Set<string>>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.size]));
-  return { feedbackGiven, callsWithFeedback: sizes(feedbackCalls), callsWithComments: sizes(commentCalls) };
+  return { feedbackGiven, callsWithFeedback: sizes(feedbackCalls), callsWithComments: sizes(commentCalls), callsScoreChanged: sizes(scoreCalls), callsInPerson: sizes(inPersonCalls) };
 }

@@ -33,8 +33,8 @@ describe("coaching metrics", () => {
     render(<CoachingInbox />);
     expect(await screen.findByText("Coaching in the last 30 days")).toBeTruthy();
     const rows = screen.getAllByRole("row").slice(1).map((r) => r.textContent);
-    // name · feedback · calls with feedback · calls with comments · calls listened
-    expect(rows).toEqual(["Max Manager42135.5 h (2)", "Rae Lead11051.5 d (1)"]);
+    // name · feedback · calls with feedback · calls with comments · scores changed · in person (14a) · calls listened
+    expect(rows).toEqual(["Max Manager4210035.5 h (2)", "Rae Lead1100051.5 d (1)"]);
   });
 
   it("says plainly when nothing has happened yet", async () => {
@@ -113,12 +113,12 @@ describe("CoachingInbox — change against the 30 days before (F16.8)", () => {
     };
     render(<CoachingInbox />);
     expect(await screen.findByText("Coaching in the last 30 days")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toBe("/api/coach/remote/coaching-metrics?format=csv&days=30");
+    expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toBe("/api/coach/remote/coaching-metrics?format=csv&days=30&type=all");
     fireEvent.click(screen.getByRole("button", { name: "7 days" }));
     expect(await screen.findByText("Coaching in the last 7 days")).toBeTruthy();
-    expect(fetchMock.mock.calls.map((c) => c[0])).toContain("/api/coach/remote/coaching-metrics?days=7");
+    expect(fetchMock.mock.calls.map((c) => c[0])).toContain("/api/coach/remote/coaching-metrics?days=7&type=all");
     expect(screen.getByRole("button", { name: "7 days" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toBe("/api/coach/remote/coaching-metrics?format=csv&days=7");
+    expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toBe("/api/coach/remote/coaching-metrics?format=csv&days=7&type=all");
   });
 
   it("the CSV link follows the team picker (it used to download the whole company)", async () => {
@@ -131,7 +131,7 @@ describe("CoachingInbox — change against the 30 days before (F16.8)", () => {
     });
     render(<CoachingInbox team="m9" />);
     expect(await screen.findByText("Coaching in the last 30 days")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toBe("/api/coach/remote/coaching-metrics?format=csv&days=30&team=m9");
+    expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toBe("/api/coach/remote/coaching-metrics?format=csv&days=30&type=all&team=m9");
   });
 
   it("calls listened to and response time show their change too; no arrow when the period before had no answer", async () => {

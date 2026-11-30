@@ -44,6 +44,9 @@ type Metrics =
       /** F16.8: distinct calls with feedback / with a comment sent, per manager. Absent from an older server. */
       callsWithFeedback?: Record<string, number>;
       callsWithComments?: Record<string, number>;
+      /** Phase 14a (F16.8): calls where the manager changed a score; calls marked as coached in person (0415). */
+      callsScoreChanged?: Record<string, number>;
+      callsInPerson?: Record<string, number>;
       callsListened: Record<string, number>;
       /** F16.8: median hours from a request to this manager's first answer, and how many answers. */
       responseHours?: Record<string, { medianHours: number; answered: number }>;
@@ -54,6 +57,8 @@ type Metrics =
         feedbackGiven: Record<string, number>;
         callsWithFeedback: Record<string, number>;
         callsWithComments: Record<string, number>;
+        callsScoreChanged?: Record<string, number>;
+        callsInPerson?: Record<string, number>;
         callsListened?: Record<string, number>;
         responseHours?: Record<string, { medianHours: number; answered: number }>;
       };
@@ -94,6 +99,7 @@ function Delta({ now, before, days, unit = "" }: { now: number | undefined; befo
 }
 
 const PERIODS = [7, 30, 90] as const;
+const CALL_TYPES = ["all", "phone", "video"] as const;
 const hoursText = (h: number) => (h < 24 ? `${h} h` : `${Math.round((h / 24) * 10) / 10} d`);
 /** The response-time change in the unit shown beside it: hours under a day, else days (review 2026-11-26). */
 const responseDelta = (now: number, before: number, days: number) =>
@@ -115,6 +121,8 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
   const [names, setNames] = useState<Record<string, string>>({});
   // F16.8 (2026-11-26): the period the manager table covers — the same choices as Team call stats.
   const [days, setDays] = useState<(typeof PERIODS)[number]>(30);
+  // Phase 14a (F16.8 "call type"): phone, video, or both — narrows every count in the manager table.
+  const [callType, setCallType] = useState<(typeof CALL_TYPES)[number]>("all");
   // F16.6 (2026-11-26): looking at another manager's team, whose coaching to show — everyone's, only that manager's
   // (theirs), or only yours. A filter on the rows; the numbers themselves don't change.
   const me = useCurrentUserId();
@@ -157,7 +165,7 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
     let live = true;
     setMetrics(null);
     setMetricsFailed(false);
-    fetch(withTeam(`/api/coach/remote/coaching-metrics?days=${days}`, team))
+    fetch(withTeam(`/api/coach/remote/coaching-metrics?days=${days}&type=${callType}`, team))
       .then(async (r) => (r.status === 409 || r.ok ? ((await r.json()) as Metrics) : Promise.reject(new Error(String(r.status)))))
       .then((m) => {
         if (!live) return;
@@ -168,7 +176,7 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
     return () => {
       live = false;
     };
-  }, [team, days]);
+  }, [team, days, callType]);
 
   const items = useMemo(
     () => (wire && wire.available ? wire.items.filter((i) => (!openOnly || i.open) && (!toYouOnly || i.toYou)) : []),
@@ -292,14 +300,27 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
                   </button>
                 ))}
               </div>
+              <div className="flex gap-1" role="group" aria-label="Call type">
+                {CALL_TYPES.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    aria-pressed={callType === t}
+                    onClick={() => setCallType(t)}
+                    className={`rounded px-1.5 py-0.5 text-[11px] ${callType === t ? "bg-surface-raised font-semibold text-primary" : "text-muted hover:text-primary"}`}
+                  >
+                    {t === "all" ? "All calls" : t === "phone" ? "Phone" : "Video"}
+                  </button>
+                ))}
+              </div>
               {/* Coaching export (2026-11-23, F16.11): the same numbers as a CSV — same team and period as on screen
                   (2026-11-26: the link used to ignore the team picker); the download is audit-logged. */}
-              <a href={withTeam(`/api/coach/remote/coaching-metrics?format=csv&days=${days}`, team)} className="text-[11px] text-brand hover:underline">Download CSV</a>
+              <a href={withTeam(`/api/coach/remote/coaching-metrics?format=csv&days=${days}&type=${callType}`, team)} className="text-[11px] text-brand hover:underline">Download CSV</a>
             </div>
           </div>
           {!metrics && (
             <p className="mt-1 text-xs text-secondary" role={metricsFailed ? "alert" : undefined}>
-              {metricsFailed ? `Couldn't load coaching for the last ${days} days. Pick a period to try again.` : "Loading…"}
+              {metricsFailed ? `Couldn't load coaching for the last ${days} days. Pick a period or call type to try again.` : "Loading…"}
             </p>
           )}
           {metrics && (() => {
@@ -313,18 +334,21 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
             if (ids.length === 0) {
               return (
                 <p className="mt-1 text-xs text-secondary">
-                  No feedback given or calls listened to yet across {metrics.sessions} phone and video {metrics.sessions === 1 ? "call" : "calls"}.
+                  No feedback given or calls listened to yet across {metrics.sessions} {callType === "all" ? "phone and video" : callType} {metrics.sessions === 1 ? "call" : "calls"}.
                 </p>
               );
             }
             return (
-              <table className="mt-2 w-full text-left text-xs">
+              <div className="mt-2 overflow-x-auto">
+              <table className="w-full min-w-[40rem] text-left text-xs">
                 <thead className="text-[11px] text-muted">
                   <tr>
                     <th className="py-1 font-normal">Manager</th>
                     <th className="py-1 font-normal">Feedback given</th>
                     <th className="py-1 font-normal">Calls with feedback</th>
                     <th className="py-1 font-normal">Calls with comments</th>
+                    <th className="py-1 font-normal" title="Calls where this manager changed a score">Scores changed</th>
+                    <th className="py-1 font-normal" title="Calls this manager marked as coached in person">In person</th>
                     <th className="py-1 font-normal">Calls listened to</th>
                     <th className="py-1 font-normal">Typical response</th>
                   </tr>
@@ -346,6 +370,14 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
                         {metrics.previous && <Delta now={metrics.callsWithComments?.[id] ?? 0} before={metrics.previous.callsWithComments[id] ?? 0} days={metrics.days ?? 30} />}
                       </td>
                       <td className="py-1.5 tabular-nums text-primary">
+                        {metrics.callsScoreChanged?.[id] ?? 0}
+                        {metrics.previous?.callsScoreChanged && <Delta now={metrics.callsScoreChanged?.[id] ?? 0} before={metrics.previous.callsScoreChanged[id] ?? 0} days={metrics.days ?? 30} />}
+                      </td>
+                      <td className="py-1.5 tabular-nums text-primary">
+                        {metrics.callsInPerson?.[id] ?? 0}
+                        {metrics.previous?.callsInPerson && <Delta now={metrics.callsInPerson?.[id] ?? 0} before={metrics.previous.callsInPerson[id] ?? 0} days={metrics.days ?? 30} />}
+                      </td>
+                      <td className="py-1.5 tabular-nums text-primary">
                         {metrics.callsListened[id] ?? 0}
                         {metrics.previous?.callsListened && <Delta now={metrics.callsListened[id] ?? 0} before={metrics.previous.callsListened[id] ?? 0} days={metrics.days ?? 30} />}
                       </td>
@@ -360,6 +392,7 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
                   ))}
                 </tbody>
               </table>
+              </div>
             );
           })()}
           <p className="mt-1 text-[11px] text-muted">

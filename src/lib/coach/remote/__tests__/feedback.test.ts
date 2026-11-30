@@ -97,7 +97,7 @@ describe("loadCoachingEvents fails loud (INV22)", () => {
     const failing = {
       from: () => {
         const q: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "in"]) q[m] = () => q;
+        for (const m of ["select", "eq", "in", "order", "range"]) q[m] = () => q;
         (q as { then: unknown }).then = (res: (v: unknown) => unknown) => Promise.resolve(res({ data: null, error: { message: "boom" } }));
         return q;
       },
@@ -185,7 +185,7 @@ describe("loadCoachingEvents — a removed comment is not feedback (0333; review
     const db = {
       from: (t: string) => {
         const q: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "in"]) q[m] = () => q;
+        for (const m of ["select", "eq", "in", "order", "range"]) q[m] = () => q;
         (q as { then: unknown }).then = (res: (v: unknown) => unknown) => Promise.resolve(res({ data: DATA[t] ?? [], error: null }));
         return q;
       },
@@ -227,7 +227,47 @@ describe("feedbackTotals (F16.8, 26 Nov)", () => {
       feedbackGiven: { m1: 3 },
       callsWithFeedback: { m1: 2 },
       callsWithComments: { m1: 1 },
+      callsScoreChanged: { m1: 1 },
+      callsInPerson: {},
     });
     expect(feedbackTotals(ev, "2026-09-15T00:00:00.000Z", "2026-11-01T00:00:00.000Z").feedbackGiven).toEqual({ m2: 1 });
+  });
+});
+
+describe("feedback given in person (0415; Phase 14a, Gong F16.3)", () => {
+  it("the latest row per call and manager decides; a withdrawn mark and a mark on one's own call count for nothing", async () => {
+    const { inPersonEvents } = await import("../feedback");
+    const ev = inPersonEvents([
+      { id: 1, session_id: "s1", rep_id: "r1", manager_id: "m1", withdrawn: false, created_at: "2026-11-20T10:00:00Z" },
+      { id: 2, session_id: "s1", rep_id: "r1", manager_id: "m1", withdrawn: true, created_at: "2026-11-21T10:00:00Z" },
+      { id: 3, session_id: "s2", rep_id: "r1", manager_id: "m1", withdrawn: true, created_at: "2026-11-21T10:00:00Z" },
+      { id: 4, session_id: "s2", rep_id: "r1", manager_id: "m1", withdrawn: false, created_at: "2026-11-22T10:00:00Z" },
+      { id: 5, session_id: "s3", rep_id: "m2", manager_id: "m2", withdrawn: false, created_at: "2026-11-22T10:00:00Z" },
+    ]);
+    expect(ev).toEqual([{ kind: "feedback_in_person", managerId: "m1", repId: "r1", at: new Date("2026-11-22T10:00:00Z"), sessionId: "s2" }]);
+  });
+  it("counts as feedback, answers an open request, and shows in its own column", async () => {
+    const { feedbackTotals, isRequestOpen, countsAsFeedback } = await import("../feedback");
+    const e = { kind: "feedback_in_person" as const, managerId: "m1", repId: "r1", at: new Date("2026-11-22T10:00:00Z"), sessionId: "s2" };
+    expect(countsAsFeedback(e)).toBe(true);
+    expect(isRequestOpen({ sessionId: "s2", managerId: null, requesterId: "r1", createdAt: new Date("2026-11-21T10:00:00Z") }, [e])).toBe(false);
+    expect(feedbackTotals([e], "2026-11-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z")).toMatchObject({ feedbackGiven: { m1: 1 }, callsInPerson: { m1: 1 }, callsWithComments: {} });
+  });
+  it("loadCoachingEvents reads the marks even on a call with no score yet", async () => {
+    const { loadCoachingEvents } = await import("../feedback");
+    const DATA: Record<string, unknown[]> = {
+      pitch_scores: [],
+      call_feedback_marks: [{ id: 1, session_id: "s1", rep_id: "r1", manager_id: "m1", withdrawn: false, created_at: "2026-11-20T10:00:00Z" }],
+    };
+    const db = {
+      from: (t: string) => {
+        const q: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "in", "order", "range"]) q[m] = () => q;
+        (q as { then: unknown }).then = (res: (v: unknown) => unknown) => Promise.resolve(res({ data: DATA[t] ?? [], error: null }));
+        return q;
+      },
+    };
+    const events = await loadCoachingEvents(db as never, "c1", ["s1"]);
+    expect(events.map((e) => e.kind)).toEqual(["feedback_in_person"]);
   });
 });

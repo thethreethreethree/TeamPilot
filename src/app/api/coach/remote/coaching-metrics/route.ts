@@ -26,6 +26,7 @@ import { counted, loadCoachingEvents, coachingByRep, responseHoursByManager, fee
 const DAY = 86_400_000;
 // F16.8 (2026-11-26): the same three periods as Team call stats, so the two panels can be read side by side.
 const PERIODS = new Set([7, 30, 90]);
+const CALL_TYPES = new Set(["all", "phone", "video"]);
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-coaching-metrics", windowMs: 60_000, max: 30 });
@@ -38,6 +39,10 @@ export async function GET(req: NextRequest) {
   const inTeam = (id: string) => !scope.members || scope.members.has(id);
   const days = Number(new URL(req.url).searchParams.get("days") ?? 30);
   if (!PERIODS.has(days)) return NextResponse.json({ error: "Period must be 7, 30 or 90 days." }, { status: 400 });
+  // Phase 14a (F16.8 "call type"): phone calls, video calls, or both (the default). Narrows every count below.
+  const callType = new URL(req.url).searchParams.get("type") ?? "all";
+  if (!CALL_TYPES.has(callType)) return NextResponse.json({ error: "Call type must be phone, video or all." }, { status: 400 });
+  const contexts = callType === "all" ? ["phone", "video"] : [callType];
 
   if (FEEDBACK_POLICY === "NOT DECIDED" || LISTENED_THRESHOLD === "NOT DECIDED") {
     return NextResponse.json(
@@ -69,7 +74,7 @@ export async function GET(req: NextRequest) {
         .from("coaching_sessions")
         .select("id, agent_id, started_at, ended_at, audio_duration_seconds, client_label")
         .eq("company_id", mgr.companyId)
-        .in("context", ["phone", "video"])
+        .in("context", contexts)
         .gte("started_at", callsSince)
         .order("started_at", { ascending: true })
         .order("id", { ascending: true }).range(from, to),
@@ -111,6 +116,8 @@ export async function GET(req: NextRequest) {
   Object.assign(feedbackGiven, current.feedbackGiven);
   const callsWithFeedback = current.callsWithFeedback;
   const callsWithComments = current.callsWithComments;
+  const callsScoreChanged = current.callsScoreChanged;
+  const callsInPerson = current.callsInPerson;
   const previous: ReturnType<typeof feedbackTotals> & { callsListened?: Record<string, number>; responseHours?: ReturnType<typeof responseHoursByManager> } =
     feedbackTotals(events, prevSince, since);
 
@@ -283,10 +290,10 @@ export async function GET(req: NextRequest) {
     }
     const nameOf = new Map(((profs ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [p.id, p.full_name]));
     const rows = people
-      .map((id) => ({ person: nameOf.get(id) ?? "Unnamed teammate", feedback_given: feedbackGiven[id] ?? 0, calls_with_feedback: callsWithFeedback[id] ?? 0, calls_with_comments: callsWithComments[id] ?? 0, calls_listened: callsListened[id] ?? 0, median_response_hours: responseHours[id]?.medianHours ?? "", period_start: since.slice(0, 10), period_end: new Date().toISOString().slice(0, 10) }))
+      .map((id) => ({ person: nameOf.get(id) ?? "Unnamed teammate", feedback_given: feedbackGiven[id] ?? 0, calls_with_feedback: callsWithFeedback[id] ?? 0, calls_with_comments: callsWithComments[id] ?? 0, calls_score_changed: callsScoreChanged[id] ?? 0, feedback_in_person: callsInPerson[id] ?? 0, calls_listened: callsListened[id] ?? 0, median_response_hours: responseHours[id]?.medianHours ?? "", call_type: callType, period_start: since.slice(0, 10), period_end: new Date().toISOString().slice(0, 10) }))
       .sort((a, b) => a.person.localeCompare(b.person));
     await recordAudit(admin, { companyId: mgr.companyId, actorId: mgr.userId, action: "session.export", objectType: "company", objectId: mgr.companyId, meta: { kind: "coaching_metrics", rows: rows.length } });
-    return new NextResponse(toCsv(rows, ["person", "feedback_given", "calls_with_feedback", "calls_with_comments", "calls_listened", "median_response_hours", "period_start", "period_end"]), {
+    return new NextResponse(toCsv(rows, ["person", "feedback_given", "calls_with_feedback", "calls_with_comments", "calls_score_changed", "feedback_in_person", "calls_listened", "median_response_hours", "call_type", "period_start", "period_end"]), {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
@@ -295,5 +302,5 @@ export async function GET(req: NextRequest) {
       },
     });
   }
-  return NextResponse.json({ decided: true, days, since, sessions: ids.length, feedbackGiven, callsWithFeedback, callsWithComments, callsListened, responseHours, byRep, previous, alerts });
+  return NextResponse.json({ decided: true, days, callType, since, sessions: ids.length, feedbackGiven, callsWithFeedback, callsWithComments, callsScoreChanged, callsInPerson, callsListened, responseHours, byRep, previous, alerts });
 }

@@ -42,6 +42,7 @@ import { StageChips } from "@/components/sales-coach/StageChips";
 import { TrackerHitChips } from "@/components/sales-coach/TrackerHitChips";
 import { RemoteCallPanel } from "@/components/sales-coach/RemoteCallPanel";
 import { FeedbackRequest } from "@/components/sales-coach/FeedbackRequest";
+import { FeedbackMark } from "@/components/sales-coach/FeedbackMark";
 import { FollowThroughPanel } from "@/components/sales-coach/FollowThroughPanel";
 import { RemoteCallComments } from "@/components/remote-sales/RemoteCallComments";
 import { MacroCallView } from "@/components/remote-sales/MacroCallView";
@@ -555,6 +556,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         )}
         {/* RSS Phase 4: the rep asks their manager for feedback on this call (renders only for the call's own rep). */}
         {session && isRemoteContext(session.context) && session.status !== "active" && <FeedbackRequest sessionId={id} />}
+        {/* RSS Phase 14a (0415; Gong F16.3): a manager marks feedback given in person; the rep sees it was. */}
+        {session && isRemoteContext(session.context) && session.status !== "active" && <FeedbackMark sessionId={id} />}
         {/* RSS Phase 6: callbacks said on the call → Tasks, and the AI's read of the outcome after the rep's own. */}
         {session && isRemoteContext(session.context) && session.status !== "active" && (
           <FollowThroughPanel sessionId={id} onSeek={seekTo} />

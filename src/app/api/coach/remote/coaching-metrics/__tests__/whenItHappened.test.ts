@@ -73,7 +73,7 @@ describe("coaching metrics count when coaching happened (F16.9)", () => {
     expect(asked).toContainEqual(["ancient"]); // loaded for the request, though outside the calls read
     // F16.8 (26 Nov): the 30 days before, by the same rule — m2's comment 40 days ago is there.
     // Also (26 Nov) calls listened to and response time for the 30 days before: m2 played the call 35 days ago.
-    expect(body.previous).toEqual({ feedbackGiven: { m2: 1 }, callsWithFeedback: { m2: 1 }, callsWithComments: { m2: 1 }, callsListened: { m2: 1 }, responseHours: {} });
+    expect(body.previous).toEqual({ feedbackGiven: { m2: 1 }, callsWithFeedback: { m2: 1 }, callsWithComments: { m2: 1 }, callsScoreChanged: {}, callsInPerson: {}, callsListened: { m2: 1 }, responseHours: {} });
 
   });
 
@@ -82,6 +82,12 @@ describe("coaching metrics count when coaching happened (F16.9)", () => {
     expect(body.days).toBe(7);
     expect(body.callsListened).toEqual({ m1: 1 }); // played 2 days ago
     expect(body.previous.callsListened).toEqual({}); // m2's play 35 days ago is in neither week
+  });
+
+  it("a call type (Phase 14a, F16.8) narrows to phone or video calls; anything else is refused", async () => {
+    expect((await GET(new Request("http://t/x?type=phone") as never)).status).toBe(200);
+    expect((await (await GET(new Request("http://t/x?type=video") as never)).json()).callType).toBe("video");
+    expect((await GET(new Request("http://t/x?type=in_person") as never)).status).toBe(400);
   });
 
   it("refuses a period that isn't 7, 30 or 90 days", async () => {

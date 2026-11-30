@@ -148,6 +148,31 @@ are. If the setting can't be read when a line is stored, the line is redacted (k
 remove is the worse failure). The product makes no compliance claim about it (that wording is the founder's).
 **Looked at:** switch it on; a new call's "born March 3rd 1985, I'm a nurse at 12 Oak Street" reads with each part removed.
 
+## Phase 14 — Coaching gaps (founder picker 2026-11-30 "Coaching gaps")
+
+From the gap scan (`docs/audits/2026-11-30-gong-gap-scan.md`): four coaching rows marked PARTIAL. Built in order; each
+part ends in something visible.
+
+**14a — Feedback given in person; fuller coaching metrics (F16.3, F16.8).** Apply `0415`. On a finished call, a manager
+the reporting tree allows can say they gave the rep feedback in person ("Mark feedback given") and can take the mark
+back. No text, so no call words or customer details are kept. The mark counts as feedback under D8 (Gong's rules count
+it) and answers an open feedback request on that call. The coaching metrics gain two columns: "Calls with a score
+changed" (manager score corrections) and "Feedback given in person". They also gain a call filter (phone or video). The
+CSV carries the same columns. **Looked at:** mark a call as coached in person; the rep's open request closes; the
+manager's "in person" count rises by one; the phone/video filter narrows every count.
+
+**14b — Learning resources on a low score (F15.16).** A manager attaches resources (a title and a link) to a scorecard
+element. When a call misses that element, or only partly hits it, the call page shows them in a card under the score,
+for the rep and for the manager. **Looked at:** attach a link to an element; open a call that missed it and see the card.
+
+**14c — Practice for an upcoming call (F17.12).** On a deal with a next call booked, the rep can start a practice built
+from the deal: its stage, the risks and next steps from its brief, and the roles of the people on it. Names, phone
+numbers and the customer's words stay out of the persona, so erasure never needs to reach a practice. **Looked at:**
+open a deal with a next call and press "Practice this call"; the roleplay opens with the deal's context.
+
+**Not in this phase:** "Calls attended" (F16.8) needs live-call attendance, which isn't recorded today. It stays out
+until attendance exists, rather than being shown as zero.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).
