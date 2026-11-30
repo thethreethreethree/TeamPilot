@@ -251,3 +251,19 @@ describe("search depth (Phase 16)", () => {
     expect(door.ok && door.rows.map((x) => x.sessionId)).toEqual(["short"]);
   });
 });
+
+describe("review 2026-12-01", () => {
+  it("a failed score read with a score filter is an error, never an empty list", async () => {
+    const db = {
+      from: (t: string) => {
+        const b: Record<string, unknown> = {};
+        for (const m of ["select", "textSearch", "order", "limit", "not", "in", "eq", "gte", "lte", "range"]) b[m] = () => b;
+        b.then = (res: (v: unknown) => unknown) =>
+          res(t === "pitch_scores" ? { data: null, error: { message: "boom" } } : { data: t === "coaching_sessions" ? [{ id: "s1", agent_id: "r1", context: "phone", client_label: null, started_at: "2026-11-20T10:00:00Z", audio_started_at: null, outcome: null }] : [], error: null });
+        return b;
+      },
+    };
+    const r = await runCallSearch(db as never, { scoreMin: 50 });
+    expect(r.ok).toBe(false);
+  });
+});

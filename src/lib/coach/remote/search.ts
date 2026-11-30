@@ -430,7 +430,8 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
   // 2g. Calls with comments (Phase 16a) → a standing comment (its latest revision didn't remove it, 0333), any or sent
   // to the rep. Through the caller's client, so only comments they may read count.
   if (f.comments) {
-    let cq = db.from("recording_comments").select("id, pitch_id").order("id", { ascending: false }).limit(READ_CAP);
+    // Newest first by time (review 2026-12-01: ids are uuids, so ordering by id kept an arbitrary 1000).
+    let cq = db.from("recording_comments").select("id, pitch_id").order("created_at", { ascending: false }).order("id").limit(READ_CAP);
     if (f.comments === "sent") cq = cq.eq("sent_to_rep", true);
     const { data: cs, error } = await cq;
     if (error) {
@@ -441,11 +442,14 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
     const rows = (cs ?? []) as Array<{ id: string; pitch_id: string }>;
     const removed = new Set<string>();
     for (let i = 0; i < rows.length; i += 150) {
-      const { data: rs, error: rErr } = await db.from("recording_comment_revisions").select("id, comment_id, removed").in("comment_id", rows.slice(i, i + 150).map((r) => r.id)).order("id").limit(READ_CAP);
+      // Newest revisions first (review 2026-12-01): the newest says whether a comment was removed, so a cap must drop the
+      // oldest, never the newest; a capped read marks the search as narrower.
+      const { data: rs, error: rErr } = await db.from("recording_comment_revisions").select("id, comment_id, removed").in("comment_id", rows.slice(i, i + 150).map((r) => r.id)).order("id", { ascending: false }).limit(READ_CAP);
       if (rErr) {
         console.error(`[callSearch] comment revisions read failed: ${rErr.message}`);
         return { ok: false, status: 500, error: "The comments filter failed." };
       }
+      if ((rs ?? []).length >= READ_CAP) narrower = true;
       const latest = new Map<string, { id: number; removed: boolean }>();
       for (const r of (rs ?? []) as Array<{ id: number; comment_id: string; removed: boolean }>) {
         const had = latest.get(String(r.comment_id));
@@ -508,7 +512,8 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
       ? db.from("session_interaction_stats").select("session_id, transcript_version, talk_ratio_time, longest_rep_monologue_ms, interactivity, patience_ms").in("session_id", ids)
       : Promise.resolve({ data: [], error: null }),
   ]);
-  if (scoreErr && f.rubric) {
+  // A failed score read can't satisfy a score or scorecard filter — said, never an empty list (review 2026-12-01).
+  if (scoreErr && (f.rubric || f.scoreMin !== undefined || f.scoreMax !== undefined)) {
     console.error(`[callSearch] score read failed: ${scoreErr.message}`);
     return { ok: false, status: 500, error: "The scorecard filter failed." };
   }

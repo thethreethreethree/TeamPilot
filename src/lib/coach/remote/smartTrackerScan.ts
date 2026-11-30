@@ -74,16 +74,23 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
     const version = Math.max(1, Number(rows[0]!.version) || 1);
     const lines: Line[] = rows.map((r) => ({ seq: r.seq, speaker: r.speaker === "agent" ? "rep" : r.speaker === "customer" ? "customer" : "unknown", text: r.text.slice(0, 600) }));
 
-    const r = await smartTrackerCoach({ companyId, systemPrompt: SMART_SYSTEM + CONVERSATION_IS_DATA, userMessage: smartPrompt(trackers, lines), sessionId });
+    // 0420: a window from the end, or as a share, needs the call's length; a tracker that can't be placed on this call is
+    // left out BEFORE the AI read, so it isn't paid for and thrown away (review 2026-12-01).
+    const callMs = callLengthMs(s as { audio_duration_seconds?: number | null; started_at?: string | null; ended_at?: string | null }, [...atMsBySeq.values()]);
+    const placeable = trackers.filter((t) => {
+      const w = windowOf.get(t.id) ?? {};
+      return callMs != null || (w.within_last_seconds == null && w.window_percent == null);
+    });
+    if (placeable.length === 0) return 0;
+    const r = await smartTrackerCoach({ companyId, systemPrompt: SMART_SYSTEM + CONVERSATION_IS_DATA, userMessage: smartPrompt(placeable, lines), sessionId });
     if (r.suppressed) return 0;
-    const hits = parseSmartHits(r.text, trackers, lines);
+    const hits = parseSmartHits(r.text, placeable, lines);
     if (!hits) {
       console.error(`[smartTrackerScan] unreadable answer session=${sessionId}`);
       return null;
     }
     // 0335/0420: a windowed tracker keeps only hits inside its window — the one rule (windowAllows), measured on the
     // call's length (an untimed line, or a call of unknown length for an end/share window, can't be placed — left out).
-    const callMs = callLengthMs(s as { audio_duration_seconds?: number | null; started_at?: string | null; ended_at?: string | null });
     const inside = hits.filter((h) => windowAllows(windowOf.get(h.trackerId) ?? {}, atMsBySeq.get(h.seq) ?? null, callMs));
     if (inside.length === 0) return 0;
     return await writeHits(admin, { sessionId, companyId, repId: String(s.agent_id), version }, inside.map((h) => ({ trackerId: h.trackerId, seq: h.seq, atMs: atMsBySeq.get(h.seq) ?? null, speaker: h.speaker, matched: h.example })));

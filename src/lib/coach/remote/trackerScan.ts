@@ -82,7 +82,7 @@ export async function scanSessionTrackers(sessionId: string, client?: SupabaseCl
     });
     const version = Math.max(1, Number(rows[0]!.version) || 1);
     // 0420: windows from the end, or as a share, are measured on the call's length (the one length rule).
-    const callMs = callLengthMs(s as { audio_duration_seconds?: number | null; started_at?: string | null; ended_at?: string | null });
+    const callMs = callLengthMs(s as { audio_duration_seconds?: number | null; started_at?: string | null; ended_at?: string | null }, segments.map((g) => g.startMs));
 
     const hits = trackers.flatMap((t) => {
       try {

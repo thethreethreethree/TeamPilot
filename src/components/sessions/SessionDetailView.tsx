@@ -144,6 +144,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   // Founder edits 2026-11-30 (MACRO-MODE-SPEC "Founder edits", E1/E2): in Macro Mode the call page carries no access
   // panels, and a LIVE call shows only what the call needs — no transcript, tracker chips or Prep me.
   const macroOn = module === "remote_sales" && remoteMacro === true;
+  // The live-call trims are for the rep running the call (the PDF's "simplified during the call"); a manager watching a
+  // rep's live call keeps the transcript and chips (review 2026-12-01).
   const viewerId = useCurrentUserId();
   const [fullView, setFullView] = useState(false);
   const [pivot, setPivot] = useState<PivotMoment | null>(null);
@@ -526,6 +528,9 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
     );
   }
 
+  // The live call trimmed for the rep running it (founder edits E2); see macroOn above.
+  const macroLiveRep = macroOn && session?.status === "active" && !!viewerId && viewerId === session?.agentId;
+
   return (
     <>
       <TopBar
@@ -627,8 +632,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         )}
 
         {/* Which prospect this call belongs to — in the full view too (2026-11-23); before, only Macro Mode had it. */}
-        {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && !(macroOn && session.status === "active") && <CallPipelineLink sessionId={id} />}
-        {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && !(macroOn && session.status === "active") && <CallContacts sessionId={id} />}
+        {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && !macroLiveRep && <CallPipelineLink sessionId={id} />}
+        {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && !macroLiveRep && <CallContacts sessionId={id} />}
         {/* F17.3: a manager turns this call into a practice scenario (drafted by AI, edited, saved linked to the call). */}
         {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && session.status !== "active" && <ScenarioFromCallLink sessionId={id} />}
         {/* F3.8 (0336): company admins give one teammate access to this call; renders nothing for anyone else. */}
@@ -641,7 +646,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && <CallNotes sessionId={id} onSeek={seekTo} />}
 
         {/* Full transcript (partner meeting 9/2) — collapsible; RLS-gated to the owner or a same-company admin. */}
-        {!loading && !(macroOn && session?.status === "active") && (
+        {!loading && !macroLiveRep && (
           <SessionTranscript
             sessionId={id}
             {...(session && isRemoteContext(session.context) ? { startedAt: audioBaseIso(session.startedAt, session.audioStartedAt), onSeek: seekTo, speakerNames: true } : {})}
@@ -660,7 +665,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
           />
         )}
         {/* RSS Phase 3: keyword tracker hits (phone/video); a chip with a time plays from it via the call panel. */}
-        {session && isRemoteContext(session.context) && !(macroOn && session.status === "active") && (
+        {session && isRemoteContext(session.context) && !macroLiveRep && (
           <TrackerHitChips sessionId={id} onSeek={seekTo} />
         )}
 
@@ -678,7 +683,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               {/* Step 3 — pre-knock prep. Expert only: spec p4 removes "Prep me"
                   from Standard's live screen (it is content before the call the
                   founder judged as clutter for door-to-door reps). */}
-              {!isStandard && !(macroOn && session?.status === "active") && (
+              {!isStandard && !macroLiveRep && (
               <LearningHint
                 as="inline-block"
                 category="Sales Coach · Session"

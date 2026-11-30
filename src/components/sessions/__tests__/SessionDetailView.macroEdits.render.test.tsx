@@ -11,7 +11,8 @@ const macro = vi.hoisted(() => ({ on: true }));
 vi.mock("next/navigation", () => ({ useParams: () => ({ id: "s1" }), useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/components/experience/ExperienceModeProvider", () => ({ useExperienceMode: () => ({ isStandard: false, mode: "expert" }) }));
 vi.mock("@/lib/hooks/useRemoteMacroMode", () => ({ useRemoteMacroMode: () => ({ enabled: macro.on }) }));
-vi.mock("@/lib/hooks/useCurrentUserId", () => ({ useCurrentUserId: () => "rep1" }));
+const viewer = vi.hoisted(() => ({ id: "rep1" }));
+vi.mock("@/lib/hooks/useCurrentUserId", () => ({ useCurrentUserId: () => viewer.id }));
 vi.mock("@/components/learning/LearningHint", () => ({ LearningHint: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 const marker = (text: string) => {
   const Marker = () => <p>{text}</p>;
@@ -50,6 +51,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   macro.on = true;
+  viewer.id = "rep1";
 });
 
 describe("Macro Mode on: the call page (founder edits 2026-11-30)", () => {
@@ -77,5 +79,13 @@ describe("Macro Mode on: the call page (founder edits 2026-11-30)", () => {
     render(<SessionDetailView module="remote_sales" />);
     expect(await screen.findByText("TRANSCRIPT")).toBeTruthy();
     expect(await screen.findByText("ACCESS-GRANTS")).toBeTruthy();
+  });
+  it("a manager watching a rep's live call in Macro Mode keeps the transcript (review 2026-12-01)", async () => {
+    viewer.id = "mgr1";
+    stub("active");
+    const { SessionDetailView } = await import("../SessionDetailView");
+    render(<SessionDetailView module="remote_sales" />);
+    expect(await screen.findByText("TRANSCRIPT")).toBeTruthy();
+    expect(screen.queryByText("ACCESS-GRANTS")).toBeNull(); // the access panels stay out in Macro Mode for everyone
   });
 });

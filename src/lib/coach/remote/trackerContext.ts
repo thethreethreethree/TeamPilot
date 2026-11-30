@@ -7,8 +7,22 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
  * its deal was at when it started. Shared by the keyword scan, the smart-tracker scan and the preview, so they agree.
  */
 
-/** The call's length in ms by the one length rule (conversationDurationSeconds), or null when unknown. */
-export function callLengthMs(s: { audio_duration_seconds?: number | null; started_at?: string | null; ended_at?: string | null }): number | null {
+/**
+ * The call's length in ms, on the SAME base as its lines' times (review 2026-12-01). A line's time is measured from the
+ * recording's start (audioBaseIso), so the length must be too:
+ *   · an uploaded recording knows its length (audio_duration_seconds);
+ *   · a live call is scanned when the rep presses Stop — before ended_at exists, and ended_at would include the naming
+ *     step — so its length is its last timed line (the recording ends with the talk).
+ * When neither is known, the session's open-to-close span (conversationDurationSeconds) is the last resort; null when
+ * nothing is known (a window from the end, or as a share, then can't place a line).
+ */
+export function callLengthMs(
+  s: { audio_duration_seconds?: number | null; started_at?: string | null; ended_at?: string | null },
+  lineTimesMs: Array<number | null> = [],
+): number | null {
+  if (s.audio_duration_seconds != null && Number(s.audio_duration_seconds) > 0) return Number(s.audio_duration_seconds) * 1000;
+  const timed = lineTimesMs.filter((t): t is number => t !== null && Number.isFinite(t));
+  if (timed.length) return Math.max(...timed) || null;
   const secs = conversationDurationSeconds(s.audio_duration_seconds ?? null, s.started_at ?? null, s.ended_at ?? null);
   return secs === null || !(secs > 0) ? null : secs * 1000;
 }

@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
         seq: s.seq,
       };
     });
-    return { sessionId: r.id, label: r.client_label, startedAt: r.started_at, segments, callMs: callLengthMs(r), stageAtCall: stageMap ? (stageMap.get(r.id) ?? null) : null };
+    return { sessionId: r.id, label: r.client_label, startedAt: r.started_at, segments, callMs: callLengthMs(r, segments.map((g) => g.startMs)), stageAtCall: stageMap ? (stageMap.get(r.id) ?? null) : null };
   });
 
   try {

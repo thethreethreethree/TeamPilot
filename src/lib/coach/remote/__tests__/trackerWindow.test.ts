@@ -81,3 +81,21 @@ describe("scope fields", () => {
     });
   });
 });
+
+describe("a call's length on its lines' base (review 2026-12-01)", () => {
+  it("an upload knows its length; a live call (no length, no end yet) uses its last timed line", async () => {
+    const { callLengthMs } = await import("../trackerContext");
+    expect(callLengthMs({ audio_duration_seconds: 600 }, [1000])).toBe(600_000);
+    expect(callLengthMs({ audio_duration_seconds: null, started_at: "2026-11-30T10:00:00Z", ended_at: null }, [null, 30_000, 540_000])).toBe(540_000);
+    expect(callLengthMs({ audio_duration_seconds: null, started_at: null, ended_at: null }, [null])).toBeNull();
+  });
+  it("so a live call's last-25% window places its closing lines", async () => {
+    const { callLengthMs } = await import("../trackerContext");
+    const segs = [
+      { speaker: "rep" as const, startMs: 30_000, text: "hello", seq: 1 },
+      { speaker: "rep" as const, startMs: 9 * 60_000, text: "shall we sign up today?", seq: 2 },
+    ];
+    const len = callLengthMs({ audio_duration_seconds: null }, segs.map((g) => g.startMs));
+    expect(matchTracker({ id: "t", name: "Ask", phrases: ["sign up today"], side: "rep", window_percent: 25, window_from: "last" }, segs, len).map((h) => h.seq)).toEqual([2]);
+  });
+});
