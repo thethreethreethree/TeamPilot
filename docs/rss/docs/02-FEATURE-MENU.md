@@ -71,10 +71,10 @@ Every feature in the Remote Sales System, tagged:
 | Inbox filters: no feedback yet; switch team (managers of managers) | DESIGNED | F16.6 Partial | Coach Assessment |
 | Coaching metrics per manager | DESIGNED (counts D8) | F16.8 Lack | new page |
 | Pattern "Mark as coached" with improving / stalled follow-up | SETTLED | F16.3 Different (ahead) | existing |
-| Mark feedback given in person, per call (counts as feedback, answers a request) | DESIGNED (Phase 14a) | F16.3 Partial → match | 0415 |
-| Coaching metrics: calls with a score changed, feedback given in person, phone/video filter | DESIGNED (Phase 14a) | F16.8 Partial | coaching-metrics |
-| Learning resources on a low-scored element, shown on the call page | DESIGNED (Phase 14b) | F15.16 Partial | Phase 14b |
-| Practice an upcoming call, built from the deal | DESIGNED (Phase 14c) | F17.12 Partial | Phase 14c |
+| Mark feedback given in person, per call (counts as feedback, answers a request) | BUILT (Phase 14a, 0415) | F16.3 Partial → match | 0415 |
+| Coaching metrics: calls with a score changed, feedback given in person, phone/video filter | BUILT (Phase 14a, 0415) | F16.8 Partial | coaching-metrics |
+| Learning resources on a low-scored element, shown on the call page | BUILT (Phase 14b, 0416) | F15.16 Partial | Phase 14b |
+| Practice an upcoming call, built from the deal | BUILT (Phase 14c) | F17.12 Partial | Phase 14c |
 
 ## Phase 5 — Find and reuse
 

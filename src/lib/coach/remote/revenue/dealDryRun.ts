@@ -3,10 +3,11 @@
  *
  * The practice is put together when the rep asks for it, from what the deal already holds — its stage, its next call,
  * the roles (and job titles) of the people on it, and its brief's standing, risks and next steps — and handed to the
- * roleplay screen. Nothing new is stored: the roleplay route keeps no conversation, so there is no practice row for
- * legal erasure (§3.1.1) to reach. Names stay out all the same: the deal's, the company's and every contact's name is
- * replaced in the brief's text, and emails, links and long numbers are removed (stripPersonalDetails), so the screen
- * shows roles, not people.
+ * roleplay screen. The roleplay route keeps no conversation; the score is recorded under a fixed label (the route's
+ * DEAL_RUN_FOCUS, 14c review), so no text from the deal enters the append-only log for legal erasure (§3.1.1) to have
+ * to reach. On screen, the deal's, the company's and every contact's name is replaced in the brief's text, and emails,
+ * links and long numbers are removed (stripPersonalDetails). A name the deal doesn't hold (someone only mentioned on
+ * a call) isn't known here and can remain — the screen says the deal's and contacts' names are replaced, not all names.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { basisSessions, type DealBriefBody } from "./dealBrief";
@@ -48,13 +49,42 @@ const ROLE_WORD: Record<string, string> = { decision_maker: "the decision maker"
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Every given name (whole words, any case) replaced, then emails, links and long numbers removed. Pure. */
-export function scrubNames(text: string, names: Array<{ name: string; as: string }>): string {
+/**
+ * Words that are also given or family names. A person's name part that is one of these is not replaced on its own (the
+ * full name still is), so "Will Price" doesn't turn every "price" in the brief into "the customer" (14c review).
+ */
+const COMMON_WORDS = new Set(
+  "will price bill mark hope joy rose may june grant chase frank dean page king young white black green brown long short hill wood stone rich case lane park bell gold love best ward cook baker hunter house field miles sharp sterling summer winter april august ray drew rob sue pat sky rain star ruby faith grace honor".split(" "),
+);
+
+/** Words a company name often starts with that are also what a brief talks about. */
+const COMPANY_WORDS = new Set("the fiber internet home homes city county first national american united global general north south east west new best smart".split(" "));
+
+/**
+ * Every given name replaced (whole words, any case), then emails, links and long numbers removed. Pure.
+ *   · kind "person": the full name, then each part of it (two letters or more) unless the part is an everyday word;
+ *   · kind "company": the full name, and its first word unless that's an everyday or business word — its other words
+ *     ("Fiber", "Co") are often the words the brief is about.
+ */
+export function scrubNames(text: string, names: Array<{ name: string; as: string; kind?: "person" | "company" }>): string {
   let out = text;
-  // Longest first, so "Acme Fiber Co" goes before "Acme".
-  for (const n of [...names].filter((x) => x.name.trim().length >= 2).sort((a, b) => b.name.length - a.name.length)) {
-    const parts = [n.name.trim(), ...n.name.trim().split(/\s+/).filter((p) => p.length >= 3)];
-    for (const p of parts) out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(p)}(?![\\p{L}\\p{N}])`, "giu"), n.as);
+  const swap = (p: string, as: string) => {
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(p)}(?![\\p{L}\\p{N}])`, "giu"), as);
+  };
+  // Full names first, longest first ("Acme Fiber Co" before "Acme"), then the parts.
+  const full = [...names].filter((x) => x.name.trim().length >= 2).sort((a, b) => b.name.trim().length - a.name.trim().length);
+  for (const n of full) swap(n.name.trim(), n.as);
+  for (const n of full) {
+    if (n.kind === "company") {
+      // Its first word too ("Acme's CFO"), unless it's an everyday or industry word; the rest of its words stay.
+      const first = n.name.trim().split(/\s+/)[0]!.replace(/[.,]$/, "");
+      if (first.length >= 3 && !COMMON_WORDS.has(first.toLowerCase()) && !COMPANY_WORDS.has(first.toLowerCase())) swap(first, n.as);
+      continue;
+    }
+    for (const p of n.name.trim().split(/\s+/)) {
+      const bare = p.replace(/[.,]$/, "");
+      if (bare.length >= 2 && !COMMON_WORDS.has(bare.toLowerCase())) swap(bare, n.as);
+    }
   }
   return stripPersonalDetails(out);
 }
@@ -70,9 +100,9 @@ export function buildDryRun(args: {
   brief: DealBriefBody | null;
 }): DryRun {
   const names = [
-    ...(args.deal.organization ? [{ name: args.deal.organization, as: "their company" }] : []),
-    ...(args.deal.name ? [{ name: args.deal.name, as: "the customer" }] : []),
-    ...args.contacts.map((c) => ({ name: c.name, as: "the customer" })),
+    ...(args.deal.organization ? [{ name: args.deal.organization, as: "their company", kind: "company" as const }] : []),
+    ...(args.deal.name ? [{ name: args.deal.name, as: "the customer", kind: "person" as const }] : []),
+    ...args.contacts.map((c) => ({ name: c.name, as: "the customer", kind: "person" as const })),
   ];
   const scrub = (t: string) => scrubNames(t, names);
   // The persona: who'll be on the call, by role and title — never by name.

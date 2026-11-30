@@ -54,8 +54,16 @@ const Body = z.object({
   assignmentId: z.string().uuid().optional(),
   /** F17.4: a manager's test run of a scenario before assigning it — scored for them to see, recorded nowhere. */
   testRun: z.boolean().optional(),
+  /**
+   * RSS Phase 14c (Gong F17.12): a practice of a deal's next call. Its focus is built from the deal's brief, so it is
+   * never stored as the skill's name: the score is kept under a fixed label (DEAL_RUN_FOCUS), with no deal words.
+   */
+  dealRun: z.boolean().optional(),
   messages: z.array(Message).max(80),
 });
+
+/** The skill name a deal practice is recorded under (14c): fixed, never derived from the deal. */
+const DEAL_RUN_FOCUS = "Practice for a deal's next call";
 
 function channelLine(context: "in_person" | "video" | "phone"): string {
   if (context === "phone") return "a phone call (voice only: tone, pace and clear questions matter; neither side can see the other)";
@@ -316,8 +324,11 @@ async function handleRoleplay(req: NextRequest) {
     // for MANAGERS only — otherwise any rep could send testRun and keep a weak score out of the growth view.
     const isTestRun = !!body.testRun && !!(await requireSalesCoachManager(req));
     if (!isTestRun) {
+      // A deal practice (14c review): recorded like any practice — a rep can't keep a weak score out of their history —
+      // but under a fixed label, so text from the deal's brief never enters the append-only events log.
+      const focus = body.dealRun && !assignment ? DEAL_RUN_FOCUS : sc.focus;
       after(() =>
-        recordPracticeScore({ companyId, repId, focus: sc.focus, applied: sc.applied, score: sc.score }),
+        recordPracticeScore({ companyId, repId, focus, applied: sc.applied, score: sc.score }),
       );
     }
     if (assignment) {

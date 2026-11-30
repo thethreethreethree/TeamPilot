@@ -62,4 +62,11 @@ describe("practice review recording", () => {
     expect((await POST(req(review({ testRun: true })))).status).toBe(200);
     expect(recordPracticeScore).toHaveBeenCalledTimes(1);
   });
+
+  it("a deal practice (14c) is recorded under a fixed label — never the deal-derived focus", async () => {
+    mock(requireSalesCoachManager).mockResolvedValue(null);
+    expect((await POST(req(review({ dealRun: true, focus: "Confirm the install date with Dana at Acme" })))).status).toBe(200);
+    expect(recordPracticeScore).toHaveBeenCalledTimes(1);
+    expect(mock(recordPracticeScore).mock.calls[0]![0]).toMatchObject({ focus: "Practice for a deal's next call" });
+  });
 });

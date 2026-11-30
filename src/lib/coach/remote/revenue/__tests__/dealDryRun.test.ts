@@ -50,13 +50,25 @@ describe("a practice of the deal's next call", () => {
 
 describe("scrubbing names", () => {
   it("whole words only, any case; longest name first", () => {
-    expect(scrubNames("ACME fiber co and Acmeville", [{ name: "Acme Fiber Co", as: "their company" }])).toBe("their company and Acmeville");
+    expect(scrubNames("ACME fiber co and Acmeville", [{ name: "Acme Fiber Co", as: "their company", kind: "company" }])).toBe("their company and Acmeville");
   });
-  it("a short given name part (under 3 letters) isn't scrubbed alone, so ordinary words survive", () => {
-    expect(scrubNames("Al said it is on", [{ name: "Al Bo", as: "the customer" }])).toBe("Al said it is on");
-    expect(scrubNames("Al Bo said it", [{ name: "Al Bo", as: "the customer" }])).toBe("the customer said it");
+  it("a short name part is scrubbed too (\"Mr. Wu\", \"Li\") — 14c review", () => {
+    expect(scrubNames("Mr. Wu wants pricing; Li agreed", [{ name: "Wu Li", as: "the customer", kind: "person" }])).toBe("Mr. the customer wants pricing; the customer agreed");
+  });
+  it("a company's words aren't scrubbed alone, only its full name (a fiber team's brief keeps the word fiber)", () => {
+    expect(scrubNames("Acme Fiber Co is worried the fiber install takes a week", [{ name: "Acme Fiber Co", as: "their company", kind: "company" }])).toBe("their company is worried the fiber install takes a week");
+  });
+  it("a person's name part that is an everyday word stays as a word; the full name still goes", () => {
+    expect(scrubNames("Will Price said the price will drop", [{ name: "Will Price", as: "the customer", kind: "person" }])).toBe("the customer said the price will drop");
   });
   it("phone numbers and links go too", () => {
     expect(scrubNames("call 555 123 4567 or https://x.io/a", [])).toBe("call [removed] or [removed]");
+  });
+});
+
+describe("a company's first word (14c review)", () => {
+  it("goes when it's a distinctive word; stays when it's an everyday or business word", () => {
+    expect(scrubNames("Acme's CFO wants it in writing", [{ name: "Acme Fiber Co", as: "their company", kind: "company" }])).toBe("their company's CFO wants it in writing");
+    expect(scrubNames("first they asked about fiber", [{ name: "First Fiber LLC", as: "their company", kind: "company" }])).toBe("first they asked about fiber");
   });
 });

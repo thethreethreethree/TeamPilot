@@ -351,6 +351,7 @@ export default function SalesCoachRoleplayPage() {
         focus: practiceFocus ?? undefined,
         assignmentId: assignment?.id,
         ...(testRun ? { testRun: true } : {}),
+        ...(dealRun ? { dealRun: true } : {}),
         messages: msgs,
       }),
     });
@@ -438,7 +439,7 @@ export default function SalesCoachRoleplayPage() {
               <DeckCard className="p-4">
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <p className="text-[10px] uppercase tracking-wide text-muted">Your scenario</p>
-                  {!assignment && <button
+                  {!assignment && !dealRun && <button
                     type="button"
                     onClick={() => void loadScenario(practiceFocus)}
                     disabled={scenarioLoading}
@@ -471,7 +472,7 @@ export default function SalesCoachRoleplayPage() {
                 <p className="text-[10px] uppercase tracking-wide text-muted">Practice for your next call — not recorded</p>
                 <p className="text-sm text-primary font-semibold">{dealRun.title}</p>
                 <p className="text-xs text-secondary mt-0.5">
-                  Built from the deal: its stage, the people on it by role{dealRun.hasBrief ? ", and its brief's risks and next steps" : ""}. Names and contact details are left out, and nothing from this practice is saved.
+                  Built from the deal: its stage, the people on it by role{dealRun.hasBrief ? ", and its brief's risks and next steps" : ""}. The deal&apos;s and its contacts&apos; names, and contact details, are replaced. The conversation isn&apos;t saved; your score goes into your practice history as &ldquo;Practice for a deal&apos;s next call&rdquo;.
                 </p>
               </DeckCard>
             )}
