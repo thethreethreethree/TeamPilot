@@ -6,6 +6,7 @@ import { AssignedCourses } from "@/components/sales-coach/AssignedCourses";
 import { CourseManager } from "@/components/sales-coach/CourseManager";
 import { ElementResourceManager } from "@/components/sales-coach/ElementResources";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
+import { ObjectionTracker } from "@/components/remote-sales/ObjectionTracker";
 
 /**
  * Remote Sales → Training (plan Phase 7): managers turn a call into a scenario and assign it with a due date; reps
@@ -20,6 +21,9 @@ export default function RemoteSalesTrainingPage() {
     <div className="space-y-6">
       <AssignedCourses />
       <AssignedPractice />
+      {/* RSS Phase 18: the objections that trip you up — "so they know which objections they need work on". A rep sees
+          their own calls; managers see their team's here and on Trackers. */}
+      <ObjectionTracker />
       {isManager && <CourseManager />}
       {isManager && <TrainingManager />}
       {/* RSS Phase 14b (0416; Gong F15.16): links on scorecard elements, shown on calls that miss them. */}

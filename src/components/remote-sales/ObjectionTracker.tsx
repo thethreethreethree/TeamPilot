@@ -1,0 +1,168 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { Loader2, ShieldAlert } from "lucide-react";
+import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
+
+/**
+ * The objection tracker (RSS Phase 18, 0421; founder "Macro Mode Off.pdf" p.5: "what objections are being said during
+ * the calls. Which ones are tripping the sales rep over. So they know which objections they need work on").
+ *
+ * Per objection type, weakest first: how many calls it came up on, how often it was handled, and a bar for the handled
+ * rate — so the top rows are what to work on. Each type lists the latest times it wasn't handled, opening the call at
+ * that moment. Managers also see each rep's handled rate and the type that trips them most, and can read back recent
+ * calls. A rep sees their own calls. A failed load says so; calls not read yet are counted, never shown as "none".
+ */
+type Example = { sessionId: string; seq: number; t: number | null; label: string | null };
+type Type = { type: string; label: string; calls: number; raised: number; handled: number; rate: number | null; examples: Example[] };
+type Wire =
+  | { available: false; days: number }
+  | { available: true; days: number; calls: number; callsRead: number; callsUnusable: number; types: Type[]; reps?: Array<{ repId: string; name: string; raised: number; handled: number; rate: number | null; weakest: string | null }> };
+
+const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
+const tone = (r: number | null) => (r === null ? "bg-surface-raised" : r >= 0.7 ? "bg-emerald-500" : r >= 0.4 ? "bg-ember-400" : "bg-rose-500");
+
+export function ObjectionTracker() {
+  const isManager = useIsSalesCoachManager();
+  const [days, setDays] = useState<30 | 90>(90);
+  const [wire, setWire] = useState<Wire | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setFailed(false);
+    setWire(null);
+    try {
+      const r = await fetch(`/api/coach/remote/objections?days=${days}`, { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      setWire((await r.json()) as Wire);
+    } catch {
+      setFailed(true);
+    }
+  }, [days]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const readRecent = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch("/api/coach/remote/objections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "read_recent" }) });
+      const j = (await r.json().catch(() => ({}))) as { queued?: number; remaining?: number; error?: string };
+      if (!r.ok) throw new Error(j.error ?? "Couldn't start reading recent calls.");
+      setMsg(j.queued ? `Reading ${j.queued} recent ${j.queued === 1 ? "call" : "calls"} now — check back in a few minutes.${j.remaining ? ` ${j.remaining} more after that.` : ""}` : "Every call from the last 30 days is read already.");
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Couldn't start reading recent calls.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (wire && !wire.available) return null;
+  return (
+    <section aria-label="Objection tracker" className="rounded-xl border border-default bg-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-primary">
+            <ShieldAlert className="h-4 w-4 text-brand" aria-hidden /> Objections
+          </h2>
+          <p className="text-xs text-secondary">What customers push back with, and how often it&apos;s handled — weakest first, so the top is what to work on.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          {isManager && (
+            <button type="button" disabled={busy} onClick={() => void readRecent()} className="rounded-lg border border-default px-2 py-1 text-[11px] text-primary hover:bg-surface-raised disabled:opacity-50">
+              {busy ? "Starting…" : "Read recent calls"}
+            </button>
+          )}
+          <div role="group" aria-label="Period" className="inline-flex overflow-hidden rounded-lg border border-default text-xs">
+            {([30, 90] as const).map((d) => (
+              <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} className={`px-2 py-0.5 ${days === d ? "bg-brand/15 font-semibold text-primary" : "text-secondary"}`}>
+                {d} days
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      {msg && <p className="mt-2 text-xs text-secondary">{msg}</p>}
+      {failed ? (
+        <p className="mt-3 text-xs text-secondary" role="alert">Couldn&apos;t load the objection tracker. Pick a period to try again.</p>
+      ) : !wire || !wire.available ? (
+        <p className="mt-3 flex items-center gap-1.5 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Counting…</p>
+      ) : wire.types.length === 0 ? (
+        <p className="mt-3 text-xs text-secondary">
+          {wire.callsRead === 0
+            ? `None of the ${wire.calls} phone and video calls in the last ${wire.days} days has been read for objections yet. New calls are read as they're transcribed${isManager ? "; Read recent calls catches up the last 30 days" : ""}.`
+            : `No objections on the ${wire.callsRead} calls read in the last ${wire.days} days.`}
+        </p>
+      ) : (
+        <>
+          <ul className="mt-3 space-y-2">
+            {wire.types.map((t) => (
+              <li key={t.type} className="rounded-lg border border-default p-2.5">
+                <button type="button" onClick={() => setOpen(open === t.type ? null : t.type)} aria-expanded={open === t.type} className="w-full text-left">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                    <span className="font-semibold text-primary">{t.label}</span>
+                    <span className="tabular-nums text-secondary">
+                      Raised {t.raised}× on {t.calls} {t.calls === 1 ? "call" : "calls"} · handled {t.handled} · <span className="font-semibold text-primary">{pct(t.rate)}</span>
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-raised" role="meter" aria-label={`${t.label}: handled ${pct(t.rate)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={t.rate === null ? undefined : Math.round(t.rate * 100)}>
+                    {t.rate !== null && <div className={`h-full rounded-full ${tone(t.rate)}`} style={{ width: `${Math.max(2, Math.round(t.rate * 100))}%` }} />}
+                  </div>
+                </button>
+                {open === t.type && (
+                  t.examples.length === 0 ? (
+                    <p className="mt-2 text-[11px] text-muted">Handled every time in this period.</p>
+                  ) : (
+                    <div className="mt-2">
+                      <p className="text-[11px] text-muted">Latest times it wasn&apos;t handled:</p>
+                      <ul className="mt-1 flex flex-wrap gap-2">
+                        {t.examples.map((e) => (
+                          <li key={`${e.sessionId}-${e.seq}`}>
+                            <Link href={`/dashboard/remote-sales/calls/${e.sessionId}${e.t !== null ? `?t=${e.t}` : ""}`} className="text-[11px] text-brand hover:underline">
+                              {e.label ?? "Call"}
+                              {e.t !== null ? ` · ${Math.floor(e.t / 60)}:${String(e.t % 60).padStart(2, "0")}` : ""}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )
+                )}
+              </li>
+            ))}
+          </ul>
+          {wire.reps && wire.reps.length > 0 && (
+            <div className="mt-4 overflow-x-auto" aria-label="By rep">
+              <table className="w-full min-w-[26rem] text-left text-xs">
+                <thead className="text-[10px] uppercase tracking-wide text-muted">
+                  <tr>
+                    <th className="py-1 pr-2 font-medium">Rep</th>
+                    <th className="py-1 pr-2 text-right font-medium">Handled</th>
+                    <th className="py-1 font-medium">Trips them most</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {wire.reps.map((r) => (
+                    <tr key={r.repId} className="border-t border-default">
+                      <td className="py-1.5 pr-2 text-primary">{r.name}</td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums text-secondary">{pct(r.rate)} <span className="text-muted">({r.handled} of {r.raised})</span></td>
+                      <td className="py-1.5 text-secondary">{r.weakest ?? "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="mt-2 text-[11px] text-muted">
+            From {wire.callsRead} of {wire.calls} calls read{wire.callsUnusable ? ` (${wire.callsUnusable} couldn't be read)` : ""}. Handled means the rep answered it and the customer accepted the answer or moved on.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}

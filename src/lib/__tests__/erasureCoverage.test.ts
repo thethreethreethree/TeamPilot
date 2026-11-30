@@ -12,6 +12,8 @@ import { join } from "node:path";
  * why it holds no customer words.
  */
 const NO_CUSTOMER_WORDS: Record<string, string> = {
+  call_objection_reads: "0421: a status code ('read'/'unusable') and a count — no customer words; kept as a non-personal fact",
+  call_objections: "0421: a fixed objection type, a line number and handled yes/no — no customer words (the line is the transcript's, which erasure blanks)",
   coaching_sessions: "the call row itself — erasure blanks its client_label/territory/approach/offer and keeps the facts",
   pitch_scores: "blanked by rss_erase_sessions (transcript, audio_url) — it is in the body via pitch_ids",
   pitch_score_elements: "blanked by rss_erase_sessions (evidence)",

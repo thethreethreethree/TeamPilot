@@ -930,6 +930,23 @@ export async function smartTrackerCoach(args: { companyId: string; systemPrompt:
   });
 }
 
+/**
+ * RSS Phase 18 (0421): one read of a call's objections — types, lines, handled or not. Day-1 (controlExempt), like the
+ * smart trackers: it records what the customer said and how it went (the month-1 baseline), and gives the rep no advice.
+ */
+export async function objectionReadCoach(args: { companyId: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
+  return call({
+    companyId: args.companyId,
+    expectJson: true,
+    maxTokens: 900,
+    systemPrompt: args.systemPrompt,
+    userContent: args.userMessage,
+    controlExempt: true,
+    engine: "rss_objections",
+    sessionId: args.sessionId,
+  });
+}
+
 /** RSS Phase 6: one Ask Coach turn over one or more calls, answering with [n] line citations. Day-1 (controlExempt). */
 export async function askCoachTurn(args: {
   companyId?: string;

@@ -10,6 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { isSalesCall } from "./salesOnly";
 import { fireCallLinkedOnTranscript } from "@/lib/coach/remote/engage/agents";
 import { scanSessionTrackers } from "@/lib/coach/remote/trackerScan";
+import { readCallObjections } from "@/lib/coach/remote/objectionRead";
 import { scanSmartTrackers } from "@/lib/coach/remote/smartTrackerScan";
 import { storeInteractionStats } from "@/lib/coach/remote/interactionStats";
 import { runFollowThrough } from "@/lib/coach/remote/followThrough";
@@ -67,6 +68,9 @@ export async function generateSessionArtifacts(args: {
   await scanCallForHidePhrases(null, sessionId); // never throws
   // Smart trackers (0329): one AI read of this call against all the company's smart trackers; none → no AI call.
   await scanSmartTrackers(sessionId);
+  // Objections (RSS Phase 18, 0421): one AI read of the customer's objections and whether each was handled; once per
+  // transcript version; phone/video sales calls only; never throws.
+  await readCallObjections(sessionId);
   // Interaction stats (RSS Phase 2, migration 0277): deterministic, no AI call, never throws; phone/video only.
   await storeInteractionStats(sessionId);
 
