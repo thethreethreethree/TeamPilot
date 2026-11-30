@@ -791,3 +791,5 @@ founder decision, 12 open and buildable now.
       open (contacts are readable through a call; accounts through a deal) — the page then says it isn't theirs.
 - [ ] 2026-11-30 · revenue-p12 review · erasing a contact (not an account) doesn't remove account or deal briefs that
       name them; briefs are erased by their calls, deals and accounts.
+- [ ] 2026-11-30 · revenue-p13c · the nightly record keeps each open deal's amount, stage and close date from 0413 on;
+      no screen reads a past day's pipeline back yet (it needs weeks of rows first).

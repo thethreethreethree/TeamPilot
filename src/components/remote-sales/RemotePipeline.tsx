@@ -1484,6 +1484,64 @@ function StageFunnel({ prospects }: { prospects: Prospect[] }) {
   );
 }
 
+/**
+ * Stage-to-stage conversion (revenue Phase 13c; Gong F23.7): of the deals in view that reached each stage, how many went
+ * on to a later stage, and how many were won — counted from each deal's own stage history.
+ */
+function StageConversion({ prospects }: { prospects: Prospect[] }) {
+  const [rows, setRows] = useState<Array<{ stage: string; reached: number; wentOn: number; won: number; pct: number | null }> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const key = prospects.map((p) => p.id).sort().join(",");
+  useEffect(() => {
+    let live = true;
+    setFailed(false);
+    const ids = key ? key.split(",") : [];
+    if (!ids.length) return setRows([]);
+    fetch("/api/coach/remote/stage-conversion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: ids.slice(0, 3000) }) })
+      .then(async (r) => {
+        if (!live) return;
+        if (!r.ok) return setFailed(true);
+        const j = (await r.json()) as { rows?: unknown };
+        if (!Array.isArray(j.rows)) return setFailed(true);
+        setRows(j.rows as Array<{ stage: string; reached: number; wentOn: number; won: number; pct: number | null }>);
+      })
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  if (failed) return <p className="text-xs text-secondary">Couldn&apos;t count how deals move between stages.</p>;
+  if (!rows || rows.length === 0) return null;
+  return (
+    <section aria-label="Stage conversion" className="rounded-xl border border-default bg-surface p-3">
+      <p className="text-xs font-semibold text-primary">How deals move on</p>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[26rem] text-left text-xs">
+          <thead className="text-[10px] uppercase tracking-wide text-muted">
+            <tr>
+              <th className="px-2 py-1 font-medium">Stage</th>
+              <th className="px-2 py-1 text-right font-medium" title="Deals that reached this stage">Reached</th>
+              <th className="px-2 py-1 text-right font-medium" title="Of those, deals that went to a later stage or were won">Went on</th>
+              <th className="px-2 py-1 text-right font-medium" title="Of those, deals that were won">Won</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.stage} className="border-t border-default">
+                <td className="px-2 py-1 text-primary">{r.stage}</td>
+                <td className="px-2 py-1 text-right tabular-nums text-secondary">{r.reached}</td>
+                <td className="px-2 py-1 text-right tabular-nums text-primary">{r.wentOn}{r.pct !== null ? <span className="text-muted"> · {r.pct}%</span> : null}</td>
+                <td className="px-2 py-1 text-right tabular-nums text-secondary">{r.won}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-1 text-[10px] text-muted">From each deal&apos;s own stage history. A deal still open in a stage counts as reached, not yet went on.</p>
+    </section>
+  );
+}
+
 function ForecastView({ prospects, failed, onOpen }: { prospects: Prospect[] | null; failed: boolean; onOpen: (id: string) => void }) {
   const { limits, words: RISK_WORDS, failed: limitsFailed } = useRiskLimits();
   if (failed) return <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline. Refresh to try again.</p>;
@@ -1543,6 +1601,7 @@ function ForecastView({ prospects, failed, onOpen }: { prospects: Prospect[] | n
       <ByCloseMonth prospects={prospects} today={t} />
 
       <StageFunnel prospects={prospects} />
+      <StageConversion prospects={prospects} />
 
       <div className={card}>
         <p className="text-xs font-semibold text-primary">Deals at risk</p>

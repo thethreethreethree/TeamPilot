@@ -28,7 +28,8 @@ export function snapshotRows(companyId: string, day: string, deals: ProspectRow[
     .filter((d) => d.status === "open")
     .map((d) => {
       const r = dealRisk(d, day, limits);
-      return { company_id: companyId, day, prospect_id: d.id, rep_id: d.repId, level: r.level, reasons: r.reasons };
+      // 0413 (F22.5): the deal as it stood that day — amount, stage, expected close — beside its warnings.
+      return { company_id: companyId, day, prospect_id: d.id, rep_id: d.repId, level: r.level, reasons: r.reasons, amount: d.amount ?? null, stage_label: d.stageLabel ?? null, close_date: d.closeDate ?? null };
     });
 }
 
