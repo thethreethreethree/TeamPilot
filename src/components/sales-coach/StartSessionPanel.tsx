@@ -153,7 +153,8 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
             <span>
               On {context === "phone" ? "a phone call" : "video"}, your mic hears <strong className="text-primary">your</strong> side. To
               record and transcribe the <strong className="text-primary">prospect</strong>{" "}too, share the call&apos;s tab with its audio when
-              you start live (desktop Chrome or Edge) — or upload the call&apos;s recording afterwards.
+              you start live (desktop Chrome or Edge). A call in the Zoom or Teams app has no tab to share: join it from the
+              browser instead — or upload the call&apos;s recording afterwards.
             </span>
           </p>
         )}
