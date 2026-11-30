@@ -1491,11 +1491,13 @@ function StageFunnel({ prospects }: { prospects: Prospect[] }) {
 function StageConversion({ prospects }: { prospects: Prospect[] }) {
   const [rows, setRows] = useState<Array<{ stage: string; reached: number; wentOn: number; won: number; pct: number | null }> | null>(null);
   const [failed, setFailed] = useState(false);
-  const key = prospects.map((p) => p.id).sort().join(",");
+  // The ids, plus each deal's stage and status, so a deal moving stage refreshes the counts; built once per list.
+  const ids = useMemo(() => prospects.map((p) => p.id).sort(), [prospects]);
+  const key = useMemo(() => prospects.map((p) => `${p.id}:${p.status}:${p.stageLabel ?? ""}`).sort().join("|"), [prospects]);
+  const capped = ids.length > 3000;
   useEffect(() => {
     let live = true;
     setFailed(false);
-    const ids = key ? key.split(",") : [];
     if (!ids.length) return setRows([]);
     fetch("/api/coach/remote/stage-conversion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: ids.slice(0, 3000) }) })
       .then(async (r) => {
@@ -1509,12 +1511,14 @@ function StageConversion({ prospects }: { prospects: Prospect[] }) {
     return () => {
       live = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- key carries ids plus each deal's stage and status
   }, [key]);
   if (failed) return <p className="text-xs text-secondary">Couldn&apos;t count how deals move between stages.</p>;
   if (!rows || rows.length === 0) return null;
   return (
     <section aria-label="Stage conversion" className="rounded-xl border border-default bg-surface p-3">
       <p className="text-xs font-semibold text-primary">How deals move on</p>
+      {capped && <p className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-300">Counted over the first 3,000 of these {ids.length.toLocaleString()} deals; narrow the list to count them all.</p>}
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-[26rem] text-left text-xs">
           <thead className="text-[10px] uppercase tracking-wide text-muted">

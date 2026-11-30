@@ -23,13 +23,29 @@ export type DailyResult = { companies: number; snapshots: number; failedCompanie
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** Today's warning rows for a company's open deals. Pure. */
+/** 0413's limits, applied before the insert: a finite amount from 0 to 1e12; a stage of at most 60 characters; a real calendar date. Anything else is stored as unknown (null). */
+export function snapAmount(v: unknown): number | null {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) && n >= 0 && n <= 1e12 ? n : null;
+}
+export function snapStage(v: unknown): string | null {
+  const t = typeof v === "string" ? v.trim().slice(0, 60) : "";
+  return t || null;
+}
+export function snapDate(v: unknown): string | null {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : null;
+}
+
 export function snapshotRows(companyId: string, day: string, deals: ProspectRow[], limits: RiskLimits = DEFAULT_RISK_LIMITS) {
   return deals
     .filter((d) => d.status === "open")
     .map((d) => {
       const r = dealRisk(d, day, limits);
       // 0413 (F22.5): the deal as it stood that day — amount, stage, expected close — beside its warnings.
-      return { company_id: companyId, day, prospect_id: d.id, rep_id: d.repId, level: r.level, reasons: r.reasons, amount: d.amount ?? null, stage_label: d.stageLabel ?? null, close_date: d.closeDate ?? null };
+      // Each fact is checked against 0413's limits here, so one odd value can't fail the night's whole batch.
+      return { company_id: companyId, day, prospect_id: d.id, rep_id: d.repId, level: r.level, reasons: r.reasons, amount: snapAmount(d.amount), stage_label: snapStage(d.stageLabel), close_date: snapDate(d.closeDate) };
     });
 }
 
@@ -167,6 +183,8 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
  * duplicate from a run racing this one (23505) means "already there", and that chunk is retried row by row.
  * Returns how many were written, or null on a failed read or write.
  */
+const ROW_RETRY_CODES = new Set(["23505", "23514", "22008"]);
+
 async function writeSnapshots(admin: SupabaseClient, companyId: string, day: string, rows: ReturnType<typeof snapshotRows>): Promise<number | null> {
   const { data: have, error } = await fetchAllPagedResult<{ id: number; prospect_id: string }>(
     (f, t) => admin.from("deal_warning_snapshots").select("id, prospect_id").eq("company_id", companyId).eq("day", day).order("id").range(f, t),
@@ -186,13 +204,15 @@ async function writeSnapshots(admin: SupabaseClient, companyId: string, day: str
       n += chunk.length;
       continue;
     }
-    if (iErr.code !== "23505") {
+    // 23505: another run stored some already; 23514/22008: a row broke a check — retry one by one and skip only those rows.
+    if (!ROW_RETRY_CODES.has(String(iErr.code))) {
       console.error(`[revenue-daily] snapshots failed company=${companyId}: ${iErr.message}`);
       return null;
     }
     for (const row of chunk) {
       const { error: rErr } = await admin.from("deal_warning_snapshots").insert(row);
       if (!rErr) n += 1;
+      else if (rErr.code === "23514" || rErr.code === "22008") console.error(`[revenue-daily] snapshot skipped company=${companyId} deal=${row.prospect_id}: ${rErr.message}`);
       else if (rErr.code !== "23505") {
         console.error(`[revenue-daily] snapshot failed company=${companyId}: ${rErr.message}`);
         return null;

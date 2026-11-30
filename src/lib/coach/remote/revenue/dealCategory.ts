@@ -30,13 +30,15 @@ export function categoryValue(v: unknown): { category: DealCategory; reason: Cat
 }
 
 /** Each deal's latest category from its events (newest last or any order — the latest created_at wins). Pure. */
-export function latestCategories(events: Array<{ prospect_id: string; value: unknown; created_at: string }>): Map<string, { category: DealCategory; reason: CategoryReason; at: string }> {
-  const out = new Map<string, { category: DealCategory; reason: CategoryReason; at: string }>();
+export function latestCategories(events: Array<{ id?: number; prospect_id: string; value: unknown; created_at: string }>): Map<string, { category: DealCategory; reason: CategoryReason; at: string }> {
+  const out = new Map<string, { category: DealCategory; reason: CategoryReason; at: string; id: number }>();
   for (const e of events) {
     const v = categoryValue(e.value);
     if (!v) continue;
     const had = out.get(e.prospect_id);
-    if (!had || e.created_at >= had.at) out.set(e.prospect_id, { ...v, at: e.created_at });
+    const id = typeof e.id === "number" ? e.id : -1;
+    // The latest wins; two at the same moment go to the later-written one (the larger id), whatever the input order.
+    if (!had || e.created_at > had.at || (e.created_at === had.at && id >= had.id)) out.set(e.prospect_id, { ...v, at: e.created_at, id });
   }
-  return out;
+  return new Map([...out].map(([k, { id: _id, ...c }]) => [k, c]));
 }

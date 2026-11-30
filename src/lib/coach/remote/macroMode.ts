@@ -123,6 +123,12 @@ export function pipelineTotals(rows: Array<{ status: string; amount: number | st
   return t;
 }
 
+const realDate = (v: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
+
 /** The stored value for each kind — the shapes 0303's CHECKs and remote_prospects_current read. Null = refused. */
 export type ProspectFact = "name" | "organization" | "stage" | "amount" | "next_call" | "source" | "close_date" | "forecast_category";
 export function eventValue(kind: ProspectFact, value: unknown): Record<string, unknown> | null {
@@ -134,11 +140,12 @@ export function eventValue(kind: ProspectFact, value: unknown): Record<string, u
   if (kind === "amount") return typeof value === "number" && value >= 0 ? { amount: value } : null;
   if (kind === "next_call" || kind === "close_date") {
     if (value === null) return { date: null };
-    if (typeof value === "string") return /^\d{4}-\d{2}-\d{2}$/.test(value) ? { date: value } : null;
+    // A real calendar date only (not 2026-02-31), so the nightly record (0413) never meets a date the column refuses.
+    if (typeof value === "string") return realDate(value) ? { date: value } : null;
     // 0325: a next call may carry the rep's local time, { date, time: "HH:MM" } (a close date never does).
     if (kind === "next_call" && value && typeof value === "object") {
       const v = value as { date?: unknown; time?: unknown };
-      if (typeof v.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return null;
+      if (typeof v.date !== "string" || !realDate(v.date)) return null;
       if (v.time === undefined || v.time === null || v.time === "") return { date: v.date };
       return typeof v.time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v.time) ? { date: v.date, time: v.time } : null;
     }

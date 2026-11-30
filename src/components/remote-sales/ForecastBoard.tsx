@@ -260,7 +260,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                   "Best case": latest(data.submissions, u, period, "best_case")?.amount ?? "",
                   Target: t ?? "",
                   "% of target": t ? Math.round((m.closedWon / t) * 100) : "",
-                  "Pace gap": pc ? Math.round(pc.gap) : "",
+                  "Pace gap": pc && pc.dayOf < pc.days ? Math.round(pc.gap) : "",
                 };
               }),
               ["Person", "Quarter", "Closed won", "Open closing", "Commit", "Best case", "Target", "% of target", "Pace gap"],

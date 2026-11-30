@@ -17,6 +17,14 @@ describe("deal forecast categories", () => {
     ]);
     expect(m.get("d1")?.category).toBe("commit");
   });
+  it("two at the same moment: the later-written one wins, whatever the input order", () => {
+    const at = "2026-11-20T10:00:00Z";
+    const m = latestCategories([
+      { id: 9, prospect_id: "d1", value: { category: "commit", reason: "budget_approved" }, created_at: at },
+      { id: 3, prospect_id: "d1", value: { category: "pipeline", reason: "other" }, created_at: at },
+    ]);
+    expect(m.get("d1")).toEqual({ category: "commit", reason: "budget_approved", at });
+  });
   it("a move shows in the field history with its reason", () => {
     const fmt = { money: (n: number) => `$${n}`, date: (s: string) => s };
     const ch = fieldChanges(

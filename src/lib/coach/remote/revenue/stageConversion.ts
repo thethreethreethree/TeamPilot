@@ -20,11 +20,20 @@ export function stageConversion(events: StageEvent[], stageList: Array<{ name: s
   // Open stages in order: the company's list, else first appearance across deals.
   const order: string[] = [];
   if (stageList?.length) {
-    for (const s of stageList) if ((s.kind ?? "open") === "open" && !order.includes(s.name)) order.push(s.name);
+    for (const s of stageList) {
+      const name = typeof s.name === "string" ? s.name.trim() : "";
+      if (name && (s.kind ?? "open") === "open" && !order.some((o) => o.toLowerCase() === name.toLowerCase())) order.push(name);
+    }
   } else {
-    const firsts: Array<{ label: string; at: string }> = [];
-    for (const evs of byDeal.values()) for (const e of evs) if (e.status === "open" && e.label && !firsts.some((f) => f.label === e.label)) firsts.push({ label: e.label, at: e.at });
-    firsts.sort((a, b) => a.at.localeCompare(b.at)).forEach((f) => order.push(f.label));
+    // Each stage at the earliest moment any deal reached it (not whichever event happened to be read first).
+    const firsts = new Map<string, { label: string; at: string }>();
+    for (const evs of byDeal.values()) for (const e of evs) {
+      if (e.status !== "open" || !e.label) continue;
+      const k = e.label.toLowerCase();
+      const had = firsts.get(k);
+      if (!had || e.at < had.at) firsts.set(k, { label: had?.label ?? e.label, at: e.at });
+    }
+    [...firsts.values()].sort((a, b) => a.at.localeCompare(b.at)).forEach((f) => order.push(f.label));
   }
   const index = new Map(order.map((s, i) => [s.toLowerCase(), i]));
   return order.map((stage, i) => {
