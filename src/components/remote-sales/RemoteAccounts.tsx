@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Building2, Loader2, Search } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
@@ -11,7 +11,19 @@ import { nearMatches } from "@/lib/coach/remote/revenue/accountMatch";
  * own deals' accounts ("Mine") or, for a manager, their whole team's ("Team"). Each row: open deals and their amount,
  * won and lost, last call, contacts, and activity (Gong F21.4: High / Medium / Low / Inactive over 90 days, from calls
  * where the customer spoke; revenue/activity.ts states the formula). A row opens the account page.
+ * Revenue Phase 12b (0410; F21.1): filters (activity, open deals only, no call in N days) and saved tabs of them — your
+ * own; the search box is never kept with a tab (0388).
  */
+type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; openOnly?: boolean; quietDays?: number };
+const DAY_MS = 86_400_000;
+/** The rows a tab's filters keep (pure; the list's own fields). */
+export function applyAccountFilters<T extends { openDeals: number; lastCallAt: string | null; activity?: { level: string } }>(rows: T[], f: Filters, now = Date.now()): T[] {
+  return rows.filter((a) =>
+    (!f.activity || a.activity?.level === f.activity) &&
+    (!f.openOnly || a.openDeals > 0) &&
+    (!f.quietDays || !a.lastCallAt || now - Date.parse(a.lastCallAt) > f.quietDays * DAY_MS),
+  );
+}
 type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number } };
 const LEVEL_WORD = { high: "High", medium: "Medium", low: "Low", inactive: "Inactive" } as const;
 
@@ -25,6 +37,34 @@ export function RemoteAccounts() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [capped, setCapped] = useState(false);
   const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
+  const [f, setF] = useState<Filters>({});
+  const [views, setViews] = useState<Array<{ name: string; filters: Filters }> | null>(null);
+  const [viewName, setViewName] = useState("");
+  const [viewMsg, setViewMsg] = useState<string | null>(null);
+  const loadViews = useCallback(async () => {
+    try {
+      const r = await fetch("/api/coach/remote/account-views", { cache: "no-store" });
+      if (!r.ok) throw new Error();
+      setViews(((await r.json()) as { views: Array<{ name: string; filters: Filters }> }).views);
+    } catch {
+      setViews(null);
+      setViewMsg("Couldn't load your saved tabs.");
+    }
+  }, []);
+  useEffect(() => {
+    void loadViews();
+  }, [loadViews]);
+  const saveView = async (body: Record<string, unknown>) => {
+    setViewMsg(null);
+    const r = await fetch("/api/coach/remote/account-views", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) return setViewMsg(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't save that tab.");
+    setViewName("");
+    await loadViews();
+  };
+  const applyView = (v: Filters) => {
+    setF({ activity: v.activity, openOnly: v.openOnly, quietDays: v.quietDays });
+    if (v.scope && (v.scope === "mine" || isManager)) setScope(v.scope);
+  };
 
   useEffect(() => {
     let live = true;
@@ -71,10 +111,38 @@ export function RemoteAccounts() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 text-xs" aria-label="Filters and saved tabs">
+        {(views ?? []).map((v) => (
+          <span key={v.name} className="inline-flex items-center gap-1 rounded-full border border-default px-2 py-0.5">
+            <button type="button" onClick={() => applyView(v.filters)} className="text-primary hover:underline">{v.name}</button>
+            <button type="button" aria-label={`Remove tab ${v.name}`} onClick={() => void saveView({ name: v.name, removed: true })} className="text-muted hover:text-primary">×</button>
+          </span>
+        ))}
+        <select value={f.activity ?? ""} onChange={(e) => setF({ ...f, activity: (e.currentTarget.value || undefined) as Filters["activity"] })} aria-label="Activity" className="rounded-lg border border-default bg-base px-1.5 py-1 text-primary">
+          <option value="">Any activity</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+          <option value="inactive">Inactive</option>
+        </select>
+        <select value={f.quietDays ?? ""} onChange={(e) => setF({ ...f, quietDays: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} aria-label="Last call" className="rounded-lg border border-default bg-base px-1.5 py-1 text-primary">
+          <option value="">Any last call</option>
+          <option value="30">No call in 30 days</option>
+          <option value="60">No call in 60 days</option>
+          <option value="90">No call in 90 days</option>
+        </select>
+        <label className="inline-flex items-center gap-1 text-secondary"><input type="checkbox" checked={!!f.openOnly} onChange={(e) => setF({ ...f, openOnly: e.currentTarget.checked || undefined })} /> Open deals only</label>
+        <input value={viewName} onChange={(e) => setViewName(e.currentTarget.value)} maxLength={40} placeholder="Name this tab" aria-label="Tab name" className="w-32 rounded-lg border border-default bg-base px-2 py-1 text-primary" />
+        <button type="button" disabled={!viewName.trim()} onClick={() => void saveView({ name: viewName.trim(), filters: { ...f, scope } })} title="Saves the filters and Mine/Team; the search box isn't kept (a search is often a customer's name)" className="rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">Save tab</button>
+        {viewMsg && <span className="text-amber-700 dark:text-amber-300">{viewMsg}</span>}
+      </div>
+
       {state === "loading" && !rows ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : state === "failed" ? (
         <p className="text-xs text-secondary">Couldn&apos;t load accounts. Refresh to try again.</p>
+      ) : rows && rows.length > 0 && applyAccountFilters(rows, f).length === 0 ? (
+        <div className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">No account matches these filters.</div>
       ) : rows && rows.length === 0 ? (
         <div className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">
           {q.trim() ? `No account matches “${q.trim()}”.` : (
@@ -117,7 +185,7 @@ export function RemoteAccounts() {
               </tr>
             </thead>
             <tbody>
-              {(rows ?? []).map((a) => (
+              {applyAccountFilters(rows ?? [], f).map((a) => (
                 <tr key={a.id} className="border-b border-default last:border-0 hover:bg-base/60">
                   <td className="px-3 py-2"><Link href={`/dashboard/remote-sales/accounts/${a.id}`} className="font-medium text-primary hover:underline">{a.name}</Link></td>
                   <td className="px-3 py-2 text-right tabular-nums text-primary">{a.openDeals}</td>

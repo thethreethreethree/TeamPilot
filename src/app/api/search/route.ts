@@ -12,6 +12,8 @@ import { runCallSearch } from "@/lib/coach/remote/search";
  *   • files (title + description)
  *   • chat_messages (body)
  *   • support_messages (body, excluding internal notes)
+ *   • accounts, deals and contacts by name (revenue Phase 12c, F12.4) — through the caller's client, so their RLS and the
+ *     reporting tree decide; a failed read is reported (revenueFailed), never shown as "none".
  *   • sales calls by what was said (RSS Phase 5, F12.4) — through runCallSearch, the same function as Remote Sales →
  *     Search: the caller's RLS and reporting tree, sales calls only, trimmed lines already gone. A failed call search
  *     is reported (salesCallsFailed), never shown as "no calls".
@@ -37,6 +39,9 @@ export async function GET(req: NextRequest) {
       chatMessages: [],
       supportMessages: [],
       salesCalls: [],
+      accounts: [],
+      deals: [],
+      contacts: [],
     });
   }
   const sb = await createClient();
@@ -77,12 +82,22 @@ export async function GET(req: NextRequest) {
 
   const callsPromise = q.length <= 200 ? runCallSearch(sb, { q }) : Promise.resolve(null);
 
-  const [files, chats, supports, calls] = await Promise.all([
+  // Revenue Phase 12c (F12.4): accounts, deals and contacts by name, through the caller's client (their RLS + tree).
+  const accountsPromise = sb.from("accounts_current").select("id, name").ilike("name", term).order("name").limit(20);
+  const dealsPromise = sb.from("remote_prospects_current").select("id, name, organization, status").or(`name.ilike.${term},organization.ilike.${term}`).order("created_at", { ascending: false }).limit(20);
+  const contactsPromise = sb.from("contacts_current").select("id, name, title, account_id").or(`name.ilike.${term},title.ilike.${term}`).order("name").limit(20);
+
+  const [files, chats, supports, calls, accounts, deals, contacts] = await Promise.all([
     filesPromise,
     chatPromise,
     supportPromise,
     callsPromise,
+    accountsPromise,
+    dealsPromise,
+    contactsPromise,
   ]);
+  const revenueFailed = !!(accounts.error || deals.error || contacts.error);
+  if (revenueFailed) console.error(`[search] revenue read failed: ${(accounts.error ?? deals.error ?? contacts.error)?.message}`);
 
   return NextResponse.json({
     files: files.data ?? [],
@@ -100,5 +115,9 @@ export async function GET(req: NextRequest) {
           }))
         : [],
     salesCallsFailed: !!calls && !calls.ok,
+    accounts: accounts.data ?? [],
+    deals: deals.data ?? [],
+    contacts: contacts.data ?? [],
+    revenueFailed,
   });
 }

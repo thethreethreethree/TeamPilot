@@ -3,12 +3,15 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentAuthContext: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
 vi.mock("@/lib/coach/remote/search", () => ({ runCallSearch: vi.fn() }));
+// Per-table answers (revenue Phase 12c): accounts, deals and contacts by name, through the caller's client.
+const tables = vi.hoisted(() => ({ rows: {} as Record<string, unknown[]>, failing: new Set<string>(), seen: [] as string[] }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
-    from: () => {
+    from: (table: string) => {
+      tables.seen.push(table);
       const b: Record<string, unknown> = {};
       for (const m of ["select", "is", "or", "order", "limit", "ilike", "eq"]) b[m] = () => b;
-      b.then = (res: (v: unknown) => unknown) => res({ data: [], error: null });
+      b.then = (res: (v: unknown) => unknown) => res(tables.failing.has(table) ? { data: null, error: { message: "down" } } : { data: tables.rows[table] ?? [], error: null });
       return b;
     },
   })),
@@ -19,7 +22,12 @@ import { GET } from "../route";
 
 const req = (q: string) => ({ nextUrl: new URL(`http://x/api/search?q=${encodeURIComponent(q)}`) }) as never;
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  tables.rows = {};
+  tables.failing = new Set();
+  tables.seen = [];
+});
 
 describe("GET /api/search — sales calls (RSS Phase 5, F12.4)", () => {
   it("includes calls matched on what was said, through runCallSearch, two hits each", async () => {
@@ -46,7 +54,27 @@ describe("GET /api/search — sales calls (RSS Phase 5, F12.4)", () => {
   });
   it("an empty query returns the empty shape, with no call search", async () => {
     const j = await (await GET(req("  "))).json();
-    expect(j).toEqual({ files: [], chatMessages: [], supportMessages: [], salesCalls: [] });
+    expect(j).toEqual({ files: [], chatMessages: [], supportMessages: [], salesCalls: [], accounts: [], deals: [], contacts: [] });
     expect(runCallSearch).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/search — accounts, deals and contacts (revenue Phase 12c, F12.4)", () => {
+  it("found by name through the caller's own client", async () => {
+    vi.mocked(runCallSearch).mockResolvedValue({ ok: true, truncated: false, rows: [] });
+    tables.rows = { accounts_current: [{ id: "a1", name: "Acme" }], remote_prospects_current: [{ id: "d1", name: "Acme rollout", organization: "Acme", status: "open" }], contacts_current: [{ id: "c1", name: "Sam", title: "CFO", account_id: "a1" }] };
+    const j = await (await GET(req("acme"))).json();
+    expect(j.accounts).toEqual([{ id: "a1", name: "Acme" }]);
+    expect(j.deals[0].id).toBe("d1");
+    expect(j.contacts[0].account_id).toBe("a1");
+    expect(j.revenueFailed).toBe(false);
+    expect(tables.seen).toEqual(expect.arrayContaining(["accounts_current", "remote_prospects_current", "contacts_current"]));
+  });
+  it("a failed read is flagged, never shown as none", async () => {
+    vi.mocked(runCallSearch).mockResolvedValue({ ok: true, truncated: false, rows: [] });
+    tables.failing = new Set(["contacts_current"]);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const j = await (await GET(req("acme"))).json();
+    expect(j.revenueFailed).toBe(true);
   });
 });

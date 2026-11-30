@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import TopBar from "@/components/layout/TopBar";
 import { useCompanyName } from "@/lib/hooks/useCompany";
-import { FileText, Loader2, MessageSquare, PhoneCall, Search } from "lucide-react";
+import { Building2, FileText, Handshake, Loader2, MessageSquare, PhoneCall, Search, UserRound } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
 
 type FileHit = {
@@ -42,6 +42,11 @@ type CallHit = {
   hits: Array<{ seq: number; speaker: string; text: string; atMs: number | null }>;
 };
 
+// Accounts, deals and contacts by name (revenue Phase 12c, F12.4).
+type AccountHit = { id: string; name: string | null };
+type DealHit = { id: string; name: string | null; organization: string | null; status: string };
+type ContactHit = { id: string; name: string | null; title: string | null; account_id: string | null };
+
 export default function SearchPage() {
   const companyName = useCompanyName();
   const [q, setQ] = useState("");
@@ -51,6 +56,10 @@ export default function SearchPage() {
   const [supports, setSupports] = useState<SupportHit[]>([]);
   const [calls, setCalls] = useState<CallHit[]>([]);
   const [callsFailed, setCallsFailed] = useState(false);
+  const [accounts, setAccounts] = useState<AccountHit[]>([]);
+  const [deals, setDeals] = useState<DealHit[]>([]);
+  const [contacts, setContacts] = useState<ContactHit[]>([]);
+  const [revenueFailed, setRevenueFailed] = useState(false);
   // A failed search must not read as "No results" — that's indistinguishable
   // from a genuinely empty result set.
   const [loadError, setLoadError] = useState(false);
@@ -63,6 +72,10 @@ export default function SearchPage() {
       setSupports([]);
       setCalls([]);
       setCallsFailed(false);
+      setAccounts([]);
+      setDeals([]);
+      setContacts([]);
+      setRevenueFailed(false);
       return;
     }
     let cancelled = false;
@@ -84,6 +97,10 @@ export default function SearchPage() {
         setSupports(data.supportMessages ?? []);
         setCalls(data.salesCalls ?? []);
         setCallsFailed(!!data.salesCallsFailed);
+        setAccounts(data.accounts ?? []);
+        setDeals(data.deals ?? []);
+        setContacts(data.contacts ?? []);
+        setRevenueFailed(!!data.revenueFailed);
       } catch {
         if (!cancelled) setLoadError(true);
       } finally {
@@ -100,7 +117,7 @@ export default function SearchPage() {
     <>
       <TopBar
         title="Search"
-        subtitle={`${companyName ?? "Your team"} · Files + chats + support conversations`}
+        subtitle={`${companyName ?? "Your team"} · Files, chats, support conversations, calls, accounts, deals and contacts`}
       />
       <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 max-w-4xl mx-auto w-full">
         <LearningHint
@@ -121,7 +138,7 @@ export default function SearchPage() {
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search files, chats, support conversations…"
+              placeholder="Search files, chats, calls, accounts, deals, contacts…"
               autoFocus
               className="w-full bg-surface border border-default rounded-lg pl-9 pr-3 py-3 text-base text-primary placeholder:text-muted focus:outline-none focus:border-ember-400/50"
             />
@@ -141,7 +158,7 @@ export default function SearchPage() {
           </p>
         )}
 
-        {!loading && q.trim() && !loadError && files.length === 0 && chats.length === 0 && supports.length === 0 && calls.length === 0 && !callsFailed && (
+        {!loading && q.trim() && !loadError && files.length === 0 && chats.length === 0 && supports.length === 0 && calls.length === 0 && !callsFailed && accounts.length === 0 && deals.length === 0 && contacts.length === 0 && !revenueFailed && (
           <p className="text-center text-sm text-muted py-12">
             No results for &ldquo;{q}&rdquo;.
           </p>
@@ -208,6 +225,55 @@ export default function SearchPage() {
                   </Link>
                 </li>
               ))}
+            </ul>
+          </section>
+        )}
+
+        {revenueFailed && (
+          <p className="mb-6 text-xs text-secondary">Accounts, deals and contacts couldn&apos;t be searched just now; the other results are complete.</p>
+        )}
+        {(accounts.length > 0 || deals.length > 0 || contacts.length > 0) && (
+          <section className="mb-6">
+            <h2 className="text-xs uppercase tracking-widest text-muted font-bold mb-2">
+              Accounts, deals and contacts ({accounts.length + deals.length + contacts.length})
+            </h2>
+            <ul className="space-y-1.5">
+              {accounts.map((a) => (
+                <li key={`a-${a.id}`}>
+                  <Link href={`/dashboard/remote-sales/accounts/${a.id}`} className="flex items-center gap-2 rounded-md border border-default p-2.5 hover:border-strong">
+                    <Building2 className="w-3.5 h-3.5 text-brand flex-shrink-0" aria-hidden />
+                    <span className="text-sm text-primary">{a.name ?? "An account"}</span>
+                    <span className="ml-auto text-[10px] uppercase tracking-widest text-muted">Account</span>
+                  </Link>
+                </li>
+              ))}
+              {deals.map((d) => (
+                <li key={`d-${d.id}`}>
+                  <Link href={`/dashboard/remote-sales/pipeline?p=${d.id}`} className="flex items-center gap-2 rounded-md border border-default p-2.5 hover:border-strong">
+                    <Handshake className="w-3.5 h-3.5 text-brand flex-shrink-0" aria-hidden />
+                    <span className="text-sm text-primary">{d.name ?? "A deal"}{d.organization ? <span className="text-secondary"> · {d.organization}</span> : null}</span>
+                    <span className="ml-auto text-[10px] uppercase tracking-widest text-muted">Deal · {d.status}</span>
+                  </Link>
+                </li>
+              ))}
+              {contacts.map((c) => {
+                const body = (
+                  <>
+                    <UserRound className="w-3.5 h-3.5 text-brand flex-shrink-0" aria-hidden />
+                    <span className="text-sm text-primary">{c.name ?? "A contact"}{c.title ? <span className="text-secondary"> · {c.title}</span> : null}</span>
+                    <span className="ml-auto text-[10px] uppercase tracking-widest text-muted">Contact</span>
+                  </>
+                );
+                return (
+                  <li key={`c-${c.id}`}>
+                    {c.account_id ? (
+                      <Link href={`/dashboard/remote-sales/accounts/${c.account_id}`} className="flex items-center gap-2 rounded-md border border-default p-2.5 hover:border-strong">{body}</Link>
+                    ) : (
+                      <div className="flex items-center gap-2 rounded-md border border-default p-2.5">{body}</div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}

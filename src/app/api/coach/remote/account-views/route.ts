@@ -1,0 +1,57 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { callerScopedDb } from "@/lib/api/callerScopedDb";
+import { createClient } from "@/lib/supabase/server";
+import { rateLimit } from "@/lib/api/rateLimit";
+import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
+import { readBody } from "@/lib/api/validate";
+
+/**
+ * /api/coach/remote/account-views — your saved tabs on the accounts list (revenue Phase 12b, 0410; Gong F21.1).
+ *   GET → { views: [{ name, filters }] } — your own (RLS).
+ *   POST { name, filters } saves (the latest per name wins) · { name, removed: true } takes one off.
+ * No search text is kept (0388's rule; the database refuses it too).
+ */
+const AccountFilters = z.object({
+  scope: z.enum(["mine", "team"]).optional(),
+  activity: z.enum(["high", "medium", "low", "inactive"]).optional(),
+  openOnly: z.boolean().optional(),
+  quietDays: z.number().int().min(1).max(365).optional(),
+}).strict();
+const Body = z.union([
+  z.object({ name: z.string().trim().min(1).max(40), filters: AccountFilters }),
+  z.object({ name: z.string().trim().min(1).max(40), removed: z.literal(true) }),
+]);
+
+export async function GET(req: NextRequest) {
+  const limited = rateLimit(req, { id: "remote-account-views-read", windowMs: 60_000, max: 120 });
+  if (limited) return limited;
+  const ctx = await resolveApiAuth(req);
+  if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  const db = callerScopedDb(req) ?? (await createClient());
+  const { data, error } = await db.from("account_list_views_current").select("name, filters").order("name").limit(50);
+  if (error) {
+    console.error(`[account-views] read failed user=${ctx.userId}: ${error.message}`);
+    return NextResponse.json({ error: "Couldn't load your saved tabs." }, { status: 500 });
+  }
+  return NextResponse.json({ views: data ?? [] });
+}
+
+export async function POST(req: NextRequest) {
+  const limited = rateLimit(req, { id: "remote-account-views-write", windowMs: 60_000, max: 30 });
+  if (limited) return limited;
+  const ctx = await resolveApiAuth(req);
+  if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  const body = await readBody(req, Body);
+  if (body instanceof NextResponse) return body;
+  const db = callerScopedDb(req) ?? (await createClient());
+  const row = "removed" in body
+    ? { company_id: ctx.companyId, user_id: ctx.userId, name: body.name, filters: {}, removed: true }
+    : { company_id: ctx.companyId, user_id: ctx.userId, name: body.name, filters: body.filters, removed: false };
+  const { error } = await db.from("account_list_views").insert(row);
+  if (error) {
+    console.error(`[account-views] save failed user=${ctx.userId}: ${error.message}`);
+    return NextResponse.json({ error: "Couldn't save that tab." }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true });
+}

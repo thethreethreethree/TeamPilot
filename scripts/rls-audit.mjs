@@ -268,6 +268,8 @@ const ALLOWLIST = new Map([
   ["account_briefs.insert", "0409 written only by the account-brief route (service role) after the caller's own client opened the account and its calls."],
   ["account_briefs.update", "0409 §3.1 append-only (DB rule; yields only to erasure, 0285's pattern)."],
   ["account_briefs.delete", "0409 §3.1 append-only (DB rule; yields only to erasure)."],
+  ["account_list_views.update", "0410 §3.1 append-only (DB rule): a change is a new row, the latest per name wins."],
+  ["account_list_views.delete", "0410 §3.1 append-only (DB rule): a 'removed' row takes a tab off."],
   ["webhook_send_claims.select", "0384 the webhook sender's claim, read by nobody through the API (service role only)."],
   ["webhook_send_claims.insert", "0384 written only by the webhook send cron (service role): the claim before a send."],
   ["webhook_send_claims.update", "0384 §3.1 append-only (DB rule)."],
