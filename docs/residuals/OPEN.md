@@ -782,3 +782,12 @@ founder decision, 12 open and buildable now.
       Making it play there needs a cross-site sign-in cookie or the browser's storage-access prompt — a security trade.
 - [ ] 2026-11-30 · rss-p10b review · a player's "opened N times" counts loads of the page it sits in (bots and
       prefetchers too), not plays.
+
+## Filed by revenue phase 12 (2026-11-30: account depth) and its review
+
+- [ ] 2026-11-30 · revenue-p12 review · global search doesn't list deals the reader only co-owns (the pipeline adds them
+      through a checked service-role read; search reads through the caller's own client).
+- [ ] 2026-11-30 · revenue-p12 review · a contact found by search links to its account, which a rep may not be able to
+      open (contacts are readable through a call; accounts through a deal) — the page then says it isn't theirs.
+- [ ] 2026-11-30 · revenue-p12 review · erasing a contact (not an account) doesn't remove account or deal briefs that
+      name them; briefs are erased by their calls, deals and accounts.

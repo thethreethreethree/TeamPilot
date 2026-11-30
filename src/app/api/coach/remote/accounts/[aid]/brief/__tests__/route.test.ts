@@ -10,26 +10,39 @@ const st = vi.hoisted(() => ({
   account: { id: "a1", company_id: "co1" } as unknown,
   latest: null as unknown,
   stored: null as unknown,
-  detail: { timeline: [{ kind: "call", sessionId: "s1" }, { kind: "deal" }] } as unknown,
+  links: [{ id: 1, session_id: "s1" }] as Array<{ id: number; session_id: string }>,
+  sessions: [{ id: "s1", started_at: "2026-11-20T10:00:00Z", context: "phone", session_kind: "sales" }] as unknown[],
   calls: [{ sessionId: "s1", startedAt: "2026-11-20T10:00:00Z", version: 2, lines: [{ seq: 1, speaker: "customer", text: "Budget is the issue.", atMs: 1000 }] }] as unknown,
   ai: { text: "" } as { text: string; suppressed?: boolean },
   aiCalls: 0,
   inserts: [] as unknown[],
   hidden: new Set<string>(),
+  openable: null as string[] | null,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async (_a: unknown, ids: string[]) => new Set(ids.filter((i) => st.hidden.has(i)))) }));
-vi.mock("@/lib/coach/remote/revenue/accounts", () => ({ AccountReadError: class extends Error {}, accountDetail: vi.fn(async () => st.detail) }));
+vi.mock("@/lib/coach/remote/revenue/accounts", () => ({ AccountReadError: class extends Error {} }));
 vi.mock("@/lib/coach/remote/revenue/dealCalls", () => ({ loadCallsByIds: vi.fn(async () => st.calls) }));
 vi.mock("@/lib/claude", () => ({ accountBriefCoach: vi.fn(async () => (st.aiCalls++, st.ai)) }));
 vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
 const q = (table: string) => {
   const b: Record<string, unknown> = {};
+  let inIds: string[] = [];
   for (const m of ["select", "eq", "order", "limit"]) b[m] = () => b;
-  b.maybeSingle = async () => ({ data: table === "accounts" ? st.account : table === "account_briefs" ? (st.latest ?? st.stored) : null, error: null });
+  b.in = (_c: string, ids: string[]) => ((inIds = ids), b);
+  b.range = async (from: number) => ({ data: from === 0 && table === "remote_prospect_calls" ? st.links : [], error: null });
+  b.maybeSingle = async () => ({ data: table === "accounts" || table === "accounts_current" ? st.account : table === "account_briefs" ? (st.latest ?? st.stored) : null, error: null });
+  b.then = (res: (v: unknown) => unknown) =>
+    res(
+      table === "remote_prospects_current"
+        ? { data: [{ id: "d1" }], error: null }
+        : table === "coaching_sessions"
+          ? { data: st.openable ? st.openable.map((id) => ({ id })) : (st.sessions as Array<{ id: string }>).filter((x) => !inIds.length || inIds.includes(x.id)).concat(inIds.filter((i) => !(st.sessions as Array<{ id: string }>).some((x) => x.id === i)).map((id) => ({ id }))), error: null }
+          : { data: [], error: null },
+    );
   b.insert = async (row: unknown) => (st.inserts.push(row), (st.stored = { brief: (row as { brief: unknown }).brief, created_at: "now" }), { error: null });
   return b;
 };
@@ -45,12 +58,14 @@ beforeEach(() => {
   st.account = { id: "a1", company_id: "co1" };
   st.latest = null;
   st.stored = null;
-  st.detail = { timeline: [{ kind: "call", sessionId: "s1" }, { kind: "deal" }] };
+  st.links = [{ id: 1, session_id: "s1" }];
+  st.sessions = [{ id: "s1", started_at: "2026-11-20T10:00:00Z", context: "phone", session_kind: "sales" }];
   st.calls = [{ sessionId: "s1", startedAt: "2026-11-20T10:00:00Z", version: 2, lines: [{ seq: 1, speaker: "customer", text: "Budget is the issue.", atMs: 1000 }] }];
   st.ai = { text: good };
   st.aiCalls = 0;
   st.inserts = [];
   st.hidden = new Set();
+  st.openable = null;
 });
 
 describe("the account brief", () => {
@@ -67,9 +82,9 @@ describe("the account brief", () => {
     expect(st.aiCalls).toBe(1);
   });
   it("no linked calls, no transcripts, or the coach suppressed → said, nothing stored", async () => {
-    st.detail = { timeline: [] };
+    st.links = [];
     expect((await run()).status).toBe(409);
-    st.detail = { timeline: [{ kind: "call", sessionId: "s1" }] };
+    st.links = [{ id: 1, session_id: "s1" }];
     st.calls = [];
     expect((await run()).status).toBe(409);
     st.calls = [{ sessionId: "s1", startedAt: "x", version: 1, lines: [{ seq: 1, speaker: "customer", text: "x", atMs: 0 }] }];
@@ -83,5 +98,21 @@ describe("the account brief", () => {
     expect(j.stale).toBe(true);
     st.hidden = new Set(["s1"]);
     expect((await (await GET(new NextRequest("http://x/api"), P)).json()).brief).toBeNull();
+  });
+  it("GET: a brief read from a call this reader can't open (a teammate's, outside their tree) isn't shown", async () => {
+    st.latest = { basis: "s1:1,s2:1", brief: { standing: "", happened: [], risks: [], next: [] }, created_at: "then" };
+    st.openable = ["s1"];
+    expect((await (await GET(new NextRequest("http://x/api"), P)).json()).brief).toBeNull();
+  });
+  it("reads the newest phone and video sales calls, never an in-person one in their place", async () => {
+    st.links = [1, 2, 3].map((n) => ({ id: n, session_id: `s${n}` }));
+    st.sessions = [
+      { id: "s1", started_at: "2026-11-01T10:00:00Z", context: "phone", session_kind: "sales" },
+      { id: "s2", started_at: "2026-11-25T10:00:00Z", context: "in_person", session_kind: "sales" },
+      { id: "s3", started_at: "2026-11-20T10:00:00Z", context: "video", session_kind: "sales" },
+    ];
+    const { loadCallsByIds } = await import("@/lib/coach/remote/revenue/dealCalls");
+    await run();
+    expect((loadCallsByIds as unknown as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1]).toEqual(["s3", "s1"]);
   });
 });

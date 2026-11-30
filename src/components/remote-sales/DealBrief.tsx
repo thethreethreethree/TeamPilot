@@ -84,7 +84,8 @@ function BriefPanel({ url, addTodo, words }: { url: string; addTodo?: (title: st
   };
 
   if (failed) return <p className="text-xs text-muted">{words.failed}</p>;
-  if (!data || !data.available) return null;
+  if (!data) return <p className="text-xs text-muted">Loading the brief…</p>;
+  if (!data.available) return null;
   const b = data.brief;
   const empty = b && !b.happened.length && !b.risks.length && !b.next.length;
   const section = (title: string, ps: Point[], todo?: boolean) =>

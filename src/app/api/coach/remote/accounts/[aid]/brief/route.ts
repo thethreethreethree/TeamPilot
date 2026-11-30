@@ -5,7 +5,10 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { AccountReadError, accountDetail } from "@/lib/coach/remote/revenue/accounts";
+import { AccountReadError } from "@/lib/coach/remote/revenue/accounts";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { isRemoteContext } from "@/lib/coach/sessionContext";
+import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { loadCallsByIds } from "@/lib/coach/remote/revenue/dealCalls";
 import { ACCOUNT_CALLS, ACCOUNT_LINES, basisKey, basisSessions, type AccountBriefBody } from "@/lib/coach/remote/revenue/accountBrief";
 import { writeAccountBrief } from "@/lib/coach/remote/revenue/accountBriefRun";
@@ -18,18 +21,47 @@ export const maxDuration = 90;
  *   GET  → { brief, stale, createdAt } — the latest brief, and whether the account's calls changed since.
  *   POST → write one now from the account's newest calls (once per basis).
  * The account and its calls are opened through the CALLER's client (accounts', prospects', calls' and transcripts'
- * RLS, the tree, hidden calls). Stored with the service role after those reads; every point cites a line.
+ * RLS, the tree, hidden calls). Stored with the service role after those reads; every point cites a line. A brief is
+ * readable only by someone who can open every call it read (0411's read rule), so each reader sees the newest brief
+ * their own access allows.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MISSING = new Set(["PGRST205", "42P01"]);
 
-/** The account (or null) and its newest calls the caller may hear, with transcripts. */
-async function accountCalls(db: SupabaseClient, aid: string) {
-  const d = await accountDetail(db, aid);
-  if (!d) return null;
-  const ids = [...new Set(d.timeline.filter((i) => i.kind === "call").map((i) => (i as { sessionId: string }).sessionId))];
-  const calls = await loadCallsByIds(db, ids, { maxCalls: ACCOUNT_CALLS, maxLines: ACCOUNT_LINES });
-  return { linked: ids.length, calls };
+/**
+ * The account's newest phone/video sales calls the caller may hear, with transcripts — chosen straight from the call
+ * links of the deals they can see, newest first (review 2026-11-30: the display timeline is capped and crowded by deal
+ * changes and to-dos, and older code cut to 8 before dropping in-person calls). Every read through the caller's client;
+ * ids go 150 a request (the URL limit). null when the account isn't theirs; throws AccountReadError on a failed read.
+ */
+async function accountCalls(db: SupabaseClient, aid: string): Promise<{ linked: number; calls: Awaited<ReturnType<typeof loadCallsByIds>> } | null> {
+  const { data: acc, error: aErr } = await db.from("accounts_current").select("id").eq("id", aid).maybeSingle();
+  if (aErr) throw new AccountReadError(`account: ${aErr.message}`);
+  if (!acc) return null;
+  const { data: ds, error: dErr } = await db.from("remote_prospects_current").select("id").eq("account_id", aid).order("id").limit(500);
+  if (dErr) throw new AccountReadError(`deals: ${dErr.message}`);
+  const dealIds = ((ds ?? []) as Array<{ id: string }>).map((d) => String(d.id));
+  const ids: string[] = [];
+  for (let i = 0; i < dealIds.length; i += 150) {
+    const links = await fetchAllPagedResult<{ id: number; session_id: string }>((from, to) => db.from("remote_prospect_calls").select("id, session_id").in("prospect_id", dealIds.slice(i, i + 150)).order("id").range(from, to));
+    if (links.error) throw new AccountReadError(`call links: ${links.error.message}`);
+    for (const l of links.data ?? []) ids.push(String(l.session_id));
+  }
+  const unique = [...new Set(ids)];
+  type S = { id: string; started_at: string; context: string | null; session_kind: string | null };
+  const sessions: S[] = [];
+  for (let i = 0; i < unique.length; i += 150) {
+    const { data, error } = await db.from("coaching_sessions").select("id, started_at, context, session_kind").in("id", unique.slice(i, i + 150));
+    if (error) throw new AccountReadError(`calls: ${error.message}`);
+    sessions.push(...((data ?? []) as S[]));
+  }
+  const newest = sessions
+    .filter((s) => isRemoteContext(s.context) && isSalesCall(s.session_kind ?? "sales"))
+    .sort((a, b) => b.started_at.localeCompare(a.started_at))
+    .slice(0, ACCOUNT_CALLS)
+    .map((s) => s.id);
+  const calls = await loadCallsByIds(db, newest, { maxCalls: ACCOUNT_CALLS, maxLines: ACCOUNT_LINES });
+  return { linked: unique.length, calls };
 }
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ aid: string }> }) {
@@ -57,6 +89,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ aid:
     return NextResponse.json({ error: "Couldn't read this account's brief." }, { status: 500 });
   }
   if (hidden.size) return NextResponse.json({ available: true, brief: null });
+  // Every call it read must be one this reader can open (their own client: the tree, a teammate's calls on the same
+  // account) — an account is visible through any one deal on it, its calls are not. Otherwise they get none and may
+  // write one from the calls they can hear.
+  const basis = basisSessions(String(data.basis));
+  const { data: canOpen, error: oErr } = await db.from("coaching_sessions").select("id").in("id", basis);
+  if (oErr) return NextResponse.json({ error: "Couldn't read this account's brief." }, { status: 500 });
+  if (new Set(((canOpen ?? []) as Array<{ id: string }>).map((r) => String(r.id))).size < basis.length) return NextResponse.json({ available: true, brief: null });
   let ac: Awaited<ReturnType<typeof accountCalls>>;
   try {
     ac = await accountCalls(db, aid);
