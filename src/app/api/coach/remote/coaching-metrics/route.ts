@@ -197,9 +197,29 @@ export async function GET(req: NextRequest) {
     // A recent request can be about a call older than the 180 days read above; load that call's coaching too, or its
     // answer is never seen and the request counts as open forever (review 2026-11-25).
     // 0337: requests about a call hidden from this manager are left out too, like the call itself.
-    const shownReqs = ((reqs ?? []) as Req[]).filter((r) => !hidden.has(String(r.session_id)));
+    const visibleReqs = ((reqs ?? []) as Req[]).filter((r) => !hidden.has(String(r.session_id)));
     const inView = new Set(ids);
-    const extra = [...new Set(shownReqs.map((r) => String(r.session_id)))].filter((id) => !inView.has(id));
+    // Phase 14a review: a request about a call outside the calls read is either older than 180 days or of another call
+    // type. With a call type chosen, the other type's requests are left out — of open requests, response times and the
+    // by-rep rows alike — by reading those calls' channel (company-pinned, in chunks). A failed read is a 500.
+    const outside = [...new Set(visibleReqs.map((r) => String(r.session_id)))].filter((id) => !inView.has(id));
+    const offType = new Set<string>();
+    if (callType !== "all") {
+      for (let i = 0; i < outside.length; i += CHUNK) {
+        const { data: ctxRows, error: xErr } = await fetchAllPagedResult<{ id: string; context: string }>(
+          (from, to) => admin.from("coaching_sessions").select("id, context").eq("company_id", mgr.companyId).in("id", outside.slice(i, i + CHUNK)).order("id").range(from, to),
+          { label: "coaching-metrics request call types" },
+        );
+        if (xErr) {
+          console.error(`[coaching-metrics] request call type read failed company=${mgr.companyId}: ${xErr.message}`);
+          return NextResponse.json({ error: "Couldn't load coaching metrics." }, { status: 500 });
+        }
+        const found = new Map((ctxRows ?? []).map((x) => [String(x.id), String(x.context)]));
+        for (const id of outside.slice(i, i + CHUNK)) if (!contexts.includes(found.get(id) ?? "")) offType.add(id);
+      }
+    }
+    const shownReqs = visibleReqs.filter((r) => !offType.has(String(r.session_id)));
+    const extra = outside.filter((id) => !offType.has(id));
     const requestEvents = [...events];
     try {
       for (let i = 0; i < extra.length; i += CHUNK) requestEvents.push(...(await loadCoachingEvents(admin, mgr.companyId, extra.slice(i, i + CHUNK))));

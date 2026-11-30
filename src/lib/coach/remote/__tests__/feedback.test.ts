@@ -271,3 +271,21 @@ describe("feedback given in person (0415; Phase 14a, Gong F16.3)", () => {
     expect(events.map((e) => e.kind)).toEqual(["feedback_in_person"]);
   });
 });
+
+describe("loadCoachingEvents counts a row once, even if a page repeats it (Phase 14a review)", () => {
+  it("a comment read twice is one comment", async () => {
+    const { loadCoachingEvents } = await import("../feedback");
+    const c = { id: "c1", pitch_id: "p1", author_id: "m1", sent_to_rep: true, created_at: "2026-11-20T10:00:00Z" };
+    const DATA: Record<string, unknown[]> = { pitch_scores: [{ id: "p1", session_id: "s1", rep_id: "rep" }], recording_comments: [c, c] };
+    const db = {
+      from: (t: string) => {
+        const q: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "in", "order", "range"]) q[m] = () => q;
+        (q as { then: unknown }).then = (res: (v: unknown) => unknown) => Promise.resolve(res({ data: DATA[t] ?? [], error: null }));
+        return q;
+      },
+    };
+    const events = await loadCoachingEvents(db as never, "c1", ["s1"]);
+    expect(events.filter((e) => e.kind === "comment_sent_to_rep")).toHaveLength(1);
+  });
+});

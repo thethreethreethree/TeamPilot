@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Gauge, AlertTriangle, Info } from "lucide-react";
 import { PitchDetail } from "./PitchDetail";
+import { LowScoreResources } from "./ElementResources";
 import { ScoringRubricSheet } from "./ScoringRubricSheet";
 import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
@@ -203,6 +204,9 @@ export function PitchScorePanel({
             {...(onSeek ? { onSeek } : {})}
             onDispute={(item) => setDisputing(item)}
           />
+          {/* RSS Phase 14b (0416; Gong F15.16): what the managers attached to the elements this call missed or partly hit.
+              From the score on screen, so it shows nothing the viewer couldn't already see. Phone & video rubric only. */}
+          {state.pitch.rubricVersion === REMOTE_RUBRIC_VERSION && <LowScoreResources elements={state.pitch.elements} />}
           <RescoreControl sessionId={sessionId} onDone={load} />
         </>
       )}

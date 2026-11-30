@@ -4,6 +4,7 @@ import { TrainingManager } from "@/components/sales-coach/TrainingManager";
 import { AssignedPractice } from "@/components/sales-coach/AssignedPractice";
 import { AssignedCourses } from "@/components/sales-coach/AssignedCourses";
 import { CourseManager } from "@/components/sales-coach/CourseManager";
+import { ElementResourceManager } from "@/components/sales-coach/ElementResources";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 
 /**
@@ -21,6 +22,8 @@ export default function RemoteSalesTrainingPage() {
       <AssignedPractice />
       {isManager && <CourseManager />}
       {isManager && <TrainingManager />}
+      {/* RSS Phase 14b (0416; Gong F15.16): links on scorecard elements, shown on calls that miss them. */}
+      {isManager && <ElementResourceManager />}
     </div>
   );
 }

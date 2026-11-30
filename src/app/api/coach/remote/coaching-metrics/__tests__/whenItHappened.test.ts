@@ -31,6 +31,8 @@ vi.mock("@/lib/supabase/admin", () => ({
       q.gte = (col: string, v: unknown) => (filters.push([col, v]), q);
       (q as { then: unknown }).then = (res: (v: unknown) => unknown) => {
         if (table === "coaching_sessions") {
+          // Phase 14a review: the call-type lookup for requests outside the calls read (no started_at filter).
+          if (!filters.some(([c]) => c === "started_at")) return Promise.resolve(res({ data: [{ id: "ancient", context: "video" }], error: null }));
           // The calls window reaches back far enough for a 45-day-old call.
           const since = String(filters.find(([c]) => c === "started_at")?.[1]);
           const rows = [
@@ -82,6 +84,18 @@ describe("coaching metrics count when coaching happened (F16.9)", () => {
     expect(body.days).toBe(7);
     expect(body.callsListened).toEqual({ m1: 1 }); // played 2 days ago
     expect(body.previous.callsListened).toEqual({}); // m2's play 35 days ago is in neither week
+  });
+
+  it("with a call type chosen, a request about a call of the other type is left out (Phase 14a review)", async () => {
+    const { loadCoachingEvents } = await import("@/lib/coach/remote/feedback");
+    vi.mocked(loadCoachingEvents).mockClear();
+    const phone = await (await GET(new Request("http://t/x?type=phone") as never)).json();
+    expect(vi.mocked(loadCoachingEvents).mock.calls.map((c) => [...c[2]])).not.toContainEqual(["ancient"]);
+    expect(phone.byRep[0].openRequests).toBe(0);
+    vi.mocked(loadCoachingEvents).mockClear();
+    const video = await (await GET(new Request("http://t/x?type=video") as never)).json();
+    expect(vi.mocked(loadCoachingEvents).mock.calls.map((c) => [...c[2]])).toContainEqual(["ancient"]);
+    expect(video.byRep[0].openRequests).toBe(1);
   });
 
   it("a call type (Phase 14a, F16.8) narrows to phone or video calls; anything else is refused", async () => {

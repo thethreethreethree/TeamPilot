@@ -166,6 +166,12 @@ const ANSWER_KIND = "coach.pitch_score_answered";
  *  failed read does not know (INV22 — error is not no-data). Callers answer with an error, not a count. */
 export class FeedbackReadError extends Error {}
 
+/** Rows once each by id: an offset page over random uuids can repeat a row when one is written mid-read (review 14a). */
+function uniqueById<T extends { id: string | number }>(rows: T[] | null | undefined): T[] {
+  const seen = new Set<string>();
+  return (rows ?? []).filter((r) => (seen.has(String(r.id)) ? false : (seen.add(String(r.id)), true)));
+}
+
 /**
  * Feedback given in person (0415), as coaching events: per call and manager, the latest row decides — a mark counts at
  * the time it was made, a withdrawn one not at all; a manager's mark on their own call is never feedback. Pure.
@@ -219,7 +225,7 @@ export async function loadCoachingEvents(
   if (cErr) throw new FeedbackReadError(`comment read failed: ${cErr.message}`);
   // A comment its author REMOVED (0333) no longer reaches the rep, so it is not feedback given and doesn't answer a
   // request (review 2026-11-25). Its latest revision decides; an edit still counts.
-  const commentRows = (comments ?? []) as Array<{ id: string; pitch_id: string; author_id: string; sent_to_rep: boolean; created_at: string }>;
+  const commentRows = uniqueById(comments);
   const removed = new Set<string>();
   if (commentRows.length) {
     const revs: Array<{ id: number; comment_id: string; removed: boolean }> = [];
@@ -256,7 +262,7 @@ export async function loadCoachingEvents(
     { label: "score overrides" },
   );
   if (oErr) throw new FeedbackReadError(`override read failed: ${oErr.message}`);
-  for (const o of (overrides ?? []) as Array<{ pitch_id: string; actor_id: string; created_at: string }>) {
+  for (const o of uniqueById(overrides)) {
     const p = bySession.get(String(o.pitch_id));
     if (!p) continue;
     const base = { managerId: String(o.actor_id), repId: p.repId, at: new Date(o.created_at), sessionId: p.sessionId };
@@ -268,7 +274,7 @@ export async function loadCoachingEvents(
     { label: "dispute answers" },
   );
   if (aErr) throw new FeedbackReadError(`answer read failed: ${aErr.message}`);
-  for (const a of (answers ?? []) as Array<{ actor: string | null; subject: string; created_at: string }>) {
+  for (const a of uniqueById(answers)) {
     const p = bySession.get(String(a.subject).replace(/^pitch:/, ""));
     if (!p || !a.actor) continue;
     const base = { managerId: String(a.actor), repId: p.repId, at: new Date(a.created_at), sessionId: p.sessionId };
