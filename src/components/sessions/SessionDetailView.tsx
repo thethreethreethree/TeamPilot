@@ -43,6 +43,7 @@ import { TrackerHitChips } from "@/components/sales-coach/TrackerHitChips";
 import { RemoteCallPanel } from "@/components/sales-coach/RemoteCallPanel";
 import { FeedbackRequest } from "@/components/sales-coach/FeedbackRequest";
 import { FeedbackMark } from "@/components/sales-coach/FeedbackMark";
+import { ShareWithColleague } from "@/components/remote-sales/ShareWithColleague";
 import { FollowThroughPanel } from "@/components/sales-coach/FollowThroughPanel";
 import { RemoteCallComments } from "@/components/remote-sales/RemoteCallComments";
 import { MacroCallView } from "@/components/remote-sales/MacroCallView";
@@ -623,6 +624,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && session.status !== "active" && <ScenarioFromCallLink sessionId={id} />}
         {/* F3.8 (0336): company admins give one teammate access to this call; renders nothing for anyone else. */}
         {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && <CallAccessGrants sessionId={id} />}
+        {/* RSS Phase 15b (Gong F9.10): anyone who can open the call shares it with a colleague, with a note. */}
+        {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && <ShareWithColleague sessionId={id} repId={session.agentId ?? null} />}
         {/* The rep's notes on the call (0316) — during a live call too, stamped with the moment. */}
         {!loading && module === "remote_sales" && session && isRemoteContext(session.context) && <CallNotes sessionId={id} onSeek={seekTo} />}
 

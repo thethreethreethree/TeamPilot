@@ -89,6 +89,8 @@ type Notif = {
     /** call_access_granted (0336): who this notice is for, and who was given access. */
     role?: "rep" | "grantee";
     grantee_name?: string | null;
+    /** RSS Phase 15b (F9.10): a colleague shared the call (no admin involved) — who shared it. */
+    sharer_name?: string | null;
     /** score_disputed: the call's channel, which picks the module whose queue the alert opens. */
     channel?: string | null;
     passed?: boolean | null;
@@ -161,8 +163,14 @@ function text(n: Notif): string {
   // F3.8 (0336): an admin shared a call — with this person (grantee), or this rep's call with someone (rep).
   if (n.type === "call_access_granted") {
     const label = typeof n.payload.client_label === "string" && n.payload.client_label ? ` with ${n.payload.client_label}` : "";
-    if (n.payload.role === "grantee") return `An admin gave you access to a call${label} — open it to listen`;
     const who = typeof n.payload.grantee_name === "string" && n.payload.grantee_name ? n.payload.grantee_name : "a teammate";
+    // RSS Phase 15b: a colleague's share names the colleague; an admin's grant says an admin.
+    if ("sharer_name" in n.payload) {
+      const sharer = typeof n.payload.sharer_name === "string" && n.payload.sharer_name ? n.payload.sharer_name : "A teammate";
+      if (n.payload.role === "grantee") return `${sharer} shared a call${label} with you — open it to listen`;
+      return `${sharer} shared your call${label} with ${who}`;
+    }
+    if (n.payload.role === "grantee") return `An admin gave you access to a call${label} — open it to listen`;
     return `An admin gave ${who} access to your call${label}`;
   }
   // Engage plan E5 (0379): an agent acted on a deal (it wrote the brief, added a to-do, ...).

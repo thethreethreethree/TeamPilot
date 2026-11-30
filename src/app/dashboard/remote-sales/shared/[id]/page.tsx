@@ -6,12 +6,14 @@ import { Loader2 } from "lucide-react";
 import { skipTo } from "@/lib/coach/remote/trim";
 
 /**
- * A call an admin gave you access to (0336, F3.8): read-only — the player (trimmed sections skipped), the Highlights and
+ * A call shared with you — by an admin (0336, F3.8) or a colleague (Phase 15b, F9.10): read-only — the player (trimmed sections skipped), the Highlights and
  * the transcript. Served only while your grant is active (/api/coach/remote/shared/[id]); every open is logged.
  */
 type Shared = {
   call: { label: string | null; startedAt: string; repName: string | null };
   reason: string;
+  /** Phase 15b: who shared it (an admin or a colleague). */
+  sharedBy?: string | null;
   audioUrl: string | null;
   trims: Array<{ startMs: number; endMs: number }>;
   transcript: Array<{ speaker: string; text: string; seq: number }>;
@@ -54,7 +56,7 @@ export default function SharedCallPage() {
           {new Date(d.call.startedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
           {d.call.repName ? ` · ${d.call.repName}` : ""}
         </p>
-        <p className="mt-1 text-xs text-secondary">Shared with you by an admin: {d.reason}. Read-only; your opens are logged.</p>
+        <p className="mt-1 text-xs text-secondary">Shared with you by {d.sharedBy ?? "a teammate"}: {d.reason} Read-only; your opens are logged.</p>
       </header>
       {d.audioUrl ? (
         // eslint-disable-next-line jsx-a11y/media-has-caption -- the transcript below is the caption.

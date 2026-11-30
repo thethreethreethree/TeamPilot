@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -40,7 +41,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   const [sess, segs, brief, trims] = await Promise.all([
     admin.from("coaching_sessions").select("id, agent_id, client_label, started_at, audio_asset_url").eq("id", id).eq("company_id", ctx.companyId).maybeSingle(),
-    admin.from("coaching_transcript_segments_current").select("speaker, text, seq").eq("session_id", id).order("seq", { ascending: true }),
+    // Paged (Phase 15b): a long call passes PostgREST's 1000 lines, and a capped read would cut the transcript short.
+    fetchAllPagedResult<{ speaker: string; text: string; seq: number }>((f, t) => admin.from("coaching_transcript_segments_current").select("speaker, text, seq").eq("session_id", id).order("seq", { ascending: true }).range(f, t), { label: "shared call lines" }),
     admin.from("remote_call_briefs").select("key_points, next_steps, transcript_version").eq("session_id", id).eq("company_id", ctx.companyId).order("transcript_version", { ascending: false }).limit(1),
     admin.from("recording_trims").select("id, start_ms, end_ms").eq("session_id", id).eq("company_id", ctx.companyId),
   ]);
@@ -55,6 +57,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   }
   const s = sess.data as { agent_id: string; client_label: string | null; started_at: string; audio_asset_url: string | null };
   const { data: rep } = await admin.from("profiles").select("full_name").eq("id", s.agent_id).eq("company_id", ctx.companyId).maybeSingle();
+  // Phase 15b: who shared it — an admin's grant or a colleague's share read the same; the page names them.
+  const { data: by } = await admin.from("profiles").select("full_name").eq("id", grant.grantedBy).eq("company_id", ctx.companyId).maybeSingle();
   const path = assetUrlToStoragePath(s.audio_asset_url);
   const audioUrl = path ? await signAssetUrl({ storagePath: path, expiresInSeconds: 3600 }) : null;
   const b = ((brief.data ?? []) as Array<{ key_points: Array<{ text: string }>; next_steps: Array<{ text: string }> }>)[0];
@@ -62,6 +66,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   return NextResponse.json({
     call: { label: s.client_label, startedAt: s.started_at, repName: (rep?.full_name as string | null) ?? null },
     reason: grant.reason,
+    sharedBy: (by?.full_name as string | null) ?? null,
     audioUrl,
     trims: activeTrims((trims.data ?? []) as TrimRow[], ((restores.data ?? []) as Array<{ trim_id: string }>).map((r) => String(r.trim_id))).map((t) => ({ startMs: t.start_ms, endMs: t.end_ms })),
     transcript: ((segs.data ?? []) as Array<{ speaker: string; text: string; seq: number }>).map((x) => ({ speaker: x.speaker, text: x.text, seq: x.seq })),

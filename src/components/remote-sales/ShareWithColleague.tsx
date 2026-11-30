@@ -1,0 +1,137 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Loader2, Send, Users, X } from "lucide-react";
+import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
+
+/**
+ * Share this call with a colleague, with a note (RSS Phase 15b; Gong F9.10). Anyone who can open the call: pick a
+ * teammate, add a note if you like, send. They're told in the bell and can open it; the call's rep is told too. Your
+ * shares of this call are listed, each with "Take back". Admins keep their own access panel (CallAccessGrants).
+ */
+type Share = { grantId: string; granteeId: string; granteeName: string; note: string; createdAt: string };
+
+export function ShareWithColleague({ sessionId, repId }: { sessionId: string; repId: string | null }) {
+  const me = useCurrentUserId();
+  const url = `/api/coach/remote/${encodeURIComponent(sessionId)}/share-colleague`;
+  const [shares, setShares] = useState<Share[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [team, setTeam] = useState<Array<{ id: string; full_name: string | null }>>([]);
+  const [teamFailed, setTeamFailed] = useState(false);
+  const [who, setWho] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch(url, { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      setShares(((await r.json()) as { shares: Share[] }).shares);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [url]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useEffect(() => {
+    // Runs when the panel opens; closing it clears a failure, so opening again retries.
+    if (!open || team.length) return;
+    // A failed read says so — never an empty picker that reads as "no teammates".
+    fetch("/api/team")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d: { members?: Array<{ id: string; full_name?: string | null }> }) => {
+        if (!d?.members) throw new Error("no members");
+        setTeam(d.members.map((m) => ({ id: m.id, full_name: m.full_name ?? null })));
+      })
+      .catch(() => setTeamFailed(true));
+  }, [open, team.length]);
+
+  if (failed || !shares) return null;
+  const already = new Set(shares.map((s) => s.granteeId));
+  const choices = team.filter((m) => m.id !== me && m.id !== repId && !already.has(m.id)).sort((a, b) => (a.full_name ?? "").localeCompare(b.full_name ?? ""));
+
+  const send = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ granteeId: who, ...(note.trim() ? { note: note.trim() } : {}) }) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      if (!r.ok) throw new Error(j.error ?? "Couldn't share the call.");
+      setMsg({ ok: true, text: "Shared. They'll see it in their notifications." });
+      setWho("");
+      setNote("");
+      await load();
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't share the call." });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const takeBack = async (grantId: string) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch(url, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ grantId }) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      if (!r.ok) throw new Error(j.error ?? "Couldn't take the share back.");
+      await load();
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't take the share back." });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section aria-label="Share with a colleague" className="rounded-2xl border border-default bg-base p-4 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+          <Users className="h-3.5 w-3.5 text-brand" aria-hidden /> Share with a colleague
+        </p>
+        {!open && (
+          <button type="button" onClick={() => setOpen(true)} className="rounded-lg border border-default px-2 py-1 text-[11px] text-primary hover:bg-surface-raised">
+            Share this call
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="space-y-2">
+          <label className="block text-[11px] text-muted" htmlFor={`sc-who-${sessionId}`}>Who</label>
+          <select id={`sc-who-${sessionId}`} value={who} onChange={(e) => setWho(e.target.value)} className="w-full rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary">
+            <option value="">Pick a teammate…</option>
+            {choices.map((m) => (
+              <option key={m.id} value={m.id}>{m.full_name ?? "Unnamed teammate"}</option>
+            ))}
+          </select>
+          {teamFailed && <p className="text-xs text-amber-700 dark:text-amber-300" role="alert">Couldn&apos;t load your teammates. Close and open this again to retry.</p>}
+          <label className="block text-[11px] text-muted" htmlFor={`sc-note-${sessionId}`}>Note (optional)</label>
+          <textarea id={`sc-note-${sessionId}`} value={note} maxLength={300} rows={2} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Listen to how she handles the price question at 4:10" className="w-full rounded-lg border border-default bg-surface p-2 text-xs text-primary" />
+          <div className="flex gap-2">
+            <button type="button" disabled={busy || !who} onClick={() => void send()} className="inline-flex items-center gap-1 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
+              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Send className="h-3.5 w-3.5" aria-hidden />} Share
+            </button>
+            <button type="button" onClick={() => { setOpen(false); setTeamFailed(false); }} className="rounded-lg px-3 py-1.5 text-xs text-muted hover:text-primary">Close</button>
+          </div>
+          <p className="text-[11px] text-muted">They&apos;ll be able to open this call and see your note. The rep on the call is told who you shared it with.</p>
+        </div>
+      )}
+      {msg && <p className={`text-xs ${msg.ok ? "text-secondary" : "text-amber-700 dark:text-amber-300"}`} role={msg.ok ? undefined : "alert"}>{msg.text}</p>}
+      {shares.length > 0 && (
+        <ul className="space-y-1">
+          {shares.map((s) => (
+            <li key={s.grantId} className="flex flex-wrap items-center gap-2 text-xs text-secondary">
+              <span>Shared with <span className="font-medium text-primary">{s.granteeName}</span></span>
+              <button type="button" disabled={busy} onClick={() => void takeBack(s.grantId)} className="inline-flex items-center gap-0.5 text-[11px] text-muted hover:text-primary disabled:opacity-50">
+                <X className="h-3 w-3" aria-hidden /> Take back
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
