@@ -50,6 +50,9 @@ export const AUDIT_ACTIONS = [
   "call.hide_phrase_add",
   "call.hide_phrase_retire",
   "call.unhide",
+  // Private calls (0418, Phase 15c; F9.19): a rep made one of their calls private, or visible again.
+  "call.private",
+  "call.unprivate",
   // Customer share links (0399, F9.11): a rep or admin made / revoked a link to a call or clip.
   "call.share_create",
   "call.share_revoke",

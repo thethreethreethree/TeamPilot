@@ -128,15 +128,19 @@ export async function scanCallForHidePhrases(client: SupabaseClient | null, sess
  * a failed check: a route must not show a call it couldn't confirm is visible.
  */
 export async function hiddenFrom(admin: SupabaseClient, sessionIds: string[], viewerId: string): Promise<Set<string>> {
-  // Most calls have no hide at all, so one read of call_hides narrows the list first; only calls with a hide row go to
-  // the SQL authority. The prefilter is the authority's own first term (an active hide must exist — rss_call_hidden_for
-  // in 0337), applied as "no row → not hidden"; every verdict for a call WITH a row is the authority's (§2.2). The ids
+  // Most calls have no hide at all, so one read of call_hides (and of call_private_marks, 0418) narrows the list first;
+  // only calls with a row go to the SQL authority. The prefilter is the authority's own first term (an active hide or a
+  // private mark must exist — rss_call_hidden_for in 0418), applied as "no row → not hidden"; every verdict for a call WITH a row is the authority's (§2.2). The ids
   // come from the caller's company-scoped reads; hides are keyed by session, so no other company's row can match.
   const all = [...new Set(sessionIds)];
   const withHide = new Set<string>();
   for (const ids of chunks(all)) {
     const rows = await allRows<{ session_id: string }>("hidden check", (f, t) => admin.from("call_hides").select("session_id, id").in("session_id", ids).order("id", { ascending: true }).range(f, t));
     for (const r of rows) withHide.add(String(r.session_id));
+    // 0418 (Phase 15c): a call its rep made private is the verdict's other reason to hide; any mark (private or not)
+    // sends the call to the authority, which reads the latest one.
+    const marks = await allRows<{ session_id: string }>("private check", (f, t) => admin.from("call_private_marks").select("session_id, id").in("session_id", ids).order("id", { ascending: true }).range(f, t));
+    for (const r of marks) withHide.add(String(r.session_id));
   }
   const ids = all.filter((id) => withHide.has(id));
   const results = await Promise.all(

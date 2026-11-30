@@ -50,6 +50,6 @@ describe("GET shared call (0336)", () => {
     st.hidden = true;
     const r = await get();
     expect(r.status).toBe(404);
-    expect(st.reads).toEqual(["call_hides"]); // only the hide check itself — nothing of the call's content
+    expect(st.reads).toEqual(["call_hides", "call_private_marks"]); // only the hide checks (a phrase hide, a private mark, 0418) — nothing of the call's content
   });
 });

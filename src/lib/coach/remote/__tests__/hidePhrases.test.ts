@@ -82,6 +82,26 @@ describe("hiddenFrom (0337)", () => {
     expect(asked.sort()).toEqual(["s2", "s4"]);
     expect([...out]).toEqual(["s2"]);
   });
+  it("a call with only a private mark (0418, Phase 15c) goes to the SQL rule too", async () => {
+    const { hiddenFrom } = await import("../hidePhrases");
+    const asked: string[] = [];
+    const admin = {
+      from: (table: string) => {
+        const q: Record<string, unknown> = {};
+        q.select = () => q;
+        q.in = () => {
+          const page = { data: table === "call_private_marks" ? [{ session_id: "p1" }] : [], error: null };
+          const o: Record<string, unknown> = { order: () => o, range: async (f: number) => (f > 0 ? { data: [], error: null } : page) };
+          return o;
+        };
+        return q;
+      },
+      rpc: async (_f: string, a: { p_session: string }) => (asked.push(a.p_session), { data: true, error: null }),
+    };
+    const out = await hiddenFrom(admin as never, ["p1", "x"], "mgr");
+    expect(asked).toEqual(["p1"]);
+    expect([...out]).toEqual(["p1"]);
+  });
   it("a failed read throws — a route must not show a call it couldn't confirm is visible", async () => {
     const { hiddenFrom } = await import("../hidePhrases");
     const fail = { data: null, error: { message: "boom" } };

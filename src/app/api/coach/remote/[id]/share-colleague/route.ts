@@ -81,7 +81,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     console.error(`[share-colleague] checks failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
     return NextResponse.json({ error: "Couldn't share the call." }, { status: 500 });
   }
-  if (hidden.has(id)) return NextResponse.json({ error: "A company rule hides this call from them, so it can't be shared with them." }, { status: 409 });
+  if (hidden.has(id)) return NextResponse.json({ error: "This call is hidden from them (a company rule, or its rep made it private), so it can't be shared with them." }, { status: 409 });
   if (grants.some((x) => x.active && x.granteeId === body.granteeId)) return NextResponse.json({ error: "They already have this call shared with them." }, { status: 409 });
   const note = body.note && body.note.length ? body.note : DEFAULT_NOTE;
   const { data: row, error } = await g.admin

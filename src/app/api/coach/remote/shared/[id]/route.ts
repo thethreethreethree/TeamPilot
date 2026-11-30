@@ -31,9 +31,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Couldn't open the call." }, { status: 500 });
   }
   if (!grant) return NextResponse.json({ error: "You don't have access to this call." }, { status: 404 });
-  // A call hidden by a company phrase (0337) stays hidden from a grantee too: only its rep and admins can read it.
+  // A call hidden by a company phrase (0337), or made private by its rep (0418), stays hidden from a grantee too: only
+  // its rep and admins can read it.
   try {
-    if ((await hiddenFrom(admin, [id], ctx.userId)).has(id)) return NextResponse.json({ error: "This call is hidden by a company rule." }, { status: 404 });
+    if ((await hiddenFrom(admin, [id], ctx.userId)).has(id)) return NextResponse.json({ error: "This call is hidden — by a company rule, or its rep made it private." }, { status: 404 });
   } catch (e) {
     console.error(`[shared-call] hidden check failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
     return NextResponse.json({ error: "Couldn't open the call." }, { status: 500 });

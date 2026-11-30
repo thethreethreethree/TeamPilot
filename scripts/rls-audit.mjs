@@ -269,6 +269,8 @@ const ALLOWLIST = new Map([
   ["call_feedback_marks.delete", "0415 §3.1 append-only (DB rule)."],
   ["element_resources.update", "0416 §3.1 append-only (DB rule): removing a resource is a new row (retired = true)."],
   ["element_resources.delete", "0416 §3.1 append-only (DB rule)."],
+  ["call_private_marks.update", "0418 §3.1 append-only (DB rule): making a call visible again is a new row (private = false)."],
+  ["call_private_marks.delete", "0418 §3.1 append-only (DB rule)."],
   ["account_briefs.insert", "0409 written only by the account-brief route (service role) after the caller's own client opened the account and its calls."],
   ["account_briefs.update", "0409 §3.1 append-only (DB rule; yields only to erasure, 0285's pattern)."],
   ["account_briefs.delete", "0409 §3.1 append-only (DB rule; yields only to erasure)."],
