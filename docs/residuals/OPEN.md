@@ -793,3 +793,34 @@ founder decision, 12 open and buildable now.
       name them; briefs are erased by their calls, deals and accounts.
 - [ ] 2026-11-30 · revenue-p13c · the nightly record keeps each open deal's amount, stage and close date from 0413 on;
       no screen reads a past day's pipeline back yet (it needs weeks of rows first).
+
+## Filed by the pre-Zoom audit (2026-12-01): residuals from RSS phases 14–18 and both founder-edit batches
+
+These were written into each build record's closure (docs/tbc/<date>-<slug>/closure.md) but not carried here — the
+audit of 2026-12-01 found the gap and copies them in, newest phase last.
+
+- [x] 2026-11-30 · macro-mode-founder-edits · the phone/video start button read "Start Knocking" — CLOSED 2026-12-01: the
+      founder's M2 edit (Macro Mode Off.pdf) replaced it with the Start session panel at the bottom of Today; "Start
+      Knocking" now appears only on the door (in-person) screen, where it belongs.
+- [ ] 2026-11-30 · macro-mode-founder-edits · the Macro Mode and Macro Off layouts were checked by tests and code, not
+      yet by eye in a signed-in browser — the Zoom test with a rep is the first look.
+- [ ] 2026-11-30 · gap-scan review · a new deal with no call counts as gone quiet after a fixed 14 days, whatever the
+      company's gone-quiet limit.
+- [ ] 2026-11-30 · rss-p14a · Gong's "Calls attended" column on coaching metrics isn't built.
+- [ ] 2026-11-30 · rss-p14b · learning resources attach to the phone & video rubric only; door scores don't show them.
+- [ ] 2026-11-30 · rss-p14c · a name the deal doesn't hold (said on a call, never added as a contact) can still appear
+      in a deal brief's text, on screen and in the practice built from it.
+- [ ] 2026-11-30 · rss-p15 review · a colleague share stays active if the sharer later loses access to the call.
+- [ ] 2026-11-30 · rss-p15b · sharing the same call to the same person again, after taking the first share back,
+      doesn't ring their bell again.
+- [ ] 2026-11-30 · rss-p15c · a customer share link made before the call was made private keeps working (moot while
+      EXTERNAL_SHARING_ENABLED is unset — D11).
+- [ ] 2026-11-30 · rss-p15d · door (in-person) session comments show #tags as plain text.
+- [ ] 2026-11-30 · rss-p16 · search's length, stat and scorecard filters apply within the newest calls it reads (its
+      row cap), as the score and talk filters already did.
+- [ ] 2026-12-01 · rss-p17 · per-tracker filters inside one board and ramp time aren't built.
+- [ ] 2026-12-01 · rss-p18 · "handled" is the model's reading of each objection; no human check of a sample yet.
+- [ ] 2026-12-01 · rss-p18 review · "Read recent calls" guards double reads per server; two servers could each read
+      one call once (the unique indexes keep the stored rows single; the cost is one extra AI read).
+- [ ] 2026-12-01 · pre-Zoom audit · after a call ends in Macro Mode, the only link out is "Back to recordings";
+      the next call starts from Today, one more tap away.
