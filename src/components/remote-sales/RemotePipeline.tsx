@@ -27,6 +27,7 @@ import { NO_SOURCE, sourceBreakdown, sourcesInUse } from "@/lib/coach/remote/lea
 import { byCallCount, byContactCount, byDealSize, byDuration, byMention, byPower, MIN_CLOSED, overallWinRate, powerOnDeal, winLossCsv, type Band } from "@/lib/coach/remote/winLoss";
 import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, RISK_FIX, withMovedDates } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
+import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
 import { stageFunnel } from "@/lib/coach/remote/pipelineChanges";
 
 /**
@@ -456,6 +457,7 @@ type Detail = {
   todos: Array<{ id: string; title: string; due: string | null; status: string; done: boolean }>;
   // Revenue phase 8 (F23.11): the deal's own event log, newest first, and who made each change.
   history?: HistoryEvent[];
+  forecastCategory?: { category: DealCategory; reason: CategoryReason } | null;
   actors?: Record<string, string>;
   accounts?: Record<string, string>;
   // Revenue phase 9 (F26.6): null = couldn't be read.
@@ -468,6 +470,37 @@ type Detail = {
 };
 
 /** The deal's field changes (revenue plan phase 8; Gong F23.11), newest first; the 8 newest, the rest behind "Show all". */
+/**
+ * Where the deal stands in the forecast (revenue Phase 13b, 0412; Gong F22.6): a category and why, both from fixed lists
+ * (a typed reason could quote the customer). Saved as an event, so each move shows in the Activity tab's history.
+ */
+function CategoryPicker({ current, disabled, onSave }: { current: { category: DealCategory; reason: CategoryReason } | null; disabled: boolean; onSave: (v: { category: DealCategory; reason: CategoryReason }) => void }) {
+  const [cat, setCat] = useState<DealCategory | "">(current?.category ?? "");
+  const [reason, setReason] = useState<CategoryReason | "">("");
+  const changed = cat !== "" && cat !== (current?.category ?? "");
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <label className="flex items-center gap-2">
+        Forecast
+        <select value={cat} disabled={disabled} aria-label="Forecast category" onChange={(e) => { setCat(e.currentTarget.value as DealCategory); setReason(""); }} className="rounded-lg border border-default bg-base px-1.5 py-1 text-xs text-primary">
+          <option value="">Not set</option>
+          {DEAL_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_WORD[c]}</option>)}
+        </select>
+      </label>
+      {changed && (
+        <>
+          <select value={reason} disabled={disabled} aria-label="Why" onChange={(e) => setReason(e.currentTarget.value as CategoryReason)} className="rounded-lg border border-default bg-base px-1.5 py-1 text-xs text-primary">
+            <option value="">Why?</option>
+            {CATEGORY_REASONS.map((r) => <option key={r} value={r}>{REASON_WORD[r]}</option>)}
+          </select>
+          <button type="button" disabled={disabled || !reason} onClick={() => reason && cat && onSave({ category: cat, reason })} className="rounded-lg border border-default px-2 py-1 text-xs text-primary disabled:opacity-50">Save</button>
+        </>
+      )}
+      {!changed && current && <span className="text-[11px] text-muted">{REASON_WORD[current.reason]}</span>}
+    </span>
+  );
+}
+
 function FieldHistory({ history, actors, accounts }: { history: HistoryEvent[]; actors: Record<string, string>; accounts: Record<string, string> }) {
   const [all, setAll] = useState(false);
   const changes = fieldChanges(history, new Map(Object.entries(actors)), { money, date: (iso) => shortDate(iso), account: (id) => accounts[id] });
@@ -656,6 +689,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
           <input ref={callDateRef} type="date" defaultValue={p.next_call_date ?? ""} disabled={busy} aria-label="Next call date" onChange={setNextCall} className={field} />
           <input ref={callTimeRef} type="time" defaultValue={p.next_call_time ?? ""} disabled={busy || !p.next_call_date} aria-label="Next call time" onBlur={(e) => { if ((e.currentTarget.value || null) !== (p.next_call_time ?? null)) setNextCall(); }} className={`${field} w-28`} />
         </label>
+        {!simple && <CategoryPicker current={d.forecastCategory ?? null} disabled={busy} onSave={(v) => void post({ action: "set", kind: "forecast_category", value: v })} />}
         {!simple && <label className="flex items-center gap-2">
           Expected close
           <input type="date" defaultValue={p.close_date ?? ""} disabled={busy} aria-label="Expected close date" onChange={(e) => void post({ action: "set", kind: "close_date", value: e.currentTarget.value || null })} className={field} />

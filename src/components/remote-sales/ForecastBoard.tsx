@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { accuracyBand, accuracyOverQuarter, attainment, latest, metrics, movement, pace, periodOf, rollUp, shiftPeriod, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
+import { accuracyBand, accuracyOverQuarter, attainment, categoryTotal, latest, metrics, movement, pace, periodOf, rollUp, shiftPeriod, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
 import { toCsv } from "@/lib/export/toCsv";
 
 /**
@@ -20,7 +20,7 @@ const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency
 const BAND = { green: "bg-brand/20 text-primary", pink: "bg-amber-500/15 text-amber-700 dark:text-amber-300", red: "border border-amber-500/40 text-amber-700 dark:text-amber-300" } as const;
 const BAND_WORD = { green: "on target", pink: "close", red: "off" } as const;
 
-type Data = { period: string; viewerId: string; submissions: Submission[]; targets: Array<{ userId: string; period: string; amount: number; team?: boolean }>; dueWeekday?: number | null; canSetDue?: boolean };
+type Data = { period: string; viewerId: string; categories?: Record<string, string>; submissions: Submission[]; targets: Array<{ userId: string; period: string; amount: number; team?: boolean }>; dueWeekday?: number | null; canSetDue?: boolean };
 
 export function ForecastBoard({ deals, people, isManager, nameOf, today, teamView = true }: { deals: FDeal[]; people: string[]; isManager: boolean; nameOf: (id: string) => string | null; today: string; teamView?: boolean }) {
   const [period, setPeriod] = useState(periodOf(today));
@@ -196,7 +196,14 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                     })()}
                   </td>
                   <td className="px-2 py-1.5 text-right tabular-nums text-secondary">{money(m.openClosing)}{m.openUnpriced ? <span className="block text-[10px] text-muted">{m.openUnpriced} unpriced</span> : null}</td>
-                  <td className="px-2 py-1.5 text-right">{cell(u, "commit")}</td>
+                  <td className="px-2 py-1.5 text-right">
+                    {cell(u, "commit")}
+                    {(() => {
+                      // 0412 (F22.6): what the deals marked Commit add up to, beside the number submitted.
+                      const ct = categoryTotal(deals, data.categories ?? {}, period, u, "commit");
+                      return ct.count ? <span className="block text-[10px] text-muted" title="Open deals closing this quarter marked Commit">{ct.count} marked: {money(ct.amount)}</span> : null;
+                    })()}
+                  </td>
                   <td className="px-2 py-1.5 text-right">{cell(u, "best_case")}</td>
                   <td className="px-2 py-1.5 text-right">{cell(u, "target")}</td>
                   <td className="px-2 py-1.5 text-right">

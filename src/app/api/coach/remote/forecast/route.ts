@@ -10,6 +10,7 @@ import { listProspects } from "@/lib/coach/remote/prospects";
 import { periodRange, shiftPeriod } from "@/lib/coach/remote/revenue/forecast";
 import { coOwnedDealIds, shareOf, splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { latestCategories } from "@/lib/coach/remote/revenue/dealCategory";
 
 /**
  * /api/coach/remote/forecast — the forecast board (revenue Phase 6, 0376; Gong M22).
@@ -48,8 +49,10 @@ export async function GET(req: NextRequest) {
     fetchAllPagedResult<{ id: number; user_id: string; period: string; category: string; amount: number; deals: Array<{ id: string; amount: number | null }> | null; created_at: string }>((f, t) => db.from("forecast_submissions").select("id, user_id, period, category, amount, deals, created_at").in("period", periods).order("id").range(f, t), { label: "forecast submissions" }),
     fetchAllPagedResult<{ id: number; user_id: string; period: string; amount: number; for_team: boolean | null; created_at: string }>((f, t) => db.from("forecast_targets").select("id, user_id, period, amount, for_team, created_at").in("period", periods).order("id").range(f, t), { label: "forecast targets" }),
   ]);
-  if (subs.error || targets.error) {
-    console.error(`[forecast] read failed company=${ctx.companyId}: ${(subs.error ?? targets.error)?.message}`);
+  // Revenue Phase 13b (0412): each visible deal's latest forecast category (the caller's own client: their deals).
+  const catEvents = await fetchAllPagedResult<{ id: number; prospect_id: string; value: unknown; created_at: string }>((f, t) => db.from("remote_prospect_events").select("id, prospect_id, value, created_at").eq("kind", "forecast_category").order("id").range(f, t), { label: "deal categories" });
+  if (subs.error || targets.error || catEvents.error) {
+    console.error(`[forecast] read failed company=${ctx.companyId}: ${(subs.error ?? targets.error ?? catEvents.error)?.message}`);
     return NextResponse.json({ error: "Couldn't load the forecast." }, { status: 500 });
   }
   // 0391: the company's due weekday (Monday when unset or unreadable — the board says it either way).
@@ -71,6 +74,7 @@ export async function GET(req: NextRequest) {
       deals: Array.isArray(x.deals) ? x.deals.map((d) => ({ id: String(d.id), amount: d.amount === null ? null : Number(d.amount) })) : [],
     })),
     targets: [...t.values()],
+    categories: Object.fromEntries([...latestCategories(catEvents.data ?? []).entries()].map(([id, c]) => [id, c.category])),
   });
 }
 

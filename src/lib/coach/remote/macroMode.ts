@@ -1,3 +1,4 @@
+import { categoryValue } from "./revenue/dealCategory";
 /**
  * Remote Sales Macro Mode (docs/rss/MACRO-MODE-SPEC.md, 0303) — the pure parts of the follow-up draft and the daily
  * brain dump, kept apart from the routes so their guards are tested without a model or a database.
@@ -123,8 +124,10 @@ export function pipelineTotals(rows: Array<{ status: string; amount: number | st
 }
 
 /** The stored value for each kind — the shapes 0303's CHECKs and remote_prospects_current read. Null = refused. */
-export type ProspectFact = "name" | "organization" | "stage" | "amount" | "next_call" | "source" | "close_date";
+export type ProspectFact = "name" | "organization" | "stage" | "amount" | "next_call" | "source" | "close_date" | "forecast_category";
 export function eventValue(kind: ProspectFact, value: unknown): Record<string, unknown> | null {
+  // Revenue Phase 13b (0412): a forecast category with a reason from the fixed list (dealCategory.ts).
+  if (kind === "forecast_category") return categoryValue(value);
   if (kind === "name" || kind === "organization") return typeof value === "string" && value.trim() ? { text: value.trim() } : null;
   // Lead source (0313): 1-60 characters, like a stage name.
   if (kind === "source") return typeof value === "string" && value.trim() && value.trim().length <= 60 ? { text: value.trim() } : null;

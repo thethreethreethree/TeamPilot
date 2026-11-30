@@ -139,3 +139,22 @@ export function attainment(deals: FDeal[], targets: Array<{ userId: string; peri
   });
 }
 
+/**
+ * A person's open deals closing in the quarter that they (or their manager) marked with a forecast category (revenue
+ * Phase 13b, 0412): their share of those deals' amounts, and how many. Beside the submitted Commit, it says what the
+ * deals themselves add up to. Pure.
+ */
+export function categoryTotal(deals: FDeal[], categories: Record<string, string>, period: string, userId: string, category: string): { amount: number; count: number } {
+  const r = periodRange(period);
+  let amount = 0;
+  let count = 0;
+  for (const d of deals) {
+    if (d.status !== "open" || !d.id || categories[d.id] !== category || !inPeriod(d.closeDate, r)) continue;
+    const s = shareOf(d, userId);
+    if (!(s > 0)) continue;
+    amount += (d.amount ?? 0) * s;
+    count += 1;
+  }
+  return { amount, count };
+}
+

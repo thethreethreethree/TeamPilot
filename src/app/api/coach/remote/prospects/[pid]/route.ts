@@ -13,6 +13,7 @@ import { recommendedContacts, type Suggested } from "@/lib/coach/remote/revenue/
 import { splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { runAgentsForStage, runAgentsForCallLinked, stageChanged } from "@/lib/coach/remote/engage/agents";
+import { CATEGORY_REASONS, DEAL_CATEGORIES, categoryValue } from "@/lib/coach/remote/revenue/dealCategory";
 
 
 // Linking a call runs call-added agents after the reply, which may read the playbook (an AI call): the playbook
@@ -34,8 +35,15 @@ export const maxDuration = 90;
  */
 const Set_ = z.object({
   action: z.literal("set"),
-  kind: z.enum(["name", "organization", "stage", "amount", "next_call", "source", "close_date"]),
-  value: z.union([z.string().max(120), z.number().min(0).max(1e10), z.null(), z.object({ status: z.enum(["open", "won", "lost"]), label: z.string().max(60).optional() })]),
+  kind: z.enum(["name", "organization", "stage", "amount", "next_call", "source", "close_date", "forecast_category"]),
+  value: z.union([
+    z.string().max(120),
+    z.number().min(0).max(1e10),
+    z.null(),
+    z.object({ status: z.enum(["open", "won", "lost"]), label: z.string().max(60).optional() }),
+    // Revenue Phase 13b (0412; Gong F22.6): where the deal stands in the forecast, and why (a fixed list, never text).
+    z.object({ category: z.enum(DEAL_CATEGORIES), reason: z.enum(CATEGORY_REASONS) }).strict(),
+  ]),
 });
 const Link = z.object({ action: z.literal("link"), sessionId: z.string().uuid() });
 const Todo = z.object({ action: z.literal("todo"), title: z.string().trim().min(1).max(200), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() });
@@ -93,12 +101,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     db = admin as unknown as typeof db;
     readOnly = true;
   }
-  const [ev, calls, links] = await Promise.all([
+  const [ev, calls, links, cat] = await Promise.all([
     db.from("remote_prospect_events").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(100),
     db.from("remote_prospect_calls").select("session_id, created_at").eq("prospect_id", pid),
     db.from("remote_prospect_tasks").select("task_id").eq("prospect_id", pid),
+    // Revenue Phase 13b (0412): the deal's current forecast category, read on its own (the history window is 100 events).
+    db.from("remote_prospect_events").select("value, created_at").eq("prospect_id", pid).eq("kind", "forecast_category").order("id", { ascending: false }).limit(1),
   ]);
-  if (ev.error || calls.error || links.error) return NextResponse.json({ error: "Couldn't load this prospect." }, { status: 500 });
+  if (ev.error || calls.error || links.error || cat.error) return NextResponse.json({ error: "Couldn't load this prospect." }, { status: 500 });
+  const forecastCategory = categoryValue((cat.data?.[0] as { value?: unknown } | undefined)?.value);
   let sessionIds = ((calls.data ?? []) as Array<{ session_id: string }>).map((c) => c.session_id);
   if (readOnly && sessionIds.length) {
     // The service role sees every call: leave out the ones hidden from this co-owner (0337's rule, the verdict consumed).
@@ -165,6 +176,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     account,
     contacts,
     history: ev.data ?? [],
+    forecastCategory,
     suggested,
     readOnly,
     // Revenue phase 10 (0394): the current split (null = the rep's whole deal); a failed read is said (splitFailed),
