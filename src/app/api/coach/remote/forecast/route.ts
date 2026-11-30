@@ -40,7 +40,8 @@ export async function GET(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const period = req.nextUrl.searchParams.get("period") ?? "";
   if (!PERIOD.test(period)) return NextResponse.json({ error: "Which quarter?" }, { status: 400 });
-  const periods = [period, shiftPeriod(period, -1)];
+  // This quarter and the four before it: last quarter's accuracy, and attainment over a year (13a, Gong F23.7).
+  const periods = [period, ...[1, 2, 3, 4].map((k) => shiftPeriod(period, -k))];
   const db = callerScopedDb(req) ?? (await createClient());
   // Every row, oldest first (the latest per person wins below; a capped read would silently drop the newest).
   const [subs, targets] = await Promise.all([

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { accuracyBand, accuracyOverQuarter, latest, metrics, movement, periodOf, rollUp, shiftPeriod, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
+import { accuracyBand, accuracyOverQuarter, attainment, latest, metrics, movement, pace, periodOf, rollUp, shiftPeriod, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
+import { toCsv } from "@/lib/export/toCsv";
 
 /**
  * Pipeline → Forecast → the board (revenue Phase 6, 0376; Gong M22). One row per person in view — you, or your team —
@@ -10,6 +11,8 @@ import { accuracyBand, accuracyOverQuarter, latest, metrics, movement, periodOf,
  * and Target. You submit your own numbers (no note: free text could quote a customer, 0381); a manager sets targets for the reps under them. The team row
  * adds everyone's latest numbers and says how many have submitted. Last quarter's accuracy (Commit ÷ closed won) shows
  * in Gong's colours.
+ * Revenue Phase 13a (Gong F22.9, F23.7): each person's pace against a straight line to their target, the board as CSV,
+ * and attainment (closed won ÷ target) over the last four quarters.
  */
 const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
 // Gong's green / pink / red, in the brand's warm palette (docs/BRAND.md: no red or green), each with a word so the
@@ -183,6 +186,14 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                   <td className="px-2 py-1.5 text-right tabular-nums text-primary">
                     {money(m.closedWon)}
                     {t ? <span className="block text-[10px] text-muted">{Math.round((m.closedWon / t) * 100)}% of target</span> : null}
+                    {(() => {
+                      const pc = pace(m.closedWon, t, period, today);
+                      return pc && pc.dayOf < pc.days ? (
+                        <span className="block text-[10px] text-muted" title={`Day ${pc.dayOf} of ${pc.days}: a straight line to the target would be at ${money(pc.expected)} today`}>
+                          {pc.ahead ? `${money(pc.gap)} ahead of pace` : `${money(-pc.gap)} behind pace`}
+                        </span>
+                      ) : null;
+                    })()}
                   </td>
                   <td className="px-2 py-1.5 text-right tabular-nums text-secondary">{money(m.openClosing)}{m.openUnpriced ? <span className="block text-[10px] text-muted">{m.openUnpriced} unpriced</span> : null}</td>
                   <td className="px-2 py-1.5 text-right">{cell(u, "commit")}</td>
@@ -224,6 +235,41 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
         </table>
         {outsideWon > 0 && <p className="mt-1 text-[10px] text-muted">{money(outsideWon)} of Closed won here is credited by deal splits to people not on this board.</p>}
       </div>
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => {
+            const csv = toCsv(
+              rows.map((u) => {
+                const m = metrics(deals, period, u);
+                const t = target(u);
+                const pc = pace(m.closedWon, t, period, today);
+                return {
+                  Person: u === data.viewerId ? "You" : nameOf(u) ?? "A rep",
+                  Quarter: period,
+                  "Closed won": Math.round(m.closedWon),
+                  "Open closing": Math.round(m.openClosing),
+                  Commit: latest(data.submissions, u, period, "commit")?.amount ?? "",
+                  "Best case": latest(data.submissions, u, period, "best_case")?.amount ?? "",
+                  Target: t ?? "",
+                  "% of target": t ? Math.round((m.closedWon / t) * 100) : "",
+                  "Pace gap": pc ? Math.round(pc.gap) : "",
+                };
+              }),
+              ["Person", "Quarter", "Closed won", "Open closing", "Commit", "Best case", "Target", "% of target", "Pace gap"],
+            );
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+            a.download = `forecast-${period}.csv`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+          }}
+          className="rounded-lg border border-default px-2 py-1 text-[11px] text-secondary hover:text-primary"
+        >
+          Download CSV
+        </button>
+      </div>
+      <Attainment rows={rows} deals={deals} targets={data.targets} period={period} who={(u) => (u === data.viewerId ? "You" : nameOf(u) ?? "A rep")} />
       {editing && (
         <div className="space-y-1.5 rounded-lg border border-default p-2 text-xs">
           <p className="font-semibold text-primary">
@@ -299,3 +345,39 @@ function SubmissionDetail({ own, sub, moved, m, target, dealName }: {
     </div>
   );
 }
+
+/** Attainment over the last four quarters (revenue Phase 13a; Gong F23.7): closed won ÷ target, per person. */
+function Attainment({ rows, deals, targets, period, who }: { rows: string[]; deals: FDeal[]; targets: Array<{ userId: string; period: string; amount: number; team?: boolean }>; period: string; who: (u: string) => string }) {
+  const quarters = [4, 3, 2, 1].map((k) => shiftPeriod(period, -k));
+  const any = rows.some((u) => attainment(deals, targets, u, quarters).some((q) => q.target !== null || q.won > 0));
+  if (!any) return null;
+  return (
+    <details className="text-xs">
+      <summary className="cursor-pointer text-[11px] font-semibold text-secondary">Attainment, last four quarters</summary>
+      <div className="mt-1 overflow-x-auto">
+        <table className="w-full min-w-[32rem] text-left">
+          <thead className="text-[10px] uppercase tracking-wide text-muted">
+            <tr>
+              <th className="px-2 py-1 font-medium">Person</th>
+              {quarters.map((q) => <th key={q} className="px-2 py-1 text-right font-medium">{q.replace("-", " ")}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((u) => (
+              <tr key={u} className="border-t border-default">
+                <td className="px-2 py-1 text-primary">{who(u)}</td>
+                {attainment(deals, targets, u, quarters).map((q) => (
+                  <td key={q.period} className="px-2 py-1 text-right tabular-nums" title={`Closed won ${money(q.won)}${q.target ? ` of a ${money(q.target)} target` : ", no target set"}`}>
+                    {q.pct !== null ? <span className="text-primary">{q.pct}%</span> : <span className="text-muted">{q.won > 0 ? money(q.won) : "—"}</span>}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-1 text-[10px] text-muted">A quarter with no target shows what was closed won, not a percentage.</p>
+    </details>
+  );
+}
+

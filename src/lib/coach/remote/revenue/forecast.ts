@@ -111,3 +111,31 @@ export function accuracyOverQuarter(subs: Submission[], userId: string, period: 
   }
   return out;
 }
+
+/**
+ * Pacing (revenue Phase 13a; Gong F22.9): won so far against where a straight line to the target says it should be by
+ * `today`. Null without a target, or for a quarter not yet begun. Pure.
+ */
+export function pace(closedWon: number, target: number | null, period: string, today: string): { expected: number; gap: number; ahead: boolean; dayOf: number; days: number } | null {
+  if (!target || !(target > 0)) return null;
+  const r = periodRange(period);
+  const day = (d: string) => Date.parse(`${d}T12:00:00Z`);
+  const days = Math.round((day(r.end) - day(r.start)) / 86_400_000) + 1;
+  if (today < r.start) return null;
+  const dayOf = today > r.end ? days : Math.round((day(today) - day(r.start)) / 86_400_000) + 1;
+  const expected = (target * dayOf) / days;
+  return { expected, gap: closedWon - expected, ahead: closedWon >= expected, dayOf, days };
+}
+
+/**
+ * Attainment over quarters (revenue Phase 13a; Gong F23.7): for each quarter, what a person closed won (their share,
+ * metrics()) against their target for it. A quarter with no target has attainment null, said as such. Pure.
+ */
+export function attainment(deals: FDeal[], targets: Array<{ userId: string; period: string; amount: number; team?: boolean }>, userId: string, periods: string[]): Array<{ period: string; won: number; target: number | null; pct: number | null }> {
+  return periods.map((p) => {
+    const won = metrics(deals, p, userId).closedWon;
+    const t = targets.find((x) => x.userId === userId && x.period === p && !x.team)?.amount ?? null;
+    return { period: p, won, target: t, pct: t && t > 0 ? Math.round((won / t) * 100) : null };
+  });
+}
+
