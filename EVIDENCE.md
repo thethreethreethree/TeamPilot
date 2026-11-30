@@ -170,3 +170,21 @@ every picture on it was viewed.
 ## Not opened
 
 - none — all 5 pages and all 6 pictures were opened and viewed.
+
+# RE-VERIFICATION — 2026-12-01 (founder: "review EVIDENCE.md and provide the evidence that you understand the mission")
+
+Every source this file summarises was re-opened (R2), not trusted from the summary:
+- home-screen-build/ · 10 files · 29,476 bytes · all opened. Confirmed: `#FACC15`/`#27272A` (00 l.73, 78); `79.2 → 80` (03 l.58-64);
+  "No AsyncStorage" (06 l.20). **New:** F1 extends — `05-target-engine.md` l.17 calls verification "Phase 08" (its file is 09), and
+  both `07-door-screen.md` and `08-logging.md` are headed "Phase 07". [OBSERVED]
+- General Sales Interface PDF · 1,286,648 bytes · 3 pages · text + images re-read; p.2 "What would set us apart is the simplicity.
+  No fluff." [OBSERVED]
+- Gong capture · 760 PNGs, pages.txt 1,588 lines, failures.json 829 ERR_INTERNET_DISCONNECTED · the earlier OCR text was gone, so
+  OCR was re-run (macOS Vision, 2,400 px tiles) on the 4 quoted screenshots; every quoted phrase recovered (224's "COACHING
+  RECEIVED" reads "COACHING REC-IVED"). [OBSERVED (OCR)]
+- Macro Mode ON edits PDF · 1,616,165 bytes · 5 pages, 6 pictures · read 2026-11-30; E1-E7 built (bf4f3228, d2c94707).
+- Connection [INFERRED]: the p.4 sketch in the Macro edits is the home-screen-build sketch (same three dials and "$'s earned today /
+  My goal"), struck through for the remote version.
+Artifact: https://claude.ai/artifact/Mjq9wJe7QRRRtwyGS3xxZ7 (private).
+
+Not opened: the 760 Gong PNGs by eye (756 not re-OCR'd today); the YouTube link on GSI p.3.
