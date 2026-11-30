@@ -11,7 +11,7 @@ vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
 
 import { readCallObjections } from "../objectionRead";
 
-type Db = { session: Record<string, unknown> | null; lines: unknown[]; reads: unknown[]; objCount: number; inserts: Array<[string, unknown]> };
+type Db = { session: Record<string, unknown> | null; lines: unknown[]; reads: unknown[]; objCount: number; inserts: Array<[string, unknown]>; objInsertCode?: string };
 function fake(db: Db) {
   return {
     from: (t: string) => {
@@ -21,7 +21,11 @@ function fake(db: Db) {
       b.range = async (f: number) => ({ data: f > 0 ? [] : db.lines, error: null });
       b.then = (res: (v: unknown) => unknown) =>
         res(t === "call_objection_reads" ? { data: db.reads, error: null } : t === "call_objections" ? { count: db.objCount, data: null, error: null } : { data: [], error: null });
-      b.insert = async (rows: unknown) => (db.inserts.push([t, rows]), { error: null });
+      b.insert = async (rows: unknown) => {
+        if (t === "call_objections" && db.objInsertCode) return { error: { code: db.objInsertCode, message: "dup" } };
+        db.inserts.push([t, rows]);
+        return { error: null };
+      };
       return b;
     },
   } as never;
@@ -70,5 +74,28 @@ describe("reading a call's objections", () => {
     db.session = { ...S, context: "in_person" };
     expect(await readCallObjections("s1", fake(db))).toBe(0);
     expect(ai.calls).toBe(0);
+  });
+  it("the customer never spoke: recorded as read with none, no AI read (review 2026-12-01)", async () => {
+    db.lines = [{ speaker: "agent", text: "Hello? Hello?", seq: 1, version: 1 }];
+    expect(await readCallObjections("s1", fake(db))).toBe(0);
+    expect(ai.calls).toBe(0);
+    expect(db.inserts).toEqual([["call_objection_reads", expect.objectContaining({ status: "read", objection_count: 0 })]]);
+  });
+  it("not transcribed yet: nothing recorded", async () => {
+    db.lines = [];
+    expect(await readCallObjections("s1", fake(db))).toBe(0);
+    expect(db.inserts).toEqual([]);
+  });
+  it("a concurrent run wrote the objections first (23505): the read row is still written", async () => {
+    ai.text = JSON.stringify({ objections: [{ type: "price", line: 2, handled: false }] });
+    db.objInsertCode = "23505";
+    expect(await readCallObjections("s1", fake(db))).toBe(1);
+    expect(db.inserts).toEqual([["call_objection_reads", expect.objectContaining({ status: "read", objection_count: 1 })]]);
+  });
+  it("counts a paid read for the caller's budget", async () => {
+    ai.text = JSON.stringify({ objections: [] });
+    let paid = 0;
+    await readCallObjections("s1", fake(db), { onAiRead: () => void (paid += 1) });
+    expect(paid).toBe(1);
   });
 });

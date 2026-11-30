@@ -67,4 +67,9 @@ describe("the tracker", () => {
     expect(s.types.map((t) => [t.type, t.raised, t.handled, t.rate])).toEqual([["timing", 2, 0, 0], ["price", 2, 1, 0.5]]);
     expect(s.types[0]!.examples).toEqual([{ sessionId: "b", seq: 2 }, { sessionId: "a", seq: 9 }]);
   });
+  it("a duplicate row (a past race) is counted once", () => {
+    const o = { session_id: "a", rep_id: "r1", transcript_version: 1, category: "price", seq: 2, handled: false };
+    const s = objectionSummary([{ session_id: "a", transcript_version: 1, status: "read" }], [o, o], started);
+    expect(s.types[0]!.raised).toBe(1);
+  });
 });

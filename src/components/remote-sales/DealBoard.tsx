@@ -34,6 +34,7 @@ export function DealBoard({
   repName,
   today,
   status,
+  statusNonce,
   onStatusChange,
 }: {
   deals: BoardDeal[];
@@ -46,12 +47,14 @@ export function DealBoard({
   /** Founder edits 2026-12-01 (P1): the Open / Closed Won / Closed Lost tiles above the board set its status, and the
    *  board reports its status back so the right tile stays lit. */
   status?: "open" | "won" | "lost";
+  /** Changes on every tile click, so a click applies its status even when the tile already reads as chosen. */
+  statusNonce?: number;
   onStatusChange?: (s: "open" | "won" | "lost" | undefined) => void;
 }) {
   const [f, setF] = useState<BoardFilters>({ status: status ?? "open" });
   useEffect(() => {
     if (status) setF((x) => (x.status === status ? x : { ...x, status }));
-  }, [status]);
+  }, [status, statusNonce]);
   useEffect(() => {
     onStatusChange?.(f.status as "open" | "won" | "lost" | undefined);
     // onStatusChange is the parent's setter; report only when the board's own status changes.
@@ -85,7 +88,15 @@ export function DealBoard({
   const withPlaybook = deals.some((d) => d.playbook?.length);
   const cols = withPlaybook ? 10 : 9;
   const total = rollUp(shown);
-  const groups = f.status === "open" || !f.status ? byStage(shown, stages) : [{ name: f.status === "won" ? "Closed Won" : "Closed Lost", listed: false, deals: shown }];
+  // "All" lists the open deals by stage, then the closed ones under Closed Won / Closed Lost — byStage keeps open deals
+  // only, so before (review 2026-12-01) "All" counted the closed deals in its total but never listed them.
+  const closedGroup = (st: "won" | "lost") => ({ name: st === "won" ? "Closed Won" : "Closed Lost", listed: false, closed: true, deals: shown.filter((d) => d.status === st) });
+  const groups =
+    f.status === "open"
+      ? byStage(shown, stages)
+      : !f.status
+        ? [...byStage(shown, stages), closedGroup("won"), closedGroup("lost")].filter((g) => g.listed || g.deals.length > 0)
+        : [closedGroup(f.status as "won" | "lost")];
   const stageNames = useMemo(() => {
     const names = new Set<string>((stages ?? []).filter((s) => s.kind === "open").map((s) => s.name));
     for (const d of deals) if (d.stageLabel?.trim()) names.add(d.stageLabel.trim());
@@ -230,7 +241,7 @@ export function DealBoard({
                 <tbody key={g.name}>
                   <tr className="border-b border-default bg-base/60">
                     <th colSpan={cols} className="px-3 py-1.5 text-left text-[11px] font-semibold text-primary">
-                      {g.name}{g.listed || f.status !== "open" ? "" : " (not on the stage list)"}
+                      {g.name}{g.listed || ("closed" in g && g.closed) ? "" : " (not on the stage list)"}
                       <span className="ml-2 font-normal text-muted">{r.count} · {money(r.amount)}{r.unpriced ? ` · ${r.unpriced} unpriced` : ""}</span>
                     </th>
                   </tr>

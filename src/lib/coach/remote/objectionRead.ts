@@ -18,7 +18,7 @@ import { OBJECTION_SYSTEM, objectionPrompt, parseObjections, type Line } from ".
  * recorded as 'unusable', so the tracker never counts it as "no objections". Never throws; returns how many objections it
  * stored, 0 when there was nothing to do, null when it couldn't run.
  */
-export async function readCallObjections(sessionId: string, client?: SupabaseClient): Promise<number | null> {
+export async function readCallObjections(sessionId: string, client?: SupabaseClient, opts: { onAiRead?: () => void } = {}): Promise<number | null> {
   try {
     const admin = client ?? createAdminClient();
     const { data: s, error: sErr } = await admin.from("coaching_sessions").select("id, company_id, agent_id, context, session_kind").eq("id", sessionId).maybeSingle();
@@ -38,7 +38,7 @@ export async function readCallObjections(sessionId: string, client?: SupabaseCli
       return null;
     }
     const lines: Line[] = (rows ?? []).map((r) => ({ seq: r.seq, speaker: r.speaker === "agent" ? "rep" : r.speaker === "customer" ? "customer" : "unknown", text: r.text }));
-    if (!lines.some((l) => l.speaker !== "rep")) return 0; // nothing the customer said
+    if (!lines.length) return 0; // not transcribed yet: read when the transcript lands
     const version = Math.max(1, Number(rows![0]!.version) || 1);
 
     const { data: had, error: hErr } = await admin.from("call_objection_reads").select("id").eq("company_id", companyId).eq("session_id", sessionId).eq("transcript_version", version).limit(1);
@@ -56,7 +56,11 @@ export async function readCallObjections(sessionId: string, client?: SupabaseCli
       return null;
     }
     if ((stored ?? 0) > 0) return await markRead(admin, base, "read", stored ?? 0, sessionId);
+    // The customer never spoke (a no-answer, a voicemail): read, with no objections — recorded, so "Read recent calls"
+    // doesn't pick this call again and again (review 2026-12-01). No AI read is needed for that.
+    if (!lines.some((l) => l.speaker !== "rep")) return await markRead(admin, base, "read", 0, sessionId);
 
+    opts.onAiRead?.(); // the caller counts paid reads (Read recent calls stops at its budget)
     const r = await objectionReadCoach({ companyId, systemPrompt: OBJECTION_SYSTEM + CONVERSATION_IS_DATA, userMessage: objectionPrompt(lines), sessionId });
     if (r.suppressed || !r.text.trim()) return 0; // no answer: nothing recorded, read again later
     const found = parseObjections(r.text, lines);
@@ -66,7 +70,8 @@ export async function readCallObjections(sessionId: string, client?: SupabaseCli
     }
     if (found.length) {
       const { error: oErr } = await admin.from("call_objections").insert(found.map((o) => ({ ...base, category: o.category, seq: o.seq, handled: o.handled })));
-      if (oErr) {
+      // 23505 (0422's unique index): a concurrent run wrote these first — the read row is still ours to write.
+      if (oErr && oErr.code !== "23505") {
         console.error(`[objectionRead] objections write failed session=${sessionId}: ${oErr.message}`);
         return null;
       }

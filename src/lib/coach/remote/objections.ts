@@ -105,7 +105,11 @@ export function objectionSummary(
   }
   const usable = new Map([...newest].filter(([, r]) => r.status === "read"));
   const agg = new Map<ObjectionType, { calls: Set<string>; raised: number; handled: number; misses: Array<{ sessionId: string; seq: number }> }>();
+  const once = new Set<string>(); // each (call, version, type, line) once, whatever duplicates a past race left (0422)
   for (const o of objections) {
+    const k = `${o.session_id}|${o.transcript_version}|${o.category}|${o.seq}`;
+    if (once.has(k)) continue;
+    once.add(k);
     const r = usable.get(o.session_id);
     if (!r || o.transcript_version !== r.transcript_version) continue;
     if (!(OBJECTION_TYPES as readonly string[]).includes(o.category)) continue;

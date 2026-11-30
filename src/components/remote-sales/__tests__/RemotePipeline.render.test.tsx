@@ -162,3 +162,19 @@ describe("the pipeline", () => {
   // are off the pipeline; the calculations keep their own tests (winLoss.test.ts) for when they come back.
 });
 
+
+describe("the Board's tiles (Macro Mode Off edits, review 2026-12-01)", () => {
+  it("'All' on the board lights no tile; clicking Open then applies Open again", async () => {
+    respond({ "/api/coach/remote/prospects": MINE });
+    render(<RemotePipeline />);
+    await screen.findByText("Pat Prospect");
+    const openTile = () => screen.getByRole("tab", { name: /^open/i });
+    expect(openTile().getAttribute("aria-selected")).toBe("true");
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "" } });
+    expect(openTile().getAttribute("aria-selected")).toBe("false");
+    expect(screen.getByText("Won Co")).toBeTruthy(); // every status shows
+    fireEvent.click(openTile());
+    expect(openTile().getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByText("Won Co")).toBeNull();
+  });
+});

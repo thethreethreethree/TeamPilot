@@ -99,6 +99,11 @@ export function RemotePipeline() {
   const simple = macro === true;
 
   const [tab, setTab] = useState<"open" | "won" | "lost">("open");
+  // The Board's own status (P1 review): undefined when it shows every status ("All", or a saved view without one) — then
+  // no tile is lit; a tile click bumps the nonce so it always applies.
+  const [boardStatus, setBoardStatus] = useState<"open" | "won" | "lost" | undefined>("open");
+  const [tileNonce, setTileNonce] = useState(0);
+  const panelRef = useRef<HTMLElement | null>(null);
   // ?view=forecast (0391): the forecast reminder in the bell opens the board directly.
   // Founder edits 2026-12-01 (P1/P2): with Macro Mode off the pipeline opens on the Board (List folded into it) and the
   // views are Board, Calendar and Forecast; Macro Mode keeps its own simple list (praised 2026-11-30).
@@ -180,6 +185,10 @@ export function RemotePipeline() {
     setView(simple ? "list" : "board");
     open(id);
   };
+  // A deal opened from low on a long Board opens above it — bring it into view (P1 review).
+  useEffect(() => {
+    if (view === "board" && selected) panelRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }, [view, selected]);
   // The deal open on the Board (P1): one of this pipeline's deals, or one you co-own.
   const boardSelected = selected ? (data?.prospects.find((x) => x.id === selected) ?? data?.coOwned?.find((x) => x.id === selected) ?? null) : null;
   const tiles = (
@@ -193,9 +202,12 @@ export function RemotePipeline() {
           key={k}
           role="tab"
           type="button"
-          aria-selected={tab === k}
-          onClick={() => setTab(k)}
-          className={`rounded-xl border p-3 text-left transition-colors ${tab === k ? "border-brand bg-brand/10" : "border-default bg-surface hover:border-brand/60"}`}
+          aria-selected={view === "board" ? boardStatus === k : tab === k}
+          onClick={() => {
+            setTab(k);
+            setTileNonce((n) => n + 1);
+          }}
+          className={`rounded-xl border p-3 text-left transition-colors ${(view === "board" ? boardStatus === k : tab === k) ? "border-brand bg-brand/10" : "border-default bg-surface hover:border-brand/60"}`}
         >
           <p className="text-[11px] uppercase tracking-wider text-muted">{label}</p>
           <p className="mt-0.5 text-lg font-semibold tabular-nums text-primary">{data ? money(data.totals[k].amount) : "—"}</p>
@@ -269,12 +281,12 @@ export function RemotePipeline() {
             {tiles}
             {data.prospects.length > 0 && <AskPipeline key={whose} scope={whose} onOpen={goTo} />}
             {boardSelected && (
-              <section aria-label="Deal" className="rounded-xl border border-brand bg-surface p-1">
+              <section ref={panelRef} aria-label="Deal" className="scroll-mt-4 rounded-xl border border-brand bg-surface p-1">
                 <ProspectDetail id={boardSelected.id} listed={boardSelected} onChanged={() => void load()} onClose={() => open(null)} />
               </section>
             )}
             {stagesFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s stage list; stages are grouped by name.</p>}
-            <DealBoard key={whose} deals={data.prospects} stages={stages} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={goTo} repName={whose !== "mine" ? nameOf : null} today={today()} status={tab} onStatusChange={(st) => { if (st) setTab(st); }} />
+            <DealBoard key={whose} deals={data.prospects} stages={stages} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={goTo} repName={whose !== "mine" ? nameOf : null} today={today()} status={tab} statusNonce={tileNonce} onStatusChange={(st) => { setBoardStatus(st); if (st) setTab(st); }} />
             {/* 0395: deals you co-own, read only — on the Board now that the List is folded into it. */}
             {whose === "mine" && (data.coOwned?.length ?? 0) > 0 && (
               <section aria-label="Deals you co-own" className="rounded-xl border border-dashed border-default p-2">

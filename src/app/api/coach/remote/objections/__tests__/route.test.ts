@@ -20,12 +20,12 @@ const DATA: Record<string, unknown[]> = {
     { id: 1, session_id: "a", rep_id: "r1", transcript_version: 1, category: "price", seq: 4, handled: false },
     { id: 2, session_id: "a", rep_id: "r1", transcript_version: 1, category: "timing", seq: 6, handled: true },
   ],
-  coaching_transcript_segments_current: [{ seq: 4, spoken_at: "2026-11-28T10:01:05Z" }],
+  coaching_transcript_segments_current: [{ session_id: "a", seq: 4, spoken_at: "2026-11-28T10:01:05Z" }],
 };
 const client = {
   from: (t: string) => {
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "in", "neq", "gte", "order"]) b[m] = () => b;
+    for (const m of ["select", "eq", "in", "neq", "gte", "order", "limit", "not"]) b[m] = () => b;
     b.range = async (f: number) => (t === "call_objection_reads" && st.failReads ? { data: null, error: { message: "boom" } } : { data: f > 0 ? [] : DATA[t] ?? [], error: null });
     b.then = (res: (v: unknown) => unknown) => res({ data: DATA[t] ?? [], error: null });
     return b;

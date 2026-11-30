@@ -8,6 +8,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
+import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
 import { objectionSummary, type ObjectionRow, type ReadRow } from "@/lib/coach/remote/objections";
 import { readCallObjections } from "@/lib/coach/remote/objectionRead";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
@@ -19,11 +20,13 @@ export const maxDuration = 300;
  *   GET ?days=30|90[&rep=<id>] → { days, calls, callsRead, callsUnusable, types: [{ type, label, calls, raised, handled,
  *        rate, examples }], reps? } — weakest first. Read through the caller's client: a rep their own calls, a manager
  *        their tree (the call's own RLS on the objection rows); `rep` narrows to one person the caller may see.
- *   POST { action: "read_recent" } → managers: reads up to 25 of the last 30 days' calls not read yet, after the reply.
+ *   POST { action: "read_recent" } → managers: reads up to 10 of the last 30 days' calls not read yet, after the reply (10 AI reads fit the run's 300 s; press again for more).
  */
 const DAY = 86_400_000;
 const CHUNK = 150;
-const READ_RECENT = 25;
+/** Calls a run in this server is reading now, so a second click doesn't read (and pay for) them twice. */
+const IN_FLIGHT = new Set<string>();
+const READ_RECENT = 10; // each read can take 10-20 s; 10 fit maxDuration (300 s) with room
 const Post = z.object({ action: z.literal("read_recent") }).strict();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -32,7 +35,8 @@ type S = { id: string; agent_id: string; started_at: string; audio_started_at: s
 async function callsInWindow(db: Awaited<ReturnType<typeof createClient>>, since: string, rep: string | null) {
   return fetchAllPagedResult<S>(
     (f, t) => {
-      let q = db.from("coaching_sessions").select("id, agent_id, started_at, audio_started_at, client_label").in("context", [...REMOTE_CONTEXTS]).neq("status", "active").gte("started_at", since);
+      // Sales calls only (review 2026-12-01): meetings and huddles are never read for objections.
+      let q = db.from("coaching_sessions").select("id, agent_id, started_at, audio_started_at, client_label").in("context", [...REMOTE_CONTEXTS]).neq("status", "active").not("session_kind", "in", `(${NON_SALES_KINDS.join(",")})`).gte("started_at", since);
       if (rep) q = q.eq("agent_id", rep);
       return q.order("started_at", { ascending: false }).order("id").range(f, t);
     },
@@ -85,15 +89,20 @@ export async function GET(req: NextRequest) {
   const bySession = new Map<string, number[]>();
   for (const e of wanted) bySession.set(e.sessionId, [...(bySession.get(e.sessionId) ?? []), e.seq]);
   const callOf = new Map(list.map((c) => [String(c.id), c]));
-  for (const [sid, seqs] of bySession) {
-    const { data: segs, error: segErr } = await db.from("coaching_transcript_segments_current").select("seq, spoken_at").eq("session_id", sid).in("seq", seqs);
+  // One read for every example (≤ 8 types × 5): their calls and lines, then the exact (call, line) pairs kept.
+  if (bySession.size) {
+    const sids = [...bySession.keys()];
+    const seqs = [...new Set([...bySession.values()].flat())];
+    const want = new Set(wanted.map((e) => `${e.sessionId}|${e.seq}`));
+    const { data: segs, error: segErr } = await db.from("coaching_transcript_segments_current").select("session_id, seq, spoken_at").in("session_id", sids).in("seq", seqs).limit(1000);
     if (segErr) return fail("lines", segErr.message);
-    const c = callOf.get(sid);
-    const base = c ? audioBaseIso(c.started_at, c.audio_started_at) : null;
-    for (const g of (segs ?? []) as Array<{ seq: number; spoken_at: string | null }>) {
-      if (!g.spoken_at || !base) continue;
+    for (const g of (segs ?? []) as Array<{ session_id: string; seq: number; spoken_at: string | null }>) {
+      const key = `${g.session_id}|${g.seq}`;
+      const c = callOf.get(String(g.session_id));
+      const base = c ? audioBaseIso(c.started_at, c.audio_started_at) : null;
+      if (!want.has(key) || !g.spoken_at || !base) continue;
       const ms = Date.parse(g.spoken_at) - Date.parse(base);
-      if (Number.isFinite(ms) && ms >= 0) timeOf.set(`${sid}|${g.seq}`, Math.floor(ms / 1000));
+      if (Number.isFinite(ms) && ms >= 0) timeOf.set(key, Math.floor(ms / 1000));
     }
   }
   const types = all.types.map((t) => ({
@@ -148,10 +157,22 @@ export async function POST(req: NextRequest) {
     }
     for (const r of data ?? []) readSet.add(String(r.session_id));
   }
-  // Newest first, not read yet, at most READ_RECENT — each one AI read, after the reply.
-  const todo = ids.filter((id) => !readSet.has(id)).slice(0, READ_RECENT);
+  // Newest first, not read yet, and not already being read by a run in this server (two clicks, two managers). Calls
+  // with nothing to read yet (no transcript) cost nothing and are passed over, so the run walks on until READ_RECENT AI
+  // reads have been made or the unread calls run out (review 2026-12-01: it used to stall on the same calls).
+  const unread = ids.filter((id) => !readSet.has(id) && !IN_FLIGHT.has(id));
+  const candidates = unread.slice(0, READ_RECENT * 6);
+  for (const id of candidates) IN_FLIGHT.add(id);
   after(async () => {
-    for (const id of todo) await readCallObjections(id);
+    let paid = 0;
+    try {
+      for (const id of candidates) {
+        if (paid >= READ_RECENT) break;
+        await readCallObjections(id, undefined, { onAiRead: () => void (paid += 1) });
+      }
+    } finally {
+      for (const id of candidates) IN_FLIGHT.delete(id);
+    }
   });
-  return NextResponse.json({ queued: todo.length, remaining: Math.max(0, ids.filter((id) => !readSet.has(id)).length - todo.length) });
+  return NextResponse.json({ queued: Math.min(READ_RECENT, candidates.length), remaining: Math.max(0, unread.length - READ_RECENT) });
 }
