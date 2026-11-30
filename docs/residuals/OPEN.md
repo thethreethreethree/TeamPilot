@@ -705,6 +705,8 @@ founder decision, 12 open and buildable now.
 - [ ] 2026-11-27 · revenue-p8 · the first forecast reminders go out on the first nightly run on a Monday (the default due
       day): 2026-11-30, 05:15 UTC slot. Only people who submitted a forecast for 2026-Q4 or 2026-Q3 and not in the past
       7 days get one; production has 0 forecast submissions today, so the first real one needs a team using the board.
+      Checked 2026-11-30 after the Monday slot (counts only): 0 forecast submissions, 0 forecast_due notifications — as
+      expected; still unobserved until a team submits a forecast.
 - [ ] 2026-11-27 · engage-e11 · the first meeting-prep run needs a saved "Meeting prep" agent and an open deal with a
       next call booked for the company's tomorrow (0 agents today).
 
