@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { constantTimeEqual } from "@/lib/api/constantTime";
 import { stitchSessionAudio } from "@/lib/coach/v5/stitchSessionAudio";
+import { recordSessionFailure } from "@/lib/coach/remote/session/failures";
 
 /**
  * GET /api/coach/sales-session/auto-close-stale-cron — end ABANDONED live sessions (2026-08-21 capture-reliability).
@@ -84,11 +85,22 @@ export async function GET(req: NextRequest) {
     for (const row of (updated ?? []).slice(0, STITCH_PER_RUN)) {
       const companyId = companyById.get(row.id as string);
       if (!companyId) continue;
+      let tried = false;
       try {
         const r = await stitchSessionAudio({ companyId, sessionId: row.id as string });
+        tried = true;
         if (r.stitched) stitched += 1;
       } catch (e) {
         console.error(`[coach/auto-close-stale-cron] stitch failed session=${row.id}:`, e);
+      }
+      // RSS Phase 15a follow-up (F5.9): an abandoned phone/video call that still has no recording after the stitch is
+      // recorded as "No audio was saved", so it shows on the managers' "Calls not processed" list instead of sitting
+      // as "uploading" forever. Only after a stitch that ran (a failed stitch is not proof of no audio); door sessions
+      // are skipped inside recordSessionFailure; one row per call and reason.
+      if (tried) {
+        const { data: s, error: sErr } = await admin.from("coaching_sessions").select("context, audio_asset_url").eq("id", row.id as string).eq("company_id", companyId).maybeSingle();
+        if (sErr) console.error(`[coach/auto-close-stale-cron] audio check failed session=${row.id}: ${sErr.message}`);
+        else if (s && !s.audio_asset_url) await recordSessionFailure({ sessionId: row.id as string, companyId, context: (s.context as string | null) ?? null, reason: "NO_AUDIO" });
       }
     }
   }

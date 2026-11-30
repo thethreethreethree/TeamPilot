@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/api/constantTime", () => ({ constantTimeEqual: (a: string, b: string) => a === b }));
-const selectChain = { eq: () => selectChain, lt: () => selectChain, order: () => selectChain, limit: vi.fn() };
+const selectChain = { eq: () => selectChain, lt: () => selectChain, order: () => selectChain, limit: vi.fn(), maybeSingle: vi.fn(async () => ({ data: { context: "phone", audio_asset_url: "a.webm" as string | null }, error: null })) };
 const updateChain = { in: () => updateChain, eq: () => updateChain, select: vi.fn() };
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ from: () => ({ select: () => selectChain, update: () => updateChain }) }),
 }));
 vi.mock("@/lib/coach/v5/stitchSessionAudio", () => ({ stitchSessionAudio: vi.fn() }));
+vi.mock("@/lib/coach/remote/session/failures", () => ({ recordSessionFailure: vi.fn(async () => undefined) }));
+import { recordSessionFailure } from "@/lib/coach/remote/session/failures";
 
 import { stitchSessionAudio } from "@/lib/coach/v5/stitchSessionAudio";
 import { GET } from "../route";
@@ -53,5 +55,25 @@ describe("GET /api/coach/sales-session/auto-close-stale-cron", () => {
     expect(stitchSessionAudio).toHaveBeenCalledWith({ companyId: "co1", sessionId: "a" });
     expect(stitchSessionAudio).toHaveBeenCalledWith({ companyId: "co2", sessionId: "b" });
     expect(j.stitched).toBe(2);
+  });
+  it("a closed call still without a recording after the stitch is recorded as No audio (Phase 15a follow-up)", async () => {
+    vi.stubEnv("CRON_SECRET", "s3cret");
+    selectChain.limit.mockResolvedValue({ data: [{ id: "a", company_id: "co1" }, { id: "b", company_id: "co1" }], error: null });
+    updateChain.select.mockResolvedValue({ data: [{ id: "a" }, { id: "b" }], error: null });
+    (stitchSessionAudio as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ stitched: false });
+    selectChain.maybeSingle
+      .mockResolvedValueOnce({ data: { context: "phone", audio_asset_url: null }, error: null })
+      .mockResolvedValueOnce({ data: { context: "video", audio_asset_url: "has.webm" }, error: null });
+    await GET(req("Bearer s3cret"));
+    expect(recordSessionFailure).toHaveBeenCalledTimes(1);
+    expect(recordSessionFailure).toHaveBeenCalledWith({ sessionId: "a", companyId: "co1", context: "phone", reason: "NO_AUDIO" });
+  });
+  it("a stitch that threw is not proof of no audio — nothing recorded", async () => {
+    vi.stubEnv("CRON_SECRET", "s3cret");
+    selectChain.limit.mockResolvedValue({ data: [{ id: "a", company_id: "co1" }], error: null });
+    updateChain.select.mockResolvedValue({ data: [{ id: "a" }], error: null });
+    (stitchSessionAudio as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("storage down"));
+    await GET(req("Bearer s3cret"));
+    expect(recordSessionFailure).not.toHaveBeenCalled();
   });
 });

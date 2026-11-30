@@ -8,7 +8,7 @@ import { EyeOff } from "lucide-react";
  * ("the reason shown") — the call itself the database won't give them. The rep and admins read that others can't see
  * it; an admin can unhide. Renders nothing for a call that isn't hidden, or if the check fails.
  */
-type R = { hidden: boolean; phrases: string[]; canSee: boolean; hides: Array<{ id: string; phrase: string }> };
+type R = { hidden: boolean; private?: boolean; phrases: string[]; canSee: boolean; hides: Array<{ id: string; phrase: string }> };
 
 export function HiddenCallNotice({ sessionId }: { sessionId: string }) {
   const [r, setR] = useState<R | null>(null);
@@ -25,6 +25,14 @@ export function HiddenCallNotice({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+  // A call its rep made private (0418/0419): said to someone it's hidden from; the rep and those who still see it are
+  // told by the private toggle on the call itself.
+  if (r && !r.hidden && r.private && !r.canSee)
+    return (
+      <p role="status" className="flex items-center gap-2 rounded-xl border border-default bg-surface p-4 text-sm text-secondary">
+        <EyeOff className="h-4 w-4" aria-hidden /> Its rep made this call private. Only the rep, their managers and company admins can open it.
+      </p>
+    );
   if (!r?.hidden) return null;
   const said = r.phrases.map((p) => `“${p}”`).join(", ");
   if (!r.canSee)

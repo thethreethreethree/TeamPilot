@@ -16,7 +16,8 @@ import { skippedCalls, type FailureRow, type SessionRow } from "@/lib/coach/remo
  *
  * Read through the caller's own client: session_failures' policy is the call's own (0275), and the calls are read the
  * same way, so a call outside their reporting tree, or hidden by a company phrase, never appears. A call that was
- * scored after it failed (a retry worked) is left out by the one stage rule (remoteStage, via skippedCalls).
+ * scored after it failed (a retry worked) is left out by the one stage rule (remoteStage, via skippedCalls) — whether
+ * a score exists is read with the service role for those visible calls only, since score visibility can hide one.
  */
 const DAY = 86_400_000;
 const PERIODS = new Set([7, 30, 90]);
@@ -51,14 +52,22 @@ export async function GET(req: NextRequest) {
   const scored = new Set<string>();
   for (let i = 0; i < ids.length; i += CHUNK) {
     const chunk = ids.slice(i, i + CHUNK);
-    const [s, p] = await Promise.all([
-      fetchAllPagedResult<SessionRow>((f, t) => db.from("coaching_sessions").select("id, agent_id, started_at, client_label, status").in("id", chunk).order("id").range(f, t), { label: "skipped sessions" }),
-      fetchAllPagedResult<{ id: string; session_id: string }>((f, t) => db.from("pitch_scores").select("id, session_id").in("session_id", chunk).order("id").range(f, t), { label: "skipped scores" }),
-    ]);
+    const s = await fetchAllPagedResult<SessionRow>((f, t) => db.from("coaching_sessions").select("id, agent_id, started_at, client_label, status").in("id", chunk).order("id").range(f, t), { label: "skipped sessions" });
     if (s.error) return fail("sessions", s.error.message);
-    if (p.error) return fail("scores", p.error.message);
     sessions.push(...(s.data ?? []));
-    for (const r of p.data ?? []) scored.add(String(r.session_id));
+    // Whether each call was scored — only whether a score EXISTS (review 2026-11-30): through the manager's client,
+    // score visibility (0401/0402) can hide a score that exists, and the call would read as still failed. So existence
+    // is read with the service role, pinned to the company and limited to the calls the manager could already open;
+    // no score content leaves.
+    const visible = (s.data ?? []).map((r) => String(r.id));
+    if (visible.length) {
+      const p = await fetchAllPagedResult<{ id: string; session_id: string }>(
+        (f, t) => createAdminClient().from("pitch_scores").select("id, session_id").eq("company_id", mgr.companyId).in("session_id", visible).order("id").range(f, t),
+        { label: "skipped scores" },
+      );
+      if (p.error) return fail("scores", p.error.message);
+      for (const r of p.data ?? []) scored.add(String(r.session_id));
+    }
   }
   const inTeam = (id: string) => !scope.members || scope.members.has(id);
   const report = skippedCalls(failures ?? [], sessions.filter((s) => inTeam(String(s.agent_id))), scored);

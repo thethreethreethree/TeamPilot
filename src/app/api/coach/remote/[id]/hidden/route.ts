@@ -9,7 +9,7 @@ import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 
 /**
  * /api/coach/remote/[id]/hidden — is this call hidden by a phrase (0337, F33.8), and by which. Company-pinned.
- *   GET  → { hidden, phrases, canSee, hides: [{ id, phrase }] }. Anyone in the company: a manager the call is hidden
+ *   GET  → { hidden, private, phrases, canSee, hides: [{ id, phrase }] } (private: 0418, said to those it's hidden from). Anyone in the company: a manager the call is hidden
  *          from sees WHY ("the reason shown"), never the call; the rep and admins see it's hidden from others.
  *   POST { hideId } → an admin unhides (call_unhides; sticks for that phrase). Audited.
  */
@@ -35,10 +35,19 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const admin = createAdminClient();
   try {
     const active = await load(admin, ctx.companyId, id);
-    if (!active.length) return NextResponse.json({ hidden: false, phrases: [], canSee: true, hides: [] });
-    // The database's own verdict (rss_call_hidden_for: not its rep, not a company admin), never re-derived here (§2.2).
+    // The database's own verdict (rss_call_hidden_for: a phrase hide, or a private mark — 0418/0419), asked every time,
+    // never re-derived here (§2.2). Review 2026-11-30: answering "visible" when no phrase hid the call told a viewer a
+    // private call was open to them.
     const canSee = !(await hiddenFrom(admin, [id], ctx.userId)).has(id);
-    return NextResponse.json({ hidden: true, phrases: [...new Set(active.map((h) => h.phrase))], canSee, hides: ctx.isAdmin ? active : [] });
+    // Whether its rep made it private — said only to someone it's hidden from (the rep and those who still see it are
+    // told by the private toggle itself).
+    let isPrivate = false;
+    if (!canSee && !active.length) {
+      const { data, error } = await admin.rpc("rss_call_private", { p_session: id });
+      if (error) throw new Error(error.message);
+      isPrivate = data === true;
+    }
+    return NextResponse.json({ hidden: active.length > 0, private: isPrivate, phrases: [...new Set(active.map((h) => h.phrase))], canSee, hides: ctx.isAdmin ? active : [] });
   } catch (e) {
     console.error(`[call-hidden] read failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
     return NextResponse.json({ error: "Couldn't check whether this call is hidden." }, { status: 500 });

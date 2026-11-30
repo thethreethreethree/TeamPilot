@@ -75,10 +75,13 @@ Every feature in the Remote Sales System, tagged:
 | Coaching metrics: calls with a score changed, feedback given in person, phone/video filter | BUILT (Phase 14a, 0415) | F16.8 Partial | coaching-metrics |
 | Learning resources on a low-scored element, shown on the call page | BUILT (Phase 14b, 0416) | F15.16 Partial | Phase 14b |
 | Practice an upcoming call, built from the deal | BUILT (Phase 14c) | F17.12 Partial | Phase 14c |
-| Skipped and failed calls report, by reason | DESIGNED (Phase 15a) | F5.9 Partial | Phase 15a |
-| Share a call with a colleague, with a note | DESIGNED (Phase 15b) | F9.10 Partial | Phase 15b |
-| A rep makes one call private | DESIGNED (Phase 15c) | F9.19 Partial | Phase 15c |
-| Hashtags in call comments, searchable | DESIGNED (Phase 15d) | F9.8 Partial | Phase 15d |
+| Skipped and failed calls report, by reason | BUILT (Phase 15a) | F5.9 Partial | Phase 15a |
+| Share a call with a colleague, with a note | BUILT (Phase 15b) | F9.10 Partial | Phase 15b |
+| A rep makes one call private | BUILT (Phase 15c, 0418) | F9.19 Partial | Phase 15c |
+| Hashtags in call comments, searchable | BUILT (Phase 15d) | F9.8 Partial | Phase 15d |
+| Call search: length, account/deal, comments, monologue/interactivity/patience | DESIGNED (Phase 16a) | F12.1 Partial | Phase 16a |
+| Call search: by scorecard (rubric) | DESIGNED (Phase 16b) | F15.18 Partial | Phase 16b |
+| Tracker window (first/last part of a call) and deal-stage scope | DESIGNED (Phase 16c) | F11.3 Partial | Phase 16c |
 
 ## Phase 5 — Find and reuse
 

@@ -9,7 +9,21 @@ const st = vi.hoisted(() => ({ manager: true, failSessions: false }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (st.manager ? { userId: "m1", companyId: "co1" } : null)) }));
 vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRepChecked: vi.fn(async () => true) }));
 vi.mock("@/lib/coach/remote/teamScope", () => ({ teamFromRequest: vi.fn(async () => ({ ok: true, members: null })) }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+const adminEqs = vi.hoisted(() => [] as Array<[string, unknown]>);
+vi.mock("@/lib/supabase/admin", () => ({
+  // Score existence is read with the service role, company-pinned (review 2026-11-30: score visibility hid it).
+  createAdminClient: () => ({
+    from: () => {
+      const b: Record<string, unknown> = {};
+      b.select = () => b;
+      b.order = () => b;
+      b.eq = (c: string, v: unknown) => (adminEqs.push([c, v]), b);
+      b.in = () => b;
+      b.range = async () => ({ data: [{ id: "p1", session_id: "b" }], error: null });
+      return b;
+    },
+  }),
+}));
 const DATA: Record<string, unknown[]> = {
   session_failures: [
     { id: 1, session_id: "a", reason_code: "NO_SPEECH", created_at: "2026-11-29T10:00:00Z" },
@@ -20,7 +34,6 @@ const DATA: Record<string, unknown[]> = {
     { id: "a", agent_id: "r1", started_at: "2026-11-29T09:00:00Z", client_label: "Lead", status: "ended" },
     { id: "b", agent_id: "r1", started_at: "2026-11-29T09:00:00Z", client_label: null, status: "ended" },
   ],
-  pitch_scores: [{ id: "p1", session_id: "b" }],
   profiles: [{ id: "r1", full_name: "Rae" }],
 };
 const client = {
@@ -48,6 +61,7 @@ describe("calls not processed", () => {
     const j = await (await get()).json();
     expect(j.calls).toEqual([{ sessionId: "a", repId: "r1", repName: "Rae", startedAt: "2026-11-29T09:00:00Z", label: "Lead", reason: "No speech heard", kind: "failed" }]);
     expect(j.byReason).toEqual([{ reason: "No speech heard", kind: "failed", count: 1 }]);
+    expect(adminEqs).toContainEqual(["company_id", "co1"]);
   });
   it("managers only; a period of 7, 30 or 90 days", async () => {
     expect((await get("?days=12")).status).toBe(400);

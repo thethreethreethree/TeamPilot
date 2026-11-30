@@ -188,13 +188,35 @@ with a short note. The colleague is told in the bell and can then open that call
 lets them. A call hidden by a company phrase can't be shared. The sharer can take the share back. **Looked at:** share
 a call with a teammate outside your team; they get a bell note and can open it.
 
-**15c — Make one call private (F9.19).** A call's rep can make it private: then only the rep and the company's admins
-see it, through the same rule that hides a call by a phrase, so every list, search and export honours it. The rep can
-make it visible again. **Looked at:** make a call private; your manager no longer sees it in the calls list or search.
+**15c — Make one call private (F9.19).** A call's rep can make it private: then only the rep, the managers over them
+and the company's admins see it (founder picker 2026-11-30 "Managers keep seeing it", 0419 — so coaching and the numbers
+can't be gamed), through the same rule that hides a call by a phrase, so every list, search and export honours it.
+Colleagues and anyone it was shared with stop seeing it. The rep can make it visible again. **Looked at:** make a call private; your manager no longer sees it in the calls list or search.
 
 **15d — Hashtags in comments (F9.8).** A `#tag` in a call comment is searchable: search finds the calls whose comments
 carry it, and a tag in a comment links to that search. **Looked at:** comment "#pricing" on a call; searching #pricing
 finds it.
+
+## Phase 16 — Search depth (founder picker 2026-11-30 "Search depth")
+
+From the gap scan: three search rows marked PARTIAL. Built in order; each part ends in something visible.
+
+**16a — More call filters (F12.1).** Call search gains: call length (minutes, at least / at most); the call's account
+and deal; calls with comments (any, or only ones sent to the rep); and the rep's longest monologue, how interactive the
+call was, and patience (the conversation stats already on each call). Saved and followed searches carry them.
+**Looked at:** find the calls over 20 minutes on one deal where the rep's longest monologue was over two minutes.
+
+**16b — Scorecard filter (F15.18).** Search by which scorecard scored the call: the phone & video rubric, or the door
+rubric (calls scored before the phone & video rubric was approved). **Looked at:** filter to calls scored with the
+door rubric.
+
+**16c — Tracker window and scope (F11.3).** A keyword tracker can count only the first or last part of a call (by
+minutes or by percent), and only calls at a chosen deal stage. New calls are counted that way; a "re-count" applies it
+to past calls, as changing the tracker's words already does. **Looked at:** a tracker for "sign up today" set to the last
+25% of the call finds it there and not in the opening.
+
+**Not in this phase:** participant filters (who attended or was invited) need meeting invites, which aren't imported;
+and/or logic across filters stays "all of these".
 
 ## Gate between phases
 

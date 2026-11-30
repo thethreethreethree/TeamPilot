@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { Eye, Loader2, Lock } from "lucide-react";
 
 /**
- * Make this call private (RSS Phase 15c, 0418; Gong F9.19). The call's rep can make it private — then only they and
- * the company's admins see it, everywhere (lists, search, exports, the AI) — and visible again. An admin looking at a
- * private call is told it's private. Nobody else ever reaches the call, so nobody else sees this.
+ * Make this call private (RSS Phase 15c, 0418/0419; Gong F9.19). The call's rep can make it private — then only they,
+ * their managers (the reporting tree) and the company's admins see it, everywhere (lists, search, exports, the AI) —
+ * and visible again (founder ruling 2026-11-30: managers keep seeing it). Those who still see it are told it's private.
  */
 type Wire = { available: false } | { available: true; private: boolean; canSet: boolean };
 
@@ -53,7 +53,7 @@ export function PrivateCallToggle({ sessionId }: { sessionId: string }) {
         <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
           <Lock className="h-3.5 w-3.5 text-brand" aria-hidden />
           <span>
-            <span className="font-semibold text-primary">Private call.</span> Only {wire.canSet ? "you" : "its rep"} and the company&apos;s admins can see it — in lists, search, exports and the coach.
+            <span className="font-semibold text-primary">Private call.</span> Only {wire.canSet ? "you, your managers" : "its rep, the rep's managers"} and the company&apos;s admins can see it — colleagues and anyone it was shared with can&apos;t, in lists, search, exports or the coach.
           </span>
           {wire.canSet && (
             <button type="button" disabled={busy} onClick={() => void set(false)} className="inline-flex items-center gap-1 text-[11px] text-muted underline-offset-2 hover:text-primary hover:underline disabled:opacity-50">
@@ -64,7 +64,7 @@ export function PrivateCallToggle({ sessionId }: { sessionId: string }) {
       ) : confirming ? (
         <div className="space-y-1.5">
           <p className="text-xs text-secondary">
-            Your managers, and anyone it was shared with, will stop seeing this call: its recording, transcript, score and notes. Admins still can. You can make it visible again at any time.
+            Colleagues, and anyone it was shared with, will stop seeing this call: its recording, transcript, score and notes. Your managers and the company&apos;s admins still can. You can make it visible again at any time.
           </p>
           <div className="flex gap-2">
             <button type="button" disabled={busy} onClick={() => void set(true)} className="inline-flex items-center gap-1 rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
@@ -78,7 +78,7 @@ export function PrivateCallToggle({ sessionId }: { sessionId: string }) {
           <button type="button" onClick={() => setConfirming(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-default px-3 py-1.5 text-xs font-medium text-primary hover:bg-surface-raised">
             <Lock className="h-3.5 w-3.5" aria-hidden /> Make this call private
           </button>
-          <span className="text-[11px] text-muted">For a call that shouldn&apos;t be heard by your team — a personal call recorded by mistake, say.</span>
+          <span className="text-[11px] text-muted">For a call your colleagues shouldn&apos;t hear — a personal call recorded by mistake, say. Your managers still can.</span>
         </div>
       )}
       {err && <p className="text-xs text-amber-700 dark:text-amber-300" role="alert">{err}</p>}

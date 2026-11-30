@@ -96,21 +96,27 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   await recordAudit(g.admin, { companyId: g.ctx.companyId, actorId: g.ctx.userId, action: "call.grant", objectType: "coaching_session", objectId: id, meta: { grantId: row.id, granteeId: body.granteeId, kind: "colleague" } });
   const { data: me } = await g.admin.from("profiles").select("full_name").eq("id", g.ctx.userId).eq("company_id", g.ctx.companyId).maybeSingle();
   const sharer = (me?.full_name as string | null) ?? null;
-  // The colleague and the call's rep are told (the rep always learns who can hear their call). Best-effort; deduped
-  // per (recipient, type, call) by the bell's index, so a second share of the same call to the same person rings once.
+  // The colleague and the call's rep are told (the rep always learns who can hear their call). Best-effort.
   const recipients: Array<[string, "rep" | "grantee"]> = [[body.granteeId, "grantee"]];
   if (g.session.agentId !== g.ctx.userId) recipients.push([g.session.agentId, "rep"]);
-  for (const [recipient, role] of recipients) {
-    const { error: nErr } = await g.admin.from("manager_notifications").insert({
+  // The bell keeps one notice per (recipient, type, call) (0242). A second share of the same call REFRESHES that notice —
+  // the newest sharer and colleague, unread again — rather than being dropped (review 2026-11-30: the rep never learned
+  // of a second colleague). The same refresh form as feedback_requested (notify.ts).
+  const now = new Date().toISOString();
+  const { error: nErr } = await g.admin.from("manager_notifications").upsert(
+    recipients.map(([recipient, role]) => ({
       company_id: g.ctx.companyId,
       recipient_id: recipient,
       agent_id: g.session.agentId,
       session_id: id,
       type: "call_access_granted",
       payload: { role, client_label: g.session.clientLabel ?? null, grantee_name: (who.full_name as string | null) ?? null, sharer_name: sharer },
-    });
-    if (nErr && nErr.code !== "23505") console.error(`[share-colleague] notify failed session=${id}: ${nErr.message}`);
-  }
+      created_at: now,
+      read_at: null,
+    })),
+    { onConflict: "recipient_id,type,session_id" },
+  );
+  if (nErr) console.error(`[share-colleague] notify failed session=${id}: ${nErr.message}`);
   return NextResponse.json({ ok: true, grantId: row.id }, { status: 201 });
 }
 
@@ -118,8 +124,12 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const limited = rateLimit(req, { id: "call-share-colleague-write", windowMs: 60_000, max: 20 });
   if (limited) return limited;
   const { id } = await params;
-  const g = await open(req, id);
-  if ("res" in g) return g.res;
+  // Taking back one's own share doesn't need the call to still be open to you (review 2026-11-30: a manager moved off
+  // the rep's team couldn't revoke the shares they'd made). The grant itself is the proof: the caller made it, in
+  // their company.
+  const ctx = await resolveApiAuth(req);
+  if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  const g = { ctx, admin: createAdminClient() };
   const body = await readBody(req, Del);
   if (body instanceof NextResponse) return body;
   let grant;

@@ -28,6 +28,10 @@ vi.mock("@/lib/supabase/admin", () => ({
       b.in = () => Promise.resolve({ data: [{ id: "u2", full_name: "Sam" }], error: null });
       b.eq = (c: string, v: unknown) => (st.eqs.push([table, c, v]), b);
       b.maybeSingle = async () => ({ data: table === "profiles" ? { id: "u2", full_name: "Sam", status: "active" } : { id: "g1" }, error: null });
+      b.upsert = async (rows: Array<Record<string, unknown>>, opts: Record<string, unknown>) => {
+        for (const row of rows) st.inserted.push([table, { ...row, _opts: opts }]);
+        return { error: null };
+      };
       b.insert = (row: Record<string, unknown>) => {
         st.inserted.push([table, row]);
         const r = { error: null, select: () => ({ maybeSingle: async () => ({ data: { id: "g1" }, error: null }) }) };
@@ -62,6 +66,9 @@ describe("share a call with a colleague", () => {
     expect(grant).toMatchObject({ company_id: "co1", session_id: "s1", granted_by: "u1", reason: "Listen at 4:10" });
     const bells = st.inserted.filter(([t]) => t === "manager_notifications").map(([, row]) => [row.recipient_id, (row.payload as { role: string }).role]);
     expect(bells).toEqual([["00000000-0000-4000-8000-000000000002", "grantee"], ["rep1", "rep"]]);
+    // A second share of the same call refreshes the notice (unread again) rather than being dropped (review 2026-11-30).
+    const bell = st.inserted.find(([t]) => t === "manager_notifications")![1];
+    expect(bell).toMatchObject({ read_at: null, _opts: { onConflict: "recipient_id,type,session_id" } });
   });
   it("a call the caller can't open can't be shared", async () => {
     st.session = null;
@@ -87,6 +94,11 @@ describe("share a call with a colleague", () => {
     ];
     const j = await (await GET(req("GET"), P)).json();
     expect(j.shares.map((s: { grantId: string }) => s.grantId)).toEqual(["g1"]);
+  });
+  it("the sharer takes their share back even when they can no longer open the call (review 2026-11-30)", async () => {
+    st.session = null;
+    st.grants = [{ id: "00000000-0000-4000-8000-0000000000a1", granteeId: "u2", grantedBy: "u1", active: true, reason: "r", createdAt: "" }];
+    expect((await DELETE(req("DELETE", { grantId: "00000000-0000-4000-8000-0000000000a1" }), P)).status).toBe(200);
   });
   it("only the sharer takes a share back", async () => {
     st.grants = [{ id: "00000000-0000-4000-8000-0000000000a1", granteeId: "u2", grantedBy: "someone-else", active: true, reason: "r", createdAt: "" }];
