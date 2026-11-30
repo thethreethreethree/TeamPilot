@@ -188,3 +188,59 @@ Every source this file summarises was re-opened (R2), not trusted from the summa
 Artifact: https://claude.ai/artifact/Mjq9wJe7QRRRtwyGS3xxZ7 (private).
 
 Not opened: the 760 Gong PNGs by eye (756 not re-OCR'd today); the YouTube link on GSI p.3.
+
+# EVIDENCE — "Macro Mode Off.pdf" (founder, 2026-12-01: "another edit list … based on the recent partner's feedback report")
+
+Phase 0. Source: `/Users/elostate/Downloads/Macro Mode Off.pdf` · 754,848 bytes · 5 pages · opened 2026-12-01 with the Read tool
+(text and each page's rendered image); every page and picture viewed.
+
+| Page | Opened | Proof — a fact from inside |
+|---|---|---|
+| 1 | YES (text + image) | [OBSERVED] "1. Separate tab for recordings"; "Not much edits for Macro Mode Off, since most sections are empty due to having no Data. As we get more data, we'll be able to see if we need particular features or not." |
+| 2 | YES (text + image) | [OBSERVED] "3. This should be the first page, when they open. Take calls section out delete it, then put "Start Session" BUTTON at the bottom of the page." |
+| 3 | YES (text + images) | [OBSERVED] "Pipeline Section — 1. Lets take List section out, but take OPEN, CLOSED WON, CLOSED LOST add it to the top of BOARD SECTION 2. Board and List are similar to each other, they can be combined into 1." |
+| 4 | YES (text + images) | [OBSERVED] "SOURCES SECTION — Take this section out"; "DRIVERS SECTION — Take this section out". |
+| 5 | YES (text only — no picture) | [OBSERVED] "Summary for Pipeline Section: The only tabs remaining should only be Board, Calendar, Forecast"; "TRACKER SECTION — Add a Objection Tracker, what objections are being said during the calls. Which ones are tripping the sales rep over. So they know which objections they need work on." |
+
+## Images, one line each (R3) — 6 pictures across pages 1-4
+
+1. p1 — Calls with Macro Mode off: tiles "REMOTE CALLS 15 · THIS WEEK 2 · WITH AN OUTCOME 1"; "Start a call" / "Start a coaching session" with the "Enroll your voice" banner, Online video / Phone, the line "…transcribe the **prospect** too…" (space present), "Client / campaign (required)", the large gold "Start session" button and "Name the client above, then tap Start session."; below a "Calls" list (Test 1 · Nov 29 · 3:39 · Moses Maniquiz · chip "Not scored: Too little of the rep to score (under 100 words)"; Gong · in progress; New session · Sep 28 with stage chips). A green line separates the start area from the list, enclosing the list.
+2. p2 — Today, with the tab bar "Today · Pipeline · Calls · Recordings" (the Macro Mode tabs): the "1 phone/video call is waiting to be scored" banner; "Hello Moses, what's our to-do list for the day?" with a typed plan ("Today I have a call with John at 9 … Needle movers: close Michelle, book John's second call."), "Plan my day"; "From your pipeline" (Give them a quote… · Test 1; send a follow up email to john · Bangladesh Airways · overdue); "Yesterday — 2 calls."; "Yesterday's Metrics" with NEXT MEETING'S FOCUS "Bangladesh Airways · Tue, Dec 1 — The last call with them has no plan for the next meeting yet", "No scored calls yesterday", five empty bars (Talk / listen, Rate of speech, Tone, Questions, Objection handling) and the glowing "Start Knocking" button.
+3. p3 picture 1 — Pipeline (full tab bar: Calls, Pipeline, Accounts, Engage, Scoreboard, Coaching, Search, Library, Trackers, Market, Training, Protection), view tabs "List · Board · Calendar · Sources · Forecast · Drivers", "My pipeline", "+ New prospect"; tiles OPEN $14,000,000 (3 prospects), CLOSED WON $0, CLOSED LOST $0 — circled in blue; the Ask box; prospect cards Test 1, Bangladesh Airways $7,000,000, Airways $7,000,000.
+4. p3 picture 2 — the Board view: filters Open / Any stage / Any close date / Any account / Any risk / search, "Name this view", "Save view", "Playbook · Stages · Warning limits", "3 deals · 14,000,000"; table DEAL · ACCOUNT · AMOUNT · CLOSE · LAST CALL · NEXT CALL · CONTACTS · RISK · TO DO grouped "proposal (not on the stage list)" and "No stage (not on the stage list)". The founder's blue line marks the top of the board (where the tiles go).
+5. p4 picture 1 — Sources view: "0 of 3 prospects have a source"; table SOURCE · PROSPECTS · OPEN · WON · LOST with "No source set · 3 · 3 · $14,000,000 · 0 · $0 · 0".
+6. p4 picture 2 — Drivers view: TWO identical "Forecast board — Due every Monday" cards (2026 Q3 · 2026 Q4 · 2027 Q1; You · $0 · $0 · Submit · Submit · Set; Download CSV), then "Drivers compare reps: pick 'My team's pipeline' above", Now / 30 days ago / 90 days ago, a table REP · OPEN DEALS · NO NEXT CALL BOOKED · OVERDUE TO-DO (You · 3 · 33% · 33%).
+
+## The edits
+
+- M1 Recordings in their own tab with Macro Mode off too; Calls keeps starting a call (and its tiles).
+- M2 Today is the first page when Remote Sales opens; the Calls tab is deleted; a "Start Session" button at the bottom of Today (where "Start Knocking" is).
+- P1 Pipeline: no List view; the Open / Closed Won / Closed Lost tiles go on top of the Board.
+- P2 Pipeline views left: Board, Calendar, Forecast (Sources and Drivers out).
+- T1 Trackers: an Objection tracker — which objections customers raise on calls, and which ones the rep handles poorly.
+
+## Flags (R3)
+
+- F1 — p2's screenshot carries the Macro Mode tab bar (Today · Pipeline · Calls · Recordings), though the PDF is "Macro Mode Off": M2 is
+  read as the Macro Mode screen it shows. [OBSERVED picture; INFERRED scope]
+- F2 — p4's Drivers view shows the Forecast board TWICE — a display bug. Removing Drivers removes it; the Forecast view is checked
+  for the same. [OBSERVED]
+- F3 — Deleting Calls removes where the Macro Mode switch lives (Calls page); the switch must move, or Macro Mode can't be turned
+  off. [INFERRED from code: RemoteMacroToggle is rendered by RemoteCallsHome]
+- F4 — "Start Session" replaces "Start Knocking" (the door wording flagged 2026-11-30 resolves). [INFERRED]
+- F5 — The Macro Mode pipeline (praised 2026-11-30: "exactly what I wanted") is not changed by P1/P2, which describe the full view's
+  tabs (p3/p4 pictures carry the full tab bar). [INFERRED]
+
+## Not opened
+
+- none — all 5 pages and all 6 pictures were opened and viewed.
+
+## CORRECTION — 2026-12-01 (found while applying "Macro Mode Off.pdf")
+
+The re-verification above and the mission artifact said the door home screen (home-screen-build) is "Not built … gated on
+eight decisions". That was wrong. It IS built: `src/components/sales-coach/doorlog/DoorScreen.tsx` ("page 0 of the Home pager
+(docs/2ND MAIN PANEL DASKBOARD) … three done/target dials (doors → presentations → sold) … the cash box"), first committed in
+205da0cc "reachable door home screen (display) + its data route (Phase 07)" and wired in fca4f910; with MobileHomePager.tsx,
+DoorDial.tsx and StartKnockingButton.tsx. Two founder-directed departures are written in its header: real logged counts (not
+the prototype's +1) and the app's ember accent instead of yellow-400. [OBSERVED in code] The error: the status was taken from
+the spec's own gate (02-decisions.md "STOP") without checking the code — the summary-over-source failure R2 names.

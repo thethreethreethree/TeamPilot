@@ -158,37 +158,7 @@ describe("the pipeline", () => {
     expect(asked).toMatch(/from=.*&to=.*&weeks=8/);
     expect(card.textContent).toMatch(/Open pipeline over 8 weeks: \$500 → \$1,500/);
   });
-  it("Sources shows win and loss by number of calls and deal size; a row below 5 closed deals gives no rate (F20.10)", async () => {
-    const closed = [
-      ...[1, 2, 3, 4].map((i) => ({ ...P(`w${i}`, `Won ${i}`, "won", 1000 * i), callCount: 3 })),
-      { ...P("l1", "Lost 1", "lost", 500), callCount: 3 },
-      { ...P("l2", "Lost 2", "lost", null), callCount: 0 },
-    ];
-    respond({ "/api/coach/remote/prospects": { ...MINE, prospects: [{ ...MINE.prospects[0], callCount: 1 }, ...closed] } });
-    render(<RemotePipeline />);
-    await screen.findByText("Pat Prospect");
-    fireEvent.click(screen.getByRole("button", { name: "Sources" }));
-    const calls = await screen.findByRole("table", { name: "By number of calls" }).catch(() => screen.getByLabelText("By number of calls"));
-    expect(calls.textContent).toContain("2–3 calls");
-    expect(calls.textContent).toMatch(/2–3 calls410?80%/); // 4 won, 1 lost → 80%
-    expect(calls.textContent).toMatch(/No calls01too few to read/);
-    expect(screen.getByText(/4 won, 2 lost · 67% overall/)).toBeTruthy();
-    expect(screen.getByLabelText("By deal size").textContent).toContain("No amount set");
-  });
-  it("Sources shows win rate by what was said: a tracker heard on the deal's calls vs not (F20.10)", async () => {
-    const closed = [
-      ...[1, 2, 3, 4, 5].map((i) => ({ ...P(`w${i}`, `Won ${i}`, "won", 1000), callCount: 2 })),
-      ...[1, 2, 3, 4, 5].map((i) => ({ ...P(`l${i}`, `Lost ${i}`, "lost", 1000), callCount: 2 })),
-    ];
-    const mentions = { w1: ["Pricing"], w2: ["Pricing"], w3: ["Pricing"], w4: ["Pricing"], l1: ["Pricing"] };
-    respond({ "/api/coach/remote/prospects/mentions": { mentions }, "/api/coach/remote/prospects": { ...MINE, prospects: [MINE.prospects[0], ...closed] } });
-    render(<RemotePipeline />);
-    await screen.findByText("Pat Prospect");
-    fireEvent.click(screen.getByRole("button", { name: "Sources" }));
-    const t = await screen.findByLabelText("By what was said");
-    expect(t.textContent).toContain("Pricing");
-    expect(t.textContent).toContain("4–1 · 80%"); // mentioned: 4 won, 1 lost
-    expect(t.textContent).toContain("1–4 · 20%"); // not mentioned
-  });
+  // Founder edits 2026-12-01 ("SOURCES SECTION — Take this section out"): the Sources view and its win/loss breakdown
+  // are off the pipeline; the calculations keep their own tests (winLoss.test.ts) for when they come back.
 });
 

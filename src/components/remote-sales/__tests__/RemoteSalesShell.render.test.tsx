@@ -23,18 +23,18 @@ const tabs = () => screen.getAllByRole("link").map((a) => a.textContent);
 afterEach(cleanup);
 
 describe("RemoteSalesShell tabs", () => {
-  it("a rep in Macro Mode sees Today, Pipeline and Calls only", () => {
+  it("a rep in Macro Mode sees Today, Pipeline and Recordings only", () => {
     macro = true;
     manager = false;
     render(<RemoteSalesShell>x</RemoteSalesShell>);
-    expect(tabs()).toEqual(["Today", "Pipeline", "Calls", "Recordings"]); // Recordings: founder edits 2026-11-30 (E5)
+    expect(tabs()).toEqual(["Today", "Pipeline", "Recordings"]); // founder edits 2026-11-30 (E5) and 2026-12-01 (M2: no Calls tab)
   });
 
-  it("a manager in Macro Mode sees the same three (their team section is on Pipeline)", () => {
+  it("a manager in Macro Mode sees the same (their team section is on Pipeline)", () => {
     macro = true;
     manager = true;
     render(<RemoteSalesShell>x</RemoteSalesShell>);
-    expect(tabs()).toEqual(["Today", "Pipeline", "Calls", "Recordings"]); // Recordings: founder edits 2026-11-30 (E5)
+    expect(tabs()).toEqual(["Today", "Pipeline", "Recordings"]); // founder edits 2026-11-30 (E5) and 2026-12-01 (M2: no Calls tab)
   });
 
   it("with Macro Mode off (or still loading), the full module — Pipeline included", () => {
@@ -42,7 +42,7 @@ describe("RemoteSalesShell tabs", () => {
     for (const m of [false, null]) {
       macro = m;
       render(<RemoteSalesShell>x</RemoteSalesShell>);
-      expect(tabs()).toEqual(["Calls", "Pipeline", "Accounts", "Engage", "Scoreboard", "Search", "Library", "Training"]);
+      expect(tabs()).toEqual(["Calls", "Recordings", "Pipeline", "Accounts", "Engage", "Scoreboard", "Search", "Library", "Training"]); // 2026-12-01 (M1): Recordings
       cleanup();
     }
   });

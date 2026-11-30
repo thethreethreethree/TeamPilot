@@ -10,8 +10,13 @@ vi.mock("@/lib/hooks/useRemoteMacroMode", () => ({ useRemoteMacroMode: () => ({ 
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 
 import { RemoteCallsHome } from "../RemoteCallsHome";
+import { RemoteCallsList } from "../RemoteCallsList";
 
-/** Remote Sales → Calls. Pinned 2026-11-23: lists the calls; a failed OR degraded read says so, never an empty list. */
+/**
+ * Remote Sales → Calls and Recordings. Pinned 2026-11-23: the list asks for phone/video calls; a failed OR degraded read
+ * says so, never an empty list. Founder edits 2026-12-01: Calls is only starting a call (M1), the list and its counts are
+ * Recordings, and Macro Mode always opens Today (M2).
+ */
 const fetchMock = vi.fn();
 const ROW = { id: "s1", clientLabel: "Pat Prospect", context: "phone", status: "ended", startedAt: new Date().toISOString(), endedAt: null, audioDurationSeconds: 300, outcome: null, agentName: "Pat Rep" };
 
@@ -23,66 +28,53 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("remote calls", () => {
+describe("Recordings: the list of calls", () => {
   it("asks for phone/video calls and lists them", async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ sessions: [ROW], isManager: false }) });
-    render(<RemoteCallsHome />);
+    render(<RemoteCallsList heading="Recordings" />);
     expect(await screen.findByText("Pat Prospect")).toBeTruthy();
     expect(fetchMock.mock.calls.map((c) => String(c[0])).find((u) => u.includes("sales-session/list"))).toContain("context=remote");
   });
-
   it("a failed read says so", async () => {
     fetchMock.mockResolvedValue({ ok: false, json: async () => ({}) });
-    render(<RemoteCallsHome />);
+    render(<RemoteCallsList />);
     expect(await screen.findByText(/couldn.t load your calls/i)).toBeTruthy();
   });
-
   it("a degraded read (partial data) is treated as failed, not as the whole list", async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ sessions: [ROW], degraded: true }) });
-    render(<RemoteCallsHome />);
+    render(<RemoteCallsList />);
     expect(await screen.findByText(/couldn.t load your calls/i)).toBeTruthy();
     expect(screen.queryByText("Pat Prospect")).toBeNull();
   });
-
-  it("Macro Mode: the first visit of the day opens Today (the PDF's brain dump), later visits stay on Calls", async () => {
-    nav.macro = true;
+  it("with the counts (Macro Mode off), the at-a-glance tiles count the same rows", async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ sessions: [ROW], isManager: false }) });
+    render(<RemoteCallsList heading="Recordings" tiles />);
+    expect(await screen.findByText("Pat Prospect")).toBeTruthy();
+    expect(screen.getByLabelText("Remote calls at a glance")).toBeTruthy();
+  });
+});
+
+describe("Calls: only starting a call", () => {
+  it("Macro Mode off: start a call, no list here", async () => {
+    render(<RemoteCallsHome />);
+    expect(await screen.findByLabelText("Start a remote call")).toBeTruthy();
+    expect(screen.queryByLabelText("Remote calls")).toBeNull();
+    expect(nav.replace).not.toHaveBeenCalled();
+  });
+  it("Macro Mode on: always opens Today (no Calls tab), every visit", async () => {
+    nav.macro = true;
     render(<RemoteCallsHome />);
     expect(nav.replace).toHaveBeenCalledWith("/dashboard/remote-sales/today");
     cleanup();
     nav.replace.mockClear();
     render(<RemoteCallsHome />);
-    // Founder edits 2026-11-30 (E5): in Macro Mode Calls is for calling — the list lives under Recordings.
-    expect(await screen.findByLabelText("Start a remote call")).toBeTruthy();
-    expect(screen.queryByText("Pat Prospect")).toBeNull();
-    expect(screen.queryByLabelText("Remote calls")).toBeNull();
-    expect(nav.replace).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText("Remote calls at a glance")).toBeNull();
+    expect(nav.replace).toHaveBeenCalledWith("/dashboard/remote-sales/today");
+    expect(screen.queryByLabelText("Start a remote call")).toBeNull();
   });
-
-  it("Macro Mode off: Calls opens as itself, with the at-a-glance tiles", async () => {
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ sessions: [ROW], isManager: false }) });
+  it("while Macro Mode is loading, nothing flashes", async () => {
+    nav.macro = null;
     render(<RemoteCallsHome />);
-    expect(await screen.findByText("Pat Prospect")).toBeTruthy();
+    expect(screen.queryByLabelText("Start a remote call")).toBeNull();
     expect(nav.replace).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Remote calls at a glance")).toBeTruthy();
-  });
-
-  it("Macro Mode: having opened Today already today, Calls stays on Calls (review 2026-11-25)", async () => {
-    nav.macro = true;
-    const { markTodaySeen } = await import("@/lib/coach/remote/todayShown");
-    markTodaySeen(); // what RemoteToday does on open
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ sessions: [ROW], isManager: false }) });
-    render(<RemoteCallsHome />);
-    expect(await screen.findByLabelText("Start a remote call")).toBeTruthy();
-    expect(nav.replace).not.toHaveBeenCalled();
-  });
-
-  it("Recordings (founder edits 2026-11-30, E5): the list of calls, on its own", async () => {
-    const { RemoteCallsList } = await import("../RemoteCallsList");
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ sessions: [ROW], isManager: false }) });
-    render(<RemoteCallsList heading="Recordings" />);
-    expect(await screen.findByText("Pat Prospect")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Recordings" })).toBeTruthy();
   });
 });

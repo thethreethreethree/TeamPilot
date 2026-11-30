@@ -5,6 +5,8 @@ import Link from "next/link";
 import { AlertCircle, CalendarClock, Loader2, Target } from "lucide-react";
 import { outcomeLabel } from "@/lib/coach/v5/outcomeLabels";
 import { RepRoutine } from "./RepRoutine";
+import { StartSessionPanel } from "@/components/sales-coach/StartSessionPanel";
+import { RemoteMacroToggle } from "./RemoteMacroToggle";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { markTodaySeen } from "@/lib/coach/remote/todayShown";
 
@@ -240,6 +242,16 @@ export function RemoteToday() {
           <YesterdaysMetrics metrics={d.yesterdayMetrics} next={d.nextMeeting} />
         </>
       )}
+
+      {/* Founder edits 2026-12-01 (M2): Today is the first page and there's no Calls tab in Macro Mode — "put 'Start
+          Session' BUTTON at the bottom of the page" (it replaces "Start Knocking"). Shown even if the day's numbers
+          failed to load: starting a call never waits on them. */}
+      <section aria-label="Start a call" className="rounded-xl border border-default bg-surface p-4">
+        <h3 className="mb-2 text-sm font-semibold text-primary">Start a call</h3>
+        <StartSessionPanel module="remote_sales" />
+      </section>
+      {/* The Macro Mode switch lived on Calls; with Calls gone it lives here, last on the page. */}
+      {simple && <RemoteMacroToggle />}
     </div>
   );
 }
@@ -248,7 +260,7 @@ const shortDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateStrin
 
 /**
  * Yesterday's Metrics (founder's sketch, 2026-11-30): Next Meeting's Focus, then five skills out of 100 from yesterday's
- * scored calls, then Start Knocking. The sketch's door dials and "$ earned / my goal" are struck out; not built.
+ * scored calls. (Start Knocking became the Start session panel at the bottom of Today, 2026-12-01 M2.) The sketch's door dials and "$ earned / my goal" are struck out; not built.
  */
 function YesterdaysMetrics({ metrics, next }: { metrics: DayRes["yesterdayMetrics"]; next: DayRes["nextMeeting"] }) {
   if (metrics === undefined && next === undefined) return null; // an older server
@@ -318,13 +330,6 @@ function YesterdaysMetrics({ metrics, next }: { metrics: DayRes["yesterdayMetric
         )}
       </div>
 
-      {/* The sketch's oval at the bottom: start the day's calls. */}
-      <Link
-        href="/dashboard/remote-sales"
-        className="mt-5 flex w-full items-center justify-center rounded-xl bg-gradient-to-br from-ember-300 via-ember-400 to-ember-500 px-6 py-4 text-base font-bold tracking-wide text-[#09090B] shadow-[0_0_30px_-6px_rgba(250,204,21,0.7)] transition-all hover:shadow-[0_0_40px_-4px_rgba(250,204,21,0.9)]"
-      >
-        Start Knocking
-      </Link>
     </section>
   );
 }

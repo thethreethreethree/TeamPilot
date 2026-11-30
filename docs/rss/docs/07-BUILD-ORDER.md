@@ -239,6 +239,25 @@ either side it shows no rate. It is labelled as what happened alongside, not pro
 **Not in this phase:** per-tracker filters inside one board (e.g. discovery calls only) and ramp time — the board keeps
 its period and team filters; a tracker's own call types and dates already limit what it counts.
 
+## Phase 18 — Objection tracker (founder "Macro Mode Off.pdf" p.5; picker 2026-12-01 "AI read per call")
+
+"Add a Objection Tracker, what objections are being said during the calls. Which ones are tripping the sales rep over.
+So they know which objections they need work on."
+
+**18a — Read each call's objections.** After a phone or video sales call is transcribed, one AI read lists the
+customer's objections, each as one of a fixed set of types (price, timing, already has a provider, needs to think, not
+the decision maker, no need, trust or risk, other) with the line it was said on, and whether the rep handled it (the
+customer accepted the answer or moved on) or not. Stored per call and transcript version; no customer words are copied
+(the line number points into the transcript), so legal erasure reaches it through the call. A read that can't be used is
+said, never stored as "no objections". The control gate (§3.4) applies as to every AI read.
+
+**18b — The tracker.** On Trackers: per objection type, over 30 or 90 days, how many calls it came up on, how often the rep
+handled it, and the handled rate — weakest first, so the top rows are what to work on. Per rep for managers (their tree);
+a rep sees their own. Each type opens its calls at the line it was said. A "Read recent calls" button reads back calls
+from before it existed (bounded, managers only).
+**Looked at:** a call where the customer says "it's too expensive" and the rep moves on without answering shows under
+Price as not handled, linking to that line.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

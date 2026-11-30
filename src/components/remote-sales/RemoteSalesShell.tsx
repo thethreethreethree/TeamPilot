@@ -15,6 +15,8 @@ import { NotificationBell } from "@/components/sales-coach/NotificationBell";
  */
 const TABS: Array<{ href: string; label: string; who: "all" | "manager" | "admin" }> = [
   { href: "/dashboard/remote-sales", label: "Calls", who: "all" },
+  // Founder edits 2026-12-01 (M1): the calls list has its own tab with Macro Mode off too.
+  { href: "/dashboard/remote-sales/recordings", label: "Recordings", who: "all" },
   { href: "/dashboard/remote-sales/pipeline", label: "Pipeline", who: "all" },
   { href: "/dashboard/remote-sales/accounts", label: "Accounts", who: "all" },
   { href: "/dashboard/remote-sales/engage", label: "Engage", who: "all" },
@@ -37,8 +39,8 @@ const TABS: Array<{ href: string; label: string; who: "all" | "manager" | "admin
 const MACRO_TABS: Array<{ href: string; label: string; who: "all" | "manager" | "admin" }> = [
   { href: "/dashboard/remote-sales/today", label: "Today", who: "all" },
   { href: "/dashboard/remote-sales/pipeline", label: "Pipeline", who: "all" },
-  { href: "/dashboard/remote-sales", label: "Calls", who: "all" },
-  // Founder edits 2026-11-30 (E5): the calls list, out of Calls — "Calls section should only be for the action of calling".
+  // Founder edits 2026-11-30 (E5) and 2026-12-01 (M2): no Calls tab — Today opens first and holds the start of a call;
+  // the calls list is Recordings.
   { href: "/dashboard/remote-sales/recordings", label: "Recordings", who: "all" },
 ];
 
@@ -75,13 +77,13 @@ export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
           <nav className="-mb-px mt-4 flex gap-1 overflow-x-auto" aria-label="Remote Sales sections">
             {tabs.map((t) => {
               // Calls covers a call page; Training covers practising an assignment.
-              // In Macro Mode a call page belongs to Recordings (where the calls are listed); otherwise to Calls.
               const onCall = pathname.startsWith("/dashboard/remote-sales/calls/");
+              // A call page belongs to Recordings (where calls are listed), in and out of Macro Mode (2026-12-01 M1).
               const active =
                 t.href === "/dashboard/remote-sales"
-                  ? pathname === t.href || (onCall && !macro)
+                  ? pathname === t.href
                   : t.href === "/dashboard/remote-sales/recordings"
-                    ? pathname.startsWith(t.href) || (onCall && macro === true)
+                    ? pathname.startsWith(t.href) || onCall
                     : pathname.startsWith(t.href) || (t.label === "Training" && pathname.startsWith("/dashboard/remote-sales/practice"));
               return (
                 <Link

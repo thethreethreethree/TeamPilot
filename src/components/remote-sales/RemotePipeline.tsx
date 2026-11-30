@@ -5,7 +5,6 @@ import { DealAccountContacts, type DealContact, type SuggestedContact } from "./
 import { DealBoard } from "./DealBoard";
 import { DealPlaybook } from "./DealPlaybook";
 import { DealBrief } from "./DealBrief";
-import { DealDrivers } from "./DealDrivers";
 import { AskCalls } from "./AskCalls";
 import { fieldChanges, type HistoryEvent } from "@/lib/coach/remote/revenue/fieldHistory";
 import { DealSplit } from "./DealSplit";
@@ -23,8 +22,7 @@ import { stagesInUse } from "@/lib/coach/remote/stageTraining";
 import { addDays, weekStart } from "@/lib/coach/remote/calendar";
 import { RemoteCalendar } from "./RemoteCalendar";
 import { PromptLibrary } from "./PromptLibrary";
-import { NO_SOURCE, sourceBreakdown, sourcesInUse } from "@/lib/coach/remote/leadSource";
-import { byCallCount, byContactCount, byDealSize, byDuration, byMention, byPower, MIN_CLOSED, overallWinRate, powerOnDeal, winLossCsv, type Band } from "@/lib/coach/remote/winLoss";
+import { sourcesInUse } from "@/lib/coach/remote/leadSource";
 import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, RISK_FIX, withMovedDates } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
@@ -102,7 +100,9 @@ export function RemotePipeline() {
 
   const [tab, setTab] = useState<"open" | "won" | "lost">("open");
   // ?view=forecast (0391): the forecast reminder in the bell opens the board directly.
-  const [view, setView] = useState<"list" | "board" | "calendar" | "sources" | "forecast" | "drivers">(() => (params.get("view") === "forecast" ? "forecast" : "list"));
+  // Founder edits 2026-12-01 (P1/P2): with Macro Mode off the pipeline opens on the Board (List folded into it) and the
+  // views are Board, Calendar and Forecast; Macro Mode keeps its own simple list (praised 2026-11-30).
+  const [view, setView] = useState<"list" | "board" | "calendar" | "forecast">(() => (params.get("view") === "forecast" ? "forecast" : "board"));
   // The company's stage list (0371). A failed read leaves stage names as free text, and says so on the board.
   const [stages, setStages] = useState<Stage[] | null>(null);
   const [stagesFailed, setStagesFailed] = useState(false);
@@ -122,7 +122,8 @@ export function RemotePipeline() {
   const [whose, setWhose] = useState<string>("mine");
   useEffect(() => {
     if (simple) setView("list");
-  }, [simple]);
+    else if (macro === false) setView((v) => (v === "list" ? "board" : v));
+  }, [simple, macro]);
   // The bell's forecast reminder links here from the same page (review 2026-11-27): follow the URL when it changes.
   const viewParam = params.get("view");
   useEffect(() => {
@@ -175,9 +176,34 @@ export function RemotePipeline() {
   const goTo = (id: string) => {
     const p = data?.prospects.find((x) => x.id === id);
     if (p) setTab(p.status);
-    setView("list");
+    // Macro Mode opens a deal in its list; otherwise on the Board, where the deal's panel opens above it (P1).
+    setView(simple ? "list" : "board");
     open(id);
   };
+  // The deal open on the Board (P1): one of this pipeline's deals, or one you co-own.
+  const boardSelected = selected ? (data?.prospects.find((x) => x.id === selected) ?? data?.coOwned?.find((x) => x.id === selected) ?? null) : null;
+  const tiles = (
+    <div role="tablist" aria-label="Pipeline stages" className="grid grid-cols-3 gap-2">
+      {([
+        ["open", "Open"],
+        ["won", "Closed Won"],
+        ["lost", "Closed Lost"],
+      ] as const).map(([k, label]) => (
+        <button
+          key={k}
+          role="tab"
+          type="button"
+          aria-selected={tab === k}
+          onClick={() => setTab(k)}
+          className={`rounded-xl border p-3 text-left transition-colors ${tab === k ? "border-brand bg-brand/10" : "border-default bg-surface hover:border-brand/60"}`}
+        >
+          <p className="text-[11px] uppercase tracking-wider text-muted">{label}</p>
+          <p className="mt-0.5 text-lg font-semibold tabular-nums text-primary">{data ? money(data.totals[k].amount) : "—"}</p>
+          <p className="text-[11px] text-secondary">{data ? `${data.totals[k].count} ${data.totals[k].count === 1 ? "prospect" : "prospects"}${data.totalsByShare ? " · your share" : ""}` : ""}</p>
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <SimpleView.Provider value={simple}>
@@ -206,7 +232,7 @@ export function RemotePipeline() {
             </select>
           )}
           {!simple && <div role="group" aria-label="View" className="inline-flex overflow-hidden rounded-lg border border-default">
-            {(isManager ? (["list", "board", "calendar", "sources", "forecast", "drivers"] as const) : (["list", "board", "calendar", "sources", "forecast"] as const)).map((v) => (
+            {(["board", "calendar", "forecast"] as const).map((v) => (
               <button
                 key={v}
                 type="button"
@@ -214,7 +240,7 @@ export function RemotePipeline() {
                 onClick={() => setView(v)}
                 className={`px-2.5 py-1.5 text-xs ${view === v ? "bg-brand/15 font-semibold text-primary" : "bg-surface text-secondary hover:text-primary"}`}
               >
-                {v === "list" ? "List" : v === "board" ? "Board" : v === "calendar" ? "Calendar" : v === "sources" ? "Sources" : v === "drivers" ? "Drivers" : "Forecast"}
+                {v === "board" ? "Board" : v === "calendar" ? "Calendar" : "Forecast"}
               </button>
             ))}
           </div>}
@@ -238,25 +264,39 @@ export function RemotePipeline() {
           <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading pipeline…</p>
         ) : (
           <>
+            {/* P1: the List's Open / Closed Won / Closed Lost on top of the Board (a tile sets the board's status), then
+                the Ask box, then the deal you opened, then the board. */}
+            {tiles}
+            {data.prospects.length > 0 && <AskPipeline key={whose} scope={whose} onOpen={goTo} />}
+            {boardSelected && (
+              <section aria-label="Deal" className="rounded-xl border border-brand bg-surface p-1">
+                <ProspectDetail id={boardSelected.id} listed={boardSelected} onChanged={() => void load()} onClose={() => open(null)} />
+              </section>
+            )}
             {stagesFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s stage list; stages are grouped by name.</p>}
-            <DealBoard key={whose} deals={data.prospects} stages={stages} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={goTo} repName={whose !== "mine" ? nameOf : null} today={today()} />
-          </>
-        )
-      ) : view === "drivers" ? (
-        failed ? (
-          <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline. Refresh to try again.</p>
-        ) : !data ? (
-          <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading pipeline…</p>
-        ) : (
-          <>
-            {whose === "mine" && <p className="text-xs text-secondary">Drivers compare reps: pick “My team&apos;s pipeline” above.</p>}
-            <DealDrivers key={whose} deals={data.prospects} whose={whose} nameOf={(id) => (id === data.viewerId ? "You" : nameOf(id))} today={today()} />
+            <DealBoard key={whose} deals={data.prospects} stages={stages} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={goTo} repName={whose !== "mine" ? nameOf : null} today={today()} status={tab} onStatusChange={(st) => { if (st) setTab(st); }} />
+            {/* 0395: deals you co-own, read only — on the Board now that the List is folded into it. */}
+            {whose === "mine" && (data.coOwned?.length ?? 0) > 0 && (
+              <section aria-label="Deals you co-own" className="rounded-xl border border-dashed border-default p-2">
+                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">Deals you co-own</p>
+                <ul className="flex flex-wrap gap-2 text-xs">
+                  {(data.coOwned ?? []).map((c) => {
+                    const mine = c.split?.find((x) => x.userId === data.viewerId)?.pct;
+                    return (
+                      <li key={c.id}>
+                        <button type="button" onClick={() => open(selected === c.id ? null : c.id)} className="text-primary hover:underline">
+                          {c.name ?? "Unnamed deal"} <span className="text-muted">{c.status}{c.amount !== null ? ` · ${money(c.amount)}` : ""}{mine ? ` · your share ${mine}%` : ""}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
           </>
         )
       ) : view === "calendar" ? (
         <RemoteCalendar key={whose} scope={whose} nameOf={nameOf} onOpenProspect={goTo} />
-      ) : view === "sources" ? (
-        <SourcesView key={whose} whose={whose} prospects={data?.prospects ?? null} failed={failed} onOpen={goTo} />
       ) : view === "forecast" ? (
         <>
           {data && (
@@ -277,26 +317,7 @@ export function RemotePipeline() {
         </>
       ) : (
         <>
-      <div role="tablist" aria-label="Pipeline stages" className="grid grid-cols-3 gap-2">
-        {([
-          ["open", "Open"],
-          ["won", "Closed Won"],
-          ["lost", "Closed Lost"],
-        ] as const).map(([k, label]) => (
-          <button
-            key={k}
-            role="tab"
-            type="button"
-            aria-selected={tab === k}
-            onClick={() => setTab(k)}
-            className={`rounded-xl border p-3 text-left transition-colors ${tab === k ? "border-brand bg-brand/10" : "border-default bg-surface hover:border-brand/60"}`}
-          >
-            <p className="text-[11px] uppercase tracking-wider text-muted">{label}</p>
-            <p className="mt-0.5 text-lg font-semibold tabular-nums text-primary">{data ? money(data.totals[k].amount) : "—"}</p>
-            <p className="text-[11px] text-secondary">{data ? `${data.totals[k].count} ${data.totals[k].count === 1 ? "prospect" : "prospects"}${data.totalsByShare ? " · your share" : ""}` : ""}</p>
-          </button>
-        ))}
-      </div>
+      {tiles}
 
       {!simple && data && data.prospects.length > 0 && <AskPipeline key={whose} scope={whose} onOpen={goTo} />}
 
@@ -1015,215 +1036,6 @@ function StagePractice({ prospectId }: { prospectId: string }) {
         ))}
       </ul>
       {err && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
-    </div>
-  );
-}
-
-/**
- * Pipeline → Sources (2026-11-23; 0313). Deals by where they came from, for the pipeline in view ("Whose pipeline"):
- * prospects, open value, won and lost, and the win rate on closed deals (none until a source has one).
- */
-function SourcesView({ whose, prospects, failed, onOpen }: { whose: string; prospects: Prospect[] | null; failed: boolean; onOpen: (id: string) => void }) {
-  if (failed) return <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline. Refresh to try again.</p>;
-  if (!prospects)
-    return (
-      <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading pipeline…
-      </p>
-    );
-  if (prospects.length === 0) return <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-secondary">No prospects yet.</p>;
-  const rows = sourceBreakdown(prospects);
-  const withSource = prospects.filter((p) => p.source && p.source.trim()).length;
-  return (
-    <section aria-label="Deals by lead source" className="space-y-2">
-      <p className="text-xs text-secondary">
-        {withSource} of {prospects.length} {prospects.length === 1 ? "prospect has" : "prospects have"} a source. Set one on a prospect, or when you add it.
-      </p>
-      <div className="overflow-x-auto rounded-xl border border-default bg-surface">
-        <table className="w-full text-left text-xs">
-          <thead className="text-[10px] uppercase tracking-wide text-muted">
-            <tr>
-              <th className="px-3 py-2 font-medium">Source</th>
-              <th className="px-3 py-2 text-right font-medium">Prospects</th>
-              <th className="px-3 py-2 text-right font-medium">Open</th>
-              <th className="px-3 py-2 text-right font-medium">Won</th>
-              <th className="px-3 py-2 text-right font-medium">Lost</th>
-              <th className="px-3 py-2 text-right font-medium">Win rate</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.source} className="border-t border-default">
-                <td className={`px-3 py-2 ${r.source === NO_SOURCE ? "italic text-muted" : "font-medium text-primary"}`}>{r.source}</td>
-                <td className="px-3 py-2 text-right tabular-nums text-primary">{r.prospects}</td>
-                <td className="px-3 py-2 text-right tabular-nums text-secondary">
-                  {r.open} · {money(r.openAmount)}
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums text-secondary">
-                  {r.won} · {money(r.wonAmount)}
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums text-secondary">{r.lost}</td>
-                <td className="px-3 py-2 text-right tabular-nums text-primary">{r.winRate === null ? "—" : `${Math.round(r.winRate * 100)}%`}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-[11px] text-muted">Win rate counts closed deals only (won ÷ won + lost); “—” means none have closed yet.</p>
-      <WinLossBreakdown whose={whose} prospects={prospects} onOpen={onOpen} />
-    </section>
-  );
-}
-
-/**
- * Win/loss by how deals ran (F20.10, 2026-11-26; winLoss.ts): by how many calls a deal had and by its size, for the
- * pipeline in view. A rate needs MIN_CLOSED closed deals in its row; below that the row shows its counts only.
- */
-function WinLossBreakdown({ whose, prospects, onOpen }: { whose: string; prospects: Prospect[]; onOpen: (id: string) => void }) {
-  const ps = prospects.map((p) => ({
-    id: p.id, status: p.status, amount: p.amount, callCount: p.callCount,
-    // Revenue Phase 4 (Gong F20.10): contacts, power in the deal, time to close.
-    contacts: p.contacts ?? 0, createdAt: p.createdAt, closedAt: p.closedAt ?? null, powerOnDeal: powerOnDeal(p.signals?.contacts),
-  }));
-  const all = overallWinRate(ps);
-  // What was said on each closed deal's calls — read on demand, through the person's own access (mentions route).
-  const [mentions, setMentions] = useState<{ mentions: Record<string, string[]>; withCalls: Set<string> | null } | null | "failed">(null);
-  const hasClosed = all.won + all.lost > 0;
-  // Refetch when the set of closed deals changes (a deal marked won or lost), not on every render.
-  const closedKey = ps.filter((p) => p.status !== "open").map((p) => `${p.id}:${p.status}`).sort().join(",");
-  useEffect(() => {
-    if (!hasClosed) return;
-    let live = true;
-    fetch(`/api/coach/remote/prospects/mentions${whose === "mine" ? "" : `?repId=${encodeURIComponent(whose)}`}`)
-      .then(async (r) => {
-        if (!r.ok) throw new Error(String(r.status));
-        const j = (await r.json()) as { mentions?: Record<string, string[]>; withCalls?: string[] };
-        return { mentions: j.mentions ?? {}, withCalls: Array.isArray(j.withCalls) ? new Set(j.withCalls) : null };
-      })
-      .then((m) => live && setMentions(m))
-      .catch(() => live && setMentions("failed"));
-    return () => {
-      live = false;
-    };
-  }, [whose, hasClosed, closedKey]);
-  // Each row opens its closed deals (F20.10); one open at a time.
-  const [opened, setOpened] = useState<string | null>(null);
-  const byId = new Map(prospects.map((p) => [p.id, p]));
-  if (!hasClosed) return null;
-  const sections = [
-    { breakdown: "By number of calls", rows: byCallCount(ps) },
-    { breakdown: "By deal size", rows: byDealSize(ps, money) },
-    { breakdown: "By contacts on the deal", rows: byContactCount(ps) },
-    { breakdown: "By seniority on the deal", rows: byPower(ps) },
-    { breakdown: "By time to close", rows: byDuration(ps) },
-  ];
-  const download = () => {
-    const blob = new Blob([winLossCsv(sections)], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "win-loss.csv";
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-  const dealsOf = (ids: string[]) => (
-    <ul className="flex flex-wrap gap-1.5 py-1">
-      {ids.map((id) => {
-        const p = byId.get(id);
-        return (
-          <li key={id}>
-            <button type="button" onClick={() => onOpen(id)} className="rounded-full border border-default px-2 py-0.5 text-[11px] text-primary hover:border-brand">
-              {p?.name || "Unnamed deal"} · {p?.status === "won" ? "won" : "lost"}
-            </button>
-          </li>
-        );
-      })}
-    </ul>
-  );
-  const table = (title: string, rows: Band[]) => (
-    <div className="overflow-x-auto rounded-xl border border-default bg-surface" aria-label={title}>
-      <table className="w-full text-left text-xs">
-        <thead className="text-[10px] uppercase tracking-wide text-muted">
-          <tr>
-            <th className="px-3 py-2 font-medium">{title}</th>
-            <th className="px-3 py-2 text-right font-medium">Won</th>
-            <th className="px-3 py-2 text-right font-medium">Lost</th>
-            <th className="px-3 py-2 text-right font-medium">Win rate</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => {
-            const key = `${title}|${r.label}`;
-            return (
-              <Fragment key={r.label}>
-                <tr className="border-t border-default">
-                  <td className="px-3 py-2 text-primary">
-                    <button type="button" aria-expanded={opened === key} onClick={() => setOpened(opened === key ? null : key)} className="text-left underline-offset-2 hover:underline">
-                      {r.label}
-                    </button>
-                  </td>
-                  <td className="px-3 py-2 text-right tabular-nums text-secondary">{r.won}</td>
-                  <td className="px-3 py-2 text-right tabular-nums text-secondary">{r.lost}</td>
-                  <td className="px-3 py-2 text-right tabular-nums text-primary">{r.winRate === null ? <span className="text-muted">too few to read</span> : `${Math.round(r.winRate * 100)}%`}</td>
-                </tr>
-                {opened === key && (
-                  <tr>
-                    <td colSpan={4} className="px-3 pb-2">{dealsOf(r.ids)}</td>
-                  </tr>
-                )}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-  return (
-    <div className="space-y-2 pt-2" aria-label="Win and loss by how deals ran">
-      <p className="text-xs font-semibold text-primary">
-        Win and loss by how deals ran · {all.won} won, {all.lost} lost{all.winRate !== null ? ` · ${Math.round(all.winRate * 100)}% overall` : ""}
-      </p>
-      {sections.map((x) => <Fragment key={x.breakdown}>{table(x.breakdown, x.rows)}</Fragment>)}
-      <button type="button" onClick={download} className="rounded-lg border border-default px-2 py-1 text-[11px] text-secondary hover:text-primary">
-        Download the math (CSV)
-      </button>
-      {mentions === "failed" ? (
-        <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load what was said on these deals.</p>
-      ) : mentions === null ? (
-        <p className="text-[11px] text-muted">Loading what was said on these deals…</p>
-      ) : (
-        (() => {
-          const rows = byMention(ps, mentions.mentions, 5, mentions.withCalls ?? undefined);
-          if (rows.length === 0) return <p className="text-[11px] text-muted">No tracker was heard on these deals&apos; calls yet.</p>;
-          const rate = (b: Band) => (b.winRate === null ? "too few to read" : `${Math.round(b.winRate * 100)}%`);
-          return (
-            <div className="overflow-x-auto rounded-xl border border-default bg-surface" aria-label="By what was said">
-              <table className="w-full text-left text-xs">
-                <thead className="text-[10px] uppercase tracking-wide text-muted">
-                  <tr>
-                    <th className="px-3 py-2 font-medium">Tracker heard on the deal&apos;s calls</th>
-                    <th className="px-3 py-2 text-right font-medium">Mentioned</th>
-                    <th className="px-3 py-2 text-right font-medium">Not mentioned</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.tracker} className="border-t border-default">
-                      <td className="px-3 py-2 text-primary">{r.tracker}</td>
-                      <td className="px-3 py-2 text-right tabular-nums text-secondary">{r.mentioned.won}–{r.mentioned.lost} · {rate(r.mentioned)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums text-secondary">{r.notMentioned.won}–{r.notMentioned.lost} · {rate(r.notMentioned)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          );
-        })()
-      )}
-      <p className="text-[11px] text-muted">
-        Closed deals only. A rate shows once a row has {MIN_CLOSED} closed deals. Deal sizes are thirds of this pipeline&apos;s own closed deals.
-        &ldquo;By what was said&rdquo; compares only deals with a call you can listen to.
-      </p>
     </div>
   );
 }

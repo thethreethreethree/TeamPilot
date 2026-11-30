@@ -103,3 +103,15 @@ Pipeline: no change ("exactly what I wanted"). Each edit, with Macro Mode on:
 | E7 | Today / Pipeline / Calls take about a second | The Macro tabs are prefetched in full, and Remote Sales gets a loading screen, so a tap switches at once. |
 
 Open (founder): "Start Knocking" is door wording on a phone/video screen — built as written (AMD-012); a different label is one word to change.
+
+## Founder edits, 2026-12-01 ("Macro Mode Off.pdf", from the partners' feedback; evidence in EVIDENCE.md)
+
+| # | Edit (founder's words, short) | What changes |
+|---|---|---|
+| M1 | "Separate tab for recordings" (Macro Mode off) | With Macro Mode off, Recordings is a tab too; the list of calls and its at-a-glance counts move there; Calls keeps starting a call. |
+| M2 | "This should be the first page, when they open. Take calls section out delete it, then put 'Start Session' BUTTON at the bottom" | In Macro Mode, Remote Sales opens on Today every time; the Calls tab is gone (Today · Pipeline · Recordings); the bottom of Today holds the start-a-call panel with its Start session button (it replaces "Start Knocking"); the Macro Mode switch moves to Today. |
+| P1 | "take List section out, but take OPEN, CLOSED WON, CLOSED LOST add it to the top of BOARD"; "Board and List … combined into 1" | With Macro Mode off, the pipeline opens on the Board, with the three tiles on top (a tile sets the board's status) and the Ask box under them; a deal opens on the Board. The Macro Mode pipeline (praised 2026-11-30) is unchanged. |
+| P2 | "The only tabs remaining should only be Board, Calendar, Forecast" | Sources and Drivers are taken out. |
+| T1 | "Add a Objection Tracker … which ones are tripping the sales rep … which objections they need work on" | Built as RSS Phase 18 (founder picker "AI read per call"). |
+
+Flags: the PDF's p.2 picture is a Macro Mode screen, so M2 applies to Macro Mode; the Forecast board drew twice in the old Drivers view (checked in Forecast).

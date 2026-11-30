@@ -42,6 +42,14 @@ const ROOT = "src";
 // system).
 const ALLOWLIST = new Map([
   [
+    "src/components/remote-sales/DealDrivers.tsx",
+    "DELIBERATE, founder edits 2026-12-01 (\"Macro Mode Off.pdf\" p.4: \"DRIVERS SECTION — Take this section out\"; p.1: \"As we get more data, we'll be able to see if we need particular features or not\"). Unwired from the pipeline, kept to restore once there is data; its test still guards it.",
+  ],
+  [
+    "src/lib/coach/remote/winLoss.ts",
+    "DELIBERATE, founder edits 2026-12-01 (\"SOURCES SECTION — Take this section out\"; the win/loss breakdown lived inside Sources). Kept for when there is data to judge it by, as the founder said; its tests still guard it.",
+  ],
+  [
     "src/lib/finance/budgetVarianceAlignment.ts",
     "DELIBERATE. A pure TS mirror of migration 0191's period alignment, kept as a regression lock on the SQL — its own docblock says it is not wired into a query path. The 0149 quarter-vs-monthly bug is why it exists.",
   ],

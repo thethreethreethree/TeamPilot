@@ -29,7 +29,9 @@ describe("next call time", () => {
     render(<RemotePipeline />);
     const time = (await screen.findByLabelText("Next call time")) as HTMLInputElement;
     expect(time.value).toBe("15:30");
-    expect(screen.getAllByText(/Next call:/)[0]!.textContent).toMatch(/3:30/);
+    // The Board stands in for the List (founder edits 2026-12-01): its Next call column carries the booked time.
+    const row = (await screen.findAllByText("Acme")).map((e) => e.closest("tr")).find(Boolean)!;
+    expect(row.textContent).toMatch(/3:30/);
     fireEvent.change(time, { target: { value: "09:00" } });
     fireEvent.blur(time);
     await waitFor(() => expect(posts).toContainEqual({ action: "set", kind: "next_call", value: { date: "2026-12-01", time: "09:00" } }));

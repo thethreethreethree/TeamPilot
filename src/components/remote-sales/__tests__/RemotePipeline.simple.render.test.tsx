@@ -59,6 +59,9 @@ describe("pipeline in Macro Mode", () => {
     render(<RemotePipeline />);
     await screen.findByText("Acme");
     expect(screen.getByRole("group", { name: "View" })).toBeTruthy();
-    expect(screen.getByText(/Close:/)).toBeTruthy();
+    // Founder edits 2026-12-01 (P1/P2): the full view opens on the Board (List folded in), with Board, Calendar, Forecast.
+    const views = screen.getAllByRole("button").filter((b) => b.closest('[aria-label="View"]')).map((b) => b.textContent);
+    expect(views).toEqual(["Board", "Calendar", "Forecast"]);
+    expect(screen.getByRole("tablist", { name: "Pipeline stages" })).toBeTruthy();
   });
 });

@@ -3,6 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
 
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
+// Founder edits 2026-12-01 (M2): Today ends with the start-a-call panel and (in Macro Mode) the Macro Mode switch.
+vi.mock("@/components/sales-coach/StartSessionPanel", () => ({ StartSessionPanel: () => <button type="button">Start session</button> }));
+vi.mock("../RemoteMacroToggle", () => ({ RemoteMacroToggle: () => null }));
 
 import { RemoteToday } from "../RemoteToday";
 
@@ -60,5 +63,14 @@ describe("Today", () => {
     render(<RemoteToday />);
     expect(await screen.findByText(/couldn.t load your plan for today/i)).toBeTruthy();
     expect(form()).toBeNull();
+  });
+});
+
+describe("founder edits 2026-12-01 (M2): Start session at the bottom of Today", () => {
+  it("Today ends with the start-a-call panel; Start Knocking is gone", async () => {
+    const { RemoteToday } = await import("../RemoteToday");
+    render(<RemoteToday />);
+    expect(await screen.findByRole("button", { name: "Start session" })).toBeTruthy();
+    expect(screen.queryByText("Start Knocking")).toBeNull();
   });
 });

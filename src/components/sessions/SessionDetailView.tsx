@@ -542,12 +542,13 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         }
       />
       <div className="flex-1 overflow-y-auto px-4 py-6 max-w-md mx-auto w-full space-y-5 bg-base">
+        {/* Founder edits 2026-12-01 (M1/M2): calls are listed under Recordings; in Macro Mode a call starts from Today. */}
         <Link
-          href={module === "remote_sales" ? "/dashboard/remote-sales" : "/dashboard/sales-coach/sessions"}
+          href={module !== "remote_sales" ? "/dashboard/sales-coach/sessions" : macroOn && session?.status === "active" ? "/dashboard/remote-sales/today" : "/dashboard/remote-sales/recordings"}
           className="inline-flex items-center gap-1.5 text-xs text-secondary hover:text-primary"
         >
           <ArrowLeft className="w-3.5 h-3.5" aria-hidden />
-          {module === "remote_sales" ? "Back to calls" : "Back to sessions"}
+          {module !== "remote_sales" ? "Back to sessions" : macroOn && session?.status === "active" ? "Back to Today" : "Back to recordings"}
         </Link>
         {/* 0337 (F33.8): a company phrase hid this call — the database refuses it to anyone but its rep and admins,
             so for them `session` is null here; the notice says why. Renders nothing when the call isn't hidden. */}

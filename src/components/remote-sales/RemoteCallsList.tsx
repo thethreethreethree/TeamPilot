@@ -27,7 +27,7 @@ export type CallRow = {
 
 const mmss = (s: number | null) => (s == null ? "—" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
 
-export function RemoteCallsList({ heading = "Calls", onRows }: { heading?: string; onRows?: (rows: CallRow[]) => void }) {
+export function RemoteCallsList({ heading = "Calls", onRows, tiles = false }: { heading?: string; onRows?: (rows: CallRow[]) => void; tiles?: boolean }) {
   const [rows, setRows] = useState<CallRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [isManager, setIsManager] = useState(false);
@@ -52,7 +52,26 @@ export function RemoteCallsList({ heading = "Calls", onRows }: { heading?: strin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The at-a-glance counts (founder edits 2026-12-01 M1: with the list on Recordings), from the same rows.
+  const weekAgo = Date.now() - 7 * 86_400_000;
+  const glance = [
+    { k: "Remote calls", v: rows ? rows.length : "—" },
+    { k: "This week", v: rows ? rows.filter((r) => Date.parse(r.startedAt) >= weekAgo).length : "—" },
+    { k: "With an outcome", v: rows ? rows.filter((r) => r.outcome).length : "—" },
+  ];
+
   return (
+    <div className="space-y-6">
+      {tiles && (
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Remote calls at a glance">
+          {glance.map((t) => (
+            <div key={t.k} className="rounded-xl border border-default bg-surface p-4">
+              <p className="text-[11px] uppercase tracking-wider text-muted">{t.k}</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-primary">{t.v}</p>
+            </div>
+          ))}
+        </section>
+      )}
       <section aria-label="Remote calls">
         <h2 className="mb-2 text-sm font-semibold text-primary">{heading}</h2>
         {failed ? (
@@ -96,5 +115,6 @@ export function RemoteCallsList({ heading = "Calls", onRows }: { heading?: strin
           </ul>
         )}
       </section>
+    </div>
   );
 }

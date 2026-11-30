@@ -59,7 +59,8 @@ describe("Macro Mode on: the call page (founder edits 2026-11-30)", () => {
     stub("active");
     const { SessionDetailView } = await import("../SessionDetailView");
     render(<SessionDetailView module="remote_sales" />);
-    await screen.findByText("Back to calls");
+    // 2026-12-01 (M2): no Calls tab in Macro Mode — the rep's live call goes back to Today.
+    expect((await screen.findByText("Back to Today")).closest("a")?.getAttribute("href")).toBe("/dashboard/remote-sales/today");
     expect(screen.queryByText("TRANSCRIPT")).toBeNull();
     expect(screen.queryByText("TRACKER-CHIPS")).toBeNull();
     for (const p of ["ACCESS-GRANTS", "SHARE-COLLEAGUE", "PRIVATE-TOGGLE"]) expect(screen.queryByText(p)).toBeNull();

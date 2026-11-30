@@ -23,6 +23,8 @@ const money = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits
 const short = (s: string | null | undefined) => (s ? new Date(s.length === 10 ? `${s}T12:00:00Z` : s).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—");
 const field = "rounded-lg border border-default bg-surface px-2 py-1 text-xs text-primary";
 
+const clockOf = (hm: string) => new Date(`2000-01-01T${hm}:00`).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
 export function DealBoard({
   deals,
   stages,
@@ -31,6 +33,8 @@ export function DealBoard({
   onOpen,
   repName,
   today,
+  status,
+  onStatusChange,
 }: {
   deals: BoardDeal[];
   stages: Stage[] | null;
@@ -39,8 +43,20 @@ export function DealBoard({
   onOpen: (id: string) => void;
   repName: ((id: string) => string | null) | null;
   today: string;
+  /** Founder edits 2026-12-01 (P1): the Open / Closed Won / Closed Lost tiles above the board set its status, and the
+   *  board reports its status back so the right tile stays lit. */
+  status?: "open" | "won" | "lost";
+  onStatusChange?: (s: "open" | "won" | "lost" | undefined) => void;
 }) {
-  const [f, setF] = useState<BoardFilters>({ status: "open" });
+  const [f, setF] = useState<BoardFilters>({ status: status ?? "open" });
+  useEffect(() => {
+    if (status) setF((x) => (x.status === status ? x : { ...x, status }));
+  }, [status]);
+  useEffect(() => {
+    onStatusChange?.(f.status as "open" | "won" | "lost" | undefined);
+    // onStatusChange is the parent's setter; report only when the board's own status changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [f.status]);
   const [views, setViews] = useState<Array<{ name: string; filters: BoardFilters }> | null>(null);
   const [viewsFailed, setViewsFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -236,7 +252,8 @@ export function DealBoard({
                         <td className="px-3 py-2 text-right tabular-nums text-primary">{d.amount !== null ? money(d.amount) : "—"}</td>
                         <td className={`px-3 py-2 ${overdueClose ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>{short(d.closeDate)}</td>
                         <td className="px-3 py-2 text-secondary">{short(d.lastCallAt)}</td>
-                        <td className="px-3 py-2 text-secondary">{short(d.nextCallDate)}</td>
+                        {/* The booked time too (0325), now the Board stands in for the List (founder edits 2026-12-01). */}
+                        <td className="px-3 py-2 text-secondary">{short(d.nextCallDate)}{d.nextCallDate && (d as { nextCallTime?: string | null }).nextCallTime ? ` · ${clockOf((d as { nextCallTime?: string | null }).nextCallTime!)}` : ""}</td>
                         <td className="px-3 py-2 text-right tabular-nums text-secondary">{d.contacts ?? 0}</td>
                         <td className="px-3 py-2">
                           {risk.level === "ok" ? <span className="text-muted">—</span> : (
