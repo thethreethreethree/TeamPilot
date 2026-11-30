@@ -263,6 +263,8 @@ const ALLOWLIST = new Map([
   ["company_redaction_settings.insert", "0404 written only by the settings route (service role) after its company-admin check."],
   ["company_redaction_settings.update", "0404 §3.1 append-only (DB rule): a change is a new row."],
   ["company_redaction_settings.delete", "0404 §3.1 append-only (DB rule)."],
+  ["deal_warning_limits.update", "0407 §3.1 append-only (DB rule): a change is a new row."],
+  ["deal_warning_limits.delete", "0407 §3.1 append-only (DB rule)."],
   ["webhook_send_claims.select", "0384 the webhook sender's claim, read by nobody through the API (service role only)."],
   ["webhook_send_claims.insert", "0384 written only by the webhook send cron (service role): the claim before a send."],
   ["webhook_send_claims.update", "0384 §3.1 append-only (DB rule)."],

@@ -695,10 +695,11 @@ founder decision, 12 open and buildable now.
       F15.19 scores in the API; F26.6 recommended contacts (people heard on an account's calls, not on the deal);
       F13.11 cited battlecard / FAQ from Market; F31.3 coaching, library and to-do APIs; F24.7 flows in the API; F13.12
       deep Ask over more than 10 calls (needs a cost cap); F33.10 per-key IP allow-list; F34.3 API vs export help.
-- [ ] 2026-11-27 · gong-p3 · FOUNDER DECISION: F1.9 one person in several companies; F2.9 sandbox companies; F7.3 / F7.4
-      / F7.7 recording notice and opt-out (D11, legal wording); F9.11 / F9.12 / F9.14 customer share links, view
-      tracking, embeds; F20.12 several owners and splits (R9); F33.4 PHI redaction; F11.6 / F14.3 / F28.1–F28.6 AI
-      credits and quotas (pricing); F35.1 / F35.2 / F35.4 commercial model.
+- [ ] 2026-11-27 · gong-p3 · FOUNDER DECISION: F1.9 one person in several companies; F7.3 / F7.4 / F7.7 recording
+      notice and opt-out (D11, legal wording); F11.6 / F14.3 / F28.2–F28.6 AI credits and quotas (pricing); F35.1 /
+      F35.2 / F35.4 commercial model. (Decided and built since, by founder pickers 2026-11-28/29: F2.9 sandbox,
+      F9.11 / F9.12 / F9.14 share links, views, embeds — switched off until D11; F20.12 splits; F33.4 health-detail
+      redaction; F28.1 the AI usage meter, counts only — gap scan 2026-11-30.)
 
 ## Filed by the deal-flow batch (2026-11-27: field history, meeting prep, forecast due day)
 

@@ -27,20 +27,46 @@ export const MIN_CONTACTS = 2; // fewer people than this on a deal ...
 export const FEW_CONTACTS_AFTER_DAYS = 14; // ... once it has been open this long
 export const CLOSE_WINDOW_DAYS = 30; // "no power" and "no pricing" look at deals closing within this many days
 
-export const RISK_WORDS: Record<RiskReason, string> = {
-  no_next_call: "No next call booked",
-  missed_next_call: "Booked call date passed, no call since",
-  gone_quiet: `No call in ${QUIET_DAYS}+ days`,
-  overdue_todo: "Overdue to-do",
-  cooled: "Customer cooled on the last call",
-  past_close_date: "Expected close date passed",
-  ghosted: `Customer hasn't spoken on a call in ${GHOSTED_DAYS}+ days`,
-  few_contacts: `Fewer than ${MIN_CONTACTS} contacts on the deal`,
-  no_power: "No director, VP or C-level contact active near close",
-  no_pricing: "Price hasn't come up and close is near",
-  stalled: "Longer in this stage than its limit",
-  no_amount: "No deal amount",
+/**
+ * A company's warning limits (R4, 0407; Gong F20.5): each is a company setting, these constants the defaults when it
+ * has set none. One shape, passed to dealRisk by every caller — the board, the panel, Ask, the nightly record.
+ */
+export type RiskLimits = { quietDays: number; ghostedDays: number; minContacts: number; fewContactsAfterDays: number; closeWindowDays: number };
+export const DEFAULT_RISK_LIMITS: RiskLimits = {
+  quietDays: QUIET_DAYS,
+  ghostedDays: GHOSTED_DAYS,
+  minContacts: MIN_CONTACTS,
+  fewContactsAfterDays: FEW_CONTACTS_AFTER_DAYS,
+  closeWindowDays: CLOSE_WINDOW_DAYS,
 };
+/** The bounds a company's limits are kept in (the database checks the same). */
+export const RISK_LIMIT_BOUNDS: Record<keyof RiskLimits, [number, number]> = {
+  quietDays: [1, 365],
+  ghostedDays: [1, 365],
+  minContacts: [1, 20],
+  fewContactsAfterDays: [0, 365],
+  closeWindowDays: [1, 365],
+};
+
+/** Each warning in words, at a company's limits. */
+export function riskWords(l: RiskLimits = DEFAULT_RISK_LIMITS): Record<RiskReason, string> {
+  return {
+    no_next_call: "No next call booked",
+    missed_next_call: "Booked call date passed, no call since",
+    gone_quiet: `No call in ${l.quietDays}+ days`,
+    overdue_todo: "Overdue to-do",
+    cooled: "Customer cooled on the last call",
+    past_close_date: "Expected close date passed",
+    ghosted: `Customer hasn't spoken on a call in ${l.ghostedDays}+ days`,
+    few_contacts: `Fewer than ${l.minContacts} contacts on the deal`,
+    no_power: "No director, VP or C-level contact active near close",
+    no_pricing: "Price hasn't come up and close is near",
+    stalled: "Longer in this stage than its limit",
+    no_amount: "No deal amount",
+  };
+}
+/** The words at the default limits (callers that don't have a company's). */
+export const RISK_WORDS: Record<RiskReason, string> = riskWords();
 
 /** What to do about each warning (the deal panel's Warnings tab; Gong F20.5 pairs each warning with a mitigation). */
 export const RISK_FIX: Record<RiskReason, string> = {
@@ -89,14 +115,14 @@ const dayOf = (iso: string) => iso.slice(0, 10);
 
 /** Why an OPEN deal may slip, and how much: two or more of the first six reasons = at risk; one = watch. A missing
  *  amount is a data gap, shown but never enough on its own to call a deal at risk. `today` is the viewer's YYYY-MM-DD. */
-export function dealRisk(p: P, today: string): { level: RiskLevel; reasons: RiskReason[] } {
+export function dealRisk(p: P, today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS): { level: RiskLevel; reasons: RiskReason[] } {
   if (p.status !== "open") return { level: "ok", reasons: [] };
   const reasons: RiskReason[] = [];
   const todayMs = Date.parse(`${today}T12:00:00Z`);
   if (!p.nextCallDate) reasons.push("no_next_call");
   else if (p.nextCallDate < today && !(p.lastCallAt && dayOf(p.lastCallAt) >= p.nextCallDate)) reasons.push("missed_next_call");
   const quiet = p.lastCallAt
-    ? todayMs - Date.parse(p.lastCallAt) > QUIET_DAYS * DAY
+    ? todayMs - Date.parse(p.lastCallAt) > limits.quietDays * DAY
     : todayMs - Date.parse(p.createdAt) > NEW_GRACE_DAYS * DAY;
   if (quiet) reasons.push("gone_quiet");
   if (p.nextTodo?.due && p.nextTodo.due < today) reasons.push("overdue_todo");
@@ -110,15 +136,15 @@ export function dealRisk(p: P, today: string): { level: RiskLevel; reasons: Risk
     const daysSince = (iso: string) => (todayMs - Date.parse(iso)) / DAY;
     // Never spoken on any call: measured from when the deal began (it isn't ghosting on day 0, but a month of calls
     // the customer never spoke on is).
-    if ((p.callCount ?? 0) > 0 && daysSince(sig.lastTwoWayAt ?? p.createdAt) > GHOSTED_DAYS) reasons.push("ghosted");
-    if (daysSince(p.createdAt) > FEW_CONTACTS_AFTER_DAYS && sig.contacts.length < MIN_CONTACTS) reasons.push("few_contacts");
+    if ((p.callCount ?? 0) > 0 && daysSince(sig.lastTwoWayAt ?? p.createdAt) > limits.ghostedDays) reasons.push("ghosted");
+    if (daysSince(p.createdAt) > limits.fewContactsAfterDays && sig.contacts.length < limits.minContacts) reasons.push("few_contacts");
     const closeIn = p.closeDate ? (Date.parse(`${p.closeDate}T12:00:00Z`) - todayMs) / DAY : null;
-    if (closeIn !== null && closeIn >= 0 && closeIn <= CLOSE_WINDOW_DAYS) {
+    if (closeIn !== null && closeIn >= 0 && closeIn <= limits.closeWindowDays) {
       // Gong: no Director/VP/C-level active in the window, and at least 75% of the contacts with a known title rank
       // below. Contacts with no known title can't fire it.
       const power = ["c_level", "vp", "director"];
       const known = sig.contacts.filter((c) => c.rank !== "unknown");
-      const activePower = sig.contacts.some((c) => power.includes(c.rank) && c.lastOnCall && daysSince(c.lastOnCall) <= CLOSE_WINDOW_DAYS);
+      const activePower = sig.contacts.some((c) => power.includes(c.rank) && c.lastOnCall && daysSince(c.lastOnCall) <= limits.closeWindowDays);
       if (!activePower && known.length > 0 && known.filter((c) => !power.includes(c.rank)).length / known.length >= 0.75) reasons.push("no_power");
       if (!sig.pricingMentioned) reasons.push("no_pricing");
     }
@@ -146,12 +172,12 @@ export type Forecast = {
   unpriced: number;
 };
 
-export function forecast(prospects: P[], today: string): Forecast {
+export function forecast(prospects: P[], today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS): Forecast {
   const open = prospects.filter((p) => p.status === "open");
   const won = prospects.filter((p) => p.status === "won").length;
   const closed = won + prospects.filter((p) => p.status === "lost").length;
   const openAmount = open.reduce((t, p) => t + (p.amount ?? 0), 0);
-  const atRisk = open.filter((p) => dealRisk(p, today).level === "at_risk");
+  const atRisk = open.filter((p) => dealRisk(p, today, limits).level === "at_risk");
   const atRiskAmount = atRisk.reduce((t, p) => t + (p.amount ?? 0), 0);
   const winRate = closed >= MIN_CLOSED_FOR_FORECAST ? won / closed : null;
   return {

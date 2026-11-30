@@ -5,10 +5,12 @@ import Link from "next/link";
 import { AlertCircle, BookOpen, Bookmark, Plus, Settings2, Trash2, X } from "lucide-react";
 import { parseElements, type Element } from "@/lib/coach/remote/revenue/playbook";
 import { byStage, filterDeals, rollUp, type BoardDeal, type BoardFilters, type ClosePeriod, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
-import { dealRisk, RISK_WORDS } from "@/lib/coach/remote/dealRisk";
+import { dealRisk } from "@/lib/coach/remote/dealRisk";
+import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
+import { WarningLimitsEditor } from "@/components/remote-sales/WarningLimitsEditor";
 
 /**
- * Pipeline → Board (revenue Phase 2, 0371; Gong F20.1 deal boards, F20.13 saved views). The deals in view, filtered by
+ * Pipeline → Board (revenue Phase 2, 0371; Gong F20.1 deal boards; F20.13 in part — personal saved views, no shipped recipe views). The deals in view, filtered by
  * status, stage, close period, account, risk and words; rolled up per stage in the company's order; one row per deal
  * with its account, stage, amount, close date, last and next call, contacts, risk and next to-do. A row opens the deal
  * in the list. Saved views are yours alone. A manager or admin sets the company's stages here.
@@ -45,6 +47,7 @@ export function DealBoard({
   const [viewName, setViewName] = useState("");
   const [editStages, setEditStages] = useState(false);
   const [editPlaybook, setEditPlaybook] = useState(false);
+  const [editLimits, setEditLimits] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   const loadViews = async () => {
@@ -61,7 +64,8 @@ export function DealBoard({
     void loadViews();
   }, []);
 
-  const shown = useMemo(() => filterDeals(deals, f, today), [deals, f, today]);
+  const risk0 = useRiskLimits();
+  const shown = useMemo(() => filterDeals(deals, f, today, risk0.limits), [deals, f, today, risk0.limits]);
   const withPlaybook = deals.some((d) => d.playbook?.length);
   const cols = withPlaybook ? 10 : 9;
   const total = rollUp(shown);
@@ -148,11 +152,15 @@ export function DealBoard({
             <button type="button" onClick={() => setEditStages((v) => !v)} className="inline-flex items-center gap-1 text-secondary hover:text-primary">
               <Settings2 className="h-3.5 w-3.5" aria-hidden /> Stages
             </button>
+            <button type="button" onClick={() => setEditLimits((v) => !v)} className="inline-flex items-center gap-1 text-secondary hover:text-primary">
+              <Settings2 className="h-3.5 w-3.5" aria-hidden /> Warning limits
+            </button>
           </span>
         )}
       </div>
       {msg && <p className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
       {editPlaybook && canEditStages && <PlaybookPicker onSaved={() => { setEditPlaybook(false); onStagesSaved(); }} />}
+      {editLimits && canEditStages && <WarningLimitsEditor onSaved={() => { setEditLimits(false); window.location.reload(); }} />}
       {editStages && canEditStages && <StagesEditor stages={stages} onSaved={() => { setEditStages(false); onStagesSaved(); }} />}
 
       <p className="text-xs text-secondary">
@@ -194,7 +202,7 @@ export function DealBoard({
                     <tr className="border-b border-default"><td colSpan={cols} className="px-3 py-1.5 text-[11px] text-muted">None.</td></tr>
                   )}
                   {g.deals.map((d) => {
-                    const risk = dealRisk(d, today);
+                    const risk = dealRisk(d, today, risk0.limits);
                     const overdueClose = !!d.closeDate && d.closeDate < today && d.status === "open";
                     return (
                       <tr key={d.id} onClick={() => onOpen(d.id)} className="cursor-pointer border-b border-default last:border-0 hover:bg-base/60">
@@ -212,7 +220,7 @@ export function DealBoard({
                         <td className="px-3 py-2 text-right tabular-nums text-secondary">{d.contacts ?? 0}</td>
                         <td className="px-3 py-2">
                           {risk.level === "ok" ? <span className="text-muted">—</span> : (
-                            <span title={risk.reasons.map((x) => RISK_WORDS[x]).join(" · ")} className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${risk.level === "at_risk" ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-base text-secondary"}`}>
+                            <span title={risk.reasons.map((x) => risk0.words[x]).join(" · ")} className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${risk.level === "at_risk" ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-base text-secondary"}`}>
                               <AlertCircle className="h-3 w-3" aria-hidden /> {risk.level === "at_risk" ? "At risk" : "Watch"}
                             </span>
                           )}

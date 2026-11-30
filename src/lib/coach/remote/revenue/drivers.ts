@@ -1,4 +1,4 @@
-import { dealRisk, type RiskReason } from "../dealRisk";
+import { dealRisk, DEFAULT_RISK_LIMITS, type RiskLimits, type RiskReason } from "../dealRisk";
 
 /**
  * Deal drivers (revenue Phase 4; Gong F20.11): for each rep, how many open deals they have and the share with each
@@ -13,8 +13,8 @@ export type Drivers = { rows: DriverRow[]; reasons: RiskReason[]; top: Partial<R
 export const TEAM_WIDE_SHARE = 0.5;
 export const TEAM_WIDE_REPS = 3;
 
-export function dealDrivers(deals: DriverDeal[], today: string): Drivers {
-  return driversOf(deals.filter((d) => d.status === "open").map((d) => ({ repId: d.repId, reasons: dealRisk(d, today).reasons })));
+export function dealDrivers(deals: DriverDeal[], today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS): Drivers {
+  return driversOf(deals.filter((d) => d.status === "open").map((d) => ({ repId: d.repId, reasons: dealRisk(d, today, limits).reasons })));
 }
 
 /**

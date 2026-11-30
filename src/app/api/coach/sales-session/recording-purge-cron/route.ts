@@ -81,6 +81,17 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Purge query failed." }, { status: 500 });
   }
 
+  // Library calls keep their recording (Gong F33.2; gap scan 2026-11-30): a call in any library folder — a rep's own or
+  // the company's — that hasn't been removed is exempt, like a saved recording. Before this only recording_saved was,
+  // so a company-library call lost its audio after 90 days. FAIL CLOSED: if the library can't be read, purge nothing.
+  try {
+    const inLibrary = await librarySessions(admin, candidates.map((c) => c.id));
+    candidates = candidates.filter((c) => !inLibrary.has(c.id));
+  } catch (e) {
+    console.error("[coach/recording-purge-cron] library read failed; purging nothing:", e);
+    return NextResponse.json({ error: "Library unreadable; nothing purged." }, { status: 500 });
+  }
+
   // "Keep transcripts only" (0314): a call past the grace window loses its audio only once its transcript is KNOWN to
   // exist. Checked one call at a time (a head count on the current transcript), so a long transcript can never read as
   // "none"; a failed check leaves hasTranscript unset, which keeps the audio (fail closed).
@@ -156,4 +167,28 @@ export async function GET(req: NextRequest) {
     transcriptCheckErrors, // non-zero: those calls kept their audio this run (fail closed), retried next run
     retentionTable: retention.tableMissing ? "not_applied" : "ok",
   });
+}
+
+/** Of these calls, the ones with a library item (any folder) that hasn't been removed. Throws on a failed read. */
+async function librarySessions(admin: ReturnType<typeof createAdminClient>, ids: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const chunk = ids.slice(i, i + 200);
+    const items = await fetchAllPaged<{ id: string; session_id: string }>(
+      (from, to) => admin.from("library_items").select("id, session_id").in("session_id", chunk).order("id").range(from, to),
+      { label: "recording-purge-library-items" },
+    );
+    if (!items.length) continue;
+    const removed = new Set<string>();
+    const itemIds = items.map((it) => String(it.id));
+    for (let j = 0; j < itemIds.length; j += 200) {
+      const rows = await fetchAllPaged<{ item_id: string }>(
+        (from, to) => admin.from("library_item_removals").select("item_id, id").in("item_id", itemIds.slice(j, j + 200)).order("id").range(from, to),
+        { label: "recording-purge-library-removals" },
+      );
+      for (const r of rows) removed.add(String(r.item_id));
+    }
+    for (const it of items) if (!removed.has(String(it.id))) out.add(String(it.session_id));
+  }
+  return out;
 }

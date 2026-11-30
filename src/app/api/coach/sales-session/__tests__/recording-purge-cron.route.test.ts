@@ -50,8 +50,14 @@ function adminWith(rows: unknown[], opts: { removeError?: { message: string } } 
   b.limit = () => Promise.resolve({ data: rows, error: null });
   b.list = () => Promise.resolve({ data: [], error: null }); // chunk-cleanup list (best-effort; no chunks here)
   b.update = () => ({ eq: () => Promise.resolve({ error: null }) });
+  // Library calls keep their recording (F33.2): no library items in these fixtures.
+  const none: Record<string, unknown> = {};
+  none.select = () => none;
+  none.in = () => none;
+  none.order = () => none;
+  none.range = () => Promise.resolve({ data: [], error: null });
   const admin = {
-    from: () => b,
+    from: (table?: string) => (table === "library_items" || table === "library_item_removals" ? none : b),
     storage: {
       from: () => ({
         remove: (paths: string[]) => {

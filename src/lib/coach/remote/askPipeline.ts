@@ -4,7 +4,8 @@ import { askCoachTurn } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { listProspects, type ProspectRow } from "./prospects";
 import { readDealSentiment } from "./dealSentiment";
-import { dealRisk, RISK_WORDS } from "./dealRisk";
+import { dealRisk, DEFAULT_RISK_LIMITS, riskWords, type RiskLimits } from "./dealRisk";
+import { readRiskLimits } from "./revenue/riskLimits";
 
 /**
  * Ask Coach across a whole pipeline (2026-11-23; Gong's Assistant on Deal and Account Boards). Ask Coach over calls
@@ -32,7 +33,8 @@ const texts = (v: unknown): string[] =>
   (Array.isArray(v) ? v : []).map((x) => (typeof x === "string" ? x : typeof (x as { text?: unknown })?.text === "string" ? (x as { text: string }).text : "")).filter(Boolean);
 
 /** Pure: the numbered context the AI reads, and the ref → prospect map. */
-export function buildPipelineContext(prospects: ProspectRow[], briefs: Map<string, Brief>, today: string = new Date().toISOString().slice(0, 10)): { text: string; refs: Map<number, { prospectId: string; name: string }> } {
+export function buildPipelineContext(prospects: ProspectRow[], briefs: Map<string, Brief>, today: string = new Date().toISOString().slice(0, 10), limits: RiskLimits = DEFAULT_RISK_LIMITS): { text: string; refs: Map<number, { prospectId: string; name: string }> } {
+  const words = riskWords(limits);
   const refs = new Map<number, { prospectId: string; name: string }>();
   const blocks = prospects.map((p, i) => {
     const n = i + 1;
@@ -44,9 +46,9 @@ export function buildPipelineContext(prospects: ProspectRow[], briefs: Map<strin
       `   next call: ${p.nextCallDate ? `${p.nextCallDate}${p.nextCallTime ? ` ${p.nextCallTime}` : ""}` : "none booked"} · expected close: ${p.closeDate ?? "not set"} · last call: ${p.lastCallAt ? p.lastCallAt.slice(0, 10) : "none"} · calls: ${p.callCount} · open to-dos: ${p.openTodos}${p.nextTodo ? ` (next: "${p.nextTodo.title}"${p.nextTodo.due ? ` due ${p.nextTodo.due}` : ""})` : ""}`,
     ];
     // The same risk rule the Pipeline shows (dealRisk.ts), so the answer and the screen agree (§2.2).
-    const risk = dealRisk(p, today);
+    const risk = dealRisk(p, today, limits);
     if (p.sentiment) lines.push(`   customer sentiment on the last call: ${p.sentiment.last}${p.sentiment.trend ? ` (${p.sentiment.trend === "steady" ? "same as" : p.sentiment.trend === "warming" ? "better than" : "worse than"} the call before)` : ""}`);
-    if (risk.level !== "ok") lines.push(`   risk: ${risk.level === "at_risk" ? "AT RISK" : "watch"} — ${risk.reasons.filter((x) => x !== "no_amount").map((x) => RISK_WORDS[x]).join("; ")}`);
+    if (risk.level !== "ok") lines.push(`   risk: ${risk.level === "at_risk" ? "AT RISK" : "watch"} — ${risk.reasons.filter((x) => x !== "no_amount").map((x) => words[x]).join("; ")}`);
     if (b?.keyPoints.length) lines.push(`   latest call — key points: ${b.keyPoints.slice(0, 5).join(" | ")}`);
     if (b?.nextSteps.length) lines.push(`   latest call — agreed next steps: ${b.nextSteps.slice(0, 5).join(" | ")}`);
     return lines.join("\n");
@@ -130,7 +132,14 @@ export async function askPipeline(args: { db: SupabaseClient; companyId: string;
     }
   }
 
-  const { text, refs } = buildPipelineContext(prospects, briefs, args.today);
+  // The company's warning limits (0407), so Ask and the Pipeline name the same warnings (§2.2).
+  let limits: RiskLimits;
+  try {
+    limits = (await readRiskLimits(args.db, args.companyId)).limits;
+  } catch {
+    return { ok: false, status: 500, error: "Couldn't read the warning limits — try again." };
+  }
+  const { text, refs } = buildPipelineContext(prospects, briefs, args.today, limits);
   const capped = all.length > prospects.length;
   const r = await askCoachTurn({
     companyId,

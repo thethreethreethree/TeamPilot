@@ -53,10 +53,21 @@ const repRows = (n: number, opts: { malformedOldest?: boolean; oldestDaysAgo?: n
 // RSS Phase 8 (0284): the cron first reads company_recording_settings (select → order → range). `retention` is what
 // that read answers: rows, a missing table (0284 not applied), or an error. Default: no rows (D14: 90 days).
 type Retention = { rows?: unknown[]; missing?: boolean; error?: string };
+// Library calls keep their recording (F33.2): the cron reads library_items and their removals. `library` is what
+// those reads answer — default none.
+type Library = { items?: Array<{ id: string; session_id: string }>; removed?: string[]; error?: string };
+let library: Library = {};
+const libraryRead = (rows: () => unknown[]) => ({
+  select: () => ({ in: () => ({ order: () => ({ range: async (from: number) => (library.error ? { data: null, error: { message: library.error } } : { data: from === 0 ? rows() : [], error: null }) }) }) }),
+});
 const withRetention = (v: Record<string, unknown>, r: Retention = {}) => ({
   ...v,
   from: (table: string) =>
-    table === "company_recording_settings"
+    table === "library_items"
+      ? libraryRead(() => library.items ?? [])
+      : table === "library_item_removals"
+        ? libraryRead(() => (library.removed ?? []).map((item_id) => ({ item_id })))
+        : table === "company_recording_settings"
       ? {
           select: () => ({
             order: () => ({
@@ -81,6 +92,7 @@ afterEach(() => {
   else process.env.CRON_SECRET = OLD;
   vi.clearAllMocks();
   retention = {};
+  library = {};
 });
 
 describe("GET /api/coach/sales-session/recording-purge-cron", () => {
@@ -266,3 +278,35 @@ describe("GET /api/coach/sales-session/recording-purge-cron", () => {
     expect(body).toMatchObject({ purged: 1, transcriptChecks: 3, transcriptCheckErrors: 1 });
   });
 });
+
+// Gong F33.2 (gap scan 2026-11-30): a call in a library folder keeps its recording past the window.
+describe("library calls keep their recording", () => {
+  const purgeOldest = async () => {
+    process.env.CRON_SECRET = "s3cret";
+    const updated: string[] = [];
+    const rows = repRows(21, { oldestDaysAgo: 91 });
+    setAdmin({
+      from: () => ({
+        select: () => ({ not: () => ({ eq: () => ({ order: () => chainOrder(async (from: number) => (from === 0 ? { data: rows, error: null } : { data: [], error: null })) }) }) }),
+        update: () => ({ eq: async (_col: string, val: string) => { updated.push(val); return { error: null }; } }),
+      }),
+      storage: { from: () => ({ remove: async () => ({ error: null }), list: async () => ({ data: [], error: null }) }) },
+    });
+    const res = await GET(req("Bearer s3cret"));
+    return { res, updated };
+  };
+  it("a call in a library folder is not purged; one removed from the library is", async () => {
+    library = { items: [{ id: "li1", session_id: "s21" }] };
+    expect((await purgeOldest()).updated).not.toContain("s21");
+    library = { items: [{ id: "li1", session_id: "s21" }], removed: ["li1"] };
+    expect((await purgeOldest()).updated).toContain("s21");
+  });
+  it("an unreadable library purges nothing (fail closed)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    library = { error: "down" };
+    const { res, updated } = await purgeOldest();
+    expect(res.status).toBe(500);
+    expect(updated).toEqual([]);
+  });
+});
+

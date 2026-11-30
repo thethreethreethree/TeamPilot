@@ -48,7 +48,7 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
   {
     key: "gone_quiet",
     name: "Gone quiet",
-    why: `When an open deal has had no call in ${QUIET_DAYS} days (or none at all after ${NEW_GRACE_DAYS} days in the pipeline), the rep is told and given a to-do to reach out.`,
+    why: `When an open deal has had no call within the company's gone-quiet limit (${QUIET_DAYS} days unless changed), or none at all after ${NEW_GRACE_DAYS} days in the pipeline, the rep is told and given a to-do to reach out.`,
     trigger: { kind: "deal_gone_quiet" },
     actions: [{ kind: "notify", to: "rep" }, { kind: "todo", title: RISK_FIX.gone_quiet.slice(0, 200), due_days: 1 }],
   },

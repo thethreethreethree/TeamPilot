@@ -1,4 +1,5 @@
-/** F1.5 - account lockout. Policy is D4 and NOT DECIDED: evaluate() throws until it is. */
+/** F1.5 - account lockout. Policy is D4, DECIDED 2026-11-22 (founder picker): 5 failures in 60 minutes lock for 60
+ *  minutes (decisions.ts LOCKOUT_POLICY). evaluate() throws NotDecidedError only if that policy is ever unset. */
 import { LOCKOUT_POLICY, NotDecidedError, type LockoutPolicy } from './decisions';
 
 export interface Attempt { email: string; succeeded: boolean; at: Date }

@@ -19,12 +19,12 @@ Gong IDs are the teardown's (`reference/gong-teardown.json`). SETTLED = founder-
 | 3 | AI Deal Reviewer: for each element, evidence from the deal's calls with the lines cited → a suggestion → the rep writes → the owner or manager validates | F20.7 | DESIGNED |
 | 3 | AI-suggested deal updates: next steps from this and last week's calls, accepted or not | F20.4 | DESIGNED |
 | 3 | Deal brief: what's happened, the risks, what's next, from all its calls, cited | F20.3 Briefs | DESIGNED |
-| 4 | Win/loss: rate, and with vs without each tracker, competitor, contact count, call count, size; ≥100 closed deals (R6); each bar opens its deals; the math as CSV | F20.10 | DESIGNED |
+| 4 | Win/loss: rate, and with vs without each tracker, competitor, contact count, call count, size; a rate from 5 closed deals per row (R6, decided 2026-11-30); each bar opens its deals; the math as CSV | F20.10 | DESIGNED |
 | 4 | Deal drivers: per rep, the share of open deals with each warning; now / 30 / 90 days | F20.11 | DESIGNED |
 | 4 | Account activity level, nightly | F21.4 | DESIGNED |
 | 5 | Ask Anything over a deal or account (all its calls, notes and events), cited | #14, F13.8 | DESIGNED (extends `ask`, `ask-pipeline`) |
 | 6 | Forecast board: per rep and manager rows; submission / metric / target columns | F22.1, F22.2 | DESIGNED |
-| 6 | Submit with a note; the deals behind each cell | F22.3 | DESIGNED |
+| 6 | Submit; the deals behind each cell. No note: a free-text note is refused on purpose (0381), so legal erasure can reach everything a submission holds | F22.3 | DESIGNED (no note, on purpose) |
 | 6 | Weekly snapshot; category movement; accuracy (green 85–115%) | F22.5–F22.7 | DESIGNED |
 | 6 | Due day and reminder (in-app) | F22.4 | DESIGNED |
 | 7 | Team revenue target per quarter on the forecast board (a manager sets their team's; the team row shows progress) | F23.4 | DESIGNED (founder picker 2026-11-27) |
@@ -34,4 +34,4 @@ Gong IDs are the teardown's (`reference/gong-teardown.json`). SETTLED = founder-
 | 10 | Deal splits: a deal's revenue shared between 2–5 people of the company in whole percents summing to 100, the deal's rep always one of them; set by the rep or a manager the tree allows; the latest split is the deal's (append-only). The forecast board's Closed won and Open closing count each person's share. A co-owner can open the deals they co-own, read only, and their own board counts their share (founder picker 2026-11-28: "Co-owners see deals they co-own"); the access ends when the split stops naming them. A team view's rows are the people in it; a share credited to someone outside it is said under the board | F20.12 | DESIGNED (founder pickers 2026-11-28) |
 | 10b | Splits beyond the forecast: on your own pipeline, the Open / Won / Lost totals are your share of the deals you own and co-own (labelled "your share" when a split applies). Win/loss and drivers stay as they are, on purpose: they count deals — won or lost, a warning raised — which a split doesn't divide; a deal row shows the deal's full amount | F20.12 | DESIGNED (founder picker 2026-11-28) |
 | 11 | Sandbox company: a company flagged is_sandbox (only the server sets it) holding sample accounts, contacts, deals (stages, amounts, close dates, a split) and short sample calls on them, for trials, demos and training; every page in it says "Sample data". Made by an operator script (dry run by default) with an admin email the founder gives; sample reps get example.invalid addresses and no password. The seed refuses any company not flagged sandbox (§3.4: sample data never enters a real company) | F2.9 | DESIGNED (founder picker 2026-11-28) |
-| — | Likelihood score, revenue predictor, red flag email, CRM write-back, splits | F20.9 F22.8 F20.5 F20.2 F20.12 | PROPOSAL (00, deliberately not built) |
+| — | Likelihood score, revenue predictor, red flag email, CRM write-back | F20.9 F22.8 F20.5 F20.2 | PROPOSAL (00, deliberately not built); splits moved to phase 10 (built) |

@@ -34,6 +34,8 @@
 | 2026-11-28 | Co-owners and deal access | A co-owner opens the deals they co-own, read only; their board counts their share | Founder picker: "Co-owners see deals they co-own (Recommended)" |
 | 2026-11-28 | Splits in win/loss, drivers, totals | Your pipeline totals by share; win/loss and drivers unchanged (they count deals, which a split doesn't divide) | Founder picker: "Splits in win/loss & drivers (Recommended)"; read of winLoss.ts and drivers.ts |
 | 2026-11-28 | Sandbox company (F2.9) | A flagged company seeded by an operator script; the seed refuses a real company; the founder runs it with the admin email | Founder picker: "Sandbox company (Recommended)"; §3.4 |
+| 2026-11-30 | Win/loss minimum (R6) | 5 closed deals per row, each row saying how many it rests on — the code since phase 4, now the record | Founder picker: "Keep 5 per row; record it (Recommended)" |
+| 2026-11-30 | Warning thresholds (R4) | Company settings, as R4 said (0407; the board's Warning limits; managers and admins); defaults unchanged | Founder picker: "Fix what the scan caught (Recommended)" |
 
 ## Open questions
 | # | Question | Blocks |

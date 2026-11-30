@@ -7,7 +7,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 
 /**
- * /api/coach/remote/deal-views — your saved deal-board views (revenue Phase 2, 0371; Gong F20.1 saved tabs, F20.13).
+ * /api/coach/remote/deal-views — your saved deal-board views (revenue Phase 2, 0371; Gong F20.1 saved tabs; F20.13 in part — personal views only, no shipped recipe views).
  *   GET → { views: [{ name, filters }] } — your own (RLS).
  *   POST { name, filters } saves (the latest per name wins) · { name, removed: true } takes one off.
  */

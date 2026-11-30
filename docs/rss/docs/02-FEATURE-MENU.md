@@ -57,7 +57,7 @@ Every feature in the Remote Sales System, tagged:
 | Keyword trackers (manager-made phrase lists), hits with timestamps | DESIGNED | F11.1 Lack | 0274, `trackers.ts` |
 | Tracker hits as session-list filters | DESIGNED | F11.9 Partial | Phase 5 filters |
 | Evidence quotes with jump-to-moment, overrides with a reason, disputes | SETTLED | F15.14, F15.20, F15.21 Have | existing |
-| Dispute notifications to manager and rep | **PROPOSAL** (the comparison found the gap; the match doc didn't ask for it) | F15.21 gap | — |
+| Dispute notifications to manager and rep | BUILT (0305) | F15.21 gap | 0305 |
 
 ## Phase 4 — Coaching loop
 
@@ -79,7 +79,7 @@ Every feature in the Remote Sales System, tagged:
 | Full-text transcript search across sessions | DESIGNED | F12.1 Partial | index on the live transcript table |
 | Filters: rep, channel, outcome, score range, element hit/missed, tracker, talk ratio, disputed | DESIGNED | F12.1 | session list |
 | Saved searches (private) | DESIGNED | F12.2 Lack | 0276 |
-| Snippets | DESIGNED | F9.13 Lack | 0276, `snippets.ts` |
+| Snippets | DESIGNED | F9.13 Lack | 0276, `library.ts` (0280) |
 | Library: personal and company folders; approved examples playable by peers | DESIGNED | F12.5, F12.6, F9.10 | 0276 |
 | Sales sessions in global search | DESIGNED | F12.4 Partial | `/api/search` |
 | Session list CSV export; audio and transcript download (managers) | DESIGNED | F12.3, F9.15 | routes |
@@ -113,7 +113,7 @@ Every feature in the Remote Sales System, tagged:
 | Retention setting per company | DESIGNED (default D14) | F33.1 Partial | 0278 |
 | Erasure requests by phone, email or client label | DESIGNED | F33.6 Partial | 0278 |
 | Trim a section out of a recording | DESIGNED | F9.17 Lack | 0278 |
-| Number redaction in transcript and audio | DESIGNED, off (D15) | F33.3 Lack | `redaction.ts` |
+| Number redaction in the transcript (the audio isn't changed) | BUILT, on (D15) | F33.3 Lack | `redact.ts` |
 
 ## Phase 13 — Health-detail redaction
 

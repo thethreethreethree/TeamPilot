@@ -2,8 +2,9 @@
  * RSS Phase 4 — feedback requests, what counts as feedback, listening (Gong F16.1, F16.2, F16.4, F16.10).
  * Ported from docs/rss/scaffold/src/lib/coach/remote/feedback.ts.
  *
- * D8 (what counts as feedback / as listened) is NOT DECIDED: countsAsFeedback() and counted() throw
- * NotDecidedError, so the coaching METRICS stay hidden (the route answers 409 with the reason).
+ * D8 (what counts as feedback / as listened) is DECIDED 2026-11-22 (founder picker): GONG_RULES (decisions.ts).
+ * countsAsFeedback() and counted() throw NotDecidedError only if that rule is ever unset — the coaching metrics then
+ * stay hidden (the route answers 409 with the reason).
  *
  * WHERE THIS DIFFERS FROM THE SCAFFOLD, AND WHY
  *   · A request's open/closed does NOT wait for D8. It closes on `closesUnderEveryPolicy` — the events BOTH D8

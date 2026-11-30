@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { dealDrivers, driversFromSnapshots, type DriverDeal, type Drivers } from "@/lib/coach/remote/revenue/drivers";
-import { RISK_WORDS } from "@/lib/coach/remote/dealRisk";
+import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 
 /**
  * Pipeline → Drivers (revenue Phase 4; Gong F20.11), for managers: per rep, their open deals and the share with each
@@ -13,6 +13,7 @@ import { RISK_WORDS } from "@/lib/coach/remote/dealRisk";
 type When = "now" | 30 | 90;
 export function DealDrivers({ deals, nameOf, today, whose = "team" }: { deals: DriverDeal[]; nameOf: (id: string) => string | null; today: string; whose?: string }) {
   const [when, setWhen] = useState<When>("now");
+  const { limits, words: RISK_WORDS } = useRiskLimits();
   const [past, setPast] = useState<{ day: string; drivers: Drivers | null } | "loading" | "failed" | null>(null);
   useEffect(() => {
     if (when === "now") return;
@@ -46,7 +47,7 @@ export function DealDrivers({ deals, nameOf, today, whose = "team" }: { deals: D
     if (past === "failed") return box("Couldn't load the warnings recorded that day. Try again.");
     if (!past.drivers) return box(`Nothing was recorded on ${past.day}: warnings are recorded each night once the nightly job runs.`);
   }
-  const d = when === "now" ? dealDrivers(deals, today) : (past as { drivers: Drivers }).drivers;
+  const d = when === "now" ? dealDrivers(deals, today, limits) : (past as { drivers: Drivers }).drivers;
   if (d.rows.length === 0) return box("No open deals in this pipeline.");
   if (d.reasons.length === 0) return box(when === "now" ? "No open deal has a warning right now." : "No open deal had a warning that day.");
   return (

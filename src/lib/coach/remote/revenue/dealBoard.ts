@@ -1,4 +1,4 @@
-import { dealRisk, type RiskLevel } from "../dealRisk";
+import { dealRisk, DEFAULT_RISK_LIMITS, type RiskLevel, type RiskLimits } from "../dealRisk";
 
 /**
  * The deal board (revenue Phase 2; Gong F20.1: filters segment, tabs group with roll-ups, columns show fields, activity,
@@ -59,7 +59,7 @@ export function closeMatches(closeDate: string | null | undefined, period: Close
   return monthsOf(period, today).includes(closeDate.slice(0, 7));
 }
 
-export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, today: string): T[] {
+export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS): T[] {
   const q = f.q?.trim().toLowerCase() ?? "";
   return deals.filter((d) => {
     if (f.status && d.status !== f.status) return false;
@@ -70,7 +70,7 @@ export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, to
     if (f.close && !closeMatches(d.closeDate, f.close, today)) return false;
     if (f.accountId && d.accountId !== f.accountId) return false;
     if (f.risk) {
-      const level = dealRisk(d, today).level;
+      const level = dealRisk(d, today, limits).level;
       if (f.risk === "flagged" ? level === "ok" : level !== f.risk) return false;
     }
     if (q && ![d.name, d.accountName, d.stageLabel].some((x) => x?.toLowerCase().includes(q))) return false;

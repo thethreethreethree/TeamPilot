@@ -130,15 +130,15 @@ See the table. Each has one constant or one row to change.
 |---|---|---|
 | Meeting bot that joins Zoom / Meet / Teams from the calendar (F5.1, F4.1) | Captures video calls with no rep action — Gong's core capture | D12; months of work per provider, or a paid vendor; your call |
 | Dialer, numbers, telephony import (M25, F6.1) | Clean stereo phone audio, outcomes at hang-up | D13; carrier, regional and recording-law surface |
-| Deals, pipeline, forecast (M20, M22) | Gong's revenue stack | Not asked for; door and remote sales here close per session |
+| ~~Deals, pipeline, forecast (M20, M22)~~ | Gong's revenue stack | BUILT later — the revenue plan (docs/ELOSTATE-REVENUE-BUILD-PLAN), founder-picked 2026-11-26 onward |
 | CRM sync (M29) | Writes outcomes back to Salesforce / HubSpot | ELOSTATE is no-CRM by design (F29.9); start with one CRM a paying client uses |
-| Outbound sequences, enrichment (M24, M26) | Gong Engage | A different product |
-| Public REST API, MCP server (M31, M32) | Integrations | Webhooks (Phase 9) first |
+| Outbound sequences, enrichment (M24, M26) | Gong Engage | Sequences, to-dos and agents BUILT later in the Engage plan; enrichment still not built |
+| ~~Public REST API, MCP server (M31, M32)~~ | Integrations | BUILT later (Engage plan E3, E4: 0378 keys, /api/v1, /api/mcp) |
 | Workspaces, per-person seats, permission editor (M2, M3) | Enterprise admin | Fixed roles are a deliberate choice; seats wait for billing |
 | AI credits billing (M28) | Gong meters AI | The cost ledger (Phase 0) comes first; pricing is a business decision |
 | Slack / Teams (F30.4, F30.5) | Alerts where managers live | Your recorded decision: in-app only |
-| Streams (saved searches that alert, F12.7) | Push when a matching call lands | Pattern Interrupt covers the valuable case today |
+| ~~Streams (saved searches that alert, F12.7)~~ | Push when a matching call lands | BUILT later (saved-search follow, savedSearchFollow.ts) |
 | Household / address record (F21.6) | Door revisits | Door, not remote |
-| Follow-up email draft (F13.7) | Phone and video follow-up | D20 — PROPOSAL only |
+| ~~Follow-up email draft (F13.7)~~ | Phone and video follow-up | BUILT later (rss_followup_draft) |
 | Translation, UI locales (F8.8, F8.10) | Non-English teams | D17 |
 | Formula / metric builder, configurable dashboards (F23.2, F23.3) | Sales-ops teams | Fixed KPI screens are a deliberate choice |

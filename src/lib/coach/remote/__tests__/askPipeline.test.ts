@@ -4,6 +4,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/claude", () => ({ askCoachTurn: vi.fn() }));
 vi.mock("../prospects", () => ({ listProspects: vi.fn() }));
 vi.mock("../dealSentiment", () => ({ readDealSentiment: vi.fn(async () => new Map()) }));
+// The company's warning limits (0407): the defaults here.
+vi.mock("../revenue/riskLimits", async () => ({ readRiskLimits: vi.fn(async () => ({ limits: (await import("../dealRisk")).DEFAULT_RISK_LIMITS, custom: false })) }));
 
 import { askCoachTurn } from "@/lib/claude";
 import { listProspects, type ProspectRow } from "../prospects";

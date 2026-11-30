@@ -1,10 +1,11 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
-import { dealRisk } from "../dealRisk";
+import { dealRisk, DEFAULT_RISK_LIMITS, type RiskLimits } from "../dealRisk";
 import { listProspects, type ProspectRow } from "../prospects";
 import { runAgent, type AgentRow } from "../engage/agents";
 import { sendForecastReminders } from "./forecastReminders";
+import { readRiskLimits } from "./riskLimits";
 
 /**
  * The nightly revenue job (0382; revenue plan Phase 3a "nightly" warnings and Phase 4 drivers over 30 / 90 days; Engage
@@ -22,11 +23,11 @@ export type DailyResult = { companies: number; snapshots: number; failedCompanie
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** Today's warning rows for a company's open deals. Pure. */
-export function snapshotRows(companyId: string, day: string, deals: ProspectRow[]) {
+export function snapshotRows(companyId: string, day: string, deals: ProspectRow[], limits: RiskLimits = DEFAULT_RISK_LIMITS) {
   return deals
     .filter((d) => d.status === "open")
     .map((d) => {
-      const r = dealRisk(d, day);
+      const r = dealRisk(d, day, limits);
       return { company_id: companyId, day, prospect_id: d.id, rep_id: d.repId, level: r.level, reasons: r.reasons };
     });
 }
@@ -59,8 +60,8 @@ export const quietFireKey = (prospectId: string, lastCallAt: string | null) => `
  * Which gone-quiet agents (0389) fire on which open deals today: those dealRisk judges gone_quiet — its verdict, consumed,
  * never re-derived (§2.2). Once per deal per quiet spell; fires already recorded are left out. Pure.
  */
-export function quietFires(agents: AgentRow[], deals: ProspectRow[], day: string, fired: Set<string>): Array<{ agent: AgentRow; prospectId: string; fireKey: string }> {
-  const quiet = deals.filter((d) => d.status === "open" && dealRisk(d, day).reasons.includes("gone_quiet"));
+export function quietFires(agents: AgentRow[], deals: ProspectRow[], day: string, fired: Set<string>, limits: RiskLimits = DEFAULT_RISK_LIMITS): Array<{ agent: AgentRow; prospectId: string; fireKey: string }> {
+  const quiet = deals.filter((d) => d.status === "open" && dealRisk(d, day, limits).reasons.includes("gone_quiet"));
   const out: Array<{ agent: AgentRow; prospectId: string; fireKey: string }> = [];
   for (const a of agents) {
     if (a.trigger.kind !== "deal_gone_quiet") continue;
@@ -135,10 +136,12 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
       if (deals === null) throw new Error("deals read failed");
       if (!deals.length) continue;
       res.companies += 1;
-      const written = await writeSnapshots(admin, co.id, day, snapshotRows(co.id, day, deals));
+      // The company's warning limits (R4, 0407): a failed read fails this company (counted), never warns at the defaults.
+      const { limits } = await readRiskLimits(admin, co.id);
+      const written = await writeSnapshots(admin, co.id, day, snapshotRows(co.id, day, deals, limits));
       if (written === null) throw new Error("snapshots write failed");
       res.snapshots += written;
-      const fired = await fireCloseDateAgents(admin, co.id, deals, day);
+      const fired = await fireCloseDateAgents(admin, co.id, deals, day, limits);
       if (fired === null) throw new Error("date agents failed");
       res.fired += fired;
     } catch (err) {
@@ -191,7 +194,7 @@ async function writeSnapshots(admin: SupabaseClient, companyId: string, day: str
 }
 
 /** Runs the company's date agents (close date near; gone quiet, 0389; next call tomorrow, 0390); how many acted, or null when the agents or their claims couldn't be read. */
-async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, deals: ProspectRow[], day: string): Promise<number | null> {
+async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, deals: ProspectRow[], day: string, limits: RiskLimits): Promise<number | null> {
   const { data: agents, error } = await fetchAllPagedResult<AgentRow & { created_at: string }>(
     (f, t) => admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, created_at").eq("company_id", companyId).eq("enabled", true).is("retired_at", null).order("created_at").order("id").range(f, t),
     { label: "agents" },
@@ -213,7 +216,7 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
   }
   const fired = new Set((claims ?? []).map((r) => `${r.agent_id}|${r.fire_key}`));
   let n = 0;
-  for (const f of [...closeDateFires(dateAgents, deals, day, fired), ...quietFires(dateAgents, deals, day, fired), ...nextCallFires(dateAgents, deals, day, fired)]) {
+  for (const f of [...closeDateFires(dateAgents, deals, day, fired), ...quietFires(dateAgents, deals, day, fired, limits), ...nextCallFires(dateAgents, deals, day, fired)]) {
     const claim = async () => {
       const { error: clErr } = await admin.from("agent_fires").insert({ agent_id: f.agent.id, fire_key: f.fireKey, company_id: companyId });
       if (!clErr) return true;

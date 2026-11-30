@@ -25,7 +25,8 @@ import { RemoteCalendar } from "./RemoteCalendar";
 import { PromptLibrary } from "./PromptLibrary";
 import { NO_SOURCE, sourceBreakdown, sourcesInUse } from "@/lib/coach/remote/leadSource";
 import { byCallCount, byContactCount, byDealSize, byDuration, byMention, byPower, MIN_CLOSED, overallWinRate, powerOnDeal, winLossCsv, type Band } from "@/lib/coach/remote/winLoss";
-import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, RISK_FIX, RISK_WORDS, withMovedDates } from "@/lib/coach/remote/dealRisk";
+import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, RISK_FIX, withMovedDates } from "@/lib/coach/remote/dealRisk";
+import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { stageFunnel } from "@/lib/coach/remote/pipelineChanges";
 
 /**
@@ -495,6 +496,7 @@ const SIMPLE_TABS: ReadonlySet<PanelTab> = new Set(["Overview", "Contacts", "Act
 const READ_ONLY_TABS: ReadonlySet<PanelTab> = new Set(["Overview", "Contacts", "Activity"]);
 
 function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed?: Prospect; onChanged: () => void; onClose: () => void }) {
+  const riskLimits = useRiskLimits();
   const simple = useContext(SimpleView);
   const [tab, setTab] = useState<PanelTab>("Overview");
   const stageList = useContext(StageList);
@@ -569,7 +571,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
   const field = "rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary";
   const tabs = PANEL_TABS.filter((t) => (!simple || SIMPLE_TABS.has(t)) && (!d?.readOnly || READ_ONLY_TABS.has(t)));
   const shown: PanelTab = tabs.includes(tab) ? tab : "Overview";
-  const risk = listed ? dealRisk(listed, today()) : null;
+  const risk = listed ? dealRisk(listed, today(), riskLimits.limits) : null;
   return (
     <div className="mt-1 space-y-3 rounded-xl border border-default bg-base/40 p-3">
       <div className="flex items-center justify-between">
@@ -1182,6 +1184,7 @@ function WinLossBreakdown({ whose, prospects, onOpen }: { whose: string; prospec
 
 /** The deal panel's Warnings tab: each warning in words, with what to do about it (RISK_FIX). */
 function DealWarnings({ risk }: { risk: ReturnType<typeof dealRisk> | null }) {
+  const { words: RISK_WORDS } = useRiskLimits();
   if (!risk) return <p className="text-xs text-secondary">Open this deal from the pipeline list to see its warnings.</p>;
   if (risk.reasons.length === 0) return <p className="text-xs text-secondary">No warnings on this deal.</p>;
   return (
@@ -1203,7 +1206,8 @@ function DealWarnings({ risk }: { risk: ReturnType<typeof dealRisk> | null }) {
 
 /** Deal risk on a list row (2026-11-23, dealRisk.ts): the reasons, in words, for an open deal that may slip. */
 function RiskLine({ p }: { p: Prospect }) {
-  const r = dealRisk(p, today());
+  const { limits, words: RISK_WORDS } = useRiskLimits();
+  const r = dealRisk(p, today(), limits);
   if (r.level === "ok" && r.reasons.length === 0) return null;
   const tone = r.level === "at_risk" ? "text-amber-700 dark:text-amber-300" : "text-secondary";
   return (
@@ -1447,6 +1451,7 @@ function StageFunnel({ prospects }: { prospects: Prospect[] }) {
 }
 
 function ForecastView({ prospects, failed, onOpen }: { prospects: Prospect[] | null; failed: boolean; onOpen: (id: string) => void }) {
+  const { limits, words: RISK_WORDS, failed: limitsFailed } = useRiskLimits();
   if (failed) return <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline. Refresh to try again.</p>;
   if (!prospects)
     return (
@@ -1455,15 +1460,16 @@ function ForecastView({ prospects, failed, onOpen }: { prospects: Prospect[] | n
       </p>
     );
   const t = today();
-  const f = forecast(prospects, t);
+  const f = forecast(prospects, t, limits);
   const risky = prospects
     .filter((p) => p.status === "open")
-    .map((p) => ({ p, r: dealRisk(p, t) }))
+    .map((p) => ({ p, r: dealRisk(p, t, limits) }))
     .filter((x) => x.r.level === "at_risk")
     .sort((a, b) => (b.p.amount ?? 0) - (a.p.amount ?? 0));
   const card = "rounded-xl border border-default bg-surface p-3";
   return (
     <section aria-label="Forecast" className="space-y-3">
+      {limitsFailed && <p className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s warning limits, so warnings here use the standard ones.</p>}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <div className={card}>
           <p className="text-[11px] uppercase tracking-wider text-muted">Open pipeline</p>
