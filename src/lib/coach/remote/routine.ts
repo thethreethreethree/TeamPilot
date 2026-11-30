@@ -65,7 +65,7 @@ export function repRoutineSteps(c: RepCounts): RepStep[] {
       label: "Read the feedback you asked for",
       count: c.answers,
       state: state(c.answers),
-      href: c.answersHref ?? "/dashboard/remote-sales",
+      href: c.answersHref ?? "/dashboard/remote-sales/recordings", // the calls list (founder edits 2026-12-01)
       detail: c.answers === null ? unknown : (c.answers > 0 ? `${plural(c.answers, "answer", "answers")} from your manager to read.` : "No new answers to read.") + waiting,
     },
     {
@@ -73,7 +73,7 @@ export function repRoutineSteps(c: RepCounts): RepStep[] {
       label: "Note what you learned on your calls",
       count: c.notes,
       state: state(c.notes),
-      href: c.notesHref ?? "/dashboard/remote-sales",
+      href: c.notesHref ?? "/dashboard/remote-sales/recordings",
       detail: c.notes === null ? unknown : c.notes > 0 ? `${plural(c.notes, "call", "calls")} this week ${c.notes === 1 ? "has" : "have"} no note from you.` : "Every call this week has a note.",
     },
   ];

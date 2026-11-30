@@ -7,7 +7,7 @@ export type Step = { key: StepKey; label: string; href: string; done: boolean };
 
 export const STEPS: Array<Omit<Step, "done">> = [
   { key: "call", label: "Make or upload your first phone or video call", href: "/dashboard/remote-sales" },
-  { key: "checklist", label: "Review a call's Next Meeting checklist", href: "/dashboard/remote-sales" },
+  { key: "checklist", label: "Review a call's Next Meeting checklist", href: "/dashboard/remote-sales/recordings" },
   { key: "prospect", label: "Add a prospect to your pipeline", href: "/dashboard/remote-sales/pipeline" },
   { key: "practice", label: "Try a practice scenario", href: "/dashboard/remote-sales/training" },
 ];

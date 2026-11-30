@@ -19,7 +19,7 @@ describe("repRoutineSteps", () => {
     expect(s[1]!.detail).toBe("2 answers from your manager to read. 1 request is still waiting.");
     expect(s[1]!.href).toBe("/dashboard/remote-sales/calls/s9");
     expect(s[2]!.detail).toBe("Couldn't check right now.");
-    expect(s[2]!.href).toBe("/dashboard/remote-sales");
+    expect(s[2]!.href).toBe("/dashboard/remote-sales/recordings"); // the calls list (founder edits 2026-12-01)
     expect(routineProgress(s)).toEqual({ done: 1, checked: 2 });
   });
   it("wording for one call without a note, and all clear", () => {
