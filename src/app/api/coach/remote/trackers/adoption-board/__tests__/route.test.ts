@@ -7,6 +7,8 @@ type Res = { data: unknown; error: unknown };
 const st = vi.hoisted(() => ({ reads: {} as Record<string, Res> }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
+    // rss_deal_signals (0375): when each closed deal closed (Phase 17 review).
+    rpc: async () => st.reads.rss_deal_signals ?? { data: [], error: null },
     from: (t: string) => {
       const b: Record<string, unknown> = {};
       for (const m of ["select", "eq", "in", "gte", "order", "limit"]) b[m] = () => b;

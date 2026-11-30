@@ -31,6 +31,10 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
   // F18.4 (2026-11-26): managers can see each message by team — a manager and everyone below them.
   const [view, setView] = useState<"all" | "team" | "deals">("all");
   const [teams, setTeams] = useState<Team[]>([]);
+  // Which view and period the rows were fetched for: a switch shows the spinner until its own rows arrive, never the
+  // previous view's rows in the new view's table (review 2026-12-01).
+  const [rowsFor, setRowsFor] = useState<string | null>(null);
+  const want = `${view}|${days}`;
 
   useEffect(() => {
     let live = true;
@@ -42,6 +46,7 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
         if (!live) return;
         setRows(j.rows);
         setTeams(j.teams ?? []);
+        setRowsFor(`${view}|${days}`);
       })
       .catch(() => live && setFailed(true));
     return () => {
@@ -74,7 +79,7 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
       </div>
       {failed ? (
         <p className="mt-2 text-xs text-muted">Couldn&apos;t build the board. Refresh to try again.</p>
-      ) : !rows ? (
+      ) : !rows || rowsFor !== want ? (
         <p className="mt-2 flex items-center gap-1.5 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Counting…</p>
       ) : view === "deals" ? (
         <div className="mt-2 overflow-x-auto" aria-label="Adoption by deal">

@@ -78,23 +78,40 @@ export async function GET(req: NextRequest) {
 
   // RSS Phase 17b/17c (?basis=deals): which deal each counted call belongs to, and each deal's status — through the
   // caller's client, so only calls and deals they may see. A call on no deal isn't part of a deal-based rate.
-  let deals: { dealOf: Map<string, string>; statusOf: Map<string, string> } | null = null;
+  let deals: { dealOf: Map<string, string>; statusOf: Map<string, string>; closedAtOf: Map<string, string> } | null = null;
   if (req.nextUrl.searchParams.get("basis") === "deals") {
-    const sessionIds = [...new Set(inputs.calls.map((c) => String(c.sessionId)))];
+    // Only calls some tracker would count (review 2026-12-01), read in parallel batches of 150, a few at a time.
+    const counted = inputs.calls.filter((c) => Date.parse(c.startedAt) >= Date.parse(earliest));
+    const sessionIds = [...new Set(counted.map((c) => String(c.sessionId)))];
+    const batches = (ids: string[]): string[][] => Array.from({ length: Math.ceil(ids.length / 150) }, (_, i) => ids.slice(i * 150, (i + 1) * 150));
+    const inParallel = async <R,>(chunks: string[][], run: (ids: string[]) => PromiseLike<{ data: R[] | null; error: { message: string } | null }>) => {
+      const out: R[] = [];
+      for (let i = 0; i < chunks.length; i += 4) {
+        const res = await Promise.all(chunks.slice(i, i + 4).map(run));
+        for (const r of res) {
+          if (r.error) throw new Error(r.error.message);
+          out.push(...(r.data ?? []));
+        }
+      }
+      return out;
+    };
     const dealOf = new Map<string, string>();
-    for (let i = 0; i < sessionIds.length; i += 150) {
-      const { data, error } = await db.from("remote_prospect_calls").select("session_id, prospect_id").in("session_id", sessionIds.slice(i, i + 150));
-      if (error) return fail("deal links", error.message);
-      for (const l of (data ?? []) as Array<{ session_id: string; prospect_id: string }>) dealOf.set(String(l.session_id), String(l.prospect_id));
-    }
-    const dealIds = [...new Set(dealOf.values())];
     const statusOf = new Map<string, string>();
-    for (let i = 0; i < dealIds.length; i += 150) {
-      const { data, error } = await db.from("remote_prospects_current").select("id, status").in("id", dealIds.slice(i, i + 150));
-      if (error) return fail("deal status", error.message);
-      for (const d of (data ?? []) as Array<{ id: string; status: string }>) statusOf.set(String(d.id), String(d.status));
+    const closedAtOf = new Map<string, string>();
+    try {
+      const links = await inParallel<{ session_id: string; prospect_id: string }>(batches(sessionIds), (ids) => db.from("remote_prospect_calls").select("session_id, prospect_id").in("session_id", ids));
+      for (const l of links) dealOf.set(String(l.session_id), String(l.prospect_id));
+      const dealIds = [...new Set(dealOf.values())];
+      const status = await inParallel<{ id: string; status: string }>(batches(dealIds), (ids) => db.from("remote_prospects_current").select("id, status").in("id", ids));
+      for (const d of status) statusOf.set(String(d.id), String(d.status));
+      // When each closed deal closed — the database's own answer (rss_deal_signals.closed_at, 0375), caller's access.
+      const closedIds = dealIds.filter((id) => statusOf.get(id) === "won" || statusOf.get(id) === "lost");
+      const signals = await inParallel<{ prospect_id: string; closed_at: string | null }>(batches(closedIds), (ids) => db.rpc("rss_deal_signals", { p_ids: ids }) as unknown as PromiseLike<{ data: Array<{ prospect_id: string; closed_at: string | null }> | null; error: { message: string } | null }>);
+      for (const g of signals) if (g.closed_at) closedAtOf.set(String(g.prospect_id), g.closed_at);
+    } catch (e) {
+      return fail("deal reads", e instanceof Error ? e.message : String(e));
     }
-    deals = { dealOf, statusOf };
+    deals = { dealOf, statusOf, closedAtOf };
   }
 
   const rows = list.map((t) => {
@@ -108,7 +125,7 @@ export async function GET(req: NextRequest) {
       const x = computeAdoption(startOf(t), inputs.calls.filter((c) => tm.members.has(String(c.repId))), hits, scope);
       return { teamId: tm.id, calls: x.calls, said: x.said, rate: x.rate };
     });
-    const byDeal = deals ? dealAdoption(startOf(t), inputs.calls, hits, scope, deals.dealOf, deals.statusOf) : null;
+    const byDeal = deals ? dealAdoption(startOf(t), inputs.calls, hits, scope, deals.dealOf, deals.statusOf, deals.closedAtOf) : null;
     return { id: t.id, name: t.name, since: startOf(t), calls: r.calls, said: r.said, rate: r.rate, goal, goalStatus: goalStatus(goal, r.rate), ...(byTeam ? { byTeam } : {}), ...(byDeal ? { byDeal } : {}) };
   });
   return NextResponse.json({ days, rows, ...(teams ? { teams: teams.map(({ id, name }) => ({ id, name })) } : {}) });

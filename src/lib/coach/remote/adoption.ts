@@ -95,6 +95,9 @@ export function dealAdoption(
   scope: TrackerScope,
   dealOf: Map<string, string>,
   statusOf: Map<string, string>,
+  /** When each closed deal closed (rss_deal_signals.closed_at, 0375). A call after it doesn't count toward "said" for
+   *  the outcome comparison — an onboarding call on a won deal says nothing about why it was won (review 2026-12-01). */
+  closedAtOf: Map<string, string> = new Map(),
 ): {
   deals: number; said: number; rate: number | null;
   outcomes: { saidClosed: number; saidWon: number; notClosed: number; notWon: number; saidWinRate: number | null; notWinRate: number | null };
@@ -103,17 +106,23 @@ export function dealAdoption(
   const counted = calls.filter((c) => Date.parse(c.startedAt) >= since && trackerAppliesTo(scope, c.startedAt, c.channel ?? null));
   const heard = new Set(hits.map((h) => `${h.sessionId}|${h.version}`));
   const byDeal = new Map<string, boolean>();
+  const beforeClose = new Map<string, boolean>(); // said on a call before the deal closed
   for (const c of counted) {
     const deal = dealOf.get(c.sessionId);
     if (!deal) continue; // a call on no deal isn't part of a deal-based rate
-    byDeal.set(deal, (byDeal.get(deal) ?? false) || heard.has(`${c.sessionId}|${c.version}`));
+    const saidHere = heard.has(`${c.sessionId}|${c.version}`);
+    byDeal.set(deal, (byDeal.get(deal) ?? false) || saidHere);
+    const closedAt = closedAtOf.get(deal);
+    const early = !closedAt || Date.parse(c.startedAt) <= Date.parse(closedAt);
+    beforeClose.set(deal, (beforeClose.get(deal) ?? false) || (saidHere && early));
   }
   let said = 0, saidClosed = 0, saidWon = 0, notClosed = 0, notWon = 0;
   for (const [deal, s] of byDeal) {
     if (s) said += 1;
     const st = statusOf.get(deal);
     if (st !== "won" && st !== "lost") continue;
-    if (s) { saidClosed += 1; if (st === "won") saidWon += 1; }
+    // The outcome comparison counts only what was said before the deal closed.
+    if (beforeClose.get(deal)) { saidClosed += 1; if (st === "won") saidWon += 1; }
     else { notClosed += 1; if (st === "won") notWon += 1; }
   }
   const winRate = (won: number, closed: number) => (closed >= MIN_CLOSED_FOR_RATE ? won / closed : null);

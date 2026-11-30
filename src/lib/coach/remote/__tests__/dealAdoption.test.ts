@@ -51,3 +51,13 @@ describe("ready-made deal-board views", () => {
     expect(filterDeals(deals as never, recipe.filters, "2026-11-30").map((d) => d.id)).toEqual(["this"]);
   });
 });
+
+describe("review 2026-12-01: a call after the deal closed", () => {
+  it("doesn't count toward 'said' in the outcome comparison (an onboarding call on a won deal)", () => {
+    const calls = [call("pre", "2026-11-02T10:00:00Z"), call("post", "2026-11-10T10:00:00Z")];
+    const dealOf = new Map([["pre", "d1"], ["post", "d1"]]);
+    const r = dealAdoption("2026-11-01T00:00:00Z", calls, [{ sessionId: "post", version: 1 }], {}, dealOf, new Map([["d1", "won"]]), new Map([["d1", "2026-11-05T00:00:00Z"]]));
+    expect(r.said).toBe(1); // the share of deals still counts it said
+    expect(r.outcomes).toMatchObject({ saidClosed: 0, notClosed: 1, notWon: 1 });
+  });
+});
