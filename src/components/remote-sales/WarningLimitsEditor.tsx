@@ -35,6 +35,8 @@ export function WarningLimitsEditor({ onSaved }: { onSaved: () => void }) {
   if (!vals) return <p className="text-xs text-muted">Loading…</p>;
   const parsed = Object.fromEntries(FIELDS.map((f) => [f.key, Number(vals[f.key])])) as RiskLimits;
   const bad = FIELDS.filter((f) => {
+    // A cleared box isn't 0 (review 2026-11-30: Number("") is 0, which passes the 0–365 check).
+    if (vals[f.key].trim() === "") return true;
     const v = parsed[f.key];
     const [lo, hi] = RISK_LIMIT_BOUNDS[f.key];
     return !Number.isInteger(v) || v < lo || v > hi;
@@ -57,6 +59,7 @@ export function WarningLimitsEditor({ onSaved }: { onSaved: () => void }) {
   return (
     <section aria-label="Warning limits" className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
       <p className="text-secondary">When a deal gets each warning. Your whole company uses these, on every pipeline screen, in Ask and in the nightly record.</p>
+      <p className="text-muted">A new deal with no call yet counts as gone quiet after 14 days in the pipeline, whatever the limit below. Lowering &quot;gone quiet&quot; can make gone-quiet agents act on many deals the next night.</p>
       {FIELDS.map((f) => (
         <label key={f.key} className="flex flex-wrap items-center gap-2 text-primary">
           {f.label}

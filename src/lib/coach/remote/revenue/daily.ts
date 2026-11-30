@@ -136,14 +136,22 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
       if (deals === null) throw new Error("deals read failed");
       if (!deals.length) continue;
       res.companies += 1;
-      // The company's warning limits (R4, 0407): a failed read fails this company (counted), never warns at the defaults.
-      const { limits } = await readRiskLimits(admin, co.id);
-      const written = await writeSnapshots(admin, co.id, day, snapshotRows(co.id, day, deals, limits));
-      if (written === null) throw new Error("snapshots write failed");
-      res.snapshots += written;
+      // The company's warning limits (R4, 0407). A failed read skips what depends on them — the warning snapshots and the
+      // gone-quiet agents — and the company is counted as failed (a later slot retries it); the close-date and next-call
+      // agents, which don't use the limits, still run (review 2026-11-30). Never warns at the defaults by mistake.
+      const limits = await readRiskLimits(admin, co.id).then((r) => r.limits, (e) => {
+        console.error(`[revenue-daily] warning limits unreadable company=${co.id}: ${e instanceof Error ? e.message : String(e)}`);
+        return null;
+      });
+      if (limits) {
+        const written = await writeSnapshots(admin, co.id, day, snapshotRows(co.id, day, deals, limits));
+        if (written === null) throw new Error("snapshots write failed");
+        res.snapshots += written;
+      }
       const fired = await fireCloseDateAgents(admin, co.id, deals, day, limits);
       if (fired === null) throw new Error("date agents failed");
       res.fired += fired;
+      if (!limits) throw new Error("warning limits unreadable (snapshots and gone-quiet agents skipped)");
     } catch (err) {
       console.error(`[revenue-daily] company=${co.id} failed: ${err instanceof Error ? err.message : String(err)}`);
       res.failedCompanies += 1;
@@ -194,7 +202,7 @@ async function writeSnapshots(admin: SupabaseClient, companyId: string, day: str
 }
 
 /** Runs the company's date agents (close date near; gone quiet, 0389; next call tomorrow, 0390); how many acted, or null when the agents or their claims couldn't be read. */
-async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, deals: ProspectRow[], day: string, limits: RiskLimits): Promise<number | null> {
+async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, deals: ProspectRow[], day: string, limits: RiskLimits | null): Promise<number | null> {
   const { data: agents, error } = await fetchAllPagedResult<AgentRow & { created_at: string }>(
     (f, t) => admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, created_at").eq("company_id", companyId).eq("enabled", true).is("retired_at", null).order("created_at").order("id").range(f, t),
     { label: "agents" },
@@ -216,7 +224,7 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
   }
   const fired = new Set((claims ?? []).map((r) => `${r.agent_id}|${r.fire_key}`));
   let n = 0;
-  for (const f of [...closeDateFires(dateAgents, deals, day, fired), ...quietFires(dateAgents, deals, day, fired, limits), ...nextCallFires(dateAgents, deals, day, fired)]) {
+  for (const f of [...closeDateFires(dateAgents, deals, day, fired), ...(limits ? quietFires(dateAgents, deals, day, fired, limits) : []), ...nextCallFires(dateAgents, deals, day, fired)]) {
     const claim = async () => {
       const { error: clErr } = await admin.from("agent_fires").insert({ agent_id: f.agent.id, fire_key: f.fireKey, company_id: companyId });
       if (!clErr) return true;

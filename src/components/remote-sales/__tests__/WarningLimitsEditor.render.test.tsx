@@ -18,6 +18,10 @@ describe("WarningLimitsEditor", () => {
     expect(screen.getAllByText(/standard 21/).length).toBeGreaterThan(0);
     fireEvent.change(quiet, { target: { value: "0" } });
     expect((screen.getByRole("button", { name: "Save limits" }) as HTMLButtonElement).disabled).toBe(true);
+    // A cleared box isn't 0 — even for the one limit whose range starts at 0.
+    fireEvent.change(quiet, { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText(/once the deal has been open \(days\)/), { target: { value: "" } });
+    expect((screen.getByRole("button", { name: "Save limits" }) as HTMLButtonElement).disabled).toBe(true);
   });
   it("a failed load says so", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));

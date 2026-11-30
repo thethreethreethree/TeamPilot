@@ -172,8 +172,9 @@ export async function GET(req: NextRequest) {
 /** Of these calls, the ones with a library item (any folder) that hasn't been removed. Throws on a failed read. */
 async function librarySessions(admin: ReturnType<typeof createAdminClient>, ids: string[]): Promise<Set<string>> {
   const out = new Set<string>();
-  for (let i = 0; i < ids.length; i += 200) {
-    const chunk = ids.slice(i, i + 200);
+  for (let i = 0; i < ids.length; i += 150) {
+    // 150 ids a request: the URL limit the codebase keeps elsewhere (hidePhrases.ts); a 414 would fail every run closed.
+    const chunk = ids.slice(i, i + 150);
     const items = await fetchAllPaged<{ id: string; session_id: string }>(
       (from, to) => admin.from("library_items").select("id, session_id").in("session_id", chunk).order("id").range(from, to),
       { label: "recording-purge-library-items" },
@@ -181,9 +182,9 @@ async function librarySessions(admin: ReturnType<typeof createAdminClient>, ids:
     if (!items.length) continue;
     const removed = new Set<string>();
     const itemIds = items.map((it) => String(it.id));
-    for (let j = 0; j < itemIds.length; j += 200) {
+    for (let j = 0; j < itemIds.length; j += 150) {
       const rows = await fetchAllPaged<{ item_id: string }>(
-        (from, to) => admin.from("library_item_removals").select("item_id, id").in("item_id", itemIds.slice(j, j + 200)).order("id").range(from, to),
+        (from, to) => admin.from("library_item_removals").select("item_id, id").in("item_id", itemIds.slice(j, j + 150)).order("id").range(from, to),
         { label: "recording-purge-library-removals" },
       );
       for (const r of rows) removed.add(String(r.item_id));
