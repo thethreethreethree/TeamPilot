@@ -36,6 +36,7 @@
 | 2026-11-28 | Sandbox company (F2.9) | A flagged company seeded by an operator script; the seed refuses a real company; the founder runs it with the admin email | Founder picker: "Sandbox company (Recommended)"; §3.4 |
 | 2026-11-30 | Win/loss minimum (R6) | 5 closed deals per row, each row saying how many it rests on — the code since phase 4, now the record | Founder picker: "Keep 5 per row; record it (Recommended)" |
 | 2026-11-30 | Warning thresholds (R4) | Company settings, as R4 said (0407; the board's Warning limits; managers and admins); defaults unchanged | Founder picker: "Fix what the scan caught (Recommended)" |
+| 2026-11-30 | Account depth (F13.4, F21.1, F21.2, F12.4) | Phase 12: timeline filters, a stored cited account brief erased with its calls, saved tabs on the accounts list, global search over accounts/deals/contacts; no free-text notes | Founder picker: "Account depth (Recommended)" |
 
 ## Open questions
 | # | Question | Blocks |

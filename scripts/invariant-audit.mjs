@@ -2569,6 +2569,8 @@ for (const f of FILES) {
 // append-only rules yield to it — are not a second door: the function stays single and only the erasure route calls it
 // (checked above). Each is named here WITH what it adds, so a new mention of the flag still fails until reviewed.
 const ERASURE_EXTENSIONS = new Map([
+  ["0409_account_briefs.sql",
+    "Account briefs (revenue Phase 12a) quote and summarise the customer: account_briefs' append-only rules yield to erasure with 0285's exact pattern; rss_erase_sessions, rss_erase_prospects and rss_erase_contacts are 0377's exact bodies, each plus one step deleting the briefs of the erased calls, the erased deals' calls, or the erased accounts. Same functions, same single caller."],
   ["0385_erasure_topic_members.sql",
     "Market topic-group members (0319) that appear only on the calls being erased are customer-derived text (§3.1.1(2)): rss_erase_topic_members blanks them ('[erased]', the founder's 0366 rule), market_topic_groups' update rule yields to erasure with 0285's exact pattern; called only by the same erasure route for the same request, before rss_erase_sessions, never completing it."],
   ["0377_engage_flows.sql",

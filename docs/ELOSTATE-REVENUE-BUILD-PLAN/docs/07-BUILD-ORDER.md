@@ -16,4 +16,5 @@ Each phase is one TBC record. It's committed only after `npm run check` passes, 
 | 10 | Deal splits (F20.12; founder picker 2026-11-28 "Deal splits") | The deal panel's Overview: "Split" with each owner's share; the forecast board counts each person's share |
 | 10b | Splits in your own pipeline's totals (founder picker 2026-11-28 "Splits in win/loss & drivers") | Your pipeline's Open / Won / Lost totals are your share, labelled |
 | 11 | Sandbox company (F2.9; founder picker 2026-11-28 "Sandbox company") | A separate demo company with sample accounts, deals and calls, a "Sample data" banner on every page |
-| 12+ | Engage, CRM / API / MCP, agents: their own plan | — |
+| 12 | Account depth (F13.4, F21.1, F21.2, F12.4; founder picker 2026-11-30 "Account depth"): 12a the account page's timeline filters (calls, deal changes, to-dos, one deal) and a stored account brief from its calls, every point citing lines, erased with the calls it read (§3.1.1); 12b saved tabs on the accounts list; 12c global search over accounts, deals and contacts. No free-text account notes (erasure can't reach free text about a customer — the F22.3 rule) | The account page filters its timeline and shows a brief with its cited lines; the accounts list keeps tabs; search finds an account, a deal or a contact by name |
+| 13+ | Engage, CRM / API / MCP, agents: their own plan | — |

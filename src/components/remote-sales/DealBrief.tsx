@@ -26,6 +26,28 @@ function Cites({ p }: { p: Point }) {
 }
 
 export function DealBrief({ dealId, addTodo }: { dealId: string; addTodo: (title: string) => Promise<boolean> }) {
+  return (
+    <BriefPanel
+      url={`/api/coach/remote/prospects/${dealId}/brief`}
+      addTodo={addTodo}
+      words={{ intro: "A brief reads this deal's latest calls: where it stands, what happened, the risks and the next steps.", stale: "The deal's calls changed since this brief was written.", empty: "The calls don't show enough yet to brief this deal.", failed: "Couldn't load this deal's brief.", happened: "What happened" }}
+    />
+  );
+}
+
+/** An account's brief (revenue Phase 12a, 0409; Gong F13.4): the same panel over the account's calls. */
+export function AccountBrief({ accountId }: { accountId: string }) {
+  return (
+    <BriefPanel
+      url={`/api/coach/remote/accounts/${accountId}/brief`}
+      words={{ intro: "A brief reads this account's latest calls across its deals: where it stands, what it cares about, the risks and the next steps.", stale: "The account's calls changed since this brief was written.", empty: "The calls don't show enough yet to brief this account.", failed: "Couldn't load this account's brief.", happened: "What it cares about" }}
+    />
+  );
+}
+
+type Words = { intro: string; stale: string; empty: string; failed: string; happened: string };
+
+function BriefPanel({ url, addTodo, words }: { url: string; addTodo?: (title: string) => Promise<boolean>; words: Words }) {
   const [data, setData] = useState<{ available: boolean; brief: DealBriefBody | null; stale?: boolean; createdAt?: string } | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -35,13 +57,13 @@ export function DealBrief({ dealId, addTodo }: { dealId: string; addTodo: (title
   const load = useCallback(async () => {
     setFailed(false);
     try {
-      const r = await fetch(`/api/coach/remote/prospects/${dealId}/brief`, { cache: "no-store" });
+      const r = await fetch(url, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
       setData(await r.json());
     } catch {
       setFailed(true);
     }
-  }, [dealId]);
+  }, [url]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -50,7 +72,7 @@ export function DealBrief({ dealId, addTodo }: { dealId: string; addTodo: (title
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch(`/api/coach/remote/prospects/${dealId}/brief`, { method: "POST" });
+      const r = await fetch(url, { method: "POST" });
       const j = (await r.json().catch(() => ({}))) as { error?: string; brief?: DealBriefBody; createdAt?: string };
       if (!r.ok || !j.brief) throw new Error(j.error ?? "Couldn't write the brief.");
       setData({ available: true, brief: j.brief, createdAt: j.createdAt, stale: false });
@@ -61,7 +83,7 @@ export function DealBrief({ dealId, addTodo }: { dealId: string; addTodo: (title
     }
   };
 
-  if (failed) return <p className="text-xs text-muted">Couldn&apos;t load this deal&apos;s brief.</p>;
+  if (failed) return <p className="text-xs text-muted">{words.failed}</p>;
   if (!data || !data.available) return null;
   const b = data.brief;
   const empty = b && !b.happened.length && !b.risks.length && !b.next.length;
@@ -73,7 +95,7 @@ export function DealBrief({ dealId, addTodo }: { dealId: string; addTodo: (title
           {ps.map((p, i) => (
             <li key={i} className="flex flex-wrap items-start gap-1 text-xs text-primary">
               <span className="min-w-0">{p.text}<Cites p={p} /></span>
-              {todo && (
+              {todo && addTodo && (
                 <button
                   type="button"
                   disabled={added.has(p.text)}
@@ -100,16 +122,16 @@ export function DealBrief({ dealId, addTodo }: { dealId: string; addTodo: (title
         )}
       </div>
       {!b ? (
-        <p className="text-xs text-secondary">A brief reads this deal&apos;s latest calls: where it stands, what happened, the risks and the next steps.</p>
+        <p className="text-xs text-secondary">{words.intro}</p>
       ) : (
         <div className="space-y-2 rounded-lg border border-default p-2">
-          {data.stale && <p className="text-[11px] text-amber-700 dark:text-amber-300">The deal&apos;s calls changed since this brief was written.</p>}
+          {data.stale && <p className="text-[11px] text-amber-700 dark:text-amber-300">{words.stale}</p>}
           {empty ? (
-            <p className="text-xs text-secondary">The calls don&apos;t show enough yet to brief this deal.</p>
+            <p className="text-xs text-secondary">{words.empty}</p>
           ) : (
             <>
               {b.standing && <p className="text-xs font-medium text-primary">{b.standing}</p>}
-              {section("What happened", b.happened)}
+              {section(words.happened, b.happened)}
               {section("Risks", b.risks)}
               {section("Next steps", b.next, true)}
             </>

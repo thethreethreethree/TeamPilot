@@ -1,0 +1,87 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+/**
+ * /api/coach/remote/accounts/:aid/brief (0409; Gong F13.4, F21.2). Pinned: the account is opened through the caller's
+ * client first (unknown → 404, no AI); once per basis; the calls it read are stored for erasure; a point with no line is
+ * dropped; no calls / no transcripts / suppressed say so and store nothing; a brief over a call now hidden from the
+ * reader isn't shown.
+ */
+const st = vi.hoisted(() => ({
+  account: { id: "a1", company_id: "co1" } as unknown,
+  latest: null as unknown,
+  stored: null as unknown,
+  detail: { timeline: [{ kind: "call", sessionId: "s1" }, { kind: "deal" }] } as unknown,
+  calls: [{ sessionId: "s1", startedAt: "2026-11-20T10:00:00Z", version: 2, lines: [{ seq: 1, speaker: "customer", text: "Budget is the issue.", atMs: 1000 }] }] as unknown,
+  ai: { text: "" } as { text: string; suppressed?: boolean },
+  aiCalls: 0,
+  inserts: [] as unknown[],
+  hidden: new Set<string>(),
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async (_a: unknown, ids: string[]) => new Set(ids.filter((i) => st.hidden.has(i)))) }));
+vi.mock("@/lib/coach/remote/revenue/accounts", () => ({ AccountReadError: class extends Error {}, accountDetail: vi.fn(async () => st.detail) }));
+vi.mock("@/lib/coach/remote/revenue/dealCalls", () => ({ loadCallsByIds: vi.fn(async () => st.calls) }));
+vi.mock("@/lib/claude", () => ({ accountBriefCoach: vi.fn(async () => (st.aiCalls++, st.ai)) }));
+vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
+const q = (table: string) => {
+  const b: Record<string, unknown> = {};
+  for (const m of ["select", "eq", "order", "limit"]) b[m] = () => b;
+  b.maybeSingle = async () => ({ data: table === "accounts" ? st.account : table === "account_briefs" ? (st.latest ?? st.stored) : null, error: null });
+  b.insert = async (row: unknown) => (st.inserts.push(row), (st.stored = { brief: (row as { brief: unknown }).brief, created_at: "now" }), { error: null });
+  return b;
+};
+vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({ from: q }) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: q }) }));
+
+import { NextRequest } from "next/server";
+import { GET, POST } from "../route";
+const P = { params: Promise.resolve({ aid: "11111111-1111-4111-8111-111111111111" }) };
+const run = () => POST(new NextRequest("http://x/api", { method: "POST" }), P);
+const good = JSON.stringify({ standing: "Price-sensitive.", happened: [{ text: "Wants lower cost.", cites: [{ call: 1, seq: 1 }] }, { text: "Uncited.", cites: [] }], risks: [], next: [] });
+beforeEach(() => {
+  st.account = { id: "a1", company_id: "co1" };
+  st.latest = null;
+  st.stored = null;
+  st.detail = { timeline: [{ kind: "call", sessionId: "s1" }, { kind: "deal" }] };
+  st.calls = [{ sessionId: "s1", startedAt: "2026-11-20T10:00:00Z", version: 2, lines: [{ seq: 1, speaker: "customer", text: "Budget is the issue.", atMs: 1000 }] }];
+  st.ai = { text: good };
+  st.aiCalls = 0;
+  st.inserts = [];
+  st.hidden = new Set();
+});
+
+describe("the account brief", () => {
+  it("an account the caller can't open → 404, no AI", async () => {
+    st.account = null;
+    expect((await run()).status).toBe(404);
+    expect(st.aiCalls).toBe(0);
+  });
+  it("writes once per basis; stores the calls it read; drops an uncited point", async () => {
+    const j = await (await run()).json();
+    expect(j.brief.happened.map((p: { text: string }) => p.text)).toEqual(["Wants lower cost."]);
+    expect(st.inserts[0]).toMatchObject({ account_id: "11111111-1111-4111-8111-111111111111", basis: "s1:2", session_ids: ["s1"] });
+    await run();
+    expect(st.aiCalls).toBe(1);
+  });
+  it("no linked calls, no transcripts, or the coach suppressed → said, nothing stored", async () => {
+    st.detail = { timeline: [] };
+    expect((await run()).status).toBe(409);
+    st.detail = { timeline: [{ kind: "call", sessionId: "s1" }] };
+    st.calls = [];
+    expect((await run()).status).toBe(409);
+    st.calls = [{ sessionId: "s1", startedAt: "x", version: 1, lines: [{ seq: 1, speaker: "customer", text: "x", atMs: 0 }] }];
+    st.ai = { text: "", suppressed: true };
+    expect((await run()).status).toBe(409);
+    expect(st.inserts).toEqual([]);
+  });
+  it("GET: stale when the calls changed; not shown when a call it read is now hidden from the reader", async () => {
+    st.latest = { basis: "s1:1", brief: { standing: "", happened: [], risks: [], next: [] }, created_at: "then" };
+    const j = await (await GET(new NextRequest("http://x/api"), P)).json();
+    expect(j.stale).toBe(true);
+    st.hidden = new Set(["s1"]);
+    expect((await (await GET(new NextRequest("http://x/api"), P)).json()).brief).toBeNull();
+  });
+});

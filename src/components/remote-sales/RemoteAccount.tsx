@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Building2, CheckSquare, Loader2, Phone, TrendingUp, UserPlus } from "lucide-react";
 import { AddContact } from "./DealAccountContacts";
 import { AskCalls } from "./AskCalls";
+import { AccountBrief } from "./DealBrief";
 
 /**
  * One account (revenue Phase 1, 0370; Gong F21.2 panel + F21.3 console): the name (editable), open/won/lost totals, its
@@ -39,6 +40,9 @@ export function RemoteAccount({ id }: { id: string }) {
   const [name, setName] = useState("");
   const [adding, setAdding] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // Timeline filters (revenue Phase 12a; Gong F21.2): what kind, and which deal.
+  const [kind, setKind] = useState<"all" | "call" | "deal" | "task">("all");
+  const [onlyDeal, setOnlyDeal] = useState<string>("");
 
   const load = useCallback(async () => {
     try {
@@ -69,6 +73,7 @@ export function RemoteAccount({ id }: { id: string }) {
   if (state === "failed" || !d) return <p className="text-xs text-secondary">Couldn&apos;t load this account. Refresh to try again.</p>;
 
   const dealName = new Map(d.deals.map((x) => [x.id, x.name ?? "A deal"]));
+  const shownTimeline = d.timeline.filter((i) => (kind === "all" || i.kind === kind) && (!onlyDeal || i.dealId === onlyDeal));
   const open = d.deals.filter((x) => x.status === "open");
   const totals = { open: open.length, openAmount: open.reduce((s, x) => s + Number(x.amount ?? 0), 0), won: d.deals.filter((x) => x.status === "won").length, lost: d.deals.filter((x) => x.status === "lost").length };
 
@@ -97,6 +102,10 @@ export function RemoteAccount({ id }: { id: string }) {
         </dl>
       </header>
 
+      <section aria-label="Account brief" className="rounded-xl border border-default bg-surface p-4">
+        <AccountBrief accountId={id} />
+      </section>
+
       <AskCalls
         title="Ask about this account"
         calls={d.timeline.filter((i): i is Extract<Item, { kind: "call" }> => i.kind === "call").map((i) => ({ sessionId: i.sessionId, label: `${day(i.at)}${i.label ? ` · ${i.label}` : ""}` }))}
@@ -105,12 +114,28 @@ export function RemoteAccount({ id }: { id: string }) {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
         <section aria-label="Timeline" className="rounded-xl border border-default bg-surface p-4">
-          <h3 className="text-sm font-semibold text-primary">Timeline</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-primary">Timeline</h3>
+            {d.timeline.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1 text-[11px]" role="group" aria-label="Show">
+                {([["all", "All"], ["call", "Calls"], ["deal", "Deal changes"], ["task", "To-dos"]] as const).map(([k, w]) => (
+                  <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`rounded-full border px-2 py-0.5 ${kind === k ? "border-brand text-primary" : "border-default text-secondary hover:text-primary"}`}>{w}</button>
+                ))}
+                {d.deals.length > 1 && (
+                  <select value={onlyDeal} onChange={(e) => setOnlyDeal(e.currentTarget.value)} aria-label="Which deal" className="rounded-lg border border-default bg-base px-1.5 py-0.5 text-primary">
+                    <option value="">Every deal</option>
+                    {d.deals.map((x) => <option key={x.id} value={x.id}>{x.name ?? "A deal"}</option>)}
+                  </select>
+                )}
+              </div>
+            )}
+          </div>
           {d.timeline.length === 0 ? (
             <p className="mt-2 text-xs text-secondary">Nothing yet. Link calls to this account&apos;s deals (open a call, then “Add to pipeline”) and they&apos;ll appear here.</p>
           ) : (
             <ol className="mt-2 space-y-2">
-              {d.timeline.map((i, n) => (
+              {shownTimeline.length === 0 && <li className="text-xs text-secondary">Nothing of that kind{onlyDeal ? " on this deal" : ""}.</li>}
+              {shownTimeline.map((i, n) => (
                 <li key={`${i.kind}-${n}`} className="flex gap-2 text-xs">
                   <span className="mt-0.5 text-muted" aria-hidden>
                     {i.kind === "call" ? <Phone className="h-3.5 w-3.5" /> : i.kind === "task" ? <CheckSquare className="h-3.5 w-3.5" /> : <TrendingUp className="h-3.5 w-3.5" />}

@@ -44,6 +44,7 @@ export const ENGINE_LABEL: Record<string, string> = {
   rss_call_brief: "Call briefs",
   rss_custom_brief: "Custom briefs",
   rss_deal_brief: "Deal briefs",
+  rss_account_brief: "Account briefs",
   rss_deal_review: "Deal reviews",
   rss_day_plan: "Day plans",
   rss_follow_through: "Follow-through from calls",
