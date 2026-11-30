@@ -4,7 +4,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
-import { matchTracker, trackerAppliesTo, type KeywordTracker, type Segment } from "./trackers";
+import { matchTracker, stageAllows, trackerAppliesTo, type KeywordTracker, type Segment } from "./trackers";
+import { callLengthMs, stageAtCall } from "./trackerContext";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 
 /**
@@ -26,7 +28,7 @@ export async function scanSessionTrackers(sessionId: string, client?: SupabaseCl
     const admin = client ?? createAdminClient();
     const { data: s } = await admin
       .from("coaching_sessions")
-      .select("id, company_id, agent_id, context, session_kind, started_at, audio_started_at")
+      .select("id, company_id, agent_id, context, session_kind, started_at, audio_started_at, audio_duration_seconds, ended_at")
       .eq("id", sessionId)
       .maybeSingle();
     if (!s || !isRemoteContext(s.context) || !isSalesCall((s.session_kind as string | null) ?? "sales")) return 0;
@@ -35,7 +37,7 @@ export async function scanSessionTrackers(sessionId: string, client?: SupabaseCl
     const { data: trackerRows, error: tErr } = await admin
       // 0352: live trackers only — on, and not a draft (the view is the one definition of "live").
       .from("keyword_trackers_live")
-      .select("id, name, phrases, side, kind, within_first_seconds, starts_on, ends_on, channels")
+      .select("id, name, phrases, side, kind, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels")
       .eq("company_id", companyId);
     if (tErr) {
       console.error(`[trackerScan] trackers read failed company=${companyId}: ${tErr.message}`);
@@ -43,16 +45,22 @@ export async function scanSessionTrackers(sessionId: string, client?: SupabaseCl
     }
     // Smart trackers (0329) are matched by meaning in smartTrackerScan.ts, never as phrases here.
     // Smart trackers are matched elsewhere; a dated tracker (0344) counts only on calls inside its dates.
-    const trackers = ((trackerRows ?? []) as Array<KeywordTracker & { kind?: string }>).filter(
+    const dated = ((trackerRows ?? []) as Array<KeywordTracker & { kind?: string }>).filter(
       (t) => (t.kind ?? "keyword") !== "smart" && trackerAppliesTo(t, (s.started_at as string | null) ?? null, (s.context as string | null) ?? null),
     );
+    // 0420 (Phase 16c): a tracker limited to deal stages counts only when the call's deal was at one of them when the
+    // call started. Read once, only when some tracker needs it; a failed read skips those trackers (never "any stage").
+    let stage: string | null | "failed" = null;
+    if (dated.some((t) => t.stages && t.stages.length)) stage = await stageAtCall(admin, companyId, sessionId, (s.started_at as string | null) ?? null);
+    const trackers = dated.filter((t) => !(t.stages && t.stages.length) || (stage !== "failed" && stageAllows(t, stage)));
     if (trackers.length === 0) return 0;
 
-    const { data: segRows, error: sErr } = await admin
-      .from("coaching_transcript_segments_current")
-      .select("speaker, text, seq, spoken_at, version")
-      .eq("session_id", sessionId)
-      .order("seq", { ascending: true });
+    // Paged (Phase 16c): a long call passes PostgREST's 1000 lines, and a capped read silently lost the end of the
+    // call — exactly where a "last part" window looks.
+    const { data: segRows, error: sErr } = await fetchAllPagedResult<{ speaker: string; text: string; seq: number; spoken_at: string | null; version: number }>(
+      (f, t) => admin.from("coaching_transcript_segments_current").select("speaker, text, seq, spoken_at, version").eq("session_id", sessionId).order("seq", { ascending: true }).range(f, t),
+      { label: "tracker scan lines" },
+    );
     if (sErr) {
       console.error(`[trackerScan] transcript read failed session=${sessionId}: ${sErr.message}`);
       return null;
@@ -73,10 +81,12 @@ export async function scanSessionTrackers(sessionId: string, client?: SupabaseCl
       };
     });
     const version = Math.max(1, Number(rows[0]!.version) || 1);
+    // 0420: windows from the end, or as a share, are measured on the call's length (the one length rule).
+    const callMs = callLengthMs(s as { audio_duration_seconds?: number | null; started_at?: string | null; ended_at?: string | null });
 
     const hits = trackers.flatMap((t) => {
       try {
-        return matchTracker(t, segments);
+        return matchTracker(t, segments, callMs);
       } catch {
         return []; // a tracker that no longer validates matches nothing rather than stopping the others
       }

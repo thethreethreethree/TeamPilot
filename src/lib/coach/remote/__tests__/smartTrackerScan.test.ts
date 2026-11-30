@@ -20,7 +20,7 @@ function fake(opts: { session?: Record<string, unknown> | null; trackers?: unkno
   const filters: Array<[string, string, unknown]> = [];
   const from = (table: string) => {
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "order", "limit"]) b[m] = () => b;
+    for (const m of ["select", "order", "limit", "range"]) b[m] = () => b; // range: the paged transcript read (Phase 16c)
     b.eq = (k: string, v: unknown) => (filters.push([table, k, v]), b);
     b.maybeSingle = async () => ({ data: opts.session ?? null, error: null });
     b.then = (res: (v: unknown) => unknown) =>
@@ -107,7 +107,7 @@ describe("carrySmartHits", () => {
     const inserts: unknown[] = [];
     const from = () => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "order"]) b[m] = () => b;
+      for (const m of ["select", "eq", "order", "range"]) b[m] = () => b;
       b.then = (res: (v: unknown) => unknown) => res({ data: reads++ === 0 ? prev : [], error: null });
       b.insert = async (rows: unknown) => (inserts.push(rows), { error: null });
       return b;

@@ -6,6 +6,8 @@ import { REMOTE_CONTEXTS, SALES_CONTEXTS, isRemoteContext } from "@/lib/coach/se
 import { elementInAnyRubric } from "@/lib/coach/pitchScore/rubricRegistry";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { cleanTag, pitchesWithTag } from "./commentTags";
+import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
+import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
 
 /**
  * RSS Phase 5 — find calls (Gong F12.1, F12.2; docs/rss/docs/06-UI-SPEC.md "Find").
@@ -43,6 +45,21 @@ export type CallSearchFilters = {
   topic?: string;
   /** Remote Sales' own search: phone and video calls only (founder 2026-11-22, separate from Sales Coach). */
   remoteOnly?: boolean;
+  /** RSS Phase 16a (F12.1): the call's length in minutes (conversationDurationSeconds — the one length rule). */
+  minMinutes?: number;
+  maxMinutes?: number;
+  /** RSS Phase 16a: calls linked to this deal (remote_prospect_calls), or to any deal of this account. */
+  dealId?: string;
+  accountId?: string;
+  /** RSS Phase 16a: calls with a standing comment — any, or one sent to the rep. */
+  comments?: "any" | "sent";
+  /** RSS Phase 16a: the call's conversation stats (its newest transcript version, as the call page shows). */
+  monologueMinS?: number;
+  interactivityMin?: number;
+  interactivityMax?: number;
+  patienceMinS?: number;
+  /** RSS Phase 16b (F15.18): which scorecard scored the call — the phone & video rubric, or the door rubric. */
+  rubric?: "remote" | "door";
   /** RSS Phase 15d (F9.8): a #tag in the call's comments (their current words), lower case without the '#'. */
   tag?: string;
   /** A call category (0367): only calls whose CURRENT category (the latest pick) is this one. */
@@ -142,6 +159,42 @@ export function parseCallSearch(params: URLSearchParams): { filters: CallSearchF
     }
   }
   if (params.get("disputed") === "1") f.disputed = true;
+  // Phase 16a/16b: bounded numbers, known ids, closed choices — anything else is an error sentence.
+  const num = (k: string, lo: number, hi: number, what: string): number | undefined | { error: string } => {
+    const v = params.get(k);
+    if (v === null || v.trim() === "") return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= lo && n <= hi ? n : { error: what };
+  };
+  for (const [k, lo, hi, what] of [
+    ["minMinutes", 0, 600, "Call length is minutes from 0 to 600."],
+    ["maxMinutes", 0, 600, "Call length is minutes from 0 to 600."],
+    ["monologueMinS", 0, 3600, "Longest monologue is seconds from 0 to 3600."],
+    ["interactivityMin", 0, 10, "Interactivity is from 0 to 10."],
+    ["interactivityMax", 0, 10, "Interactivity is from 0 to 10."],
+    ["patienceMinS", 0, 60, "Patience is seconds from 0 to 60."],
+  ] as const) {
+    const r = num(k, lo, hi, what);
+    if (r && typeof r === "object") return r;
+    if (typeof r === "number") (f as Record<string, unknown>)[k] = r;
+  }
+  for (const [k, key, what] of [["deal", "dealId", "Unknown deal."], ["account", "accountId", "Unknown account."]] as const) {
+    const v = params.get(k);
+    if (v) {
+      if (!uuid.test(v)) return { error: what };
+      f[key] = v;
+    }
+  }
+  const comments = params.get("comments");
+  if (comments) {
+    if (comments !== "any" && comments !== "sent") return { error: "Comments is any or sent." };
+    f.comments = comments;
+  }
+  const rubric = params.get("rubric");
+  if (rubric) {
+    if (rubric !== "remote" && rubric !== "door") return { error: "Scorecard is phone & video or door." };
+    f.rubric = rubric;
+  }
   const rawTag = params.get("tag");
   if (rawTag !== null && rawTag.trim() !== "") {
     const tag = cleanTag(rawTag);
@@ -346,10 +399,78 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
     if (restrictTo.size === 0) return { ok: true, rows: [], truncated: false };
   }
 
+  // 2f. Deal or account (Phase 16a, F12.1) → the calls linked to that deal (remote_prospect_calls: one deal per call), or
+  // to any of the account's deals. Through the caller's client, so a deal they can't see links nothing.
+  if (f.dealId || f.accountId) {
+    let dealIds: string[] = f.dealId ? [f.dealId] : [];
+    if (f.accountId) {
+      const { data: ds, error } = await db.from("remote_prospects_current").select("id").eq("account_id", f.accountId).order("id").limit(READ_CAP);
+      if (error) {
+        console.error(`[callSearch] account deals read failed: ${error.message}`);
+        return { ok: false, status: 500, error: "The account filter failed." };
+      }
+      if ((ds ?? []).length >= READ_CAP) narrower = true;
+      const ofAccount = ((ds ?? []) as Array<{ id: string }>).map((d) => String(d.id));
+      dealIds = f.dealId ? dealIds.filter((d) => ofAccount.includes(d)) : ofAccount;
+    }
+    const linked = new Set<string>();
+    for (let i = 0; i < dealIds.length; i += 150) {
+      const { data: ls, error } = await db.from("remote_prospect_calls").select("session_id").in("prospect_id", dealIds.slice(i, i + 150)).order("id").limit(READ_CAP);
+      if (error) {
+        console.error(`[callSearch] deal calls read failed: ${error.message}`);
+        return { ok: false, status: 500, error: "The deal filter failed." };
+      }
+      if ((ls ?? []).length >= READ_CAP) narrower = true;
+      for (const l of (ls ?? []) as Array<{ session_id: string }>) linked.add(String(l.session_id));
+    }
+    restrictTo = narrow(restrictTo, linked);
+    if (restrictTo.size === 0) return { ok: true, rows: [], truncated: false };
+  }
+
+  // 2g. Calls with comments (Phase 16a) → a standing comment (its latest revision didn't remove it, 0333), any or sent
+  // to the rep. Through the caller's client, so only comments they may read count.
+  if (f.comments) {
+    let cq = db.from("recording_comments").select("id, pitch_id").order("id", { ascending: false }).limit(READ_CAP);
+    if (f.comments === "sent") cq = cq.eq("sent_to_rep", true);
+    const { data: cs, error } = await cq;
+    if (error) {
+      console.error(`[callSearch] comments read failed: ${error.message}`);
+      return { ok: false, status: 500, error: "The comments filter failed." };
+    }
+    if ((cs ?? []).length >= READ_CAP) narrower = true;
+    const rows = (cs ?? []) as Array<{ id: string; pitch_id: string }>;
+    const removed = new Set<string>();
+    for (let i = 0; i < rows.length; i += 150) {
+      const { data: rs, error: rErr } = await db.from("recording_comment_revisions").select("id, comment_id, removed").in("comment_id", rows.slice(i, i + 150).map((r) => r.id)).order("id").limit(READ_CAP);
+      if (rErr) {
+        console.error(`[callSearch] comment revisions read failed: ${rErr.message}`);
+        return { ok: false, status: 500, error: "The comments filter failed." };
+      }
+      const latest = new Map<string, { id: number; removed: boolean }>();
+      for (const r of (rs ?? []) as Array<{ id: number; comment_id: string; removed: boolean }>) {
+        const had = latest.get(String(r.comment_id));
+        if (!had || Number(r.id) > had.id) latest.set(String(r.comment_id), { id: Number(r.id), removed: r.removed === true });
+      }
+      for (const [cid, l] of latest) if (l.removed) removed.add(cid);
+    }
+    const pitchIds = [...new Set(rows.filter((r) => !removed.has(String(r.id))).map((r) => String(r.pitch_id)))];
+    const sessionsWith = new Set<string>();
+    for (let i = 0; i < pitchIds.length; i += 150) {
+      const { data: ps, error: pErr } = await db.from("pitch_scores").select("session_id").in("id", pitchIds.slice(i, i + 150));
+      if (pErr) {
+        console.error(`[callSearch] comment pitch read failed: ${pErr.message}`);
+        return { ok: false, status: 500, error: "The comments filter failed." };
+      }
+      for (const r of (ps ?? []) as Array<{ session_id: string | null }>) if (r.session_id) sessionsWith.add(String(r.session_id));
+    }
+    restrictTo = narrow(restrictTo, sessionsWith);
+    if (restrictTo.size === 0) return { ok: true, rows: [], truncated: false };
+  }
+
   // 3. Calls, with every remaining filter, RLS-scoped.
   let query = db
     .from("coaching_sessions")
-    .select("id, agent_id, context, client_label, started_at, audio_started_at, outcome")
+    .select("id, agent_id, context, client_label, started_at, audio_started_at, outcome, audio_duration_seconds, ended_at")
     .not("session_kind", "in", `(${NON_SALES_KINDS.join(",")})`)
     .order("started_at", { ascending: false })
     .limit(MAX_ROWS + 1);
@@ -369,7 +490,7 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
     console.error(`[callSearch] session read failed: ${sErr.message}`);
     return { ok: false, status: 500, error: "The search failed." };
   }
-  type S = { id: string; agent_id: string; context: string; client_label: string | null; started_at: string; audio_started_at: string | null; outcome: string | null };
+  type S = { id: string; agent_id: string; context: string; client_label: string | null; started_at: string; audio_started_at: string | null; outcome: string | null; audio_duration_seconds: number | null; ended_at: string | null };
   let rows = (sessions ?? []) as S[];
   const truncated = rows.length > MAX_ROWS;
   rows = rows.slice(0, MAX_ROWS);
@@ -378,25 +499,33 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
   // 4. Scores and names for those calls.
   const ids = rows.map((r) => String(r.id));
   const wantTalk = f.talkMin !== undefined || f.talkMax !== undefined;
-  const [{ data: scores }, { data: people }, statsRead] = await Promise.all([
-    db.from("pitch_scores").select("session_id, total").in("session_id", ids),
+  // Phase 16a: the other conversation stats, from the same row as the talk share.
+  const wantStats = wantTalk || f.monologueMinS !== undefined || f.interactivityMin !== undefined || f.interactivityMax !== undefined || f.patienceMinS !== undefined;
+  const [{ data: scores, error: scoreErr }, { data: people }, statsRead] = await Promise.all([
+    db.from("pitch_scores").select("session_id, total, rubric_version").in("session_id", ids),
     db.from("profiles").select("id, full_name").in("id", [...new Set(rows.map((r) => String(r.agent_id)))]),
-    wantTalk
-      ? db.from("session_interaction_stats").select("session_id, transcript_version, talk_ratio_time").in("session_id", ids)
+    wantStats
+      ? db.from("session_interaction_stats").select("session_id, transcript_version, talk_ratio_time, longest_rep_monologue_ms, interactivity, patience_ms").in("session_id", ids)
       : Promise.resolve({ data: [], error: null }),
   ]);
+  if (scoreErr && f.rubric) {
+    console.error(`[callSearch] score read failed: ${scoreErr.message}`);
+    return { ok: false, status: 500, error: "The scorecard filter failed." };
+  }
   if (statsRead.error) {
     console.error(`[callSearch] stats read failed: ${statsRead.error.message}`);
     return { ok: false, status: 500, error: "The talk-share filter failed." };
   }
   // The newest transcript version's stats per call — what the session page shows.
-  const talkBySession = new Map<string, { v: number; ratio: number | null }>();
-  for (const st of (statsRead.data ?? []) as Array<{ session_id: string; transcript_version: number; talk_ratio_time: number | string | null }>) {
+  const nOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  const talkBySession = new Map<string, { v: number; ratio: number | null; monologueMs: number | null; interactivity: number | null; patienceMs: number | null }>();
+  for (const st of (statsRead.data ?? []) as Array<{ session_id: string; transcript_version: number; talk_ratio_time: number | string | null; longest_rep_monologue_ms?: number | string | null; interactivity?: number | string | null; patience_ms?: number | string | null }>) {
     const k = String(st.session_id);
     const prev = talkBySession.get(k);
-    if (!prev || st.transcript_version > prev.v) talkBySession.set(k, { v: st.transcript_version, ratio: st.talk_ratio_time === null ? null : Number(st.talk_ratio_time) });
+    if (!prev || st.transcript_version > prev.v) talkBySession.set(k, { v: st.transcript_version, ratio: nOrNull(st.talk_ratio_time), monologueMs: nOrNull(st.longest_rep_monologue_ms), interactivity: nOrNull(st.interactivity), patienceMs: nOrNull(st.patience_ms) });
   }
   const scoreBySession = new Map(((scores ?? []) as Array<{ session_id: string; total: number | string }>).map((s) => [String(s.session_id), Number(s.total)]));
+  const rubricBySession = new Map(((scores ?? []) as Array<{ session_id: string; rubric_version: string | null }>).map((s) => [String(s.session_id), s.rubric_version ?? null]));
   const nameById = new Map(((people ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [String(p.id), p.full_name]));
 
   const out: CallSearchRow[] = [];
@@ -404,6 +533,26 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
     const score = scoreBySession.get(String(r.id)) ?? null;
     if (f.scoreMin !== undefined && (score === null || score < f.scoreMin)) continue;
     if (f.scoreMax !== undefined && (score === null || score > f.scoreMax)) continue;
+    // Phase 16b: which scorecard scored it; an unscored call matches neither.
+    if (f.rubric) {
+      const v = rubricBySession.get(String(r.id));
+      if (!v) continue;
+      if ((v === REMOTE_RUBRIC_VERSION) !== (f.rubric === "remote")) continue;
+    }
+    // Phase 16a: length by the one length rule; an open-ended call has no known length and can't satisfy a length filter.
+    if (f.minMinutes !== undefined || f.maxMinutes !== undefined) {
+      const secs = conversationDurationSeconds(r.audio_duration_seconds, r.started_at, r.ended_at);
+      if (secs === null) continue;
+      if (f.minMinutes !== undefined && secs < f.minMinutes * 60) continue;
+      if (f.maxMinutes !== undefined && secs > f.maxMinutes * 60) continue;
+    }
+    if (f.monologueMinS !== undefined || f.interactivityMin !== undefined || f.interactivityMax !== undefined || f.patienceMinS !== undefined) {
+      const st = talkBySession.get(String(r.id));
+      if (f.monologueMinS !== undefined && (st?.monologueMs == null || st.monologueMs < f.monologueMinS * 1000)) continue;
+      if (f.interactivityMin !== undefined && (st?.interactivity == null || st.interactivity < f.interactivityMin)) continue;
+      if (f.interactivityMax !== undefined && (st?.interactivity == null || st.interactivity > f.interactivityMax)) continue;
+      if (f.patienceMinS !== undefined && (st?.patienceMs == null || st.patienceMs < f.patienceMinS * 1000)) continue;
+    }
     if (wantTalk) {
       const ratio = talkBySession.get(String(r.id))?.ratio ?? null;
       if (ratio === null) continue; // no measured talk share — it cannot satisfy a talk filter

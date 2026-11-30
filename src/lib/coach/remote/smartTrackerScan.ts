@@ -8,7 +8,9 @@ import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { smartTrackerCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
-import { inWindow } from "./trackers";
+import { stageAllows, windowAllows, type TrackerWindow } from "./trackers";
+import { callLengthMs, stageAtCall } from "./trackerContext";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { MAX_SMART_TRACKERS, parseSmartHits, smartPrompt, SMART_SYSTEM, type Line, type SmartTracker } from "./smartTrackers";
 
 /**
@@ -21,10 +23,10 @@ import { MAX_SMART_TRACKERS, parseSmartHits, smartPrompt, SMART_SYSTEM, type Lin
 export async function scanSmartTrackers(sessionId: string, client?: SupabaseClient, opts: { onlyTrackerId?: string } = {}): Promise<number | null> {
   try {
     const admin = client ?? createAdminClient();
-    const { data: s } = await admin.from("coaching_sessions").select("id, company_id, agent_id, context, session_kind, started_at, audio_started_at").eq("id", sessionId).maybeSingle();
+    const { data: s } = await admin.from("coaching_sessions").select("id, company_id, agent_id, context, session_kind, started_at, audio_started_at, audio_duration_seconds, ended_at").eq("id", sessionId).maybeSingle();
     if (!s || !isRemoteContext(s.context) || !isSalesCall((s.session_kind as string | null) ?? "sales")) return 0;
     const companyId = String(s.company_id);
-    let tq = admin.from("keyword_trackers_live").select("id, name, phrases, side, kind, within_first_seconds, starts_on, ends_on, channels").eq("company_id", companyId).eq("kind", "smart"); // 0352: live only
+    let tq = admin.from("keyword_trackers_live").select("id, name, phrases, side, kind, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels").eq("company_id", companyId).eq("kind", "smart"); // 0352: live only
     if (opts.onlyTrackerId) tq = tq.eq("id", opts.onlyTrackerId);
     // The route caps active smart trackers at MAX_SMART_TRACKERS; oldest first so an over-cap race drops the newest.
     const { data: tr, error: tErr } = await tq.order("created_at", { ascending: true }).limit(MAX_SMART_TRACKERS);
@@ -33,8 +35,15 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
       return null;
     }
     // A dated tracker (0344) counts only on calls inside its dates — filtered before any AI call is made.
-    const trackers: SmartTracker[] = ((tr ?? []) as Array<{ id: string; name: string; phrases: string[]; side: SmartTracker["side"]; within_first_seconds?: number | null; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null }>)
-      .filter((t) => trackerAppliesTo(t, (s.started_at as string | null) ?? null, (s.context as string | null) ?? null))
+    type Row = TrackerWindow & { id: string; name: string; phrases: string[]; side: SmartTracker["side"]; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; stages?: string[] | null };
+    const dated = ((tr ?? []) as Row[]).filter((t) => trackerAppliesTo(t, (s.started_at as string | null) ?? null, (s.context as string | null) ?? null));
+    // 0420 (Phase 16c): a staged tracker counts only when the call's deal was at one of its stages — decided before any
+    // AI call is made; a failed read skips those trackers (never "any stage").
+    let stage: string | null | "failed" = null;
+    if (dated.some((t) => t.stages && t.stages.length)) stage = await stageAtCall(admin, companyId, sessionId, (s.started_at as string | null) ?? null);
+    const scoped = dated.filter((t) => !(t.stages && t.stages.length) || (stage !== "failed" && stageAllows(t, stage)));
+    const windowOf = new Map<string, TrackerWindow>(scoped.map((t) => [String(t.id), { within_first_seconds: t.within_first_seconds ?? null, within_last_seconds: t.within_last_seconds ?? null, window_percent: t.window_percent ?? null, window_from: t.window_from ?? null }]));
+    const trackers: SmartTracker[] = scoped
       .map((t) => ({
       id: String(t.id),
       name: t.name,
@@ -44,7 +53,11 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
     }));
     if (trackers.length === 0) return 0; // nothing to look for: no AI call
 
-    const { data: segs, error: sErr } = await admin.from("coaching_transcript_segments_current").select("speaker, text, seq, spoken_at, version").eq("session_id", sessionId).order("seq", { ascending: true });
+    // Paged (Phase 16c): a long call passes 1000 lines; a capped read lost the end of the call.
+    const { data: segs, error: sErr } = await fetchAllPagedResult<{ speaker: string; text: string; seq: number; spoken_at: string | null; version: number }>(
+      (f, t) => admin.from("coaching_transcript_segments_current").select("speaker, text, seq, spoken_at, version").eq("session_id", sessionId).order("seq", { ascending: true }).range(f, t),
+      { label: "smart tracker lines" },
+    );
     if (sErr) {
       console.error(`[smartTrackerScan] transcript read failed session=${sessionId}: ${sErr.message}`);
       return null;
@@ -68,9 +81,10 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
       console.error(`[smartTrackerScan] unreadable answer session=${sessionId}`);
       return null;
     }
-    // 0335: a windowed tracker keeps only hits inside its first N seconds (an untimed line can't be placed — left out).
-    const windowOf = new Map(trackers.map((t) => [t.id, t.withinFirstSeconds ?? null]));
-    const inside = hits.filter((h) => inWindow(windowOf.get(h.trackerId), atMsBySeq.get(h.seq) ?? null));
+    // 0335/0420: a windowed tracker keeps only hits inside its window — the one rule (windowAllows), measured on the
+    // call's length (an untimed line, or a call of unknown length for an end/share window, can't be placed — left out).
+    const callMs = callLengthMs(s as { audio_duration_seconds?: number | null; started_at?: string | null; ended_at?: string | null });
+    const inside = hits.filter((h) => windowAllows(windowOf.get(h.trackerId) ?? {}, atMsBySeq.get(h.seq) ?? null, callMs));
     if (inside.length === 0) return 0;
     return await writeHits(admin, { sessionId, companyId, repId: String(s.agent_id), version }, inside.map((h) => ({ trackerId: h.trackerId, seq: h.seq, atMs: atMsBySeq.get(h.seq) ?? null, speaker: h.speaker, matched: h.example })));
   } catch (err) {

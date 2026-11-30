@@ -34,11 +34,15 @@ type Filters = {
   category: string;
   // Phase 15d (F9.8): a #tag in the call's comments.
   tag: string;
+  // Phase 16a/16b (F12.1, F15.18): length, deal/account (from a link), comments, conversation stats, scorecard.
+  minMinutes: string; maxMinutes: string; deal: string; account: string; comments: string;
+  monologueMinS: string; interactivityMin: string; interactivityMax: string; patienceMinS: string; rubric: string;
 };
 
 const EMPTY: Filters = {
   q: "", channel: "all", rep: "", outcome: "all", from: "", to: "", scoreMin: "", scoreMax: "", tracker: "",
   element: "", grade: "missed", talkMin: "", talkMax: "", disputed: "", topic: "", category: "", tag: "",
+  minMinutes: "", maxMinutes: "", deal: "", account: "", comments: "", monologueMinS: "", interactivityMin: "", interactivityMax: "", patienceMinS: "", rubric: "",
 };
 const CHANNEL: Record<string, string> = { phone: "Phone", video: "Video" }; // Remote Sales: phone and video only
 const OUTCOME: Record<string, string> = { sold: "Sold", follow_up: "Follow-up", no_sale: "No sale", undecided: "Undecided" };
@@ -290,6 +294,40 @@ export default function SearchCallsPage() {
               <label className="block text-[11px] text-muted">Rep talk % ≥<input inputMode="numeric" value={f.talkMin} onChange={set("talkMin")} className={input} /></label>
               <label className="block text-[11px] text-muted">Rep talk % ≤<input inputMode="numeric" value={f.talkMax} onChange={set("talkMax")} className={input} /></label>
             </div>
+            {/* Phase 16a (F12.1): length and the conversation stats on each call. */}
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-[11px] text-muted">Minutes ≥<input inputMode="numeric" value={f.minMinutes} onChange={set("minMinutes")} className={input} /></label>
+              <label className="block text-[11px] text-muted">Minutes ≤<input inputMode="numeric" value={f.maxMinutes} onChange={set("maxMinutes")} className={input} /></label>
+              <label className="block text-[11px] text-muted">Longest monologue ≥ (s)<input inputMode="numeric" value={f.monologueMinS} onChange={set("monologueMinS")} className={input} /></label>
+              <label className="block text-[11px] text-muted">Patience ≥ (s)<input inputMode="decimal" value={f.patienceMinS} onChange={set("patienceMinS")} className={input} /></label>
+              <label className="block text-[11px] text-muted">Interactivity ≥ (0-10)<input inputMode="decimal" value={f.interactivityMin} onChange={set("interactivityMin")} className={input} /></label>
+              <label className="block text-[11px] text-muted">Interactivity ≤ (0-10)<input inputMode="decimal" value={f.interactivityMax} onChange={set("interactivityMax")} className={input} /></label>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-[11px] text-muted">
+                Comments
+                <select value={f.comments} onChange={set("comments")} className={input}>
+                  <option value="">Any call</option>
+                  <option value="any">Has comments</option>
+                  <option value="sent">Has a comment sent to the rep</option>
+                </select>
+              </label>
+              {/* Phase 16b (F15.18): which scorecard scored the call. */}
+              <label className="block text-[11px] text-muted">
+                Scorecard
+                <select value={f.rubric} onChange={set("rubric")} className={input}>
+                  <option value="">Any</option>
+                  <option value="remote">Phone &amp; video rubric</option>
+                  <option value="door">Door rubric</option>
+                </select>
+              </label>
+            </div>
+            {(f.deal || f.account) && (
+              <p className="flex flex-wrap items-center gap-2 text-[11px] text-secondary">
+                {f.deal ? "Only this deal's calls." : "Only this account's calls."}
+                <button type="button" onClick={() => setF((x) => ({ ...x, deal: "", account: "" }))} className="text-brand hover:underline">Clear</button>
+              </p>
+            )}
             <label className="flex items-center gap-2 text-[11px] text-muted">
               <input type="checkbox" checked={f.disputed === "1"} onChange={(e) => setF((x) => ({ ...x, disputed: e.target.checked ? "1" : "" }))} />
               Only calls whose score the rep disputed

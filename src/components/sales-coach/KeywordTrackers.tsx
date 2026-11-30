@@ -16,7 +16,15 @@ import { AdoptionBoard } from "./AdoptionBoard";
  * any words. Saving one reads the last calls for it in the background (the route), so there is no preview or scan.
  */
 type Kind = "keyword" | "smart";
-type Tracker = { id: string; name: string; phrases: string[]; side: "rep" | "customer" | "any"; active: boolean; draft?: boolean; kind?: Kind; within_first_seconds?: number | null; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null };
+type Tracker = { id: string; name: string; phrases: string[]; side: "rep" | "customer" | "any"; active: boolean; draft?: boolean; kind?: Kind; within_first_seconds?: number | null; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; within_last_seconds?: number | null; window_percent?: number | null; window_from?: "first" | "last" | null; stages?: string[] | null };
+/** 0335/0420 (F11.3): which part of the call a tracker counts. */
+type WindowKind = "whole" | "first_min" | "last_min" | "first_pct" | "last_pct";
+const windowLabel = (t: Tracker) =>
+  t.within_first_seconds ? ` · first ${Math.round((t.within_first_seconds / 60) * 10) / 10} min`
+  : t.within_last_seconds ? ` · last ${Math.round((t.within_last_seconds / 60) * 10) / 10} min`
+  : t.window_percent ? ` · ${t.window_from === "last" ? "last" : "first"} ${t.window_percent}% of the call`
+  : "";
+const stagesLabel = (t: Tracker) => (t.stages?.length ? ` · at ${t.stages.join(", ")}` : "");
 /** 0361 (F11.3): which call types a tracker listens to. "both" is stored as no limit. */
 type Channels = "both" | "phone" | "video";
 const channelsBody = (c: Channels) => (c === "both" ? null : [c]);
@@ -54,15 +62,29 @@ export function KeywordTrackers() {
   const [phrases, setPhrases] = useState("");
   const [side, setSide] = useState<Tracker["side"]>("any");
   const [kind, setKind] = useState<Kind>("keyword");
-  // 0335 (F11.3): only the first N minutes of a call; empty = the whole call.
+  // 0335/0420 (F11.3): one window — the first or last N minutes, or the first or last P% of the call — or the whole call;
+  // and (0420) the deal stages it counts at, comma-separated (empty = every call).
+  const [windowKind, setWindowKind] = useState<WindowKind>("whole");
   const [windowMin, setWindowMin] = useState("");
+  const [stagesText, setStagesText] = useState("");
   const [startsOn, setStartsOn] = useState("");
   const [endsOn, setEndsOn] = useState("");
   const [channels, setChannels] = useState<Channels>("both");
-  const windowMinutes = (): number | null | "bad" => {
-    if (!windowMin.trim()) return null;
+  const scope = (): Record<string, unknown> | "bad" => {
+    const stages = stagesText.split(",").map((x) => x.trim()).filter(Boolean);
+    const st = stages.length ? { stages: stages.slice(0, 20) } : {};
+    if (windowKind === "whole") return st;
     const n = Number(windowMin);
-    return Number.isFinite(n) && n >= 0.5 && n <= 60 ? n : "bad";
+    if (windowKind === "first_min" || windowKind === "last_min") {
+      if (!(Number.isFinite(n) && n >= 0.5 && n <= 60)) return "bad";
+      return { ...st, [windowKind === "first_min" ? "withinFirstMinutes" : "withinLastMinutes"]: n };
+    }
+    if (!(Number.isInteger(n) && n >= 5 && n <= 95)) return "bad";
+    return { ...st, windowPercent: n, windowFrom: windowKind === "first_pct" ? "first" : "last" };
+  };
+  const scopeOk = () => {
+    const sc = scope();
+    return sc === "bad" ? {} : sc;
   };
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -81,7 +103,7 @@ export function KeywordTrackers() {
       const r = await fetch("/api/coach/remote/trackers/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phrases: list, side, withinFirstMinutes: windowMinutes() === "bad" ? null : windowMinutes(), startsOn: startsOn || null, endsOn: endsOn || null, channels: channelsBody(channels) }),
+        body: JSON.stringify({ phrases: list, side, ...scopeOk(), startsOn: startsOn || null, endsOn: endsOn || null, channels: channelsBody(channels) }),
       });
       const j = (await r.json().catch(() => ({}))) as { preview?: Preview; error?: string };
       if (!r.ok || !j.preview) throw new Error(j.error ?? "Couldn't preview the tracker.");
@@ -118,9 +140,9 @@ export function KeywordTrackers() {
       setMsg(kind === "smart" ? "Give the tracker a name and at least one example sentence." : "Give the tracker a name and at least one word or phrase.");
       return;
     }
-    const w = windowMinutes();
+    const w = scope();
     if (w === "bad") {
-      setMsg("The window is between 0.5 and 60 minutes — or leave it empty for the whole call.");
+      setMsg(windowKind.endsWith("_pct") ? "The share is a whole percent from 5 to 95." : "The window is between 0.5 and 60 minutes.");
       return;
     }
     if (startsOn && endsOn && endsOn < startsOn) {
@@ -130,12 +152,14 @@ export function KeywordTrackers() {
     setBusy(true);
     setMsg(null);
     try {
-      const { ok, j } = await send("POST", { name: name.trim(), phrases: list, side, kind, withinFirstMinutes: w, startsOn: startsOn || null, endsOn: endsOn || null, channels: channelsBody(channels), ...(draft ? { draft: true } : {}) });
+      const { ok, j } = await send("POST", { name: name.trim(), phrases: list, side, kind, ...w, startsOn: startsOn || null, endsOn: endsOn || null, channels: channelsBody(channels), ...(draft ? { draft: true } : {}) });
       if (!ok) return setMsg(j.error ?? "Couldn't save the tracker.");
       setName("");
       setPhrases("");
       setSide("any");
       setWindowMin("");
+      setWindowKind("whole");
+      setStagesText("");
       setStartsOn("");
       setEndsOn("");
       setChannels("both");
@@ -189,7 +213,13 @@ export function KeywordTrackers() {
     setPhrases(t.phrases.join("\n"));
     setSide(t.side);
     setKind(t.kind ?? "keyword");
-    setWindowMin(t.within_first_seconds ? String(Math.round((t.within_first_seconds / 60) * 10) / 10) : "");
+    setWindowKind(t.within_first_seconds ? "first_min" : t.within_last_seconds ? "last_min" : t.window_percent ? (t.window_from === "last" ? "last_pct" : "first_pct") : "whole");
+    setWindowMin(
+      t.within_first_seconds ? String(Math.round((t.within_first_seconds / 60) * 10) / 10)
+      : t.within_last_seconds ? String(Math.round((t.within_last_seconds / 60) * 10) / 10)
+      : t.window_percent ? String(t.window_percent) : "",
+    );
+    setStagesText((t.stages ?? []).join(", "));
     setStartsOn(t.starts_on ?? "");
     setEndsOn(t.ends_on ?? "");
     setChannels(t.channels?.length === 1 ? (t.channels[0] as Channels) : "both");
@@ -243,7 +273,8 @@ export function KeywordTrackers() {
                   )}
                   <span className="text-xs text-muted">
                     {t.active ? SIDE[t.side] : "Switched off"}
-                    {t.within_first_seconds ? ` · first ${Math.round((t.within_first_seconds / 60) * 10) / 10} min` : ""}
+                    {windowLabel(t)}
+                    {stagesLabel(t)}
                     {datesLabel(t)}
                     {channelsLabel(t)} ·{" "}
                     {t.kind === "smart" ? t.phrases.map((p) => `“${p}”`).join(" ") : t.phrases.join(", ")}
@@ -344,17 +375,39 @@ export function KeywordTrackers() {
                   <option value="customer">The customer</option>
                 </select>
               </label>
+              <div className="text-xs text-muted">
+                <label htmlFor="kt-window">Which part of the call</label>
+                <div className="mt-1 flex gap-2">
+                  <select id="kt-window" value={windowKind} onChange={(e) => setWindowKind(e.currentTarget.value as WindowKind)} className="min-w-0 flex-1 rounded-lg border border-default bg-base p-2 text-sm text-primary">
+                    <option value="whole">The whole call</option>
+                    <option value="first_min">The first … minutes</option>
+                    <option value="last_min">The last … minutes</option>
+                    <option value="first_pct">The first … % of the call</option>
+                    <option value="last_pct">The last … % of the call</option>
+                  </select>
+                  {windowKind !== "whole" && (
+                    <input
+                      value={windowMin}
+                      inputMode="decimal"
+                      onChange={(e) => setWindowMin(e.currentTarget.value)}
+                      placeholder={windowKind.endsWith("_pct") ? "25" : "2"}
+                      aria-label={windowKind.endsWith("_pct") ? "Percent of the call" : "Minutes"}
+                      className="w-20 rounded-lg border border-default bg-base p-2 text-sm text-primary"
+                    />
+                  )}
+                </div>
+                <span className="mt-0.5 block text-[11px]">e.g. the first 2 minutes for a disclosure; the last 25% for &ldquo;did they ask for the sale&rdquo;. Lines with no time aren&apos;t counted.</span>
+              </div>
               <label className="text-xs text-muted">
-                Only in the first … minutes (optional)
+                Only at these deal stages (optional)
                 <input
-                  value={windowMin}
-                  inputMode="decimal"
-                  onChange={(e) => setWindowMin(e.currentTarget.value)}
-                  placeholder="Whole call"
-                  aria-label="Only in the first minutes"
+                  value={stagesText}
+                  onChange={(e) => setStagesText(e.currentTarget.value)}
+                  placeholder="Every call"
+                  aria-label="Deal stages"
                   className="mt-1 w-full rounded-lg border border-default bg-base p-2 text-sm text-primary"
                 />
-                <span className="mt-0.5 block text-[11px]">e.g. 2 — for a disclosure that must come early. Lines with no time aren&apos;t counted.</span>
+                <span className="mt-0.5 block text-[11px]">Comma-separated, e.g. Demo, Proposal — counts only calls whose deal was at one of these when the call started.</span>
               </label>
               <label className="text-xs text-muted">
                 Call types

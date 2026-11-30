@@ -11,7 +11,7 @@ function fake(session: Record<string, unknown> | null, segs: Array<Record<string
   const inserts: Array<{ rows: unknown }> = [];
   const from = (table: string) => {
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "order"]) b[m] = () => b;
+    for (const m of ["select", "eq", "order", "range"]) b[m] = () => b; // range: the paged transcript read (Phase 16c)
     if (table === "tracker_hits") b.upsert = () => { throw new Error("ON CONFLICT is refused on a rule table"); };
     b.maybeSingle = async () => ({ data: session, error: null });
     b.then = (res: (v: unknown) => unknown) =>

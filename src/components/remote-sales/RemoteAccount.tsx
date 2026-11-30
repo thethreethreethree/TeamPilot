@@ -105,6 +105,10 @@ export function RemoteAccount({ id }: { id: string }) {
       <section aria-label="Account brief" className="rounded-xl border border-default bg-surface p-4">
         <AccountBrief accountId={id} />
       </section>
+      {/* RSS Phase 16a (F12.1): search this account's calls with every other filter. */}
+      <Link href={`/dashboard/remote-sales/search?account=${id}`} className="self-start text-xs text-brand underline-offset-2 hover:underline">
+        Search this account&apos;s calls
+      </Link>
 
       <AskCalls
         title="Ask about this account"

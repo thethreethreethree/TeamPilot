@@ -79,9 +79,9 @@ Every feature in the Remote Sales System, tagged:
 | Share a call with a colleague, with a note | BUILT (Phase 15b) | F9.10 Partial | Phase 15b |
 | A rep makes one call private | BUILT (Phase 15c, 0418) | F9.19 Partial | Phase 15c |
 | Hashtags in call comments, searchable | BUILT (Phase 15d) | F9.8 Partial | Phase 15d |
-| Call search: length, account/deal, comments, monologue/interactivity/patience | DESIGNED (Phase 16a) | F12.1 Partial | Phase 16a |
-| Call search: by scorecard (rubric) | DESIGNED (Phase 16b) | F15.18 Partial | Phase 16b |
-| Tracker window (first/last part of a call) and deal-stage scope | DESIGNED (Phase 16c) | F11.3 Partial | Phase 16c |
+| Call search: length, account/deal, comments, monologue/interactivity/patience | BUILT (Phase 16a) | F12.1 Partial | Phase 16a |
+| Call search: by scorecard (rubric) | BUILT (Phase 16b) | F15.18 Partial | Phase 16b |
+| Tracker window (first/last part of a call) and deal-stage scope | BUILT (Phase 16c, 0420) | F11.3 Partial | Phase 16c |
 
 ## Phase 5 — Find and reuse
 

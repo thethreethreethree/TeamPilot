@@ -1,5 +1,6 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { scopeColumns, scopeError, TrackerScopeFields } from "@/lib/coach/remote/trackerScope";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -42,8 +43,8 @@ const CreateBody = z.object({
   phrases: z.array(z.string()).min(1).max(200),
   side: z.enum(["rep", "customer", "any"]).default("any"),
   kind: z.enum(["keyword", "smart"]).default("keyword"),
-  // 0335: count only the first N minutes of a call (null/absent = the whole call). 0.5 to 60 minutes.
-  withinFirstMinutes: z.number().min(0.5).max(60).nullable().optional(),
+  // 0335/0420 (F11.3): one window (the first or last N minutes, or the first/last P% of the call) and deal stages.
+  ...TrackerScopeFields,
   // 0344 (F11.5): count only calls that started on or after startsOn and no later than endsOn (YYYY-MM-DD, UTC).
   startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
@@ -51,7 +52,8 @@ const CreateBody = z.object({
   draft: z.boolean().optional(),
   // 0361 (F11.3): listen only on these call types (absent/null = phone and video).
   channels: z.array(z.enum(["phone", "video"])).min(1).max(2).nullable().optional(),
-}).refine((b) => !b.startsOn || !b.endsOn || b.endsOn >= b.startsOn, { message: "The end date can't be before the start date." });
+}).refine((b) => !b.startsOn || !b.endsOn || b.endsOn >= b.startsOn, { message: "The end date can't be before the start date." })
+  .superRefine((b, ctx) => { const e = scopeError(b); if (e) ctx.addIssue({ code: "custom", message: e }); });
 const ScanBody = z.object({ action: z.literal("scan") });
 const PatchBody = z.object({ id: z.string().uuid(), action: z.enum(["off", "publish"]).default("off") });
 
@@ -63,7 +65,7 @@ export async function GET(req: NextRequest) {
 
   const db = callerScopedDb(req) ?? (await createClient());
   const [{ data, error }, manager] = await Promise.all([
-    db.from("keyword_trackers").select("id, name, phrases, side, kind, within_first_seconds, starts_on, ends_on, channels, active, draft, created_at").order("active", { ascending: false }).order("name"),
+    db.from("keyword_trackers").select("id, name, phrases, side, kind, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels, active, draft, created_at").order("active", { ascending: false }).order("name"),
     requireSalesCoachManager(req),
   ]);
   if (error) {
@@ -146,7 +148,7 @@ export async function POST(req: NextRequest) {
       phrases,
       side: body.side,
       kind: body.kind,
-      within_first_seconds: body.withinFirstMinutes != null ? Math.round(body.withinFirstMinutes * 60) : null,
+      ...scopeColumns(body),
       starts_on: body.startsOn ?? null,
       ends_on: body.endsOn ?? null,
       // Both types = no limit: stored as null, so "every call type" has one spelling.

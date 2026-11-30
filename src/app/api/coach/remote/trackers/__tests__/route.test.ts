@@ -86,7 +86,7 @@ describe("POST /api/coach/remote/trackers", () => {
     const res = await POST(req({ name: "Competitors", phrases: ["  Spectrum ", "spectrum", "XFINITY"], side: "customer", company_id: "evil" }));
     expect(res.status).toBe(201);
     expect(db.inserts).toEqual([
-      { company_id: "co1", name: "Competitors", phrases: ["spectrum", "xfinity"], side: "customer", kind: "keyword", within_first_seconds: null, starts_on: null, ends_on: null, channels: null, draft: false, created_by: "mgr1" },
+      { company_id: "co1", name: "Competitors", phrases: ["spectrum", "xfinity"], side: "customer", kind: "keyword", within_first_seconds: null, within_last_seconds: null, window_percent: null, window_from: null, stages: null, starts_on: null, ends_on: null, channels: null, draft: false, created_by: "mgr1" },
     ]);
   });
 
@@ -106,6 +106,18 @@ describe("POST /api/coach/remote/trackers", () => {
     await POST(req({ name: "Comp", phrases: ["spectrum"] }));
     expect(db.inserts[0]).toMatchObject({ within_first_seconds: null });
     expect((await POST(req({ name: "Bad", phrases: ["xx"], withinFirstMinutes: 0.1 }))).status).toBe(400);
+  });
+
+  it("0420 (Phase 16c): the last 25% of a call at chosen deal stages is stored; two windows, or a share without a side, are refused", async () => {
+    await POST(req({ name: "Ask for the sale", phrases: ["sign up today"], side: "rep", windowPercent: 25, windowFrom: "last", stages: [" Proposal ", "proposal", "Demo"] }));
+    expect(db.inserts[0]).toMatchObject({ within_first_seconds: null, within_last_seconds: null, window_percent: 25, window_from: "last", stages: ["Proposal", "Demo"] });
+    db.inserts = [];
+    await POST(req({ name: "Wrap", phrases: ["next steps"], withinLastMinutes: 3 }));
+    expect(db.inserts[0]).toMatchObject({ within_last_seconds: 180 });
+    db.inserts = [];
+    expect((await POST(req({ name: "Bad", phrases: ["xx"], withinFirstMinutes: 2, withinLastMinutes: 2 }))).status).toBe(400);
+    expect((await POST(req({ name: "Bad", phrases: ["xx"], windowPercent: 25 }))).status).toBe(400);
+    expect(db.inserts).toEqual([]);
   });
 
   it("a one-character phrase is a 400 with the reason", async () => {
@@ -136,7 +148,7 @@ describe("POST — smart trackers (0329)", () => {
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ id: "t-new", backfilling: 2 });
     expect(db.inserts).toEqual([
-      { company_id: "co1", name: "Locked in", phrases: ["We're locked into a contract", "Our deal ends in June"], side: "customer", kind: "smart", within_first_seconds: null, starts_on: null, ends_on: null, channels: null, draft: false, created_by: "mgr1" },
+      { company_id: "co1", name: "Locked in", phrases: ["We're locked into a contract", "Our deal ends in June"], side: "customer", kind: "smart", within_first_seconds: null, within_last_seconds: null, window_percent: null, window_from: null, stages: null, starts_on: null, ends_on: null, channels: null, draft: false, created_by: "mgr1" },
     ]);
     expect(scanSmartTrackers).not.toHaveBeenCalled(); // nothing before the response
     for (const f of later.fns) await f();

@@ -178,3 +178,76 @@ describe("topic or competitor filter (Gong F11.12)", () => {
     expect(sessionsWithTopic(evs, "nothing").size).toBe(0);
   });
 });
+
+// RSS Phase 16a/16b (F12.1, F15.18): length, deal/account, comments, conversation stats, scorecard.
+describe("search depth (Phase 16)", () => {
+  const D = "11111111-1111-4111-8111-111111111111";
+  const A = "22222222-2222-4222-8222-222222222222";
+  const base = { agent_id: "r1", context: "phone", client_label: null, audio_started_at: null, outcome: null, ended_at: null };
+  const sessions = [
+    { ...base, id: "long", started_at: "2026-11-20T10:00:00Z", audio_duration_seconds: 25 * 60 },
+    { ...base, id: "short", started_at: "2026-11-19T10:00:00Z", audio_duration_seconds: 5 * 60 },
+    { ...base, id: "open", started_at: "2026-11-18T10:00:00Z", audio_duration_seconds: null },
+  ];
+  it("parses every new filter, bounded; refuses what's out of range", () => {
+    expect(parseCallSearch(new URLSearchParams(`minMinutes=20&maxMinutes=60&deal=${D}&account=${A}&comments=sent&monologueMinS=120&interactivityMin=2&interactivityMax=8&patienceMinS=0.5&rubric=door`))).toEqual({
+      filters: { minMinutes: 20, maxMinutes: 60, dealId: D, accountId: A, comments: "sent", monologueMinS: 120, interactivityMin: 2, interactivityMax: 8, patienceMinS: 0.5, rubric: "door" },
+    });
+    expect(parseCallSearch(new URLSearchParams("minMinutes=-1"))).toEqual({ error: "Call length is minutes from 0 to 600." });
+    expect(parseCallSearch(new URLSearchParams("interactivityMax=11"))).toEqual({ error: "Interactivity is from 0 to 10." });
+    expect(parseCallSearch(new URLSearchParams("deal=x"))).toEqual({ error: "Unknown deal." });
+    expect(parseCallSearch(new URLSearchParams("comments=maybe"))).toEqual({ error: "Comments is any or sent." });
+    expect(parseCallSearch(new URLSearchParams("rubric=other"))).toEqual({ error: "Scorecard is phone & video or door." });
+  });
+  it("length by the one length rule; a call with no known length can't match", async () => {
+    const { db } = fakeDb({ coaching_sessions: sessions, profiles: [] });
+    const r = await runCallSearch(db, { minMinutes: 20 });
+    expect(r.ok && r.rows.map((x) => x.sessionId)).toEqual(["long"]);
+    const r2 = await runCallSearch(db, { maxMinutes: 10 });
+    expect(r2.ok && r2.rows.map((x) => x.sessionId)).toEqual(["short"]);
+  });
+  it("a deal narrows to its linked calls; an account to its deals' calls", async () => {
+    const { db, calls } = fakeDb({ remote_prospect_calls: [{ session_id: "short" }], remote_prospects_current: [{ id: D }], coaching_sessions: sessions, profiles: [] });
+    await runCallSearch(db, { dealId: D });
+    expect(calls).toContainEqual(["remote_prospect_calls", "in", ["prospect_id", [D]]]);
+    expect(calls).toContainEqual(["coaching_sessions", "in", ["id", ["short"]]]);
+    await runCallSearch(db, { accountId: A });
+    expect(calls).toContainEqual(["remote_prospects_current", "eq", ["account_id", A]]);
+  });
+  it("comments: a removed comment doesn't count; 'sent' asks only for comments sent to the rep", async () => {
+    const { db, calls } = fakeDb({
+      recording_comments: [{ id: "c1", pitch_id: "p1" }, { id: "c2", pitch_id: "p2" }],
+      recording_comment_revisions: [{ id: 1, comment_id: "c2", removed: true }],
+      pitch_scores: [{ id: "p1", session_id: "long", total: 70 }],
+      coaching_sessions: sessions,
+      profiles: [],
+    });
+    await runCallSearch(db, { comments: "sent" });
+    expect(calls).toContainEqual(["recording_comments", "eq", ["sent_to_rep", true]]);
+    expect(calls).toContainEqual(["pitch_scores", "in", ["id", ["p1"]]]);
+  });
+  it("conversation stats from the newest transcript version; a call without them can't match", async () => {
+    const { db } = fakeDb({
+      coaching_sessions: sessions,
+      session_interaction_stats: [
+        { session_id: "long", transcript_version: 1, talk_ratio_time: 0.5, longest_rep_monologue_ms: 30_000, interactivity: 3, patience_ms: 400 },
+        { session_id: "long", transcript_version: 2, talk_ratio_time: 0.5, longest_rep_monologue_ms: 150_000, interactivity: 6, patience_ms: 900 },
+        { session_id: "short", transcript_version: 1, talk_ratio_time: 0.5, longest_rep_monologue_ms: 200_000, interactivity: 1, patience_ms: 200 },
+      ],
+      profiles: [],
+    });
+    const r = await runCallSearch(db, { monologueMinS: 120, interactivityMin: 5, patienceMinS: 0.5 });
+    expect(r.ok && r.rows.map((x) => x.sessionId)).toEqual(["long"]);
+  });
+  it("scorecard (F15.18): the phone & video rubric or the door rubric; an unscored call matches neither", async () => {
+    const { db } = fakeDb({
+      coaching_sessions: sessions,
+      pitch_scores: [{ session_id: "long", total: 70, rubric_version: "attfiber-remote-v1" }, { session_id: "short", total: 60, rubric_version: "attfiber-v1" }],
+      profiles: [],
+    });
+    const remote = await runCallSearch(db, { rubric: "remote" });
+    expect(remote.ok && remote.rows.map((x) => x.sessionId)).toEqual(["long"]);
+    const door = await runCallSearch(db, { rubric: "door" });
+    expect(door.ok && door.rows.map((x) => x.sessionId)).toEqual(["short"]);
+  });
+});
