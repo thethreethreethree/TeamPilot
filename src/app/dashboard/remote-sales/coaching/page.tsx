@@ -3,6 +3,7 @@
 import { CoachingInbox } from "@/components/sales-coach/CoachingInbox";
 import { DisputeQueue } from "@/components/sales-coach/DisputeQueue";
 import { UnscoredBacklog } from "@/components/sales-coach/UnscoredBacklog";
+import { SkippedCalls } from "@/components/remote-sales/SkippedCalls";
 import { TeamUsage } from "@/components/remote-sales/TeamUsage";
 import { TeamCallStats } from "@/components/remote-sales/TeamCallStats";
 import { TeamCoverage } from "@/components/remote-sales/TeamCoverage";
@@ -41,6 +42,8 @@ export default function RemoteSalesCoachingPage() {
       <div id="unscored-calls" className="scroll-mt-20">
         <UnscoredBacklog module="remote_sales" />
       </div>
+      {/* RSS Phase 15a (Gong F5.9): the calls that weren't processed, and why. */}
+      <SkippedCalls team={scoped} />
       <div id="coaching-inbox" className="scroll-mt-20">
         <CoachingInbox team={scoped} />
       </div>

@@ -2866,6 +2866,7 @@ const PAGING_UNIQUE_ALLOWLIST = new Map([
 // reads a call table under the hide rules (or events about a call) calls hiddenFrom /
 // hiddenInCompanyFrom / hiddenCallsForCompany, or is listed here with why no hidden call can reach a person.
 const HIDE_ROUTE_ALLOWLIST = new Map([
+  ["src/app/api/coach/remote/skipped-calls/route.ts", "Phase 15a: failures, calls and scores are all read through the CALLER's client (coaching_sessions' rss_not_hidden drops a hidden call, and session_failures' policy is the call's own); the service role only resolves the ?team= members (teamFromRequest), never a call."],
   ["src/app/api/coach/sales-session/[id]/notes/route.ts", "the call is opened through the CALLER's client (getSession: RLS hides a hidden call → 404); the service role only reads the company's redaction setting (0404), never a call."],
   ["src/app/api/coach/sales-session/[id]/attribute-unlabelled/route.ts", "the call is opened through the CALLER's client first (getSession(id, db): RLS hides a hidden call → 404) and only its own rep may answer; the service role reads only counts (made by API, consent) and writes through the RPCs."],
   ["src/app/api/coach/remote/[id]/topic-sections/route.ts", "the call and its lines are opened through the CALLER's client (RLS hides a hidden call: getSession returns null → 404); the service role only WRITES the result event afterwards."],

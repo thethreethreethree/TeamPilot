@@ -175,6 +175,27 @@ open a deal with a next call and press "Practice this call"; the roleplay opens 
 **Not in this phase:** "Calls attended" (F16.8) needs live-call attendance, which isn't recorded today. It stays out
 until attendance exists, rather than being shown as zero.
 
+## Phase 15 — Call handling gaps (founder picker 2026-11-30 "Call handling gaps")
+
+From the gap scan: four call-handling rows marked PARTIAL. Built in order; each part ends in something visible.
+
+**15a — Skipped and failed calls report (F5.9).** For managers and admins, one list of the company's calls that weren't
+processed, and why, in plain words. It covers the calls they may see, over a chosen period, with a count per reason and
+a link to each call. **Looked at:** a call that failed transcription shows on the list with its reason.
+
+**15b — Share a call with a colleague (F9.10).** Anyone who can open a call can share it with someone in the company,
+with a short note. The colleague is told in the bell and can then open that call, the same way an admin's access grant
+lets them. A call hidden by a company phrase can't be shared. The sharer can take the share back. **Looked at:** share
+a call with a teammate outside your team; they get a bell note and can open it.
+
+**15c — Make one call private (F9.19).** A call's rep can make it private: then only the rep and the company's admins
+see it, through the same rule that hides a call by a phrase, so every list, search and export honours it. The rep can
+make it visible again. **Looked at:** make a call private; your manager no longer sees it in the calls list or search.
+
+**15d — Hashtags in comments (F9.8).** A `#tag` in a call comment is searchable: search finds the calls whose comments
+carry it, and a tag in a comment links to that search. **Looked at:** comment "#pricing" on a call; searching #pricing
+finds it.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).
