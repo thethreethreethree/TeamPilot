@@ -3,7 +3,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { computeAdoption, currentGoal, goalStatus } from "@/lib/coach/remote/adoption";
+import { computeAdoption, currentGoal, dealAdoption, goalStatus } from "@/lib/coach/remote/adoption";
 import { readAdoptionInputs } from "@/lib/coach/remote/adoptionRead";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
@@ -15,6 +15,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * calls, its goal and whether it's on target (2026-11-23; ledger F18.1 "Initiative board"). The same reads and rules
  * as one tracker's Adoption view (adoptionRead.ts, adoption.ts), done once for all trackers. Caller's client: a
  * manager's tree, a rep's own calls. A failed read is a 500.
+ *
+ * ?basis=deals (RSS Phase 17b/17c; F18.1, F18.2, F18.5): each message's share of DEALS with a counted call where it was
+ * said on at least one, and the win rate of those now closed, said vs. not said (dealAdoption).
  *
  * ?by=team (2026-11-26; ledger F18.4 "adoption by team"): managers only — each message's share of calls per team (a
  * manager and everyone below them), for the teams whose manager the caller's reporting tree allows. The service role
@@ -73,6 +76,27 @@ export async function GET(req: NextRequest) {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  // RSS Phase 17b/17c (?basis=deals): which deal each counted call belongs to, and each deal's status — through the
+  // caller's client, so only calls and deals they may see. A call on no deal isn't part of a deal-based rate.
+  let deals: { dealOf: Map<string, string>; statusOf: Map<string, string> } | null = null;
+  if (req.nextUrl.searchParams.get("basis") === "deals") {
+    const sessionIds = [...new Set(inputs.calls.map((c) => String(c.sessionId)))];
+    const dealOf = new Map<string, string>();
+    for (let i = 0; i < sessionIds.length; i += 150) {
+      const { data, error } = await db.from("remote_prospect_calls").select("session_id, prospect_id").in("session_id", sessionIds.slice(i, i + 150));
+      if (error) return fail("deal links", error.message);
+      for (const l of (data ?? []) as Array<{ session_id: string; prospect_id: string }>) dealOf.set(String(l.session_id), String(l.prospect_id));
+    }
+    const dealIds = [...new Set(dealOf.values())];
+    const statusOf = new Map<string, string>();
+    for (let i = 0; i < dealIds.length; i += 150) {
+      const { data, error } = await db.from("remote_prospects_current").select("id, status").in("id", dealIds.slice(i, i + 150));
+      if (error) return fail("deal status", error.message);
+      for (const d of (data ?? []) as Array<{ id: string; status: string }>) statusOf.set(String(d.id), String(d.status));
+    }
+    deals = { dealOf, statusOf };
+  }
+
   const rows = list.map((t) => {
     const hits = inputs.hitsByTracker.get(t.id) ?? [];
     // Only the calls each tracker listens to (its dates and call types, 2026-11-26).
@@ -84,7 +108,8 @@ export async function GET(req: NextRequest) {
       const x = computeAdoption(startOf(t), inputs.calls.filter((c) => tm.members.has(String(c.repId))), hits, scope);
       return { teamId: tm.id, calls: x.calls, said: x.said, rate: x.rate };
     });
-    return { id: t.id, name: t.name, since: startOf(t), calls: r.calls, said: r.said, rate: r.rate, goal, goalStatus: goalStatus(goal, r.rate), ...(byTeam ? { byTeam } : {}) };
+    const byDeal = deals ? dealAdoption(startOf(t), inputs.calls, hits, scope, deals.dealOf, deals.statusOf) : null;
+    return { id: t.id, name: t.name, since: startOf(t), calls: r.calls, said: r.said, rate: r.rate, goal, goalStatus: goalStatus(goal, r.rate), ...(byTeam ? { byTeam } : {}), ...(byDeal ? { byDeal } : {}) };
   });
   return NextResponse.json({ days, rows, ...(teams ? { teams: teams.map(({ id, name }) => ({ id, name })) } : {}) });
 }

@@ -82,6 +82,9 @@ Every feature in the Remote Sales System, tagged:
 | Call search: length, account/deal, comments, monologue/interactivity/patience | BUILT (Phase 16a) | F12.1 Partial | Phase 16a |
 | Call search: by scorecard (rubric) | BUILT (Phase 16b) | F15.18 Partial | Phase 16b |
 | Tracker window (first/last part of a call) and deal-stage scope | BUILT (Phase 16c, 0420) | F11.3 Partial | Phase 16c |
+| Ready-made deal-board views (at risk, closing this month, overdue, next quarter, flagged) | BUILT (Phase 17a) | F20.13 Partial | Phase 17a |
+| Adoption by deal (share of deals with a call where it was said) | BUILT (Phase 17b) | F18.1, F18.2 Partial | Phase 17b |
+| Win rate of closed deals, said vs. not said, with counts | BUILT (Phase 17c) | F18.5 Partial | Phase 17c |
 
 ## Phase 5 — Find and reuse
 

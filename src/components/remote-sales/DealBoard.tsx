@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, BookOpen, Bookmark, Plus, Settings2, Trash2, X } from "lucide-react";
 import { parseElements, type Element } from "@/lib/coach/remote/revenue/playbook";
-import { byStage, filterDeals, rollUp, type BoardDeal, type BoardFilters, type ClosePeriod, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
+import { BOARD_RECIPES, sameFilters, byStage, filterDeals, rollUp, type BoardDeal, type BoardFilters, type ClosePeriod, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
 import { dealRisk } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { WarningLimitsEditor } from "@/components/remote-sales/WarningLimitsEditor";
@@ -130,6 +130,26 @@ export function DealBoard({
         </select>
         <input aria-label="Search deals" value={f.q ?? ""} onChange={(e) => set("q", e.currentTarget.value)} placeholder="Search deals or accounts" className={`${field} min-w-0 flex-1`} />
         <button type="button" onClick={() => setF({ status: "open" })} className="px-1 text-[11px] text-muted hover:text-primary">Clear</button>
+      </div>
+
+      {/* RSS Phase 17a (Gong F20.13): views that come with the product — the board's own filters, one tap each. */}
+      <div className="flex flex-wrap items-center gap-2 text-xs" role="group" aria-label="Ready-made views">
+        <span className="text-[11px] uppercase tracking-wider text-muted">Views</span>
+        {BOARD_RECIPES.map((r) => {
+          const on = sameFilters(r.filters, f);
+          return (
+            <button
+              key={r.id}
+              type="button"
+              title={r.why}
+              aria-pressed={on}
+              onClick={() => setF({ ...r.filters })}
+              className={`rounded-full border px-2.5 py-0.5 ${on ? "border-brand bg-brand/10 font-medium text-primary" : "border-default text-secondary hover:text-primary"}`}
+            >
+              {r.name}
+            </button>
+          );
+        })}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs">

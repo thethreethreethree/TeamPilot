@@ -75,3 +75,52 @@ export function currentGoal(rows: Array<{ id: number; direction: string | null; 
   if (!latest || latest.target_pct === null || (latest.direction !== "at_least" && latest.direction !== "at_most")) return null;
   return { direction: latest.direction, targetPct: latest.target_pct };
 }
+
+/** Below this many closed deals on either side, the win-rate comparison shows no rate (17c). */
+export const MIN_CLOSED_FOR_RATE = 5;
+
+/**
+ * Adoption by DEAL (RSS Phase 17b; Gong F18.1/F18.2 "deal-based"): of the deals that had a counted call (the same calls
+ * computeAdoption counts — its start, dates and call types), the share where the message was said on at least one of
+ * them. A deal with three calls counts once.
+ *
+ * And (17c; F18.5) among those deals that are now closed: the win rate where it was said against where it wasn't, each
+ * with its counts. A side with fewer than MIN_CLOSED_FOR_RATE closed deals shows no rate. This is what happened
+ * alongside the message, not proof that saying it won the deal. Pure.
+ */
+export function dealAdoption(
+  trackerCreatedAt: string,
+  calls: AdoptionCall[],
+  hits: AdoptionHit[],
+  scope: TrackerScope,
+  dealOf: Map<string, string>,
+  statusOf: Map<string, string>,
+): {
+  deals: number; said: number; rate: number | null;
+  outcomes: { saidClosed: number; saidWon: number; notClosed: number; notWon: number; saidWinRate: number | null; notWinRate: number | null };
+} {
+  const since = Date.parse(trackerCreatedAt);
+  const counted = calls.filter((c) => Date.parse(c.startedAt) >= since && trackerAppliesTo(scope, c.startedAt, c.channel ?? null));
+  const heard = new Set(hits.map((h) => `${h.sessionId}|${h.version}`));
+  const byDeal = new Map<string, boolean>();
+  for (const c of counted) {
+    const deal = dealOf.get(c.sessionId);
+    if (!deal) continue; // a call on no deal isn't part of a deal-based rate
+    byDeal.set(deal, (byDeal.get(deal) ?? false) || heard.has(`${c.sessionId}|${c.version}`));
+  }
+  let said = 0, saidClosed = 0, saidWon = 0, notClosed = 0, notWon = 0;
+  for (const [deal, s] of byDeal) {
+    if (s) said += 1;
+    const st = statusOf.get(deal);
+    if (st !== "won" && st !== "lost") continue;
+    if (s) { saidClosed += 1; if (st === "won") saidWon += 1; }
+    else { notClosed += 1; if (st === "won") notWon += 1; }
+  }
+  const winRate = (won: number, closed: number) => (closed >= MIN_CLOSED_FOR_RATE ? won / closed : null);
+  return {
+    deals: byDeal.size,
+    said,
+    rate: byDeal.size ? said / byDeal.size : null,
+    outcomes: { saidClosed, saidWon, notClosed, notWon, saidWinRate: winRate(saidWon, saidClosed), notWinRate: winRate(notWon, notClosed) },
+  };
+}

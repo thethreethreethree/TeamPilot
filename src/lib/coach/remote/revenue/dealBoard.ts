@@ -117,3 +117,22 @@ export function kindOf(stages: Stage[] | null, name: string): StageKind | null {
   const s = (stages ?? []).find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase());
   return s ? s.kind : null;
 }
+
+/**
+ * Ready-made views (RSS Phase 17a; Gong F20.13 "board recipes"): views the product ships with, next to each person's
+ * saved views. Each is only the board's own filters — nothing stored, nothing new computed — so a recipe can never
+ * show a deal the person couldn't already filter to, and saving one is saving its filters.
+ */
+export const BOARD_RECIPES: ReadonlyArray<{ id: string; name: string; why: string; filters: BoardFilters }> = [
+  { id: "at-risk", name: "At risk", why: "Open deals with a warning serious enough to act on", filters: { status: "open", risk: "at_risk" } },
+  { id: "closing-this-month", name: "Closing this month", why: "Open deals expected to close this calendar month", filters: { status: "open", close: "this_month" } },
+  { id: "close-date-passed", name: "Close date passed", why: "Open deals whose expected close date is already behind us", filters: { status: "open", close: "overdue" } },
+  { id: "next-quarter", name: "Next quarter's pipeline", why: "Open deals expected to close next quarter", filters: { status: "open", close: "next_quarter" } },
+  { id: "flagged", name: "Any warning", why: "Open deals at risk or on watch", filters: { status: "open", risk: "flagged" } },
+];
+
+/** Two filter sets name the same view: the same non-empty values, whatever the key order. */
+export function sameFilters(a: BoardFilters, b: BoardFilters): boolean {
+  const norm = (x: BoardFilters) => Object.entries(x).filter(([, v]) => v !== undefined && v !== "").sort(([k1], [k2]) => (k1 < k2 ? -1 : 1));
+  return JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+}

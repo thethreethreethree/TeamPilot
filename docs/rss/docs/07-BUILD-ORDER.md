@@ -218,6 +218,27 @@ to past calls, as changing the tracker's words already does. **Looked at:** a tr
 **Not in this phase:** participant filters (who attended or was invited) need meeting invites, which aren't imported;
 and/or logic across filters stays "all of these".
 
+## Phase 17 — Board recipes and adoption (founder picker 2026-11-30 "Board recipes and adoption")
+
+From the gap scan: four rows marked PARTIAL. Built in order; each part ends in something visible.
+
+**17a — Ready-made deal-board views (F20.13).** The deal board offers a few views that come with the product, next to
+each person's saved views: deals at risk, closing this month, close date passed, next quarter's pipeline, deals with a
+warning flagged. They use the board's own filters (nothing new is stored) and can be saved as a personal view.
+**Looked at:** pick "Closing this month" and the board shows only open deals expected to close this month.
+
+**17b — Adoption by deal (F18.1, F18.2).** The adoption board can count by deal as well as by call: of the deals that
+had a call in the period, the share where the tracked message was said on at least one of them. **Looked at:** switch
+to "By deal"; a deal with three calls counts once, said if any call said it.
+
+**17c — Win rate said vs. not said (F18.5).** In the by-deal view, each message shows the win rate of closed deals
+where it was said against those where it wasn't, with how many deals each side rests on. Below five closed deals on
+either side it shows no rate. It is labelled as what happened alongside, not proof that saying it caused the win.
+**Looked at:** a message said on 8 of 12 closed deals shows "won 6 of 8 when said · 1 of 4 when not".
+
+**Not in this phase:** per-tracker filters inside one board (e.g. discovery calls only) and ramp time — the board keeps
+its period and team filters; a tracker's own call types and dates already limit what it counts.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

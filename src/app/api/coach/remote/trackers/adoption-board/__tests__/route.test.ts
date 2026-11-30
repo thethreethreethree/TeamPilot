@@ -77,3 +77,22 @@ describe("GET adoption board ?by=team (F18.4, 2026-11-26)", () => {
   });
 });
 
+
+describe("GET adoption board ?basis=deals (RSS Phase 17b/17c)", () => {
+  it("each message's share of deals with a call, and the deals' outcomes, through the caller's reads", async () => {
+    st.reads.remote_prospect_calls = { data: [{ session_id: "s1", prospect_id: "d1" }, { session_id: "s2", prospect_id: "d1" }], error: null };
+    st.reads.remote_prospects_current = { data: [{ id: "d1", status: "won" }], error: null };
+    const j = await (await GET(req("?basis=deals"))).json();
+    const by = Object.fromEntries(j.rows.map((r: { id: string }) => [r.id, r]));
+    // t-old: both calls are on d1 and s1 said it → one deal, said.
+    expect(by["t-old"].byDeal).toMatchObject({ deals: 1, said: 1, rate: 1, outcomes: { saidClosed: 1, saidWon: 1, notClosed: 0, saidWinRate: null } });
+  });
+  it("a failed deal read is a 500", async () => {
+    st.reads.remote_prospect_calls = { data: null, error: { message: "x" } };
+    expect((await GET(req("?basis=deals"))).status).toBe(500);
+  });
+  it("without ?basis=deals there is no byDeal", async () => {
+    const j = await (await GET(req())).json();
+    expect(j.rows[0].byDeal).toBeUndefined();
+  });
+});
