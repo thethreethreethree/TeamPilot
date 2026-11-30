@@ -5,6 +5,7 @@ import { toCsv } from "@/lib/export/toCsv";
 import { REMOTE_CONTEXTS, SALES_CONTEXTS, isRemoteContext } from "@/lib/coach/sessionContext";
 import { elementInAnyRubric } from "@/lib/coach/pitchScore/rubricRegistry";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
+import { cleanTag, pitchesWithTag } from "./commentTags";
 
 /**
  * RSS Phase 5 — find calls (Gong F12.1, F12.2; docs/rss/docs/06-UI-SPEC.md "Find").
@@ -42,6 +43,8 @@ export type CallSearchFilters = {
   topic?: string;
   /** Remote Sales' own search: phone and video calls only (founder 2026-11-22, separate from Sales Coach). */
   remoteOnly?: boolean;
+  /** RSS Phase 15d (F9.8): a #tag in the call's comments (their current words), lower case without the '#'. */
+  tag?: string;
   /** A call category (0367): only calls whose CURRENT category (the latest pick) is this one. */
   categoryId?: string;
   /** Internal (never parsed from a URL): calls that ENDED at or after this time — a followed search's "new" (0342). */
@@ -139,6 +142,12 @@ export function parseCallSearch(params: URLSearchParams): { filters: CallSearchF
     }
   }
   if (params.get("disputed") === "1") f.disputed = true;
+  const rawTag = params.get("tag");
+  if (rawTag !== null && rawTag.trim() !== "") {
+    const tag = cleanTag(rawTag);
+    if (!tag) return { error: "A tag is up to 40 letters, digits, '_' or '-'." };
+    f.tag = tag;
+  }
   const topic = (params.get("topic") ?? "").trim().toLowerCase();
   if (topic) {
     if (topic.length > 60) return { error: "Keep the topic under 60 characters." };
@@ -289,6 +298,51 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
     }
     if ((evs ?? []).length >= READ_CAP) narrower = true;
     restrictTo = narrow(restrictTo, sessionsWithTopic((evs ?? []) as Array<{ subject: string | null; payload: unknown }>, f.topic));
+    if (restrictTo.size === 0) return { ok: true, rows: [], truncated: false };
+  }
+
+  // 2e. #tag (Phase 15d, F9.8) → calls whose comments carry it in their CURRENT words (the latest revision, 0333;
+  // removed → none). Read through the caller's client, so a comment they can't read (only-me, named) never matches.
+  if (f.tag) {
+    const like = `%#${f.tag.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const [byBody, byRev] = await Promise.all([
+      db.from("recording_comments").select("id").ilike("body", like).order("id").limit(READ_CAP),
+      db.from("recording_comment_revisions").select("comment_id").ilike("body", like).order("id").limit(READ_CAP),
+    ]);
+    const tErr = byBody.error ?? byRev.error;
+    if (tErr) {
+      console.error(`[callSearch] tag read failed: ${tErr.message}`);
+      return { ok: false, status: 500, error: "The tag filter failed." };
+    }
+    if ((byBody.data ?? []).length >= READ_CAP || (byRev.data ?? []).length >= READ_CAP) narrower = true;
+    const ids = [...new Set([...((byBody.data ?? []) as Array<{ id: string }>).map((r) => String(r.id)), ...((byRev.data ?? []) as Array<{ comment_id: string }>).map((r) => String(r.comment_id))])];
+    const comments: Array<{ id: string; pitch_id: string; body: string | null }> = [];
+    const revisions: Array<{ id: number; comment_id: string; body: string | null; removed: boolean }> = [];
+    for (let i = 0; i < ids.length; i += 150) {
+      const chunk = ids.slice(i, i + 150);
+      const [cs, rs] = await Promise.all([
+        db.from("recording_comments").select("id, pitch_id, body").in("id", chunk),
+        db.from("recording_comment_revisions").select("id, comment_id, body, removed").in("comment_id", chunk).order("id").limit(READ_CAP),
+      ]);
+      if (cs.error || rs.error) {
+        console.error(`[callSearch] tag read failed: ${(cs.error ?? rs.error)!.message}`);
+        return { ok: false, status: 500, error: "The tag filter failed." };
+      }
+      if ((rs.data ?? []).length >= READ_CAP) narrower = true;
+      comments.push(...((cs.data ?? []) as typeof comments));
+      revisions.push(...((rs.data ?? []) as typeof revisions));
+    }
+    const pitchIds = [...pitchesWithTag(comments, revisions, f.tag)];
+    const sessions = new Set<string>();
+    for (let i = 0; i < pitchIds.length; i += 150) {
+      const { data: ps, error: pErr } = await db.from("pitch_scores").select("session_id").in("id", pitchIds.slice(i, i + 150));
+      if (pErr) {
+        console.error(`[callSearch] tag pitch read failed: ${pErr.message}`);
+        return { ok: false, status: 500, error: "The tag filter failed." };
+      }
+      for (const r of (ps ?? []) as Array<{ session_id: string | null }>) if (r.session_id) sessions.add(String(r.session_id));
+    }
+    restrictTo = narrow(restrictTo, sessions);
     if (restrictTo.size === 0) return { ok: true, rows: [], truncated: false };
   }
 

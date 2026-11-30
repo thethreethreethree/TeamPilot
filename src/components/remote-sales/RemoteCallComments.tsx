@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { splitTags } from "@/lib/coach/remote/commentTags";
 import { useCallback, useEffect, useState } from "react";
 import { MessageSquare, Send } from "lucide-react";
 import { useIsSalesCoachManager, useCurrentUserRole, isCompanyAdminRole } from "@/lib/hooks/useCurrentUserRole";
@@ -299,7 +301,18 @@ function CommentItem({ c, mine, onSeek, onChanged }: { c: KeyMoment; mine: boole
           </div>
         </div>
       ) : (
-        <p className="mt-1 text-sm text-primary">{c.detail}</p>
+        <p className="mt-1 text-sm text-primary">
+          {/* Phase 15d (F9.8): a #tag links to the calls whose comments carry it. */}
+          {splitTags(c.detail ?? "").map((p, i) =>
+            p.tag ? (
+              <Link key={i} href={`/dashboard/remote-sales/search?tag=${encodeURIComponent(p.tag)}`} className="text-brand hover:underline">
+                {p.text}
+              </Link>
+            ) : (
+              <span key={i}>{p.text}</span>
+            ),
+          )}
+        </p>
       )}
       {mine && !editing && (
         <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">

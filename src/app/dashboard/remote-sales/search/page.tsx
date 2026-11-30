@@ -32,11 +32,13 @@ type Filters = {
   topic: string;
   // F10.10 (0367): the call's current category.
   category: string;
+  // Phase 15d (F9.8): a #tag in the call's comments.
+  tag: string;
 };
 
 const EMPTY: Filters = {
   q: "", channel: "all", rep: "", outcome: "all", from: "", to: "", scoreMin: "", scoreMax: "", tracker: "",
-  element: "", grade: "missed", talkMin: "", talkMax: "", disputed: "", topic: "", category: "",
+  element: "", grade: "missed", talkMin: "", talkMax: "", disputed: "", topic: "", category: "", tag: "",
 };
 const CHANNEL: Record<string, string> = { phone: "Phone", video: "Video" }; // Remote Sales: phone and video only
 const OUTCOME: Record<string, string> = { sold: "Sold", follow_up: "Follow-up", no_sale: "No sale", undecided: "Undecided" };
@@ -238,6 +240,10 @@ export default function SearchCallsPage() {
             <label className="block text-[11px] text-muted">
               Topic or competitor
               <input value={f.topic} onChange={set("topic")} placeholder="e.g. pricing, Spectrum" maxLength={60} className={input} />
+            </label>
+            <label className="block text-[11px] text-muted">
+              Comment tag
+              <input value={f.tag} onChange={set("tag")} placeholder="e.g. #pricing" maxLength={41} className={input} />
             </label>
             {(categories.length > 0 || categoriesFailed) && (
               <label className="block text-[11px] text-muted">
