@@ -1,0 +1,62 @@
+import { describe, it, expect } from "vitest";
+import { buildDryRun, scrubNames, PERSONA_MAX, SITUATION_MAX, FOCUS_MAX } from "../dealDryRun";
+
+/**
+ * Practice an upcoming call (Phase 14c; Gong F17.12): built from the deal's stage, people by role and brief; no name,
+ * email, link or long number reaches the roleplay; within the roleplay route's limits.
+ */
+const pt = (text: string) => ({ text, cites: [] });
+const brief = {
+  standing: "Dana Reyes at Acme Fiber Co is comparing us with their cable plan.",
+  happened: [pt("Demo went well")],
+  risks: [pt("Dana worries the install will take a week"), pt("Acme's CFO wants the price in writing: dana@acme.com")],
+  next: [pt("Confirm the install date with Dana"), pt("Send pricing")],
+};
+const deal = { name: "Dana Reyes", organization: "Acme Fiber Co", stageLabel: "Proposal", nextCallDate: "2026-12-03" };
+const contacts = [
+  { name: "Lee Park", title: "Office manager", role: "user" },
+  { name: "Dana Reyes", title: "VP Operations", role: "decision_maker" },
+];
+
+describe("a practice of the deal's next call", () => {
+  const run = buildDryRun({ deal, contacts, brief });
+  it("names, emails and the company's name never reach it", () => {
+    const all = `${run.title} ${run.persona} ${run.situation} ${run.focus}`;
+    for (const bad of ["Dana", "Reyes", "Acme", "Lee", "Park", "dana@acme.com"]) expect(all, bad).not.toContain(bad);
+  });
+  it("the persona is the people by role and title, decision maker first, and the stage", () => {
+    expect(run.persona).toBe("On the call: the decision maker (VP Operations); someone who'd use it day to day (Office manager). The deal is at Proposal. They remember what was said on the earlier calls.");
+  });
+  it("the situation carries the next call, where it stands, the risks and what to move forward", () => {
+    expect(run.situation).toContain("booked for 2026-12-03");
+    expect(run.situation).toContain("Where it stands: the customer at their company is comparing us");
+    expect(run.situation).toContain("What worries them: the customer worries the install will take a week");
+    expect(run.situation).toContain("What this call should move forward: Confirm the install date with the customer; Send pricing.");
+    expect(run.focus).toBe("Confirm the install date with the customer");
+  });
+  it("within the roleplay route's limits", () => {
+    const long = buildDryRun({ deal, contacts, brief: { ...brief, standing: "x ".repeat(800), risks: [pt("y ".repeat(400))] } });
+    expect(long.persona.length).toBeLessThanOrEqual(PERSONA_MAX);
+    expect(long.situation.length).toBeLessThanOrEqual(SITUATION_MAX);
+    expect(long.focus.length).toBeLessThanOrEqual(FOCUS_MAX);
+  });
+  it("without a brief or people it still makes a practice, and says so", () => {
+    const bare = buildDryRun({ deal: { name: null, organization: null, stageLabel: null, nextCallDate: null }, contacts: [], brief: null });
+    expect(bare.persona).toBe("The customer you're meeting next. They remember what was said on the earlier calls.");
+    expect(bare.situation).toContain("no brief for this deal yet");
+    expect(bare.focus).toBe("Moving the deal to its next step");
+  });
+});
+
+describe("scrubbing names", () => {
+  it("whole words only, any case; longest name first", () => {
+    expect(scrubNames("ACME fiber co and Acmeville", [{ name: "Acme Fiber Co", as: "their company" }])).toBe("their company and Acmeville");
+  });
+  it("a short given name part (under 3 letters) isn't scrubbed alone, so ordinary words survive", () => {
+    expect(scrubNames("Al said it is on", [{ name: "Al Bo", as: "the customer" }])).toBe("Al said it is on");
+    expect(scrubNames("Al Bo said it", [{ name: "Al Bo", as: "the customer" }])).toBe("the customer said it");
+  });
+  it("phone numbers and links go too", () => {
+    expect(scrubNames("call 555 123 4567 or https://x.io/a", [])).toBe("call [removed] or [removed]");
+  });
+});

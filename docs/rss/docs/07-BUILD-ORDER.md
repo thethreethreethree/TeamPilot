@@ -166,8 +166,10 @@ element. When a call misses that element, or only partly hits it, the call page 
 for the rep and for the manager. **Looked at:** attach a link to an element; open a call that missed it and see the card.
 
 **14c — Practice for an upcoming call (F17.12).** On a deal with a next call booked, the rep can start a practice built
-from the deal: its stage, the risks and next steps from its brief, and the roles of the people on it. Names, phone
-numbers and the customer's words stay out of the persona, so erasure never needs to reach a practice. **Looked at:**
+from the deal: its stage, the risks and next steps from its brief, and the roles and job titles of the people on it.
+It is put together when asked and never stored. Names (the deal's, the company's, every contact's), emails, links and
+long numbers are taken out before it reaches the roleplay, and a brief that quotes a call hidden from the rep isn't
+used. **Looked at:**
 open a deal with a next call and press "Practice this call"; the roleplay opens with the deal's context.
 
 **Not in this phase:** "Calls attended" (F16.8) needs live-call attendance, which isn't recorded today. It stays out

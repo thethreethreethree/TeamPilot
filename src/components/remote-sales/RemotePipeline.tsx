@@ -766,6 +766,12 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
 
       {d.readOnly && <p className="rounded-lg border border-default bg-base/40 px-2 py-1 text-[11px] text-secondary">You co-own this deal: you can read it; its rep and their manager make the changes.</p>}
       {!simple && <DealSplit readOnly={d.readOnly === true} repId={String((d.prospect as { rep_id?: string }).rep_id ?? listed?.repId ?? "")} split={d.splitFailed ? undefined : (d.split ?? null)} busy={busy} post={post} />}
+      {/* RSS Phase 14c (Gong F17.12): practise this deal's next call, built from the deal. */}
+      {!simple && d.prospect.status === "open" && (
+        <Link href={`/dashboard/remote-sales/practice?deal=${id}`} className="inline-flex items-center gap-1 self-start rounded-lg border border-default px-2 py-1 text-[11px] text-primary hover:bg-surface-raised">
+          <GraduationCap className="h-3.5 w-3.5" aria-hidden /> Practice the next call
+        </Link>
+      )}
       {!simple && d.prospect.status === "open" && d.prospect.stage_label && <StagePractice key={d.prospect.stage_label} prospectId={id} />}
       </>)}
 

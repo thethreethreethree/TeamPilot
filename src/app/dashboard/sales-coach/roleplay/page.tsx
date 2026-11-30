@@ -67,6 +67,9 @@ export default function SalesCoachRoleplayPage() {
   // Gong F17.4 (2026-11-22): a manager tries a scenario before assigning it (?scenario=<id>). Seeded like an
   // assignment, but nothing is recorded against anyone — there is no assignment id, so no attempt is stored.
   const [testRun, setTestRun] = useState<{ title: string; passScore: number | null } | null>(null);
+  // RSS Phase 14c (Gong F17.12): practising a deal's next call (?deal=<id>) — built from the deal when asked, nothing
+  // recorded (no assignment id, so no attempt is stored).
+  const [dealRun, setDealRun] = useState<{ title: string; hasBrief: boolean } | null>(null);
   const [attempt, setAttempt] = useState<{ passed: boolean | null; passScore: number | null } | null>(null);
   const [persona, setPersona] = useState<string>(
     PERSONAS[0]?.label ?? "Skeptical & guarded"
@@ -110,7 +113,7 @@ export default function SalesCoachRoleplayPage() {
       // roleplay and graft the new skill onto it (which would score an unrelated conversation against a skill it never
       // practiced). Skip recovery and drop the stale copy so the focus effect below seeds a fresh setup + banner.
       const qs = new URLSearchParams(window.location.search);
-      if (qs.get("focus")?.trim() || qs.get("assignment") || qs.get("scenario")) {
+      if (qs.get("focus")?.trim() || qs.get("assignment") || qs.get("scenario") || qs.get("deal")) {
         sessionStorage.removeItem(STORAGE_KEY);
         return;
       }
@@ -164,6 +167,25 @@ export default function SalesCoachRoleplayPage() {
         },
       )
       .catch(() => setError("Couldn't load the assigned practice."));
+  }, []);
+
+  // RSS Phase 14c: a practice of a deal's next call (?deal=<id>), from its stage, people and brief — same seeding.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("deal");
+    if (!id) return;
+    fetch(`/api/coach/remote/prospects/${encodeURIComponent(id)}/dry-run`, { cache: "no-store" })
+      .then(async (r) => {
+        const j = (await r.json().catch(() => null)) as { title?: string; persona?: string; situation?: string; focus?: string; hasBrief?: boolean; error?: string } | null;
+        if (!r.ok || !j?.persona || !j.situation || !j.focus || !j.title) return setError(j?.error ?? "Couldn't build a practice from that deal.");
+        scenarioAttemptedRef.current = j.focus;
+        setDealRun({ title: j.title, hasBrief: j.hasBrief === true });
+        setContext("phone");
+        setPersona(j.persona);
+        setCustom(j.situation);
+        setPracticeFocus(j.focus);
+        setScenario({ title: j.title, persona: j.persona, situation: j.situation });
+      })
+      .catch(() => setError("Couldn't build a practice from that deal."));
   }, []);
 
   // F17.4: a manager's test run of a scenario (?scenario=<id>) — the manager-only scenarios list, same seeding.
@@ -441,6 +463,16 @@ export default function SalesCoachRoleplayPage() {
                     )}
                   </>
                 ) : null}
+              </DeckCard>
+            )}
+
+            {dealRun && (
+              <DeckCard className="p-4">
+                <p className="text-[10px] uppercase tracking-wide text-muted">Practice for your next call — not recorded</p>
+                <p className="text-sm text-primary font-semibold">{dealRun.title}</p>
+                <p className="text-xs text-secondary mt-0.5">
+                  Built from the deal: its stage, the people on it by role{dealRun.hasBrief ? ", and its brief's risks and next steps" : ""}. Names and contact details are left out, and nothing from this practice is saved.
+                </p>
               </DeckCard>
             )}
 
