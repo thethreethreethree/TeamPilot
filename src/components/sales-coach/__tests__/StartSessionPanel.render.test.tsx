@@ -27,6 +27,7 @@ describe("StartSessionPanel (Remote Sales)", () => {
     expect(text).toMatch(/your mic hears\s*your\s*side/i);
     expect(text).toMatch(/Zoom or Teams app has no tab to share: join it from the\s+browser instead/);
     expect(text).toMatch(/upload the call.s recording afterwards/);
+    expect(text).toMatch(/Wear headphones: through speakers your mic hears\s+the prospect too/); // pre-Zoom review: echo
   });
 
   it("the same hint on a phone call", () => {
