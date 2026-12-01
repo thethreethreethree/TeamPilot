@@ -89,7 +89,7 @@ describe("the count a manager sees before anything is spent", () => {
     try {
       serve([], ["s1", "s2", "s3"]);
       const res = await GET(req());
-      expect(await res.json()).toEqual({ unscored: 2, unscorable: 0 });
+      expect(await res.json()).toEqual({ unscored: 2, unscorable: 0, scoring: 1 }); // s2 is being scored by its finalize
     } finally {
       endedAt = new Map();
     }
@@ -98,7 +98,7 @@ describe("the count a manager sees before anything is spent", () => {
   it("counts only the recordings that have no score", async () => {
     serve(["s1"], ["s1", "s2", "s3"]);
     const res = await GET(req());
-    expect(await res.json()).toEqual({ unscored: 2, unscorable: 0 });
+    expect(await res.json()).toMatchObject({ unscored: 2, unscorable: 0 });
   });
 
   /**
@@ -108,7 +108,7 @@ describe("the count a manager sees before anything is spent", () => {
   it("counts recordings with no rep speech as unscorable, not as backlog", async () => {
     serve([], ["s1", "s2", "s3", "s4"], ["s2", "s2", "s4"]);
     const res = await GET(req());
-    expect(await res.json()).toEqual({ unscored: 2, unscorable: 2 });
+    expect(await res.json()).toMatchObject({ unscored: 2, unscorable: 2 });
   });
 
   it("applies the scorer's own threshold, not a copy of it", async () => {
@@ -119,13 +119,13 @@ describe("the count a manager sees before anything is spent", () => {
     const fewer = Array.from({ length: MIN_AGENT_SEGMENTS - 1 }, () => "s2");
     serve([], ["s1", "s2"], [...enough, ...fewer]);
     const body = await (await GET(req())).json();
-    expect(body).toEqual({ unscored: 1, unscorable: 1 });
+    expect(body).toEqual({ unscored: 1, unscorable: 1, scoring: 0 });
   });
 
   it("D5: a call with enough rep lines but under 100 rep words is unscorable, not backlog", async () => {
     shortSessions = new Set(["s2"]);
     serve([], ["s1", "s2"]);
-    expect(await (await GET(req())).json()).toEqual({ unscored: 1, unscorable: 1 });
+    expect(await (await GET(req())).json()).toEqual({ unscored: 1, unscorable: 1, scoring: 0 });
     shortSessions = new Set();
   });
 

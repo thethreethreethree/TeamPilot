@@ -260,12 +260,28 @@ describe("the three types this bell did not know it was being sent", () => {
     expect(await screen.findByText(/left a comment on one of your pitches at 7:22/i)).toBeTruthy();
   });
 
-  it("links a comment to the pitch, not to a session it does not have", async () => {
-    respond([at("recording_comment", { pitch_id: "p1", timestamp_s: 10 })]);
+  it("links a comment to its call page — the door-log report card can't open a scored recording (pre-Zoom review)", async () => {
+    respond([at("recording_comment", { pitch_id: "p1", timestamp_s: 10 }, { session_id: "sess-7" })]);
     render(<NotificationBell />);
     await openBell();
     const link = await screen.findByRole("link");
-    expect(link.getAttribute("href")).toBe("/dashboard/sales-coach/doors/report-card/p1");
+    expect(link.getAttribute("href")).toBe("/dashboard/sales-coach/sess-7");
+  });
+
+  it("a comment on a recording with no call links nowhere rather than to a page that can't show it", async () => {
+    respond([at("recording_comment", { pitch_id: "p1", timestamp_s: 10 })]);
+    render(<NotificationBell />);
+    await openBell();
+    await screen.findByText(/left a comment/i);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("a rep's feedback request opens the call page, where the manager answers (pre-Zoom review)", async () => {
+    respond([at("feedback_requested", { excerpt: "How did I handle price?" }, { session_id: "sess-8" })]);
+    render(<NotificationBell />);
+    await openBell();
+    const link = await screen.findByRole("link");
+    expect(link.getAttribute("href")).toBe("/dashboard/sales-coach/sess-8");
   });
 
   it("renders a comment with no pitch id as unclickable rather than linking somewhere wrong", async () => {

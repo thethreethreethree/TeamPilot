@@ -195,13 +195,15 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
   if (!wire.available) return <p className="text-xs text-muted">{wire.reason}</p>;
 
   const openCount = wire.items.filter((i) => i.open).length;
+  // Of those, the ones addressed to you (pre-Zoom review 2026-12-01): an open request to another manager isn't yours.
+  const openToYou = wire.items.filter((i) => i.open && i.toYou).length;
 
   return (
     <section className="rounded-2xl border border-default bg-surface p-4 space-y-3" aria-label="Coaching inbox">
       <div className="flex flex-wrap items-center gap-2">
         <Inbox className="h-4 w-4 text-brand" aria-hidden />
         <h2 className="text-sm font-semibold text-primary">Feedback requests</h2>
-        <span className="text-xs text-muted">{openCount} open</span>
+        <span className="text-xs text-muted">{openCount} open{openToYou !== openCount ? ` · ${openToYou} to you` : ""}</span>
         <div className="ml-auto flex gap-1" role="group" aria-label="Filters">
           <button type="button" aria-pressed={openOnly} onClick={() => setOpenOnly(!openOnly)}
             className={`rounded-full border px-2.5 py-1 text-[11px] ${openOnly ? "border-strong text-primary font-semibold" : "border-default text-muted"}`}>

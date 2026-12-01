@@ -24,6 +24,18 @@ describe("WeeklyRoutine", () => {
     expect(screen.getByText("1 assigned practice is past due.")).toBeTruthy();
     expect(screen.getByText("1 of 3 clear")).toBeTruthy();
   });
+  it("counts only requests addressed to you, and a call being scored is not 'Every call is scored' (pre-Zoom review)", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (url.includes("coaching-inbox")) return json({ items: [{ open: true, toYou: true }, { open: true, toYou: false }] });
+      if (url.includes("disputes")) return json({ disputes: [] });
+      if (url.includes("backfill")) return json({ unscored: 0, unscorable: 0, scoring: 1 });
+      return json({ assignments: [] });
+    }));
+    render(<WeeklyRoutine />);
+    expect(await screen.findByText("1 rep is waiting for your feedback on a call.")).toBeTruthy(); // not 2
+    expect(screen.getByText("1 call is being scored now — check back in a few minutes.")).toBeTruthy();
+    expect(screen.queryByText("Every call is scored.")).toBeNull();
+  });
   it("renders nothing for a rep (every source says managers only)", async () => {
     const f = vi.fn(() => json({ error: "Managers only." }, 403));
     vi.stubGlobal("fetch", f);

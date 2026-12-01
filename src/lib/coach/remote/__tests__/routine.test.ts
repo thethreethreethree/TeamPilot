@@ -12,6 +12,18 @@ describe("routineSteps", () => {
   });
 });
 
+describe("routineSteps — a call being scored now (pre-Zoom review 2026-12-01)", () => {
+  it("nothing in the backlog but a call that just ended: 'being scored now', never 'Every call is scored'", () => {
+    const s = routineSteps({ feedback: 0, disputes: 0, unscored: 0, practice: 0 }, { scoringNow: 1 });
+    const u = s.find((x) => x.key === "unscored")!;
+    expect(u.state).toBe("todo");
+    expect(u.detail).toBe("1 call is being scored now — check back in a few minutes.");
+  });
+  it("with nothing being scored, done stays done", () => {
+    expect(routineSteps({ feedback: 0, disputes: 0, unscored: 0, practice: 0 }).find((x) => x.key === "unscored")!.detail).toBe("Every call is scored.");
+  });
+});
+
 describe("repRoutineSteps", () => {
   it("counts the rep's own to-dos, links the newest call, and never ticks a part that didn't load", () => {
     const s = repRoutineSteps({ practice: 0, answers: 2, waiting: 1, notes: null, answersHref: "/dashboard/remote-sales/calls/s9" });

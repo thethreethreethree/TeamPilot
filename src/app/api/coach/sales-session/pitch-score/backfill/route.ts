@@ -117,7 +117,7 @@ async function unscoredSessionIds(
   db: Awaited<ReturnType<typeof createClient>>,
   companyId: string,
   module: CallModule
-): Promise<string[]> {
+): Promise<{ ids: string[]; scoring: number }> {
   const scored = await fetchAllPaged<{ session_id: string | null }>(
     (from, to) =>
       db
@@ -153,10 +153,11 @@ async function unscoredSessionIds(
   // a phone/video call is now "ended" as soon as Stop's finalize arrives). Leaving it out keeps a manager draining the
   // backlog from scoring — and billing — the same call twice (pitch_scores has no one-per-call key).
   const cutoff = Date.now() - JUST_ENDED_MS;
-  return sessions
-    .filter((s) => !s.ended_at || Date.parse(s.ended_at) < cutoff)
-    .map((s) => s.id)
-    .filter((id) => !done.has(id));
+  const unscored = sessions.filter((s) => !done.has(s.id));
+  const justEnded = (s: { ended_at: string | null }) => !!s.ended_at && Date.parse(s.ended_at) >= cutoff;
+  // `scoring`: the just-ended calls left out above, counted so the screen says "being scored now", never "every call is
+  // scored" while one is (pre-Zoom review 2026-12-01).
+  return { ids: unscored.filter((s) => !justEnded(s)).map((s) => s.id), scoring: unscored.filter(justEnded).length };
 }
 
 /** Longer than /finalize's own budget (maxDuration 300 s), so its scoring has finished or failed by then. */
@@ -215,11 +216,11 @@ export async function GET(req: NextRequest) {
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
 
   try {
-    const ids = await unscoredSessionIds(r.db, r.companyId, moduleOf(req));
+    const { ids, scoring } = await unscoredSessionIds(r.db, r.companyId, moduleOf(req));
     // `unscored` is what a press can score; `unscorable` is what it never can (no rep speech), said separately
     // so the panel neither offers a button that does nothing nor hides that those recordings exist.
     const scorable = await sessionsWithRepSpeech(r.db, ids);
-    return NextResponse.json({ unscored: scorable.size, unscorable: ids.length - scorable.size });
+    return NextResponse.json({ unscored: scorable.size, unscorable: ids.length - scorable.size, scoring });
   } catch (err) {
     // The read failed. Reporting 0 here would say "nothing to do" about a backlog nobody counted —
     // the confident-zero this whole feature exists to stop.
@@ -239,7 +240,7 @@ export async function POST(req: NextRequest) {
 
   let candidates: string[];
   try {
-    candidates = await unscoredSessionIds(r.db, r.companyId, moduleOf(req));
+    candidates = (await unscoredSessionIds(r.db, r.companyId, moduleOf(req))).ids;
   } catch (err) {
     console.error("[pitch-score/backfill] candidate read failed:", err);
     return NextResponse.json({ error: "The backlog could not be read." }, { status: 500 });

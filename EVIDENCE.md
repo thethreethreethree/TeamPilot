@@ -296,3 +296,19 @@ Findings:
   Start a call panel ("Start session") and, in Macro Mode only, the switch at the bottom (M2/F3 above). [OBSERVED in code: RemoteToday.tsx]
 
 Not opened: none of the video's frames was skipped (13 of 13 viewed). The PDFs and folders it mentions were not reopened.
+
+## 2026-12-01 — second recording checked (CaptureX-recording-C15A99C3.mp4) — not for this project
+
+Source: `/private/var/folders/gl/71jtc2xs11l2qys2f34wgl8c0000gn/T/CaptureX-recording-C15A99C3.mp4` · 7,236,491 bytes · 12.8 s, video
+only. Opened at the founder's request (picker 2026-12-01: "Review C15A99C3") after the same 292E651D video was sent three times
+(identical file, sha256 fbfd1732…).
+- f000–f003 — Moses's feedback on a **different product (the face-care app)**: an event question ("Yes, like prom, graduation photos, a
+  wedding or a big date / No", "What's the event? (optional)"), a "Save your results. So your face map and plan stay with you" sign-up
+  screen and a "Welcome back. Sign in to see your face map and plan" screen; texts "lets take the (optional) part out" and "Then on the
+  save your results and welcome back page", then a deleted message (the second instruction is incomplete).
+- f004–f006 — personal conversation, no product content; not recorded here.
+- f007–f012 — WhatsApp's empty start screen.
+
+Finding: nothing in this recording applies to EloState / TeamPilot. [OBSERVED] The face-care feedback belongs to that project.
+
+Not opened: none of the 13 frames was skipped.

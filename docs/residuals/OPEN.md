@@ -850,3 +850,5 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       is affected: production has 0 trackers, 0 dated (checked 2026-12-01, counts only; 1 of 25 companies is non-UTC).
       Build it before the first dated tracker: trackerAppliesTo, the create backfill and the "ended" label take the
       company's zone.
+- [ ] 2026-12-01 · pre-Zoom Coaching review · on Coaching, WeeklyRoutine and UnscoredBacklog ignore the ?team= picker, and
+      after "Score them all" the routine above still shows the old unscored count until a reload (no onDone refresh).

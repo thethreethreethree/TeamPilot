@@ -22,14 +22,21 @@ async function read(url: string, pick: (j: unknown) => number): Promise<Count | 
 
 export function WeeklyRoutine() {
   const [counts, setCounts] = useState<Record<StepKey, Count> | null>(null);
+  // Calls just ended and still being scored by their own finish (the backlog leaves them out for 10 minutes).
+  const [scoringNow, setScoringNow] = useState(0);
   const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
     let live = true;
     void Promise.all([
-      read("/api/coach/remote/coaching-inbox", (j) => ((j as { items?: Array<{ open?: boolean }> }).items ?? []).filter((i) => i.open).length),
+      // Open requests addressed to THIS manager (or to "my managers") — one sent to another manager is theirs to answer
+      // (pre-Zoom review 2026-12-01: an admin was told they owed feedback only that manager can close).
+      read("/api/coach/remote/coaching-inbox", (j) => ((j as { items?: Array<{ open?: boolean; toYou?: boolean }> }).items ?? []).filter((i) => i.open && i.toYou !== false).length),
       read("/api/coach/sales-session/pitch-score/disputes?module=remote_sales", (j) => ((j as { disputes?: unknown[] }).disputes ?? []).length),
-      read("/api/coach/sales-session/pitch-score/backfill?module=remote_sales", (j) => Number((j as { unscored?: number }).unscored ?? 0)),
+      read("/api/coach/sales-session/pitch-score/backfill?module=remote_sales", (j) => {
+        setScoringNow(Number((j as { scoring?: number }).scoring ?? 0));
+        return Number((j as { unscored?: number }).unscored ?? 0);
+      }),
       read("/api/coach/remote/assignments?team=1", (j) => ((j as { assignments?: Array<{ state?: string }> }).assignments ?? []).filter((a) => a.state === "overdue").length),
     ]).then(([feedback, disputes, unscored, practice]) => {
       if (!live) return;
@@ -43,7 +50,7 @@ export function WeeklyRoutine() {
   }, []);
 
   if (hidden || !counts) return null;
-  const steps = routineSteps(counts);
+  const steps = routineSteps(counts, { scoringNow });
   const p = routineProgress(steps);
   return (
     <section aria-label="This week's coaching" className="rounded-xl border border-default bg-surface p-4">

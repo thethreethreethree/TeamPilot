@@ -11,7 +11,8 @@ export type Step = { key: StepKey; label: string; detail: string; state: "todo" 
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export function routineSteps(c: Record<StepKey, Count>): Step[] {
+/** `scoringNow`: calls that ended minutes ago and are being scored by their own finish — not "every call is scored". */
+export function routineSteps(c: Record<StepKey, Count>, opts: { scoringNow?: number } = {}): Step[] {
   const step = (key: StepKey, label: string, n: Count, todo: (n: number) => string, done: string, href: string): Step => ({
     key,
     label,
@@ -20,10 +21,15 @@ export function routineSteps(c: Record<StepKey, Count>): Step[] {
     state: n === null ? "unknown" : n > 0 ? "todo" : "done",
     detail: n === null ? "Couldn't check right now." : n > 0 ? todo(n) : done,
   });
+  const scoringNow = opts.scoringNow ?? 0;
+  const unscoredStep = (st: Step): Step =>
+    st.state === "done" && scoringNow > 0
+      ? { ...st, state: "todo", detail: `${plural(scoringNow, "call is", "calls are")} being scored now — check back in a few minutes.` }
+      : st;
   return [
     step("feedback", "Answer feedback requests", c.feedback, (n) => `${plural(n, "rep is", "reps are")} waiting for your feedback on a call.`, "No one is waiting for feedback.", "#coaching-inbox"),
     step("disputes", "Settle score disputes", c.disputes, (n) => `${plural(n, "score is", "scores are")} disputed by a rep.`, "No open disputes.", "#score-disputes"),
-    step("unscored", "Score the calls that are waiting", c.unscored, (n) => `${plural(n, "call has", "calls have")} no score yet.`, "Every call is scored.", "#unscored-calls"),
+    unscoredStep(step("unscored", "Score the calls that are waiting", c.unscored, (n) => `${plural(n, "call has", "calls have")} no score yet.`, "Every call is scored.", "#unscored-calls")),
     step("practice", "Follow up on overdue practice", c.practice, (n) => `${plural(n, "assigned practice is", "assigned practices are")} past due.`, "No practice is overdue.", "/dashboard/remote-sales/training"),
   ];
 }

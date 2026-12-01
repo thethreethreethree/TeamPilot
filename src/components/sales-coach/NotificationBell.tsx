@@ -259,11 +259,11 @@ function destination(n: Notif): string | null {
     return "/dashboard/sales-coach/pattern-interrupt";
   }
   if (n.type === "recording_comment" || n.type === "recording_share_requested") {
-    // The rep's own pitch detail, where a sent comment renders and a share request can be
-    // answered. Both were built on 2026-09-22 and both key on the pitch, not the session.
-    return n.payload.pitch_id
-      ? `/dashboard/sales-coach/doors/report-card/${n.payload.pitch_id}`
-      : null;
+    // The call page, where the comment renders (RemoteCallComments) — pre-Zoom review 2026-12-01. These notices carry a
+    // pitch_scores id, and the door-log report card this used to open reads the `pitches` table, so every link was "This
+    // pitch isn't available". The module router sends a phone/video call to Remote Sales. A recording with no call has
+    // no page that shows its comments to the rep, so no link (a wrong link is worse than none).
+    return n.session_id ? `/dashboard/sales-coach/${n.session_id}` : null;
   }
   // F15.21: a dispute lands on the queue of the module the call belongs to — Remote Sales → Coaching for phone/video,
   // Coach Assessment (at the dispute) for a door pitch. Never the other module's queue, which would not list it.
@@ -289,7 +289,9 @@ function destination(n: Notif): string | null {
   // pitchId and belongs to a different feature that happens to share the word "pitch".
   // dispute_answered: the call page, where the answer shows under the score (the module router sends a remote call to
   // Remote Sales).
-  return n.type === "pitch_score_corrected" || n.type === "call_ready" || n.type === "call_scored" || n.type === "comment_mention" || n.type === "dispute_answered"
+  // feedback_requested (pre-Zoom review 2026-12-01): the call page, where the manager answers — the default After-Pitch is
+  // the in-person rep's debrief, with no way to reply, so the request stayed open.
+  return n.type === "pitch_score_corrected" || n.type === "call_ready" || n.type === "call_scored" || n.type === "comment_mention" || n.type === "dispute_answered" || n.type === "feedback_requested"
     ? `/dashboard/sales-coach/${n.session_id}`
     : `/dashboard/sales-coach/${n.session_id}/after-pitch`;
 }
