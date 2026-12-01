@@ -26,6 +26,8 @@ vi.mock("@/lib/data/salesCoach", () => ({
   getSessionTranscript: vi.fn(async () => []),
   appendTranscriptSegment: vi.fn(async () => ({})),
   replaceSessionTranscript: vi.fn(async () => ({ ok: true, count: 3 })),
+  hasCanonicalTranscript: (s: Array<{ speaker: string }>) => s.some((x) => x.speaker === "agent"),
+  ALREADY_HAS_TRANSCRIPT: "This session already has a transcript — start a new session to log a different call.",
 }));
 
 import { createClient } from "@/lib/supabase/server";

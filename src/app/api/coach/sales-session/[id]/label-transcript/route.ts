@@ -7,7 +7,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
 import {
   getSession,
-  getSessionTranscript,
+  getSessionTranscript, hasCanonicalTranscript, ALREADY_HAS_TRANSCRIPT,
   appendTranscriptSegment,
   replaceSessionTranscript,
 } from "@/lib/data/salesCoach";
@@ -125,11 +125,10 @@ export async function POST(
   // transcript is replaceable by the recovery re-transcribe — see the gated delete just below.
   const existing = await getSessionTranscript(id, scoped ?? undefined);
   // A transcript WITH agent turns is CANONICAL — never clobber it (append-only, §A18): 409 the double-label.
-  if (existing.some((s) => s.speaker === "agent")) {
+  if (hasCanonicalTranscript(existing)) {
     return NextResponse.json(
       {
-        error:
-          "This session already has a transcript — start a new session to log a different call.",
+        error: ALREADY_HAS_TRANSCRIPT,
         alreadyHasTranscript: true,
       },
       { status: 409 }

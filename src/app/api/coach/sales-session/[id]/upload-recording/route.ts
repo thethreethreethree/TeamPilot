@@ -5,7 +5,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { callerCompanyId } from "@/lib/api/callerCompanyId";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { getSession } from "@/lib/data/salesCoach";
+import { getSession, getSessionTranscript, hasCanonicalTranscript, ALREADY_HAS_TRANSCRIPT } from "@/lib/data/salesCoach";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import {
   buildStoragePath,
@@ -236,6 +236,11 @@ export async function POST(
       return NextResponse.json({ ok: true, audioSaved: true, persisted: true });
     }
 
+    // Pre-Zoom review 2026-12-01: the audio is saved; transcribe only if the call has no rep lines yet (the one rule
+    // label-transcript uses) — never pay for a transcript the label step would refuse.
+    if (hasCanonicalTranscript(await getSessionTranscript(id, scoped ?? undefined))) {
+      return NextResponse.json({ error: ALREADY_HAS_TRANSCRIPT, alreadyHasTranscript: true, audioSaved: true }, { status: 409 });
+    }
     // Download the bytes we just confirmed exist, then diarize.
     const dl = await downloadAssetBytes({ storagePath });
     if (!dl.ok || !dl.bytes) {
@@ -339,6 +344,11 @@ export async function POST(
     .eq("company_id", companyId);
 
   // 2. Batch diarization, the real length, and the words saved as `unknown` (transcribeUpload.ts).
+  // Pre-Zoom review 2026-12-01: the audio is saved; transcribe only if the call has no rep lines yet (the one rule
+  // label-transcript uses) — never pay for a transcript the label step would refuse.
+  if (hasCanonicalTranscript(await getSessionTranscript(id, scoped ?? undefined))) {
+    return NextResponse.json({ error: ALREADY_HAS_TRANSCRIPT, alreadyHasTranscript: true, audioSaved: true }, { status: 409 });
+  }
   const tm = await transcribeUploadedAudio({ companyId, sessionId: id, context: session.context, startedAt: session?.startedAt, audio: Buffer.from(bytes), mimeType, logTag: "upload-recording" });
   if (!tm.ok) {
     return NextResponse.json(

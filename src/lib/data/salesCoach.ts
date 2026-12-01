@@ -600,6 +600,17 @@ export async function getSession(
   return data ? mapSession(data) : null;
 }
 
+/**
+ * A transcript holding the rep's own lines is CANONICAL: it is never re-labelled or replaced (append-only, §3.1). ONE
+ * rule for every route that would add a transcript (§2.2): label-transcript refuses to label over it, and
+ * retranscribe / upload-recording refuse BEFORE paying for a transcription the label step would then refuse
+ * (pre-Zoom review 2026-12-01). A transcript with no rep lines is the broken case recovery may replace.
+ */
+export function hasCanonicalTranscript(segments: ReadonlyArray<{ speaker: string }>): boolean {
+  return segments.some((s) => s.speaker === "agent");
+}
+export const ALREADY_HAS_TRANSCRIPT = "This session already has a transcript — start a new session to log a different call.";
+
 /** Full ordered transcript for a session (RLS-scoped). */
 export async function getSessionTranscript(
   sessionId: string,

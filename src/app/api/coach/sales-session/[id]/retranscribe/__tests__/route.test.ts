@@ -18,7 +18,12 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/supabase/auth-helpers", () => ({
   getCurrentCompanyId: vi.fn(async () => "co1"),
 }));
-vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
+vi.mock("@/lib/data/salesCoach", () => ({
+  getSession: vi.fn(),
+  getSessionTranscript: vi.fn(async () => []),
+  hasCanonicalTranscript: (s: Array<{ speaker: string }>) => s.some((x) => x.speaker === "agent"),
+  ALREADY_HAS_TRANSCRIPT: "This session already has a transcript — start a new session to log a different call.",
+}));
 vi.mock("@/lib/coach/v5/skillAccess", () => ({ isSalesCoachManager: vi.fn(() => false) }));
 vi.mock("@/lib/storage/assets", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/storage/assets")>()),
@@ -30,7 +35,7 @@ vi.mock("@/lib/care/voice/elevenlabs", () => ({
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getSession } from "@/lib/data/salesCoach";
+import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { downloadAssetBytes } from "@/lib/storage/assets";
 import { transcribeWithDiarization } from "@/lib/care/voice/elevenlabs";
@@ -168,6 +173,26 @@ describe("POST /retranscribe — recovery, owner-or-manager, read-only", () => {
     expect(transcribeWithDiarization).toHaveBeenCalledTimes(1);
     expect(cacheWrites).toHaveLength(1);
     expect(cacheWrites[0]).toMatchObject({ session_id: "sess1", audio_asset_url: VALID_POINTER });
+  });
+
+  it("409 and NO transcription when the call already has the rep's lines (pre-Zoom review: no paid STT the label step refuses)", async () => {
+    setAuth("rep1");
+    setSession({ agentId: "rep1", audioAssetUrl: VALID_POINTER });
+    asMock(getSessionTranscript).mockResolvedValueOnce([{ speaker: "agent", text: "Hi", seq: 0 }]);
+    const res = await POST(req(), ctx);
+    expect(res.status).toBe(409);
+    expect((await res.json()).alreadyHasTranscript).toBe(true);
+    expect(transcribeWithDiarization).not.toHaveBeenCalled();
+    expect(downloadAssetBytes).not.toHaveBeenCalled();
+  });
+
+  it("a transcript with only the prospect's lines (the broken case) can still be recovered", async () => {
+    setAuth("rep1");
+    setSession({ agentId: "rep1", audioAssetUrl: VALID_POINTER });
+    asMock(getSessionTranscript).mockResolvedValueOnce([{ speaker: "customer", text: "Hello?", seq: 0 }]);
+    const res = await POST(req(), ctx);
+    expect(res.status).toBe(200);
+    expect(transcribeWithDiarization).toHaveBeenCalledTimes(1);
   });
 
   it("CACHE HIT (finding 4): a cached diarization for the CURRENT recording returns without re-running STT", async () => {

@@ -22,7 +22,12 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: vi.fn(async () => "co1") }));
-vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
+vi.mock("@/lib/data/salesCoach", () => ({
+  getSession: vi.fn(),
+  getSessionTranscript: vi.fn(async () => []),
+  hasCanonicalTranscript: (s: Array<{ speaker: string }>) => s.some((x) => x.speaker === "agent"),
+  ALREADY_HAS_TRANSCRIPT: "This session already has a transcript — start a new session to log a different call.",
+}));
 vi.mock("@/lib/coach/v5/skillAccess", () => ({ isSalesCoachManager: vi.fn(() => false) }));
 vi.mock("@/lib/care/voice/elevenlabs", () => ({
   transcribeWithDiarization: vi.fn(async () => ({
@@ -53,7 +58,7 @@ vi.mock("@/lib/storage/assets", async (importOriginal) => {
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
-import { getSession } from "@/lib/data/salesCoach";
+import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { uploadAssetBytes, getAssetObjectInfo, downloadAssetBytes } from "@/lib/storage/assets";
 import { transcribeWithDiarization } from "@/lib/care/voice/elevenlabs";
@@ -231,6 +236,17 @@ describe("POST /upload-recording (direct-to-storage finalize, JSON)", () => {
     expect(updateEqs).toContainEqual({ col: "company_id", val: "co1" });
     // The real audio length is stamped (§3.5) — a memo shows its length, not the session open-time.
     expect(updatePayloads).toContainEqual({ audio_duration_seconds: 247 });
+  });
+
+  it("409 after saving the audio, with NO transcription, when the call already has the rep's lines (pre-Zoom review)", async () => {
+    setAuth("rep1");
+    (getSessionTranscript as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce([{ speaker: "agent", text: "Hi", seq: 0 }]);
+    (transcribeWithDiarization as unknown as ReturnType<typeof vi.fn>).mockClear();
+    const res = await POST(jsonReq({ storagePath: "co1/x/memo.m4a" }), ctx);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ alreadyHasTranscript: true, audioSaved: true });
+    expect(transcribeWithDiarization).not.toHaveBeenCalled();
+    expect(updateEqs).toContainEqual({ col: "id", val: "sess1" }); // the recording itself is still kept
   });
 
   it("200 tolerates an empty stored content-type (memo picked from Files)", async () => {

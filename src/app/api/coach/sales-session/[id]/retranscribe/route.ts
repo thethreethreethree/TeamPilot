@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { readCompanyKeyterms } from "@/lib/coach/remote/vocabulary";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { getSession } from "@/lib/data/salesCoach";
+import { getSession, getSessionTranscript, hasCanonicalTranscript, ALREADY_HAS_TRANSCRIPT } from "@/lib/data/salesCoach";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import {
   downloadAssetBytes,
@@ -90,6 +90,12 @@ export async function POST(
       { error: "You can only re-transcribe your own sessions." },
       { status: 403 }
     );
+  }
+
+  // Pre-Zoom review 2026-12-01: never pay for a transcription the label step would refuse — a call that already has its
+  // rep's lines keeps them (hasCanonicalTranscript, the one rule label-transcript uses).
+  if (hasCanonicalTranscript(await getSessionTranscript(id))) {
+    return NextResponse.json({ error: ALREADY_HAS_TRANSCRIPT, alreadyHasTranscript: true, audioSaved: !!session.audioAssetUrl }, { status: 409 });
   }
 
   // Must have a saved recording to re-transcribe.
