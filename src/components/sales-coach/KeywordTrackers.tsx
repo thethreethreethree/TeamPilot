@@ -16,7 +16,8 @@ import { AdoptionBoard } from "./AdoptionBoard";
  * any words. Saving one reads the last calls for it in the background (the route), so there is no preview or scan.
  */
 type Kind = "keyword" | "smart";
-type Tracker = { id: string; name: string; phrases: string[]; side: "rep" | "customer" | "any"; active: boolean; draft?: boolean; kind?: Kind; within_first_seconds?: number | null; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; within_last_seconds?: number | null; window_percent?: number | null; window_from?: "first" | "last" | null; stages?: string[] | null };
+type Tracker = { id: string; name: string; phrases: string[]; side: "rep" | "customer" | "any"; active: boolean; draft?: boolean; kind?: Kind; within_first_seconds?: number | null; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; within_last_seconds?: number | null; window_percent?: number | null; window_from?: "first" | "last" | null; stages?: string[] | null; builtin_key?: string | null };
+type PackItem = { key: string; name: string; side: "rep" | "customer" | "any"; phrases: string[]; why: string };
 /** 0335/0420 (F11.3): which part of the call a tracker counts. */
 type WindowKind = "whole" | "first_min" | "last_min" | "first_pct" | "last_pct";
 const windowLabel = (t: Tracker) =>
@@ -48,7 +49,7 @@ type Preview = {
   examples: Array<{ sessionId: string; label: string | null; startedAt: string; atMs: number | null; speaker: string; matched: string; text: string }>;
 };
 type Read =
-  | { available: true; trackers: Tracker[]; canManage: boolean }
+  | { available: true; trackers: Tracker[]; canManage: boolean; pack?: PackItem[] }
   | { available: false; reason: string; canManage: boolean };
 
 const SIDE: Record<Tracker["side"], string> = { rep: "Rep says it", customer: "Customer says it", any: "Either side" };
@@ -238,6 +239,18 @@ export function KeywordTrackers() {
     }
   };
 
+  // 0423 (F11.7): a ready-made tracker is switched on by its key — the server takes its words from the pack.
+  const packOn = async (key: string, name: string) => {
+    setBusy(true);
+    try {
+      const { ok, j } = await send("POST", { builtinKey: key });
+      setMsg(ok ? `"${name}" is on. New phone and video calls are checked for it — Check recent calls to look back at the last 50.` : j.error ?? "Couldn't switch it on.");
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section className="rounded-xl border border-default bg-surface p-4" aria-label="Keyword trackers">
       <h3 className="text-sm font-semibold text-primary">Keyword trackers</h3>
@@ -264,6 +277,11 @@ export function KeywordTrackers() {
                   {t.active && t.draft && (
                     <span className="rounded-full border border-dashed border-default px-1.5 py-px text-[10px] text-secondary" title="Not checked on any call until it goes live">
                       Draft
+                    </span>
+                  )}
+                  {t.builtin_key && (
+                    <span className="rounded-full border border-default px-1.5 py-px text-[10px] text-secondary" title="A ready-made tracker — its words are fixed">
+                      Ready-made
                     </span>
                   )}
                   {t.kind === "smart" && (
@@ -322,6 +340,35 @@ export function KeywordTrackers() {
               ))}
             </ul>
             </>
+          )}
+          {read.canManage && read.pack && read.pack.length > 0 && (
+            <div className="mb-4 rounded-lg border border-default bg-base/40 p-3" aria-label="Ready-made trackers">
+              <p className="text-xs font-semibold text-primary">Ready-made trackers</p>
+              <p className="mb-2 text-[11px] text-muted">Switch one on and every new call is checked for it. Their words are fixed — to change one, build your own below.</p>
+              <ul className="space-y-1.5">
+                {read.pack.map((p) => {
+                  const live = read.trackers.find((t) => t.builtin_key === p.key && t.active);
+                  return (
+                    <li key={p.key} className="flex flex-wrap items-start gap-2 text-xs">
+                      <div className="min-w-0 flex-1">
+                        <span className="font-medium text-primary">{p.name}</span>
+                        <span className="text-muted"> · {SIDE[p.side]} · {p.why}</span>
+                        <p className="text-[11px] text-muted">{p.phrases.join(", ")}</p>
+                      </div>
+                      {live ? (
+                        <button type="button" disabled={busy} onClick={() => void switchOff(live)} className="rounded-lg border border-default px-2 py-0.5 text-xs text-muted hover:text-primary disabled:opacity-50">
+                          Switch off
+                        </button>
+                      ) : (
+                        <button type="button" disabled={busy} onClick={() => void packOn(p.key, p.name)} className="rounded-lg bg-ember-400 px-2 py-0.5 text-xs font-semibold text-ink-950 disabled:opacity-50">
+                          Switch on
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           )}
           {read.canManage && (
             <div className="grid gap-2 md:grid-cols-2">

@@ -312,3 +312,19 @@ only. Opened at the founder's request (picker 2026-12-01: "Review C15A99C3") aft
 Finding: nothing in this recording applies to EloState / TeamPilot. [OBSERVED] The face-care feedback belongs to that project.
 
 Not opened: none of the 13 frames was skipped.
+
+## 2026-12-02 — Phase 19 source (Trackers & themes)
+
+Source: `docs/ELOSTATE-REMOTE-SALES-BUILD-PLAN/BUILD-PLAN/reference/gong-teardown.json` · 204,005 bytes · opened 2026-12-02.
+Records read (R2, three by id, different fields):
+- F11.7 "Pre-built 'AI trackers by Gong'" — What: "Pricing, objections, risk signals etc.; activate only; not editable; no
+  credits." Ui: "Activate toggle." Source help.gong.io/docs/about-trackers.
+- F14.1 "Theme analysis" — What: "Input: a question + call filters. Output: themes with summaries, sub-themes, quotes and links
+  to calls. Runs up to six hours." Data: `theme_analyses(...)`, `themes(analysis_id, parent_id, title, summary, quotes jsonb,
+  call_ids uuid[])`.
+- F14.5 "Shared list, permission-filtered calls" — What: "Analyses are listed for everyone with the page permission, but each
+  viewer sees only calls they can access." Api: "RLS on call links".
+Also read: F14.2 (runs only on tracker-flagged calls), F14.3 (monthly quota), F14.4 (turn a theme into a tracker), F14.6 (market
+page, INFERRED). Our wording throughout; Gong is research only.
+
+Not opened: the comparison JSON beside it (gong-vs-elostate-comparison.json) — the 2026-11-30 gap scan supersedes it.

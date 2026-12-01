@@ -14,6 +14,7 @@ import { scanSessionTrackers } from "@/lib/coach/remote/trackerScan";
 import { cleanExamples, MAX_SMART_TRACKERS } from "@/lib/coach/remote/smartTrackers";
 import { scanSmartTrackers } from "@/lib/coach/remote/smartTrackerScan";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
+import { PACK_KEYS, packTracker, TRACKER_PACK } from "@/lib/coach/remote/trackerPack";
 
 /** A new smart tracker reads this many recent calls in the background (one AI read each), then new calls as they land. */
 const SMART_BACKFILL_CALLS = 10;
@@ -55,6 +56,9 @@ const CreateBody = z.object({
 }).refine((b) => !b.startsOn || !b.endsOn || b.endsOn >= b.startsOn, { message: "The end date can't be before the start date." })
   .superRefine((b, ctx) => { const e = scopeError(b); if (e) ctx.addIssue({ code: "custom", message: e }); });
 const ScanBody = z.object({ action: z.literal("scan") });
+// 0423 (F11.7): switch on a ready-made tracker by its key only — its name, words and side come from the pack, never the
+// browser, so a ready-made tracker can't be edited on the way in.
+const PackBody = z.object({ builtinKey: z.enum(PACK_KEYS) }).strict();
 const PatchBody = z.object({ id: z.string().uuid(), action: z.enum(["off", "publish"]).default("off") });
 
 export async function GET(req: NextRequest) {
@@ -65,7 +69,7 @@ export async function GET(req: NextRequest) {
 
   const db = callerScopedDb(req) ?? (await createClient());
   const [{ data, error }, manager] = await Promise.all([
-    db.from("keyword_trackers").select("id, name, phrases, side, kind, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels, active, draft, created_at").order("active", { ascending: false }).order("name"),
+    db.from("keyword_trackers").select("id, name, phrases, side, kind, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels, active, draft, builtin_key, created_at").order("active", { ascending: false }).order("name"),
     requireSalesCoachManager(req),
   ]);
   if (error) {
@@ -75,7 +79,8 @@ export async function GET(req: NextRequest) {
   }
   // A draft is the manager's work in progress (0352): reps see what their calls are listened for, which a draft isn't.
   const trackers = ((data ?? []) as Array<{ draft?: boolean }>).filter((t) => manager || !t.draft);
-  return NextResponse.json({ available: true, trackers, canManage: !!manager });
+  // The ready-made pack (0423): what each one listens for, so a manager can see it before switching it on.
+  return NextResponse.json({ available: true, trackers, canManage: !!manager, pack: TRACKER_PACK });
 }
 
 export async function POST(req: NextRequest) {
@@ -84,8 +89,27 @@ export async function POST(req: NextRequest) {
   const manager = await requireSalesCoachManager(req);
   if (!manager) return NextResponse.json({ error: "Only a manager can change trackers." }, { status: 403 });
 
-  const raw = (await req.clone().json().catch(() => null)) as { action?: unknown } | null;
+  const raw = (await req.clone().json().catch(() => null)) as { action?: unknown; builtinKey?: unknown } | null;
   const admin = createAdminClient();
+
+  if (raw && raw.builtinKey !== undefined) {
+    const body = await readBody(req, PackBody);
+    if (body instanceof NextResponse) return body;
+    const t = packTracker(body.builtinKey)!;
+    const { data, error } = await admin
+      .from("keyword_trackers")
+      .insert({ company_id: manager.companyId, name: t.name, phrases: normalisePhrases(t.phrases), side: t.side, kind: "keyword", builtin_key: t.key, created_by: manager.userId })
+      .select("id")
+      .maybeSingle();
+    if (error || !data) {
+      // keyword_trackers_builtin_once: one active copy per company — a second click, or two managers at once.
+      if (error?.code === "23505") return NextResponse.json({ error: `"${t.name}" is already on.` }, { status: 409 });
+      if (error && MISSING.has(String(error.code))) return NextResponse.json({ error: NOT_APPLIED }, { status: 503 });
+      console.error(`[remote/trackers] ready-made switch-on failed company=${manager.companyId}: ${error?.message ?? "no row"}`);
+      return NextResponse.json({ error: "Couldn't switch the tracker on." }, { status: 500 });
+    }
+    return NextResponse.json({ id: String(data.id), builtinKey: t.key }, { status: 201 });
+  }
 
   if (raw?.action === "scan") {
     const body = await readBody(req, ScanBody);

@@ -25,6 +25,7 @@ const db = vi.hoisted(() => ({
   updateFound: true,
   ranges: [] as Array<[string, string, unknown]>, // 0344: gte/lt on the backfill list
   read: { kind: "keyword", draft: true, active: true } as Record<string, unknown>, // a plain read (0352 publish)
+  insertError: null as null | { code: string; message: string }, // 0423: a duplicate ready-made tracker
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -43,6 +44,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           db.updates.push({ patch, filters: [...filters] });
           return { data: db.updateFound ? { id: "t1" } : null, error: null };
         }
+        if (db.insertError) return { data: null, error: db.insertError };
         return { data: { id: "t-new", ...db.read }, error: null };
       };
       b.then = (res: (v: unknown) => unknown) => res({ data: db.sessions, count: db.smartOn, error: null });
@@ -72,6 +74,7 @@ beforeEach(() => {
   db.read = { kind: "keyword", draft: true, active: true };
   db.updateFound = true;
   db.ranges = [];
+  db.insertError = null;
   mock(requireSalesCoachManager).mockResolvedValue(MGR);
 });
 
@@ -249,3 +252,27 @@ describe("draft trackers (0352, F11.4)", () => {
   });
 });
 
+describe("ready-made trackers (0423, F11.7)", () => {
+  it("switching one on takes its name, words and side from the pack — never the browser", async () => {
+    const res = await POST(req({ builtinKey: "pricing" }));
+    expect(res.status).toBe(201);
+    expect(db.inserts).toHaveLength(1);
+    expect(db.inserts[0]).toMatchObject({ company_id: "co1", name: "Pricing talk", side: "any", kind: "keyword", builtin_key: "pricing", created_by: "mgr1" });
+    expect(db.inserts[0]!.phrases).toContain("how much");
+  });
+  it("extra fields (words, a name) are refused — a ready-made tracker can't be edited on the way in", async () => {
+    expect((await POST(req({ builtinKey: "pricing", phrases: ["cheap"] }))).status).toBe(400);
+    expect((await POST(req({ builtinKey: "not_a_pack_key" }))).status).toBe(400);
+    expect(db.inserts).toEqual([]);
+  });
+  it("a second copy while one is on is 'already on' (409), not a 500", async () => {
+    db.insertError = { code: "23505", message: "duplicate key" };
+    const res = await POST(req({ builtinKey: "timing" }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/already on/);
+  });
+  it("a rep can't switch one on", async () => {
+    mock(requireSalesCoachManager).mockResolvedValue(null);
+    expect((await POST(req({ builtinKey: "pricing" }))).status).toBe(403);
+  });
+});
