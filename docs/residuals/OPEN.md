@@ -845,5 +845,8 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       video calls now end at finalize (81abb5f8).
 - [ ] 2026-12-01 · pre-Zoom tracker review · a keyword or smart tracker's start/end dates are read as UTC midnight
       (trackers.ts trackerAppliesTo; the create backfill; KeywordTrackers' "ended" label) — for a US manager a tracker
-      ending Dec 1 stops counting around 4–7 pm local on Dec 1. Fixing it needs a decision: whose time zone a tracker's
-      dates mean (the company's, or the manager who set it). Only matters for dated trackers.
+      ending Dec 1 stops counting around 4–7 pm local on Dec 1. The answer is on record: the company's own time zone
+      (companies.timezone, already "today" for the schedule — src/lib/schedule/settings.ts). Not built yet because nothing
+      is affected: production has 0 trackers, 0 dated (checked 2026-12-01, counts only; 1 of 25 companies is non-UTC).
+      Build it before the first dated tracker: trackerAppliesTo, the create backfill and the "ended" label take the
+      company's zone.
