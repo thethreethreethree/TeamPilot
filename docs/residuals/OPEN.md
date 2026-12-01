@@ -811,8 +811,12 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
 - [ ] 2026-11-30 · rss-p14c · a name the deal doesn't hold (said on a call, never added as a contact) can still appear
       in a deal brief's text, on screen and in the practice built from it.
 - [ ] 2026-11-30 · rss-p15 review · a colleague share stays active if the sharer later loses access to the call.
-- [ ] 2026-11-30 · rss-p15b · sharing the same call to the same person again, after taking the first share back,
-      doesn't ring their bell again.
+      Pre-Zoom audit 2026-12-01: not fixed on purpose — who may open a call is decided only by coaching_sessions' row
+      rules, which can't be evaluated for another person from the server; re-checking the sharer would need a second
+      copy of that rule (§2.2 drift). Revoking the share is the control.
+- [x] 2026-11-30 · rss-p15b · sharing the same call to the same person again, after taking the first share back,
+      doesn't ring their bell again — CLOSED 2026-12-01 (pre-Zoom audit): already fixed in 3971a22c (the share refreshes
+      the notice, unread again; share-colleague route test pins read_at null on the upsert).
 - [ ] 2026-11-30 · rss-p15c · a customer share link made before the call was made private keeps working (moot while
       EXTERNAL_SHARING_ENABLED is unset — D11).
 - [ ] 2026-11-30 · rss-p15d · door (in-person) session comments show #tags as plain text.
