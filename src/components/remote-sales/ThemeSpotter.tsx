@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2, Sparkles } from "lucide-react";
+import { themeTrackerDraft } from "@/lib/coach/remote/themeSpotter";
 
 /**
  * Theme Spotter (RSS Phase 19b, 0424; Gong F14.1, F14.2, F14.5). A manager asks a question over the customers' side of
  * the last 30 or 90 days of phone and video calls — optionally only the calls where a tracker fired — and gets themes,
  * sub-themes and supporting lines that open the call. The list is the company's analyses; each supporting line is read
  * back live, so a viewer sees only lines from calls they can open. A failed load says so; a run that couldn't be used
- * says so — never "no themes".
+ * says so — never "no themes". Each theme can become a smart tracker (F14.4): the manager checks its name and example
+ * sentences — taken from the theme's own wording, never a customer's line — and it then listens on new calls.
  */
 type Quote = { sessionId: string; seq: number; text: string; label: string | null };
 type Theme = { title: string; summary: string; quotes: Quote[]; subthemes: Array<{ title: string; quotes: Quote[] }> };
@@ -183,6 +185,7 @@ export function ThemeSpotter() {
                             <p className="text-xs font-semibold text-primary">{t.title}</p>
                             <p className="text-[11px] text-secondary">{t.summary}</p>
                             {quoteList(t.quotes)}
+                            <TrackTheme key={`${open}-${i}`} theme={t} />
                             {t.subthemes.length > 0 && (
                               <ul className="mt-1.5 space-y-1 border-l border-default pl-2">
                                 {t.subthemes.map((s, k) => (
@@ -204,5 +207,71 @@ export function ThemeSpotter() {
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * "Track this theme" (F14.4): opens a small form with the theme's name and example sentences (themeTrackerDraft), which
+ * the manager can change, then saves a customer-side smart tracker through the trackers route — the same cap, checks and
+ * read-back of recent calls as one made on the Trackers page. After saving, the next step is a link to that page.
+ */
+function TrackTheme({ theme }: { theme: Theme }) {
+  const draft = themeTrackerDraft(theme);
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(draft.name);
+  const [examples, setExamples] = useState(draft.examples.join("\n"));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<{ name: string; backfilling: number } | null>(null);
+
+  if (done)
+    return (
+      <p className="mt-1.5 text-[11px] text-secondary" role="status">
+        Tracking “{done.name}” on new calls{done.backfilling > 0 ? ` — reading your last ${done.backfilling} ${done.backfilling === 1 ? "call" : "calls"} for it now` : ""}.{" "}
+        <Link href="/dashboard/remote-sales/trackers" className="text-brand hover:underline">See it in Trackers</Link>
+      </p>
+    );
+  if (!editing)
+    return (
+      <button type="button" onClick={() => setEditing(true)} className="mt-1.5 text-[11px] font-medium text-brand hover:underline">
+        Track this theme
+      </button>
+    );
+
+  const save = async () => {
+    const phrases = examples.split("\n").map((e) => e.trim()).filter(Boolean);
+    if (!name.trim()) return setErr("Give the tracker a name.");
+    if (phrases.length === 0) return setErr("Add at least one example sentence — what a customer might say.");
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await fetch("/api/coach/remote/trackers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.trim(), phrases, side: "customer", kind: "smart" }),
+      });
+      const j = (await r.json().catch(() => ({}))) as { backfilling?: number; error?: string };
+      if (!r.ok) return setErr(j.error ?? "Couldn't save the tracker.");
+      setDone({ name: name.trim(), backfilling: j.backfilling ?? 0 });
+    } catch {
+      setErr("Couldn't save the tracker.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-1.5 space-y-1.5 rounded-lg border border-default p-2">
+      <p className="text-[11px] text-secondary">A smart tracker listens for customers saying this, in any words. Check the name and examples first.</p>
+      <input value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={60} aria-label="Tracker name" className="w-full rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
+      <textarea value={examples} onChange={(e) => setExamples(e.currentTarget.value)} rows={4} aria-label="Example sentences, one per line" placeholder="One example sentence per line" className="w-full rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
+      {err && <p role="alert" className="text-[11px] text-secondary">{err}</p>}
+      <div className="flex gap-2">
+        <button type="button" disabled={busy} onClick={() => void save()} className="rounded-lg bg-brand px-2.5 py-1 text-[11px] font-semibold text-black disabled:opacity-50">
+          {busy ? "Saving…" : "Start tracking"}
+        </button>
+        <button type="button" onClick={() => setEditing(false)} className="text-[11px] text-muted hover:text-primary">Cancel</button>
+      </div>
+    </div>
   );
 }

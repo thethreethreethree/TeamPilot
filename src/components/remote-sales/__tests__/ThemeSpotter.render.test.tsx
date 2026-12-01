@@ -30,4 +30,35 @@ describe("ThemeSpotter", () => {
     render(<ThemeSpotter />);
     expect(await screen.findByText("Couldn't load trackers")).toBeTruthy();
   });
+  it("Track this theme saves a customer-side smart tracker from the theme's own words, then links to Trackers (F14.4)", async () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === "POST") {
+        posts.push(JSON.parse(init.body!));
+        return json({ id: "t1", backfilling: 10 }, 201);
+      }
+      return url.includes("?id=") ? json(ONE) : url.includes("/trackers") ? json({ trackers: [] }) : json(LIST);
+    }));
+    render(<ThemeSpotter />);
+    fireEvent.click(await screen.findByText("Why do they hesitate?"));
+    fireEvent.click(await screen.findByText("Track this theme"));
+    expect((screen.getByLabelText("Tracker name") as HTMLInputElement).value).toBe("Price");
+    // Examples come from the summary and sub-themes — never the customer's line "it is too expensive".
+    expect((screen.getByLabelText("Example sentences, one per line") as HTMLTextAreaElement).value).toBe("Customers find it costly.\nCheaper elsewhere");
+    fireEvent.click(screen.getByText("Start tracking"));
+    expect(await screen.findByText(/Tracking “Price” on new calls — reading your last 10 calls/)).toBeTruthy();
+    expect(posts).toEqual([{ name: "Price", phrases: ["Customers find it costly.", "Cheaper elsewhere"], side: "customer", kind: "smart" }]);
+    expect(screen.getByRole("link", { name: "See it in Trackers" }).getAttribute("href")).toBe("/dashboard/remote-sales/trackers");
+  });
+  it("a refused save (the smart-tracker cap) shows the route's reason and keeps the form", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string }) =>
+      init?.method === "POST" ? json({ error: "Your company has 10 smart trackers on — switch one off to add another." }, 409)
+        : url.includes("?id=") ? json(ONE) : url.includes("/trackers") ? json({ trackers: [] }) : json(LIST)));
+    render(<ThemeSpotter />);
+    fireEvent.click(await screen.findByText("Why do they hesitate?"));
+    fireEvent.click(await screen.findByText("Track this theme"));
+    fireEvent.click(screen.getByText("Start tracking"));
+    expect(await screen.findByText(/10 smart trackers on/)).toBeTruthy();
+    expect(screen.getByText("Start tracking")).toBeTruthy();
+  });
 });

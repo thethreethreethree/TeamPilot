@@ -92,3 +92,29 @@ export function parseThemes(text: string, calls: CallLines[]): Theme[] | null {
   }
   return out;
 }
+
+/**
+ * Turn a theme into a smart tracker (F14.4) — the starting name and example sentences the manager sees, and may edit,
+ * before saving. Built ONLY from the theme's title, summary and sub-theme titles (the model's own words, told never to
+ * name or quote anyone) — never from the supporting lines: a tracker's examples are a stored copy that erasure doesn't
+ * reach (§3.1.1), so a customer's words must not become one. Examples obey cleanExamples (5–200 chars, up to 10).
+ */
+export function themeTrackerDraft(t: { title: string; summary: string; subthemes: Array<{ title: string }> }): { name: string; examples: string[] } {
+  const name = t.title.replace(/\s+/g, " ").trim().slice(0, 60);
+  const sentences = t.summary
+    .replace(/\s+/g, " ")
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim());
+  const pool = [...sentences, ...t.subthemes.map((s) => s.title.replace(/\s+/g, " ").trim())];
+  const seen = new Set<string>();
+  const examples: string[] = [];
+  for (const raw of pool) {
+    const e = raw.length > 200 ? `${raw.slice(0, 199).replace(/\s+\S*$/, "")}…` : raw;
+    const k = e.toLowerCase();
+    if (e.length < 5 || seen.has(k)) continue;
+    seen.add(k);
+    examples.push(e);
+    if (examples.length >= 10) break;
+  }
+  return { name, examples };
+}

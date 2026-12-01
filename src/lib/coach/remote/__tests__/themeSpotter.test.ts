@@ -43,3 +43,26 @@ describe("themePrompt", () => {
     expect(p).toContain("CALL 2\n2: I need to talk it over with my wife first");
   });
 });
+
+import { themeTrackerDraft } from "../themeSpotter";
+import { cleanExamples } from "../smartTrackers";
+
+/** F14.4: a theme becomes a smart tracker's starting name and examples — its own words, never a customer's line. */
+describe("themeTrackerDraft", () => {
+  it("uses the title as the name and the summary's sentences plus sub-theme titles as examples", () => {
+    const d = themeTrackerDraft({ title: "Price feels too high", summary: "Customers say the monthly cost is too much. Some compare it with cheaper offers.", subthemes: [{ title: "Cheaper elsewhere" }, { title: "Tax" }] });
+    expect(d.name).toBe("Price feels too high");
+    expect(d.examples).toEqual(["Customers say the monthly cost is too much.", "Some compare it with cheaper offers.", "Cheaper elsewhere"]);
+    expect(cleanExamples(d.examples)).toEqual(d.examples); // the route accepts them as they are
+  });
+  it("keeps the name to 60 characters and every example to 200, dropping repeats", () => {
+    const long = "word ".repeat(80).trim() + ".";
+    const d = themeTrackerDraft({ title: "T".repeat(90), summary: long, subthemes: [{ title: long }] });
+    expect(d.name).toHaveLength(60);
+    expect(d.examples).toHaveLength(1);
+    expect(d.examples[0]!.length).toBeLessThanOrEqual(200);
+  });
+  it("returns no examples when nothing is long enough, so the screen asks the manager to write one", () => {
+    expect(themeTrackerDraft({ title: "Fee", summary: "Fee.", subthemes: [] }).examples).toEqual([]);
+  });
+});
