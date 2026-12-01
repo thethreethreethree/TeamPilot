@@ -244,3 +244,55 @@ eight decisions". That was wrong. It IS built: `src/components/sales-coach/doorl
 DoorDial.tsx and StartKnockingButton.tsx. Two founder-directed departures are written in its header: real logged counts (not
 the prototype's +1) and the app's ember accent instead of yellow-400. [OBSERVED in code] The error: the status was taken from
 the spec's own gate (02-decisions.md "STOP") without checking the code — the summary-over-source failure R2 names.
+
+## 2026-12-01 — team feedback video (CaptureX-recording-292E651D.mp4)
+
+Source: `/private/var/folders/gl/71jtc2xs11l2qys2f34wgl8c0000gn/T/CaptureX-recording-292E651D.mp4` · 9,866,710 bytes · opened
+2026-12-01 (copied to the session scratchpad; frames taken with AVFoundation, one per second). 13.0 s, one video track
+2360×1964 @ ~28.7 fps, **no audio track** — everything is on screen. Handed over by the founder for review ("we got a feed back
+from our team inspect this video"). It is a screen recording scrolling a WhatsApp chat with Moses Maniquiz.
+
+Frames (one line each, R3):
+- f000 0.0 s — chat: "I added to the doc since I uploaded a recording 12:39 PM"; a Today screenshot (Macro tabs "Today · Pipeline · Calls ·
+  Recordings"; "1 phone/video call is waiting to be scored"; "Hello Moses…"; "From your pipeline"; a "Yesterday — No phone or video calls
+  yesterday." card crossed out with a green X; "Yesterday's Metrics" with NEXT MEETING'S FOCUS "Bangladesh Airways · Tue, Dec 1"; five empty
+  skill rows; a gold "Start Knocking" button circled green). Texts: 12:43 PM "Fire bro, I see it already. Lets replace start knocking with
+  Start Coaching. What is the YESTERDAY section, I want to take it out, but I don't know what it is, it could be useful"; 12:46 PM "Last edit
+  for Macro Mode. The only time you can change Macro Mode on off is on Call section. Lets have it on every page but here instead. So they can
+  easily go back and forth micro macro"; a Calls screenshot (Calls tab selected, "… Mode" toggle on the right); a Today screenshot with
+  "Macro" handwritten in green and circled at the header's top right.
+- f001 1.0 s — same as f000 (cursor over the needle movers); near-duplicate.
+- f002 2.0 s — same as f000 with WhatsApp's forward / emoji icons beside the screenshot; near-duplicate.
+- f003 3.0 s — scrolled down: the same two texts; the "Macro"-annotated Today screenshot now shows its "Yesterday — No phone or video calls
+  yesterday." card (not crossed out in this one) and "Yesterday's Metrics"; a date chip "Yesterday".
+- f004 4.0 s — scrolled further: the crossed-out Yesterday card and "Start Knocking" at top, the two texts, both screenshots, the beginning of
+  "Sent you another PDF for Macro Mode Off".
+- f005 5.0 s — bottom of the thread: "Sent you another PDF for Macro Mode Off 4:28 PM"; "Added a few things on the pdf. And the last 2 texts
+  edits up here 8:14 PM".
+- f006 6.0 s — same as f005 with forward / emoji icons; near-duplicate.
+- f007 7.0 s — scrolling back up: the crossed-out Yesterday card, "Start Knocking", the 12:43 text and the Calls screenshot.
+- f008 8.0 s — the first Today screenshot (needle movers through "Start Knocking"), both texts, the start of the "Macro" screenshot.
+- f009 9.0 s — earlier messages: "awesome 11:50 AM"; "Yeah the Macro Mode on looks great. Ill have to check Macro Mode off 11:50 AM"; "Ill
+  get it done today"; "I added to the doc since I uploaded a recording 12:39 PM"; the Today screenshot.
+- f010 10.0 s — earlier still: "Sent you the edits for Macro Mode on 11:42 AM"; "It looks great bro, really great work"; "Exactly what I
+  wanted"; the founder's "thanks bro, I'll get on the edits 11:48 AM"; "They're simple edits, nothing major"; "I told Chris we'll get it done
+  by Friday. Do you think that's a realistic timeline?"; the founder's "we got the MVP ready so yea 11:49 AM".
+- f011 11.0 s — Sunday: "True 8:37 PM"; "I didn't get to testing elostate today. I'll work on it tomorrow then set up the meetibfs 8:38 PM";
+  the founder's "Yea bro test it out 8:38 PM 👍"; then the same Yesterday messages as f010.
+- f012 12.0 s — as f010 with "Yea bro test it out" at the top; near-duplicate.
+
+What is asked (the two texts the 8:14 PM message names as edits):
+- V1 — the button at the bottom of Today reads **"Start Coaching"** (replacing "Start Knocking"). [OBSERVED: 12:43 PM text + green circle]
+- V2 — the "Yesterday" card: crossed out; "I want to take it out, but I don't know what it is, it could be useful". [OBSERVED] — a question
+  with a leaning, not a settled instruction.
+- V3 — the Macro Mode switch on **every page**, at the top right of the Remote Sales header (the green "Macro" circle), instead of only on
+  Calls. [OBSERVED: 12:46 PM text + annotation]
+
+Findings:
+- F1 — V1 conflicts with the Macro Mode Off PDF's M2, which says "Start Session" (above). The PDF arrived at 4:28 PM; the 8:14 PM message
+  marks these 12:43/12:46 texts as edits to apply alongside it, and the founder now hands them over as the new revision. Applied: "Start
+  Coaching". [INFERRED from the message order]
+- F2 — The screenshots predate the Macro Mode Off edits (they still show the Calls tab and "Start Knocking"); today's Today ends with the
+  Start a call panel ("Start session") and, in Macro Mode only, the switch at the bottom (M2/F3 above). [OBSERVED in code: RemoteToday.tsx]
+
+Not opened: none of the video's frames was skipped (13 of 13 viewed). The PDFs and folders it mentions were not reopened.

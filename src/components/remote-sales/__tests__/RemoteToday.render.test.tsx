@@ -70,7 +70,16 @@ describe("founder edits 2026-12-01 (M2): Start session at the bottom of Today", 
   it("Today ends with the start-a-call panel; Start Knocking is gone", async () => {
     const { RemoteToday } = await import("../RemoteToday");
     render(<RemoteToday />);
-    expect(await screen.findByRole("button", { name: "Start session" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Start session" })).toBeTruthy(); // the panel is mocked here; its label is "Start Coaching" (StartSessionPanel test)
     expect(screen.queryByText("Start Knocking")).toBeNull();
+  });
+
+  it("no separate Yesterday card — its line opens Yesterday's Metrics (team feedback 2026-12-01, V2)", async () => {
+    respond({ ...DAY(PLAN), yesterday: { calls: 2, scored: 1, averageScore: 64, outcomes: { sold: 1 } }, yesterdayMetrics: null, nextMeeting: null });
+    const { RemoteToday } = await import("../RemoteToday");
+    render(<RemoteToday />);
+    const metrics = await screen.findByRole("region", { name: "Yesterday's Metrics" });
+    expect(metrics.textContent).toMatch(/2 calls, averaging 64 across 1 scored\. Outcomes: 1 sold\./i);
+    expect(screen.queryByRole("heading", { name: "Yesterday" })).toBeNull();
   });
 });

@@ -35,4 +35,10 @@ describe("StartSessionPanel (Remote Sales)", () => {
     fireEvent.click(screen.getByRole("button", { name: /phone/i }));
     expect(container.textContent).toMatch(/On a phone call, your mic hears/);
   });
+
+  it("the phone/video start reads Start Coaching (team feedback 2026-12-01, V1)", () => {
+    render(<StartSessionPanel module="remote_sales" />);
+    expect(screen.getByRole("button", { name: /Start Coaching/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Start session$/ })).toBeNull();
+  });
 });

@@ -8,7 +8,7 @@ what to look at, and what is known not to work yet.
    no tab to share, so only the rep's side would be recorded.
 2. **Wear headphones.** Through laptop speakers the rep's mic also hears the prospect, and their words get saved twice
    (once as the rep's).
-3. In EloState: Remote Sales → **Today** → Start a call → **Online video** → name the client → **Start session**.
+3. In EloState: Remote Sales → **Today** → Start a call → **Online video** → name the client → **Start Coaching**.
 4. When the browser asks what to share: pick **the Zoom tab** and tick **"Share tab audio"**. The panel should then
    say "Recording and transcribing both sides". Any other message says what went wrong.
 

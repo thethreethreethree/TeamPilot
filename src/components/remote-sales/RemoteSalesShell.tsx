@@ -6,6 +6,7 @@ import { PhoneCall } from "lucide-react";
 import { useCurrentUserRole, useIsSalesCoachManager, isCompanyAdminRole } from "@/lib/hooks/useCurrentUserRole";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { NotificationBell } from "@/components/sales-coach/NotificationBell";
+import { RemoteMacroToggle } from "@/components/remote-sales/RemoteMacroToggle";
 
 /**
  * The Remote Sales module's frame: its name, what it is, and its sections as tabs. The sections follow the RSS
@@ -69,8 +70,10 @@ export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
                   : "Phone and video sales calls — recorded, transcribed, scored with evidence, and coached."}
               </p>
             </div>
-            {/* Everyone's notices — a rep's call scored, a manager's feedback request (2026-11-26). */}
-            <div className="ml-auto shrink-0">
+            {/* The Macro Mode switch on every page (team feedback 2026-12-01, V3), then everyone's notices — a rep's call
+                scored, a manager's feedback request (2026-11-26). */}
+            <div className="ml-auto flex shrink-0 items-center gap-3">
+              <RemoteMacroToggle compact />
               <NotificationBell />
             </div>
           </div>

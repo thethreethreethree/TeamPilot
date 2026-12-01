@@ -6,7 +6,6 @@ import { AlertCircle, CalendarClock, Loader2, Target } from "lucide-react";
 import { outcomeLabel } from "@/lib/coach/v5/outcomeLabels";
 import { RepRoutine } from "./RepRoutine";
 import { StartSessionPanel } from "@/components/sales-coach/StartSessionPanel";
-import { RemoteMacroToggle } from "./RemoteMacroToggle";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { markTodaySeen } from "@/lib/coach/remote/todayShown";
 
@@ -221,37 +220,20 @@ export function RemoteToday() {
             )}
           </section>
 
-          <section className="rounded-xl border border-default bg-surface p-4">
-            <h3 className="mb-2 text-sm font-semibold text-primary">Yesterday</h3>
-            {d.yesterday.calls === 0 ? (
-              <p className="text-xs text-secondary">No phone or video calls yesterday.</p>
-            ) : (
-              <p className="text-sm text-primary">
-                {d.yesterday.calls} {d.yesterday.calls === 1 ? "call" : "calls"}
-                {d.yesterday.averageScore !== null ? `, averaging ${d.yesterday.averageScore} across ${d.yesterday.scored} scored` : ""}
-                {Object.keys(d.yesterday.outcomes).length > 0
-                  ? `. Outcomes: ${Object.entries(d.yesterday.outcomes)
-                      .map(([k, n]) => `${n} ${outcomeLabel(k).toLowerCase()}`)
-                      .join(", ")}.`
-                  : "."}
-              </p>
-            )}
-          </section>
-
-          {/* Founder edits 2026-11-30 (E6): "Add this below YESTERDAY. Label it Yesterday's Metrics." */}
-          <YesterdaysMetrics metrics={d.yesterdayMetrics} next={d.nextMeeting} />
+          {/* Founder edits 2026-11-30 (E6): "Label it Yesterday's Metrics." Team feedback 2026-12-01 (video, V2): the separate
+              "Yesterday" card is gone — its one line (calls, average score, outcomes) is now the first line of this section. */}
+          <YesterdaysMetrics yesterday={d.yesterday} metrics={d.yesterdayMetrics} next={d.nextMeeting} />
         </>
       )}
 
       {/* Founder edits 2026-12-01 (M2): Today is the first page and there's no Calls tab in Macro Mode — "put 'Start
-          Session' BUTTON at the bottom of the page" (it replaces "Start Knocking"). Shown even if the day's numbers
+          Session' BUTTON at the bottom of the page" (it replaces "Start Knocking"; team feedback 2026-12-01: it reads "Start Coaching"). Shown even if the day's numbers
           failed to load: starting a call never waits on them. */}
       <section aria-label="Start a call" className="rounded-xl border border-default bg-surface p-4">
         <h3 className="mb-2 text-sm font-semibold text-primary">Start a call</h3>
         <StartSessionPanel module="remote_sales" />
       </section>
-      {/* The Macro Mode switch lived on Calls; with Calls gone it lives here, last on the page. */}
-      {simple && <RemoteMacroToggle />}
+      {/* The Macro Mode switch is in the Remote Sales header on every page (team feedback 2026-12-01, V3). */}
     </div>
   );
 }
@@ -262,11 +244,23 @@ const shortDate = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateStrin
  * Yesterday's Metrics (founder's sketch, 2026-11-30): Next Meeting's Focus, then five skills out of 100 from yesterday's
  * scored calls. (Start Knocking became the Start session panel at the bottom of Today, 2026-12-01 M2.) The sketch's door dials and "$ earned / my goal" are struck out; not built.
  */
-function YesterdaysMetrics({ metrics, next }: { metrics: DayRes["yesterdayMetrics"]; next: DayRes["nextMeeting"] }) {
-  if (metrics === undefined && next === undefined) return null; // an older server
+/** Yesterday in one line: how many calls, their average score, their outcomes (the founder's brain dump: "Open format summary
+ *  of yesterday's performance"). */
+export function yesterdayLine(y: DayRes["yesterday"]): string {
+  if (y.calls === 0) return "No phone or video calls yesterday.";
+  const avg = y.averageScore !== null ? `, averaging ${y.averageScore} across ${y.scored} scored` : "";
+  const outs = Object.entries(y.outcomes);
+  return `${y.calls} ${y.calls === 1 ? "call" : "calls"}${avg}${outs.length ? `. Outcomes: ${outs.map(([k, n]) => `${n} ${outcomeLabel(k).toLowerCase()}`).join(", ")}.` : "."}`;
+}
+
+function YesterdaysMetrics({ yesterday, metrics, next }: { yesterday: DayRes["yesterday"]; metrics: DayRes["yesterdayMetrics"]; next: DayRes["nextMeeting"] }) {
+  const older = metrics === undefined && next === undefined; // an older server: the summary line only
   return (
     <section aria-label="Yesterday's Metrics" className="rounded-xl border border-default bg-surface p-4">
       <h3 className="text-sm font-semibold text-primary">Yesterday&apos;s Metrics</h3>
+      <p className="mt-1 text-xs text-secondary">{yesterdayLine(yesterday)}</p>
+      {!older && (
+      <>
 
       <div className="mt-3 rounded-lg border border-brand/30 bg-brand/5 p-3">
         <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-brand">
@@ -330,6 +324,8 @@ function YesterdaysMetrics({ metrics, next }: { metrics: DayRes["yesterdayMetric
         )}
       </div>
 
+      </>
+      )}
     </section>
   );
 }

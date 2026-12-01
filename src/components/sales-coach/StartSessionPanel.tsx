@@ -180,7 +180,7 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
       <LearningHint
         as="block"
         category="Sales Coach · Session"
-        title="Start session"
+        title={remote ? "Start Coaching" : "Start session"}
         whatItIs="Begins a coaching session and opens its page, where you run live coaching or upload a recording, then review it."
         why="This is the front door of the whole loop — capture → coach → review → next door. No session, no coaching."
         how="Add a client label, then start. You'll land on the session page to begin live coaching or attach a recording."
@@ -195,11 +195,12 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
           // tall, large and glowing, so nobody wonders "how do I start the session".
           className={micHearsRepOnly(context) ? "w-full !py-5 !text-lg tracking-wide shadow-[0_0_34px_-6px_rgba(250,204,21,0.75)]" : "w-full"}
         >
-          Start session
+          {/* Team feedback 2026-12-01 (video, V1): "replace start knocking with Start Coaching" — the phone/video start. */}
+          {remote ? "Start Coaching" : "Start session"}
         </DeckButton>
       </LearningHint>
       {micHearsRepOnly(context) && !clientLabel.trim() && (
-        <p className="mt-1.5 text-center text-[11px] text-muted">Name the client above, then tap Start session.</p>
+        <p className="mt-1.5 text-center text-[11px] text-muted">Name the client above, then tap {remote ? "Start Coaching" : "Start session"}.</p>
       )}
       {error && <p className="text-[11px] text-amber-300 mt-2">{error}</p>}
       <button

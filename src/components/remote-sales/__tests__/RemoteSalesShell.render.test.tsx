@@ -46,4 +46,15 @@ describe("RemoteSalesShell tabs", () => {
       cleanup();
     }
   });
+
+  it("the Macro Mode switch is in the header on every page, in both modes (team feedback 2026-12-01, V3)", () => {
+    for (const m of [true, false]) {
+      macro = m;
+      render(<RemoteSalesShell>x</RemoteSalesShell>);
+      const sw = screen.getByRole("switch", { name: "Macro Mode" });
+      expect(sw.getAttribute("aria-checked")).toBe(String(m));
+      expect(sw.closest("header")).toBeTruthy();
+      cleanup();
+    }
+  });
 });

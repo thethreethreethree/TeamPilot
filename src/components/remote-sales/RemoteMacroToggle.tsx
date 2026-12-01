@@ -5,11 +5,34 @@ import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 
 /**
  * The Remote Sales Macro Mode switch (0303) — the rep's own, separate from Sales Coach's. On: Remote Sales becomes
- * the simplified system (Today · Pipeline · Calls, and three tabs per call). Off: the full module. Always reachable
- * from Calls in both modes, so it can never become a one-way door.
+ * the simplified system (Today · Pipeline · Recordings, and three tabs per call). Off: the full module. In the Remote
+ * Sales header on every page, in both modes (`compact`), so it can never become a one-way door.
  */
-export function RemoteMacroToggle() {
+export function RemoteMacroToggle({ compact = false }: { compact?: boolean } = {}) {
   const { enabled, saving, error, setMode } = useRemoteMacroMode();
+  // Team feedback 2026-12-01 (video, V3): "Lets have it on every page" — the switch sits at the top right of the Remote
+  // Sales header (the green "Macro" circle), in both modes, instead of only on Calls / at the bottom of Today.
+  if (compact) {
+    return (
+      <div className="flex items-center gap-2" title={error ?? undefined}>
+        <span className="flex items-center gap-1 text-xs font-semibold text-primary">
+          <Sparkles className="h-3.5 w-3.5 text-brand" aria-hidden /> Macro
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled ?? false}
+          aria-label="Macro Mode"
+          disabled={enabled === null || saving}
+          onClick={() => void setMode(!enabled)}
+          className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${enabled ? "bg-brand" : "bg-ink-300 dark:bg-ink-700"}`}
+        >
+          <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${enabled ? "translate-x-4" : ""}`} />
+        </button>
+        {error && <span role="alert" className="sr-only">{error}</span>}
+      </div>
+    );
+  }
   return (
     <div className="rounded-xl border border-default bg-surface p-3.5">
       <div className="flex items-center justify-between gap-3">

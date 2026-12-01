@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { markTodaySeen } from "@/lib/coach/remote/todayShown";
 import { StartSessionPanel } from "@/components/sales-coach/StartSessionPanel";
-import { RemoteMacroToggle } from "@/components/remote-sales/RemoteMacroToggle";
 import { GettingStarted } from "@/components/remote-sales/GettingStarted";
 
 /**
@@ -29,7 +28,7 @@ export function RemoteCallsHome() {
 
   return (
     <div className="space-y-6">
-      <RemoteMacroToggle />
+      {/* The Macro Mode switch is in the Remote Sales header on every page (team feedback 2026-12-01, V3). */}
       {/* F36.40: first-week checklist; disappears when done or hidden. */}
       <GettingStarted />
       <section aria-label="Start a remote call">
