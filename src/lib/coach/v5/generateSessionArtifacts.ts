@@ -66,11 +66,11 @@ export async function generateSessionArtifacts(args: {
   await scanSessionTrackers(sessionId);
   // Hide-by-phrase (0337): an admin's phrase in this call's transcript hides it from all but its rep and admins.
   await scanCallForHidePhrases(null, sessionId); // never throws
-  // Smart trackers (0329): one AI read of this call against all the company's smart trackers; none → no AI call.
-  await scanSmartTrackers(sessionId);
-  // Objections (RSS Phase 18, 0421): one AI read of the customer's objections and whether each was handled; once per
-  // transcript version; phone/video sales calls only; never throws.
-  await readCallObjections(sessionId);
+  // Smart trackers (0329) and objections (RSS Phase 18, 0421): one AI read each, never throwing, and nothing below reads
+  // their results — so they run BESIDE the engines, not before them (pre-Zoom audit 2026-12-01: awaited here they added
+  // up to ~45 s each, provider timeout, before the rep's coaching even started, inside /finalize's 300 s). Awaited
+  // below, before the call is announced ready.
+  const sideReads = Promise.all([scanSmartTrackers(sessionId), readCallObjections(sessionId)]);
   // Interaction stats (RSS Phase 2, migration 0277): deterministic, no AI call, never throws; phone/video only.
   await storeInteractionStats(sessionId);
 
@@ -246,6 +246,7 @@ export async function generateSessionArtifacts(args: {
     }
   }
 
+  await sideReads; // both never throw
   // RSS 0289: an uploaded phone/video call is ready — tell the rep once (notifyCallReady decides "uploaded" and dedupes).
   await notifyCallReady({ companyId, sessionId });
   // Engage E12 (0392): a call already on a deal runs its "call added" agents now that there's a transcript to read —
