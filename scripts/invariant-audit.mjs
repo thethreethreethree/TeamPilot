@@ -2443,6 +2443,7 @@ for (const f of FILES) {
 // cannot reach another rep's data.
 const MANAGER_CHECK_RE = /requireSalesCoachManager\(|isSalesCoachManager\(|canManagerViewRepSkills\(/;
 const TREE_ROUTE_ALLOWLIST = new Map([
+  ["src/app/api/coach/remote/themes/route.ts", "Phase 19b (0424): every read — the calls, their lines, the tracker hits, the analyses — goes through the CALLER's client (tree, hidden and private rules apply); the service role only INSERTS the analysis (company-pinned, the calls the caller's own read returned) and its result."],
   ["src/app/api/coach/remote/brief-templates/route.ts",
     "0364 brief templates are COMPANY content (a template's name and its questions), like 0282 scenarios and 0355 courses — no rep's data. The service role reads and inserts templates pinned to the manager's company; no rep is read or acted on. Running a template on a call is /[id]/custom-brief, which opens the call through the caller's own client first."],
   ["src/app/api/coach/remote/saved-searches/events/route.ts",
@@ -2569,6 +2570,8 @@ for (const f of FILES) {
 // append-only rules yield to it — are not a second door: the function stays single and only the erasure route calls it
 // (checked above). Each is named here WITH what it adds, so a new mention of the flag still fails until reviewed.
 const ERASURE_EXTENSIONS = new Map([
+  ["0424_theme_spotter.sql",
+    "Theme Spotter (RSS Phase 19b) summarises what customers said across calls: theme_analysis_results' delete rule yields to erasure with 0285's exact pattern; rss_erase_sessions is 0409's exact body plus one step deleting the results of analyses that read an erased call (quotes are stored only as call/line references, read live). Same function, same single caller."],
   ["0409_account_briefs.sql",
     "Account briefs (revenue Phase 12a) quote and summarise the customer: account_briefs' append-only rules yield to erasure with 0285's exact pattern; rss_erase_sessions, rss_erase_prospects and rss_erase_contacts are 0377's exact bodies, each plus one step deleting the briefs of the erased calls, the erased deals' calls, or the erased accounts. Same functions, same single caller."],
   ["0385_erasure_topic_members.sql",
@@ -2810,6 +2813,7 @@ const RAW_STORAGE_WRITERS = new Map([
 // Fixed in two commits (0349ef69 and this one). The rule: the LAST .order() of a statement that calls .range(from, to)
 // is "id", or the read is listed here with the key that is unique for it.
 const PAGING_UNIQUE_ALLOWLIST = new Map([
+  ["src/app/api/coach/remote/themes/route.ts::coaching_transcript_segments_current::seq", "Phase 19b: one call (eq session_id); the current view has one line per seq."],
   ["src/app/api/coach/remote/ai-usage/route.ts::rss_ai_usage_by_month::", "the function groups by (month, engine) and orders by (month desc, calls desc, engine) itself (0403): one row per pair, so pages never repeat or skip."],
   ["src/app/api/coach/remote/[id]/share-links/route.ts::rss_share_link_list::", "the function orders by (working, created_at desc, id) itself (0400); id is the link's primary key, so pages never repeat or skip."],
   ["src/lib/coach/remote/revenue/daily.ts::agent_fires::agent_id,fire_key", "agent_fires primary key (agent_id, fire_key) (0383): one row per pair."],
@@ -2870,6 +2874,7 @@ const PAGING_UNIQUE_ALLOWLIST = new Map([
 // reads a call table under the hide rules (or events about a call) calls hiddenFrom /
 // hiddenInCompanyFrom / hiddenCallsForCompany, or is listed here with why no hidden call can reach a person.
 const HIDE_ROUTE_ALLOWLIST = new Map([
+  ["src/app/api/coach/remote/themes/route.ts", "Phase 19b (0424): the calls and their lines are read through the CALLER's client (coaching_sessions' rss_not_hidden drops a hidden call; a quote from a call the viewer can't open isn't returned); the service role only writes the analysis and its result."],
   ["src/app/api/coach/remote/skipped-calls/route.ts", "Phase 15a: failures, calls and scores are all read through the CALLER's client (coaching_sessions' rss_not_hidden drops a hidden call, and session_failures' policy is the call's own); the service role resolves the ?team= members (teamFromRequest) and whether a score EXISTS for the calls the caller's own read already returned (company-pinned; no score content) — never a call they couldn't open."],
   ["src/app/api/coach/sales-session/[id]/notes/route.ts", "the call is opened through the CALLER's client (getSession: RLS hides a hidden call → 404); the service role only reads the company's redaction setting (0404), never a call."],
   ["src/app/api/coach/sales-session/[id]/attribute-unlabelled/route.ts", "the call is opened through the CALLER's client first (getSession(id, db): RLS hides a hidden call → 404) and only its own rep may answer; the service role reads only counts (made by API, consent) and writes through the RPCs."],

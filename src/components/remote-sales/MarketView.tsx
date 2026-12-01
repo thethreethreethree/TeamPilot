@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { TopicGroups } from "./TopicGroups";
+import { ThemeSpotter } from "./ThemeSpotter";
 import { CitedAnswer, citedPlainText, type Citation } from "@/components/sales-coach/CitedAnswer";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 
@@ -208,6 +209,8 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
 
       {/* Outside the counted view: recounting after an accept must not drop the suggestions still on screen. */}
       <TopicGroups module={module} onChanged={() => setVersion((v) => v + 1)} />
+      {/* RSS Phase 19b (0424, F14.1): ask a question, get themes with the lines behind them. Managers, phone/video. */}
+      {isManager && module === "remote_sales" && <ThemeSpotter />}
     </div>
   );
 }

@@ -51,6 +51,7 @@ export const ENGINE_LABEL: Record<string, string> = {
   rss_followup_draft: "Follow-up drafts",
   rss_scenario_draft: "Practice scenarios",
   rss_objections: "Objection tracker",
+  rss_theme_spotter: "Theme Spotter",
   rss_smart_trackers: "Smart trackers",
   rss_topic_groups: "Topic groups",
   rss_topic_sections: "Topic sections",

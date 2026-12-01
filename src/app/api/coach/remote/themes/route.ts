@@ -1,0 +1,199 @@
+import { NextRequest, NextResponse, after } from "next/server";
+import { z } from "zod";
+import { callerScopedDb } from "@/lib/api/callerScopedDb";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { rateLimit } from "@/lib/api/rateLimit";
+import { readBody } from "@/lib/api/validate";
+import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
+import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
+import { themeSpotterCoach } from "@/lib/claude";
+import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
+import { MAX_CALLS, MAX_LINES_PER_CALL, THEME_SYSTEM, parseThemes, themePrompt, type CallLines, type Theme } from "@/lib/coach/remote/themeSpotter";
+
+export const maxDuration = 300;
+
+/**
+ * /api/coach/remote/themes — Theme Spotter (RSS Phase 19b, 0424; Gong F14.1, F14.2, F14.5). Managers only.
+ *   GET            → { analyses: [{ id, question, days, calls, status, createdAt }] } — the company's, newest first.
+ *   GET ?id=<uuid> → { analysis, themes } with each supporting line read back LIVE through the caller's client: a line
+ *                    from a call the viewer can't open (tree, hidden, private) or an erased one is left out (F14.5).
+ *   POST { question, days: 30|90, trackerId? } → reads the customers' side of up to 60 of the most recent sales calls the
+ *                    manager can open (only those where the tracker fired, if one is given — F14.2), records the analysis,
+ *                    and runs the AI read after the reply. 202 { id }. A monthly cap per company keeps the cost bounded.
+ */
+const DAY = 86_400_000;
+const MONTHLY_CAP = 20;
+const SCAN_CAP = 150;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const Post = z.object({ question: z.string().trim().min(3).max(300), days: z.union([z.literal(30), z.literal(90)]), trackerId: z.string().uuid().nullable().optional() }).strict();
+type Db = Awaited<ReturnType<typeof createClient>>;
+
+export async function GET(req: NextRequest) {
+  const limited = rateLimit(req, { id: "remote-themes-read", windowMs: 60_000, max: 60 });
+  if (limited) return limited;
+  const mgr = await requireSalesCoachManager(req);
+  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const db = callerScopedDb(req) ?? (await createClient());
+  const fail = (what: string, msg: string) => {
+    console.error(`[themes] ${what} read failed company=${mgr.companyId}: ${msg}`);
+    return NextResponse.json({ error: "Couldn't load Theme Spotter." }, { status: 500 });
+  };
+  const id = req.nextUrl.searchParams.get("id");
+  if (id === null) {
+    const { data, error } = await db.from("theme_analyses").select("id, question, days, call_ids, created_at").order("created_at", { ascending: false }).limit(30);
+    if (error) {
+      if (["PGRST205", "42P01"].includes(String(error.code))) return NextResponse.json({ available: false, analyses: [] });
+      return fail("analyses", error.message);
+    }
+    const rows = (data ?? []) as Array<{ id: string; question: string; days: number; call_ids: string[]; created_at: string }>;
+    const ids = rows.map((r) => r.id);
+    const { data: res, error: rErr } = ids.length ? await db.from("theme_analysis_results").select("analysis_id, status").in("analysis_id", ids) : { data: [], error: null };
+    if (rErr) return fail("results", rErr.message);
+    const statusOf = new Map(((res ?? []) as Array<{ analysis_id: string; status: string }>).map((r) => [String(r.analysis_id), r.status]));
+    return NextResponse.json({
+      available: true,
+      remaining: await remainingThisMonth(db, mgr.companyId),
+      analyses: rows.map((r) => ({ id: r.id, question: r.question, days: r.days, calls: r.call_ids.length, status: statusOf.get(r.id) ?? "running", createdAt: r.created_at })),
+    });
+  }
+  if (!UUID.test(id)) return NextResponse.json({ error: "Unknown analysis." }, { status: 400 });
+  const { data: a, error: aErr } = await db.from("theme_analyses").select("id, question, days, call_ids, created_at").eq("id", id).maybeSingle();
+  if (aErr) return fail("analysis", aErr.message);
+  if (!a) return NextResponse.json({ error: "Not found." }, { status: 404 });
+  const { data: r, error: rErr } = await db.from("theme_analysis_results").select("status, themes").eq("analysis_id", id).maybeSingle();
+  if (rErr) return fail("result", rErr.message);
+  const callIds = (a.call_ids as string[]) ?? [];
+  const analysis = { id: a.id, question: a.question, days: a.days, calls: callIds.length, createdAt: a.created_at, status: (r?.status as string | undefined) ?? "running" };
+  if (!r || r.status !== "done") return NextResponse.json({ analysis, themes: [] });
+
+  // Every supporting line, read through the caller's client: only lines of calls they can open come back (F14.5).
+  const themes = (r.themes ?? []) as Theme[];
+  const wanted = themes.flatMap((t) => [...t.quotes, ...t.subthemes.flatMap((s) => s.quotes)]);
+  const sessions = [...new Set(wanted.map((q) => callIds[q.call - 1]).filter((x): x is string => !!x))];
+  const seqs = [...new Set(wanted.map((q) => q.seq))];
+  const text = new Map<string, string>();
+  const labelOf = new Map<string, string | null>();
+  if (sessions.length) {
+    const [{ data: lines, error: lErr }, { data: calls, error: cErr }] = await Promise.all([
+      db.from("coaching_transcript_segments_current").select("session_id, seq, text").in("session_id", sessions).in("seq", seqs).limit(1000),
+      db.from("coaching_sessions").select("id, client_label").in("id", sessions),
+    ]);
+    if (lErr) return fail("lines", lErr.message);
+    if (cErr) return fail("calls", cErr.message);
+    for (const l of (lines ?? []) as Array<{ session_id: string; seq: number; text: string }>) text.set(`${l.session_id}|${l.seq}`, l.text);
+    for (const c of (calls ?? []) as Array<{ id: string; client_label: string | null }>) labelOf.set(String(c.id), c.client_label);
+  }
+  const resolve = (qs: Array<{ call: number; seq: number }>) =>
+    qs.flatMap((q) => {
+      const sid = callIds[q.call - 1];
+      const t = sid ? text.get(`${sid}|${q.seq}`) : undefined;
+      return sid && t ? [{ sessionId: sid, seq: q.seq, text: t, label: labelOf.get(sid) ?? null }] : [];
+    });
+  return NextResponse.json({
+    analysis,
+    themes: themes.map((t) => ({ title: t.title, summary: t.summary, quotes: resolve(t.quotes), subthemes: t.subthemes.map((s) => ({ title: s.title, quotes: resolve(s.quotes) })) })),
+  });
+}
+
+async function remainingThisMonth(db: Db, companyId: string): Promise<number | null> {
+  const start = new Date();
+  start.setUTCDate(1);
+  start.setUTCHours(0, 0, 0, 0);
+  const { count, error } = await db.from("theme_analyses").select("id", { count: "exact", head: true }).eq("company_id", companyId).gte("created_at", start.toISOString());
+  if (error) return null;
+  return Math.max(0, MONTHLY_CAP - (count ?? 0));
+}
+
+export async function POST(req: NextRequest) {
+  const limited = rateLimit(req, { id: "remote-themes-run", windowMs: 60_000, max: 3 });
+  if (limited) return limited;
+  const mgr = await requireSalesCoachManager(req);
+  if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const body = await readBody(req, Post);
+  if (body instanceof NextResponse) return body;
+  const db = callerScopedDb(req) ?? (await createClient());
+  const fail = (what: string, msg: string) => {
+    console.error(`[themes] ${what} failed company=${mgr.companyId}: ${msg}`);
+    return NextResponse.json({ error: "Couldn't start the analysis." }, { status: 500 });
+  };
+
+  const left = await remainingThisMonth(db, mgr.companyId);
+  if (left === null) return fail("quota", "count failed");
+  if (left <= 0) return NextResponse.json({ error: `Your company has used this month's ${MONTHLY_CAP} analyses. They reset on the 1st.` }, { status: 429 });
+
+  // The calls: the most recent sales calls the manager can open (their own client: tree, hidden and private rules apply).
+  const since = new Date(Date.now() - body.days * DAY).toISOString();
+  const { data: calls, error: cErr } = await db
+    .from("coaching_sessions")
+    .select("id")
+    .in("context", [...REMOTE_CONTEXTS])
+    .neq("status", "active")
+    .not("session_kind", "in", `(${NON_SALES_KINDS.join(",")})`)
+    .gte("started_at", since)
+    .order("started_at", { ascending: false })
+    .order("id")
+    .limit(400);
+  if (cErr) return fail("calls", cErr.message);
+  let ids = ((calls ?? []) as Array<{ id: string }>).map((c) => String(c.id));
+  // F14.2: only the calls where the chosen tracker fired.
+  if (body.trackerId && ids.length) {
+    const fired = new Set<string>();
+    for (let i = 0; i < ids.length; i += 150) {
+      const { data: hits, error: hErr } = await db.from("tracker_hits").select("session_id").eq("tracker_id", body.trackerId).in("session_id", ids.slice(i, i + 150)).limit(1000);
+      if (hErr) return fail("tracker hits", hErr.message);
+      for (const h of (hits ?? []) as Array<{ session_id: string }>) fired.add(String(h.session_id));
+    }
+    ids = ids.filter((id) => fired.has(id));
+  }
+
+  // The customers' lines, call by call, newest first, until MAX_CALLS calls have something said.
+  const withLines: CallLines[] = [];
+  const callIds: string[] = [];
+  // At most SCAN_CAP calls looked at (one small read each), so a window of silent calls can't run hundreds of reads.
+  for (const sid of ids.slice(0, SCAN_CAP)) {
+    if (withLines.length >= MAX_CALLS) break;
+    const { data: lines, error: lErr } = await fetchAllPagedResult<{ seq: number; text: string }>(
+      (f, t) => db.from("coaching_transcript_segments_current").select("seq, text").eq("session_id", sid).eq("speaker", "customer").order("seq").range(f, t),
+      { label: "theme lines", maxRows: MAX_LINES_PER_CALL * 3 },
+    );
+    if (lErr) return fail("lines", lErr.message);
+    const usable = (lines ?? []).filter((l) => l.text.trim().split(/\s+/).length >= 4).slice(0, MAX_LINES_PER_CALL);
+    if (!usable.length) continue;
+    callIds.push(sid);
+    withLines.push({ ref: callIds.length, lines: usable });
+  }
+  if (!withLines.length)
+    return NextResponse.json({ error: body.trackerId ? "No call in that window has the tracker and something the customer said." : "No call in that window has anything the customer said yet." }, { status: 400 });
+
+  const admin = createAdminClient();
+  const { data: a, error: aErr } = await admin
+    .from("theme_analyses")
+    .insert({ company_id: mgr.companyId, created_by: mgr.userId, question: body.question, days: body.days, tracker_id: body.trackerId ?? null, call_ids: callIds })
+    .select("id")
+    .maybeSingle();
+  if (aErr || !a) return fail("record", aErr?.message ?? "no row");
+  const analysisId = String(a.id);
+
+  after(async () => {
+    let status: "done" | "unusable" | "failed" = "failed";
+    let themes: Theme[] = [];
+    try {
+      const r = await themeSpotterCoach({ companyId: mgr.companyId, systemPrompt: THEME_SYSTEM + CONVERSATION_IS_DATA, userMessage: themePrompt(body.question, withLines) });
+      if (!r.suppressed && r.text.trim()) {
+        const parsed = parseThemes(r.text, withLines);
+        if (parsed) {
+          status = "done";
+          themes = parsed;
+        } else status = "unusable";
+      }
+    } catch (e) {
+      console.error(`[themes] read failed analysis=${analysisId}:`, e);
+    }
+    const { error } = await admin.from("theme_analysis_results").insert({ analysis_id: analysisId, company_id: mgr.companyId, status, themes });
+    if (error && error.code !== "23505") console.error(`[themes] result write failed analysis=${analysisId}: ${error.message}`);
+  });
+  return NextResponse.json({ id: analysisId, calls: callIds.length }, { status: 202 });
+}

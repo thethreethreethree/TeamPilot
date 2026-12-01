@@ -953,6 +953,25 @@ export async function objectionReadCoach(args: { companyId: string; systemPrompt
   });
 }
 
+/**
+ * Theme Spotter (RSS Phase 19b, 0424; F14.1): one read of the customers' side of up to 60 calls against a manager's
+ * question — themes, sub-themes and supporting lines as references. Day-1 (controlExempt): it reads the company's own
+ * calls for a manager's question; it coaches no one. Extraction over long input: the non-reasoning model (see
+ * smartTrackerCoach).
+ */
+export async function themeSpotterCoach(args: { companyId: string; systemPrompt: string; userMessage: string }): Promise<CallResult> {
+  return call({
+    companyId: args.companyId,
+    expectJson: true,
+    maxTokens: 2500,
+    systemPrompt: args.systemPrompt,
+    userContent: args.userMessage,
+    controlExempt: true,
+    model: DEEPSEEK_NONREASONING_MODEL,
+    engine: "rss_theme_spotter",
+  });
+}
+
 /** RSS Phase 6: one Ask Coach turn over one or more calls, answering with [n] line citations. Day-1 (controlExempt). */
 export async function askCoachTurn(args: {
   companyId?: string;
