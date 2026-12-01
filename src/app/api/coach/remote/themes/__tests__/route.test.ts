@@ -16,6 +16,10 @@ const st = vi.hoisted(() => ({
   calls: [] as string[],
   lines: {} as Record<string, Array<{ seq: number; text: string }>>,
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
+  analysis: null as null | Record<string, unknown>,
+  result: null as null | Record<string, unknown>,
+  openable: [] as string[],
+  quoteLines: [] as Array<{ session_id: string; seq: number; text: string }>,
 }));
 const caller = {
   from: (table: string) => {
@@ -23,10 +27,12 @@ const caller = {
     const b: Record<string, unknown> = {};
     for (const m of ["select", "in", "neq", "not", "gte", "order", "limit", "range"]) b[m] = () => b;
     b.eq = (k: string, v: unknown) => ((f[k] = v), b);
+    b.maybeSingle = async () => ({ data: table === "theme_analyses" ? st.analysis : table === "theme_analysis_results" ? st.result : null, error: null });
     b.then = (res: (v: unknown) => unknown) => {
       if (table === "theme_analyses") return res({ count: st.monthCount, data: [], error: null });
-      if (table === "coaching_sessions") return res({ data: st.calls.map((id) => ({ id })), error: null });
-      if (table === "coaching_transcript_segments_current") return res({ data: st.lines[String(f.session_id)] ?? [], error: null });
+      if (table === "coaching_sessions") return res({ data: (st.analysis ? st.openable : st.calls).map((id) => ({ id, client_label: "Acme" })), error: null });
+      if (table === "coaching_transcript_segments_current")
+        return res({ data: st.analysis ? st.quoteLines.filter((l) => l.session_id === f.session_id) : st.lines[String(f.session_id)] ?? [], error: null });
       return res({ data: [], error: null });
     };
     return b;
@@ -48,7 +54,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { themeSpotterCoach } from "@/lib/claude";
-import { POST } from "../route";
+import { GET, POST } from "../route";
 
 const mock = (f: unknown) => f as ReturnType<typeof vi.fn>;
 const req = (body: unknown) => new Request("http://t/api/coach/remote/themes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) as never;
@@ -59,6 +65,10 @@ beforeEach(() => {
   st.monthCount = 0;
   st.inserts = [];
   st.calls = ["s1", "s2"];
+  st.analysis = null;
+  st.result = null;
+  st.openable = [];
+  st.quoteLines = [];
   st.lines = { s1: [{ seq: 4, text: "it is too expensive for us" }], s2: [{ seq: 2, text: "ok" }, { seq: 3, text: "my partner needs to approve this first" }] };
   mock(requireSalesCoachManager).mockResolvedValue({ userId: "m1", companyId: "co1" });
 });
@@ -89,5 +99,33 @@ describe("POST /api/coach/remote/themes", () => {
     st.lines = {};
     expect((await POST(req({ question: "Why?", days: 30 }))).status).toBe(400);
     expect(st.inserts).toEqual([]);
+  });
+});
+
+describe("GET /api/coach/remote/themes?id= (review 2026-12-02)", () => {
+  const ID = "11111111-2222-3333-4444-555555555555";
+  const nextReq = (u: string) => Object.assign(new Request(u), { nextUrl: new URL(u) }) as never;
+  const getOne = () => GET(nextReq(`http://t/api/coach/remote/themes?id=${ID}`));
+  const THEMES = [{ title: "Price", summary: "Costly.", quotes: [{ call: 1, seq: 4 }, { call: 2, seq: 3 }], subthemes: [] }];
+  it("a viewer who can't open every call the analysis read sees no themes (0411's rule for briefs)", async () => {
+    st.analysis = { id: ID, question: "Why?", days: 30, call_ids: ["s1", "s2"], created_at: new Date().toISOString() };
+    st.result = { status: "done", themes: THEMES };
+    st.openable = ["s1"];
+    const j = await (await getOne()).json();
+    expect(j.analysis.restricted).toBe(true);
+    expect(j.themes).toEqual([]);
+  });
+  it("with every call open: quotes are read per call, customer lines only", async () => {
+    st.analysis = { id: ID, question: "Why?", days: 30, call_ids: ["s1", "s2"], created_at: new Date().toISOString() };
+    st.result = { status: "done", themes: THEMES };
+    st.openable = ["s1", "s2"];
+    st.quoteLines = [{ session_id: "s1", seq: 4, text: "too expensive" }, { session_id: "s2", seq: 3, text: "my partner decides" }];
+    const j = await (await getOne()).json();
+    expect(j.themes[0].quotes.map((q: { text: string }) => q.text)).toEqual(["too expensive", "my partner decides"]);
+  });
+  it("a run with no result after 10 minutes shows as not finished, not 'running' forever", async () => {
+    st.analysis = { id: ID, question: "Why?", days: 30, call_ids: ["s1"], created_at: new Date(Date.now() - 11 * 60_000).toISOString() };
+    st.result = null;
+    expect((await (await getOne()).json()).analysis.status).toBe("failed");
   });
 });

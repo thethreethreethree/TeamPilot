@@ -26,6 +26,12 @@ export const maxDuration = 300;
  */
 const DAY = 86_400_000;
 const MONTHLY_CAP = 20;
+/** A run with no result this long after it started didn't finish (the read died, or a call it read was erased). */
+const STALE_MS = 10 * 60_000;
+/** The whole prompt stays under this many characters, so a long window can't overflow the model or be cut short. */
+const PROMPT_BUDGET = 120_000;
+const statusFor = (result: string | undefined, createdAt: string): string =>
+  result ?? (Date.now() - Date.parse(createdAt) > STALE_MS ? "failed" : "running");
 const SCAN_CAP = 150;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const Post = z.object({ question: z.string().trim().min(3).max(300), days: z.union([z.literal(30), z.literal(90)]), trackerId: z.string().uuid().nullable().optional() }).strict();
@@ -56,7 +62,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       available: true,
       remaining: await remainingThisMonth(db, mgr.companyId),
-      analyses: rows.map((r) => ({ id: r.id, question: r.question, days: r.days, calls: r.call_ids.length, status: statusOf.get(r.id) ?? "running", createdAt: r.created_at })),
+      analyses: rows.map((r) => ({ id: r.id, question: r.question, days: r.days, calls: r.call_ids.length, status: statusFor(statusOf.get(r.id), r.created_at), createdAt: r.created_at })),
     });
   }
   if (!UUID.test(id)) return NextResponse.json({ error: "Unknown analysis." }, { status: 400 });
@@ -66,24 +72,37 @@ export async function GET(req: NextRequest) {
   const { data: r, error: rErr } = await db.from("theme_analysis_results").select("status, themes").eq("analysis_id", id).maybeSingle();
   if (rErr) return fail("result", rErr.message);
   const callIds = (a.call_ids as string[]) ?? [];
-  const analysis = { id: a.id, question: a.question, days: a.days, calls: callIds.length, createdAt: a.created_at, status: (r?.status as string | undefined) ?? "running" };
+  const analysis = { id: a.id, question: a.question, days: a.days, calls: callIds.length, createdAt: a.created_at, status: statusFor(r?.status as string | undefined, a.created_at as string) };
   if (!r || r.status !== "done") return NextResponse.json({ analysis, themes: [] });
+
+  // F14.5 + 0411's rule for briefs: a summary drawn from calls is read only by someone who can open EVERY call it read —
+  // titles and summaries can't be filtered call by call the way quotes are. Read through the caller's client.
+  const { data: openable, error: oErr } = await db.from("coaching_sessions").select("id").in("id", callIds);
+  if (oErr) return fail("calls", oErr.message);
+  if ((openable ?? []).length < callIds.length) return NextResponse.json({ analysis: { ...analysis, restricted: true }, themes: [] });
 
   // Every supporting line, read through the caller's client: only lines of calls they can open come back (F14.5).
   const themes = (r.themes ?? []) as Theme[];
   const wanted = themes.flatMap((t) => [...t.quotes, ...t.subthemes.flatMap((s) => s.quotes)]);
   const sessions = [...new Set(wanted.map((q) => callIds[q.call - 1]).filter((x): x is string => !!x))];
-  const seqs = [...new Set(wanted.map((q) => q.seq))];
   const text = new Map<string, string>();
   const labelOf = new Map<string, string | null>();
   if (sessions.length) {
-    const [{ data: lines, error: lErr }, { data: calls, error: cErr }] = await Promise.all([
-      db.from("coaching_transcript_segments_current").select("session_id, seq, text").in("session_id", sessions).in("seq", seqs).limit(1000),
-      db.from("coaching_sessions").select("id, client_label").in("id", sessions),
-    ]);
-    if (lErr) return fail("lines", lErr.message);
+    // One read per call with only that call's line numbers (review 2026-12-02: a calls × lines cross-read capped at 1000
+    // rows dropped quotes). Customer lines only — a re-transcribe that moved a line never shows the rep's words as evidence.
+    const seqsOf = new Map<string, number[]>();
+    for (const q of wanted) {
+      const sid = callIds[q.call - 1];
+      if (sid) seqsOf.set(sid, [...(seqsOf.get(sid) ?? []), q.seq]);
+    }
+    const reads = await Promise.all(
+      [...seqsOf].map(([sid, seqs]) => db.from("coaching_transcript_segments_current").select("session_id, seq, text").eq("session_id", sid).eq("speaker", "customer").in("seq", [...new Set(seqs)])),
+    );
+    const bad = reads.find((x) => x.error);
+    if (bad?.error) return fail("lines", bad.error.message);
+    for (const x of reads) for (const l of (x.data ?? []) as Array<{ session_id: string; seq: number; text: string }>) text.set(`${l.session_id}|${l.seq}`, l.text);
+    const { data: calls, error: cErr } = await db.from("coaching_sessions").select("id, client_label").in("id", sessions);
     if (cErr) return fail("calls", cErr.message);
-    for (const l of (lines ?? []) as Array<{ session_id: string; seq: number; text: string }>) text.set(`${l.session_id}|${l.seq}`, l.text);
     for (const c of (calls ?? []) as Array<{ id: string; client_label: string | null }>) labelOf.set(String(c.id), c.client_label);
   }
   const resolve = (qs: Array<{ call: number; seq: number }>) =>
@@ -142,7 +161,12 @@ export async function POST(req: NextRequest) {
   if (body.trackerId && ids.length) {
     const fired = new Set<string>();
     for (let i = 0; i < ids.length; i += 150) {
-      const { data: hits, error: hErr } = await db.from("tracker_hits").select("session_id").eq("tracker_id", body.trackerId).in("session_id", ids.slice(i, i + 150)).limit(1000);
+      // Paged to the end (review 2026-12-02: a 1000-row cap silently dropped calls for a tracker that fires often).
+      const chunk = ids.slice(i, i + 150);
+      const { data: hits, error: hErr } = await fetchAllPagedResult<{ id: number; session_id: string }>(
+        (f, t) => db.from("tracker_hits").select("id, session_id").eq("tracker_id", body.trackerId!).in("session_id", chunk).order("id").range(f, t),
+        { label: "theme tracker hits" },
+      );
       if (hErr) return fail("tracker hits", hErr.message);
       for (const h of (hits ?? []) as Array<{ session_id: string }>) fired.add(String(h.session_id));
     }
@@ -152,6 +176,7 @@ export async function POST(req: NextRequest) {
   // The customers' lines, call by call, newest first, until MAX_CALLS calls have something said.
   const withLines: CallLines[] = [];
   const callIds: string[] = [];
+  let budget = 0;
   // At most SCAN_CAP calls looked at (one small read each), so a window of silent calls can't run hundreds of reads.
   for (const sid of ids.slice(0, SCAN_CAP)) {
     if (withLines.length >= MAX_CALLS) break;
@@ -162,6 +187,9 @@ export async function POST(req: NextRequest) {
     if (lErr) return fail("lines", lErr.message);
     const usable = (lines ?? []).filter((l) => l.text.trim().split(/\s+/).length >= 4).slice(0, MAX_LINES_PER_CALL);
     if (!usable.length) continue;
+    const size = usable.reduce((n, l) => n + Math.min(l.text.length, 300) + 8, 0);
+    if (budget + size > PROMPT_BUDGET) break;
+    budget += size;
     callIds.push(sid);
     withLines.push({ ref: callIds.length, lines: usable });
   }

@@ -963,7 +963,7 @@ export async function themeSpotterCoach(args: { companyId: string; systemPrompt:
   return call({
     companyId: args.companyId,
     expectJson: true,
-    maxTokens: 2500,
+    maxTokens: 4000,
     systemPrompt: args.systemPrompt,
     userContent: args.userMessage,
     controlExempt: true,

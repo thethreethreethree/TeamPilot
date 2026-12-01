@@ -29,7 +29,7 @@ export function ThemeSpotter() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [detail, setDetail] = useState<{ themes: Theme[]; status: string } | "failed" | null>(null);
+  const [detail, setDetail] = useState<{ themes: Theme[]; status: string; restricted?: boolean } | "failed" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -67,8 +67,8 @@ export function ThemeSpotter() {
     try {
       const r = await fetch(`/api/coach/remote/themes?id=${id}`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
-      const j = (await r.json()) as { analysis: { status: string }; themes: Theme[] };
-      setDetail({ themes: j.themes ?? [], status: j.analysis.status });
+      const j = (await r.json()) as { analysis: { status: string; restricted?: boolean }; themes: Theme[] };
+      setDetail({ themes: j.themes ?? [], status: j.analysis.status, restricted: j.analysis.restricted === true });
     } catch {
       setDetail("failed");
     }
@@ -170,8 +170,10 @@ export function ThemeSpotter() {
                       <p className="mt-2 text-[11px] text-muted">Loading…</p>
                     ) : detail === "failed" ? (
                       <p role="alert" className="mt-2 text-[11px] text-secondary">Couldn&apos;t load this analysis.</p>
+                    ) : detail.restricted ? (
+                      <p className="mt-2 text-[11px] text-secondary">This analysis read calls you can&apos;t open, so its themes aren&apos;t shown to you.</p>
                     ) : detail.status !== "done" ? (
-                      <p className="mt-2 text-[11px] text-secondary">{detail.status === "running" ? "Still reading — check back in a minute." : "This analysis couldn't be read. Try asking again."}</p>
+                      <p className="mt-2 text-[11px] text-secondary">{detail.status === "running" ? "Still reading — check back in a minute." : detail.status === "failed" ? "This analysis didn't finish, or a call it read was erased. Try asking again." : "This analysis couldn't be read. Try asking again."}</p>
                     ) : detail.themes.length === 0 ? (
                       <p className="mt-2 text-[11px] text-secondary">These calls don&apos;t answer that question.</p>
                     ) : (
