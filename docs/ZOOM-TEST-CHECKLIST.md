@@ -20,6 +20,11 @@ what to look at, and what is known not to work yet.
 - On Stop the naming step opens at once; the review is written on the server and arrives on the call page within
   about a minute ("Saving your call and writing its review" until then).
 
+## The manager's side (best on a second screen, during the call)
+- Open the rep's call from **Recordings** while it's live: it shows as in progress, with the live transcript.
+- When the rep presses Stop, the page moves on by itself — processing, then scored — no refresh needed.
+- The Coaching tab speaks to the manager, not as the rep, and offers no "Prepare my coaching" (that's the rep's).
+
 ## What to look at afterwards
 - The call under **Recordings** (rep and manager).
 - The transcript: both sides, right speakers, nothing doubled.
