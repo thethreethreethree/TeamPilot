@@ -304,6 +304,11 @@ function playToggleBeep(on: boolean) {
 
 /** Browsers refuse a fetch with keepalive whose body is over 64 KiB; keep a margin. */
 export const KEEPALIVE_MAX_BYTES = 60_000;
+/** Whether Stop's /finalize may use keepalive: only when its body fits — an over-size keepalive fetch is refused
+ *  outright, even with the tab open (pre-Zoom review 2026-12-01). Bytes, not characters: UTF-8 text can be longer. */
+export function finalizeKeepalive(body: string): boolean {
+  return new TextEncoder().encode(body).length < KEEPALIVE_MAX_BYTES;
+}
 
 export function useLiveCoaching(sessionId: string, context?: SalesContext) {
   // Mode drives attribution: in-person = one mic holds both voices (attribute
@@ -958,7 +963,7 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
         // Browsers refuse a keepalive request over 64 KB outright — even with the tab open — so a call past ~25-30
         // minutes never finalized (pre-Zoom audit 2026-12-01). keepalive only matters if the tab is closing; the
         // lines are already saved by the 4 s flush, and the backfill covers a closed tab. So: keepalive when it fits.
-        keepalive: new TextEncoder().encode(finalizeBody).length < KEEPALIVE_MAX_BYTES,
+        keepalive: finalizeKeepalive(finalizeBody),
       })
         .then((r) => {
           if (r.ok) setTranscriptSaved(true);

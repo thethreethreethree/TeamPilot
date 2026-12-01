@@ -837,5 +837,6 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
 - [x] 2026-12-01 · pre-Zoom review · after Stop the rep waited for the whole review (often a minute) before the naming
       step opened — FIXED 2026-12-01 for phone/video: naming opens once Stop's finalize is sent (the lines are already
       saved; finalize checks nothing about the call's status). Door sessions still wait — their next page is the review.
-- [ ] 2026-12-01 · pre-Zoom review · the keepalive size switch on Stop (calls over ~25-30 minutes) has no test; the
-      Stop path in useLiveCoaching isn't unit-tested.
+- [x] 2026-12-01 · pre-Zoom review · the keepalive size switch on Stop (calls over ~25-30 minutes) had no test —
+      CLOSED 2026-12-01: the decision is finalizeKeepalive (useLiveCoaching.ts), tested for short, long and multi-byte
+      bodies.
