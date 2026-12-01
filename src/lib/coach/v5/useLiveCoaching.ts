@@ -46,6 +46,7 @@ import {
   floatTo16BitPCMBase64,
   prospectTurn,
   requestCallAudio,
+  stopPartialTurns,
   type CallAudioState,
 } from "@/lib/coach/v5/callAudio";
 import { keytermsQuery } from "@/lib/coach/remote/vocabulary";
@@ -317,6 +318,11 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
   // the recording and transcribed on its own socket. "off" for in-person or when not requested.
   const [callAudio, setCallAudio] = useState<CallAudioState>("off");
   const [prospectPartial, setProspectPartial] = useState("");
+  // The words in progress on each side, as last rendered — read by stop() (a stable callback) so they aren't lost.
+  const partialRef = useRef(partial);
+  partialRef.current = partial;
+  const prospectPartialRef = useRef(prospectPartial);
+  prospectPartialRef.current = prospectPartial;
   const callStreamRef = useRef<MediaStream | null>(null);
   const mixCtxRef = useRef<AudioContext | null>(null);
   const mixDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
@@ -916,6 +922,12 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
     // before teardown. This is the canonical transcript for in-person —
     // append-only, best-effort. A failure just leaves the recording-upload
     // fallback available.
+    // Phone/video: the words still in progress at Stop become final lines (stopPartialTurns, pre-Zoom review).
+    const tail = finalizedRef.current ? [] : stopPartialTurns({ repOnlyMic: micHearsRepOnly(contextRef.current), repPartial: partialRef.current, prospectPartial: prospectPartialRef.current });
+    if (tail.length) {
+      turnsRef.current = [...turnsRef.current, ...tail];
+      setTurns(turnsRef.current);
+    }
     const captured = turnsRef.current;
     if (captured.length > 0 && !finalizedRef.current) {
       // Guard: fire finalize at most ONCE per session (see finalizedRef) — a

@@ -828,8 +828,9 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       one call once (the unique indexes keep the stored rows single; the cost is one extra AI read).
 - [ ] 2026-12-01 · pre-Zoom audit · after a call ends in Macro Mode, the only link out is "Back to recordings";
       the next call starts from Today, one more tap away.
-- [ ] 2026-12-01 · pre-Zoom review · the sentence in progress when the rep presses Stop (often the prospect's last
-      answer) is dropped: neither transcription socket is told to commit before it closes (useLiveCoaching stop()).
+- [x] 2026-12-01 · pre-Zoom review · the sentence in progress when the rep presses Stop (often the prospect's last
+      answer) is dropped — FIXED 2026-12-01 on phone/video (stopPartialTurns: each side's partial becomes a final
+      line). In person it stays open: one mic hears both voices, so the speaker of a partial isn't known.
 - [ ] 2026-12-01 · pre-Zoom review · on video through laptop speakers the rep's mic can also hear the prospect, whose
       words would then be saved twice (once as the rep's). Headphones avoid it; nothing on the start panel says so.
       Watch for it in the first Zoom test.

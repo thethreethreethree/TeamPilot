@@ -309,3 +309,21 @@ export class CallAudioTranscriber {
     this.ctx = null;
   }
 }
+
+/**
+ * The words still in progress when the rep presses Stop (pre-Zoom review 2026-12-01). Neither transcription socket is
+ * told to commit before it closes, so the sentence being spoken at Stop — often the prospect's last answer or the rep's
+ * close — was dropped. On a phone or video call each side's speaker is known (the mic hears the rep; the shared tab
+ * the prospect), so each side's partial text becomes a final line. In person one mic hears both voices and the speaker
+ * isn't known yet, so nothing is added there. Blank partials add nothing. The rep's line comes first, as it does live.
+ */
+export function stopPartialTurns(args: { repOnlyMic: boolean; repPartial: string; prospectPartial: string; now?: number }) {
+  if (!args.repOnlyMic) return [];
+  const at = new Date(args.now ?? Date.now()).toISOString();
+  const out: Array<{ text: string; speaker: "agent" | "customer"; pending: false; source: "video-mic" | "call-audio"; spokenAt: string }> = [];
+  const rep = args.repPartial.trim();
+  const prospect = args.prospectPartial.trim();
+  if (rep) out.push({ text: rep, speaker: "agent", pending: false, source: "video-mic", spokenAt: at });
+  if (prospect) out.push({ text: prospect, speaker: "customer", pending: false, source: "call-audio", spokenAt: at });
+  return out;
+}
