@@ -49,6 +49,7 @@ import {
   type CallAudioState,
 } from "@/lib/coach/v5/callAudio";
 import { keytermsQuery } from "@/lib/coach/remote/vocabulary";
+
 import { CALL_CAP_MESSAGE, msUntilCap } from "@/lib/coach/v5/callCap";
 
 /**
@@ -300,6 +301,9 @@ function playToggleBeep(on: boolean) {
   }
 }
 
+/** Browsers refuse a fetch with keepalive whose body is over 64 KiB; keep a margin. */
+export const KEEPALIVE_MAX_BYTES = 60_000;
+
 export function useLiveCoaching(sessionId: string, context?: SalesContext) {
   // Mode drives attribution: in-person = one mic holds both voices (attribute
   // agent vs prospect); video = mic is AGENT-ONLY (prospect is on the far end).
@@ -372,6 +376,11 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
   // batch diarization can't separate a single far mic, so it collapsed
   // everything to "agent". True once the live transcript is saved.
   const [transcriptSaved, setTranscriptSaved] = useState(false);
+  // True while the Stop's /finalize is in flight (pre-Zoom audit 2026-12-01). /finalize answers only after the coaching
+  // engines and the pitch score — often a minute — and until then transcriptSaved is false, so the panel used to show
+  // "Live transcription didn't capture this call" with a Recover button (a paid second transcription the label step
+  // then refuses). The panel shows "saving" instead while this is true.
+  const [finalizing, setFinalizing] = useState(false);
   // Live mic-level meter (0–1, smoothed) so the agent can SEE their volume —
   // it's the same RMS that drives proximity attribution, so a high bar when
   // they speak confirms they're the louder/near voice.
@@ -919,27 +928,33 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
       // server during page unload; once received, the server runs to
       // completion independent of the client. Replaces the old client-side
       // segments→dissect→summary fire-and-forget (which dropped on tab-close).
+      const finalizeBody = JSON.stringify({
+        segments: captured.map((t, i) => ({
+          speaker: t.speaker,
+          text: t.text,
+          seq: i,
+          ...(t.source ? { source: t.source } : {}),
+          ...(t.spokenAt ? { spokenAt: t.spokenAt } : {}),
+          ...(t.endedAt ? { endedAt: t.endedAt } : {}),
+        })),
+      });
+      setFinalizing(true);
       void fetch(`/api/coach/sales-session/${sessionId}/finalize`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          segments: captured.map((t, i) => ({
-            speaker: t.speaker,
-            text: t.text,
-            seq: i,
-            ...(t.source ? { source: t.source } : {}),
-            ...(t.spokenAt ? { spokenAt: t.spokenAt } : {}),
-            ...(t.endedAt ? { endedAt: t.endedAt } : {}),
-          })),
-        }),
-        keepalive: true,
+        body: finalizeBody,
+        // Browsers refuse a keepalive request over 64 KB outright — even with the tab open — so a call past ~25-30
+        // minutes never finalized (pre-Zoom audit 2026-12-01). keepalive only matters if the tab is closing; the
+        // lines are already saved by the 4 s flush, and the backfill covers a closed tab. So: keepalive when it fits.
+        keepalive: new TextEncoder().encode(finalizeBody).length < KEEPALIVE_MAX_BYTES,
       })
         .then((r) => {
           if (r.ok) setTranscriptSaved(true);
         })
         .catch(() => {
           /* fallback: the recording-upload path stays available */
-        });
+        })
+        .finally(() => setFinalizing(false));
     }
     // Stop the recorder FIRST (its onstop builds the blob) while the
     // stream is still live.
@@ -2026,6 +2041,7 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
     recordingBlob,
     clearRecording,
     transcriptSaved,
+    finalizing,
     micLevel,
     status,
     audioCapturing,

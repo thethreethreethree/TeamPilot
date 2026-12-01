@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Radio, Square, Sparkles, Hand, CheckCircle2, Mic, AlertTriangle } from "lucide-react";
+import { Radio, Square, Sparkles, Hand, CheckCircle2, Mic, AlertTriangle, Loader2 } from "lucide-react";
 import { useTapControls } from "@/lib/coach/v5/useTapControls";
 import { useLiveCoaching } from "@/lib/coach/v5/useLiveCoaching";
 import { notRecordingBanner } from "@/components/sales-coach/notRecordingBanner";
@@ -42,6 +42,7 @@ export function LiveCoachingPanel({
     recordingBlob,
     clearRecording,
     transcriptSaved,
+    finalizing,
     micLevel,
     status,
     audioCapturing,
@@ -888,7 +889,12 @@ export function LiveCoachingPanel({
           persisted to Storage on Stop (savingState), so recovery is a re-transcribe from the SAVED recording —
           no re-upload of the in-memory blob (which would double-upload against the auto-persist above). Only if
           the auto-persist FAILED do we fall back to re-uploading the client-held blob. */}
-      {!transcriptSaved && !live && savingState !== "saving" && (recordingBlob || savingState === "saved") && (
+      {finalizing && !transcriptSaved && !live && (
+        <p className="mt-3 flex items-center gap-1.5 text-xs text-secondary" role="status">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Saving your call and writing its review — this can take a minute.
+        </p>
+      )}
+      {!finalizing && !transcriptSaved && !live && savingState !== "saving" && (recordingBlob || savingState === "saved") && (
         <div className="mt-3">
           <p className="text-[11px] text-muted mb-2">
             {savingState === "saved"
