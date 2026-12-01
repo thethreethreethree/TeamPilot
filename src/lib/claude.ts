@@ -1,6 +1,7 @@
 import "server-only";
 
 import { llmCall } from "@/lib/llm";
+import { DEEPSEEK_NONREASONING_MODEL } from "@/lib/llm/deepseek";
 import { runBrainCall } from "@/lib/brain";
 import type { ExperienceMode } from "@/lib/experience/mode";
 
@@ -925,6 +926,10 @@ export async function smartTrackerCoach(args: { companyId: string; systemPrompt:
     systemPrompt: args.systemPrompt,
     userContent: args.userMessage,
     controlExempt: true,
+    // Labelling a whole call against fixed definitions is extraction over an unbounded transcript — the class that
+    // starved the reasoning model to an empty answer (2026-07-30, 2026-08-13). Same fix as pitch_score and the meeting
+    // dissect (pre-Zoom audit 2026-12-01). Anthropic ignores this; it uses its own model.
+    model: DEEPSEEK_NONREASONING_MODEL,
     engine: "rss_smart_trackers",
     sessionId: args.sessionId,
   });
@@ -942,6 +947,7 @@ export async function objectionReadCoach(args: { companyId: string; systemPrompt
     systemPrompt: args.systemPrompt,
     userContent: args.userMessage,
     controlExempt: true,
+    model: DEEPSEEK_NONREASONING_MODEL, // extraction over the whole transcript — see smartTrackerCoach
     engine: "rss_objections",
     sessionId: args.sessionId,
   });
