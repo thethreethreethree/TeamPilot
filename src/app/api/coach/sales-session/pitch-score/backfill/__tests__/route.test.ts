@@ -59,13 +59,15 @@ const req = (offset = 0) =>
  * test that is not about rep speech is not changed by it).
  */
 let shortSessions = new Set<string>();
+/** When a candidate ended (default: null — an old row, or long enough ago not to matter). */
+let endedAt = new Map<string, string>();
 const lineText = (id: string) => Array.from({ length: shortSessions.has(id) ? 5 : 100 }, (_, i) => `w${i}`).join(" ");
 
 const serve = (scoredIds: string[], sessionIds: string[], repLines?: string[]) => {
   asMock(fetchAllPaged).mockReset();
   asMock(fetchAllPaged)
     .mockImplementationOnce(async () => scoredIds.map((id) => ({ session_id: id })))
-    .mockImplementationOnce(async () => sessionIds.map((id) => ({ id })))
+    .mockImplementationOnce(async () => sessionIds.map((id) => ({ id, ended_at: endedAt.get(id) ?? null })))
     // Each rep line carries 100 words by default — a real call's worth, over D5's floor (scoringFloor.test.ts).
     .mockImplementationOnce(async () => (repLines ?? sessionIds).map((id) => ({ session_id: id, text: lineText(id) })));
 };
@@ -79,6 +81,20 @@ beforeEach(() => {
 });
 
 describe("the count a manager sees before anything is spent", () => {
+  it("leaves out a call that ended minutes ago — its own finalize is still scoring it (pre-Zoom review: no double bill)", async () => {
+    endedAt = new Map([
+      ["s2", new Date(Date.now() - 60_000).toISOString()], // 1 minute ago: still with its finalize
+      ["s3", new Date(Date.now() - 60 * 60_000).toISOString()], // an hour ago: fair game
+    ]);
+    try {
+      serve([], ["s1", "s2", "s3"]);
+      const res = await GET(req());
+      expect(await res.json()).toEqual({ unscored: 2, unscorable: 0 });
+    } finally {
+      endedAt = new Map();
+    }
+  });
+
   it("counts only the recordings that have no score", async () => {
     serve(["s1"], ["s1", "s2", "s3"]);
     const res = await GET(req());

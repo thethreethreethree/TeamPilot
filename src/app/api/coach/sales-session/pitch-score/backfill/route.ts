@@ -129,12 +129,12 @@ async function unscoredSessionIds(
   );
   const done = new Set(scored.map((r) => r.session_id).filter((v): v is string => !!v));
 
-  const sessions = await fetchAllPaged<{ id: string }>(
+  const sessions = await fetchAllPaged<{ id: string; ended_at: string | null }>(
     (from, to) =>
     {
       const q = db
         .from("coaching_sessions")
-        .select("id")
+        .select("id, ended_at")
         .eq("company_id", companyId)
         // A huddle or a meeting is not a pitch, and scoreSession refuses them anyway — filtering
         // here keeps them out of the COUNT, so "142 unscored" never includes 60 team huddles that
@@ -149,8 +149,18 @@ async function unscoredSessionIds(
     { label: "pitch-score backfill: candidate sessions" }
   );
 
-  return sessions.map((s) => s.id).filter((id) => !done.has(id));
+  // A call that ended in the last JUST_ENDED_MS is still being scored by its own /finalize (pre-Zoom review 2026-12-01:
+  // a phone/video call is now "ended" as soon as Stop's finalize arrives). Leaving it out keeps a manager draining the
+  // backlog from scoring — and billing — the same call twice (pitch_scores has no one-per-call key).
+  const cutoff = Date.now() - JUST_ENDED_MS;
+  return sessions
+    .filter((s) => !s.ended_at || Date.parse(s.ended_at) < cutoff)
+    .map((s) => s.id)
+    .filter((id) => !done.has(id));
 }
+
+/** Longer than /finalize's own budget (maxDuration 300 s), so its scoring has finished or failed by then. */
+const JUST_ENDED_MS = 10 * 60_000;
 
 /**
  * Which of these sessions the scorer could grade: at least MIN_AGENT_SEGMENTS rep lines AND (D5) at least

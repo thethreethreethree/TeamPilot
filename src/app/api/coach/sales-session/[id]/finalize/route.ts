@@ -9,10 +9,12 @@ import {
   getSession,
   getSessionTranscript,
   appendTranscriptSegment,
+  setSessionStatus,
 } from "@/lib/data/salesCoach";
 import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifacts";
 import { scoreSession } from "@/lib/coach/pitchScore/scoreSession";
 import { ATTRIBUTION_SOURCES } from "@/lib/coach/v5/speakerAttribution";
+import { isRemoteContext } from "@/lib/coach/sessionContext";
 
 // The five post-call engines run concurrently, each bounded by a 40s (shared) in-code
 // timeout (withEngineTimeout). That timeout is only effective if the platform
@@ -119,6 +121,16 @@ export async function POST(
       source: seg.source ?? null,
     });
     if (r) appended += 1;
+  }
+
+  // 1b. Phone/video: Stop is the end of the call (pre-Zoom review 2026-12-01). The call used to stay "active" until its
+  //     rep saved the name — a rep who closed the tab at that step left their manager a call "in progress" (no player,
+  //     comments or processing chips, missing from the objection tracker) until the 6-hour auto-close. Ended here, once
+  //     its transcript is in; the naming PATCH that follows is then a rename. In person the naming step still ends the
+  //     session (founder 2026-08-01: finishing a door session requires naming it).
+  if (isRemoteContext(session.context) && session.status === "active") {
+    const ended = await setSessionStatus({ sessionId: id, status: "ended", actorId: auth.user.id });
+    if (!ended) console.error(`[finalize] couldn't end remote call session=${id}; the naming step or auto-close will`);
   }
 
   // 2. Read the complete transcript (includes the just-appended turns + any

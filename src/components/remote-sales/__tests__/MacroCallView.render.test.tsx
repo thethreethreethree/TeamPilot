@@ -127,6 +127,22 @@ describe("MacroCallView", () => {
     expect(screen.queryByText("Save checklist to Tasks")).toBeNull();
   });
 
+  it("Coaching, for a manager: neutral wording and no 'Prepare my coaching' — the rep's paid run (pre-Zoom review)", async () => {
+    brief = { ...BRIEF, isOwner: false };
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    await screen.findByText("Needs it live before March");
+    fireEvent.click(screen.getByRole("tab", { name: "Coaching" }));
+    expect(await screen.findByText(/The rep hasn.t prepared their coaching for this call yet/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /prepare my coaching/i })).toBeNull();
+  });
+
+  it("Coaching, for the rep: their own call offers Prepare my coaching", async () => {
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    await screen.findByText("Needs it live before March");
+    fireEvent.click(screen.getByRole("tab", { name: "Coaching" }));
+    expect(await screen.findByRole("button", { name: /prepare my coaching/i })).toBeTruthy();
+  });
+
   it("always offers the full call page — Macro Mode is never a one-way door", async () => {
     const full = vi.fn();
     render(<MacroCallView sessionId="s1" onFullView={full} />);

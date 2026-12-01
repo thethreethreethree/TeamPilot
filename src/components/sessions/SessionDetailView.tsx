@@ -214,6 +214,17 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
     void load();
   }, [load]);
 
+  // A manager (anyone but the call's rep) watching a call as it ends and processes: when its stage moves (live →
+  // processing → scored), reload the call and remount the page's parts, each of which loads once (pre-Zoom review
+  // 2026-12-01: the page kept saying "appears once scored" until a manual refresh). Never for the rep's own page —
+  // their flow is driven by Stop and naming, and a remount there would drop the naming step.
+  const watcher = !!viewerId && !!session && viewerId !== session.agentId;
+  const [stageNonce, setStageNonce] = useState(0);
+  const refreshOnStage = useCallback(() => {
+    void load();
+    setStageNonce((n) => n + 1);
+  }, [load]);
+
   // Reset the local composer/draft state on session switch. TODAY each session is its own route
   // mount (nav never goes session→session while this page stays mounted), so this can't bite — but
   // `whyDraft` POSTs an APPEND-ONLY §3.1 event (submitWhy → /why). If a session→session control is
@@ -500,7 +511,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
     return (
       <>
         <TopBar title={session.clientLabel ?? "Call"} subtitle={`${CONTEXT_LABEL[session.context] ?? "Call"} · Macro Mode`} />
-        <div className="flex-1 overflow-y-auto px-4 py-6 max-w-6xl mx-auto w-full space-y-4 bg-base">
+        <div key={stageNonce} className="flex-1 overflow-y-auto px-4 py-6 max-w-6xl mx-auto w-full space-y-4 bg-base">
           {/* Founder edits 2026-11-30 (E5): in Macro Mode the calls are listed under Recordings. */}
           <Link href="/dashboard/remote-sales/recordings" className="inline-flex items-center gap-1.5 text-xs text-secondary hover:text-primary">
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden />
@@ -510,7 +521,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               right; on a phone the player comes first. "That's it. Nothing else." (founder 2026-11-25) — stage chips,
               consent, downloads, clips, trims, stats and notes are in the full call page (stage chips only while it's processing), one tap away. */}
           <HiddenCallNotice sessionId={id} />
-          <StageChips sessionId={id} hideWhenReady />
+          <StageChips sessionId={id} hideWhenReady onChange={watcher ? refreshOnStage : undefined} />
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-start">
             <div className="lg:sticky lg:top-4 lg:order-2">
               <RemoteCallPanel sessionId={id} registerSeek={registerSeek} simple />
@@ -541,7 +552,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
             : module === "remote_sales" ? "Remote Sales" : "Live Sales Coach"
         }
       />
-      <div className="flex-1 overflow-y-auto px-4 py-6 max-w-md mx-auto w-full space-y-5 bg-base">
+      <div key={stageNonce} className="flex-1 overflow-y-auto px-4 py-6 max-w-md mx-auto w-full space-y-5 bg-base">
         {/* Founder edits 2026-12-01 (M1/M2): calls are listed under Recordings; in Macro Mode a call starts from Today. */}
         <Link
           href={module !== "remote_sales" ? "/dashboard/sales-coach/sessions" : macroOn && session?.status === "active" ? "/dashboard/remote-sales/today" : "/dashboard/remote-sales/recordings"}
@@ -562,7 +573,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
           <RenameCall sessionId={id} label={session.clientLabel ?? null} onRenamed={(l) => setSession((s0) => (s0 ? { ...s0, clientLabel: l } : s0))} />
         )}
         {/* RSS Phase 1: where a phone/video session is in processing (renders nothing for door or meetings). */}
-        {session && isRemoteContext(session.context) && <StageChips sessionId={id} />}
+        {session && isRemoteContext(session.context) && <StageChips sessionId={id} onChange={watcher ? refreshOnStage : undefined} />}
         {/* Call category (0367, F10.10): the rep picks one at close; others see it. */}
         {session && isRemoteContext(session.context) && session.status !== "active" && <CallCategoryPicker sessionId={id} />}
         {session && isRemoteContext(session.context) && session.status !== "active" && <ConsentStatus sessionId={id} />}
@@ -703,7 +714,9 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                 </LoadingButton>
               </LearningHint>
               )}
-              {session?.status === "active" && (
+              {/* Only the call's own rep ends it (pre-Zoom review 2026-12-01): ending opens the required naming step, and
+                  a rename is owner-only, so a manager pressing this was trapped in a box they couldn't save or close. */}
+              {session?.status === "active" && !!viewerId && viewerId === session.agentId && (
                 <LearningHint
                   as="inline-block"
                   category="Sales Coach · Session"

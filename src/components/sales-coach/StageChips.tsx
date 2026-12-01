@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
  * Processing stage chips for a phone/video session (RSS Phase 1, Gong F6.6; docs/rss/docs/06-UI-SPEC.md):
@@ -25,11 +25,18 @@ const END_STATES = new Set(["scored", "failed", "not_scored", "live"]);
 
 /** `hideWhenReady` (Macro Mode): shown only while the call is still processing or has failed — an explanation for empty
  *  tabs, never a fixture on a finished call. */
-export function StageChips({ sessionId, hideWhenReady = false }: { sessionId: string; hideWhenReady?: boolean }) {
+/** `onChange` (pre-Zoom review 2026-12-01): told when the stage moves (never on the first read), so a page opened during
+ *  the call or while it processes can reload when it lands. With a listener the chips keep checking through "live"
+ *  too, every 15 s, so a manager watching a live call sees it end. */
+export function StageChips({ sessionId, hideWhenReady = false, onChange }: { sessionId: string; hideWhenReady?: boolean; onChange?: (state: string) => void }) {
   const [wire, setWire] = useState<Wire | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const listening = !!onChange;
 
   useEffect(() => {
     let live = true;
+    let prev: string | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const tick = async () => {
       try {
@@ -37,8 +44,13 @@ export function StageChips({ sessionId, hideWhenReady = false }: { sessionId: st
         if (!live) return;
         if (!r.ok) return; // a failed read shows nothing rather than a wrong stage
         const w = (await r.json()) as Wire;
+        if (w.remote) {
+          if (prev !== null && prev !== w.state) onChangeRef.current?.(w.state);
+          prev = w.state;
+        }
         setWire(w);
         if (w.remote && !END_STATES.has(w.state)) timer = setTimeout(() => void tick(), 10_000);
+        else if (w.remote && w.state === "live" && listening) timer = setTimeout(() => void tick(), 15_000);
       } catch {
         /* network blip: the next visit shows the stage */
       }
@@ -48,7 +60,7 @@ export function StageChips({ sessionId, hideWhenReady = false }: { sessionId: st
       live = false;
       if (timer) clearTimeout(timer);
     };
-  }, [sessionId]);
+  }, [sessionId, listening]);
 
   if (!wire || !wire.remote || wire.state === "live" || (hideWhenReady && wire.state === "scored")) return null;
 

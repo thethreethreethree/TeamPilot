@@ -24,6 +24,7 @@ vi.mock("@/lib/data/salesCoach", () => ({
   getSession: vi.fn(),
   getSessionTranscript: vi.fn(async () => [{ speaker: "agent", text: "Hi", seq: 0 }]),
   appendTranscriptSegment: vi.fn(async () => true),
+  setSessionStatus: vi.fn(async () => ({})),
 }));
 vi.mock("@/lib/coach/v5/salesDissect", () => ({ runAndStoreDissect: vi.fn(async () => ({})) }));
 vi.mock("@/lib/coach/v5/salesSummary", () => ({ runAndStoreSummary: vi.fn(async () => ({})) }));
@@ -32,7 +33,7 @@ vi.mock("@/lib/coach/v5/salesMoments", () => ({ runAndStoreMoments: vi.fn(async 
 vi.mock("@/lib/coach/v5/salesIntel", () => ({ runAndStoreIntel: vi.fn(async () => ({})) }));
 
 import { createClient } from "@/lib/supabase/server";
-import { getSession, appendTranscriptSegment } from "@/lib/data/salesCoach";
+import { getSession, appendTranscriptSegment, setSessionStatus } from "@/lib/data/salesCoach";
 import { runAndStoreDissect } from "@/lib/coach/v5/salesDissect";
 import { POST } from "../route";
 
@@ -107,5 +108,21 @@ describe("POST /finalize — owner-only (A18 transcript-injection defense)", () 
     expect((await res.json()).alreadyGenerated).toBe(true);
     // The transcript append is still idempotent-safe, but the expensive LLM generation is SKIPPED.
     expect(runAndStoreDissect).not.toHaveBeenCalled();
+  });
+
+  it("phone/video: Stop ends the call here, once its transcript is in — a rep who closes the tab at naming leaves no 'in progress' call (pre-Zoom review)", async () => {
+    setAuth("rep1");
+    setSession({ agentId: "rep1", context: "video", status: "active" });
+    (setSessionStatus as unknown as ReturnType<typeof vi.fn>).mockClear();
+    expect((await POST(req(BODY), ctx)).status).toBe(200);
+    expect(setSessionStatus).toHaveBeenCalledWith({ sessionId: "sess1", status: "ended", actorId: "rep1" });
+  });
+
+  it("in person: the naming step still ends the session — finalize leaves its status alone", async () => {
+    setAuth("rep1");
+    setSession({ agentId: "rep1", context: "in_person", status: "active" });
+    (setSessionStatus as unknown as ReturnType<typeof vi.fn>).mockClear();
+    expect((await POST(req(BODY), ctx)).status).toBe(200);
+    expect(setSessionStatus).not.toHaveBeenCalled();
   });
 });

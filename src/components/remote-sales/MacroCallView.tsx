@@ -108,7 +108,7 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
           <Highlights sessionId={sessionId} b={b} briefing={briefing} onPrepare={() => void prepare()} onChanged={() => void load()} />
         ) : tab === "coaching" ? (
           <>
-            <Coaching sessionId={sessionId} />
+            <Coaching sessionId={sessionId} isOwner={b.isOwner === true} />
             {/* The coaching loop lives here too: a rep reads what their manager sent; a manager answers a feedback
                 request from the inbox without leaving Macro Mode (the inbox links to this page). */}
             <RemoteCallComments sessionId={sessionId} onSeek={onSeek} />
@@ -325,7 +325,9 @@ function FollowUp({ sessionId }: { sessionId: string }) {
 
 type Review = { strengths: Array<{ point: string; example: string }>; growthAreas: Array<{ opportunity: string; nextStep: string }>; closing?: string };
 
-function Coaching({ sessionId }: { sessionId: string }) {
+/** isOwner (pre-Zoom review 2026-12-01): a manager reading a rep's call sees neutral wording and no "Prepare my coaching"
+ *  — a paid AI run the rep starts for their own call. */
+function Coaching({ sessionId, isOwner }: { sessionId: string; isOwner: boolean }) {
   // "failed" is its own state (2026-11-23). A failed review read used to show "Prepare my coaching" — a paid AI review
   // for a call that may already have one — and a failed score read said the score "appears once the call is scored".
   const [score, setScore] = useState<{ base: number; bonus: number; total: number } | null | undefined | "failed">(undefined);
@@ -375,7 +377,7 @@ function Coaching({ sessionId }: { sessionId: string }) {
         ) : score === "failed" ? (
           <p className="text-xs text-muted">Couldn&apos;t load the score. Refresh to try again.</p>
         ) : score === null ? (
-          <p className="text-xs text-secondary">Your score appears once the call is scored.</p>
+          <p className="text-xs text-secondary">{isOwner ? "Your score appears once the call is scored." : "The score appears once the call is scored."}</p>
         ) : (
           <div>
             <p className="text-3xl font-semibold tabular-nums text-primary">
@@ -393,9 +395,11 @@ function Coaching({ sessionId }: { sessionId: string }) {
         <p className="text-xs text-muted">Loading…</p>
       ) : review === "failed" ? (
         <p className="text-xs text-muted">Couldn&apos;t load your coaching. Refresh to try again.</p>
+      ) : !review && !isOwner ? (
+        <p className="rounded-lg border border-dashed border-default p-3 text-xs text-secondary">The rep hasn&apos;t prepared their coaching for this call yet.</p>
       ) : !review ? (
         <div className="rounded-lg border border-dashed border-default p-3 text-xs text-secondary">
-          <p>What you did well and what to work on next appear here once your coaching is ready.</p>
+          <p>What you did well and what to work on next — prepare your coaching from this call.</p>
           {err && <p className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
           <button type="button" onClick={() => void generate()} disabled={busy} className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Sparkles className="h-3.5 w-3.5" aria-hidden />}

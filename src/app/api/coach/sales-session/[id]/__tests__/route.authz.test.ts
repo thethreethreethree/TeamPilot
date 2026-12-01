@@ -76,6 +76,18 @@ describe("status transition stays company-scoped (intentional manager workflow)"
   });
 });
 
+describe("a status already in effect is not transitioned again (pre-Zoom review 2026-12-01)", () => {
+  it("the naming step's 'ended' on a call finalize already ended renames only — no second lifecycle event", async () => {
+    mockAuth("owner");
+    vi.mocked(getSession).mockResolvedValue({ id: "s1", agentId: "owner", status: "ended" } as never);
+    vi.mocked(renameSession).mockResolvedValue({ id: "s1", agentId: "owner", status: "ended", clientLabel: "Acme" } as never);
+    const res = await PATCH(req({ status: "ended", clientLabel: "Acme" }), ctx("s1"));
+    expect(res.status).toBe(200);
+    expect(renameSession).toHaveBeenCalled();
+    expect(setSessionStatus).not.toHaveBeenCalled();
+  });
+});
+
 describe("retention-hole guard: a status PATCH never writes an audio pointer (regression, e52363bf)", () => {
   it("does NOT forward a smuggled full-URL audioAssetUrl to setSessionStatus", async () => {
     // The PATCH zod used to carry `audioAssetUrl: z.string().url()` — whose

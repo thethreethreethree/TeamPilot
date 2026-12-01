@@ -89,4 +89,18 @@ describe("Macro Mode on: the call page (founder edits 2026-11-30)", () => {
     expect(await screen.findByText("TRANSCRIPT")).toBeTruthy();
     expect(screen.queryByText("ACCESS-GRANTS")).toBeNull(); // the access panels stay out in Macro Mode for everyone
   });
+
+  it("End session is the rep's alone — a manager on a live call isn't offered a naming step they can't save (pre-Zoom review)", async () => {
+    macro.on = false;
+    stub("active");
+    const { SessionDetailView } = await import("../SessionDetailView");
+    const { unmount } = render(<SessionDetailView module="remote_sales" />);
+    expect(await screen.findByRole("button", { name: /end session/i })).toBeTruthy(); // the rep
+    unmount();
+    viewer.id = "mgr1";
+    stub("active");
+    render(<SessionDetailView module="remote_sales" />);
+    await screen.findByText("TRANSCRIPT");
+    expect(screen.queryByRole("button", { name: /end session/i })).toBeNull();
+  });
 });

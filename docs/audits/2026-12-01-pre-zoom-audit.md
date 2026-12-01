@@ -59,6 +59,19 @@ the finished page. Each finding was re-traced in code before acting.
   non-reasoning model (c5be78ee), the class that left long-call answers empty in July and August.
 - Ruled out by the reviewer: sequence collisions between the two sides, speaker mislabels at finalize.
 
+## Layer 4c — Independent review of the manager's view of a just-finished call (2026-12-01)
+- 🟥→✅ [OBSERVED] **The call stayed "in progress" until its rep named it** (6 h if they never did): no player,
+  comments or chips for the manager, missing from the objection tracker. A phone/video call now ends when its
+  finalize arrives; the naming step is then a rename (no second lifecycle event). Door sessions still end at naming.
+- 🟥→✅ [OBSERVED] **A manager could be trapped** in the naming box after pressing End session on a rep's live call
+  (rename is owner-only, the box has no close). End session is now the rep's alone.
+- 🟥→✅ [OBSERVED] **The page never refreshed** while a call was live or processing. For anyone but the call's rep, the
+  stage chips keep checking (15 s live, 10 s processing) and the page reloads when the stage moves.
+- 🟨→✅ [OBSERVED] **Macro Coaching spoke to the manager as the rep** and offered "Prepare my coaching" (a paid run). A
+  manager now sees neutral wording and no button.
+- 🟨→✅ [INFERRED→OBSERVED] **The unscored backlog could score a call its finalize was still scoring** (no one-score-per-
+  call key) — made likelier by ending calls at finalize. Calls ended in the last 10 minutes are left out.
+
 ## Records
 - 🟥→✅ FIXED: OPEN.md stopped at revenue phase 13. Residuals from RSS phases 14–18 and both founder-edit batches lived
   only in their build records. Copied in (15 lines; one closed: Start Knocking).
@@ -75,5 +88,6 @@ the finished page. Each finding was re-traced in code before acting.
 | Z7 | ✅ FIXED | last words dropped at Stop (phone/video) | e2952973 |
 | Z8 | ✅ FIXED | paid re-transcription over an existing transcript | shared rule |
 | Z9 | 🟨 open | speaker echo — hint only, no detection | OPEN.md |
+| Z10 | ✅ FIXED | manager's view: call stuck "in progress", End-session trap, no refresh, rep-voiced Coaching, double score | this commit |
 
 Not opened: none of the founder's private reference folders or PDFs. No image, icon or graphic asset.

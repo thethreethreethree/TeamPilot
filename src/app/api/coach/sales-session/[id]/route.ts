@@ -141,7 +141,9 @@ export async function PATCH(
     }
     updated = renamed;
   }
-  if (body.status !== undefined) {
+  // A transition already in effect is skipped (pre-Zoom review 2026-12-01): /finalize now ends a phone/video call itself,
+  // and the naming step's "ended" that follows must not record the lifecycle event a second time.
+  if (body.status !== undefined && body.status !== updated.status) {
     const transitioned = await setSessionStatus({
       sessionId: id,
       status: body.status,
