@@ -840,3 +840,6 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
 - [x] 2026-12-01 · pre-Zoom review · the keepalive size switch on Stop (calls over ~25-30 minutes) had no test —
       CLOSED 2026-12-01: the decision is finalizeKeepalive (useLiveCoaching.ts), tested for short, long and multi-byte
       bodies.
+- [ ] 2026-12-01 · pre-Zoom manager review · a door (in-person) session whose rep closes the tab at the naming step
+      stays "active" until the 6-hour auto-close — naming ends door sessions by design (founder 2026-08-01). Phone and
+      video calls now end at finalize (81abb5f8).
