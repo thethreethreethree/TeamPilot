@@ -885,7 +885,6 @@ export function LiveCoachingPanel({
           <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0 mt-0.5" aria-hidden />
           <p className="text-xs text-secondary leading-relaxed">
             Transcript saved — speaker-separated from the live conversation.
-            Generate your growth review above.
           </p>
         </div>
       )}

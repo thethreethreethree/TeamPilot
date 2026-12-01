@@ -84,4 +84,11 @@ describe("LiveCoachingPanel after Stop", () => {
     render(<LiveCoachingPanel sessionId="s1" context="in_person" active onRecordingSaved={onRecordingSaved} />);
     expect(onRecordingSaved).not.toHaveBeenCalled();
   });
+
+  it("once saved: says so, without pointing at a Generate button (it's Expert-only; the review is already written)", () => {
+    hook.state = { ...base, transcriptSaved: true };
+    const { container } = render(<LiveCoachingPanel sessionId="s1" context="video" active />);
+    expect(container.textContent).toMatch(/Transcript saved/);
+    expect(container.textContent).not.toMatch(/Generate your growth review/);
+  });
 });
