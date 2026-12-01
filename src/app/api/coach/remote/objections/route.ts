@@ -174,5 +174,7 @@ export async function POST(req: NextRequest) {
       for (const id of candidates) IN_FLIGHT.delete(id);
     }
   });
-  return NextResponse.json({ queued: Math.min(READ_RECENT, candidates.length), remaining: Math.max(0, unread.length - READ_RECENT) });
+  // `reading`: calls a run in this server is still reading — so a second click says so, not "all read" (review 2026-12-01).
+  const reading = ids.filter((id) => !readSet.has(id) && IN_FLIGHT.has(id) && !candidates.includes(id)).length;
+  return NextResponse.json({ queued: Math.min(READ_RECENT, candidates.length), remaining: Math.max(0, unread.length - READ_RECENT), reading });
 }

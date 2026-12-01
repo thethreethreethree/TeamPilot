@@ -843,3 +843,7 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
 - [ ] 2026-12-01 · pre-Zoom manager review · a door (in-person) session whose rep closes the tab at the naming step
       stays "active" until the 6-hour auto-close — naming ends door sessions by design (founder 2026-08-01). Phone and
       video calls now end at finalize (81abb5f8).
+- [ ] 2026-12-01 · pre-Zoom tracker review · a keyword or smart tracker's start/end dates are read as UTC midnight
+      (trackers.ts trackerAppliesTo; the create backfill; KeywordTrackers' "ended" label) — for a US manager a tracker
+      ending Dec 1 stops counting around 4–7 pm local on Dec 1. Fixing it needs a decision: whose time zone a tracker's
+      dates mean (the company's, or the manager who set it). Only matters for dated trackers.

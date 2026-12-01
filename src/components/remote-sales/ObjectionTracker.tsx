@@ -52,9 +52,16 @@ export function ObjectionTracker() {
     setMsg(null);
     try {
       const r = await fetch("/api/coach/remote/objections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "read_recent" }) });
-      const j = (await r.json().catch(() => ({}))) as { queued?: number; remaining?: number; error?: string };
+      const j = (await r.json().catch(() => ({}))) as { queued?: number; remaining?: number; reading?: number; error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't start reading recent calls.");
-      setMsg(j.queued ? `Reading ${j.queued} recent ${j.queued === 1 ? "call" : "calls"} now — check back in a few minutes.${j.remaining ? ` ${j.remaining} more after that.` : ""}` : "Every call from the last 30 days is read already.");
+      // Calls a run is already reading are not "read already" (pre-Zoom review 2026-12-01: a second click said so).
+      setMsg(
+        j.queued
+          ? `Reading ${j.queued} recent ${j.queued === 1 ? "call" : "calls"} now — check back in a few minutes.${j.remaining ? ` ${j.remaining} more after that.` : ""}`
+          : j.reading
+            ? `${j.reading} recent ${j.reading === 1 ? "call is" : "calls are"} being read now — check back in a few minutes.`
+            : "Every call from the last 30 days is read already.",
+      );
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Couldn't start reading recent calls.");
     } finally {
@@ -89,13 +96,17 @@ export function ObjectionTracker() {
       </div>
       {msg && <p className="mt-2 text-xs text-secondary">{msg}</p>}
       {failed ? (
-        <p className="mt-3 text-xs text-secondary" role="alert">Couldn&apos;t load the objection tracker. Pick a period to try again.</p>
+        <p className="mt-3 text-xs text-secondary" role="alert">
+          Couldn&apos;t load the objection tracker.{" "}
+          {/* A real retry (pre-Zoom review 2026-12-01): picking the period already chosen didn't reload. */}
+          <button type="button" onClick={() => void load()} className="underline hover:text-primary">Try again</button>
+        </p>
       ) : !wire || !wire.available ? (
         <p className="mt-3 flex items-center gap-1.5 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Counting…</p>
       ) : wire.types.length === 0 ? (
         <p className="mt-3 text-xs text-secondary">
           {wire.callsRead === 0
-            ? `None of the ${wire.calls} phone and video calls in the last ${wire.days} days has been read for objections yet. New calls are read as they're transcribed${isManager ? "; Read recent calls catches up the last 30 days" : ""}.`
+            ? `None of the ${wire.calls} phone and video calls in the last ${wire.days} days has been read for objections yet. New calls are read as they're transcribed${isManager ? "; Read recent calls catches up any the last 30 days missed" : "; a call that was missed is caught up when a manager reads recent calls"}.`
             : `No objections on the ${wire.callsRead} calls read in the last ${wire.days} days.`}
         </p>
       ) : (

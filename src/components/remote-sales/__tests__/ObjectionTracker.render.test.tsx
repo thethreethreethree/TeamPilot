@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+
+/**
+ * The objection tracker's failure and in-progress states (pre-Zoom review 2026-12-01): a real retry after a failed load
+ * (picking the period already chosen didn't reload), and a second "Read recent calls" while a run is still reading says
+ * so — not "every call is read already".
+ */
+const role = vi.hoisted(() => ({ manager: true }));
+vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => role.manager }));
+vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
+
+import { ObjectionTracker } from "../ObjectionTracker";
+
+const ok = (body: unknown) => ({ ok: true, json: async () => body });
+const EMPTY = { available: true, days: 90, calls: 1, callsRead: 0, callsUnusable: 0, types: [] };
+
+beforeEach(() => {
+  role.manager = true;
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("ObjectionTracker", () => {
+  it("a failed load offers Try again, which reloads", async () => {
+    const f = vi.fn().mockResolvedValueOnce({ ok: false, json: async () => ({}) }).mockResolvedValue(ok(EMPTY));
+    vi.stubGlobal("fetch", f);
+    render(<ObjectionTracker />);
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/None of the 1 phone and video calls/)).toBeTruthy();
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it("Read recent calls while a run is still reading: 'being read now', not 'read already'", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: { method?: string }) => (init?.method === "POST" ? ok({ queued: 0, remaining: 0, reading: 1 }) : ok(EMPTY))));
+    render(<ObjectionTracker />);
+    fireEvent.click(await screen.findByRole("button", { name: "Read recent calls" }));
+    await waitFor(() => expect(screen.getByText(/1 recent call is being read now/)).toBeTruthy());
+    expect(screen.queryByText(/read already/)).toBeNull();
+  });
+
+  it("a rep isn't promised automatic catch-up — a missed call is caught up when a manager reads recent calls", async () => {
+    role.manager = false;
+    vi.stubGlobal("fetch", vi.fn(async () => ok(EMPTY)));
+    render(<ObjectionTracker />);
+    expect(await screen.findByText(/caught up when a manager reads recent calls/)).toBeTruthy();
+  });
+});
