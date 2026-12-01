@@ -72,6 +72,18 @@ the finished page. Each finding was re-traced in code before acting.
 - 🟨→✅ [INFERRED→OBSERVED] **The unscored backlog could score a call its finalize was still scoring** (no one-score-per-
   call key) — made likelier by ending calls at finalize. Calls ended in the last 10 minutes are left out.
 
+## Layer 4d — Before the call, and after it (2026-12-01; founder picker "Run the Zoom test": fixes only)
+- ✅ Today and the Pipeline board (independent review, five findings, all fixed in c6fbfeec): a failed pipeline read
+  said "No call booked yet"; a manager's New prospect vanished into their own pipeline; a Board row opened from "All"
+  narrowed the board; a closed deal opened by link in Macro Mode opened nothing; a day-one board blamed the filters.
+- ✅ Team feedback video (EVIDENCE.md, 13 frames; 954c152b): "Start Coaching"; the Yesterday card folded into
+  Yesterday's Metrics (founder picker); the Macro Mode switch in the header on every page.
+- ✅ Objection tracker (independent review, f414022d): a real Try again; "being read now" instead of "read already";
+  reps aren't promised an automatic catch-up.
+- 🟨 Tracker dates read as UTC midnight — the company's time zone is the answer on record; 0 trackers in production, so
+  deferred until the first dated one (OPEN.md).
+- ✅ [OBSERVED] Production serves 2d7fa1e (the latest commit) — /api/health.
+
 ## Records
 - 🟥→✅ FIXED: OPEN.md stopped at revenue phase 13. Residuals from RSS phases 14–18 and both founder-edit batches lived
   only in their build records. Copied in (15 lines; one closed: Start Knocking).
@@ -88,6 +100,10 @@ the finished page. Each finding was re-traced in code before acting.
 | Z7 | ✅ FIXED | last words dropped at Stop (phone/video) | e2952973 |
 | Z8 | ✅ FIXED | paid re-transcription over an existing transcript | shared rule |
 | Z9 | 🟨 open | speaker echo — hint only, no detection | OPEN.md |
-| Z10 | ✅ FIXED | manager's view: call stuck "in progress", End-session trap, no refresh, rep-voiced Coaching, double score | this commit |
+| Z10 | ✅ FIXED | manager's view: call stuck "in progress", End-session trap, no refresh, rep-voiced Coaching, double score | 81abb5f8 |
+| Z11 | ✅ FIXED | Today/Pipeline: false "nothing booked", lost manager adds, "All" narrowing, dead links, day-one board | c6fbfeec |
+| Z12 | ✅ DONE | team video: Start Coaching, Yesterday folded, Macro switch on every page | 954c152b |
+| Z13 | ✅ FIXED | objection tracker: retry, in-flight message, honest rep wording | f414022d |
+| Z14 | 🟨 open | dated trackers in UTC (0 trackers today) | OPEN.md |
 
 Not opened: none of the founder's private reference folders or PDFs. No image, icon or graphic asset.
