@@ -217,7 +217,10 @@ export function DealBoard({
       </p>
 
       {shown.length === 0 ? (
-        <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-secondary">No deals match these filters.</p>
+        <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-secondary">
+          {/* Day one (pre-Zoom review 2026-12-01): no deals at all is not "filters hide them". */}
+          {deals.length === 0 ? "No deals yet. Add one with New prospect, or open a call and choose “Add to pipeline”." : "No deals match these filters."}
+        </p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-default bg-surface">
           <table className="w-full min-w-[56rem] text-left text-xs">

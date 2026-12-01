@@ -83,7 +83,10 @@ export async function GET(req: NextRequest) {
   // wrote for the next meeting (through the rep's own access; a hidden call's brief stays hidden).
   let nextMeeting: { prospectId: string; name: string | null; date: string; agenda: string[]; bringUp: string[] } | null | "failed" = null;
   const next = prospects ? nextBookedCall(prospects, day.data) : null;
-  if (next) {
+  // A failed pipeline read is "couldn't read", never "no call booked" (pre-Zoom review 2026-12-01: a rep with a call
+  // booked was told to book one).
+  if (!prospects) nextMeeting = "failed";
+  else if (next) {
     const { data: links, error: lErr } = await db.from("remote_prospect_calls").select("session_id").eq("prospect_id", next.id).order("id", { ascending: false }).limit(20);
     const ids = ((links ?? []) as Array<{ session_id: string }>).map((l) => String(l.session_id));
     const { data: briefs, error: bErr } = ids.length

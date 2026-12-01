@@ -39,6 +39,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => client }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => client }));
 
 import { GET } from "../route";
+import { listProspects } from "@/lib/coach/remote/prospects";
 import { NextRequest } from "next/server";
 const get = async () => (await GET(new NextRequest("http://x/api/coach/remote/day?day=2026-11-30&tz=0"))).json();
 
@@ -61,6 +62,10 @@ describe("Yesterday's Metrics and Next Meeting's Focus", () => {
   });
   it("a failed brief read says so", async () => {
     st.briefError = true;
+    expect((await get()).nextMeeting).toBe("failed");
+  });
+  it("a failed pipeline read is 'failed' — never 'no call booked' (pre-Zoom review)", async () => {
+    (listProspects as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
     expect((await get()).nextMeeting).toBe("failed");
   });
 });

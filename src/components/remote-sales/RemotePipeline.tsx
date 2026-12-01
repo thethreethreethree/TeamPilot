@@ -185,6 +185,19 @@ export function RemotePipeline() {
     setView(simple ? "list" : "board");
     open(id);
   };
+  // A row on the Board opens its deal above the board and leaves the board's status alone (pre-Zoom review 2026-12-01:
+  // through goTo, a won deal opened from "All" set the tab, which narrowed the board to Won and dropped the rest).
+  const openFromBoard = (id: string) => open(id);
+  // A deal opened by link (?p=, e.g. a to-do on Today) on the list: show the tab that holds it, once per deal, so a
+  // closed deal's panel opens instead of nothing (pre-Zoom review 2026-12-01).
+  const tabSetFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!simple || !selected || tabSetFor.current === selected) return;
+    const p = data?.prospects.find((x) => x.id === selected);
+    if (!p) return;
+    tabSetFor.current = selected;
+    setTab(p.status);
+  }, [simple, selected, data]);
   // A deal opened from low on a long Board opens above it — bring it into view (P1 review).
   useEffect(() => {
     if (view === "board" && selected) panelRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
@@ -256,13 +269,17 @@ export function RemotePipeline() {
               </button>
             ))}
           </div>}
-          <button type="button" onClick={() => setAdding((v) => !v)} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black">
-            <Plus className="h-3.5 w-3.5" aria-hidden /> New prospect
-          </button>
+          {/* A new prospect is always the caller's own (the server adds it to their pipeline), so it's offered on "mine"
+              only — on a rep's or the team's pipeline it vanished into the manager's own (pre-Zoom review 2026-12-01). */}
+          {whose === "mine" && (
+            <button type="button" onClick={() => setAdding((v) => !v)} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black">
+              <Plus className="h-3.5 w-3.5" aria-hidden /> New prospect
+            </button>
+          )}
         </div>
       </div>
 
-      {adding && <NewProspect onDone={(id) => { setAdding(false); void load(); if (id) open(id); }} />}
+      {adding && whose === "mine" && <NewProspect onDone={(id) => { setAdding(false); void load(); if (id) open(id); }} />}
 
       {/* One datalist of the sources already used in this pipeline, for every source box on the page. */}
       <datalist id="lead-sources">{sourcesInUse(data?.prospects ?? []).map((s) => <option key={s} value={s} />)}</datalist>
@@ -286,7 +303,7 @@ export function RemotePipeline() {
               </section>
             )}
             {stagesFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s stage list; stages are grouped by name.</p>}
-            <DealBoard key={whose} deals={data.prospects} stages={stages} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={goTo} repName={whose !== "mine" ? nameOf : null} today={today()} status={tab} statusNonce={tileNonce} onStatusChange={(st) => { setBoardStatus(st); if (st) setTab(st); }} />
+            <DealBoard key={whose} deals={data.prospects} stages={stages} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={openFromBoard} repName={whose !== "mine" ? nameOf : null} today={today()} status={tab} statusNonce={tileNonce} onStatusChange={(st) => { setBoardStatus(st); if (st) setTab(st); }} />
             {/* 0395: deals you co-own, read only — on the Board now that the List is folded into it. */}
             {whose === "mine" && (data.coOwned?.length ?? 0) > 0 && (
               <section aria-label="Deals you co-own" className="rounded-xl border border-dashed border-default p-2">
