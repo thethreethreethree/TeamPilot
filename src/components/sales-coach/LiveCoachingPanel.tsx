@@ -186,12 +186,17 @@ export function LiveCoachingPanel({
   // EXACTLY ONCE (onRecordingSaved is often an inline callback with a new identity each render). If there is no
   // blob to persist (recorder unavailable), persistedBlobRef stays null and we don't wait on it.
   const savedFiredRef = useRef(false);
+  // Phone/video (pre-Zoom review 2026-12-01): the call's lines are already saved by the 4 s flush, and /finalize — which
+  // writes the review and score, and checks nothing about the call's status — keeps running on the server. So naming
+  // opens as soon as Stop's finalize is SENT, not after the whole review (often a minute of waiting). Door sessions
+  // keep waiting: their next page is the After-Pitch review itself.
+  const readyToName = transcriptSaved || (remoteCall && finalizing);
   useEffect(() => {
-    if (!transcriptSaved || savedFiredRef.current) return;
+    if (!readyToName || savedFiredRef.current) return;
     if (persistedBlobRef.current && !persistSettledRef.current) return; // still saving the audio — wait
     savedFiredRef.current = true;
     onRecordingSaved?.();
-  }, [transcriptSaved, savingState, onRecordingSaved]);
+  }, [readyToName, savingState, onRecordingSaved]);
 
   // ── In-call dead-feed DETECTION (founder priority 2026-08-12 #2, proactive half) ────────────────────────────
   // If the live session has been recording for a while and NOTHING has been transcribed at all (no committed

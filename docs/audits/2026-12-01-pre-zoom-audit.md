@@ -40,6 +40,25 @@ Traced in code: Today → Start session (Online video) → the call page → fin
   Today. Left as the founder specified ("That's it. Nothing else"); flagged.
 - 🟨 Layouts not yet seen by eye in a signed-in browser — the Zoom test is the first look.
 
+## Layer 4b — Independent review of the rep's Zoom path (2026-12-01)
+A fresh reviewer, given the code and not this audit's conclusions, traced Start session → live → Stop → finalize →
+the finished page. Each finding was re-traced in code before acting.
+- 🟥→✅ [OBSERVED] **A false "didn't capture" on every normal Stop.** /finalize answers only after the engines and the
+  pitch score (often a minute); until then the panel showed "Live transcription didn't capture this call" and a
+  Recover button. Now: "Saving your call and writing its review" while it runs (2e4c9c95; a render test fails with
+  the guard removed).
+- 🟥→✅ [OBSERVED] **Calls past ~25-30 minutes never finalized.** A keepalive body over 64 KB is refused by the
+  browser even with the tab open; keepalive is now used only when it fits (2e4c9c95). No unit test (OPEN.md).
+- 🟨→✅ [OBSERVED] **The words in progress at Stop were dropped.** On phone/video each side's partial becomes a final
+  line (e2952973). In person left open: one mic, speaker unknown.
+- 🟨→✅ [OBSERVED] **Recover could pay for a transcription the label step refuses.** One shared rule
+  (hasCanonicalTranscript) now guards re-transcribe and upload before they pay.
+- 🟨 [INFERRED] **Speaker echo.** Through laptop speakers the rep's mic hears the prospect; their words would be saved
+  twice. The start hint now says to wear headphones; nothing detects it.
+- ✅ Also from this audit: objection and smart-tracker reads run beside the coaching (15976997) and on the
+  non-reasoning model (c5be78ee), the class that left long-call answers empty in July and August.
+- Ruled out by the reviewer: sequence collisions between the two sides, speaker mislabels at finalize.
+
 ## Records
 - 🟥→✅ FIXED: OPEN.md stopped at revenue phase 13. Residuals from RSS phases 14–18 and both founder-edit batches lived
   only in their build records. Copied in (15 lines; one closed: Start Knocking).
@@ -52,5 +71,9 @@ Traced in code: Today → Start session (Online video) → the call page → fin
 | Z3 | 🟨 open | layouts not seen by eye | OPEN.md |
 | Z4 | 🟨 open | objection "handled" unchecked against a sample | OPEN.md |
 | Z5 | 🟨 founder | D11 sharing, sandbox email, privacy page provider wording | OPEN.md |
+| Z6 | ✅ FIXED | false "didn't capture" after Stop; long calls never finalized | 2e4c9c95 |
+| Z7 | ✅ FIXED | last words dropped at Stop (phone/video) | e2952973 |
+| Z8 | ✅ FIXED | paid re-transcription over an existing transcript | shared rule |
+| Z9 | 🟨 open | speaker echo — hint only, no detection | OPEN.md |
 
 Not opened: none of the founder's private reference folders or PDFs. No image, icon or graphic asset.

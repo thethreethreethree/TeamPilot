@@ -70,4 +70,18 @@ describe("LiveCoachingPanel after Stop", () => {
     await screen.findByText(/didn.t (capture|save)/); // after the recording's own save settles
     expect(container.textContent).toContain("RECOVER-BOX");
   });
+
+  it("phone/video: naming opens as soon as the finalize is sent — not after the whole review", () => {
+    const onRecordingSaved = vi.fn();
+    hook.state = { ...base, finalizing: true };
+    render(<LiveCoachingPanel sessionId="s1" context="video" active onRecordingSaved={onRecordingSaved} />);
+    expect(onRecordingSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("door (in person): naming still waits for the saved transcript — the next page is the review itself", () => {
+    const onRecordingSaved = vi.fn();
+    hook.state = { ...base, finalizing: true };
+    render(<LiveCoachingPanel sessionId="s1" context="in_person" active onRecordingSaved={onRecordingSaved} />);
+    expect(onRecordingSaved).not.toHaveBeenCalled();
+  });
 });

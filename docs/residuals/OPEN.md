@@ -834,8 +834,8 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
 - [ ] 2026-12-01 · pre-Zoom review · on video through laptop speakers the rep's mic can also hear the prospect, whose
       words would then be saved twice (once as the rep's). Headphones avoid it — the start hint now says so
       (2026-12-01); nothing detects it yet. Watch for it in the first Zoom test.
-- [ ] 2026-12-01 · pre-Zoom review · after Stop the rep waits for the whole review (often a minute) before the naming
-      step opens; the panel now says it's saving instead of "didn't capture". Answering before the engines run would
-      need the pitch scorer to work after the reply.
+- [x] 2026-12-01 · pre-Zoom review · after Stop the rep waited for the whole review (often a minute) before the naming
+      step opened — FIXED 2026-12-01 for phone/video: naming opens once Stop's finalize is sent (the lines are already
+      saved; finalize checks nothing about the call's status). Door sessions still wait — their next page is the review.
 - [ ] 2026-12-01 · pre-Zoom review · the keepalive size switch on Stop (calls over ~25-30 minutes) has no test; the
       Stop path in useLiveCoaching isn't unit-tested.
