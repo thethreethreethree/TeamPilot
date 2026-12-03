@@ -115,3 +115,39 @@ describe("snooze", () => {
     expect(applyAction("active", 1, 2, "snooze")).toEqual({ state: "active", stepIndex: 1 });
   });
 });
+
+import { stepStats, STEP_PEOPLE_CAP } from "../flows";
+/** Phase 20c (F26.9): per-step counts are activities; each count lists the people behind it, each once, up to 200. */
+describe("stepStats", () => {
+  const steps = [
+    { kind: "email" as const, delay: { amount: 0, unit: "hours" as const }, title: "Mail" },
+    { kind: "call" as const, delay: { amount: 1, unit: "business_days" as const }, title: "Call" },
+  ];
+  it("counts activities per step, with the people behind each count", () => {
+    const s = stepStats(steps, [
+      { enrolmentId: "a", stepIndex: 0, action: "complete_step", outcome: null },
+      { enrolmentId: "b", stepIndex: 0, action: "skip_step", outcome: null },
+      { enrolmentId: "a", stepIndex: 1, action: "complete_step", outcome: "follow_up" },
+      { enrolmentId: "a", stepIndex: 1, action: "complete_step", outcome: "busy" },
+      { enrolmentId: "c", stepIndex: 1, action: "meeting_booked", outcome: "meeting_booked" },
+      { enrolmentId: "d", stepIndex: 1, action: "replied", outcome: null },
+      { enrolmentId: "e", stepIndex: 1, action: "snooze", outcome: null },
+      { enrolmentId: "z", stepIndex: 7, action: "complete_step", outcome: null }, // a step the flow doesn't have
+    ]);
+    expect(s[0]).toMatchObject({ index: 0, kind: "email", done: 1, skipped: 1, calls: 0, connectRate: null });
+    expect(s[0]!.people.done.ids).toEqual(["a"]);
+    expect(s[0]!.people.skipped.ids).toEqual(["b"]);
+    expect(s[1]).toMatchObject({ done: 3, calls: 3, connected: 2, meetings: 1, replied: 1 });
+    expect(s[1]!.connectRate).toBeCloseTo(2 / 3);
+    expect(s[1]!.people.done.ids).toEqual(["a", "c"]); // two activities by "a", listed once
+    expect(s[1]!.people.connected.ids).toEqual(["a", "c"]);
+    expect(s[1]!.people.replied.ids).toEqual(["d"]);
+  });
+  it("lists at most 200 people per count and says the list was cut", () => {
+    const acts = Array.from({ length: STEP_PEOPLE_CAP + 5 }, (_, i) => ({ enrolmentId: `p${i}`, stepIndex: 0, action: "skip_step" as const, outcome: null }));
+    const s = stepStats(steps, acts);
+    expect(s[0]!.skipped).toBe(STEP_PEOPLE_CAP + 5);
+    expect(s[0]!.people.skipped.ids).toHaveLength(STEP_PEOPLE_CAP);
+    expect(s[0]!.people.skipped.more).toBe(true);
+  });
+});

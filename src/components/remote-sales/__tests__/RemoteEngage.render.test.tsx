@@ -76,3 +76,42 @@ describe("Engage → Today", () => {
   });
 });
 
+
+/** Phase 20c (F26.9): a flow opens to its steps; a count opens the people behind it, each linking their deal. */
+describe("Engage → Analytics, step by step", () => {
+  it("opens a flow's steps and the people who skipped a step", async () => {
+    const steps = {
+      flow: { name: "After the call" },
+      steps: [{
+        index: 1, kind: "email", title: "Mail", done: 2, skipped: 1, calls: 0, connected: 0, connectRate: null, meetings: 0, replied: 0, optedOut: 0,
+        people: { done: { people: [], more: false }, skipped: { people: [{ enrolmentId: "e2", contactName: "Ravi Patel", prospectId: "d2", dealName: "Beta" }], more: false }, connected: { people: [], more: false }, meetings: { people: [], more: false }, replied: { people: [], more: false }, opted_out: { people: [], more: false } },
+      }],
+    };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const u = String(url);
+      if (u.includes("/stats/steps")) return new Response(JSON.stringify(steps));
+      if (u.includes("/engage/stats")) return new Response(JSON.stringify({ byFlow: [{ key: "f1", name: "After the call", people: 3, stepsDone: 2, emails: 2, calls: 0, connectRate: null, meetings: 0, replies: 0, optOuts: 0 }], byRep: [], viewerId: "me" }));
+      if (u.includes("/api/team")) return new Response(JSON.stringify({ members: [] }));
+      return new Response(JSON.stringify({ items: [], outcomes: [], viewerId: "me", flows: [] }));
+    }));
+    render(<RemoteEngage />);
+    fireEvent.click(screen.getByRole("tab", { name: /analytics/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /After the call/ }));
+    expect(await screen.findByText(/After the call — step by step/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Skipped at step 2: 1 — show who/ }));
+    expect(screen.getByText(/Skipped at step 2 — 1 person/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Beta" }).getAttribute("href")).toBe("/dashboard/remote-sales/pipeline?p=d2");
+  });
+  it("a failed step read says so", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const u = String(url);
+      if (u.includes("/stats/steps")) return new Response("{}", { status: 500 });
+      if (u.includes("/engage/stats")) return new Response(JSON.stringify({ byFlow: [{ key: "f1", name: "After the call", people: 1, stepsDone: 0, emails: 0, calls: 0, connectRate: null, meetings: 0, replies: 0, optOuts: 0 }], byRep: [], viewerId: "me" }));
+      return new Response(JSON.stringify({ members: [], items: [], outcomes: [] }));
+    }));
+    render(<RemoteEngage />);
+    fireEvent.click(screen.getByRole("tab", { name: /analytics/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /After the call/ }));
+    expect(await screen.findByText(/Couldn.t load this flow.s steps/)).toBeTruthy();
+  });
+});

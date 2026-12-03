@@ -292,6 +292,101 @@ function FlowEditor({ canCompany, onSaved, onCancel }: { canCompany: boolean; on
   );
 }
 
+const MEASURES = [
+  { key: "done", label: "Done" },
+  { key: "skipped", label: "Skipped" },
+  { key: "connected", label: "Connected" },
+  { key: "meetings", label: "Meetings" },
+  { key: "replied", label: "Replies" },
+  { key: "opted_out", label: "Opt-outs" },
+] as const;
+type Person = { enrolmentId: string; contactName: string | null; prospectId: string; dealName: string | null };
+type StepStatRow = {
+  index: number; kind: Step["kind"]; title: string; done: number; skipped: number; calls: number; connected: number; connectRate: number | null; meetings: number; replied: number; optedOut: number;
+  people: Record<(typeof MEASURES)[number]["key"], { people: Person[]; more: boolean }>;
+};
+/**
+ * One flow, step by step (Phase 20c; Gong F26.9): counts are activities, not people (two calls to one person count
+ * twice); each count opens the people behind it, each once, up to 200, with their deal. Same scope as the flow row.
+ */
+function FlowSteps({ flowId, days }: { flowId: string; days: 30 | 90 }) {
+  const [data, setData] = useState<{ flow: { name: string }; steps: StepStatRow[] } | "failed" | null>(null);
+  const [drill, setDrill] = useState<{ step: number; measure: (typeof MEASURES)[number]["key"] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/coach/remote/engage/stats/steps?flowId=${flowId}&days=${days}`, { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const j = await r.json();
+        if (live) setData(j);
+      })
+      .catch(() => live && setData("failed"));
+    return () => {
+      live = false;
+    };
+  }, [flowId, days]);
+  if (data === "failed") return <p role="alert" className="text-xs text-secondary">Couldn&apos;t load this flow&apos;s steps. Refresh to try again.</p>;
+  if (!data) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading steps…</p>;
+  const count = (r: StepStatRow, m: (typeof MEASURES)[number]["key"]) =>
+    m === "done" ? r.done : m === "skipped" ? r.skipped : m === "connected" ? r.connected : m === "meetings" ? r.meetings : m === "replied" ? r.replied : r.optedOut;
+  const shown = drill ? data.steps.find((x) => x.index === drill.step)?.people[drill.measure] : null;
+  return (
+    <section aria-label={`Steps of ${data.flow.name}`} className="space-y-2 rounded-xl border border-default bg-surface p-3">
+      <h3 className="text-xs font-semibold text-primary">{data.flow.name} — step by step</h3>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[36rem] text-left text-xs">
+          <thead className="text-[10px] uppercase tracking-wide text-muted">
+            <tr>
+              <th className="px-2 py-1.5 font-medium">Step</th>
+              {MEASURES.map((m) => <th key={m.key} className="px-2 py-1.5 text-right font-medium">{m.label}</th>)}
+              <th className="px-2 py-1.5 text-right font-medium" title="Connected outcomes ÷ calls with an outcome">Connect rate</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.steps.map((r) => (
+              <tr key={r.index} className="border-t border-default">
+                <td className="px-2 py-1.5 text-primary">{r.index + 1}. {r.title} <span className="text-[10px] text-muted">({r.kind})</span></td>
+                {MEASURES.map((m) => {
+                  const n = count(r, m.key);
+                  const on = drill?.step === r.index && drill.measure === m.key;
+                  return (
+                    <td key={m.key} className="px-2 py-1.5 text-right tabular-nums">
+                      {n === 0 || (m.key === "connected" && r.kind !== "call") ? (
+                        <span className="text-muted">{m.key === "connected" && r.kind !== "call" ? "—" : 0}</span>
+                      ) : (
+                        <button type="button" aria-pressed={on} aria-label={`${m.label} at step ${r.index + 1}: ${n} — show who`} onClick={() => setDrill(on ? null : { step: r.index, measure: m.key })} className={`underline-offset-2 hover:underline ${on ? "font-semibold text-brand" : "text-primary"}`}>
+                          {n}
+                        </button>
+                      )}
+                    </td>
+                  );
+                })}
+                <td className="px-2 py-1.5 text-right tabular-nums text-secondary">{r.connectRate === null ? "—" : `${Math.round(r.connectRate * 100)}%`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {drill && shown && (
+        <div className="rounded-lg border border-default p-2">
+          <p className="text-[11px] font-semibold text-primary">
+            {MEASURES.find((m) => m.key === drill.measure)!.label} at step {drill.step + 1} — {shown.people.length} {shown.people.length === 1 ? "person" : "people"}
+          </p>
+          <ul className="mt-1 space-y-0.5">
+            {shown.people.map((p) => (
+              <li key={p.enrolmentId} className="text-[11px] text-secondary">
+                {p.contactName ?? "Someone"} · <Link href={`/dashboard/remote-sales/pipeline?p=${p.prospectId}`} className="text-brand hover:underline">{p.dealName ?? "a deal"}</Link>
+              </li>
+            ))}
+          </ul>
+          {shown.more && <p className="mt-1 text-[11px] text-muted">Showing the first 200.</p>}
+        </div>
+      )}
+      <p className="text-[11px] text-muted">Counts are actions in the last {days} days — two calls to one person count twice; each person is listed once.</p>
+    </section>
+  );
+}
+
 type StatRow = { key: string; name?: string; people: number; stepsDone: number; emails: number; calls: number; connectRate: number | null; meetings: number; replies: number; optOuts: number };
 /** Engage → Analytics (plan E2; Gong F26.7–F26.9): per flow and per rep, over 30 or 90 days. */
 function Analytics() {
@@ -299,6 +394,7 @@ function Analytics() {
   const [data, setData] = useState<{ byFlow: StatRow[]; byRep: StatRow[]; viewerId: string } | null>(null);
   const [failed, setFailed] = useState(false);
   const [names, setNames] = useState<Map<string, string>>(new Map());
+  const [openFlow, setOpenFlow] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     setData(null);
@@ -339,7 +435,15 @@ function Analytics() {
         <tbody>
           {rows.map((r) => (
             <tr key={r.key} className="border-t border-default">
-              <td className="px-3 py-2 text-primary">{label(r)}</td>
+              <td className="px-3 py-2 text-primary">
+                {title === "Flow" ? (
+                  <button type="button" aria-expanded={openFlow === r.key} onClick={() => setOpenFlow(openFlow === r.key ? null : r.key)} className="text-left hover:underline">
+                    {label(r)} <span className="text-[10px] text-brand">{openFlow === r.key ? "Hide steps" : "Steps"}</span>
+                  </button>
+                ) : (
+                  label(r)
+                )}
+              </td>
               <td className="px-3 py-2 text-right tabular-nums text-secondary">{r.people}</td>
               <td className="px-3 py-2 text-right tabular-nums text-secondary">{r.stepsDone}</td>
               <td className="px-3 py-2 text-right tabular-nums text-secondary">{r.emails}</td>
@@ -368,6 +472,7 @@ function Analytics() {
       ) : (
         <>
           {table("Flow", data.byFlow, (r) => r.name ?? "A flow")}
+          {openFlow && <FlowSteps key={`${openFlow}-${days}`} flowId={openFlow} days={days} />}
           {table("Rep", data.byRep, (r) => (r.key === data.viewerId ? "You" : names.get(r.key) ?? "A rep"))}
           <p className="text-[11px] text-muted">Steps, calls and outcomes in the last {days} days; people counts everyone ever enrolled. Connect rate counts calls with an outcome.</p>
         </>

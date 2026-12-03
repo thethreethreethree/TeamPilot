@@ -180,3 +180,80 @@ export function engageStats(acts: StatActivity[], enrolments: Array<{ id: string
   }
   return [...rows.values()].map(({ outcomes, ...r }) => ({ ...r, connectRate: connectRate(outcomes) })).sort((a, b) => b.people - a.people || a.key.localeCompare(b.key));
 }
+
+// ── Step analytics (RSS Phase 20c; Gong F26.9: step-level metrics count activities, not people; drill to ≤200) ────────
+export const STEP_MEASURES = ["done", "skipped", "connected", "meetings", "replied", "opted_out"] as const;
+export type StepMeasure = (typeof STEP_MEASURES)[number];
+export const STEP_PEOPLE_CAP = 200;
+export type StepStat = {
+  index: number;
+  kind: StepKind;
+  title: string;
+  done: number;
+  skipped: number;
+  /** Call steps logged with an outcome; connectRate is connected ÷ that. */
+  calls: number;
+  connected: number;
+  connectRate: number | null;
+  meetings: number;
+  replied: number;
+  optedOut: number;
+  /** Per measure, the enrolments behind the count (each once, up to STEP_PEOPLE_CAP), and whether the list was cut. */
+  people: Record<StepMeasure, { ids: string[]; more: boolean }>;
+};
+
+/**
+ * Per step of one flow: what was done there, counting ACTIVITIES (two calls to one person on a step count twice, as
+ * Gong counts), and who is behind each count. "Done" counts the same moves engageStats counts as a step done, so the
+ * flow row and its steps agree. A snooze is not a step done. Pure.
+ */
+export function stepStats(steps: Step[], acts: Array<{ enrolmentId: string; stepIndex: number; action: EnrolAction; outcome: string | null }>): StepStat[] {
+  const rows: StepStat[] = steps.map((s, index) => ({
+    index, kind: s.kind, title: s.title, done: 0, skipped: 0, calls: 0, connected: 0, connectRate: null, meetings: 0, replied: 0, optedOut: 0,
+    people: Object.fromEntries(STEP_MEASURES.map((m) => [m, { ids: [], more: false }])) as unknown as StepStat["people"],
+  }));
+  const outcomes = rows.map(() => [] as string[]);
+  const seen = rows.map(() => new Map<StepMeasure, Set<string>>());
+  const add = (i: number, m: StepMeasure, id: string) => {
+    const set = seen[i]!.get(m) ?? seen[i]!.set(m, new Set()).get(m)!;
+    if (set.has(id)) return;
+    set.add(id);
+    const p = rows[i]!.people[m];
+    if (p.ids.length < STEP_PEOPLE_CAP) p.ids.push(id);
+    else p.more = true;
+  };
+  for (const a of acts) {
+    const r = rows[a.stepIndex];
+    if (!r) continue;
+    const i = a.stepIndex;
+    if (a.action === "complete_step" || a.action === "meeting_booked" || (a.action === "opted_out" && a.outcome)) {
+      r.done += 1;
+      add(i, "done", a.enrolmentId);
+    }
+    if (a.action === "skip_step") {
+      r.skipped += 1;
+      add(i, "skipped", a.enrolmentId);
+    }
+    if (a.outcome && r.kind === "call") {
+      outcomes[i]!.push(a.outcome);
+      r.calls += 1;
+      if (DEFAULT_OUTCOMES.find((o) => o.key === a.outcome)?.connected) {
+        r.connected += 1;
+        add(i, "connected", a.enrolmentId);
+      }
+    }
+    if (a.action === "meeting_booked") {
+      r.meetings += 1;
+      add(i, "meetings", a.enrolmentId);
+    }
+    if (a.action === "replied") {
+      r.replied += 1;
+      add(i, "replied", a.enrolmentId);
+    }
+    if (a.action === "opted_out") {
+      r.optedOut += 1;
+      add(i, "opted_out", a.enrolmentId);
+    }
+  }
+  return rows.map((r, i) => ({ ...r, connectRate: connectRate(outcomes[i]!) }));
+}
