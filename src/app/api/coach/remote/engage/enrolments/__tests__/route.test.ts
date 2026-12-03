@@ -64,4 +64,23 @@ describe("engage enrolments", () => {
     st.acts = [{ step_index: 0, action: "replied", created_at: "2026-11-25T10:00:00Z" }];
     expect((await post({ action: "step", enrolmentId: U, kind: "pause" })).status).toBe(409);
   });
+  it("a snooze is stored with its end time; it needs a length and only a snooze has one (0425)", async () => {
+    const before = Date.now();
+    expect((await post({ action: "step", enrolmentId: U, kind: "snooze", days: 3 })).status).toBe(200);
+    const row = st.inserts[0]!.row;
+    expect(row).toMatchObject({ action: "snooze", step_index: 0, note: null });
+    const until = Date.parse(String(row.snooze_until));
+    expect(until).toBeGreaterThanOrEqual(before + 3 * 86_400_000);
+    expect(until).toBeLessThan(before + 3 * 86_400_000 + 60_000);
+    expect((await post({ action: "step", enrolmentId: U, kind: "snooze" })).status).toBe(400);
+    expect((await post({ action: "step", enrolmentId: U, kind: "snooze", days: 30 })).status).toBe(400);
+    expect((await post({ action: "step", enrolmentId: U, kind: "skip_step", days: 1 })).status).toBe(400);
+    expect(st.inserts).toHaveLength(1);
+  });
+  it("a paused enrolment can't be snoozed (409)", async () => {
+    st.acts = [{ step_index: 0, action: "pause", created_at: "2026-11-24T11:00:00Z" }];
+    expect((await post({ action: "step", enrolmentId: U, kind: "snooze", days: 1 })).status).toBe(409);
+    expect(st.inserts).toEqual([]);
+  });
 });
+

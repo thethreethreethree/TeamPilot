@@ -83,3 +83,25 @@ describe("founder edits 2026-12-01 (M2): Start session at the bottom of Today", 
     expect(screen.queryByRole("heading", { name: "Yesterday" })).toBeNull();
   });
 });
+
+/** Phase 20a (Gong F26.3): Today is one list — the day's flow steps sit with its calls and deal to-dos. */
+describe("Today's flow steps", () => {
+  it("lists each flow step due today, linking to Engage; an overdue one says so", async () => {
+    respond({ ...DAY(PLAN), today: { calls: [], todos: [], steps: [
+      { enrolmentId: "e1", prospectId: "d1", contactName: "Sam Lee", dealName: "Acme", kind: "call", subject: "Call Sam", dueAt: "2026-11-30T15:00:00Z", overdue: true },
+      { enrolmentId: "e2", prospectId: "d2", contactName: null, dealName: "Beta", kind: "email", subject: "Following up, Ana", dueAt: "2026-11-30T16:00:00Z", overdue: false },
+    ] } });
+    render(<RemoteToday />);
+    const call = await screen.findByText("Call Sam");
+    expect(call.closest("a")!.getAttribute("href")).toBe("/dashboard/remote-sales/engage");
+    expect(screen.getByText(/Sam Lee · overdue/)).toBeTruthy();
+    expect(screen.getByText(/· Beta/)).toBeTruthy();
+    expect(screen.queryByText(/nothing due today/i)).toBeNull();
+  });
+  it("a failed step read says so — never 'nothing due today'", async () => {
+    respond({ ...DAY(PLAN), today: { calls: [], todos: [], steps: [], stepsFailed: true } });
+    render(<RemoteToday />);
+    expect(await screen.findByText(/Couldn.t read your flow steps right now/)).toBeTruthy();
+    expect(screen.queryByText(/nothing due today/i)).toBeNull();
+  });
+});

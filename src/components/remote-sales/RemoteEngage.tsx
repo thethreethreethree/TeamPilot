@@ -11,13 +11,15 @@ import { NEW_GRACE_DAYS, QUIET_DAYS } from "@/lib/coach/remote/dealRisk";
 /**
  * Remote Sales → Engage (plan E1, 0377; Gong M24 flows, F26.3 to-dos, M25 outcomes). Today: every step due across your
  * deals, oldest first — an email step opens in your own mail app (nothing is sent from here, plan E1), a call step
- * dials from your phone and asks how it went, a task is ticked off. Flows: the company's and your own, and an editor.
+ * dials from your phone and asks how it went, a task is ticked off. Any step can be snoozed a day, 3 days or a week (0425). Flows: the company's and your own, and an editor.
  */
 type Item = {
   enrolmentId: string; flowName: string; prospectId: string; dealName: string | null; contactName: string | null; contactTitle: string | null;
   contactEmail?: string | null; contactPhone?: string | null;
   state: "active" | "paused" | "finished" | "removed"; stepIndex: number; stepCount: number;
   step: (Step & { text: string; subject: string }) | null; dueAt: string | null; overdue: boolean;
+  /** 0425 (F26.3): put off until then; absent from an older server. */
+  snoozedUntil?: string | null;
 };
 type Flow = { id: string; name: string; isCompany: boolean; steps: Step[]; mine: boolean };
 
@@ -108,7 +110,9 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
     setBusy(true);
     setErr(null);
     try {
-      const r = await fetch("/api/coach/remote/engage/enrolments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "step", enrolmentId: item.enrolmentId, kind, ...(note.trim() ? { note: note.trim() } : {}), ...extra }) });
+      // A snooze carries no note: the note box is for what happened on the step, and the step hasn't happened.
+      const withNote = kind !== "snooze" && note.trim() ? { note: note.trim() } : {};
+      const r = await fetch("/api/coach/remote/engage/enrolments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "step", enrolmentId: item.enrolmentId, kind, ...withNote, ...extra }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
       onDone();
@@ -131,7 +135,7 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
             {item.contactName ?? "Someone"}{item.contactTitle ? ` · ${item.contactTitle}` : ""} · <Link href={`/dashboard/remote-sales/pipeline?p=${item.prospectId}`} className="hover:underline">{item.dealName ?? "a deal"}</Link> · {item.flowName}, step {item.stepIndex + 1} of {item.stepCount}
           </span>
         </span>
-        <span className={`text-[11px] ${item.overdue && item.state === "active" ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>{item.state === "paused" ? "Paused" : `Due ${when(item.dueAt)}`}</span>
+        <span className={`text-[11px] ${item.overdue && item.state === "active" ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>{item.state === "paused" ? "Paused" : item.snoozedUntil ? `Snoozed until ${when(item.snoozedUntil)}` : `Due ${when(item.dueAt)}`}</span>
       </div>
       {s?.text && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-base p-2 text-secondary">{s.text}</p>}
       {item.state === "active" && s && (
@@ -155,6 +159,18 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
           )}
           {s.kind === "task" && <button type="button" disabled={busy} onClick={() => void act("complete_step")} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">Done</button>}
           <input value={note} onChange={(e) => setNote(e.currentTarget.value)} maxLength={1000} placeholder="Note (optional)" aria-label="Note" className={`${field} min-w-0 flex-1`} />
+          <select
+            value=""
+            disabled={busy}
+            onChange={(e) => { const d = Number(e.currentTarget.value); if (d) void act("snooze", { days: d }); }}
+            aria-label="Snooze this step"
+            className={field}
+          >
+            <option value="">Snooze…</option>
+            <option value="1">Until tomorrow</option>
+            <option value="3">For 3 days</option>
+            <option value="7">For a week</option>
+          </select>
           <button type="button" disabled={busy} onClick={() => void act("skip_step")} title="Skip this step" aria-label="Skip this step" className="text-muted hover:text-primary"><SkipForward className="h-3.5 w-3.5" aria-hidden /></button>
           <button type="button" disabled={busy} onClick={() => void act("replied")} className="text-[11px] text-secondary hover:text-primary hover:underline">They replied</button>
           <button type="button" disabled={busy} onClick={() => void act("pause")} title="Pause" aria-label="Pause" className="text-muted hover:text-primary"><Pause className="h-3.5 w-3.5" aria-hidden /></button>

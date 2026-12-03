@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep1", companyId: "co1" })) }));
 vi.mock("@/lib/claude", () => ({ dayPlanCoach: vi.fn() }));
+vi.mock("@/lib/coach/remote/engage/today", () => ({ EngageReadError: class extends Error {}, listEngage: vi.fn(async () => []) }));
 vi.mock("@/lib/coach/remote/prospects", () => ({
   listProspects: vi.fn(async () => [
     { id: "d1", name: "Acme", status: "open", nextCallDate: "2026-12-02", nextTodo: null },

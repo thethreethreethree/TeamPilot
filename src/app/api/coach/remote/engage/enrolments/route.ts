@@ -17,13 +17,17 @@ import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
  *   POST { action: "step", enrolmentId, kind, outcome?, note? } — done / skipped / paused / resumed / removed / replied /
  *        meeting booked / opted out. A call step needs an outcome (F25.9); "Meeting booked" and "Asked not to be
  *        contacted" carry their effect on the enrolment (outcomeAction). The replay decides whether it applies.
+ *        kind "snooze" + days (1|3|7) puts the current step off until then (0425, F26.3).
  * Everything goes through the CALLER's client (0377's policies follow the deal's).
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const Kinds = ["complete_step", "skip_step", "pause", "resume", "remove", "replied", "meeting_booked", "opted_out"] as const;
+const Kinds = ["complete_step", "skip_step", "pause", "resume", "remove", "replied", "meeting_booked", "opted_out", "snooze"] as const;
 const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("enrol"), flowId: z.string().regex(UUID), prospectId: z.string().regex(UUID), contactId: z.string().regex(UUID) }),
-  z.object({ action: z.literal("step"), enrolmentId: z.string().regex(UUID), kind: z.enum(Kinds), outcome: z.string().regex(/^[a-z_]{1,40}$/).optional(), note: z.string().trim().max(1000).optional() }),
+  z.object({ action: z.literal("step"), enrolmentId: z.string().regex(UUID), kind: z.enum(Kinds), outcome: z.string().regex(/^[a-z_]{1,40}$/).optional(), note: z.string().trim().max(1000).optional(),
+    // 0425 (F26.3): a snooze names how long — 1, 3 or 7 days from now — and nothing else carries a length.
+    days: z.union([z.literal(1), z.literal(3), z.literal(7)]).optional() })
+    .refine((b) => (b.kind === "snooze") === (b.days !== undefined), { message: "A snooze needs a length (1, 3 or 7 days), and only a snooze has one." }),
 ]);
 
 export async function GET(req: NextRequest) {
@@ -82,11 +86,11 @@ export async function POST(req: NextRequest) {
   if (!en) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const [{ data: flow, error: fErr }, { data: acts, error: aErr }] = await Promise.all([
     db.from("engage_flows").select("steps").eq("id", en.flow_id).maybeSingle(),
-    db.from("engage_activities").select("step_index, action, created_at").eq("enrolment_id", en.id).order("id").limit(1000),
+    db.from("engage_activities").select("step_index, action, created_at, snooze_until").eq("enrolment_id", en.id).order("id").limit(1000),
   ]);
   if (fErr || aErr || !flow) return NextResponse.json({ error: "Couldn't load this flow." }, { status: 500 });
   const steps = flow.steps as Step[];
-  const history: Activity[] = ((acts ?? []) as Array<{ step_index: number; action: EnrolAction; created_at: string }>).map((a) => ({ stepIndex: a.step_index, action: a.action, createdAt: a.created_at }));
+  const history: Activity[] = ((acts ?? []) as Array<{ step_index: number; action: EnrolAction; created_at: string; snooze_until?: string | null }>).map((a) => ({ stepIndex: a.step_index, action: a.action, createdAt: a.created_at, snoozeUntil: a.snooze_until ?? null }));
   const now = replayEnrolment(steps, en.created_at, history);
   const step = steps[now.stepIndex];
   let kind: EnrolAction = body.kind;
@@ -105,6 +109,7 @@ export async function POST(req: NextRequest) {
   const { error } = await db.from("engage_activities").insert({
     company_id: en.company_id, enrolment_id: en.id, step_index: now.stepIndex, action: kind,
     outcome: body.outcome ?? null, note: body.note || null, actor_id: ctx.userId,
+    ...(kind === "snooze" ? { snooze_until: new Date(Date.now() + body.days! * 86_400_000).toISOString() } : {}),
   });
   if (error) {
     console.error(`[engage] step failed enrolment=${en.id}: ${error.message}`);

@@ -63,4 +63,16 @@ describe("Engage → Today", () => {
     render(<RemoteEngage />);
     expect(await screen.findByText(/Nothing to do yet/)).toBeTruthy();
   });
+  it("Snooze sends the length and no note; a snoozed step says until when (0425, F26.3)", async () => {
+    const posts = serve([item({})]);
+    render(<RemoteEngage />);
+    fireEvent.change(await screen.findByLabelText("Note"), { target: { value: "left a message" } });
+    fireEvent.change(screen.getByLabelText("Snooze this step"), { target: { value: "3" } });
+    await waitFor(() => expect(posts).toContainEqual({ action: "step", enrolmentId: "e1", kind: "snooze", days: 3 }));
+    cleanup();
+    serve([item({ overdue: false, dueAt: "2026-12-10T09:00:00Z", snoozedUntil: "2026-12-10T09:00:00Z" })]);
+    render(<RemoteEngage />);
+    expect(await screen.findByText(/^Snoozed until /)).toBeTruthy();
+  });
 });
+

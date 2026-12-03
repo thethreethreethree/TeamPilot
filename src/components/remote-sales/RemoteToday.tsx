@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, CalendarClock, Loader2, Target } from "lucide-react";
+import { AlertCircle, CalendarClock, ListChecks, Loader2, Mail, Phone, Target } from "lucide-react";
 import { outcomeLabel } from "@/lib/coach/v5/outcomeLabels";
 import { RepRoutine } from "./RepRoutine";
 import { StartSessionPanel } from "@/components/sales-coach/StartSessionPanel";
@@ -17,7 +17,7 @@ import { markTodaySeen } from "@/lib/coach/remote/todayShown";
  *   An open-format read of yesterday — counted from the record (calls, average score, outcomes), never written by AI.
  *
  * The pipeline feeds it too: calls scheduled for today and to-dos due or overdue, so the plan starts from what the
- * rep already committed to. The plan is the rep's own; no manager reads it (0303). Below the plan, "Your coaching this
+ * rep already committed to — and (Phase 20a, Gong F26.3) the rep's Engage flow steps due today, so it is one list. The plan is the rep's own; no manager reads it (0303). Below the plan, "Your coaching this
  * week" (RepRoutine, 2026-11-23): practice due, feedback answered, calls without a note.
  */
 type Plan = { dump?: string; items: Array<{ time: string | null; what: string }>; needleMovers: string[]; createdAt?: string };
@@ -25,7 +25,10 @@ type DayRes = {
   available?: boolean;
   plan: Plan | null;
   yesterday: { calls: number; scored: number; averageScore: number | null; outcomes: Record<string, number> };
-  today: { calls: Array<{ id: string; name: string | null }>; todos: Array<{ prospectId: string; name: string | null; title: string; due: string | null; overdue: boolean }>; pipelineFailed?: boolean };
+  today: { calls: Array<{ id: string; name: string | null }>; todos: Array<{ prospectId: string; name: string | null; title: string; due: string | null; overdue: boolean }>; pipelineFailed?: boolean;
+    /** Phase 20a: flow steps due by the end of the day. Absent = an older server; stepsFailed = couldn't be read (said so). */
+    steps?: Array<{ enrolmentId: string; prospectId: string; contactName: string | null; dealName: string | null; kind: string; subject: string; dueAt: string; overdue: boolean }>;
+    stepsFailed?: boolean };
   /** Founder edits 2026-11-30 (E6): null = couldn't be read (said so); absent = an older server. */
   yesterdayMetrics?: { scored: number; skills: Array<{ key: string; label: string; score: number | null; calls: number }> } | null;
   nextMeeting?: { prospectId: string; name: string | null; date: string; agenda: string[]; bringUp: string[] } | null | "failed";
@@ -194,7 +197,7 @@ export function RemoteToday() {
             <h3 className="mb-2 text-sm font-semibold text-primary">From your pipeline</h3>
             {d.today.pipelineFailed ? (
               <p className="text-xs text-muted">Couldn&apos;t read your pipeline right now.</p>
-            ) : d.today.calls.length === 0 && d.today.todos.length === 0 ? (
+            ) : d.today.calls.length === 0 && d.today.todos.length === 0 && (d.today.steps ?? []).length === 0 && !d.today.stepsFailed ? (
               <p className="text-xs text-secondary">
                 No calls scheduled and nothing due today. <Link href="/dashboard/remote-sales/pipeline" className="underline">Open your pipeline</Link>.
               </p>
@@ -216,8 +219,21 @@ export function RemoteToday() {
                     </Link>
                   </li>
                 ))}
+                {(d.today.steps ?? []).map((st) => {
+                  const Icon = st.kind === "email" ? Mail : st.kind === "call" ? Phone : ListChecks;
+                  return (
+                    <li key={st.enrolmentId}>
+                      <Link href="/dashboard/remote-sales/engage" className={`flex items-center gap-2 hover:underline ${st.overdue ? "text-amber-700 dark:text-amber-300" : "text-primary"}`}>
+                        <Icon className="h-4 w-4" aria-hidden />
+                        {st.subject}
+                        <span className="text-[11px] text-muted">· {st.contactName ?? st.dealName ?? "a flow step"}{st.overdue ? " · overdue" : ""}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
               </ul>
             )}
+            {d.today.stepsFailed && <p className="mt-2 text-xs text-muted">Couldn&apos;t read your flow steps right now — they&apos;re on <Link href="/dashboard/remote-sales/engage" className="underline">Engage</Link>.</p>}
           </section>
 
           {/* Founder edits 2026-11-30 (E6): "Label it Yesterday's Metrics." Team feedback 2026-12-01 (video, V2): the separate

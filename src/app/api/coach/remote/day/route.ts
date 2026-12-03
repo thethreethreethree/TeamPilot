@@ -9,13 +9,16 @@ import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { dayPlanCoach } from "@/lib/claude";
 import { clampOffset, DAY_PLAN_SYSTEM, dayBounds, parseDayPlan, prevDay, summariseYesterday } from "@/lib/coach/remote/macroMode";
 import { listProspects } from "@/lib/coach/remote/prospects";
+import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
 import { meetingFocus, nextBookedCall, skillScores, YESTERDAY_SKILLS } from "@/lib/coach/remote/yesterdayMetrics";
 
 export const maxDuration = 60;
 
 /**
  * /api/coach/remote/day?day=YYYY-MM-DD — Macro Mode's daily brain dump (MACRO-MODE-SPEC, 0303).
- *   GET  → { plan: null | { dump, items, needleMovers, createdAt }, yesterday, today: { calls, todos } }
+ *   GET  → { plan: null | { dump, items, needleMovers, createdAt }, yesterday, today: { calls, todos, steps } }
+ *          `steps` (RSS Phase 20a; Gong F26.3 one to-do list): the rep's own Engage flow steps due by the end of their
+ *          day, so Today is one list — calls, deal to-dos and flow steps. A failed read is `stepsFailed`, never "none".
  *   POST { day, dump } → organize what the rep wrote into a plan (their items only; two needle movers) and keep it.
  * The day is the REP's calendar day, sent by their browser — the server's UTC date would start "today" at the wrong
  * hour for most reps. Yesterday's numbers are counted from the record, never written by a model. The plan is the
@@ -63,6 +66,22 @@ export async function GET(req: NextRequest) {
   const todos = (prospects ?? [])
     .filter((p) => p.nextTodo && (p.nextTodo.due === null || p.nextTodo.due <= day.data))
     .map((p) => ({ prospectId: p.id, name: p.name, title: p.nextTodo!.title, due: p.nextTodo!.due, overdue: !!p.nextTodo!.due && p.nextTodo!.due < day.data }));
+
+  // Phase 20a: the rep's own flow steps due by the end of their day (listEngage replays each enrolment; read through
+  // the rep's own client, so only their enrolments). Paused and ended enrolments have no due step.
+  const [, dayEnd] = dayBounds(day.data, offset);
+  let steps: Array<{ enrolmentId: string; prospectId: string; contactName: string | null; dealName: string | null; kind: string; subject: string; dueAt: string; overdue: boolean }> = [];
+  let stepsFailed = false;
+  try {
+    steps = (await listEngage(db, { repId: ctx.userId }))
+      .filter((i) => i.state === "active" && i.step && i.dueAt && i.dueAt < dayEnd)
+      .sort((a, b) => a.dueAt!.localeCompare(b.dueAt!))
+      .map((i) => ({ enrolmentId: i.enrolmentId, prospectId: i.prospectId, contactName: i.contactName, dealName: i.dealName, kind: i.step!.kind, subject: i.step!.subject, dueAt: i.dueAt!, overdue: i.overdue }));
+  } catch (e) {
+    if (!(e instanceof EngageReadError)) throw e;
+    console.error(`[day] flow steps read failed user=${ctx.userId}: ${e.message}`);
+    stepsFailed = true;
+  }
 
   // Founder edits 2026-11-30 (E6): Yesterday's Metrics — five skills out of 100 from yesterday's scored calls, read
   // from the rubric elements they were graded on, through the rep's own access.
@@ -113,7 +132,7 @@ export async function GET(req: NextRequest) {
     available: !pErr,
     plan,
     yesterday: summariseYesterday((calls.data ?? []) as Array<{ outcome: string | null }>, (scores.data ?? []) as Array<{ total: number | null }>),
-    today: { calls: todayCalls, todos, pipelineFailed: prospects === null },
+    today: { calls: todayCalls, todos, steps, stepsFailed, pipelineFailed: prospects === null },
     yesterdayMetrics: metrics,
     nextMeeting,
   });

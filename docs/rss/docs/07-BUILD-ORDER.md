@@ -276,6 +276,24 @@ from the theme's own wording (never a customer's line) that the manager can edit
 **Looked at:** ask "Why do customers hesitate on price?", open the result, press Track this theme, then see the new
 tracker on Trackers.
 
+## Phase 20 — Engage to-dos & flows (founder picker 2026-12-03 "Engage to-dos & flows")
+
+From the gap scan: F26.3 (no snooze, no single list) and F26.9 (no step-level metrics, no drill to people) marked
+PARTIAL; re-checked against the code 2026-12-03 (no snooze, no step stats). Source: `BUILD-PLAN/reference/gong-teardown.json`.
+
+**20a — One list for the day (F26.3).** Today, the rep's first page, lists their Engage flow steps due by the end of
+their day beside the day's calls and deal to-dos, each opening Engage. A failed read says so, never "nothing due".
+**Looked at:** a flow step due today shows on Today under the day's calls.
+
+**20b — Snooze a step (0425, F26.3).** On Engage, a step can be snoozed until tomorrow, for 3 days or for a week. It is
+a row like every other move on an enrolment (append-only); the step then says "Snoozed until …" and drops off today's
+list, and doing the step ends the snooze. Snoozing never brings a step forward. **Looked at:** snooze a due step for 3
+days; it leaves Today and shows its new time on Engage.
+
+**20c — How each step performs (F26.9).** On Engage → Analytics, a flow opens to its steps: for each, how many were
+done, skipped, and (for calls) the connect rate, counting activities, not people; each count opens the people behind
+it (up to 200). **Looked at:** open a flow's steps and the people who skipped step 2.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

@@ -1,4 +1,4 @@
-import { test } from "vitest";
+import { test, describe, it, expect } from "vitest";
 import assert from "node:assert/strict";
 import { addBusinessDays, applyAction, checkSteps, connectRate, dueAfter, engageStats, fillTemplate, FlowError, outcomeAction, replayEnrolment } from "../flows";
 
@@ -71,4 +71,47 @@ test("engage stats: per flow, connect rate from outcomes, meetings and replies",
   if (!f || f.people !== 2 || f.stepsDone !== 3 || f.emails !== 1 || f.calls !== 2 || f.meetings !== 1 || f.replies !== 1 || f.connectRate !== 0.5) throw new Error(JSON.stringify(f));
   const byRep = engageStats(acts, en, "rep");
   if (byRep.length !== 2) throw new Error("rep rows");
+});
+
+/** 0425 (F26.3): a snooze puts the current step off; doing the step ends it; it never brings a step forward. */
+describe("snooze", () => {
+  const steps = [
+    { kind: "call" as const, delay: { amount: 0, unit: "hours" as const }, title: "Call" },
+    { kind: "email" as const, delay: { amount: 2, unit: "hours" as const }, title: "Mail" },
+  ];
+  const start = "2026-11-24T10:00:00.000Z";
+  it("makes the current step due at the snooze time", () => {
+    const r = replayEnrolment(steps, start, [{ stepIndex: 0, action: "snooze", createdAt: "2026-11-24T11:00:00Z", snoozeUntil: "2026-11-25T11:00:00Z" }]);
+    expect(r).toEqual({ state: "active", stepIndex: 0, dueAt: "2026-11-25T11:00:00.000Z", snoozedUntil: "2026-11-25T11:00:00.000Z" });
+  });
+  it("the latest snooze on the step wins", () => {
+    const r = replayEnrolment(steps, start, [
+      { stepIndex: 0, action: "snooze", createdAt: "2026-11-24T11:00:00Z", snoozeUntil: "2026-12-01T11:00:00Z" },
+      { stepIndex: 0, action: "snooze", createdAt: "2026-11-24T12:00:00Z", snoozeUntil: "2026-11-25T12:00:00Z" },
+    ]);
+    expect(r.dueAt).toBe("2026-11-25T12:00:00.000Z");
+  });
+  it("ends when the step is done: the next step is due on its own schedule", () => {
+    const r = replayEnrolment(steps, start, [
+      { stepIndex: 0, action: "snooze", createdAt: "2026-11-24T11:00:00Z", snoozeUntil: "2026-11-27T11:00:00Z" },
+      { stepIndex: 0, action: "complete_step", createdAt: "2026-11-25T09:00:00Z" },
+    ]);
+    expect(r).toEqual({ state: "active", stepIndex: 1, dueAt: "2026-11-25T11:00:00.000Z", snoozedUntil: null });
+  });
+  it("a snooze shorter than the wait changes nothing; one on a stale step is ignored", () => {
+    const short = replayEnrolment(steps, start, [
+      { stepIndex: 0, action: "complete_step", createdAt: "2026-11-25T09:00:00Z" },
+      { stepIndex: 1, action: "snooze", createdAt: "2026-11-25T09:30:00Z", snoozeUntil: "2026-11-25T10:00:00Z" },
+    ]);
+    expect(short).toMatchObject({ dueAt: "2026-11-25T11:00:00.000Z", snoozedUntil: null });
+    const stale = replayEnrolment(steps, start, [
+      { stepIndex: 0, action: "complete_step", createdAt: "2026-11-25T09:00:00Z" },
+      { stepIndex: 0, action: "snooze", createdAt: "2026-11-25T09:30:00Z", snoozeUntil: "2026-11-30T10:00:00Z" },
+    ]);
+    expect(stale.snoozedUntil).toBeNull();
+  });
+  it("only an active step can be snoozed", () => {
+    expect(() => applyAction("paused", 0, 2, "snooze")).toThrow(FlowError);
+    expect(applyAction("active", 1, 2, "snooze")).toEqual({ state: "active", stepIndex: 1 });
+  });
 });

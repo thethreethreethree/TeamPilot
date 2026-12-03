@@ -41,7 +41,7 @@ export function dueAfter(prevDoneIso: string, step: Step): string {
 
 // ── Enrolment states ────────────────────────────────────────────────────────────────────────────────────────────────
 export type EnrolState = "active" | "paused" | "finished" | "removed";
-export type EnrolAction = "complete_step" | "skip_step" | "pause" | "resume" | "remove" | "replied" | "meeting_booked" | "opted_out";
+export type EnrolAction = "complete_step" | "skip_step" | "pause" | "resume" | "remove" | "replied" | "meeting_booked" | "opted_out" | "snooze";
 
 /**
  * The rules (Gong's ruleset defaults, M24 F24.4, as one fixed set — plan E2): a reply or a booked meeting finishes the
@@ -62,6 +62,10 @@ export function applyAction(state: EnrolState, stepIndex: number, stepCount: num
     case "resume":
       if (state !== "paused") throw new FlowError("Only a paused enrolment can be resumed.");
       return { state: "active", stepIndex };
+    case "snooze":
+      // 0425 (F26.3): put off the current step; the state and step stay — the replay moves its due time.
+      if (state !== "active") throw new FlowError("Only an active step can be snoozed.");
+      return { state, stepIndex };
     case "replied":
     case "meeting_booked":
       return { state: "finished", stepIndex };
@@ -115,20 +119,26 @@ export function fillTemplate(text: string, v: { name?: string | null; company?: 
   return text.replace(/\{(first_name|name|company|deal)\}/g, (_, k: string) => map[k] || `[${k}]`);
 }
 
-export type Activity = { stepIndex: number; action: EnrolAction; createdAt: string };
+export type Activity = { stepIndex: number; action: EnrolAction; createdAt: string; /** 0425: set on a snooze only. */ snoozeUntil?: string | null };
 /**
  * Replay an enrolment's activities (oldest first) into its state, current step and when that step falls due. An
  * activity that doesn't apply where it lands is ignored (like the playbook's replay), so a double click can't skip two.
  */
-export function replayEnrolment(steps: Step[], startedAt: string, acts: Activity[]): { state: EnrolState; stepIndex: number; dueAt: string | null } {
+export function replayEnrolment(steps: Step[], startedAt: string, acts: Activity[]): { state: EnrolState; stepIndex: number; dueAt: string | null; snoozedUntil: string | null } {
   let state: EnrolState = "active";
   let stepIndex = 0;
   let base = startedAt;
+  // 0425 (F26.3): the latest snooze on the CURRENT step; moving to another step ends it.
+  let snooze: string | null = null;
   for (const a of acts) {
-    if (a.stepIndex !== stepIndex && (a.action === "complete_step" || a.action === "skip_step")) continue; // a stale step
+    if (a.stepIndex !== stepIndex && (a.action === "complete_step" || a.action === "skip_step" || a.action === "snooze")) continue; // a stale step
     try {
       const next = applyAction(state, stepIndex, steps.length, a.action);
-      if (next.stepIndex !== stepIndex) base = a.createdAt;
+      if (next.stepIndex !== stepIndex) {
+        base = a.createdAt;
+        snooze = null;
+      }
+      if (a.action === "snooze" && a.snoozeUntil && !Number.isNaN(Date.parse(a.snoozeUntil))) snooze = new Date(a.snoozeUntil).toISOString();
       state = next.state;
       stepIndex = next.stepIndex;
     } catch {
@@ -136,8 +146,15 @@ export function replayEnrolment(steps: Step[], startedAt: string, acts: Activity
     }
   }
   const step = steps[stepIndex];
-  return { state, stepIndex, dueAt: state === "active" && step ? dueAfter(base, step) : null };
+  if (state !== "active" || !step) return { state, stepIndex, dueAt: null, snoozedUntil: null };
+  const due = dueAfter(base, step);
+  // A snooze can only put a step off — never bring it forward (snoozing a step not yet due changes nothing).
+  const snoozed = snooze !== null && Date.parse(snooze) > Date.parse(due);
+  return { state, stepIndex, dueAt: snoozed ? snooze : due, snoozedUntil: snoozed ? snooze : null };
 }
+
+/** The snooze lengths a rep is offered (0425 allows up to 31 days). */
+export const SNOOZE_DAYS = [1, 3, 7] as const;
 
 // ── Analytics (plan E2; Gong F26.7–F26.9) ─────────────────────────────────────────────────────────────────────────
 export type StatActivity = { enrolmentId: string; flowId: string; repId: string; stepKind: StepKind | null; action: EnrolAction; outcome: string | null };

@@ -223,8 +223,8 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
     const [stepsRead, actsRead] = ens.length
       ? await Promise.all([
           admin.from("engage_flows").select("id, steps").eq("company_id", caller.companyId).in("id", flowIds),
-          fetchAllPagedResult<{ id: number; enrolment_id: string; step_index: number; action: string; created_at: string }>(
-            (f, t) => admin.from("engage_activities").select("id, enrolment_id, step_index, action, created_at").eq("company_id", caller.companyId).in("enrolment_id", ens.map((e) => e.id)).order("id").range(f, t),
+          fetchAllPagedResult<{ id: number; enrolment_id: string; step_index: number; action: string; created_at: string; snooze_until?: string | null }>(
+            (f, t) => admin.from("engage_activities").select("id, enrolment_id, step_index, action, created_at, snooze_until").eq("company_id", caller.companyId).in("enrolment_id", ens.map((e) => e.id)).order("id").range(f, t),
             { label: "api enrolment activities", maxRows: 50_000 },
           ),
         ])
@@ -232,7 +232,7 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
     if (stepsRead.error || actsRead.error) return done({ error: "Couldn't read flows." }, 500);
     const stepsOf = new Map(((stepsRead.data ?? []) as Array<{ id: string; steps: Step[] }>).map((f) => [String(f.id), f.steps ?? []]));
     const actsOf = new Map<string, Activity[]>();
-    for (const a of actsRead.data ?? []) actsOf.set(String(a.enrolment_id), [...(actsOf.get(String(a.enrolment_id)) ?? []), { stepIndex: a.step_index, action: a.action as Activity["action"], createdAt: a.created_at }]);
+    for (const a of actsRead.data ?? []) actsOf.set(String(a.enrolment_id), [...(actsOf.get(String(a.enrolment_id)) ?? []), { stepIndex: a.step_index, action: a.action as Activity["action"], createdAt: a.created_at, snoozeUntil: a.snooze_until ?? null }]);
     return done({
       flows: (flows.data ?? []).map((f) => ({ id: f.id, name: f.name, steps: f.steps, ownerId: f.owner_id, createdAt: f.created_at })),
       enrolments: ens.map((e) => {

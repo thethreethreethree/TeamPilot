@@ -29,6 +29,8 @@ export type TodayItem = {
   step: (Step & { text: string; subject: string }) | null;
   dueAt: string | null;
   overdue: boolean;
+  /** 0425: the step was put off until then (dueAt is that time); null when not snoozed. */
+  snoozedUntil: string | null;
 };
 
 export async function listEngage(db: SupabaseClient, opts: { repId?: string; prospectId?: string } = {}): Promise<TodayItem[]> {
@@ -75,13 +77,13 @@ export async function listEngage(db: SupabaseClient, opts: { repId?: string; pro
     for (const c of (data ?? []) as Array<{ id: string; name: string | null; title: string | null; account_id: string | null; email: string | null; phone: string | null }>) contacts.set(c.id, { name: c.name, title: c.title, accountId: c.account_id, email: c.email, phone: c.phone });
   }
   for (const ids of chunk(enrolments.map((e) => e.id))) {
-    let rows: Array<{ enrolment_id: string; step_index: number; action: Activity["action"]; created_at: string; id: number }>;
+    let rows: Array<{ enrolment_id: string; step_index: number; action: Activity["action"]; created_at: string; id: number; snooze_until: string | null }>;
     try {
-      rows = await fetchAllPaged((from, to) => db.from("engage_activities").select("id, enrolment_id, step_index, action, created_at").in("enrolment_id", ids).order("id").range(from, to), { label: "activities", maxRows: 200_000 });
+      rows = await fetchAllPaged((from, to) => db.from("engage_activities").select("id, enrolment_id, step_index, action, created_at, snooze_until").in("enrolment_id", ids).order("id").range(from, to), { label: "activities", maxRows: 200_000 });
     } catch (e) {
       throw new EngageReadError(e instanceof Error ? e.message : String(e));
     }
-    for (const a of rows) acts.set(a.enrolment_id, [...(acts.get(a.enrolment_id) ?? []), { stepIndex: a.step_index, action: a.action, createdAt: a.created_at }]);
+    for (const a of rows) acts.set(a.enrolment_id, [...(acts.get(a.enrolment_id) ?? []), { stepIndex: a.step_index, action: a.action, createdAt: a.created_at, snoozeUntil: a.snooze_until }]);
   }
   const now = Date.now();
   return enrolments.map((e) => {
@@ -111,6 +113,7 @@ export async function listEngage(db: SupabaseClient, opts: { repId?: string; pro
       step: raw && r.state !== "finished" && r.state !== "removed" ? { ...raw, subject: fillTemplate(raw.title, vars), text: fillTemplate(raw.body ?? "", vars) } : null,
       dueAt: r.dueAt,
       overdue: !!r.dueAt && Date.parse(r.dueAt) < now,
+      snoozedUntil: r.snoozedUntil,
     };
   });
 }
