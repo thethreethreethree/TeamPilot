@@ -26,7 +26,7 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
     const { data: s } = await admin.from("coaching_sessions").select("id, company_id, agent_id, context, session_kind, started_at, audio_started_at, audio_duration_seconds, ended_at").eq("id", sessionId).maybeSingle();
     if (!s || !isRemoteContext(s.context) || !isSalesCall((s.session_kind as string | null) ?? "sales")) return 0;
     const companyId = String(s.company_id);
-    let tq = admin.from("keyword_trackers_live").select("id, name, phrases, side, kind, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels").eq("company_id", companyId).eq("kind", "smart"); // 0352: live only
+    let tq = admin.from("keyword_trackers_live").select("id, name, phrases, side, kind, mode, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels").eq("company_id", companyId).eq("kind", "smart"); // 0352: live only
     if (opts.onlyTrackerId) tq = tq.eq("id", opts.onlyTrackerId);
     // The route caps active smart trackers at MAX_SMART_TRACKERS; oldest first so an over-cap race drops the newest.
     const { data: tr, error: tErr } = await tq.order("created_at", { ascending: true }).limit(MAX_SMART_TRACKERS);
@@ -35,7 +35,7 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
       return null;
     }
     // A dated tracker (0344) counts only on calls inside its dates — filtered before any AI call is made.
-    type Row = TrackerWindow & { id: string; name: string; phrases: string[]; side: SmartTracker["side"]; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; stages?: string[] | null };
+    type Row = TrackerWindow & { id: string; name: string; phrases: string[]; side: SmartTracker["side"]; mode?: string | null; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; stages?: string[] | null };
     const dated = ((tr ?? []) as Row[]).filter((t) => trackerAppliesTo(t, (s.started_at as string | null) ?? null, (s.context as string | null) ?? null));
     // 0420 (Phase 16c): a staged tracker counts only when the call's deal was at one of its stages — decided before any
     // AI call is made; a failed read skips those trackers (never "any stage").
@@ -50,6 +50,7 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
       examples: t.phrases,
       side: t.side,
       withinFirstSeconds: t.within_first_seconds ?? null,
+      question: t.mode === "question", // 0426 (F11.2)
     }));
     if (trackers.length === 0) return 0; // nothing to look for: no AI call
 

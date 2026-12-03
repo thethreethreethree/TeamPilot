@@ -276,3 +276,28 @@ describe("ready-made trackers (0423, F11.7)", () => {
     expect((await POST(req({ builtinKey: "pricing" }))).status).toBe(403);
   });
 });
+
+/** 0426 (F11.2): a question tracker is a smart tracker with one question; it counts toward the smart cap. */
+describe("POST — question trackers (0426)", () => {
+  it("stores one question as a smart tracker with mode 'question'", async () => {
+    const res = await POST(req({ name: "Contract", kind: "smart", mode: "question", side: "customer", phrases: ["Did the customer say they're tied into a contract?"] }));
+    expect(res.status).toBe(201);
+    expect(db.inserts[0]).toMatchObject({ name: "Contract", kind: "smart", mode: "question", side: "customer", phrases: ["Did the customer say they're tied into a contract?"] });
+  });
+  it("an examples tracker sends no mode column (an environment without 0426 still saves it)", async () => {
+    await POST(req({ name: "Later", kind: "smart", phrases: ["Can you call me next week"] }));
+    expect(db.inserts[0]).not.toHaveProperty("mode");
+  });
+  it("refuses a question on a keyword tracker, two questions, or one too short; nothing is written", async () => {
+    for (const body of [
+      { name: "Q", kind: "keyword", mode: "question", phrases: ["Did they mention a contract?"] },
+      { name: "Q", kind: "smart", mode: "question", phrases: ["Did they mention a contract?", "Did they mention a price?"] },
+      { name: "Q", kind: "smart", mode: "question", phrases: ["Contract?"] },
+    ]) expect((await POST(req(body))).status).toBe(400);
+    expect(db.inserts).toEqual([]);
+  });
+  it("counts toward the smart-tracker cap", async () => {
+    db.smartOn = 10;
+    expect((await POST(req({ name: "Q", kind: "smart", mode: "question", phrases: ["Did the customer bring up a competitor?"] }))).status).toBe(409);
+  });
+});

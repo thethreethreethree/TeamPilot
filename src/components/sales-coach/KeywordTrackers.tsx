@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { TrackerAdoption } from "./TrackerAdoption";
 import { AdoptionBoard } from "./AdoptionBoard";
+import { similarTrackers } from "@/lib/coach/remote/trackerSimilarity";
 
 /**
  * Keyword trackers — the manager screen (RSS Phase 3 step 3, Gong F11.1). In Settings → Coaching.
@@ -14,9 +15,13 @@ import { AdoptionBoard } from "./AdoptionBoard";
  *
  * Smart trackers (0329): example sentences instead of exact words; an AI read finds lines that mean the same thing in
  * any words. Saving one reads the last calls for it in the background (the route), so there is no preview or scan.
+ *
+ * Question trackers (0426, Gong F11.2): a smart tracker written as one plain question; the AI read reports lines that
+ * answer yes. Before saving, the form warns when a live tracker looks like the same thing (trackerSimilarity.ts) — a
+ * warning, never a block.
  */
-type Kind = "keyword" | "smart";
-type Tracker = { id: string; name: string; phrases: string[]; side: "rep" | "customer" | "any"; active: boolean; draft?: boolean; kind?: Kind; within_first_seconds?: number | null; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; within_last_seconds?: number | null; window_percent?: number | null; window_from?: "first" | "last" | null; stages?: string[] | null; builtin_key?: string | null };
+type Kind = "keyword" | "smart" | "question";
+type Tracker = { id: string; name: string; phrases: string[]; side: "rep" | "customer" | "any"; active: boolean; draft?: boolean; kind?: Kind; within_first_seconds?: number | null; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; within_last_seconds?: number | null; window_percent?: number | null; window_from?: "first" | "last" | null; stages?: string[] | null; builtin_key?: string | null; mode?: "examples" | "question" | null };
 type PackItem = { key: string; name: string; side: "rep" | "customer" | "any"; phrases: string[]; why: string };
 /** 0335/0420 (F11.3): which part of the call a tracker counts. */
 type WindowKind = "whole" | "first_min" | "last_min" | "first_pct" | "last_pct";
@@ -136,9 +141,14 @@ export function KeywordTrackers() {
   };
 
   const create = async (draft = false) => {
-    const list = phrases.split("\n").map((p) => p.trim()).filter(Boolean);
+    // A question tracker is one question: the whole box, as one line (0426).
+    const list = kind === "question" ? [phrases.replace(/\s+/g, " ").trim()].filter(Boolean) : phrases.split("\n").map((p) => p.trim()).filter(Boolean);
     if (!name.trim() || list.length === 0) {
-      setMsg(kind === "smart" ? "Give the tracker a name and at least one example sentence." : "Give the tracker a name and at least one word or phrase.");
+      setMsg(kind === "smart" ? "Give the tracker a name and at least one example sentence." : kind === "question" ? "Give the tracker a name and a question." : "Give the tracker a name and at least one word or phrase.");
+      return;
+    }
+    if (kind === "question" && (list[0]!.length < 10 || list[0]!.length > 200)) {
+      setMsg("Write the question in 10 to 200 characters.");
       return;
     }
     const w = scope();
@@ -153,7 +163,7 @@ export function KeywordTrackers() {
     setBusy(true);
     setMsg(null);
     try {
-      const { ok, j } = await send("POST", { name: name.trim(), phrases: list, side, kind, ...w, startsOn: startsOn || null, endsOn: endsOn || null, channels: channelsBody(channels), ...(draft ? { draft: true } : {}) });
+      const { ok, j } = await send("POST", { name: name.trim(), phrases: list, side, ...(kind === "question" ? { kind: "smart", mode: "question" } : { kind }), ...w, startsOn: startsOn || null, endsOn: endsOn || null, channels: channelsBody(channels), ...(draft ? { draft: true } : {}) });
       if (!ok) return setMsg(j.error ?? "Couldn't save the tracker.");
       setName("");
       setPhrases("");
@@ -168,7 +178,7 @@ export function KeywordTrackers() {
       setMsg(
         draft
           ? "Saved as a draft. It isn't checked on any call until you put it live."
-          : kind === "smart"
+          : kind !== "keyword"
           ? j.backfilling
             ? `Saved. Reading your last ${j.backfilling} ${j.backfilling === 1 ? "call" : "calls"} for it now — mentions show on those calls within a few minutes. New calls are checked as they land.`
             : `Saved. New ${callsWord(channels)} will be checked for it.`
@@ -251,6 +261,11 @@ export function KeywordTrackers() {
     }
   };
 
+  // F11.2: name the live trackers this one looks like, as the manager types (a warning; saving is still allowed).
+  const similar =
+    read && read.available && read.canManage && (name.trim() || phrases.trim())
+      ? similarTrackers({ name, phrases: phrases.split("\n") }, read.trackers.filter((t) => t.active && !t.draft))
+      : [];
   return (
     <section className="rounded-xl border border-default bg-surface p-4" aria-label="Keyword trackers">
       <h3 className="text-sm font-semibold text-primary">Keyword trackers</h3>
@@ -285,8 +300,8 @@ export function KeywordTrackers() {
                     </span>
                   )}
                   {t.kind === "smart" && (
-                    <span className="rounded-full border border-default px-1.5 py-px text-[10px] text-secondary" title="Finds the same idea in any words">
-                      Smart
+                    <span className="rounded-full border border-default px-1.5 py-px text-[10px] text-secondary" title={t.mode === "question" ? "Finds lines that answer yes to a question" : "Finds the same idea in any words"}>
+                      {t.mode === "question" ? "Question" : "Smart"}
                     </span>
                   )}
                   <span className="text-xs text-muted">
@@ -379,6 +394,7 @@ export function KeywordTrackers() {
                     [
                       ["keyword", "Exact words", "Matches the words you write"],
                       ["smart", "Same idea, any words", "AI finds lines that mean what your examples say"],
+                      ["question", "A question", "AI finds lines where the answer is yes"],
                     ] as const
                   ).map(([k, label, hint]) => (
                     <label key={k} className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs ${kind === k ? "border-ember-400 text-primary" : "border-default text-secondary"}`}>
@@ -478,15 +494,23 @@ export function KeywordTrackers() {
               <label className="text-xs text-muted md:col-span-2">
                 {kind === "smart"
                   ? "Example sentences, one per line (up to 10) — write them the way a customer or rep might say it"
+                  : kind === "question"
+                  ? "The question — a line counts when it answers yes"
                   : "Words or phrases, one per line (whole words, any capitalisation)"}
                 <textarea
                   value={phrases}
-                  rows={3}
+                  rows={kind === "question" ? 2 : 3}
+                  maxLength={kind === "question" ? 200 : undefined}
                   onChange={(e) => setPhrases(e.currentTarget.value)}
-                  placeholder={kind === "smart" ? "We're locked into a contract until June\nOur deal with the other company hasn't ended yet" : "spectrum\nxfinity"}
+                  placeholder={kind === "smart" ? "We're locked into a contract until June\nOur deal with the other company hasn't ended yet" : kind === "question" ? "Did the customer say they're tied into a contract with another provider?" : "spectrum\nxfinity"}
                   className="mt-1 w-full rounded-lg border border-default bg-base p-2 text-sm text-primary"
                 />
               </label>
+              {similar.length > 0 && (
+                <p aria-live="polite" className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-2 text-[11px] text-primary md:col-span-2">
+                  This looks like {similar.slice(0, 3).map((x) => `“${x.name}”`).join(", ")}, already on. Two trackers for one thing split its count — you can still add it.
+                </p>
+              )}
               <div className="flex flex-wrap gap-2 md:col-span-2">
                 <button
                   type="button"
@@ -525,7 +549,7 @@ export function KeywordTrackers() {
                   Check recent calls
                 </button>
                 )}
-                {kind === "smart" && (
+                {kind !== "keyword" && (
                   <p className="basis-full text-[11px] text-muted">
                     After you add it, your last 10 calls are read for it. Each call is read once for all your smart trackers (up to 10). A mention shows the example it matched.
                   </p>

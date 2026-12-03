@@ -294,6 +294,21 @@ days; it leaves Today and shows its new time on Engage.
 done, skipped, and (for calls) the connect rate, counting activities, not people; each count opens the people behind
 it (up to 200). **Looked at:** open a flow's steps and the people who skipped step 2.
 
+## Phase 21 — Question trackers (founder picker 2026-12-03 "Question trackers")
+
+From the re-checked gap list (`docs/audits/2026-12-03-gap-recheck.md`): F11.2 STILL OPEN — smart trackers take example
+sentences only, and nothing warns when a new tracker repeats one already on. Source: `BUILD-PLAN/reference/gong-teardown.json`.
+
+**21a — A tracker written as a question (0426, F11.2).** On Trackers, a third kind, "A question": one plain question
+(10–200 characters), e.g. "Did the customer say they're tied into a contract?", and a side. It is a smart tracker
+(same 10-tracker cap, same one AI read per call, same hits, backfill and screens); the read reports a line only when
+it clearly answers yes. The question is fixed for the tracker's life, like its words. **Looked at:** add a question
+tracker; its backfill finds lines on past calls; the list shows it as "Question".
+
+**21b — Similar-tracker warning (F11.2).** While a tracker is written, a live tracker with the same name or mostly the
+same words is named under the form ("This looks like …, already on"); saving is still allowed. **Looked at:** start a
+tracker that repeats one already on and see the warning.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

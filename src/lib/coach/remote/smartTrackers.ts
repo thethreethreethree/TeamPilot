@@ -17,7 +17,11 @@ export function cleanExamples(raw: string[]): string[] {
   return out;
 }
 
-export type SmartTracker = { id: string; name: string; examples: string[]; side: "rep" | "customer" | "any"; withinFirstSeconds?: number | null };
+export type SmartTracker = {
+  id: string; name: string; examples: string[]; side: "rep" | "customer" | "any"; withinFirstSeconds?: number | null;
+  /** 0426 (F11.2): a question tracker — its one "example" is a plain question; a hit is a line that answers yes. */
+  question?: boolean;
+};
 export type Line = { seq: number; speaker: "rep" | "customer" | "unknown"; text: string };
 export type SmartHit = { trackerId: string; seq: number; speaker: Line["speaker"]; example: string };
 
@@ -26,12 +30,16 @@ export const SMART_SYSTEM = `You read a sales call transcript and find lines whe
 Rules:
 - Only report a line that clearly says the same thing as an example. When unsure, leave it out.
 - Respect each tracker's side: "customer" = only the customer's lines, "rep" = only the rep's lines, "any" = either.
+- A tracker marked QUESTION has a question instead of examples: report a line only when it clearly answers yes to that
+  question, and give example 1.
 - Use only line numbers that appear in the transcript, and only tracker and example numbers that appear in the list.
 
 Answer only JSON: {"hits":[{"tracker":1,"line":12,"example":2}]} (an empty list when nothing matches).`;
 
 export function smartPrompt(trackers: SmartTracker[], lines: Line[]): string {
-  const list = trackers.map((t, i) => `T${i + 1} "${t.name}" (side: ${t.side})\n${t.examples.map((e, j) => `  E${j + 1}: ${e}`).join("\n")}`).join("\n");
+  const list = trackers
+    .map((t, i) => (t.question ? `T${i + 1} "${t.name}" (side: ${t.side}) QUESTION\n  E1: ${t.examples[0] ?? ""}` : `T${i + 1} "${t.name}" (side: ${t.side})\n${t.examples.map((e, j) => `  E${j + 1}: ${e}`).join("\n")}`))
+    .join("\n");
   const call = lines.map((l) => `[${l.seq}] ${l.speaker === "rep" ? "Rep" : l.speaker === "customer" ? "Customer" : "Unknown"}: ${l.text}`).join("\n");
   return `Trackers:\n${list}\n\nTranscript:\n${call}`;
 }

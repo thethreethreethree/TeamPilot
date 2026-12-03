@@ -40,3 +40,22 @@ describe("smart trackers", () => {
     expect(parseSmartHits("sorry", T, L)).toBeNull();
   });
 });
+
+import { smartPrompt as qPrompt, parseSmartHits as qParse, SMART_SYSTEM as QSYS } from "../smartTrackers";
+/** 0426 (F11.2): a question tracker is listed as a QUESTION with its question as example 1; a hit records the question. */
+describe("question trackers in the smart read", () => {
+  const trackers = [
+    { id: "q1", name: "Contract", examples: ["Did the customer say they're tied into a contract?"], side: "customer" as const, question: true },
+    { id: "s1", name: "Later", examples: ["Call me next week"], side: "any" as const },
+  ];
+  const lines = [{ seq: 3, speaker: "customer" as const, text: "We signed for two years with them" }];
+  it("lists it as a question, the system rules say how to answer one", () => {
+    const p = qPrompt(trackers, lines);
+    expect(p).toContain(`T1 "Contract" (side: customer) QUESTION\n  E1: Did the customer say they're tied into a contract?`);
+    expect(p).toContain(`T2 "Later" (side: any)\n  E1: Call me next week`);
+    expect(QSYS).toMatch(/marked QUESTION/);
+  });
+  it("a hit on a question tracker records the question as what matched", () => {
+    expect(qParse(JSON.stringify({ hits: [{ tracker: 1, line: 3, example: 1 }] }), trackers, lines)).toEqual([{ trackerId: "q1", seq: 3, speaker: "customer", example: "Did the customer say they're tied into a contract?" }]);
+  });
+});

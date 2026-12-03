@@ -30,6 +30,7 @@ export const maxDuration = 300;
  *         manager's last SMART_BACKFILL_CALLS visible sales calls are read for that tracker alone, in the background; { action: "scan" } matches the active trackers
  *         against the company's 50 most recent ended phone/video sales sessions this manager may see (a new
  *         tracker otherwise only applies to calls that land after it).
+ *         mode "question" (0426, F11.2): a smart tracker whose one phrase is a plain question; a hit is a line that answers yes.
  * PATCH — managers: { id } deactivates one; { id, action: "publish" } puts a draft live (0352), once. A tracker is never
  *         edited or deleted (0276 trigger + rules). POST { …, draft: true } saves a draft: never matched or counted
  *         until it goes live, so it can be previewed first (F11.4).
@@ -44,6 +45,8 @@ const CreateBody = z.object({
   phrases: z.array(z.string()).min(1).max(200),
   side: z.enum(["rep", "customer", "any"]).default("any"),
   kind: z.enum(["keyword", "smart"]).default("keyword"),
+  // 0426 (F11.2): a smart tracker written as one plain question instead of example sentences.
+  mode: z.enum(["examples", "question"]).default("examples"),
   // 0335/0420 (F11.3): one window (the first or last N minutes, or the first/last P% of the call) and deal stages.
   ...TrackerScopeFields,
   // 0344 (F11.5): count only calls that started on or after startsOn and no later than endsOn (YYYY-MM-DD, UTC).
@@ -54,6 +57,9 @@ const CreateBody = z.object({
   // 0361 (F11.3): listen only on these call types (absent/null = phone and video).
   channels: z.array(z.enum(["phone", "video"])).min(1).max(2).nullable().optional(),
 }).refine((b) => !b.startsOn || !b.endsOn || b.endsOn >= b.startsOn, { message: "The end date can't be before the start date." })
+  .refine((b) => b.mode !== "question" || (b.kind === "smart" && b.phrases.length === 1 && b.phrases[0]!.trim().length >= 10 && b.phrases[0]!.trim().length <= 200), {
+    message: "A question tracker is a smart tracker with one question of 10 to 200 characters.",
+  })
   .superRefine((b, ctx) => { const e = scopeError(b); if (e) ctx.addIssue({ code: "custom", message: e }); });
 const ScanBody = z.object({ action: z.literal("scan") });
 // 0423 (F11.7): switch on a ready-made tracker by its key only — its name, words and side come from the pack, never the
@@ -69,7 +75,7 @@ export async function GET(req: NextRequest) {
 
   const db = callerScopedDb(req) ?? (await createClient());
   const [{ data, error }, manager] = await Promise.all([
-    db.from("keyword_trackers").select("id, name, phrases, side, kind, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels, active, draft, builtin_key, created_at").order("active", { ascending: false }).order("name"),
+    db.from("keyword_trackers").select("id, name, phrases, side, kind, mode, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels, active, draft, builtin_key, created_at").order("active", { ascending: false }).order("name"),
     requireSalesCoachManager(req),
   ]);
   if (error) {
@@ -172,6 +178,8 @@ export async function POST(req: NextRequest) {
       phrases,
       side: body.side,
       kind: body.kind,
+      // Only a question tracker carries the column, so an environment without 0426 still saves every other tracker.
+      ...(body.mode === "question" ? { mode: "question" } : {}),
       ...scopeColumns(body),
       starts_on: body.startsOn ?? null,
       ends_on: body.endsOn ?? null,
