@@ -67,3 +67,14 @@ describe("AskCalls", () => {
     expect(screen.getByText(/deep: 23 of 23 calls, read 10 at a time/)).toBeTruthy();
   });
 });
+
+describe("AskCalls — deep citations (Phase 22a)", () => {
+  it("a deep answer citing a call past the newest 10 names that call, not just 'call'", async () => {
+    const many = Array.from({ length: 23 }, (_, i) => ({ sessionId: `m${i}`, label: `Call ${i}` }));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ answer: "The buyer is the CFO [1].", citations: [{ ref: 1, sessionId: "m17", seq: 3, atMs: 5000 }] }))));
+    render(<AskCalls title="Ask about this account" calls={many} starters={["Who decides?"]} />);
+    fireEvent.click(screen.getByLabelText(/Ask all 23 calls \(deep/));
+    fireEvent.click(screen.getByRole("button", { name: "Who decides?" }));
+    expect((await screen.findByRole("link", { name: /Call 17/ })).getAttribute("href")).toMatch(/m17/);
+  });
+});

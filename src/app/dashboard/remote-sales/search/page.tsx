@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Bell, BellRing, Download, Loader2, Search, Share2, Star, X } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
-import { CitedAnswer, type Citation } from "@/components/sales-coach/CitedAnswer";
+import { AskCalls } from "@/components/remote-sales/AskCalls";
 import { ELEMENTS } from "@/lib/coach/pitchScore/rubric";
 import { REMOTE_ELEMENTS } from "@/lib/coach/pitchScore/rubricRemote";
 
@@ -16,7 +16,7 @@ import { REMOTE_ELEMENTS } from "@/lib/coach/pitchScore/rubricRemote";
  * A filter rail (words, channel, rep, outcome, dates, score range, keyword tracker, rubric item + grade, talk share,
  * disputed), the matching calls with the
  * lines that matched (each opens the call at that moment), *Save search*, saved searches, and *Export CSV* for
- * managers, and *Ask about these calls* (RSS Phase 6, Gong F13.13): one question over the newest ten results,
+ * managers, and *Ask about these calls* (RSS Phase 6, Gong F13.13): one question over the newest ten results (or, deep, up to 50),
  * answered with time chips that open each call at the cited moment. Everything is searched through the viewer's own access: a rep finds their calls, a manager their team's.
  */
 type Hit = { seq: number; speaker: string; text: string; atMs: number | null };
@@ -77,9 +77,6 @@ export default function SearchCallsPage() {
   // Failed reads are said, not shown as "none" (2026-11-23).
   const [listFailed, setListFailed] = useState({ saved: false, trackers: false, reps: false });
   const [saveName, setSaveName] = useState("");
-  const [askQ, setAskQ] = useState("");
-  const [asking, setAsking] = useState(false);
-  const [askAnswer, setAskAnswer] = useState<{ text: string; citations: Citation[] } | null>(null);
 
   const run = useCallback(async (filters: Filters) => {
     setBusy(true);
@@ -414,45 +411,8 @@ export default function SearchCallsPage() {
             {err && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{err}</p>}
             {busy && !rows && <Loader2 className="h-4 w-4 animate-spin text-muted" aria-hidden />}
             {rows && rows.length === 0 && !busy && <p className="text-xs text-muted">No calls match.</p>}
-            {rows && rows.length > 0 && (
-              <form
-                className="rounded-2xl border border-default bg-surface p-3 space-y-2"
-                aria-label="Ask about these calls"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (askQ.trim().length < 3) return;
-                  setAsking(true);
-                  setAskAnswer(null);
-                  try {
-                    const r = await fetch("/api/coach/remote/ask", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ question: askQ.trim(), sessionIds: rows.slice(0, 10).map((x) => x.sessionId) }),
-                    });
-                    const j = (await r.json().catch(() => ({}))) as { answer?: string | null; citations?: Citation[]; error?: string };
-                    if (!r.ok) setErr(j.error ?? "The coach couldn't answer.");
-                    else setAskAnswer({ text: j.answer ?? "The coach isn't answering on this account right now.", citations: j.citations ?? [] });
-                  } finally {
-                    setAsking(false);
-                  }
-                }}
-              >
-                <label className="block text-[11px] text-muted">
-                  Ask the coach about {Math.min(10, rows.length) === rows.length ? "these calls" : "the newest 10 of these calls"}
-                  <input value={askQ} onChange={(e) => setAskQ(e.target.value)} maxLength={2000} placeholder="e.g. How do customers react when we mention the setup fee?" className={input} />
-                </label>
-                <button type="submit" disabled={asking || askQ.trim().length < 3} className="rounded-lg border border-default px-3 py-1 text-xs text-secondary hover:text-primary disabled:opacity-50">
-                  {asking ? "Asking…" : "Ask"}
-                </button>
-                {askAnswer && (
-                  <CitedAnswer
-                    text={askAnswer.text}
-                    citations={askAnswer.citations}
-                    labelFor={(c) => rows.find((x) => x.sessionId === c.sessionId)?.callLabel ?? "call"}
-                  />
-                )}
-              </form>
-            )}
+            {/* Phase 22a (2026-12-03): the shared Ask box — the newest 10 results, or a deep read of up to 50. */}
+            {rows && rows.length > 0 && <AskCalls title="Ask about these calls" calls={rows.map((r) => ({ sessionId: r.sessionId, label: r.callLabel }))} />}
             <ul className="space-y-2">
               {(rows ?? []).map((r) => (
                 <li key={r.sessionId} className="rounded-2xl border border-default bg-surface p-3 text-xs">

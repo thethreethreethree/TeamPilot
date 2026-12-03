@@ -309,6 +309,23 @@ tracker; its backfill finds lines on past calls; the list shows it as "Question"
 same words is named under the form ("This looks like …, already on"); saving is still allowed. **Looked at:** start a
 tracker that repeats one already on and see the warning.
 
+## Phase 22 — Ask across saved work (2026-12-03; recommended option of the Phase 22 picker, which failed to open twice)
+
+From the re-checked gap list: F13.10 and F13.11 STILL OPEN. Re-read against the code before building: Search and a
+Library folder already ask over their newest 10 calls (F13.10 mostly built, 2026-11-26); what is missing is the deep
+read past 10 there, and saved documents. Files uploaded as context stay open: storing uploads needs a storage and
+erasure decision. Source: `BUILD-PLAN/reference/gong-teardown.json`.
+
+**22a — One Ask box everywhere (F13.10).** Search and Library folders use the same Ask box as deals and accounts: the
+newest 10 calls, or a deep read of up to 50, 10 at a time. A deep answer's chips name every call it cites.
+**Looked at:** a search with more than 10 results offers "Ask all … calls (deep)".
+
+**22b — Saved documents (F13.11).** An Ask answer can be saved as a document with a title; it keeps the calls it was
+written from. Its owner can revise it with an instruction ("shorter", "add a part on pricing"): the AI rewrites it
+from the same calls, and the new text is a new version (append-only); earlier versions stay readable. A document is
+its owner's, like a saved chat. Erasing a customer deletes every document drawn from one of their calls.
+**Looked at:** save an answer, revise it once, open the earlier version.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

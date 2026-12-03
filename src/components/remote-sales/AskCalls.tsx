@@ -99,7 +99,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false }: { ti
       )}
       {err && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
       {answer && ranAgent && <p className="mt-1 text-[11px] text-muted">{ranAgent} · not saved</p>}
-      {answer && <CitedAnswer text={answer.text} citations={answer.citations} labelFor={(c) => asked.find((x) => x.sessionId === c.sessionId)?.label ?? "call"} />}
+      {answer && <CitedAnswer text={answer.text} citations={answer.citations} labelFor={(c) => unique.find((x) => x.sessionId === c.sessionId)?.label ?? "call"} /* a deep answer cites calls past the newest 10 */ />}
     </form>
   );
 }
