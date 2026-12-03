@@ -258,6 +258,24 @@ from before it existed (bounded, managers only).
 **Looked at:** a call where the customer says "it's too expensive" and the rep moves on without answering shows under
 Price as not handled, linking to that line.
 
+## Phase 19 — Trackers & themes (founder picker 2026-12-01 "Trackers & themes"; 2026-12-02 "Theme → tracker")
+
+From the gap scan: F11.7, F14.1, F14.2, F14.5 marked PARTIAL, plus F14.4. Source: `BUILD-PLAN/reference/gong-teardown.json`.
+
+**19a — Ready-made trackers (0423, F11.7).** On Trackers, a pack of six ready-made keyword trackers (pricing, next
+steps, other providers, timing pushback, decision makers, contract) a manager switches on with one click. The words come
+from the pack, never the browser, so they can't be edited; one copy on per company.
+
+**19b — Theme Spotter (0424, F14.1, F14.2, F14.5).** On Market, a manager asks a question over the customers' side of
+the last 30 or 90 days of phone/video calls (optionally only calls where a tracker fired) and gets themes, sub-themes and
+supporting lines that open the call. Lines are stored as references and read back through the viewer's own access; an
+analysis that read a call the viewer can't open isn't shown to them. 20 analyses per company per month.
+
+**19c — Track this theme (F14.4).** Each theme can become a customer-side smart tracker, with example sentences taken
+from the theme's own wording (never a customer's line) that the manager can edit first.
+**Looked at:** ask "Why do customers hesitate on price?", open the result, press Track this theme, then see the new
+tracker on Trackers.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).
