@@ -26,6 +26,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       const q: Record<string, unknown> = {};
       q.select = () => q;
       q.order = () => q;
+      q.limit = () => q;
       q.eq = (k: string, v: unknown) => (filters.push((r) => r[k] === v), q);
       q.in = (k: string, v: unknown[]) => (filters.push((r) => v.includes(r[k])), q);
       const rows = () => (st.tables[t] ?? []).filter((r) => filters.every((f) => f(r)));
@@ -85,6 +86,29 @@ describe("course assignments", () => {
     expect((await put({ assignmentId: "a1", stepUid: "old" })).status).toBe(409);
     expect((await put({ assignmentId: "a2", stepUid: "u2" })).status).toBe(404); // someone else's course
     expect(st.inserts).toHaveLength(1);
+  });
+  it("0428: a must-listen lesson is refused until a start of it has been open long enough to hear it — the server's clock, not the browser", async () => {
+    st.tables.training_course_steps = [S(2, 1, "u1"), { ...S(2, 2, "m1"), library_item_id: "li1", must_watch: true }];
+    st.tables.training_lesson_listens = [];
+    expect((await put({ assignmentId: "a1", stepUid: "m1" })).status).toBe(409); // never started
+    const now = Date.now();
+    st.tables.training_lesson_listens = [{ id: 1, company_id: "co1", assignment_id: "a1", step_uid: "m1", rep_id: "rep1", need_ms: 60_000, created_at: new Date(now - 10_000).toISOString() }];
+    const early = await put({ assignmentId: "a1", stepUid: "m1" });
+    expect(early.status).toBe(409); // started 10 s ago, 60 s to hear
+    expect((await early.json()).error).toMatch(/whole recording/);
+    // Another rep's start of the same lesson doesn't count for this one.
+    st.tables.training_lesson_listens.push({ id: 2, company_id: "co1", assignment_id: "a1", step_uid: "m1", rep_id: "rep2", need_ms: 60_000, created_at: new Date(now - 120_000).toISOString() });
+    expect((await put({ assignmentId: "a1", stepUid: "m1" })).status).toBe(409);
+    expect(st.inserts).toHaveLength(0);
+    st.tables.training_lesson_listens.push({ id: 3, company_id: "co1", assignment_id: "a1", step_uid: "m1", rep_id: "rep1", need_ms: 60_000, created_at: new Date(now - 61_000).toISOString() });
+    expect((await put({ assignmentId: "a1", stepUid: "m1" })).status).toBe(200);
+    expect(st.inserts).toEqual([["training_step_completions", { company_id: "co1", assignment_id: "a1", step_uid: "m1", rep_id: "rep1" }]]);
+  });
+  it("0428: a must-listen flag without a library item is ignored (an ordinary lesson the rep marks done)", async () => {
+    st.tables.training_course_steps = [{ ...S(2, 1, "x1"), must_watch: true }];
+    expect((await put({ assignmentId: "a1", stepUid: "x1" })).status).toBe(200);
+    const body = await (await GET(new Request("http://t/x") as never)).json();
+    expect(body.assignments[0].steps[0].mustWatch).toBe(false);
   });
   it("a practice step (0357) is done from the rep's own attempt, opens its practice, and can't be ticked by hand", async () => {
     st.tables.training_course_steps = [S(2, 1, "u1"), { ...S(2, 3, "p1"), kind: "practice", scenario_id: "sc1", body: "" }];

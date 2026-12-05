@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { BookOpen, Check } from "lucide-react";
+import { BookOpen, Check, Pause, Play } from "lucide-react";
+import { clampSeek, listenSecondsLeft } from "@/lib/coach/remote/lessonListen";
 
 /**
  * "Your courses" — the training courses a manager gave this rep (2026-11-26, Gong F17.1; migrations 0355, 0357). Each
@@ -16,6 +17,8 @@ type Step = {
   practiceAssignmentId?: string | null; practiceState?: string | null;
   /** 0359: a call in the company library, and/or an outside page. */
   libraryItemId?: string | null; linkUrl?: string | null;
+  /** 0428: listen in full inside the course (no skipping, no speed-up) before it can be marked done. */
+  mustWatch?: boolean;
   /** A practice retired before it reached this rep: shown, not counted (review 2026-11-26). */
   retired?: boolean;
 };
@@ -131,9 +134,10 @@ export function AssignedCourses() {
                       {openStep === s.uid && (
                         <div className="space-y-2 border-t border-default px-2 py-2">
                           {s.body && <p className="whitespace-pre-wrap text-xs leading-relaxed text-primary">{s.body}</p>}
-                          {(s.libraryItemId || s.linkUrl) && (
+                          {s.mustWatch && !s.done && <MustListen key={s.uid} assignmentId={c.id} stepUid={s.uid} busy={busy} onDone={() => void markDone(c, s)} />}
+                          {((s.libraryItemId && !(s.mustWatch && !s.done)) || s.linkUrl) && (
                             <p className="flex flex-wrap gap-3 text-xs">
-                              {s.libraryItemId && (
+                              {s.libraryItemId && !(s.mustWatch && !s.done) && (
                                 <Link href={`/dashboard/remote-sales/library?scope=company&item=${s.libraryItemId}&from=training`} className="font-semibold text-brand hover:underline">
                                   Listen in the library
                                 </Link>
@@ -157,7 +161,7 @@ export function AssignedCourses() {
                               )}
                             </p>
                           )}
-                          {s.kind !== "practice" && !s.done && (
+                          {s.kind !== "practice" && !s.done && !s.mustWatch && (
                             <button type="button" disabled={busy} onClick={() => void markDone(c, s)} className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-60">
                               {busy ? "Saving…" : "Mark done"}
                             </button>
@@ -173,5 +177,128 @@ export function AssignedCourses() {
         ))}
       </ul>
     </section>
+  );
+}
+
+type Listen = { audioUrl: string; startMs: number; endMs: number | null; needMs: number; startedAt: string };
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+
+/**
+ * A must-listen lesson (RSS Phase 24; 0428): the recording plays here at normal speed, and the playhead can't move past
+ * what has been heard. "Mark done" opens when it has played through AND the server's clock agrees enough time has passed
+ * since the start (the server checks again — listenedThrough — whatever this screen shows).
+ */
+export function MustListen({ assignmentId, stepUid, busy, onDone }: { assignmentId: string; stepUid: string; busy: boolean; onDone: () => void }) {
+  const [l, setL] = useState<Listen | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [heard, setHeard] = useState(0); // seconds of the lesson heard, from its start
+  const [finished, setFinished] = useState(false);
+  const [left, setLeft] = useState<number | null>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const heardAt = useRef(0); // absolute position (s) heard up to — the no-skip line
+
+  useEffect(() => {
+    if (!l) return;
+    const tick = () => setLeft(listenSecondsLeft(l.needMs, l.startedAt));
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [l]);
+
+  const start = async () => {
+    setStarting(true);
+    setErr(null);
+    try {
+      const r = await fetch("/api/coach/remote/course-assignments/listen", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignmentId, stepUid }) });
+      const j = (await r.json().catch(() => ({}))) as Partial<Listen> & { error?: string };
+      if (!r.ok || !j.audioUrl) setErr(j.error ?? "Couldn't start the lesson — try again.");
+      else {
+        heardAt.current = (j.startMs ?? 0) / 1000;
+        setL(j as Listen);
+      }
+    } catch {
+      setErr("Couldn't reach the server.");
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const lenSec = l ? l.needMs / 1000 : 0;
+  const startSec = l ? l.startMs / 1000 : 0;
+  const endSec = l?.endMs != null ? l.endMs / 1000 : null;
+
+  if (!l) {
+    return (
+      <div className="space-y-1 text-xs">
+        <p className="text-secondary">Must listen in full — it plays here at normal speed, with no skipping ahead.</p>
+        <button type="button" disabled={starting} onClick={() => void start()} className="inline-flex items-center gap-1 rounded-lg bg-ember-400 px-3 py-1 font-semibold text-ink-950 disabled:opacity-60">
+          <Play className="h-3.5 w-3.5" aria-hidden /> {starting ? "Opening…" : "Start listening"}
+        </button>
+        {err && <p role="alert" className="text-secondary">{err}</p>}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1.5 text-xs" aria-label="Must-listen lesson">
+      <audio
+        ref={audio}
+        src={l.audioUrl}
+        preload="metadata"
+        onLoadedMetadata={(e) => {
+          e.currentTarget.currentTime = startSec;
+          e.currentTarget.playbackRate = 1;
+        }}
+        onRateChange={(e) => {
+          if (e.currentTarget.playbackRate !== 1) e.currentTarget.playbackRate = 1;
+        }}
+        onSeeking={(e) => {
+          const back = clampSeek(e.currentTarget.currentTime, heardAt.current);
+          if (back !== null) e.currentTarget.currentTime = back;
+        }}
+        onTimeUpdate={(e) => {
+          const t = e.currentTarget.currentTime;
+          if (clampSeek(t, heardAt.current) !== null) {
+            e.currentTarget.currentTime = heardAt.current;
+            return;
+          }
+          heardAt.current = Math.max(heardAt.current, t);
+          setHeard(Math.min(heardAt.current - startSec, lenSec));
+          if (endSec !== null && t >= endSec) {
+            e.currentTarget.pause();
+            setFinished(true);
+          }
+        }}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          setFinished(true);
+          setHeard(lenSec);
+        }}
+      />
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          disabled={finished}
+          aria-label={playing ? "Pause" : "Play"}
+          onClick={() => (playing ? audio.current?.pause() : void audio.current?.play().catch(() => setErr("Couldn't play the recording — tap Play again.")))}
+          className="rounded-full border border-default p-1.5 text-primary disabled:opacity-50"
+        >
+          {playing ? <Pause className="h-3.5 w-3.5" aria-hidden /> : <Play className="h-3.5 w-3.5" aria-hidden />}
+        </button>
+        <div className="h-1.5 flex-1 rounded-full bg-base" role="progressbar" aria-label="Heard so far" aria-valuemin={0} aria-valuemax={Math.round(lenSec)} aria-valuenow={Math.round(heard)}>
+          <div className="h-1.5 rounded-full bg-ember-400" style={{ width: `${lenSec ? Math.min(100, (heard / lenSec) * 100) : 0}%` }} />
+        </div>
+        <span className="tabular-nums text-muted">{clock(heard)} / {clock(lenSec)}</span>
+      </div>
+      <p className="text-muted">No skipping ahead and no speeding up. You can pause and pick up where you stopped.</p>
+      {err && <p role="alert" className="text-secondary">{err}</p>}
+      {finished && left !== null && left > 0 && <p className="text-secondary">Heard to the end — you can mark it done in {left}s.</p>}
+      <button type="button" disabled={busy || !finished || (left ?? 1) > 0} onClick={onDone} className="rounded-lg bg-ember-400 px-3 py-1 font-semibold text-ink-950 disabled:opacity-60">
+        {busy ? "Saving…" : "Mark done"}
+      </button>
+    </div>
   );
 }

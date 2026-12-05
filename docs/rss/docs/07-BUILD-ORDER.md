@@ -342,6 +342,24 @@ sections are unchanged. Calls read before this have no times.
 minutes a call spent on it when it came up, and the note says how many calls the minutes come from.
 **Looked at:** after a new phone/video call, its topics show minutes on the team panel.
 
+## Phase 24 — Must-listen lessons (founder picker 2026-12-05 "Mandatory-watch lessons")
+
+From the re-checked gap list: F17.2 PARTIAL — a lesson can point at a library call or clip (0359), but the rep opens
+it in the library and ticks the lesson by hand; Gong's "Mandatory watch: no skip, no speed-up" was missing. Source:
+`BUILD-PLAN/reference/gong-teardown.json`. Migration 0428.
+
+**24a — Must listen in full.** In the course editor, a lesson with a library call gets "Must listen in full". The rep
+plays it inside Your courses: normal speed only, no jumping past what they've heard, pause allowed. Starting it writes
+a listen row with the recording's length (a clip's span, else the call's audio length; a lesson whose length isn't
+known can't be made must-listen). "Mark done" is refused by the server until a start has been open that long
+(listenedThrough). The course grants nothing the library wouldn't: removed, hidden, not in a company folder or not
+shareable to this rep → refused. What it proves: the time passed with the lesson started — not attention.
+
+**24b — Erasure fix found while building it.** A lesson pointing at a call's library item blocked that call's legal
+erasure (foreign key; 0 such lessons existed on production). Erasure now clears the pointer (and must-listen) on every
+version of the lesson before deleting the item; the manager's lesson text stays.
+**Looked at:** on a phone, start a must-listen lesson, lock and unlock the phone and use its lock-screen controls to skip ahead (the playhead comes back), let it play, mark it done.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

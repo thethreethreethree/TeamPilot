@@ -10,9 +10,9 @@ import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
  * (each save is a new version — reps keep the lessons they've done), assign it with a due date, retire it, and see each
  * rep's progress. Saving a new course opens its Assign step (§1.5.1: the next action is in front of the manager).
  */
-type Step = { uid?: string; title: string; body: string; kind: "lesson" | "practice"; scenarioId: string | null; libraryItemId?: string | null; linkUrl?: string | null };
+type Step = { uid?: string; title: string; body: string; kind: "lesson" | "practice"; scenarioId: string | null; libraryItemId?: string | null; linkUrl?: string | null; mustWatch?: boolean };
 type LibItem = { id: string; label: string };
-type Course = { id: string; title: string; summary: string | null; retired: boolean; version: number; steps: Array<{ uid: string; title: string; body: string; kind: "lesson" | "practice"; scenarioId: string | null; libraryItemId?: string | null; linkUrl?: string | null; scenarioRetired?: boolean }> };
+type Course = { id: string; title: string; summary: string | null; retired: boolean; version: number; steps: Array<{ uid: string; title: string; body: string; kind: "lesson" | "practice"; scenarioId: string | null; libraryItemId?: string | null; linkUrl?: string | null; mustWatch?: boolean; scenarioRetired?: boolean }> };
 type Scenario = { id: string; title: string; retired_at: string | null };
 type Progress = { id: string; title: string; repName: string | null; dueAt: string; done: number; total: number; state: string };
 type Member = { id: string; full_name: string | null };
@@ -268,12 +268,18 @@ export function CourseManager() {
                   {s.kind === "lesson" && (
                     <div className="grid gap-1 sm:grid-cols-2">
                       <input aria-label={`Lesson ${i + 1} link`} placeholder="Link to a video or page (optional, https://)" value={s.linkUrl ?? ""} maxLength={500} onChange={(e) => setStep(i, { linkUrl: e.target.value })} className={input} />
-                      <select aria-label={`Lesson ${i + 1} library call`} value={s.libraryItemId ?? ""} onChange={(e) => setStep(i, { libraryItemId: e.target.value || null })} className={input}>
+                      <select aria-label={`Lesson ${i + 1} library call`} value={s.libraryItemId ?? ""} onChange={(e) => setStep(i, { libraryItemId: e.target.value || null, ...(e.target.value ? {} : { mustWatch: false }) })} className={input}>
                         <option value="">{libFailed ? "Couldn't load the company library" : libItems.length ? "A call from the company library (optional)" : "No calls in the company library yet"}</option>
                         {libItems.map((x) => (
                           <option key={x.id} value={x.id}>{x.label}</option>
                         ))}
                       </select>
+                      {s.libraryItemId && (
+                        <label className="flex items-center gap-1.5 text-xs text-secondary sm:col-span-2">
+                          <input type="checkbox" checked={s.mustWatch === true} onChange={(e) => setStep(i, { mustWatch: e.target.checked })} />
+                          Must listen in full — played inside the course, no skipping ahead, no speeding up; the lesson can be marked done only after it has had time to play through
+                        </label>
+                      )}
                     </div>
                   )}
                   <textarea aria-label={`Lesson ${i + 1} text`} placeholder={s.kind === "practice" ? "A note before they practice (optional)" : "What the rep reads"} value={s.body} maxLength={4000} rows={s.kind === "practice" ? 2 : 4} onChange={(e) => setStep(i, { body: e.target.value })} className={input} />
@@ -288,7 +294,7 @@ export function CourseManager() {
                 type="button"
                 disabled={busy || !editing.title.trim() || !editing.steps.every(ready)}
                 onClick={async () => {
-                  const steps = editing.steps.map((s) => ({ uid: s.uid, title: s.title, body: s.body, kind: s.kind, scenarioId: s.scenarioId, libraryItemId: s.kind === "lesson" ? s.libraryItemId ?? null : null, linkUrl: s.kind === "lesson" ? s.linkUrl ?? null : null }));
+                  const steps = editing.steps.map((s) => ({ uid: s.uid, title: s.title, body: s.body, kind: s.kind, scenarioId: s.scenarioId, libraryItemId: s.kind === "lesson" ? s.libraryItemId ?? null : null, linkUrl: s.kind === "lesson" ? s.linkUrl ?? null : null, mustWatch: s.kind === "lesson" && !!s.libraryItemId && s.mustWatch === true }));
                   const j = editing.id
                     ? await send("PUT", "/api/coach/remote/courses", { courseId: editing.id, steps }, "Saved. Reps keep the steps they've already done.")
                     : await send("POST", "/api/coach/remote/courses", { title: editing.title, summary: editing.summary, steps }, "Course saved — now pick who takes it.");

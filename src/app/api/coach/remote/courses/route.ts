@@ -7,6 +7,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { currentSteps, currentVersion, parseSteps, SUMMARY_MAX, TITLE_MAX, type Step, type StepRow } from "@/lib/coach/remote/courses";
 import { assignPractice, retiredScenarios, scenariosUsable } from "@/lib/coach/remote/coursePractice";
 import { currentDue } from "@/lib/coach/remote/training";
+import { itemListenNeed } from "@/lib/coach/remote/lessonListenServer";
 
 /**
  * /api/coach/remote/courses — training courses: ordered lessons a manager writes (2026-11-26, Gong F17.1; migration 0355).
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest) {
   const ids = list.map((c) => c.id);
   for (let i = 0; i < ids.length; i += 150) {
     const { data, error: sErr } = await fetchAllPagedResult<StepRow & { course_id: string; id: number }>(
-      (from, to) => admin.from("training_course_steps").select("course_id, version, position, step_uid, title, body, kind, scenario_id, library_item_id, link_url, id").eq("company_id", mgr.companyId).in("course_id", ids.slice(i, i + 150)).order("id", { ascending: true }).range(from, to),
+      (from, to) => admin.from("training_course_steps").select("course_id, version, position, step_uid, title, body, kind, scenario_id, library_item_id, link_url, must_watch, id").eq("company_id", mgr.companyId).in("course_id", ids.slice(i, i + 150)).order("id", { ascending: true }).range(from, to),
       { label: "course steps", maxRows: 200_000 },
     );
     if (sErr) {
@@ -79,7 +80,7 @@ export async function GET(req: NextRequest) {
 
 async function insertVersion(admin: ReturnType<typeof createAdminClient>, companyId: string, courseId: string, version: number, steps: Step[], by: string) {
   return admin.from("training_course_steps").insert(
-    steps.map((s, i) => ({ company_id: companyId, course_id: courseId, version, position: i + 1, step_uid: s.uid, kind: s.kind, scenario_id: s.scenarioId, library_item_id: s.libraryItemId ?? null, link_url: s.linkUrl ?? null, title: s.title, body: s.body, created_by: by })),
+    steps.map((s, i) => ({ company_id: companyId, course_id: courseId, version, position: i + 1, step_uid: s.uid, kind: s.kind, scenario_id: s.scenarioId, library_item_id: s.libraryItemId ?? null, link_url: s.linkUrl ?? null, must_watch: s.mustWatch === true, title: s.title, body: s.body, created_by: by })),
   );
 }
 
@@ -100,6 +101,14 @@ async function badScenarios(admin: ReturnType<typeof createAdminClient>, company
     const removed = new Set(((gone ?? []) as Array<{ item_id: string }>).map((g) => String(g.item_id)));
     const usable = new Set(((rows ?? []) as Array<{ id: string; folder_id: string }>).filter((r) => companyFolder.has(String(r.folder_id)) && !removed.has(String(r.id))).map((r) => String(r.id)));
     if (!items.every((id) => usable.has(id))) return NextResponse.json({ error: "A lesson's library call must be in a company folder. Pick one from the company library." }, { status: 400 });
+    // A must-listen lesson (0428) needs a known length, or no rep could ever finish it: refused here, said why.
+    const must = [...new Set(steps.flatMap((s) => (s.mustWatch && s.libraryItemId ? [s.libraryItemId] : [])))];
+    if (must.length) {
+      const need = await itemListenNeed(admin, companyId, must);
+      if (!need) return NextResponse.json({ error: "Couldn't save the course." }, { status: 500 });
+      const bad = steps.findIndex((s) => s.mustWatch && s.libraryItemId && !need.get(s.libraryItemId));
+      if (bad >= 0) return NextResponse.json({ error: `Lesson ${bad + 1}'s recording has no known length (or is over 2 hours), so it can't be must-listen. Untick it or pick a clip.` }, { status: 400 });
+    }
   }
   return null;
 }

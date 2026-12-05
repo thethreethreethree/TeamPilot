@@ -12,6 +12,8 @@ const st = vi.hoisted(() => ({
   updates: [] as Array<[string, unknown]>,
   data: {} as Record<string, unknown[]>,
 }));
+const need = vi.hoisted(() => ({ map: new Map<string, number | null>() as Map<string, number | null> | null }));
+vi.mock("@/lib/coach/remote/lessonListenServer", () => ({ itemListenNeed: vi.fn(async () => need.map) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (st.manager ? { userId: "mgr1", companyId: "co1" } : null)) }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -102,5 +104,21 @@ describe("courses", () => {
     expect(st.inserts.find(([t]) => t === "training_course_steps")?.[1]).toMatchObject([{ library_item_id: LI, link_url: "https://loom.com/x" }]);
     st.data.library_item_removals = [{ item_id: LI }];
     expect((await call(PUT, { courseId: "k1", steps: [{ title: "Watch", body: "b", libraryItemId: LI }] })).status).toBe(400);
+  });
+  it("0428: a must-listen lesson is saved with its flag only when its recording's length is known", async () => {
+    const LI = "00000000-0000-4000-8000-0000000000bb";
+    st.data.library_items = [{ id: LI, folder_id: "f1" }];
+    st.data.library_item_removals = [];
+    st.data.library_folders = [{ id: "f1", is_company: true }];
+    need.map = new Map([[LI, null]]);
+    const bad = await call(PUT, { courseId: "k1", steps: [{ title: "Watch", body: "b", libraryItemId: LI, mustWatch: true }] });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error).toMatch(/no known length/);
+    expect(st.inserts.some(([t]) => t === "training_course_steps")).toBe(false);
+    need.map = null;
+    expect((await call(PUT, { courseId: "k1", steps: [{ title: "Watch", body: "b", libraryItemId: LI, mustWatch: true }] })).status).toBe(500);
+    need.map = new Map([[LI, 60000]]);
+    expect((await call(PUT, { courseId: "k1", steps: [{ title: "Watch", body: "b", libraryItemId: LI, mustWatch: true }] })).status).toBe(200);
+    expect(st.inserts.find(([t]) => t === "training_course_steps")?.[1]).toMatchObject([{ library_item_id: LI, must_watch: true }]);
   });
 });

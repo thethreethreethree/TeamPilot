@@ -695,6 +695,25 @@ async function main() {
     return { pass: !!t };
   });
 
+  await check("§3.1.1 erasure can't be blocked by a reference: every no-action foreign key into a table erasure deletes from comes from a table erasure itself deletes or updates (0428)", async () => {
+    // LEARNED 2026-12-05 (0428): training_course_steps.library_item_id (0359) referenced library_items with no delete
+    // action, and rss_erase_sessions deletes an erased call's library_items — so erasing a call a lesson pointed at
+    // would have failed with a foreign-key error and erased nothing. No test or audit noticed; production simply had no
+    // such lesson yet. The class: a reference that would refuse erasure's delete. A table that erasure also clears
+    // (delete from / update <t>) is handled; any other is this bug again.
+    const r = await c.query(`
+      with src as (select string_agg(prosrc, ' ') s from pg_proc where proname like 'rss\\_erase%'),
+      del as (select distinct lower(m[1]) t from src, regexp_matches(src.s, 'delete\\s+from\\s+([a-z_]+)', 'gi') m),
+      touched as (select distinct lower(m[1]) t from src, regexp_matches(src.s, '(?:delete\\s+from|update)\\s+([a-z_]+)', 'gi') m)
+      select con.conrelid::regclass::text referencing, con.confrelid::regclass::text target
+        from pg_constraint con
+        join pg_class tgt on tgt.oid = con.confrelid join pg_namespace n on n.oid = tgt.relnamespace and n.nspname = 'public'
+        join del on del.t = tgt.relname
+       where con.contype = 'f' and con.confdeltype in ('a', 'r')
+         and (select relname from pg_class where oid = con.conrelid) not in (select t from touched)`);
+    return { pass: r.rowCount === 0, detail: r.rowCount ? "erasure would be refused by: " + r.rows.map((x) => `${x.referencing} → ${x.target}`).join(", ") : "none" };
+  });
+
   await check("§3.1 event UPDATE is a no-op (behavioral, rolled back)", async () => {
     // Wrapped in its own transaction so nothing persists; the finally guarantees the rollback even on error.
     await c.query("begin");

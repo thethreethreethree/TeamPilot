@@ -7,6 +7,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { courseProgress, currentSteps, type StepRow } from "@/lib/coach/remote/courses";
 import { assignPractice, movePracticeDue, practiceStates, retiredScenarios } from "@/lib/coach/remote/coursePractice";
 import { currentDue } from "@/lib/coach/remote/training";
+import { listenedThrough } from "@/lib/coach/remote/lessonListen";
 import { treeAllowsRepChecked, treeFilterRepsChecked } from "@/lib/api/treeAccess";
 
 /**
@@ -14,7 +15,8 @@ import { treeAllowsRepChecked, treeFilterRepsChecked } from "@/lib/api/treeAcces
  *   GET                (anyone) → your own courses: lessons, which you've done, progress.
  *   GET ?team=1        (managers) → every assignment for reps the reporting tree lets you see, with progress.
  *   POST { courseId, repIds[], dueAt }   (managers) → assigns; a rep who already has it is skipped.
- *   PUT  { assignmentId, stepUid }       (the rep) → marks one lesson of the CURRENT version done.
+ *   PUT  { assignmentId, stepUid }       (the rep) → marks one lesson of the CURRENT version done; a must-listen lesson
+ *                                         (0428) only after it has been heard through (see ./listen).
  *   PATCH { assignmentId, dueAt }        (managers) → a new due date, as a row (0358); current = the latest.
  * Progress is derived by courseProgress (§2.2). Company-pinned (INV29); manager reach asked of the tree (INV36), and a
  * tree check that can't be answered is a 503, never an empty team. Courses hold no call or customer data.
@@ -29,7 +31,7 @@ async function stepsFor(admin: Admin, companyId: string, courseIds: string[]) {
   const by = new Map<string, StepRow[]>();
   for (let i = 0; i < courseIds.length; i += 150) {
     const { data, error } = await fetchAllPagedResult<StepRow & { course_id: string; id: number }>(
-      (from, to) => admin.from("training_course_steps").select("course_id, version, position, step_uid, title, body, kind, scenario_id, library_item_id, link_url, id").eq("company_id", companyId).in("course_id", courseIds.slice(i, i + 150)).order("id", { ascending: true }).range(from, to),
+      (from, to) => admin.from("training_course_steps").select("course_id, version, position, step_uid, title, body, kind, scenario_id, library_item_id, link_url, must_watch, id").eq("company_id", companyId).in("course_id", courseIds.slice(i, i + 150)).order("id", { ascending: true }).range(from, to),
       { label: "course steps", maxRows: 200_000 },
     );
     if (error) return null;
@@ -256,6 +258,16 @@ export async function PUT(req: NextRequest) {
   const step = currentSteps(steps.get(String(a.course_id)) ?? []).find((s) => s.uid === b.stepUid);
   if (!step) return NextResponse.json({ error: "That lesson isn't in this course any more. Reload it." }, { status: 409 });
   if (step.kind === "practice") return NextResponse.json({ error: "A practice step is done when you practice it." }, { status: 400 });
+  // A must-listen lesson (0428) is done only after a start of it has been open long enough to hear it — the verdict is
+  // listenedThrough's, read from the rep's own listen rows (§2.2). The browser can't skip this.
+  if (step.mustWatch) {
+    const { data: listens, error: lErr } = await admin.from("training_lesson_listens").select("need_ms, created_at").eq("company_id", ctx.companyId).eq("assignment_id", a.id).eq("step_uid", b.stepUid).eq("rep_id", ctx.userId).order("id", { ascending: true }).limit(200);
+    if (lErr) {
+      console.error(`[course-assignments] listens read failed: ${lErr.message}`);
+      return NextResponse.json({ error: "Couldn't save that." }, { status: 500 });
+    }
+    if (!listenedThrough((listens ?? []) as Array<{ need_ms: number; created_at: string }>)) return NextResponse.json({ error: "Listen to the whole recording first — it can't be skipped or sped up." }, { status: 409 });
+  }
   const { error } = await admin.from("training_step_completions").insert({ company_id: ctx.companyId, assignment_id: a.id, step_uid: b.stepUid, rep_id: ctx.userId });
   if (error && error.code !== "23505") {
     console.error(`[course-assignments] completion failed: ${error.message}`);

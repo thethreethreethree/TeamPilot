@@ -29,7 +29,7 @@ describe("training courses", () => {
     expect(parseSteps([{ title: " ", body: "b" }], fresh)).toEqual({ ok: false, error: "Step 1 needs a title of up to 120 characters." });
     const r = parseSteps([{ uid: U(1), title: " Open ", body: " Ask first " }, { uid: U(1), title: "Copy", body: "b" }, { uid: "nope", title: "New", body: "b" }], fresh);
     expect(r.ok && r.steps.map((s) => s.uid)).toEqual([U(1), U(100), U(101)]);
-    expect(r.ok && r.steps[0]).toEqual({ uid: U(1), title: "Open", body: "Ask first", kind: "lesson", scenarioId: null, libraryItemId: null, linkUrl: null });
+    expect(r.ok && r.steps[0]).toEqual({ uid: U(1), title: "Open", body: "Ask first", kind: "lesson", scenarioId: null, libraryItemId: null, linkUrl: null, mustWatch: false });
   });
   it("a practice step needs a scenario; its note is optional (0357)", () => {
     let n = 200;
@@ -50,5 +50,26 @@ describe("training courses", () => {
     expect(parseSteps([{ title: "Watch", body: "b", linkUrl: "ftp://x" }], fresh)).toEqual({ ok: false, error: "Lesson 1's link must be a full https:// address." });
     const r = parseSteps([{ title: "Watch", body: "b", linkUrl: "https://loom.com/share/1", libraryItemId: U(9) }, { kind: "practice", title: "Try", scenarioId: U(8), linkUrl: "https://x.com", libraryItemId: U(9) }], fresh);
     expect(r.ok && r.steps.map((s) => [s.linkUrl, s.libraryItemId])).toEqual([["https://loom.com/share/1", U(9)], [null, null]]);
+  });
+});
+
+describe("must-listen lessons (0428)", () => {
+  it("parseSteps keeps must-listen only on a lesson with a library call", () => {
+    const LI = "11111111-1111-4111-8111-111111111111";
+    const r = parseSteps(
+      [
+        { title: "Hear it", body: "Listen", libraryItemId: LI, mustWatch: true },
+        { title: "No call", body: "Read", mustWatch: true },
+        { title: "Not asked", body: "Read", libraryItemId: LI },
+      ],
+      () => crypto.randomUUID(),
+    );
+    expect(r.ok && r.steps.map((s) => s.mustWatch)).toEqual([true, false, false]);
+  });
+  it("currentSteps reads must_watch, and only where the lesson still points at a call (erasure clears both)", () => {
+    const row = { version: 1, position: 1, step_uid: "u", title: "t", body: "b", kind: "lesson" };
+    expect(currentSteps([{ ...row, library_item_id: "li", must_watch: true }])[0]!.mustWatch).toBe(true);
+    expect(currentSteps([{ ...row, library_item_id: null, must_watch: true }])[0]!.mustWatch).toBe(false);
+    expect(currentSteps([{ ...row, library_item_id: "li" }])[0]!.mustWatch).toBe(false);
   });
 });
