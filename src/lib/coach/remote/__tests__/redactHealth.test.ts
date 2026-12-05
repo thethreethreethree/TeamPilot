@@ -78,4 +78,14 @@ describe("health-detail redaction", () => {
     r("a-".repeat(8000) + " " + "word ".repeat(2000) + "jane at gmail dot com");
     expect(Date.now() - t0).toBeLessThan(500);
   });
+  it("a very long line stays linear: 200k characters well under the limit (the old email pattern took seconds here)", () => {
+    const t0 = Date.now();
+    r("a-".repeat(64000) + " " + "word ".repeat(16000) + "jane at gmail dot com");
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
+  it("typed emails are still removed wherever they sit", () => {
+    expect(r("write to jane.doe+fiber@mail.example.com today")).toBe("write to [email removed] today");
+    expect(r("(jane@x.com)")).toBe("([email removed])");
+    expect(r("re-jane_99@x.co.uk.")).toBe("[email removed].");
+  });
 });

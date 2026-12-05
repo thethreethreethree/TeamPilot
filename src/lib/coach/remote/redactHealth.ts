@@ -33,7 +33,9 @@ const PROF = PROFESSIONS.slice().sort((a, b) => b.length - a.length).map((p) => 
 type Rule = { re: RegExp; label: string; keep?: (m: string, ...g: string[]) => string; profession?: boolean };
 const RULES: Rule[] = [
   // Email addresses, typed and spoken ("jane dot doe at gmail dot com").
-  { re: /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g, label: "[email removed]" },
+  // Starts only where a run of name characters starts: a bare \b start retried the greedy run from every position inside
+  // a long "a-a-a…" run and backtracked it each time — quadratic (measured 2026-12-06: 26k chars 306 ms, 52k 966 ms).
+  { re: /(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g, label: "[email removed]" },
   // Spoken: only at a mail provider, or after the word "email" — "visit us at att dot com" is a website, not a person
   // (review 2026-11-29). A trailing number in the name ("doe 99") goes with it.
   { re: /\b[a-z0-9]+(?:\s+(?:dot|underscore)\s+[a-z0-9]+)*(?:\s+\d+)?\s+at\s+(?:g\s?mail|yahoo|hotmail|outlook|icloud|aol|proton\s?mail|live|msn|comcast)\s+dot\s+(?:com|net|org)\b/gi, label: "[email removed]" },
