@@ -407,6 +407,15 @@ on; a pitch where the read named no rep adds nothing to them.
 labelled "audio/m4a" [OBSERVED, storage metadata]; whether every phone browser plays them is unknown. If the player
 can't load a recording (format, or an expired link), the page says "This recording won't play in this browser" and
 the transcript times stop being play buttons, rather than a player and buttons that do nothing.
+
+**25g — Door stats backfill (2026-12-06, founder: yes, stats only).** Old door pitches get the timed lines and door
+stats the new pages show. The pitch cron, when no live pitch is waiting, takes two analyzed pitches per run that have
+no door stats, re-transcribes the stored recording with speakers (or reuses lines already kept) and runs the door read.
+It writes ONLY pitch_transcripts.lines and pitch_analyses.field_stats; text, scores, summaries and status are never
+touched, so no score or trend anyone has seen moves. Each attempt and result is appended to the event log
+(doorlog.stats_backfill); a pitch with a result, or two attempts, is never picked again — no pitch is paid for twice.
+Scope at the start [OBSERVED 2026-12-06]: 145 stored recordings, 442.7 minutes, 126 analyzed; about an hour of cron
+runs to finish.
 **Live check of the v3 read (R2), 2026-12-06:** synthetic 15-line door pitch, customer speaking first, real model
 (deepseek-v4-flash), usage meter stubbed: rep named correctly 3 of 3 runs; first question, pitch start, 3 objections and
 2 close attempts all on the right lines in the run printed.

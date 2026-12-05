@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { constantTimeEqual } from "@/lib/api/constantTime";
 import { processDuePitches } from "@/lib/coach/doorlog/worker";
 import { rollupDueReps } from "@/lib/coach/doorlog/rollupWorker";
+import { backfillDueStats } from "@/lib/coach/doorlog/statsBackfill";
 
 /**
  * GET /api/coach/sales-session/pitch-processing-cron
@@ -36,5 +37,8 @@ export async function GET(req: NextRequest) {
   // Rollup pass: refresh the pattern summaries for reps with freshly-completed pitches (bounded).
   const todayIso = new Date().toISOString().slice(0, 10);
   const rolledUp = await rollupDueReps(todayIso, 5);
-  return NextResponse.json({ processed, rolledUp });
+  // Door stats backfill (2026-12-06): old pitches get timed lines + door stats, two per run, only when no live pitch
+  // was waiting — new pitches always go first. Each pitch is tried at most twice and paid for once (event log).
+  const backfilled = processed === 0 ? await backfillDueStats(2) : 0;
+  return NextResponse.json({ processed, rolledUp, backfilled });
 }

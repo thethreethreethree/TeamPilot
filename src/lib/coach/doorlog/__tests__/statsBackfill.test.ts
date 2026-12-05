@@ -1,0 +1,109 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+/**
+ * Door stats backfill (2026-12-06). Allowed: an analyzed pitch with a recording gets timed lines and door stats — and
+ * NOTHING else is written (no text, no scores, no summary, no status). Refused: never analyzed, already done, no
+ * speech, or lines that can't be stored safely → no write at all.
+ */
+const h = vi.hoisted(() => ({
+  rows: {} as Record<string, unknown>,
+  updates: [] as Array<{ table: string; patch: Record<string, unknown>; filters: Record<string, unknown> }>,
+  sttText: "Hi there. Got fiber?",
+  words: [] as unknown[],
+}));
+
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: (table: string) => {
+      const filters: Record<string, unknown> = {};
+      const chain = {
+        select: () => chain,
+        eq: (k: string, v: unknown) => ((filters[k] = v), chain),
+        maybeSingle: async () => ({ data: h.rows[table] ?? null, error: null }),
+        update: (patch: Record<string, unknown>) => {
+          const u = { table, patch, filters: {} as Record<string, unknown> };
+          h.updates.push(u);
+          const w = { eq: (k: string, v: unknown) => ((u.filters[k] = v), w), then: (r: (x: unknown) => void) => r({ error: null }) };
+          return w;
+        },
+      };
+      return chain;
+    },
+  }),
+}));
+vi.mock("@/lib/storage/assets", () => ({ downloadAssetBytes: async () => ({ ok: true, bytes: Buffer.from([1, 2, 3]), contentType: "audio/mp4" }) }));
+vi.mock("@/lib/coach/v5/stitchSessionAudio", () => ({ startsWithNewRecordingHeader: () => true, truncateAtSecondInitSegment: () => null }));
+vi.mock("@/lib/care/voice/elevenlabs", () => ({ transcribeSpeechTimed: vi.fn(async () => ({ text: h.sttText, words: h.words })) }));
+vi.mock("@/lib/coach/remote/redactionSettings", () => ({ healthRedactionForStorage: async () => false }));
+vi.mock("../analyze", () => ({
+  analyzePitch: vi.fn(async () => ({ moments: { firstQuestion: 1, pitchStart: null, objections: [], closeAttempts: [], repSpeaker: "r" }, scores: { close: 1 } })),
+}));
+
+import { transcribeSpeechTimed } from "@/lib/care/voice/elevenlabs";
+import { backfillPitchStats } from "../statsBackfill";
+
+const W = (text: string, start: number, end: number, speaker: string) => ({ text, start, end, type: "word", speaker });
+const pitch = { id: "p1", company_id: "co1", audio_path: "co1/doorlog/rec-12345678/recording.webm", duration_ms: 5000, door_knocks: { outcome: "sold" } };
+
+beforeEach(() => {
+  h.updates = [];
+  h.sttText = "Hi there. Got fiber?";
+  h.words = [W("Hi", 0, 0.3, "r"), W("there.", 0.4, 0.8, "r"), W("Got", 1, 1.2, "r"), W("fiber?", 1.3, 1.8, "r")];
+  h.rows = { pitches: pitch, pitch_transcripts: { text: "Hi there. Got fiber?", lines: null }, pitch_analyses: { field_stats: null } };
+  vi.mocked(transcribeSpeechTimed).mockClear();
+});
+
+describe("backfillPitchStats", () => {
+  it("allowed: writes only lines and field_stats, scoped by pitch and company", async () => {
+    const r = await backfillPitchStats("p1");
+    expect(r).toEqual({ pitchId: "p1", done: true, reason: "lines + stats" });
+    expect(h.updates.map((u) => [u.table, Object.keys(u.patch)])).toEqual([
+      ["pitch_transcripts", ["lines"]],
+      ["pitch_analyses", ["field_stats"]],
+    ]);
+    for (const u of h.updates) expect(u.filters).toEqual({ pitch_id: "p1", company_id: "co1" });
+    expect((h.updates[1]!.patch.field_stats as { v: number; repSpeaker: string }).repSpeaker).toBe("r");
+    expect(vi.mocked(transcribeSpeechTimed).mock.calls[0]![0]).toMatchObject({ diarize: true, meter: { engine: "stt_doorlog", companyId: "co1" } });
+  });
+
+  it("refused: a pitch never analyzed is skipped with no transcription and no write", async () => {
+    h.rows.pitch_analyses = null;
+    expect((await backfillPitchStats("p1")).reason).toBe("never analyzed");
+    expect(h.updates).toEqual([]);
+    expect(transcribeSpeechTimed).not.toHaveBeenCalled();
+  });
+
+  it("refused: already backfilled → skipped, nothing spent", async () => {
+    h.rows.pitch_transcripts = { text: "x", lines: [{ startMs: 0, endMs: 1, text: "x" }] };
+    h.rows.pitch_analyses = { field_stats: { v: 1 } };
+    expect((await backfillPitchStats("p1")).reason).toBe("already has stats");
+    expect(transcribeSpeechTimed).not.toHaveBeenCalled();
+  });
+
+  it("refused: no speech in the recording → no write", async () => {
+    h.sttText = "[clicking]";
+    expect((await backfillPitchStats("p1")).reason).toBe("no speech");
+    expect(h.updates).toEqual([]);
+  });
+});
+
+import { pitchesDueForBackfill } from "../statsBackfill";
+describe("pitchesDueForBackfill (never pay twice)", () => {
+  const ev = (id: string, stage: string) => ({ subject: `pitch:${id}`, payload: { stage } });
+  it("allowed: untried pitches, and one with a single failed attempt, are due — up to the limit", () => {
+    expect(pitchesDueForBackfill(["a", "b", "c"], [ev("b", "attempt")], 5)).toEqual(["a", "b", "c"]);
+    expect(pitchesDueForBackfill(["a", "b", "c"], [], 2)).toEqual(["a", "b"]);
+  });
+  it("refused: a pitch with any result (done or skipped), or two attempts, is never picked again", () => {
+    expect(pitchesDueForBackfill(["a", "b"], [ev("a", "attempt"), ev("a", "result"), ev("b", "attempt"), ev("b", "attempt")], 5)).toEqual([]);
+  });
+});
+
+describe("lines already kept", () => {
+  it("reuses them: no transcription, only field_stats written", async () => {
+    h.rows.pitch_transcripts = { text: "x", lines: [{ startMs: 0, endMs: 800, text: "Hi there.", speaker: "r" }, { startMs: 1000, endMs: 1800, text: "Got fiber?", speaker: "r" }] };
+    expect((await backfillPitchStats("p1")).reason).toBe("stats (lines kept)");
+    expect(transcribeSpeechTimed).not.toHaveBeenCalled();
+    expect(h.updates.map((u) => u.table)).toEqual(["pitch_analyses"]);
+  });
+});
