@@ -14,6 +14,7 @@ const st = vi.hoisted(() => ({
   maker: { role: "CEO", status: "active" } as Record<string, unknown> | null,
   audit: [] as unknown[],
   lt: null as unknown,
+  gte: [] as Array<[string, string, unknown]>,
   stats: [] as unknown[],
   people: [] as unknown[],
   pitches: [] as unknown[],
@@ -27,10 +28,11 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["order", "in", "gte", "neq"]) q[m] = () => q;
+      for (const m of ["order", "in", "neq"]) q[m] = () => q;
+      q.gte = (col: string, v: unknown) => (st.gte.push([table, col, v]), q);
       q.select = (cols: string) => (st.selects.push([table, cols]), q);
       q.eq = (col: string, v: unknown) => (st.eqs.push([table, col, v]), q);
-      q.maybeSingle = async () => ({ data: table === "api_keys" ? st.key : table === "profiles" ? st.maker : null, error: null });
+      q.maybeSingle = async () => ({ data: table === "api_keys" ? st.key : table === "profiles" ? st.maker : table in st.t ? (st.t[table]?.[0] ?? null) : null, error: null });
       q.range = async (f?: number) => (table in st.t ? { data: (f ?? 0) > 0 ? [] : st.t[table], error: null } : { data: table === "coaching_sessions" ? st.sessions : table === "audit_log" ? st.audit : table === "session_interaction_stats" ? st.stats : table === "profiles" ? st.people : table === "pitch_scores" ? st.pitches : table === "pitch_score_elements" ? st.items : [], error: null });
       q.is = () => q;
       q.lt = (_c: string, v: unknown) => ((st.lt = v), q);
@@ -42,7 +44,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 import { hashApiKey, newApiKey, underPerSecond } from "../publicApi";
-import { readResource } from "../publicApiRead";
+import { readCall, readResource } from "../publicApiRead";
 
 const KEY = `els_${"a".repeat(43)}`;
 const req = (path: string, key = KEY) => new Request(`http://x${path}`, { headers: { authorization: `Bearer ${key}` } });
@@ -52,6 +54,7 @@ beforeEach(() => {
   st.maker = { role: "CEO", status: "active" };
   st.audit = [];
   st.lt = null;
+  st.gte = [];
   st.eqs = [];
   st.sessions = [];
   st.hidden = new Set();
@@ -237,5 +240,75 @@ describe("public API keys", () => {
     expect(st.eqs).toContainEqual(["engage_activities", "company_id", "co1"]);
     expect(st.eqs).toContainEqual(["engage_flows", "is_company", true]);
     expect(st.eqs).toContainEqual(["engage_enrolments", "company_id", "co1"]);
+  });
+});
+
+describe("calls API filters and one call (F31.1)", () => {
+  const ID = "11111111-2222-4333-8444-555555555555";
+  let n = 0;
+  // A fresh key id per request: the per-second limit is per key (as the audit tests above do).
+  const rq = (path: string) => ((st.key = st.key ? { ...st.key, id: `k-f311-${n++}` } : st.key), req(path));
+  it("allowed: since / until / repId narrow the list, still pinned to the key's company", async () => {
+    const r = await readResource(rq(`/api/v1/calls?since=2026-12-01&until=2026-12-05T00:00:00Z&repId=${ID}`), "calls");
+    expect(r.status).toBe(200);
+    expect(st.gte).toContainEqual(["coaching_sessions", "started_at", "2026-12-01T00:00:00.000Z"]);
+    expect(st.lt).toBe("2026-12-05T00:00:00.000Z");
+    expect(st.eqs).toContainEqual(["coaching_sessions", "agent_id", ID]);
+    expect(st.eqs).toContainEqual(["coaching_sessions", "company_id", "co1"]);
+  });
+  it("refused: a bad date, since not before until, or a repId that isn't an id → 400, recorded, nothing read", async () => {
+    for (const q of ["since=yesterday", "until=2026-13-45", "since=2026-12-05&until=2026-12-01", "repId=bob"]) {
+      st.selects = [];
+      const r = await readResource(rq(`/api/v1/calls?${q}`), "calls");
+      expect(r.status, q).toBe(400);
+      expect(st.selects.filter(([t]) => t === "coaching_sessions"), q).toEqual([]);
+    }
+    expect(st.usage.length).toBe(4);
+  });
+  it("no filters → no date or rep narrowing (the list is unchanged)", async () => {
+    await readResource(rq("/api/v1/calls"), "calls");
+    expect(st.gte.filter(([t]) => t === "coaching_sessions")).toEqual([]);
+    expect(st.lt).toBeNull();
+    expect(st.eqs.filter(([, c]) => c === "agent_id")).toEqual([]);
+  });
+  it("allowed: one call gives its fields, deal and latest stats — pinned on every read, no transcript", async () => {
+    st.t = {
+      coaching_sessions: [{ id: ID, agent_id: "r1", context: "phone", session_kind: "sales", started_at: "2026-12-01T10:00:00Z", ended_at: "2026-12-01T10:20:00Z", outcome: "won", audio_duration_seconds: 1200 }],
+      remote_prospect_calls: [{ prospect_id: "d1" }],
+      session_interaction_stats: [{ transcript_version: 2, talk_ratio_time: 0.55, longest_rep_monologue_ms: 90000, longest_customer_story_ms: 40000, interactivity: 7, patience_ms: 800, rep_questions_per_hour: 12 }],
+    };
+    const r = await readCall(rq(`/api/v1/calls/${ID}`), ID);
+    expect(r.status).toBe(200);
+    const j = await r.json();
+    expect(j.data).toMatchObject({ id: ID, repId: "r1", dealId: "d1", audioSeconds: 1200, stats: { transcriptVersion: 2, repTalkShare: 0.55 } });
+    for (const t of ["coaching_sessions", "remote_prospect_calls", "session_interaction_stats"]) expect(st.eqs, t).toContainEqual([t, "company_id", "co1"]);
+    expect(Object.keys(j.data).sort()).toEqual(["audioSeconds", "channel", "dealId", "endedAt", "id", "kind", "outcome", "repId", "startedAt", "stats"]);
+    expect(st.selects.map(([, c]) => c).join(" ")).not.toMatch(/\btext\b|lines|summary|audio_path/);
+  });
+  it("refused: a hidden call, an unknown or other-company call, and a non-id all answer the same 404", async () => {
+    st.hidden = new Set([ID]);
+    st.t = { coaching_sessions: [{ id: ID, agent_id: "r1", context: "phone" }] };
+    const hidden = await readCall(rq(`/api/v1/calls/${ID}`), ID);
+    expect(hidden.status).toBe(404);
+    expect(st.selects.filter(([t]) => t === "coaching_sessions")).toEqual([]);
+    st.hidden = new Set();
+    st.t = { coaching_sessions: [] };
+    const missing = await readCall(rq(`/api/v1/calls/${ID}`), ID);
+    const bad = await readCall(rq("/api/v1/calls/nope"), "nope");
+    expect([missing.status, bad.status]).toEqual([404, 404]);
+    expect(await missing.json()).toEqual(await hidden.json());
+  });
+  it("refused: no key → 401, a key without read → 403, before anything is read", async () => {
+    expect((await readCall(new Request(`http://x/api/v1/calls/${ID}`), ID)).status).toBe(401);
+    st.key = { id: "k1", company_id: "co1", created_by: "a", scopes: ["upload"], revoked_at: null };
+    expect((await readCall(rq(`/api/v1/calls/${ID}`), ID)).status).toBe(403);
+    expect(st.selects.filter(([t]) => t === "coaching_sessions")).toEqual([]);
+  });
+  it("a call not yet transcribed has stats null, said in the note", async () => {
+    st.t = { coaching_sessions: [{ id: ID, agent_id: "r1", context: "video" }], remote_prospect_calls: [], session_interaction_stats: [] };
+    const j = await (await readCall(rq(`/api/v1/calls/${ID}`), ID)).json();
+    expect(j.data.stats).toBeNull();
+    expect(j.data.dealId).toBeNull();
+    expect(j.note).toMatch(/stats is null until/);
   });
 });

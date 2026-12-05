@@ -67,7 +67,8 @@ export function ApiKeysPanel() {
         Read-only keys for outside tools: deals, accounts, contacts, calls, scores, people, team stats, to-dos, the company
         library and flows at <code>/api/v1/…</code>, sent as
         <code> Authorization: Bearer els_…</code>. A key reads your whole company (no call with an active hide, no transcripts),
-        3 requests a second and 10,000 a day. The audit log is at <code>/api/v1/audit</code> while the key&apos;s maker is
+        3 requests a second and 10,000 a day. Calls can be narrowed with <code>?since=</code>, <code>?until=</code> and
+        <code>?repId=</code>, and one call&apos;s length, deal and talk numbers read at <code>/api/v1/calls/&#123;id&#125;</code>. The audit log is at <code>/api/v1/audit</code> while the key&apos;s maker is
         still a company admin. A key that &ldquo;also uploads calls&rdquo; can send a recording to <code>POST /api/v1/calls</code> for
         one of your reps; the rep confirms consent and picks their voice before it is scored. Revoke any key you no longer use.
       </p>

@@ -282,14 +282,18 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
   } catch {
     return done({ error: "Couldn't read calls." }, 500);
   }
-  const { data, error } = await admin
+  // Filters (F31.1, 2026-12-06): ?since / ?until (ISO times, on the call's start; until is exclusive) and ?repId.
+  const filters = callFilters(url);
+  if ("error" in filters) return done({ error: filters.error }, 400);
+  let list = admin
     .from("coaching_sessions")
     .select("id, agent_id, context, session_kind, started_at, ended_at, outcome")
     .eq("company_id", caller.companyId)
-    .in("context", ["phone", "video"])
-    .order("started_at", { ascending: false })
-    .order("id", { ascending: false })
-    .range(from, to);
+    .in("context", ["phone", "video"]);
+  if (filters.since) list = list.gte("started_at", filters.since);
+  if (filters.until) list = list.lt("started_at", filters.until);
+  if (filters.repId) list = list.eq("agent_id", filters.repId);
+  const { data, error } = await list.order("started_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
   if (error) return done({ error: "Couldn't read calls." }, 500);
   return done({
     data: (data ?? []).filter((s) => !hidden.has(String(s.id))).map((s) => ({ id: s.id, repId: s.agent_id, channel: s.context, kind: s.session_kind, startedAt: s.started_at, endedAt: s.ended_at, outcome: s.outcome })),
@@ -297,6 +301,99 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
     limit,
     more: (data ?? []).length === limit,
     note: "Calls with an active hide are left out. A page may hold fewer than `limit` rows: read on while `more` is true.",
+  });
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The calls list's filters, validated (F31.1). A bad value is refused with its reason, never silently ignored. Pure. */
+export function callFilters(url: URL): { since?: string; until?: string; repId?: string } | { error: string } {
+  const out: { since?: string; until?: string; repId?: string } = {};
+  for (const k of ["since", "until"] as const) {
+    const v = url.searchParams.get(k);
+    if (v === null) continue;
+    const t = Date.parse(v);
+    if (!Number.isFinite(t)) return { error: `${k} must be an ISO date or time, e.g. 2026-12-01 or 2026-12-01T09:00:00Z.` };
+    out[k] = new Date(t).toISOString();
+  }
+  if (out.since && out.until && out.since >= out.until) return { error: "since must be before until." };
+  const rep = url.searchParams.get("repId");
+  if (rep !== null) {
+    if (!UUID.test(rep)) return { error: "repId must be a user id (see /api/v1/users)." };
+    out.repId = rep;
+  }
+  return out;
+}
+
+/**
+ * GET /api/v1/calls/{id} (F31.1, 2026-12-06): one phone or video call — the list's fields plus its length, the deal it
+ * is linked to, and its conversation numbers from the latest transcript version. Same gate and company pin as the
+ * list; a call with an active hide, another company's call and an unknown id all answer 404 alike, so the answer never
+ * says a hidden call exists. No transcript, audio, summary or quote leaves through this API.
+ */
+export async function readCall(req: Request, id: string): Promise<NextResponse> {
+  const route = "/api/v1/calls/{id}";
+  const caller = await authenticateApiKey(req, "read", route);
+  if (caller instanceof NextResponse) return caller;
+  const admin = createAdminClient();
+  const done = async (body: Record<string, unknown>, status = 200) => {
+    await recordApiUsage(caller, route, status);
+    return NextResponse.json(body, { status });
+  };
+  const notFound = () => done({ error: "No such call." }, 404);
+  if (!UUID.test(id)) return notFound();
+  let hidden: Set<string>;
+  try {
+    hidden = await hiddenInCompanyFrom(admin, caller.companyId, OUTSIDE_READER);
+  } catch {
+    return done({ error: "Couldn't read the call." }, 500);
+  }
+  if (hidden.has(id)) return notFound();
+  const { data: s, error } = await admin
+    .from("coaching_sessions")
+    .select("id, agent_id, context, session_kind, started_at, ended_at, outcome, audio_duration_seconds")
+    .eq("company_id", caller.companyId)
+    .eq("id", id)
+    .in("context", ["phone", "video"])
+    .maybeSingle();
+  if (error) return done({ error: "Couldn't read the call." }, 500);
+  if (!s) return notFound();
+  const [link, stats] = await Promise.all([
+    admin.from("remote_prospect_calls").select("prospect_id").eq("company_id", caller.companyId).eq("session_id", id).maybeSingle(),
+    admin
+      .from("session_interaction_stats")
+      .select("transcript_version, talk_ratio_time, longest_rep_monologue_ms, longest_customer_story_ms, interactivity, patience_ms, rep_questions_per_hour")
+      .eq("company_id", caller.companyId)
+      .eq("session_id", id)
+      .order("transcript_version", { ascending: false })
+      .limit(1),
+  ]);
+  if (link.error || stats.error) return done({ error: "Couldn't read the call." }, 500);
+  const st = (stats.data ?? [])[0] as Record<string, number | null> | undefined;
+  return done({
+    data: {
+      id: s.id,
+      repId: s.agent_id,
+      channel: s.context,
+      kind: s.session_kind,
+      startedAt: s.started_at,
+      endedAt: s.ended_at,
+      outcome: s.outcome,
+      audioSeconds: s.audio_duration_seconds ?? null,
+      dealId: (link.data as { prospect_id?: string } | null)?.prospect_id ?? null,
+      stats: st
+        ? {
+            transcriptVersion: st.transcript_version,
+            repTalkShare: st.talk_ratio_time,
+            longestRepMonologueMs: st.longest_rep_monologue_ms,
+            longestCustomerStoryMs: st.longest_customer_story_ms,
+            interactivity: st.interactivity,
+            patienceMs: st.patience_ms,
+            repQuestionsPerHour: st.rep_questions_per_hour,
+          }
+        : null,
+    },
+    note: "No transcript, audio, summary or quote is sent. stats is null until the call has been transcribed.",
   });
 }
 
