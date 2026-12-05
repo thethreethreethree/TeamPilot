@@ -383,6 +383,12 @@ attempts, and the transcript with times.
 **Not in this phase:** matching the rep's enrolled voice (the read picks which speaker is the rep, once — residual R1)
 and a player on the door pitch page.
 
+**25c — Door player (2026-12-06, residual R3).** The door pitch page plays the recording. The pitch detail route signs the
+stored recording for 15 minutes only after the caller's own access rules returned the pitch (rep or their managers); the
+storage path is never sent. Tapping a line's time in the transcript plays from that line. No recording (never uploaded,
+erased, trimmed by retention) → no player, never a dead one. Audio is not redacted (D15 covers transcripts only).
+**Looked at:** open a door pitch with a recording; it plays, and tapping a time jumps there.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

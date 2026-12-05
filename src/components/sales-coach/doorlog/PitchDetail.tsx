@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { SCORE_LABEL } from "@/lib/coach/doorlog/scoreLabels";
 import { mmss, speakerLetters, type FieldStats, type PitchLine } from "@/lib/coach/doorlog/pitchLines";
@@ -19,6 +19,8 @@ type Detail = {
   recordedAt: string;
   outcome: string;
   transcript: string | null;
+  /** A short-lived link to the recording (rep + their managers only); null when there is no recording to play. */
+  audioUrl: string | null;
   lines: PitchLine[] | null;
   fieldStats: FieldStats | null;
   analysis: {
@@ -37,6 +39,14 @@ export function PitchDetail({ pitchId }: { pitchId: string }) {
   // NOT collapse into the permanent no-data state (the honesty class the sibling surfaces already handle —
   // PitchPerformance/TodaysMetrics set an explicit error + Retry). Distinct `loadError` → an honest, retryable card.
   const [loadError, setLoadError] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  // Jump the player to a line and play from there (door player, 2026-12-06).
+  const playAt = useCallback((ms: number) => {
+    const a = audioRef.current;
+    if (!a) return;
+    a.currentTime = Math.max(0, ms / 1000 - 0.3);
+    void a.play().catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -202,9 +212,20 @@ export function PitchDetail({ pitchId }: { pitchId: string }) {
             </div>
           )}
 
+          {/* The recording (door player, 2026-12-06). The link lasts 15 minutes; reloading the page gets a new one. */}
+          {detail.audioUrl && (
+            <div className="glass-card p-4 mb-5">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-secondary mb-2">Recording</h2>
+              <audio ref={audioRef} controls preload="metadata" src={detail.audioUrl} className="w-full" />
+              {detail.lines && detail.lines.length > 0 && (
+                <p className="text-xs text-muted mt-2">Tap a line&apos;s time in the transcript to play from there.</p>
+              )}
+            </div>
+          )}
+
           {/* Transcript — timed lines with the stats' moments marked, when the pitch kept its clock (RSS Phase 25). */}
           {detail.lines && detail.lines.length > 0 ? (
-            <TimedTranscript lines={detail.lines} s={detail.fieldStats} />
+            <TimedTranscript lines={detail.lines} s={detail.fieldStats} onPlay={detail.audioUrl ? playAt : null} />
           ) : detail.transcript && (
             <div className="glass-card p-4">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-secondary mb-2">Transcript</h2>
@@ -250,7 +271,7 @@ function DoorStats({ s }: { s: FieldStats }) {
 }
 
 /** The transcript as timed lines; the lines behind the stats carry a word label, not colour alone. */
-function TimedTranscript({ lines, s }: { lines: PitchLine[]; s: FieldStats | null }) {
+function TimedTranscript({ lines, s, onPlay }: { lines: PitchLine[]; s: FieldStats | null; onPlay: ((ms: number) => void) | null }) {
   const tag = (i: number): string[] => {
     if (!s) return [];
     const t: string[] = [];
@@ -275,7 +296,18 @@ function TimedTranscript({ lines, s }: { lines: PitchLine[]; s: FieldStats | nul
           const speaker = who(l);
           return (
             <li key={i} className={`flex gap-2 text-sm leading-relaxed ${tags.length ? "text-primary" : "text-secondary"}`}>
-              <span className="text-xs text-muted tabular-nums pt-0.5 w-10 shrink-0">{mmss(l.startMs)}</span>
+              {onPlay ? (
+                <button
+                  type="button"
+                  onClick={() => onPlay(l.startMs)}
+                  aria-label={`Play from ${mmss(l.startMs)}`}
+                  className="text-xs text-ember-500 dark:text-ember-300 underline underline-offset-2 tabular-nums pt-0.5 w-10 shrink-0 text-left"
+                >
+                  {mmss(l.startMs)}
+                </button>
+              ) : (
+                <span className="text-xs text-muted tabular-nums pt-0.5 w-10 shrink-0">{mmss(l.startMs)}</span>
+              )}
               <span className="min-w-0">
                 {speaker && <span className="mr-1.5 text-xs font-semibold text-muted">{speaker}:</span>}
                 {tags.map((t) => (
