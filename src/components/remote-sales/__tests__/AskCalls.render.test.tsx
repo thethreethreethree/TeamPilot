@@ -78,3 +78,26 @@ describe("AskCalls — deep citations (Phase 22a)", () => {
     expect((await screen.findByRole("link", { name: /Call 17/ })).getAttribute("href")).toMatch(/m17/);
   });
 });
+
+describe("AskCalls — save as document (Phase 22b)", () => {
+  it("an answer can be saved with its question as the title, the calls asked and the coach's own words", async () => {
+    const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      posts.push({ url: String(u), body: JSON.parse(String(init!.body)) });
+      if (String(u) === "/api/coach/remote/documents") return new Response(JSON.stringify({ id: "d1" }), { status: 201 });
+      return new Response(JSON.stringify({ answer: "They want March [1].", citations: [{ ref: 1, sessionId: "s0", seq: 2, atMs: 1000 }] }));
+    }));
+    render(<AskCalls title="Ask about this deal" calls={calls.slice(0, 3)} starters={["When do they decide?"]} />);
+    fireEvent.click(screen.getByRole("button", { name: "When do they decide?" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save as document" }));
+    expect(await screen.findByText(/Saved\./)).toBeTruthy();
+    expect(posts[1]).toEqual({ url: "/api/coach/remote/documents", body: { title: "When do they decide?", sessionIds: ["s0", "s1", "s2"], content: "They want March [1].", citations: [{ ref: 1, sessionId: "s0", seq: 2, atMs: 1000 }] } });
+  });
+  it("'the coach isn't answering' and an agent run offer no save", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ answer: null, suppressed: true }))));
+    render(<AskCalls title="Ask" calls={calls.slice(0, 2)} starters={["Who decides?"]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Who decides?" }));
+    expect(await screen.findByText(/isn't answering/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save as document" })).toBeNull();
+  });
+});

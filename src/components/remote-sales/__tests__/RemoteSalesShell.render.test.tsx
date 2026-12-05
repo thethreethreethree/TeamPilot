@@ -42,7 +42,7 @@ describe("RemoteSalesShell tabs", () => {
     for (const m of [false, null]) {
       macro = m;
       render(<RemoteSalesShell>x</RemoteSalesShell>);
-      expect(tabs()).toEqual(["Calls", "Recordings", "Pipeline", "Accounts", "Engage", "Scoreboard", "Search", "Library", "Training"]); // 2026-12-01 (M1): Recordings
+      expect(tabs()).toEqual(["Calls", "Recordings", "Pipeline", "Accounts", "Engage", "Scoreboard", "Search", "Library", "Documents", "Training"]); // 2026-12-01 (M1): Recordings
       cleanup();
     }
   });

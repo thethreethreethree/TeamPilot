@@ -309,7 +309,7 @@ tracker; its backfill finds lines on past calls; the list shows it as "Question"
 same words is named under the form ("This looks like …, already on"); saving is still allowed. **Looked at:** start a
 tracker that repeats one already on and see the warning.
 
-## Phase 22 — Ask across saved work (2026-12-03; recommended option of the Phase 22 picker, which failed to open twice)
+## Phase 22 — Ask across saved work (2026-12-03; recommended option of the Phase 22 picker, which failed to open twice; 22b resumed by founder picker 2026-12-05)
 
 From the re-checked gap list: F13.10 and F13.11 STILL OPEN. Re-read against the code before building: Search and a
 Library folder already ask over their newest 10 calls (F13.10 mostly built, 2026-11-26); what is missing is the deep

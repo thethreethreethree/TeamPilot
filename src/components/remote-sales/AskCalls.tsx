@@ -22,6 +22,8 @@ export function AskCalls({ title, calls, starters = [], onDemand = false }: { ti
   const [err, setErr] = useState<string | null>(null);
   const [agents, setAgents] = useState<Array<{ id: string; name: string; instruction: string }>>([]);
   const [ranAgent, setRanAgent] = useState<string | null>(null);
+  // Phase 22b (F13.11): what the last question asked — its calls and the coach's own words — so it can be saved.
+  const [lastAsk, setLastAsk] = useState<{ question: string; sessionIds: string[]; text: string; citations: Citation[] } | null>(null);
   useEffect(() => {
     if (!onDemand) return;
     let live = true;
@@ -42,15 +44,21 @@ export function AskCalls({ title, calls, starters = [], onDemand = false }: { ti
     setBusy(true);
     setErr(null);
     setAnswer(null);
+    setLastAsk(null);
     setRanAgent(agentId ? (agents.find((a) => a.id === agentId)?.name ?? null) : null);
     try {
+      const askedIds = (deep && deepCalls.length > 10 ? deepCalls : asked).map((c) => c.sessionId);
       const r = agentId
         ? await fetch("/api/coach/remote/on-demand-agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run: agentId, sessionIds: asked.map((c) => c.sessionId) }) })
-        : await fetch("/api/coach/remote/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(deep && deepCalls.length > 10 ? { question: question.trim(), sessionIds: deepCalls.map((c) => c.sessionId), deep: true } : { question: question.trim(), sessionIds: asked.map((c) => c.sessionId) }) });
+        : await fetch("/api/coach/remote/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(deep && deepCalls.length > 10 ? { question: question.trim(), sessionIds: askedIds, deep: true } : { question: question.trim(), sessionIds: askedIds }) });
       const j = (await r.json().catch(() => ({}))) as { answer?: string | null; citations?: Citation[]; error?: string; skipped?: number };
       if (!r.ok) setErr(j.error ?? "The coach couldn't answer.");
       // Deep (E18): calls that couldn't be opened are said, not silently dropped.
-      else setAnswer({ text: (j.answer ?? "The coach isn't answering on this account right now.") + (j.skipped ? `\n\n(${j.skipped} of the calls couldn't be opened and were left out.)` : ""), citations: j.citations ?? [] });
+      else {
+        setAnswer({ text: (j.answer ?? "The coach isn't answering on this account right now.") + (j.skipped ? `\n\n(${j.skipped} of the calls couldn't be opened and were left out.)` : ""), citations: j.citations ?? [] });
+        // Only a real coach answer to a question can be kept (not an agent run, not "isn't answering").
+        if (!agentId && j.answer) setLastAsk({ question: question.trim(), sessionIds: askedIds, text: j.answer, citations: j.citations ?? [] });
+      }
     } catch {
       setErr("Couldn't reach the server.");
     } finally {
@@ -100,6 +108,49 @@ export function AskCalls({ title, calls, starters = [], onDemand = false }: { ti
       {err && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
       {answer && ranAgent && <p className="mt-1 text-[11px] text-muted">{ranAgent} · not saved</p>}
       {answer && <CitedAnswer text={answer.text} citations={answer.citations} labelFor={(c) => unique.find((x) => x.sessionId === c.sessionId)?.label ?? "call"} /* a deep answer cites calls past the newest 10 */ />}
+      {answer && lastAsk && !ranAgent && <SaveAsDocument key={lastAsk.text} ask={lastAsk} />}
     </form>
+  );
+}
+
+/**
+ * Save an Ask answer as a document (RSS Phase 22b, F13.11): a title (the question, editable) and the calls it was asked
+ * about. The server opens every call as the saver before keeping it; the document is theirs alone, on Documents.
+ */
+function SaveAsDocument({ ask }: { ask: { question: string; sessionIds: string[]; text: string; citations: Citation[] } }) {
+  const [title, setTitle] = useState(ask.question.slice(0, 120));
+  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  const [err, setErr] = useState<string | null>(null);
+  if (state === "saved") {
+    return (
+      <p role="status" className="mt-1 text-[11px] text-secondary">
+        Saved. <a href="/dashboard/remote-sales/documents" className="text-brand hover:underline">Open in Documents</a> to revise it.
+      </p>
+    );
+  }
+  const save = async () => {
+    if (!title.trim()) return;
+    setState("saving");
+    setErr(null);
+    try {
+      const r = await fetch("/api/coach/remote/documents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: title.trim(), sessionIds: ask.sessionIds, content: ask.text, citations: ask.citations }) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      if (!r.ok) {
+        setErr(j.error ?? "Couldn't save it — try again.");
+        setState("idle");
+      } else setState("saved");
+    } catch {
+      setErr("Couldn't reach the server.");
+      setState("idle");
+    }
+  };
+  return (
+    <div role="group" aria-label="Save as document" className="mt-1 flex flex-wrap items-center gap-1.5">
+      <input aria-label="Document title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-default bg-surface px-2 py-1 text-[11px] text-primary" />
+      <button type="button" disabled={state === "saving" || !title.trim()} onClick={() => void save()} className="rounded-lg border border-default px-2 py-1 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
+        {state === "saving" ? "Saving…" : "Save as document"}
+      </button>
+      {err && <p role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
+    </div>
   );
 }

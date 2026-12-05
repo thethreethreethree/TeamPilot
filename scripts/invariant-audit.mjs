@@ -2570,6 +2570,8 @@ for (const f of FILES) {
 // append-only rules yield to it — are not a second door: the function stays single and only the erasure route calls it
 // (checked above). Each is named here WITH what it adds, so a new mention of the flag still fails until reviewed.
 const ERASURE_EXTENSIONS = new Map([
+  ["0427_coach_documents.sql",
+    "Saved documents (RSS Phase 22b, F13.11) are written from their calls' words and their titles may name the customer: coach_documents' and coach_document_versions' delete rules yield to erasure with 0285's exact pattern; rss_erase_sessions is 0424's exact body plus one step deleting every document (and its versions) drawn from an erased call. Same function, same single caller."],
   ["0424_theme_spotter.sql",
     "Theme Spotter (RSS Phase 19b) summarises what customers said across calls: theme_analysis_results' delete rule yields to erasure with 0285's exact pattern; rss_erase_sessions is 0409's exact body plus one step deleting the results of analyses that read an erased call (quotes are stored only as call/line references, read live). Same function, same single caller."],
   ["0409_account_briefs.sql",

@@ -25,6 +25,8 @@ const TABS: Array<{ href: string; label: string; who: "all" | "manager" | "admin
   { href: "/dashboard/remote-sales/coaching", label: "Coaching", who: "manager" },
   { href: "/dashboard/remote-sales/search", label: "Search", who: "all" },
   { href: "/dashboard/remote-sales/library", label: "Library", who: "all" },
+  // Phase 22b (F13.11): Ask answers kept as documents, revisable; each is its owner's.
+  { href: "/dashboard/remote-sales/documents", label: "Documents", who: "all" },
   { href: "/dashboard/remote-sales/trackers", label: "Trackers", who: "manager" },
   { href: "/dashboard/remote-sales/market", label: "Market", who: "manager" },
   { href: "/dashboard/remote-sales/training", label: "Training", who: "all" },
