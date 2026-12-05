@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   linesFromWords, redactLines, sentenceLines, numberedTranscript, parseFieldMoments, fieldStats, readFieldStats,
-  averageFieldStats, mmss, LINE_MAX_WORDS,
+  averageFieldStats, mmss, LINE_MAX_WORDS, doorConversation,
 } from "../pitchLines";
 
 const w = (text: string, start: number, end: number, type = "word") => ({ text, start, end, type });
@@ -117,5 +117,28 @@ describe("text helpers", () => {
     expect(sentenceLines("Hi there. Do you have fiber? No")).toEqual(["Hi there.", "Do you have fiber?", "No"]);
     expect(numberedTranscript(["a", "b"])).toBe("1. a\n2. b");
     expect(mmss(75_400)).toBe("1:15");
+  });
+});
+
+describe("doorConversation (remote's definitions on door lines)", () => {
+  const L = (speaker: string, startMs: number, endMs: number, text = "x") => ({ speaker, startMs, endMs, text });
+  const lines = [L("c", 0, 2_000), L("r", 2_500, 12_500), L("c", 13_000, 16_000), L("r", 17_000, 20_000)];
+  it("allowed: rep known → talk ratio by time, monologue, customer story, patience, lanes", () => {
+    const c = doorConversation(lines, "r")!;
+    expect(c.talkRatioTime).toBeCloseTo(13_000 / 18_000);
+    expect(c.longestRepMonologueMs).toBe(10_000);
+    expect(c.longestCustomerStoryMs).toBe(3_000);
+    expect(c.patienceMs).toBe(750); // gaps 500 and 1000 → median 750
+    expect(c.lanes).toEqual({ rep: [[2_500, 12_500], [17_000, 20_000]], customer: [[0, 2_000], [13_000, 16_000]] });
+    expect(c.totalMs).toBe(20_000);
+  });
+  it("refused: no rep named, a rep that never speaks, or no speakers → no numbers rather than guessed ones", () => {
+    expect(doorConversation(lines, null)).toBeNull();
+    expect(doorConversation(lines, "zz")).toBeNull();
+    expect(doorConversation([{ startMs: 0, endMs: 1_000, text: "hi" }], "r")).toBeNull();
+    expect(doorConversation(null, "r")).toBeNull();
+  });
+  it("a zero-length line is left out, never thrown on", () => {
+    expect(doorConversation([...lines, L("r", 21_000, 21_000)], "r")?.longestRepMonologueMs).toBe(10_000);
   });
 });

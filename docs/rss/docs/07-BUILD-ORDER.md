@@ -389,6 +389,17 @@ storage path is never sent. Tapping a line's time in the transcript plays from t
 erased, trimmed by retention) → no player, never a dead one. Audio is not redacted (D15 covers transcripts only).
 **Looked at:** open a door pitch with a recording; it plays, and tapping a time jumps there.
 
+**25d — Door conversation (2026-12-06; F9.3, F10.1, F10.2, F10.3, F10.5).** The door pitch page shows who talked when
+(Rep / Customer lanes; tapping a stretch plays it) and four numbers: rep talk share by time, longest rep monologue,
+longest customer story, patience. The same definitions remote calls use (remote/stats.ts), on the door pitch's timed
+lines; computed by the detail route, not stored. Shown only when the read named the rep among the recording's
+voices; otherwise no numbers. Questions per hour and interactivity are left out: both average over an hour or 5-minute
+windows that a 1-3 minute door pitch can't fill.
+**Looked at:** open a door pitch recorded from 6 December; Conversation shows both lanes and the four numbers.
+**Live check of the v3 read (R2), 2026-12-06:** synthetic 15-line door pitch, customer speaking first, real model
+(deepseek-v4-flash), usage meter stubbed: rep named correctly 3 of 3 runs; first question, pitch start, 3 objections and
+2 close attempts all on the right lines in the run printed.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { SCORE_LABEL } from "@/lib/coach/doorlog/scoreLabels";
-import { mmss, speakerLetters, type FieldStats, type PitchLine } from "@/lib/coach/doorlog/pitchLines";
+import { mmss, speakerLetters, type DoorConversation, type FieldStats, type PitchLine } from "@/lib/coach/doorlog/pitchLines";
 import { ArrowLeft, CheckCircle2, AlertTriangle, Drama } from "lucide-react";
 
 /**
@@ -23,6 +23,7 @@ type Detail = {
   audioUrl: string | null;
   lines: PitchLine[] | null;
   fieldStats: FieldStats | null;
+  conversation: DoorConversation | null;
   analysis: {
     summary: string;
     strengths: string[];
@@ -223,6 +224,8 @@ export function PitchDetail({ pitchId }: { pitchId: string }) {
             </div>
           )}
 
+          {detail.conversation && <Conversation c={detail.conversation} onPlay={detail.audioUrl ? playAt : null} />}
+
           {/* Transcript — timed lines with the stats' moments marked, when the pitch kept its clock (RSS Phase 25). */}
           {detail.lines && detail.lines.length > 0 ? (
             <TimedTranscript lines={detail.lines} s={detail.fieldStats} onPlay={detail.audioUrl ? playAt : null} />
@@ -265,6 +268,60 @@ function DoorStats({ s }: { s: FieldStats }) {
           ? "Times are from when the recording started. The AI read the transcript to find these moments."
           : "This pitch has no times (it was transcribed before times were kept). The AI read the transcript to count these."}
         {s.repSpeaker ? " The recording told the two voices apart; the AI picked which one is the rep." : ""}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Who talked when, and for how long (2026-12-06): the remote call page's lanes and tiles, on a door pitch. Same
+ * definitions as remote calls (remote/stats.ts). Tapping a stretch plays it when there is a recording.
+ */
+function Conversation({ c, onPlay }: { c: DoorConversation; onPlay: ((ms: number) => void) | null }) {
+  const pct = (x: number | null) => (x == null ? "—" : `${Math.round(x * 100)}%`);
+  const sec = (x: number | null) => (x == null ? "—" : `${(x / 1000).toFixed(1)} s`);
+  const label = { rep: "Rep", customer: "Customer" } as const;
+  const fill = { rep: "bg-ember-400", customer: "bg-emerald-500" } as const;
+  const tiles: Array<[string, string, string?]> = [
+    ["Rep talk share (time)", pct(c.talkRatioTime)],
+    ["Longest rep monologue", mmss(c.longestRepMonologueMs)],
+    ["Longest customer story", mmss(c.longestCustomerStoryMs)],
+    ["Patience", sec(c.patienceMs), c.patienceMs == null ? "The rep never answered right after the customer." : undefined],
+  ];
+  return (
+    <div className="glass-card p-4 mb-5">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-secondary mb-3">Conversation</h2>
+      <div className="space-y-1.5 mb-3" aria-label="Talk-time lanes">
+        {(["rep", "customer"] as const).map((side) => (
+          <div key={side} className="flex items-center gap-2">
+            <span className="w-16 shrink-0 text-xs text-muted">{label[side]}</span>
+            <div className="relative h-3.5 flex-1 overflow-hidden rounded bg-surface-raised">
+              {c.lanes[side].map(([s, e]) => (
+                <button
+                  key={`${s}-${e}`}
+                  type="button"
+                  disabled={!onPlay}
+                  onClick={() => onPlay?.(s)}
+                  aria-label={`${label[side]} ${mmss(s)} to ${mmss(e)}`}
+                  className={`absolute top-0 h-full ${fill[side]} opacity-80 hover:opacity-100`}
+                  style={{ left: `${(s / c.totalMs) * 100}%`, width: `${Math.max(0.6, ((e - s) / c.totalMs) * 100)}%` }}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <dl className="grid grid-cols-2 gap-3">
+        {tiles.map(([k, v, why]) => (
+          <div key={k}>
+            <dt className="text-xs text-muted">{k}</dt>
+            <dd className="text-lg font-semibold text-primary tabular-nums" title={why}>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-xs text-muted mt-3 leading-relaxed">
+        Measured from the recording: who spoke is told apart by voice, and the AI picked which voice is the rep. Pauses
+        count for nobody.
       </p>
     </div>
   );

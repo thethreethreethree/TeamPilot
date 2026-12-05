@@ -66,3 +66,10 @@ describe("door player link", () => {
     expect((await (await call()).json()).audioUrl).toBeNull();
   });
 });
+
+describe("door conversation on the detail", () => {
+  it("no rep named by the read → no conversation numbers", async () => {
+    vi.mocked(createClient).mockResolvedValue(fakeSb(row(null)) as never);
+    expect((await (await call()).json()).conversation).toBeNull();
+  });
+});

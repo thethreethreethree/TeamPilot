@@ -17,6 +17,7 @@
  *     anything that redacting the whole text removes (a number split across two lines), no lines are stored at all.
  */
 import type { SttWord } from "@/lib/care/voice/elevenlabs";
+import { computeInteractionStats, talkTimeLanes, type Segment } from "@/lib/coach/remote/stats";
 
 /** `speaker`: Scribe's speaker id for the line (diarized), absent when the recording wasn't diarized. */
 export type PitchLine = { startMs: number; endMs: number; text: string; speaker?: string | null };
@@ -207,4 +208,40 @@ export function averageFieldStats(list: readonly FieldStats[]): FieldAverages {
 export function mmss(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/**
+ * Door conversation stats (2026-12-06; Gong F9.3 talk-time bar, F10.1 talk ratio by time, F10.2 longest monologue,
+ * F10.3 longest customer story, F10.5 patience). The SAME definitions remote calls use (remote/stats.ts), run on the
+ * door pitch's timed lines. Only when the lines carry speakers AND the read named the rep (A39: who spoke is data from
+ * the recording; without a known rep, "rep" and "customer" cannot be told apart, so no numbers rather than guessed
+ * ones). A line's time is its words' first start to last end, so pauses count for nobody. Questions per hour and
+ * interactivity are left out: both average over an hour or 5-minute windows, which a 1-3 minute door pitch can't fill
+ * (the door stats count questions and closes directly). Pure.
+ */
+export type DoorConversation = {
+  talkRatioTime: number | null;
+  longestRepMonologueMs: number;
+  longestCustomerStoryMs: number;
+  patienceMs: number | null;
+  lanes: { rep: [number, number][]; customer: [number, number][] };
+  totalMs: number;
+};
+
+export function doorConversation(lines: readonly PitchLine[] | null, repSpeaker: string | null): DoorConversation | null {
+  if (!lines?.length || !repSpeaker || !lines.some((l) => l.speaker === repSpeaker)) return null;
+  const segments: Segment[] = lines
+    .filter((l) => l.speaker && l.endMs > l.startMs)
+    .map((l) => ({ speaker: l.speaker === repSpeaker ? "rep" : "customer", startMs: l.startMs, endMs: l.endMs, text: l.text }));
+  if (!segments.length) return null;
+  const s = computeInteractionStats(segments);
+  const lanes = talkTimeLanes(segments);
+  return {
+    talkRatioTime: s.talkRatioTime,
+    longestRepMonologueMs: s.longestRepMonologueMs,
+    longestCustomerStoryMs: s.longestCustomerStoryMs,
+    patienceMs: s.patienceMs,
+    lanes: { rep: lanes.rep, customer: lanes.customer },
+    totalMs: Math.max(...segments.map((x) => x.endMs)),
+  };
 }

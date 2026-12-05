@@ -88,6 +88,7 @@ Every feature in the Remote Sales System, tagged:
 | Objection tracker: objection types per call, handled or not, weakest first | BUILT (Phase 18, 0421) | founder PDF 2026-12-01 | Phase 18 |
 | Door session stats: time to first question, time to pitch, objections, close attempts; timed door transcripts | BUILT (Phase 25, 0431) | F10.14 | Phase 25 |
 | Door player: play a door pitch's recording; tap a transcript time to jump there | BUILT (Phase 25c) | — | Phase 25 |
+| Door conversation: Rep/Customer talk-time lanes, talk share by time, longest monologue, longest customer story, patience | BUILT (Phase 25d) | F9.3, F10.1, F10.2, F10.3, F10.5 | Phase 25 |
 
 ## Phase 5 — Find and reuse
 

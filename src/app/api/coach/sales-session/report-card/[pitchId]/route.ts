@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { pitchFailureMessage } from "@/lib/coach/doorlog/pitchFailureMessage";
-import { readFieldStats, type PitchLine } from "@/lib/coach/doorlog/pitchLines";
+import { doorConversation, readFieldStats, type PitchLine } from "@/lib/coach/doorlog/pitchLines";
 import { signAssetUrl } from "@/lib/storage/assets";
 
 /** How long a door recording link works. Long enough to listen through a pitch; the page fetches a new one on reload. */
@@ -48,6 +48,8 @@ export async function GET(
     audioPath ? signAssetUrl({ storagePath: audioPath, expiresInSeconds: AUDIO_LINK_SECONDS }).catch(() => null) : null,
   ]);
 
+  const lines = Array.isArray(tr?.lines) ? (tr.lines as PitchLine[]) : null;
+  const fieldStats = readFieldStats(an?.field_stats);
   const knock = pitch.door_knocks as unknown as { outcome: string } | { outcome: string }[];
   return NextResponse.json({
     id: pitch.id as string,
@@ -61,8 +63,11 @@ export async function GET(
     transcript: (tr?.text as string | undefined) ?? null,
     audioUrl,
     // RSS Phase 25: timed lines (pitches transcribed from 2026-12-06) and the door session stats.
-    lines: Array.isArray(tr?.lines) ? (tr.lines as PitchLine[]) : null,
-    fieldStats: readFieldStats(an?.field_stats),
+    lines,
+    fieldStats,
+    // Talk time, monologue, customer story, patience — remote's own definitions on the door lines; null unless the
+    // read named the rep among the recording's speakers (computed here so the page renders, never derives).
+    conversation: doorConversation(lines, fieldStats?.repSpeaker ?? null),
     analysis: an
       ? {
           summary: an.summary as string,
