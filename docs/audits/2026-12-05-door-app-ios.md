@@ -52,4 +52,12 @@ the reps who failed had phones and habits that hit this.
 - Unrelated, from the same audit: migration 0427 (saved documents, Phase 22b) is applied in production with no code
   using it yet — Phase 22b was stopped by the founder on 2026-12-03.
 
+## Addendum 2026-12-05 — calendar-dependent tests
+
+The whole suite was run once with the clock moved to 2027-01-19 (a temporary setup freezing Date; not committed).
+14 tests in 4 files failed; each was read: all four build their dates from the current clock (`Date.now()`), and failed
+only because the experiment froze the clock (a value read at file load vs the frozen clock, or a time that must move
+forward). None is a real future break. [OBSERVED] So the "other remote-sales tests hard-code November dates" risk
+above (and TBC residual R3) does not hold: the deal-panel tabs test was the only calendar-dependent one, fixed here.
+
 Not opened: PDFs, WhatsApp files, the SYSTEM UPDATES*, ELOSTATE UPDATE* and Evidence Protocol folders.
