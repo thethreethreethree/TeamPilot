@@ -99,3 +99,12 @@ describe("groundCompetitors — §3.4 anti-fabrication (audit 2026-07-07)", () =
     expect(r.competitors).toEqual(["AT&T"]);
   });
 });
+
+import { buildSalesIntelSystemPrompt, buildSalesIntelUserMessage } from "../salesIntelPrompt";
+describe("intel prompt — numbered lines and topic_spans (Phase 23, F10.11)", () => {
+  it("numbers each line from 1 and asks for topic_spans", () => {
+    const msg = buildSalesIntelUserMessage({ segments: [{ speaker: "agent", text: "Hi" }, { speaker: "customer", text: "Price?" }] as never });
+    expect(msg).toMatch(/\[1\] REP: Hi\n\[2\] CUSTOMER: Price\?/);
+    expect(buildSalesIntelSystemPrompt()).toMatch(/"topic_spans"/);
+  });
+});

@@ -47,3 +47,23 @@ describe("generateSalesIntel — no minimum length (floor = genuine-empty only)"
     expect(await gen([seg("agent", 0), seg("customer", 1)])).toEqual({ competitors: [], topics: [] });
   });
 });
+
+describe("generateSalesIntel — time per topic (Phase 23, F10.11)", () => {
+  const timed = (i: number) => ({ id: `s${i}`, speaker: "customer" as const, text: `line ${i}`, seq: i, spokenAt: new Date(Date.UTC(2026, 11, 5, 10, 0, i * 20)).toISOString() });
+  const run = (segments: ReturnType<typeof timed>[]) => generateSalesIntel({ companyId: "co1", segments } as unknown as Parameters<typeof generateSalesIntel>[0]);
+  it("the same read's topic_spans become each topic's time; topics and competitors unchanged", async () => {
+    asMock(dissectCoachV5).mockResolvedValue({ suppressed: false, text: JSON.stringify({ competitors: [], topics: ["Pricing", "Setup"], topic_spans: [{ topic: "Pricing", from: 1, to: 2 }, { topic: "setup", from: 3, to: 3 }] }) });
+    const out = await run([timed(0), timed(1), timed(2), timed(3)]);
+    expect(out.topics).toEqual(["Pricing", "Setup"]);
+    expect(out.topicTime).toEqual([
+      { topic: "Pricing", lines: 2, share: 0.5, ms: 40_000 },
+      { topic: "Setup", lines: 1, share: 0.25, ms: 20_000 },
+    ]);
+  });
+  it("no or bad topic_spans: no topicTime, the topics still stand", async () => {
+    asMock(dissectCoachV5).mockResolvedValue({ suppressed: false, text: JSON.stringify({ competitors: [], topics: ["Pricing"], topic_spans: [{ topic: "Weather", from: 1, to: 9 }] }) });
+    const out = await run([timed(0), timed(1)]);
+    expect(out.topics).toEqual(["Pricing"]);
+    expect(out.topicTime).toBeUndefined();
+  });
+});

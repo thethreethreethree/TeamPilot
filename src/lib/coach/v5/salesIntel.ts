@@ -5,6 +5,7 @@ import { dissectCoachV5 } from "@/lib/claude";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { TranscriptSegment, SalesContext } from "@/lib/data/salesCoach";
 import type { SalesIntel } from "./summaryTypes";
+import { parseTopicSpans, topicTime } from "./topicTime";
 export type { SalesIntel } from "./summaryTypes";
 import {
   buildSalesIntelSystemPrompt,
@@ -44,6 +45,11 @@ export async function generateSalesIntel(args: {
     });
     if (r.suppressed) return EMPTY;
     const parsed = parseIntel(r.text) ?? EMPTY;
+    // Phase 23 (F10.11): each topic's time on the call, from the ranges the same read gave. Optional — a missing or bad
+    // range drops only the time, never the topics or competitors.
+    const spans = parseTopicSpans(rawSpans(r.text), parsed.topics, args.segments.length);
+    const times = topicTime(spans, args.segments.map((s) => s.spokenAt), parsed.topics);
+    if (times.length) parsed.topicTime = times;
     // §3.4 grounding (audit 2026-07-07): COMPETITORS are a consequential,
     // manager-visible factual claim ("X was mentioned") — drop any name that
     // does NOT actually appear in the transcript, so the one extraction engine
@@ -71,7 +77,16 @@ export function groundCompetitors(
     // Bounded by a non-word char or a string edge on each side.
     return new RegExp(`(^|\\W)${escape(name)}(\\W|$)`).test(haystack);
   });
-  return { competitors, topics: intel.topics };
+  return { ...intel, competitors };
+}
+
+/** The read's raw topic_spans field, or undefined when the answer isn't JSON. */
+function rawSpans(text: string): unknown {
+  try {
+    return (JSON.parse(text) as { topic_spans?: unknown } | null)?.topic_spans;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Exported for test: strings only, trimmed, de-duped (case-insensitive),
@@ -132,7 +147,8 @@ export async function runAndStoreIntel(args: {
       actor: args.actorId,
       kind: "coach.session_intel_generated",
       subject: `sales_session:${args.sessionId}`,
-      payload: { intel, coach_version: "intel-v1" },
+      // intel-v2 (Phase 23): the intel may carry topicTime.
+      payload: { intel, coach_version: intel.topicTime ? "intel-v2" : "intel-v1" },
     });
   } catch {
     /* best-effort — the intel still returns */

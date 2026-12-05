@@ -326,6 +326,22 @@ from the same calls, and the new text is a new version (append-only); earlier ve
 its owner's, like a saved chat. Erasing a customer deletes every document drawn from one of their calls.
 **Looked at:** save an answer, revise it once, open the earlier version.
 
+## Phase 23 — Time per topic (founder pickers 2026-12-05 "Time per topic", "Add to the existing read")
+
+From the re-checked gap list: F10.11 PARTIAL — the share of calls per topic and per tracker is built
+(coverageShare.ts, 2026-11-25); time per topic was missing because calls carry no topic times (topic sections run only
+on request, founder picker 2026-11-27). Source: `BUILD-PLAN/reference/gong-teardown.json`.
+
+**23a — Topic times from the read every call already gets.** The per-call intel read (salesIntel.ts), which names a
+call's topics, now also returns the numbered-line ranges where each topic was discussed (at most 5 per topic). Each
+topic's time is the sum of its lines' times (a line lasts until the next, a pause capped at 90 s); stored on the same
+event (intel-v2). A bad range drops only the time, never the topics or competitors. No extra AI call; on-request topic
+sections are unchanged. Calls read before this have no times.
+
+**23b — Minutes per topic for the team.** On Coaching → What the team's calls cover, each topic shows the average
+minutes a call spent on it when it came up, and the note says how many calls the minutes come from.
+**Looked at:** after a new phone/video call, its topics show minutes on the team panel.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

@@ -39,13 +39,13 @@ describe("coverageShare (F10.11)", () => {
       intel: [intel("c1", ["Pricing", "Timeline"]), intel("c1", ["Old topic"]), intel("c2", ["pricing"]), intel("c9", ["Pricing"])],
     });
     expect(out.topics).toEqual([
-      { topic: "Pricing", calls: 2, share: 0.5 },
-      { topic: "Timeline", calls: 1, share: 0.25 },
+      { topic: "Pricing", calls: 2, share: 0.5, timed: 0, avgMs: null },
+      { topic: "Timeline", calls: 1, share: 0.25, timed: 0, avgMs: null },
     ]); // c1's older read and the out-of-period c9 don't count
   });
   it(`under ${MIN_CALLS} calls the shares aren't meaningful`, () => {
     expect(coverageShare({ callIds: ["c1", "c2", "c3"], trackers, hits: [], intel: [] }).enough).toBe(false);
-    expect(coverageShare({ callIds: [], trackers: [], hits: [], intel: [] })).toEqual({ calls: 0, enough: false, trackers: [], topics: [] });
+    expect(coverageShare({ callIds: [], trackers: [], hits: [], intel: [] })).toEqual({ calls: 0, enough: false, trackers: [], topics: [], timedCalls: 0 });
   });
 });
 
@@ -72,3 +72,27 @@ describe("coverage share by what a tracker listens to (review 2026-11-26)", () =
   });
 });
 
+
+describe("coverageShare — time per topic (Phase 23, F10.11)", () => {
+  const ev = (id: string, topics: string[], topicTime?: Array<{ topic: string; ms: number | null }>) => ({ subject: `sales_session:${id}`, payload: { intel: { topics, ...(topicTime ? { topicTime } : {}) } } });
+  it("averages a topic's minutes over the calls that timed it; older reads count for share, not minutes", () => {
+    const out = coverageShare({
+      callIds: ["c1", "c2", "c3", "c4"],
+      trackers: [],
+      hits: [],
+      intel: [
+        ev("c1", ["Pricing", "Setup"], [{ topic: "Pricing", ms: 120_000 }, { topic: "Setup", ms: 30_000 }]),
+        ev("c2", ["pricing"], [{ topic: "pricing", ms: 240_000 }]),
+        ev("c3", ["Pricing"]), // read before topic times: counts for the share only
+        ev("c4", ["Setup"], [{ topic: "Setup", ms: null }]), // an untimed line: no minutes for that call
+      ],
+    });
+    expect(out.timedCalls).toBe(3);
+    expect(out.topics.find((t) => t.topic === "Pricing")).toEqual({ topic: "Pricing", calls: 3, share: 0.75, timed: 2, avgMs: 180_000 });
+    expect(out.topics.find((t) => t.topic === "Setup")).toEqual({ topic: "Setup", calls: 2, share: 0.5, timed: 1, avgMs: 30_000 });
+  });
+  it("only a call's latest read counts, for minutes as for share", () => {
+    const out = coverageShare({ callIds: ["c1"], trackers: [], hits: [], intel: [ev("c1", ["Pricing"], [{ topic: "Pricing", ms: 60_000 }]), ev("c1", ["Pricing"], [{ topic: "Pricing", ms: 999_000 }])] });
+    expect(out.topics[0]).toMatchObject({ timed: 1, avgMs: 60_000 });
+  });
+});

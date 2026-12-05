@@ -26,7 +26,13 @@ export type Coverage = {
   /** `of` = the calls this tracker listens to (its dates and call types); the share is over those. */
   /** enough: this tracker listens to at least MIN_CALLS of the period's calls (review 2026-11-26) — else no share is given. */
   trackers: Array<{ id: string; name: string; active: boolean; of: number; enough: boolean } & Share>;
-  topics: Array<{ topic: string } & Share>;
+  /**
+   * Phase 23 (F10.11 time per topic): `timed` = the calls where this topic has a time (read since Phase 23, every line
+   * timed); `avgMs` = its average time on those calls, null when none. `timedCalls` = calls whose latest read carries
+   * topic times at all — older reads have none, and the screen says how many the minutes rest on.
+   */
+  topics: Array<{ topic: string; timed: number; avgMs: number | null } & Share>;
+  timedCalls: number;
 };
 
 export function coverageShare(input: CoverageInput): Coverage {
@@ -56,25 +62,36 @@ export function coverageShare(input: CoverageInput): Coverage {
     .sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name));
 
   const seen = new Set<string>();
-  const topicCalls = new Map<string, { label: string; ids: Set<string> }>();
+  const topicCalls = new Map<string, { label: string; ids: Set<string>; ms: number[] }>();
+  let timedCalls = 0;
   for (const e of input.intel) {
     const id = typeof e.subject === "string" && e.subject.startsWith("sales_session:") ? e.subject.slice("sales_session:".length) : null;
     if (!id || !calls.has(id) || seen.has(id)) continue;
     seen.add(id);
-    const topics = (e.payload as { intel?: { topics?: unknown } } | null)?.intel?.topics;
+    const intel = (e.payload as { intel?: { topics?: unknown; topicTime?: unknown } } | null)?.intel;
+    const topics = intel?.topics;
     if (!Array.isArray(topics)) continue;
+    // The call's topic times (the same read): one per topic, its ms counted only when a number.
+    const timeOf = new Map<string, number>();
+    if (Array.isArray(intel?.topicTime)) {
+      timedCalls += 1;
+      for (const x of intel.topicTime as Array<{ topic?: unknown; ms?: unknown }>) {
+        if (typeof x?.topic === "string" && typeof x.ms === "number" && Number.isFinite(x.ms) && x.ms >= 0) timeOf.set(x.topic.trim().toLowerCase(), x.ms);
+      }
+    }
     for (const t of topics) {
       if (typeof t !== "string" || !t.trim()) continue;
       const key = t.trim().toLowerCase();
-      const entry = topicCalls.get(key) ?? { label: t.trim(), ids: new Set<string>() };
+      const entry = topicCalls.get(key) ?? { label: t.trim(), ids: new Set<string>(), ms: [] };
+      if (!entry.ids.has(id) && timeOf.has(key)) entry.ms.push(timeOf.get(key)!);
       entry.ids.add(id);
       topicCalls.set(key, entry);
     }
   }
   const topics = [...topicCalls.values()]
-    .map((e) => ({ topic: e.label, calls: e.ids.size, share: share(e.ids.size) }))
+    .map((e) => ({ topic: e.label, calls: e.ids.size, share: share(e.ids.size), timed: e.ms.length, avgMs: e.ms.length ? e.ms.reduce((a, b) => a + b, 0) / e.ms.length : null }))
     .sort((a, b) => b.calls - a.calls || a.topic.localeCompare(b.topic))
     .slice(0, TOP_TOPICS);
 
-  return { calls: n, enough, trackers, topics };
+  return { calls: n, enough, trackers, topics, timedCalls };
 }

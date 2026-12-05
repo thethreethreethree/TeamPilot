@@ -57,7 +57,7 @@ describe("GET coverage (F10.11)", () => {
     expect(body).toMatchObject({ days: 30, calls: 4, enough: true });
     expect(body.trackers).toEqual([{ id: "t1", name: "Pricing", active: true, calls: 2, of: 4, enough: true, share: 0.5 }]);
     // Events arrive per chunk; the route sorts newest first, so c1's 24 Nov read ("Stale") is the latest one.
-    expect(body.topics).toEqual([{ topic: "Stale", calls: 1, share: 0.25 }]);
+    expect(body.topics).toEqual([{ topic: "Stale", calls: 1, share: 0.25, timed: 0, avgMs: null }]);
     for (const t of ["coaching_sessions", "keyword_trackers", "tracker_hits"]) expect(st.eqs).toContainEqual([t, "company_id", "co1"]);
     expect(st.ins).toContainEqual(["coaching_sessions", "context", ["phone", "video"]]);
   });

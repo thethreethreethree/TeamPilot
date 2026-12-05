@@ -50,3 +50,31 @@ describe("TeamCoverage (F10.11)", () => {
     expect(await screen.findByText(/Couldn.t load what the team.s calls cover/)).toBeTruthy();
   });
 });
+
+describe("TeamCoverage — minutes per topic (Phase 23, F10.11)", () => {
+  it("a timed topic shows its average minutes; the note says how many calls they come from", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => json({
+      days: 30, since: SINCE, calls: 8, enough: true, trackers: [], timedCalls: 5,
+      topics: [{ topic: "Pricing", calls: 4, share: 0.5, timed: 3, avgMs: 150_000 }, { topic: "Setup", calls: 2, share: 0.25, timed: 0, avgMs: null }],
+    })));
+    render(<TeamCoverage />);
+    expect((await screen.findByText(/50%/)).textContent).toContain("~2.5 min a call");
+    expect(screen.getByText(/25%/).textContent).not.toContain("min");
+    expect(screen.getByText(/from the 5 of 8 calls read since topic times began/)).toBeTruthy();
+  });
+  it("no timed calls yet: says minutes start with new calls, shows none", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => json({ days: 30, since: SINCE, calls: 8, enough: true, trackers: [], timedCalls: 0, topics: [{ topic: "Pricing", calls: 4, share: 0.5, timed: 0, avgMs: null }] })));
+    render(<TeamCoverage />);
+    expect(await screen.findByText(/Minutes per topic start with calls read from 5 December 2026/)).toBeTruthy();
+  });
+});
+
+import { minutes } from "../TeamCoverage";
+describe("minutes()", () => {
+  it("reads naturally", () => {
+    expect(minutes(30_000)).toBe("under 1 min");
+    expect(minutes(150_000)).toBe("2.5 min");
+    expect(minutes(120_000)).toBe("2 min");
+    expect(minutes(780_000)).toBe("13 min");
+  });
+});

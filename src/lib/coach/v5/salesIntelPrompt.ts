@@ -20,7 +20,7 @@ function speakerLabel(speaker: TranscriptSegment["speaker"]): string {
 }
 
 export function buildSalesIntelSystemPrompt(): string {
-  return `You extract two things from a sales conversation transcript, for a
+  return `You extract three things from a sales conversation transcript, for a
 post-call intelligence panel. You do NOT grade the rep — you report facts.
 
 1. COMPETITORS — the names of any competing or alternative providers/products
@@ -33,6 +33,11 @@ post-call intelligence panel. You do NOT grade the rep — you report facts.
    "pricing", "internet speed", "contract length", "installation", "outages").
    Short noun phrases, drawn from what was discussed — not the sales phases.
 
+3. TOPIC SPANS — for each topic you list, the ranges of numbered transcript
+   lines where that topic was being discussed — at most 5 ranges per topic, the
+   main stretches (use the [numbers] shown before each line, never invent one).
+   Write the topic exactly as in your topics list.
+
 HONESTY (§3.4): report only what is really in the transcript. No invented
 competitors, no topics that weren't discussed. A SHORT call still gets its real
 topics extracted (however few) — a brief conversation is still ABOUT something;
@@ -42,7 +47,8 @@ competitors list is empty only when no competitor was actually named.
 OUTPUT — respond with ONLY this JSON object:
 {
   "competitors": ["name", ...],   // [] if none were named
-  "topics": ["short topic", ...]  // 3-5, or fewer if the call was short
+  "topics": ["short topic", ...], // 3-5, or fewer if the call was short
+  "topic_spans": [{"topic": "short topic", "from": 12, "to": 30}, ...]
 }
 
 JSON only, no prose around it.`;
@@ -55,12 +61,13 @@ export function buildSalesIntelUserMessage(args: {
   const header = args.context
     ? `Context: ${contextPromptLine(args.context)}\n\n`
     : "";
+  // Numbered from 1 (Phase 23, F10.11): topic_spans cite these numbers, and topicTime.ts maps them back to lines.
   const transcript = args.segments
-    .map((s) => `${speakerLabel(s.speaker)}: ${s.text}`)
+    .map((s, i) => `[${i + 1}] ${speakerLabel(s.speaker)}: ${s.text}`)
     .join("\n");
   return `${header}TRANSCRIPT (diarized):
 
 ${transcript}
 
-Extract the competitors mentioned and the topics discussed. JSON only.`;
+Extract the competitors mentioned, the topics discussed and where each topic was discussed. JSON only.`;
 }

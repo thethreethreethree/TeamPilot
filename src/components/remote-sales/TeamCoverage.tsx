@@ -9,14 +9,17 @@ import { MIN_CALLS } from "@/lib/coach/remote/coverageShare";
 
 /**
  * Remote Sales → Coaching → What the team's calls cover (2026-11-25; Gong ledger F10.11). For managers: over 7, 30 or 90
- * days of phone/video calls they may open, the share of calls each tracker fired on and each topic the AI read named.
+ * days of phone/video calls they may open, the share of calls each tracker fired on and each topic the AI read named,
+ * and (Phase 23) the average minutes a call spent on each topic when it came up.
  * Each row opens those calls on Search (same period). Below MIN_CALLS calls no share is shown — a percentage of three
  * calls says nothing. Renders nothing for a rep (the route is manager-only).
  */
 type Resp = Coverage & { days: number; since: string };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
+/** Phase 23 (F10.11): a topic's average time when discussed — "under 1 min", "2.5 min", "12 min". */
+export const minutes = (ms: number) => (ms < 60_000 ? "under 1 min" : ms < 600_000 ? `${(Math.round(ms / 6_000) / 10).toFixed(1).replace(/\.0$/, "")} min` : `${Math.round(ms / 60_000)} min`);
 
-function Bar({ label, href, calls, total, share, muted }: { label: string; href: string; calls: number; total: number; share: number; muted?: boolean }) {
+function Bar({ label, href, calls, total, share, muted, extra }: { label: string; href: string; calls: number; total: number; share: number; muted?: boolean; extra?: string }) {
   return (
     <li className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-2 text-xs">
       <Link href={href} className={`truncate hover:underline ${muted ? "text-muted" : "text-primary"}`} title={label}>
@@ -26,7 +29,7 @@ function Bar({ label, href, calls, total, share, muted }: { label: string; href:
         <span className="block h-full rounded-full bg-brand" style={{ width: `${Math.max(share * 100, calls ? 2 : 0)}%` }} />
       </span>
       <span className="tabular-nums text-secondary">
-        {pct(share)} <span className="text-muted">· {calls} of {total}</span>
+        {pct(share)} <span className="text-muted">· {calls} of {total}{extra ? ` · ${extra}` : ""}</span>
       </span>
     </li>
   );
@@ -113,9 +116,16 @@ export function TeamCoverage({ team }: { team?: string } = {}) {
             ) : (
               <ul className="mt-2 space-y-1.5">
                 {data.topics.map((t) => (
-                  <Bar key={t.topic} label={t.topic} href={`/dashboard/remote-sales/search?topic=${encodeURIComponent(t.topic)}&from=${from}`} calls={t.calls} total={data.calls} share={t.share} />
+                  <Bar key={t.topic} label={t.topic} href={`/dashboard/remote-sales/search?topic=${encodeURIComponent(t.topic)}&from=${from}`} calls={t.calls} total={data.calls} share={t.share} extra={t.avgMs !== null && t.timed > 0 ? `~${minutes(t.avgMs)} a call` : undefined} />
                 ))}
               </ul>
+            )}
+            {data.topics.length > 0 && (
+              <p className="mt-2 text-[11px] text-muted">
+                {data.timedCalls > 0
+                  ? `Minutes: the average time a call spent on the topic when it came up, from the ${data.timedCalls} of ${data.calls} calls read since topic times began (5 December 2026).`
+                  : "Minutes per topic start with calls read from 5 December 2026 — none in this period yet."}
+              </p>
             )}
           </div>
         </div>

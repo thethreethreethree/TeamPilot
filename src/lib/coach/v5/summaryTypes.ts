@@ -133,4 +133,6 @@ export type SalesIntel = {
   competitors: string[];
   /** 3-5 recurring topics discussed (e.g. "pricing", "contract length"). */
   topics: string[];
+  /** Phase 23 (F10.11): each topic's lines, share of the call's lines and time (ms; null when a line was untimed). */
+  topicTime?: Array<{ topic: string; lines: number; share: number; ms: number | null }>;
 };
