@@ -41,6 +41,9 @@ export function PitchDetail({ pitchId }: { pitchId: string }) {
   // PitchPerformance/TodaysMetrics set an explicit error + Retry). Distinct `loadError` → an honest, retryable card.
   const [loadError, setLoadError] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  // A recording this browser can't play (e.g. a WebM file on an older iPhone) or a link that expired says so,
+  // instead of a player that silently does nothing. Reloading the page fetches a fresh link.
+  const [audioFailed, setAudioFailed] = useState(false);
   // Jump the player to a line and play from there (door player, 2026-12-06).
   const playAt = useCallback((ms: number) => {
     const a = audioRef.current;
@@ -217,18 +220,24 @@ export function PitchDetail({ pitchId }: { pitchId: string }) {
           {detail.audioUrl && (
             <div className="glass-card p-4 mb-5">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-secondary mb-2">Recording</h2>
-              <audio ref={audioRef} controls preload="metadata" src={detail.audioUrl} className="w-full" />
+              {audioFailed ? (
+                <p className="text-sm text-secondary" role="status">
+                  This recording won&apos;t play in this browser. Reload the page to try again, or open it on a computer.
+                </p>
+              ) : (
+                <audio ref={audioRef} controls preload="metadata" src={detail.audioUrl} onError={() => setAudioFailed(true)} className="w-full" />
+              )}
               {detail.lines && detail.lines.length > 0 && (
                 <p className="text-xs text-muted mt-2">Tap a line&apos;s time in the transcript to play from there.</p>
               )}
             </div>
           )}
 
-          {detail.conversation && <Conversation c={detail.conversation} onPlay={detail.audioUrl ? playAt : null} />}
+          {detail.conversation && <Conversation c={detail.conversation} onPlay={detail.audioUrl && !audioFailed ? playAt : null} />}
 
           {/* Transcript — timed lines with the stats' moments marked, when the pitch kept its clock (RSS Phase 25). */}
           {detail.lines && detail.lines.length > 0 ? (
-            <TimedTranscript lines={detail.lines} s={detail.fieldStats} onPlay={detail.audioUrl ? playAt : null} />
+            <TimedTranscript lines={detail.lines} s={detail.fieldStats} onPlay={detail.audioUrl && !audioFailed ? playAt : null} />
           ) : detail.transcript && (
             <div className="glass-card p-4">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-secondary mb-2">Transcript</h2>
