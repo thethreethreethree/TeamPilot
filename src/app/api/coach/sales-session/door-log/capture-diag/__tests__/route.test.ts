@@ -9,6 +9,8 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: vi.fn(async () => "co1") }));
 const inserted: Array<Record<string, unknown>> = [];
+const lost = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>> }));
+vi.mock("@/lib/coach/gamification/notify", () => ({ notifyDoorRecordingLost: vi.fn(async (a: Record<string, unknown>) => (lost.calls.push(a), 2)) }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: () => ({ insert: async (row: Record<string, unknown>) => { inserted.push(row); return { error: null }; } }),
@@ -29,6 +31,7 @@ const DIAG = { sawData: false, chunkCount: 0, chunksUploaded: 0, durationMs: 420
 beforeEach(() => {
   vi.clearAllMocks();
   inserted.length = 0;
+  lost.calls = [];
   setAuth({ id: "rep1" });
   (getCurrentCompanyId as unknown as ReturnType<typeof vi.fn>).mockResolvedValue("co1");
 });
@@ -64,5 +67,14 @@ describe("POST /door-log/capture-diag", () => {
     const res = await POST(req({ diag: { ua: 123 } }));
     expect(res.status).toBe(400);
     expect(inserted).toHaveLength(0);
+  });
+  it("0430: a lost recording alerts the rep and managers (for the caller's company and day); a refused report alerts nobody", async () => {
+    await POST(req({ localDate: "2026-11-02", diag: DIAG }));
+    expect(lost.calls).toEqual([{ companyId: "co1", repId: "rep1", localDate: "2026-11-02" }]);
+    setAuth(null);
+    await POST(req({ localDate: "2026-11-02", diag: DIAG }));
+    setAuth({ id: "rep1" });
+    await POST(req({ diag: { durationMs: -1 } }));
+    expect(lost.calls).toHaveLength(1);
   });
 });

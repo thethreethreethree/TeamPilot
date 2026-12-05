@@ -536,3 +536,19 @@ describe("door pitch failure alerts (0429)", () => {
     expect(await screen.findByText(/Rae's door pitch couldn't be processed\. This pitch couldn't be analyzed/)).toBeTruthy();
   });
 });
+
+describe("lost door recording alerts (0430)", () => {
+  it("the rep is told what to do and taken to the door app; a manager is told whose phone", async () => {
+    respond([{ id: "n12", agent_id: "me", session_id: null, type: "door_recording_lost", payload: { local_date: "2026-11-02", role: "rep" }, created_at: new Date().toISOString(), read_at: null }]);
+    render(<NotificationBell />);
+    await openBell();
+    const line = await screen.findByText(/saved no audio today\. Close and reopen the door app/);
+    expect(line.closest("a")?.getAttribute("href")).toBe("/dashboard/sales-coach/door");
+  });
+  it("manager wording names the rep", async () => {
+    respond([{ id: "n13", agent_id: "r1", session_id: null, type: "door_recording_lost", payload: { local_date: "2026-11-02", role: "manager", agent_name: "Rae" }, created_at: new Date().toISOString(), read_at: null }]);
+    render(<NotificationBell />);
+    await openBell();
+    expect(await screen.findByText(/Rae's phone saved a door recording with no audio today/)).toBeTruthy();
+  });
+});

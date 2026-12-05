@@ -482,3 +482,33 @@ export async function notifyDoorPitchFailed(args: { pitchId: string }): Promise<
     return 0;
   }
 }
+
+/**
+ * 0430: a door recording was lost on the phone (the app reported a zero-audio capture: doorlog.capture_failed). Nothing
+ * reached the server, so 0429's failed-pitch alert can't fire — this one does, to the rep and their managers, at most once
+ * per rep per local sales day (0430's index; later losses that day are 23505 no-ops). Best-effort; never throws.
+ */
+export async function notifyDoorRecordingLost(args: { companyId: string; repId: string; localDate: string }): Promise<number> {
+  try {
+    const admin = createAdminClient();
+    const { data: prof } = await admin.from("profiles").select("full_name").eq("company_id", args.companyId).eq("id", args.repId).maybeSingle();
+    const managers = await resolveManagers(args.companyId, args.repId);
+    let sent = 0;
+    for (const [recipient, role] of [[args.repId, "rep"], ...managers.map((m) => [m, "manager"])] as Array<[string, string]>) {
+      const { error } = await admin.from("manager_notifications").insert({
+        company_id: args.companyId,
+        recipient_id: recipient,
+        agent_id: args.repId,
+        session_id: null,
+        type: "door_recording_lost",
+        payload: { local_date: args.localDate, agent_name: (prof?.full_name as string | null) ?? null, role },
+      });
+      if (!error) sent++;
+      else if (error.code !== "23505") console.error(`[gamification-notify] door_recording_lost failed rep=${args.repId}: ${error.message}`);
+    }
+    return sent;
+  } catch (e) {
+    console.error("[gamification-notify] notifyDoorRecordingLost threw:", e instanceof Error ? e.message : e);
+    return 0;
+  }
+}

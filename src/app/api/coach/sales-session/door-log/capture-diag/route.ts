@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
+import { notifyDoorRecordingLost } from "@/lib/coach/gamification/notify";
 
 /**
  * POST /api/coach/sales-session/door-log/capture-diag — record WHY a DoorLog pitch produced no audio
@@ -65,5 +66,7 @@ export async function POST(req: NextRequest) {
     console.error(`[door-log capture-diag] insert failed:`, e instanceof Error ? e.message : e);
     return NextResponse.json({ ok: false }, { status: 200 });
   }
+  // 0430: the loss reaches a person the same day (rep + managers, once per rep per day). Best-effort, never blocks.
+  await notifyDoorRecordingLost({ companyId, repId: auth.user.id, localDate: parsed.data.localDate ?? new Date().toISOString().slice(0, 10) });
   return NextResponse.json({ ok: true });
 }
