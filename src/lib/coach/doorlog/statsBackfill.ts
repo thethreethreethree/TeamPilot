@@ -129,6 +129,14 @@ export function pitchesDueForBackfill(candidates: readonly string[], events: rea
   return candidates.filter((id) => !finished.has(id) && (attempts.get(id) ?? 0) < BACKFILL_MAX_ATTEMPTS).slice(0, limit);
 }
 
+/**
+ * Only analyses written before Phase 25 went live are the backfill's to fill: the worker gives every later pitch its
+ * stats, and a later pitch the read found no moments in must not join the pool (it would never leave it, and enough of
+ * them would fill the 200-row read and stall the sweep). Phase 25 committed 2026-12-05T21:48Z; no door pitch arrived
+ * between 2026-11-04 and this cutoff, so none is left out.
+ */
+export const BACKFILL_BEFORE = "2026-12-06T00:00:00Z";
+
 /** An attempt younger than this with no result means another run is still working. */
 export const BACKFILL_RUN_WINDOW_MS = 5 * 60_000;
 
@@ -163,7 +171,12 @@ export async function backfillDueStats(limit = 2): Promise<number> {
     .limit(100);
   if (recentErr || backfillRunInProgress((recent ?? []) as Parameters<typeof backfillRunInProgress>[0], Date.now())) return 0;
   // Cross-company by design: the cron serves every company; each pitch's writes are then scoped to its own company.
-  const { data: cands, error } = await sb.from("pitch_analyses").select("pitch_id, company_id").is("field_stats", null).limit(200);
+  const { data: cands, error } = await sb
+    .from("pitch_analyses")
+    .select("pitch_id, company_id")
+    .is("field_stats", null)
+    .lt("created_at", BACKFILL_BEFORE)
+    .limit(200);
   if (error || !cands?.length) return 0;
   // The log for THESE candidates only: at most 200 pitches x 3 events (2 attempts + 1 result) = 600 rows, under the
   // 1000-row read cap, so no earlier attempt is missed and no pitch is paid for twice. A failed log read → do nothing.

@@ -426,6 +426,11 @@ of its own log and stands down while an attempt there has no result. A run kille
 the pitch's second try then follows the 25g rule. Production before the guard [OBSERVED]: 6 attempts, 6 results, no
 pitch attempted twice.
 
+**25i — The backfill's pool is fixed (2026-12-06).** Only analyses written before Phase 25 (before 2026-12-06T00:00Z) are
+the backfill's to fill; later pitches get their stats from the worker. A later pitch the read finds no moments in would
+otherwise join the pool for good, and enough of them would fill the 200-row read and stall the sweep. No door pitch
+arrived between 2026-11-04 and the cutoff, so none is left out.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

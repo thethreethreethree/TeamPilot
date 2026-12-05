@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   updates: [] as Array<{ table: string; patch: Record<string, unknown>; filters: Record<string, unknown> }>,
   sttText: "Hi there. Got fiber?",
   words: [] as unknown[],
+  lists: {} as Record<string, unknown[]>,
+  reads: [] as Array<{ table: string; filters: Record<string, unknown> }>,
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -19,6 +21,12 @@ vi.mock("@/lib/supabase/admin", () => ({
       const chain = {
         select: () => chain,
         eq: (k: string, v: unknown) => ((filters[k] = v), chain),
+        is: (k: string, v: unknown) => ((filters[`is:${k}`] = v), chain),
+        lt: (k: string, v: unknown) => ((filters[`lt:${k}`] = v), chain),
+        gte: (k: string, v: unknown) => ((filters[`gte:${k}`] = v), chain),
+        in: (k: string, v: unknown) => ((filters[`in:${k}`] = v), chain),
+        limit: async () => (h.reads.push({ table, filters }), { data: h.lists[table] ?? [], error: null }),
+        insert: async () => ({ error: null }),
         maybeSingle: async () => ({ data: h.rows[table] ?? null, error: null }),
         update: (patch: Record<string, unknown>) => {
           const u = { table, patch, filters: {} as Record<string, unknown> };
@@ -119,5 +127,27 @@ describe("backfillRunInProgress (two overlapping cron runs never pay for one pit
     expect(backfillRunInProgress([e("a", "attempt", "2026-12-06T10:08:00Z"), e("a", "result", "2026-12-06T10:09:00Z")], now)).toBe(false);
     expect(backfillRunInProgress([e("b", "attempt", "2026-12-06T10:00:00Z")], now)).toBe(false);
     expect(backfillRunInProgress([], now)).toBe(false);
+  });
+});
+
+describe("backfillDueStats (which pitches the sweep may take)", () => {
+  beforeEach(() => {
+    h.reads = [];
+    h.lists = {};
+  });
+
+  it("allowed: the candidate read takes only analyses written before Phase 25 (later pitches are the worker's)", async () => {
+    const { backfillDueStats, BACKFILL_BEFORE } = await import("../statsBackfill");
+    expect(await backfillDueStats(2)).toBe(0);
+    const cand = h.reads.find((r) => r.table === "pitch_analyses");
+    expect(cand?.filters).toMatchObject({ "is:field_stats": null, "lt:created_at": BACKFILL_BEFORE });
+    expect(Date.parse(BACKFILL_BEFORE)).toBeGreaterThan(Date.parse("2026-12-05T21:48:45Z")); // after the Phase 25 commit
+  });
+
+  it("refused: while another run has an open attempt, no candidate is even read", async () => {
+    const { backfillDueStats, BACKFILL_EVENT_KIND } = await import("../statsBackfill");
+    h.lists.events = [{ subject: "pitch:p9", payload: { stage: "attempt" }, created_at: new Date().toISOString(), kind: BACKFILL_EVENT_KIND }];
+    expect(await backfillDueStats(2)).toBe(0);
+    expect(h.reads.some((r) => r.table === "pitch_analyses")).toBe(false);
   });
 });
