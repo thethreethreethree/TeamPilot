@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { OUTCOME_TONE_CLASS } from "@/lib/coach/v5/outcomeLabels";
 import Link from "next/link";
 import { ChevronRight, Loader2 } from "lucide-react";
+import { mmss, type FieldAverages } from "@/lib/coach/doorlog/pitchLines";
 
 /**
  * Pitch Performance (Macro Mode — renamed from "Report Card", founder spec 2026-08-19). The recordings list:
@@ -33,6 +34,7 @@ type Pitch = {
 
 export function PitchPerformance() {
   const [pitches, setPitches] = useState<Pitch[]>([]);
+  const [doorStats, setDoorStats] = useState<FieldAverages | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -46,6 +48,7 @@ export function PitchPerformance() {
       if (res.ok) {
         const d = await res.json();
         setPitches(d.pitches ?? []);
+        setDoorStats(d.doorStats ?? null);
       } else {
         setError(true);
       }
@@ -88,6 +91,8 @@ export function PitchPerformance() {
           No pitches recorded yet. Record a pitch from the Door Log and its after-pitch summary shows up here.
         </p>
       ) : (
+        <>
+        {doorStats && <DoorAverages a={doorStats} />}
         <ul className="space-y-2">
           {pitches.map((p) => {
             const badge = OUTCOME_BADGE[p.outcome] ?? { label: p.outcome, cls: "bg-surface text-muted" };
@@ -125,7 +130,37 @@ export function PitchPerformance() {
             );
           })}
         </ul>
+        </>
       )}
+    </div>
+  );
+}
+
+/** RSS Phase 25 (F10.14): the last 30 days at the door. Each time says how many pitches it rests on; no target is
+ *  shown (benchmarks come from this team's own pitches once there are enough, docs/rss 04). */
+function DoorAverages({ a }: { a: FieldAverages }) {
+  const time = (ms: number | null, from: number) => (ms === null ? "—" : `${mmss(ms)}`) + (ms === null ? "" : ` · ${from} pitch${from === 1 ? "" : "es"}`);
+  const rows: Array<[string, string]> = [
+    ["First question, on average", time(a.avgFirstQuestionMs, a.firstQuestionFrom)],
+    ["Pitch started, on average", time(a.avgPitchStartMs, a.pitchStartFrom)],
+    ["Objections per pitch", a.avgObjections === null ? "—" : String(a.avgObjections)],
+    ["Close attempts per pitch", a.avgCloseAttempts === null ? "—" : String(a.avgCloseAttempts)],
+    ["Pitches with a close attempt", a.closeAskedShare === null ? "—" : `${Math.round(a.closeAskedShare * 100)}%`],
+  ];
+  return (
+    <div className="glass-card p-4 mb-4">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-secondary mb-3">At the door · last 30 days</h2>
+      <dl className="space-y-1.5">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex justify-between gap-3 text-sm">
+            <dt className="text-secondary">{k}</dt>
+            <dd className="text-primary tabular-nums text-right">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-xs text-muted mt-3">
+        From {a.pitches} analyzed pitch{a.pitches === 1 ? "" : "es"}. Times are from when the recording started.
+      </p>
     </div>
   );
 }

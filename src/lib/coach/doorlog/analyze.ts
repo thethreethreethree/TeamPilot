@@ -1,6 +1,7 @@
 import { runBrainCall } from "@/lib/brain";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { parsePitchAnalysis, type PitchAnalysisResult } from "./analysisSchema";
+import { numberedTranscript, parseFieldMoments, type FieldMoments, type PitchLine } from "./pitchLines";
 
 /**
  * Per-pitch analysis (Macro Mode pipeline). Door-to-door rubric (founder spec 2026-08-19): the Today's-Metrics
@@ -11,7 +12,9 @@ import { parsePitchAnalysis, type PitchAnalysisResult } from "./analysisSchema";
  */
 
 // v2 (2026-08-19): rubric changed to the door-to-door five (dropped opener, added talk_listen + questions).
-export const ANALYSIS_PROMPT_VERSION = "doorlog-analysis-v2";
+// v3 (2026-12-06, RSS Phase 25): numbered lines in; "moments" out (first question, pitch start, objections, close
+// attempts) for the door session stats — same call, no extra AI read.
+export const ANALYSIS_PROMPT_VERSION = "doorlog-analysis-v3";
 
 /** The door-to-door rubric dimensions the Score Chart grades (founder spec 2026-08-19). */
 export const RUBRIC_DIMENSIONS = ["objection", "talk_listen", "questions", "tone", "close"] as const;
@@ -31,8 +34,20 @@ Return STRICT JSON:
   "summary": "2-3 sentences on what happened in this pitch, grounded in the transcript",
   "strengths": ["specific things they did well, tied to moments in the transcript"],
   "improvements": ["growth opportunities, framed as a concrete practiceable next step — never a verdict"],
-  "scores": { "objection": 0-100, "talk_listen": 0-100, "questions": 0-100, "tone": 0-100, "close": 0-100 }
+  "scores": { "objection": 0-100, "talk_listen": 0-100, "questions": 0-100, "tone": 0-100, "close": 0-100 },
+  "moments": {
+    "rep_speaker": the letter of the speaker who is the REP (the salesperson at the door), or null if lines carry no letters,
+    "first_question": line number where the REP first asks the prospect a real question (not "how are you"), or null,
+    "pitch_start": line number where the rep starts presenting the offer itself, or null,
+    "objections": [line numbers where the PROSPECT pushes back or hesitates — one per objection],
+    "close_attempts": [line numbers where the REP asks for the sale or a firm next step — one per ask]
+  }
 }
+
+The transcript lines are numbered. When a line starts with a letter in brackets ([A], [B]) that is the speaker, as
+the recording told the voices apart: one of them is the rep. Use the letters as given; do not reassign a line to a
+different speaker. If the lines carry no letters, the recording could not tell the voices apart. Use only line numbers
+that appear. If you can't tell, use null or leave a list empty — never guess a line.
 
 Tone law: kind, growth-oriented, specific. Do NOT fabricate moments not in the transcript. This is one pitch
 of many — keep it focused; the macro patterns are summarized separately.` + CONVERSATION_IS_DATA;
@@ -51,7 +66,9 @@ export async function analyzePitch(args: {
   transcript: string;
   outcome: string;
   durationMs: number | null;
-}): Promise<(PitchAnalysisResult & { model: string }) | null> {
+  /** The transcript as lines (timed lines with their speaker, or the text's sentences). The read numbers them from 1. */
+  lines: readonly (string | Pick<PitchLine, "text" | "speaker">)[];
+}): Promise<(PitchAnalysisResult & { model: string; moments: FieldMoments | null }) | null> {
   const durationNote =
     args.durationMs != null ? ` (about ${Math.round(args.durationMs / 1000)}s)` : "";
   const r = await runBrainCall({ engine: "doorlog_analyze",
@@ -60,10 +77,10 @@ export async function analyzePitch(args: {
     messages: [
       {
         role: "user",
-        content: `Outcome: ${args.outcome}${durationNote}\n\nTranscript:\n${args.transcript}\n\nAnalyze this pitch.`,
+        content: `Outcome: ${args.outcome}${durationNote}\n\nTranscript (numbered lines):\n${args.lines.length ? numberedTranscript(args.lines) : args.transcript}\n\nAnalyze this pitch.`,
       },
     ],
-    maxTokens: 900,
+    maxTokens: 1100,
     expectJson: true,
     // Day-1 coaching surface — exempt from the month-1 control window (matches salesReview/dissect).
     controlExempt: true,
@@ -85,5 +102,10 @@ export async function analyzePitch(args: {
     return null;
   }
   const parsed = parsePitchAnalysis(raw); // null on schema mismatch → caller retries, never persists garbage
-  return parsed ? { ...parsed, model: r.model } : null;
+  // The moments are extra: a bad or missing "moments" drops only the stats, never the analysis.
+  const moments = parsed ? parseFieldMoments(
+        (raw as { moments?: unknown } | null)?.moments,
+        args.lines.map((l) => (typeof l === "string" ? {} : { speaker: l.speaker ?? null })),
+      ) : null;
+  return parsed ? { ...parsed, model: r.model, moments } : null;
 }

@@ -442,6 +442,8 @@ export async function writePitchTranscript(args: {
   repId: string;
   text: string;
   wordCount: number;
+  /** Timed, redacted lines (RSS Phase 25, 0431); null when the transcript has no clock. */
+  lines?: Array<{ startMs: number; endMs: number; text: string }> | null;
 }): Promise<void> {
   const sb = createAdminClient();
   const { error } = await sb.from("pitch_transcripts").upsert({
@@ -450,6 +452,7 @@ export async function writePitchTranscript(args: {
     rep_id: args.repId,
     text: args.text,
     word_count: args.wordCount,
+    lines: args.lines ?? null,
     provider: "elevenlabs",
   });
   assertNoWriteError(error, "writePitchTranscript");
@@ -465,6 +468,8 @@ export async function writePitchAnalysis(args: {
   scores: Record<string, number>;
   model: string;
   promptVersion: string;
+  /** Door session stats (RSS Phase 25, 0431); null when the read gave no usable moments. */
+  fieldStats?: unknown;
 }): Promise<void> {
   const sb = createAdminClient();
   const { error } = await sb.from("pitch_analyses").upsert({
@@ -477,6 +482,7 @@ export async function writePitchAnalysis(args: {
     scores: args.scores,
     model: args.model,
     prompt_version: args.promptVersion,
+    field_stats: args.fieldStats ?? null,
   });
   assertNoWriteError(error, "writePitchAnalysis");
 }

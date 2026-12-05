@@ -15,7 +15,7 @@ describe("door-to-door pitch rubric (founder spec 2026-08-19)", () => {
     expect(RUBRIC_DIMENSIONS as readonly string[]).not.toContain("opener");
   });
 
-  it("carries the v2 prompt version (the rubric changed, so provenance must too)", () => {
-    expect(ANALYSIS_PROMPT_VERSION).toBe("doorlog-analysis-v2");
+  it("carries the v3 prompt version (v2: rubric changed; v3: numbered lines + moments, RSS Phase 25)", () => {
+    expect(ANALYSIS_PROMPT_VERSION).toBe("doorlog-analysis-v3");
   });
 });

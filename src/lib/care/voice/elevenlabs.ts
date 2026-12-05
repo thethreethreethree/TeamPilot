@@ -398,6 +398,25 @@ export async function transcribeSpeech(args: {
    *  Review 2026-11-29: this path recorded nothing, so door pitches and Care voice weren't counted. */
   meter?: LlmAttribution;
 }): Promise<string> {
+  return (await transcribeSpeechTimed(args)).text;
+}
+
+/** One entry of Scribe's words[]: a word, the spacing after it, or an audio event ("[laughs]"). Times in seconds. */
+export type SttWord = { text: string; start: number | null; end: number | null; type: string; speaker?: string | null };
+
+/**
+ * transcribeSpeech plus the word times Scribe already returns (RSS Phase 25, 2026-12-06): door pitches keep them so
+ * their stats (time to first question, time to pitch) have a clock. Same request, same cost; transcribeSpeech is this
+ * with the words dropped.
+ */
+export async function transcribeSpeechTimed(args: {
+  audio: Buffer;
+  mimeType: string;
+  meter?: LlmAttribution;
+  /** Ask Scribe to tell the speakers apart (same request; each word then carries speaker_id). A39: who said each line
+   *  is carried from the source, never guessed by the reader. */
+  diarize?: boolean;
+}): Promise<{ text: string; words: SttWord[] }> {
   const apiKey = getApiKey();
 
   // ElevenLabs Scribe expects multipart/form-data with the
@@ -410,6 +429,7 @@ export async function transcribeSpeech(args: {
   );
   form.append("model_id", "scribe_v1");
   form.append("language_code", STT_LANGUAGE_CODE); // force English (see STT_LANGUAGE_CODE) — no auto-detect misfires
+  if (args.diarize) form.append("diarize", "true");
 
   const response = await fetch(STT_ENDPOINT, {
     method: "POST",
@@ -437,7 +457,7 @@ export async function transcribeSpeech(args: {
       `ElevenLabs STT failed: ${response.status} ${err.slice(0, 300)}`
     );
   }
-  const result = (await response.json()) as { text?: string; words?: Array<{ start?: number; end?: number; type?: string }> };
+  const result = (await response.json()) as { text?: string; words?: Array<{ text?: string; start?: number; end?: number; type?: string; speaker_id?: string }> };
   if (args.meter) {
     // The audio's length: the end of the last spoken word (as transcribeWithDiarization measures it). No words → no
     // row (an unmeasured length is never recorded as zero seconds).
@@ -449,7 +469,14 @@ export async function transcribeSpeech(args: {
     }
     if (maxEnd > 0) await recordSttUsage({ provider: "elevenlabs", model: "scribe_v1", audioSeconds: maxEnd, attribution: args.meter });
   }
-  return (result.text ?? "").trim();
+  const words: SttWord[] = (result.words ?? []).map((w) => ({
+    text: typeof w.text === "string" ? w.text : "",
+    start: typeof w.start === "number" && Number.isFinite(w.start) ? w.start : null,
+    end: typeof w.end === "number" && Number.isFinite(w.end) ? w.end : null,
+    type: typeof w.type === "string" ? w.type : "word",
+    speaker: typeof w.speaker_id === "string" ? w.speaker_id : null,
+  }));
+  return { text: (result.text ?? "").trim(), words };
 }
 
 /** `end` (seconds) is when the segment's last word ended — RSS Phase 2 stats need it; it was computed and dropped. */

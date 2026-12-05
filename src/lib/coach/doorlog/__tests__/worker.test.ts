@@ -25,7 +25,21 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ from: (table: string) => fakeChain(table) }),
 }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
-vi.mock("@/lib/care/voice/elevenlabs", () => ({ transcribeSpeech: vi.fn(async () => "fresh transcript") }));
+// RSS Phase 25: the worker calls transcribeSpeechTimed; it delegates to the transcribeSpeech mock so every existing
+// expectation on transcribeSpeech still counts the real calls. `wordsNext` feeds Scribe-style words to one call.
+const sttWords = vi.hoisted(() => ({ next: [] as Array<{ text: string; start: number | null; end: number | null; type: string }> }));
+vi.mock("@/lib/care/voice/elevenlabs", () => {
+  const transcribeSpeech = vi.fn(async (_a: unknown) => "fresh transcript");
+  return {
+    transcribeSpeech,
+    transcribeSpeechTimed: vi.fn(async (a: unknown) => {
+      const text = await transcribeSpeech(a);
+      const words = sttWords.next;
+      sttWords.next = [];
+      return { text, words };
+    }),
+  };
+});
 vi.mock("@/lib/storage/assets", () => ({
   // Default: a VALID-header webm recording (EBML magic) so it passes the worker's playable-container guard and
   // reaches STT. Tests that need an empty/unplayable/bad-concat recording override this per-case.
@@ -77,7 +91,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   for (const k of Object.keys(scripts)) delete scripts[k];
   // Both tests need the analyze inputs available.
-  scripts["pitch_transcripts:text"] = { text: "the pitch transcript" };
+  scripts["pitch_transcripts:text, lines"] = { text: "the pitch transcript" };
   scripts["pitches:duration_ms, door_knocks!inner(outcome)"] = {
     duration_ms: 5000,
     door_knocks: { outcome: "sold" },
@@ -166,7 +180,7 @@ describe("processPitch — H1: empty/silent audio never fabricates a 'complete' 
 
   it("a previously-persisted EMPTY transcript is not analyzed either (defense-in-depth)", async () => {
     scripts["pitch_transcripts:pitch_id"] = { pitch_id: "p1" }; // transcript row exists → skip STT
-    scripts["pitch_transcripts:text"] = { text: "   " }; // …but it is empty
+    scripts["pitch_transcripts:text, lines"] = { text: "   " }; // …but it is empty
     await processPitch({ ...PITCH });
     expect(failedWith(/no speech was detected/i)).toBe(true);
     expect(analyzePitch).not.toHaveBeenCalled();
@@ -175,7 +189,7 @@ describe("processPitch — H1: empty/silent audio never fabricates a 'complete' 
 
   it("a previously-persisted SOUND-EVENT transcript is not analyzed either — the 28 stored rows, if reprocessed", async () => {
     scripts["pitch_transcripts:pitch_id"] = { pitch_id: "p1" };
-    scripts["pitch_transcripts:text"] = { text: "[outro jingle]" }; // verbatim, 5 rows in production
+    scripts["pitch_transcripts:text, lines"] = { text: "[outro jingle]" }; // verbatim, 5 rows in production
     await processPitch({ ...PITCH });
     expect(failedWith(/no speech was detected/i)).toBe(true);
     expect(analyzePitch).not.toHaveBeenCalled();

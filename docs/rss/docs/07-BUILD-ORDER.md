@@ -360,6 +360,29 @@ erasure (foreign key; 0 such lessons existed on production). Erasure now clears 
 version of the lesson before deleting the item; the manager's lesson text stays.
 **Looked at:** on a phone, start a must-listen lesson, lock and unlock the phone and use its lock-screen controls to skip ahead (the playhead comes back), let it play, mark it done.
 
+## Phase 25 — Door session stats (founder picker 2026-12-05 "Door session stats"; 2026-12-06 "keep word times")
+
+From the re-checked gap list: F10.14 STILL OPEN — no time-to-pitch or close-attempt counts on door pitches. Door pitches
+had no clock: Scribe returned each word's time and the worker kept only the text. Source:
+`BUILD-PLAN/reference/gong-teardown.json`. Migration 0431.
+
+**25a — Timed, speaker-labelled transcripts.** The door worker asks Scribe to tell the voices apart (diarize, as remote
+calls already do) and keeps its word times as timed lines (a line ends at a new speaker, sentence punctuation, a 1.5 s
+pause, or 40 words), each with its speaker, redacted exactly as the transcript is. If redacting line by line could keep
+anything whole-text redaction removes, no lines are stored.
+
+**25b — Door stats from the read each pitch already gets.** The per-pitch analysis (v3) reads numbered lines and also
+names which speaker is the rep, the line of the rep's first question, where the pitch started, each objection and each
+close attempt. Who said each line comes from the recording (A39); a moment on the wrong speaker's line is dropped. Stored as
+the pitch's door stats with the lines' times (from the start of the recording). A pitch with no times gets counts only.
+On the pitch page: "At the door" and the transcript with times and those lines marked. On Pitch Performance: the last
+30 days' averages, each saying how many pitches it rests on. No targets (docs/rss 04).
+**Looked at:** record a door pitch on a phone; its page shows first question and pitch times, objections, close
+attempts, and the transcript with times.
+
+**Not in this phase:** matching the rep's enrolled voice (the read picks which speaker is the rep, once — residual R1)
+and a player on the door pitch page.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

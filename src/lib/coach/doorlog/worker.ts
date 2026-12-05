@@ -2,7 +2,8 @@ import "server-only";
 import { after } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { transcribeSpeech } from "@/lib/care/voice/elevenlabs";
+import { transcribeSpeechTimed, type SttWord } from "@/lib/care/voice/elevenlabs";
+import { linesFromWords, redactLines, sentenceLines, fieldStats, type PitchLine } from "./pitchLines";
 import { downloadAssetBytes } from "@/lib/storage/assets";
 import { analyzePitch, ANALYSIS_PROMPT_VERSION } from "./analyze";
 import { NO_SPEECH_ERROR, transcriptHasSpeech } from "./speechPresence";
@@ -174,8 +175,9 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
       // to the error so the terminal failure + Sentry NAME the cause as data instead of a guess, and re-thrown so
       // the existing retry/terminal machinery is unchanged.
       let text: string;
+      let words: SttWord[] = [];
       try {
-        text = await transcribeSpeech({ audio: dl.bytes, mimeType: dl.contentType ?? "audio/webm", meter: { engine: "stt_doorlog", companyId: pitch.company_id } });
+        ({ text, words } = await transcribeSpeechTimed({ audio: dl.bytes, mimeType: dl.contentType ?? "audio/webm", meter: { engine: "stt_doorlog", companyId: pitch.company_id }, diarize: true }));
       } catch (sttErr) {
         const sig = describeAudioBytes(dl.bytes, dl.contentType);
         const msg = sttErr instanceof Error ? sttErr.message : String(sttErr);
@@ -189,7 +191,7 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
         const salvaged = truncateAtSecondInitSegment(dl.bytes);
         if (!salvaged) throw new Error(`${msg} [audio ${sig}]`);
         try {
-          text = await transcribeSpeech({ audio: salvaged, mimeType: dl.contentType ?? "audio/webm", meter: { engine: "stt_doorlog", companyId: pitch.company_id } });
+          ({ text, words } = await transcribeSpeechTimed({ audio: salvaged, mimeType: dl.contentType ?? "audio/webm", meter: { engine: "stt_doorlog", companyId: pitch.company_id }, diarize: true }));
           console.error(
             `[pitch worker] recovered pitch ${pitch.id} from a bad concat — truncated ${dl.bytes.length}→${salvaged.length} bytes at the second init segment`
           );
@@ -211,13 +213,19 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
       // Stored as every transcript line is (review 2026-11-29): D15 numbers, and the company's health-detail setting
       // (0404). Before this, a door pitch's transcript — and the analysis read from it — kept both. The analysis
       // below reads the stored text.
-      text = transcriptTextForStorage(text, { health: await healthRedactionForStorage(createAdminClient(), pitch.company_id) });
+      const health = await healthRedactionForStorage(createAdminClient(), pitch.company_id);
+      const redact = (t: string) => transcriptTextForStorage(t, { health });
+      text = redact(text);
+      // RSS Phase 25: the word times Scribe returned, as timed lines, redacted the same way (null when line-by-line
+      // redaction could keep what whole-text redaction removes — then no lines are stored, never unredacted ones).
+      const lines = redactLines(linesFromWords(words), redact);
       await writePitchTranscript({
         pitchId: pitch.id,
         companyId: pitch.company_id,
         repId: pitch.rep_id,
         text,
         wordCount: text.trim().split(/\s+/).length,
+        lines: lines && lines.length ? lines : null,
       });
       await setPitchStatus({ pitchId: pitch.id, status: "analyzing" });
     }
@@ -225,10 +233,14 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
     // 2. Analyze (reuses the rubric). Read back the transcript + outcome.
     const { data: tr } = await sb
       .from("pitch_transcripts")
-      .select("text")
+      .select("text, lines")
       .eq("pitch_id", pitch.id)
       .maybeSingle();
     const transcript = (tr?.text as string | undefined) ?? "";
+    // Timed lines when the transcript kept them (pitches transcribed from 2026-12-06), else the text's sentences
+    // (counts, no times).
+    const timedLines = Array.isArray(tr?.lines) && (tr.lines as PitchLine[]).length ? (tr.lines as PitchLine[]) : null;
+    const lineTexts = timedLines ? timedLines.map((l) => ({ text: l.text, speaker: l.speaker ?? null })) : sentenceLines(transcript);
     // Defense-in-depth (H1): never analyze a speechless transcript — even if one was already persisted (an
     // older pitch reprocessed, or a silent recording). Analyzing it fabricates a hollow "complete"; fail
     // honestly. This is the site that catches the 28 already-stored sound-event transcripts if reprocessed.
@@ -242,6 +254,7 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
       transcript,
       outcome: ctx?.outcome ?? "unknown",
       durationMs: ctx?.durationMs ?? null,
+      lines: lineTexts,
     });
     if (!analysis) throw new Error("analysis returned no result (empty/malformed) — retryable");
 
@@ -256,6 +269,7 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
       // The model that wrote it, not the literal "brain" stored on every analysis before 2026-10-03.
       model: analysis.model,
       promptVersion: ANALYSIS_PROMPT_VERSION,
+      fieldStats: analysis.moments ? fieldStats(analysis.moments, timedLines) : null,
     });
     await setPitchStatus({ pitchId: pitch.id, status: "complete" });
     // Refresh the rep's pattern rollup (the Next Door focus + Opportunities) NOW that a pitch completed — via

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
+import { averageFieldStats, readFieldStats, type FieldStats } from "@/lib/coach/doorlog/pitchLines";
 
 /**
  * GET /api/coach/sales-session/report-card — Pitch Performance: the rep's recordings list, each with its
@@ -29,7 +30,7 @@ export async function GET(req: NextRequest) {
   // the analysis summary is joined here (left join — a still-processing pitch has none yet).
   const { data: pitchRows, error: pitchErr } = await sb
     .from("pitches")
-    .select("id, name, status, recorded_at, door_knocks!inner(outcome), pitch_analyses(summary)")
+    .select("id, name, status, recorded_at, door_knocks!inner(outcome), pitch_analyses(summary, field_stats)")
     .eq("rep_id", repId)
     .order("recorded_at", { ascending: false })
     .limit(200);
@@ -40,10 +41,17 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't load your pitches." }, { status: 500 });
   }
 
+  // RSS Phase 25: the door session stats averaged over the last 30 days' pitches that have them.
+  const since = Date.now() - 30 * 86_400_000;
+  const recentStats: FieldStats[] = [];
   const pitches = (pitchRows ?? []).map((p) => {
     const knock = p.door_knocks as unknown as { outcome: string } | { outcome: string }[];
-    const analysis = p.pitch_analyses as unknown as { summary: string } | { summary: string }[] | null;
-    const summary = Array.isArray(analysis) ? analysis[0]?.summary : analysis?.summary;
+    type A = { summary: string; field_stats: unknown };
+    const analysis = p.pitch_analyses as unknown as A | A[] | null;
+    const one = Array.isArray(analysis) ? analysis[0] : analysis;
+    const summary = one?.summary;
+    const fs = readFieldStats(one?.field_stats);
+    if (fs && Date.parse(p.recorded_at as string) >= since) recentStats.push(fs);
     return {
       id: p.id as string,
       name: p.name as string,
@@ -54,5 +62,5 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  return NextResponse.json({ pitches });
+  return NextResponse.json({ pitches, doorStats: recentStats.length ? averageFieldStats(recentStats) : null });
 }

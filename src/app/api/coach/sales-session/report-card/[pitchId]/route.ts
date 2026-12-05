@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { pitchFailureMessage } from "@/lib/coach/doorlog/pitchFailureMessage";
+import { readFieldStats, type PitchLine } from "@/lib/coach/doorlog/pitchLines";
 
 /**
  * GET /api/coach/sales-session/report-card/[pitchId] — one pitch's detail for the Report Card drill-down:
@@ -29,10 +30,10 @@ export async function GET(
   }
 
   const [{ data: tr }, { data: an }] = await Promise.all([
-    sb.from("pitch_transcripts").select("text, word_count").eq("pitch_id", pitchId).maybeSingle(),
+    sb.from("pitch_transcripts").select("text, word_count, lines").eq("pitch_id", pitchId).maybeSingle(),
     sb
       .from("pitch_analyses")
-      .select("summary, strengths, improvements, scores")
+      .select("summary, strengths, improvements, scores, field_stats")
       .eq("pitch_id", pitchId)
       .maybeSingle(),
   ]);
@@ -48,6 +49,9 @@ export async function GET(
     durationMs: (pitch.duration_ms as number | null) ?? null,
     outcome: (Array.isArray(knock) ? knock[0]?.outcome : knock?.outcome) ?? "unknown",
     transcript: (tr?.text as string | undefined) ?? null,
+    // RSS Phase 25: timed lines (pitches transcribed from 2026-12-06) and the door session stats.
+    lines: Array.isArray(tr?.lines) ? (tr.lines as PitchLine[]) : null,
+    fieldStats: readFieldStats(an?.field_stats),
     analysis: an
       ? {
           summary: an.summary as string,

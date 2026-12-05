@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { SCORE_LABEL } from "@/lib/coach/doorlog/scoreLabels";
+import { mmss, speakerLetters, type FieldStats, type PitchLine } from "@/lib/coach/doorlog/pitchLines";
 import { ArrowLeft, CheckCircle2, AlertTriangle, Drama } from "lucide-react";
 
 /**
@@ -18,6 +19,8 @@ type Detail = {
   recordedAt: string;
   outcome: string;
   transcript: string | null;
+  lines: PitchLine[] | null;
+  fieldStats: FieldStats | null;
   analysis: {
     summary: string;
     strengths: string[];
@@ -144,6 +147,8 @@ export function PitchDetail({ pitchId }: { pitchId: string }) {
                 </div>
               </div>
 
+              {detail.fieldStats && <DoorStats s={detail.fieldStats} />}
+
               {/* Summary */}
               <div className="glass-card p-4 mb-5">
                 <h2 className="text-xs font-semibold uppercase tracking-wide text-secondary mb-2">Summary</h2>
@@ -197,8 +202,10 @@ export function PitchDetail({ pitchId }: { pitchId: string }) {
             </div>
           )}
 
-          {/* Transcript */}
-          {detail.transcript && (
+          {/* Transcript — timed lines with the stats' moments marked, when the pitch kept its clock (RSS Phase 25). */}
+          {detail.lines && detail.lines.length > 0 ? (
+            <TimedTranscript lines={detail.lines} s={detail.fieldStats} />
+          ) : detail.transcript && (
             <div className="glass-card p-4">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-secondary mb-2">Transcript</h2>
               <p className="text-sm text-secondary leading-relaxed whitespace-pre-wrap">
@@ -208,6 +215,80 @@ export function PitchDetail({ pitchId }: { pitchId: string }) {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** RSS Phase 25 (F10.14): the door session stats for one pitch. Times are from the start of the recording. */
+function DoorStats({ s }: { s: FieldStats }) {
+  const time = (ms: number | null) => (ms === null ? "—" : mmss(ms));
+  const tiles: Array<[string, string]> = [
+    ["First question", time(s.firstQuestionMs)],
+    ["Pitch started", time(s.pitchStartMs)],
+    ["Objections", String(s.objections)],
+    ["Close attempts", String(s.closeAttempts)],
+  ];
+  return (
+    <div className="glass-card p-4 mb-5">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-secondary mb-3">At the door</h2>
+      <dl className="grid grid-cols-2 gap-3">
+        {tiles.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-xs text-muted">{label}</dt>
+            <dd className="text-lg font-semibold text-primary tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-xs text-muted mt-3 leading-relaxed">
+        {s.timed
+          ? "Times are from when the recording started. The AI read the transcript to find these moments."
+          : "This pitch has no times (it was transcribed before times were kept). The AI read the transcript to count these."}
+        {s.repSpeaker ? " The recording told the two voices apart; the AI picked which one is the rep." : ""}
+      </p>
+    </div>
+  );
+}
+
+/** The transcript as timed lines; the lines behind the stats carry a word label, not colour alone. */
+function TimedTranscript({ lines, s }: { lines: PitchLine[]; s: FieldStats | null }) {
+  const tag = (i: number): string[] => {
+    if (!s) return [];
+    const t: string[] = [];
+    if (s.lines.firstQuestion === i) t.push("First question");
+    if (s.lines.pitchStart === i) t.push("Pitch");
+    if (s.lines.objections.includes(i)) t.push("Objection");
+    if (s.lines.closeAttempts.includes(i)) t.push("Close attempt");
+    return t;
+  };
+  // Who said each line, in words (never colour alone): Rep / Customer when the rep's voice is known, else the
+  // recording's speaker letters.
+  const letters = speakerLetters(lines);
+  const rep = s?.repSpeaker ?? null;
+  const who = (l: PitchLine): string | null =>
+    !l.speaker ? null : rep ? (l.speaker === rep ? "Rep" : "Customer") : `Speaker ${letters.get(l.speaker) ?? "?"}`;
+  return (
+    <div className="glass-card p-4">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-secondary mb-2">Transcript</h2>
+      <ol className="space-y-1.5">
+        {lines.map((l, i) => {
+          const tags = tag(i);
+          const speaker = who(l);
+          return (
+            <li key={i} className={`flex gap-2 text-sm leading-relaxed ${tags.length ? "text-primary" : "text-secondary"}`}>
+              <span className="text-xs text-muted tabular-nums pt-0.5 w-10 shrink-0">{mmss(l.startMs)}</span>
+              <span className="min-w-0">
+                {speaker && <span className="mr-1.5 text-xs font-semibold text-muted">{speaker}:</span>}
+                {tags.map((t) => (
+                  <span key={t} className="mr-1.5 inline-block rounded border border-ember-400/50 px-1.5 text-[11px] font-semibold text-ember-500 dark:text-ember-300">
+                    {t}
+                  </span>
+                ))}
+                {l.text}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

@@ -86,6 +86,7 @@ Every feature in the Remote Sales System, tagged:
 | Adoption by deal (share of deals with a call where it was said) | BUILT (Phase 17b) | F18.1, F18.2 Partial | Phase 17b |
 | Win rate of closed deals, said vs. not said, with counts | BUILT (Phase 17c) | F18.5 Partial | Phase 17c |
 | Objection tracker: objection types per call, handled or not, weakest first | BUILT (Phase 18, 0421) | founder PDF 2026-12-01 | Phase 18 |
+| Door session stats: time to first question, time to pitch, objections, close attempts; timed door transcripts | BUILT (Phase 25, 0431) | F10.14 | Phase 25 |
 
 ## Phase 5 — Find and reuse
 
