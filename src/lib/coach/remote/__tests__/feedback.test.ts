@@ -8,6 +8,7 @@ import {
   counted,
   gongRules,
   isRequestOpen,
+  lastListenedByRep,
   listenedSeconds,
   parseListenRange,
   requestAnsweredAt,
@@ -287,5 +288,37 @@ describe("loadCoachingEvents counts a row once, even if a page repeats it (Phase
     };
     const events = await loadCoachingEvents(db as never, "c1", ["s1"]);
     expect(events.filter((e) => e.kind === "comment_sent_to_rep")).toHaveLength(1);
+  });
+});
+
+describe("lastListenedByRep (26b, F16.5 last listened)", () => {
+  const len = new Map([["s1", 100_000], ["s2", 100_000]]);
+  const play = (o: Partial<{ session_id: string; listener_id: string; rep_id: string; from_ms: number; to_ms: number; created_at: string }>) => ({
+    session_id: "s1", listener_id: "m1", rep_id: "r1", from_ms: 0, to_ms: 60_000, created_at: "2026-12-01T10:00:00Z", ...o,
+  });
+  it("allowed: a manager playing at least half of a call gives that play's time", () => {
+    expect(lastListenedByRep([play({})], len)).toEqual({ r1: "2026-12-01T10:00:00.000Z" });
+  });
+  it("allowed: two short plays of one call merge and count, newest play time wins", () => {
+    const out = lastListenedByRep([play({ to_ms: 30_000 }), play({ from_ms: 30_000, to_ms: 55_000, created_at: "2026-12-01T10:05:00Z" })], len);
+    expect(out).toEqual({ r1: "2026-12-01T10:05:00.000Z" });
+  });
+  it("refused: a play under half of the call is not a listen", () => {
+    expect(lastListenedByRep([play({ to_ms: 40_000 })], len)).toEqual({});
+  });
+  it("refused: the rep replaying their own call is not someone listening", () => {
+    expect(lastListenedByRep([play({ listener_id: "r1" })], len)).toEqual({});
+  });
+  it("refused: a call with no known length never counts", () => {
+    expect(lastListenedByRep([play({ session_id: "s9" })], len)).toEqual({});
+  });
+  it("the newest counted call wins per rep; plays by different listeners are judged apart", () => {
+    const out = lastListenedByRep([
+      play({}),
+      play({ session_id: "s2", created_at: "2026-12-03T09:00:00Z" }),
+      play({ session_id: "s2", listener_id: "m2", to_ms: 10_000, created_at: "2026-12-05T09:00:00Z" }),
+      play({ rep_id: "r2", listener_id: "m2", created_at: "2026-11-30T09:00:00Z" }),
+    ], len);
+    expect(out).toEqual({ r1: "2026-12-03T09:00:00.000Z", r2: "2026-11-30T09:00:00.000Z" });
   });
 });

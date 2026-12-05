@@ -11,7 +11,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterReps, treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { FEEDBACK_POLICY, LISTENED_THRESHOLD } from "@/lib/coach/remote/decisions";
 import { alertsFor, baselineFrom, MIN_BASELINE, type AlertKind, type Stats } from "@/lib/coach/remote/interactionAlerts";
-import { counted, loadCoachingEvents, coachingByRep, responseHoursByManager, feedbackTotals } from "@/lib/coach/remote/feedback";
+import { counted, loadCoachingEvents, coachingByRep, lastListenedByRep, responseHoursByManager, feedbackTotals } from "@/lib/coach/remote/feedback";
 
 /**
  * GET /api/coach/remote/coaching-metrics?days=7|30|90 — per-manager coaching activity over that period (default 30;
@@ -246,6 +246,8 @@ export async function GET(req: NextRequest) {
       events: requestEvents,
       requests: requestRows,
       now: new Date(),
+      // 26b: the same plays and the same D8 rule as callsListened, over the whole window read (two periods).
+      lastListened: lastListenedByRep(listens, lengthMs),
     });
   }
 

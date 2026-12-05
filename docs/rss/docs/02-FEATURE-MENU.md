@@ -70,7 +70,7 @@ Every feature in the Remote Sales System, tagged:
 | Request open/closed derived from later manager action | BUILT (Phase 4) | F16.4 Partial | `isRequestOpen()` |
 | Listening tracked per manager, rep, session | BUILT (Phase 4) | F16.10 Lack | 0275 |
 | What counts as feedback; what counts as listened | BUILT (Phase 4) (rules D8) | F16.2 Lack | `feedback.ts` |
-| Coaching inbox columns: last feedback, last listened, overdue, open requests | PARTIAL (Phase 4: no per-rep "last listened" column) | F16.5 Partial | Coach Assessment |
+| Coaching inbox columns: last feedback, last listened, overdue, open requests | BUILT (Phase 4, 26b) | F16.5 Partial | Coach Assessment |
 | Inbox filters: no feedback yet; switch team (managers of managers) | BUILT (Phase 4) | F16.6 Partial | Coach Assessment |
 | Coaching metrics per manager | BUILT (Phase 4, 14a) (counts D8) | F16.8 Lack | new page |
 | Pattern "Mark as coached" with improving / stalled follow-up | SETTLED | F16.3 Different (ahead) | existing |

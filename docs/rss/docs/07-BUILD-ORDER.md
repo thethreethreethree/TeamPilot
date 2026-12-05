@@ -447,6 +447,11 @@ tree — their manager by default, or that manager's manager and so on up. The s
 manager and refuses anyone else (a peer, a report, someone in another company). The person asked gets the bell and sees
 the request as theirs in the coaching inbox; the rep's screen names who they asked. With one manager there is no picker.
 
+**26b — Last listened, per rep (F16.5).** The coaching inbox's by-rep table gains a "Last listened" column: when
+someone other than the rep last played at least half of one of their calls — the same rule as "calls listened to", so
+the two never disagree. A rep replaying their own call does not count. With nothing in the window read, it says "not in
+N days" rather than "never".
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

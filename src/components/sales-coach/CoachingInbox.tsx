@@ -449,6 +449,7 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
                 <tr>
                   <th className="py-1 pr-2 font-normal">Rep</th>
                   <th className="py-1 pr-2 font-normal">Last feedback</th>
+                  <th className="py-1 pr-2 font-normal" title="Someone other than the rep played at least half of one of their calls">Last listened</th>
                   <th className="py-1 pr-2 text-right font-normal">Feedback</th>
                   <th className="py-1 pr-2 text-right font-normal">Open requests</th>
                   <th className="py-1 text-right font-normal">Calls · not yet coached</th>
@@ -461,6 +462,9 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
                     <td className={`py-1.5 pr-2 ${r.overdue ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>
                       {r.overdue ? "Overdue · " : ""}
                       {r.lastFeedbackAt ? daysAgo(r.lastFeedbackAt) : "never"}
+                    </td>
+                    <td className="py-1.5 pr-2 text-secondary">
+                      {r.lastListenedAt ? daysAgo(r.lastListenedAt) : <span className="text-muted">not in {(metrics.days ?? 30) * 2} days</span>}
                     </td>
                     <td className="py-1.5 pr-2 text-right tabular-nums text-primary">{r.feedback30}</td>
                     <td className={`py-1.5 pr-2 text-right tabular-nums ${r.openRequests ? "font-semibold text-primary" : "text-muted"}`}>{r.openRequests}</td>

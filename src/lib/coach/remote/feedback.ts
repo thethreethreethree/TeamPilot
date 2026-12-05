@@ -301,6 +301,11 @@ export type RepCoaching = {
   callsWithoutFeedback30: number;
   /** F16.6 (2026-11-25): those calls, newest first, so the manager can go straight to one. */
   uncoached: Array<{ id: string; label: string | null; startedAt: string }>;
+  /**
+   * F16.5 (2026-12-06, 26b): the last time someone other than the rep listened to one of their calls, by D8's rule
+   * (counted()), within the plays read; null when none in that window.
+   */
+  lastListenedAt: string | null;
 };
 export function coachingByRep(args: {
   reps: Array<{ id: string; name: string }>;
@@ -308,6 +313,8 @@ export function coachingByRep(args: {
   events: CoachingEvent[];
   requests: Array<{ sessionId: string; managerId: string | null; requesterId: string; createdAt: Date }>;
   now: Date;
+  /** From lastListenedByRep over the same plays as "calls listened to". Absent → null for every rep. */
+  lastListened?: Record<string, string>;
 }): RepCoaching[] {
   const since = args.now.getTime() - 30 * 86_400_000;
   const feedback = args.events.filter((e) => countsAsFeedback(e) && "managerId" in e && e.managerId !== e.repId);
@@ -332,9 +339,37 @@ export function coachingByRep(args: {
         calls30: calls.length,
         callsWithoutFeedback30: uncoached.length,
         uncoached,
+        lastListenedAt: args.lastListened?.[rep.id] ?? null,
       };
     })
     .sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.feedback30 - b.feedback30 || a.name.localeCompare(b.name));
+}
+
+/**
+ * Last listened, per rep (2026-12-06, 26b; F16.5 "last listened"): for each listener and call, that listener's plays are
+ * merged and judged by counted() (D8) — the same rule as "calls listened to" — and a call that counts gives the time of
+ * its newest play. Per rep, the newest such time. A rep replaying their own call is not someone listening. Pure.
+ */
+export function lastListenedByRep(
+  plays: ReadonlyArray<{ session_id: string; listener_id: string; rep_id: string; from_ms: number; to_ms: number; created_at: string }>,
+  lengthMs: ReadonlyMap<string, number>,
+): Record<string, string> {
+  const pairs = new Map<string, { rep: string; session: string; ranges: [number, number][]; last: number }>();
+  for (const p of plays) {
+    if (p.listener_id === p.rep_id) continue;
+    const k = `${p.listener_id}|${p.session_id}`;
+    const at = Date.parse(p.created_at);
+    const cur = pairs.get(k) ?? { rep: String(p.rep_id), session: String(p.session_id), ranges: [], last: -Infinity };
+    cur.ranges.push([Number(p.from_ms), Number(p.to_ms)]);
+    if (at > cur.last) cur.last = at;
+    pairs.set(k, cur);
+  }
+  const out: Record<string, number> = {};
+  for (const v of pairs.values()) {
+    if (!Number.isFinite(v.last) || !counted(v.ranges, lengthMs.get(v.session) ?? 0)) continue;
+    if (!(v.rep in out) || v.last > out[v.rep]!) out[v.rep] = v.last;
+  }
+  return Object.fromEntries(Object.entries(out).map(([rep, t]) => [rep, new Date(t).toISOString()]));
 }
 
 /**
