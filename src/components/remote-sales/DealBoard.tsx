@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, BookOpen, Bookmark, Plus, Settings2, Trash2, X } from "lucide-react";
 import { parseElements, type Element } from "@/lib/coach/remote/revenue/playbook";
@@ -52,10 +52,13 @@ export function DealBoard({
   onStatusChange?: (s: "open" | "won" | "lost" | undefined) => void;
 }) {
   const [f, setF] = useState<BoardFilters>({ status: status ?? "open" });
-  useEffect(() => {
+  // Layout effects, not passive ones (2026-12-06): a passive report queued when the board first renders could run AFTER
+  // a tile click made in that same moment and put the old status back over the click (seen as a 1-in-8 test flake).
+  // A layout effect runs while the board renders, so nothing is left waiting to overwrite a later choice.
+  useLayoutEffect(() => {
     if (status) setF((x) => (x.status === status ? x : { ...x, status }));
   }, [status, statusNonce]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     onStatusChange?.(f.status as "open" | "won" | "lost" | undefined);
     // onStatusChange is the parent's setter; report only when the board's own status changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
