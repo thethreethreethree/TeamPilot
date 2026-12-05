@@ -452,6 +452,10 @@ someone other than the rep last played at least half of one of their calls — t
 the two never disagree. A rep replaying their own call does not count. With nothing in the window read, it says "not in
 N days" rather than "never".
 
+**26c — Folder usage download (F12.9).** On the company library, a manager can download how many teammates played each
+call or clip — the same counts the screen shows, never who, and no customer names (a downloaded file can't be erased).
+If the counts couldn't be read, there is no download rather than a file of zeros.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

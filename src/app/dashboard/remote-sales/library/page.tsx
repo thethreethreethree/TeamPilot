@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Archive, Loader2, Play, Pause, Trash2 } from "lucide-react";
+import { Archive, Download, Loader2, Play, Pause, Trash2 } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
 import { AskCalls } from "@/components/remote-sales/AskCalls";
+import { downloadFolderUsage, usageReady } from "@/lib/coach/remote/libraryUsageReport";
 
 /**
  * Sales Coach → Library (RSS Phase 5; docs/rss/docs/06-UI-SPEC.md "Library": Mine and Company).
@@ -23,6 +24,7 @@ type Item = {
   sessionId: string;
   callLabel: string | null;
   channel: string | null;
+  callStartedAt?: string | null;
   repName: string | null;
   addedByName: string | null;
   note: string | null;
@@ -219,7 +221,17 @@ export default function LibraryPage() {
               {s === "mine" ? "Mine" : "Company"}
             </button>
           ))}
-          <Link href="/dashboard/remote-sales/search" className="ml-auto text-xs text-brand hover:underline">Search calls</Link>
+          {scope === "company" && wire && wire.available && wire.isManager && usageReady(wire.items) && (
+            <button
+              type="button"
+              onClick={() => downloadFolderUsage(wire.items)}
+              title={`How many teammates played each of the ${wire.items.length} items shown — counts only, never who; no customer names`}
+              className="ml-auto inline-flex items-center gap-1 text-xs text-brand hover:underline"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden /> Download usage
+            </button>
+          )}
+          <Link href="/dashboard/remote-sales/search" className={`${scope === "company" && wire && wire.available && wire.isManager && usageReady(wire.items) ? "" : "ml-auto "}text-xs text-brand hover:underline`}>Search calls</Link>
         </div>
         {note && <p className="text-xs text-secondary" role="status">{note}</p>}
 
