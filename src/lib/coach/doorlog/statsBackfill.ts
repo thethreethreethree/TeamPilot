@@ -129,6 +129,24 @@ export function pitchesDueForBackfill(candidates: readonly string[], events: rea
   return candidates.filter((id) => !finished.has(id) && (attempts.get(id) ?? 0) < BACKFILL_MAX_ATTEMPTS).slice(0, limit);
 }
 
+/** An attempt younger than this with no result means another run is still working. */
+export const BACKFILL_RUN_WINDOW_MS = 5 * 60_000;
+
+/**
+ * Is another backfill run still working? The cron fires every minute and one run can take longer, so two runs could
+ * otherwise pick the same pitch and pay for it twice. True when an attempt from the last BACKFILL_RUN_WINDOW_MS has no
+ * result yet. Pure.
+ */
+export function backfillRunInProgress(
+  recent: readonly { subject: string; payload: { stage?: string } | null; created_at: string }[],
+  nowMs: number,
+): boolean {
+  const resulted = new Set(recent.filter((e) => e.payload?.stage === "result").map((e) => e.subject));
+  return recent.some(
+    (e) => e.payload?.stage === "attempt" && !resulted.has(e.subject) && nowMs - Date.parse(e.created_at) < BACKFILL_RUN_WINDOW_MS,
+  );
+}
+
 /**
  * The sweep the pitch cron runs when no live pitch is waiting: up to `limit` old pitches per run, each attempt and
  * each result appended to the event log (§3.1), which is also what stops a pitch being paid for twice. Returns how
@@ -136,6 +154,14 @@ export function pitchesDueForBackfill(candidates: readonly string[], events: rea
  */
 export async function backfillDueStats(limit = 2): Promise<number> {
   const sb = createAdminClient();
+  const since = new Date(Date.now() - BACKFILL_RUN_WINDOW_MS).toISOString();
+  const { data: recent, error: recentErr } = await sb
+    .from("events")
+    .select("subject, payload, created_at")
+    .eq("kind", BACKFILL_EVENT_KIND)
+    .gte("created_at", since)
+    .limit(100);
+  if (recentErr || backfillRunInProgress((recent ?? []) as Parameters<typeof backfillRunInProgress>[0], Date.now())) return 0;
   // Cross-company by design: the cron serves every company; each pitch's writes are then scoped to its own company.
   const { data: cands, error } = await sb.from("pitch_analyses").select("pitch_id, company_id").is("field_stats", null).limit(200);
   if (error || !cands?.length) return 0;

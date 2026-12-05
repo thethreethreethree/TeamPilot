@@ -107,3 +107,17 @@ describe("lines already kept", () => {
     expect(h.updates.map((u) => u.table)).toEqual(["pitch_analyses"]);
   });
 });
+
+import { backfillRunInProgress } from "../statsBackfill";
+describe("backfillRunInProgress (two overlapping cron runs never pay for one pitch twice)", () => {
+  const now = Date.parse("2026-12-06T10:10:00Z");
+  const e = (id: string, stage: string, at: string) => ({ subject: `pitch:${id}`, payload: { stage }, created_at: at });
+  it("refused: a recent attempt with no result → another run is working; this one stands down", () => {
+    expect(backfillRunInProgress([e("a", "attempt", "2026-12-06T10:08:00Z")], now)).toBe(true);
+  });
+  it("allowed: attempts that have results, or a stale attempt (a crashed run), don't block", () => {
+    expect(backfillRunInProgress([e("a", "attempt", "2026-12-06T10:08:00Z"), e("a", "result", "2026-12-06T10:09:00Z")], now)).toBe(false);
+    expect(backfillRunInProgress([e("b", "attempt", "2026-12-06T10:00:00Z")], now)).toBe(false);
+    expect(backfillRunInProgress([], now)).toBe(false);
+  });
+});

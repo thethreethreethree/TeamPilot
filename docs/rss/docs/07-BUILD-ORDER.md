@@ -420,6 +420,12 @@ runs to finish.
 (deepseek-v4-flash), usage meter stubbed: rep named correctly 3 of 3 runs; first question, pitch start, 3 objections and
 2 close attempts all on the right lines in the run printed.
 
+**25h — Backfill overlap guard (2026-12-06).** The cron fires every minute and one backfill run can take longer, so two
+runs could pick the same pitch before either logged its attempt and pay for it twice. A run now reads the last 5 minutes
+of its own log and stands down while an attempt there has no result. A run killed mid-pitch costs at most 5 idle minutes;
+the pitch's second try then follows the 25g rule. Production before the guard [OBSERVED]: 6 attempts, 6 results, no
+pitch attempted twice.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).
