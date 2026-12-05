@@ -6,7 +6,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * "Still processing…" forever (error dressed as no-data). These lock the honesty at the data layer.
  */
 
-const state = vi.hoisted(() => ({ result: { error: null } as { error: { message: string } | null } }));
+const state = vi.hoisted(() => ({ result: { error: null } as { error: { message: string } | null }, notified: [] as string[] }));
+vi.mock("@/lib/coach/gamification/notify", () => ({ notifyDoorPitchFailed: vi.fn(async ({ pitchId }: { pitchId: string }) => (state.notified.push(pitchId), 1)) }));
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -21,6 +22,7 @@ import { writePitchTranscript, writePitchAnalysis, setPitchStatus } from "../doo
 
 beforeEach(() => {
   state.result = { error: null };
+  state.notified = [];
 });
 
 const TR = { pitchId: "p1", companyId: "co1", repId: "r1", text: "hi", wordCount: 1 };
@@ -49,5 +51,20 @@ describe("doorlog writes — H3 error honesty (never swallow into a false succes
     await expect(writePitchTranscript(TR)).resolves.toBeUndefined();
     await expect(writePitchAnalysis(AN)).resolves.toBeUndefined();
     await expect(setPitchStatus({ pitchId: "p1", status: "analyzing" })).resolves.toBeUndefined();
+  });
+});
+
+describe("0429: a failed pitch reaches a person", () => {
+  it("writing 'failed' sends the failure alert; any other status doesn't", async () => {
+    await setPitchStatus({ pitchId: "p1", status: "failed", error: "No speech was detected in this recording." });
+    expect(state.notified).toEqual(["p1"]);
+    await setPitchStatus({ pitchId: "p2", status: "complete" });
+    await setPitchStatus({ pitchId: "p3", status: "transcribing" });
+    expect(state.notified).toEqual(["p1"]);
+  });
+  it("a 'failed' write that didn't land throws and alerts nobody (the pitch isn't failed yet)", async () => {
+    state.result = { error: { message: "timeout" } };
+    await expect(setPitchStatus({ pitchId: "p1", status: "failed" })).rejects.toThrow(/setPitchStatus failed/);
+    expect(state.notified).toEqual([]);
   });
 });

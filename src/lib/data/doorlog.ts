@@ -514,6 +514,12 @@ export async function setPitchStatus(args: {
   // silently-failed COMPLETE/FAILED write would strand the pitch. The worker calls this on its FAILURE paths
   // through a best-effort guard (never re-throws out of processPitch), so honesty here doesn't break the contract.
   assertNoWriteError(error, "setPitchStatus");
+  // 0429: a failed pitch is the one write that must reach a person — production has no Sentry or email, so without this
+  // a failure tells nobody (22 in Aug–Sep, found weeks later). Best-effort and never throws (the status is written).
+  if (args.status === "failed") {
+    const { notifyDoorPitchFailed } = await import("@/lib/coach/gamification/notify");
+    await notifyDoorPitchFailed({ pitchId: args.pitchId });
+  }
 }
 
 /** Upsert a rep's macro pattern summary for a period (the rollup worker's output). */

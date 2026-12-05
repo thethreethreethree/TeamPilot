@@ -520,3 +520,19 @@ describe("the forecast reminder (0391; F22.4)", () => {
     expect(line.closest("a")?.getAttribute("href")).toBe("/dashboard/remote-sales/pipeline?view=forecast");
   });
 });
+
+describe("door pitch failure alerts (0429)", () => {
+  it("the rep reads that their pitch couldn't be processed, why, and it opens the pitch", async () => {
+    respond([{ id: "n10", agent_id: "me", session_id: null, type: "door_pitch_failed", payload: { pitch_id: "p1", role: "rep", reason: "No speech was detected in this recording." }, created_at: new Date().toISOString(), read_at: null }]);
+    render(<NotificationBell />);
+    await openBell();
+    const line = await screen.findByText(/A door pitch you recorded couldn't be processed\. No speech was detected/);
+    expect(line.closest("a")?.getAttribute("href")).toBe("/dashboard/sales-coach/doors/report-card/p1");
+  });
+  it("a manager reads whose pitch failed", async () => {
+    respond([{ id: "n11", agent_id: "r1", session_id: null, type: "door_pitch_failed", payload: { pitch_id: "p2", role: "manager", agent_name: "Rae", reason: "This pitch couldn't be analyzed. The fault is on our side, not your pitch." }, created_at: new Date().toISOString(), read_at: null }]);
+    render(<NotificationBell />);
+    await openBell();
+    expect(await screen.findByText(/Rae's door pitch couldn't be processed\. This pitch couldn't be analyzed/)).toBeTruthy();
+  });
+});

@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { NotificationType } from "./rubric";
 import { managerChain, type Person } from "@/lib/coach/remote/access";
 import { repMaySeeScore } from "@/lib/coach/pitchScore/scoreVisibility";
+import { PITCH_FAILURE_GENERIC, pitchFailureMessage } from "@/lib/coach/doorlog/pitchFailureMessage";
 
 /**
  * Gamification Phase 4 — manager notifications (in-app only). Exactly two triggers: a strong session (points at/above
@@ -439,3 +440,45 @@ async function withoutUnreadFor(
   }
 }
 
+
+/**
+ * Reliability alerts (0429, 2026-12-06): a door pitch failed to process — tell the rep and their managers (the same
+ * recipients as every manager alert, resolveManagers). Until this, a failed pitch told nobody: production has no Sentry
+ * or email, so 22 failures in Aug–Sep were found weeks later by reading the database. The reason is the curated
+ * sentence (pitchFailureMessage), never the raw provider error; the household's name is not sent. Once per pitch per
+ * person (0429's partial unique index: a second failed write is a 23505 no-op). Best-effort; never throws.
+ */
+export async function notifyDoorPitchFailed(args: { pitchId: string }): Promise<number> {
+  try {
+    const admin = createAdminClient();
+    const { data: p } = await admin.from("pitches").select("id, company_id, rep_id, error, recorded_at").eq("id", args.pitchId).maybeSingle();
+    if (!p) return 0;
+    const companyId = String(p.company_id);
+    const repId = String(p.rep_id);
+    const { data: prof } = await admin.from("profiles").select("full_name").eq("company_id", companyId).eq("id", repId).maybeSingle();
+    const managers = await resolveManagers(companyId, repId);
+    const payload = {
+      pitch_id: String(p.id),
+      agent_name: (prof?.full_name as string | null) ?? null,
+      reason: pitchFailureMessage(p.error as string | null) ?? PITCH_FAILURE_GENERIC,
+      recorded_at: p.recorded_at ?? null,
+    };
+    let sent = 0;
+    for (const [recipient, role] of [[repId, "rep"], ...managers.map((m) => [m, "manager"])] as Array<[string, string]>) {
+      const { error } = await admin.from("manager_notifications").insert({
+        company_id: companyId,
+        recipient_id: recipient,
+        agent_id: repId,
+        session_id: null,
+        type: "door_pitch_failed",
+        payload: { ...payload, role },
+      });
+      if (!error) sent++;
+      else if (error.code !== "23505") console.error(`[gamification-notify] door_pitch_failed failed pitch=${args.pitchId}: ${error.message}`);
+    }
+    return sent;
+  } catch (e) {
+    console.error("[gamification-notify] notifyDoorPitchFailed threw:", e instanceof Error ? e.message : e);
+    return 0;
+  }
+}

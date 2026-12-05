@@ -57,10 +57,13 @@ type Notif = {
     | "call_access_granted"
     | "agent_ran"
     | "call_needs_voice"
-    | "forecast_due";
+    | "forecast_due"
+    | "door_pitch_failed";
   pattern_id?: string | null;
   payload: {
     agent_name?: string | null;
+    /** 0429 door_pitch_failed: the curated reason, and whether this person is the rep or a manager. */
+    reason?: string;
     /** 0391 forecast_due: the quarter the reminder is for. */
     period?: string;
     due_day?: string;
@@ -87,7 +90,7 @@ type Notif = {
     /** call_ready: the client name the rep gave the uploaded call, if any. */
     client_label?: string | null;
     /** call_access_granted (0336): who this notice is for, and who was given access. */
-    role?: "rep" | "grantee";
+    role?: "rep" | "grantee" | "manager";
     grantee_name?: string | null;
     /** RSS Phase 15b (F9.10): a colleague shared the call (no admin involved) — who shared it. */
     sharer_name?: string | null;
@@ -175,6 +178,12 @@ function text(n: Notif): string {
   }
   // Engage plan E5 (0379): an agent acted on a deal (it wrote the brief, added a to-do, ...).
   // Revenue phase 8 (0391; F22.4): today is the company's forecast due day and this person hasn't submitted this week.
+  // 0429: a door pitch failed to process — the rep and their managers are told the same day (no other alert exists).
+  if (n.type === "door_pitch_failed") {
+    const reason = typeof n.payload.reason === "string" ? ` ${n.payload.reason}` : "";
+    const who = typeof n.payload.agent_name === "string" && n.payload.agent_name ? n.payload.agent_name : "A rep";
+    return n.payload.role === "rep" ? `A door pitch you recorded couldn't be processed.${reason}` : `${who}'s door pitch couldn't be processed.${reason}`;
+  }
   if (n.type === "forecast_due") {
     const period = typeof n.payload.period === "string" ? ` for ${n.payload.period.replace("-", " ")}` : "";
     // The day it's due (review 2026-11-27: some companies are reminded the evening before).
@@ -273,6 +282,7 @@ function destination(n: Notif): string | null {
       : `/dashboard/sales-coach/coach-assessment${n.payload.pitch_id ? `#dispute-${n.payload.pitch_id}` : ""}`;
   }
   // An agent's notice lands on the deal it acted on (0379).
+  if (n.type === "door_pitch_failed") return n.payload.pitch_id ? `/dashboard/sales-coach/doors/report-card/${n.payload.pitch_id}` : null;
   if (n.type === "forecast_due") return "/dashboard/remote-sales/pipeline?view=forecast";
   if (n.type === "call_needs_voice") return n.session_id ? `/dashboard/remote-sales/calls/${n.session_id}` : null;
   if (n.type === "agent_ran") return typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;
