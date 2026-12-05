@@ -149,12 +149,28 @@ export type FieldStats = {
   closeAttempts: number;
   /** 0-based line indexes, for the transcript view. */
   lines: { firstQuestion: number | null; pitchStart: number | null; objections: number[]; closeAttempts: number[] };
+  /**
+   * The talk numbers (doorConversation) kept with the stats so a period's averages need no transcript reads. Absent on
+   * stats written before 2026-12-06 and null when the read named no rep among the recording's speakers.
+   */
+  talk?: DoorTalk | null;
 };
 
-/** Moments + the lines' times → the stored stats. `times` is null when the lines have no clock. Pure. */
-export function fieldStats(m: FieldMoments, times: readonly { startMs: number }[] | null): FieldStats {
+/** The stored subset of DoorConversation (no lanes). */
+export type DoorTalk = { repShare: number | null; longestMonologueMs: number; longestStoryMs: number; patienceMs: number | null };
+
+/**
+ * Moments + the lines → the stored stats. `times` is null when the lines have no clock; when it is the timed lines
+ * themselves (with speakers) and the read named the rep, the talk numbers are kept too. Pure.
+ */
+export function fieldStats(m: FieldMoments, times: readonly { startMs: number }[] | readonly PitchLine[] | null): FieldStats {
   const at = (i: number | null) => (i === null || !times ? null : times[i]?.startMs ?? null);
+  const full = times && times.length && "endMs" in times[0]! ? (times as readonly PitchLine[]) : null;
+  const c = full ? doorConversation(full, m.repSpeaker) : null;
   return {
+    talk: c
+      ? { repShare: c.talkRatioTime, longestMonologueMs: c.longestRepMonologueMs, longestStoryMs: c.longestCustomerStoryMs, patienceMs: c.patienceMs }
+      : null,
     v: 1,
     timed: !!times,
     repSpeaker: m.repSpeaker,
@@ -184,6 +200,8 @@ export type FieldAverages = {
   avgCloseAttempts: number | null;
   /** Share of pitches with at least one close attempt. */
   closeAskedShare: number | null;
+  /** Talk averages over the pitches that have talk numbers (`talkFrom` of them); null when none do. */
+  talk: (DoorTalk & { talkFrom: number }) | null;
 };
 
 /** Averages over a period's pitches; each time average says how many pitches it rests on. Pure. */
@@ -201,6 +219,22 @@ export function averageFieldStats(list: readonly FieldStats[]): FieldAverages {
     avgObjections: n ? Math.round((list.reduce((a, s) => a + s.objections, 0) / n) * 10) / 10 : null,
     avgCloseAttempts: n ? Math.round((list.reduce((a, s) => a + s.closeAttempts, 0) / n) * 10) / 10 : null,
     closeAskedShare: n ? list.filter((s) => s.closeAttempts > 0).length / n : null,
+    talk: averageTalk(list.map((s) => s.talk ?? null).filter((t): t is DoorTalk => t !== null)),
+  };
+}
+
+function averageTalk(ts: DoorTalk[]): (DoorTalk & { talkFrom: number }) | null {
+  if (!ts.length) return null;
+  const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const nums = (f: (t: DoorTalk) => number | null) => ts.map(f).filter((v): v is number => typeof v === "number");
+  const share = mean(nums((t) => t.repShare));
+  const pat = mean(nums((t) => t.patienceMs));
+  return {
+    repShare: share === null ? null : Math.round(share * 1000) / 1000,
+    longestMonologueMs: Math.round(mean(nums((t) => t.longestMonologueMs)) ?? 0),
+    longestStoryMs: Math.round(mean(nums((t) => t.longestStoryMs)) ?? 0),
+    patienceMs: pat === null ? null : Math.round(pat),
+    talkFrom: ts.length,
   };
 }
 

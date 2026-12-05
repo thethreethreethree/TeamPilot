@@ -142,3 +142,20 @@ describe("doorConversation (remote's definitions on door lines)", () => {
     expect(doorConversation([...lines, L("r", 21_000, 21_000)], "r")?.longestRepMonologueMs).toBe(10_000);
   });
 });
+
+describe("talk numbers kept with the stats (period averages without transcript reads)", () => {
+  const L = (speaker: string, startMs: number, endMs: number) => ({ speaker, startMs, endMs, text: "x" });
+  const lines = [L("c", 0, 2_000), L("r", 2_500, 12_500), L("c", 13_000, 16_000), L("r", 17_000, 20_000)];
+  const m = { firstQuestion: 1, pitchStart: 1, objections: [2], closeAttempts: [3], repSpeaker: "r" };
+  it("allowed: timed lines + a named rep → talk kept; averages say how many pitches they rest on", () => {
+    const s = fieldStats(m, lines);
+    expect(s.talk).toEqual({ repShare: 13_000 / 18_000, longestMonologueMs: 10_000, longestStoryMs: 3_000, patienceMs: 750 });
+    const avg = averageFieldStats([s, fieldStats({ ...m, repSpeaker: null }, lines)]);
+    expect(avg.talk).toMatchObject({ talkFrom: 1, longestMonologueMs: 10_000, patienceMs: 750 });
+  });
+  it("refused: no rep, or times without speakers → no talk; no pitch with talk → null average", () => {
+    expect(fieldStats({ ...m, repSpeaker: null }, lines).talk).toBeNull();
+    expect(fieldStats(m, [{ startMs: 0 }, { startMs: 1 }, { startMs: 2 }, { startMs: 3 }]).talk).toBeNull();
+    expect(averageFieldStats([fieldStats(m, null)]).talk).toBeNull();
+  });
+});

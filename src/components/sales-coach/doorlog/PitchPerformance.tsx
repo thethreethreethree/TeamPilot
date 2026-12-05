@@ -147,6 +147,17 @@ function DoorAverages({ a }: { a: FieldAverages }) {
     ["Close attempts per pitch", a.avgCloseAttempts === null ? "—" : String(a.avgCloseAttempts)],
     ["Pitches with a close attempt", a.closeAskedShare === null ? "—" : `${Math.round(a.closeAskedShare * 100)}%`],
   ];
+  // Talk numbers (door conversation, 2026-12-06): averaged only over pitches where the read named the rep, and says how many.
+  const t = a.talk;
+  const of = t ? ` · ${t.talkFrom} pitch${t.talkFrom === 1 ? "" : "es"}` : "";
+  if (t) {
+    rows.push(
+      ["Rep talk share (time)", t.repShare === null ? "—" : `${Math.round(t.repShare * 100)}%${of}`],
+      ["Longest rep monologue", `${mmss(t.longestMonologueMs)}${of}`],
+      ["Longest customer story", `${mmss(t.longestStoryMs)}${of}`],
+      ["Patience", t.patienceMs === null ? "—" : `${(t.patienceMs / 1000).toFixed(1)} s${of}`],
+    );
+  }
   return (
     <div className="glass-card p-4 mb-4">
       <h2 className="text-xs font-semibold uppercase tracking-wide text-secondary mb-3">At the door · last 30 days</h2>

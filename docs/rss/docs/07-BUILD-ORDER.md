@@ -396,6 +396,12 @@ lines; computed by the detail route, not stored. Shown only when the read named 
 voices; otherwise no numbers. Questions per hour and interactivity are left out: both average over an hour or 5-minute
 windows that a 1-3 minute door pitch can't fill.
 **Looked at:** open a door pitch recorded from 6 December; Conversation shows both lanes and the four numbers.
+
+**25e — Door talk averages (2026-12-06).** The worker keeps the four talk numbers with the door stats when it writes them
+(field_stats.talk; no schema change, still v1), so Pitch Performance's "At the door · last 30 days" adds rep talk share,
+longest monologue, longest customer story and patience without reading any transcript. Each says how many pitches it rests
+on; a pitch where the read named no rep adds nothing to them.
+**Looked at:** after a few door pitches from 6 December, Pitch Performance shows the four talk rows with their counts.
 **Live check of the v3 read (R2), 2026-12-06:** synthetic 15-line door pitch, customer speaking first, real model
 (deepseek-v4-flash), usage meter stubbed: rep named correctly 3 of 3 runs; first question, pitch start, 3 objections and
 2 close attempts all on the right lines in the run printed.
