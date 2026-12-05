@@ -1,7 +1,7 @@
 import { runBrainCall } from "@/lib/brain";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { parsePitchAnalysis, type PitchAnalysisResult } from "./analysisSchema";
-import { numberedTranscript, parseFieldMoments, type FieldMoments, type PitchLine } from "./pitchLines";
+import { momentsNote, numberedTranscript, parseFieldMoments, type FieldMoments, type MomentsNote, type PitchLine } from "./pitchLines";
 
 /**
  * Per-pitch analysis (Macro Mode pipeline). Door-to-door rubric (founder spec 2026-08-19): the Today's-Metrics
@@ -68,7 +68,7 @@ export async function analyzePitch(args: {
   durationMs: number | null;
   /** The transcript as lines (timed lines with their speaker, or the text's sentences). The read numbers them from 1. */
   lines: readonly (string | Pick<PitchLine, "text" | "speaker">)[];
-}): Promise<(PitchAnalysisResult & { model: string; moments: FieldMoments | null }) | null> {
+}): Promise<(PitchAnalysisResult & { model: string; moments: FieldMoments | null; momentsNote: MomentsNote }) | null> {
   const durationNote =
     args.durationMs != null ? ` (about ${Math.round(args.durationMs / 1000)}s)` : "";
   const r = await runBrainCall({ engine: "doorlog_analyze",
@@ -103,9 +103,10 @@ export async function analyzePitch(args: {
   }
   const parsed = parsePitchAnalysis(raw); // null on schema mismatch → caller retries, never persists garbage
   // The moments are extra: a bad or missing "moments" drops only the stats, never the analysis.
+  const rawMoments = (raw as { moments?: unknown } | null)?.moments;
   const moments = parsed ? parseFieldMoments(
-        (raw as { moments?: unknown } | null)?.moments,
+        rawMoments,
         args.lines.map((l) => (typeof l === "string" ? {} : { speaker: l.speaker ?? null })),
       ) : null;
-  return parsed ? { ...parsed, model: r.model, moments } : null;
+  return parsed ? { ...parsed, model: r.model, moments, momentsNote: momentsNote(rawMoments, moments) } : null;
 }

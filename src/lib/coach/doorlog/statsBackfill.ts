@@ -7,7 +7,7 @@ import { transcriptTextForStorage } from "@/lib/coach/remote/redact";
 import { healthRedactionForStorage } from "@/lib/coach/remote/redactionSettings";
 import { transcriptHasSpeech } from "./speechPresence";
 import { analyzePitch } from "./analyze";
-import { linesFromWords, redactLines, fieldStats, type PitchLine } from "./pitchLines";
+import { linesFromWords, redactLines, fieldStats, type MomentsNote, type PitchLine } from "./pitchLines";
 
 /**
  * Door stats backfill (2026-12-06, founder: yes to "stats only"). Pitches recorded before Phase 25 kept only their
@@ -23,7 +23,7 @@ import { linesFromWords, redactLines, fieldStats, type PitchLine } from "./pitch
  * unplayable or speechless recording, lines that can't be stored safely (redaction guard), or a read that names no
  * moments. Service role: every write is scoped by pitch id AND company id.
  */
-export type BackfillResult = { pitchId: string; done: boolean; reason: string };
+export type BackfillResult = { pitchId: string; done: boolean; reason: string; note?: MomentsNote };
 
 export async function backfillPitchStats(pitchId: string): Promise<BackfillResult> {
   const sb = createAdminClient();
@@ -95,7 +95,8 @@ export async function backfillPitchStats(pitchId: string): Promise<BackfillResul
     const { error: lineErr } = await sb.from("pitch_transcripts").update({ lines }).eq("pitch_id", pitchId).eq("company_id", companyId);
     if (lineErr) throw new Error(`lines write failed: ${lineErr.message}`);
   }
-  if (!analysis?.moments) return { pitchId, done: false, reason: "lines stored; the read named no moments" };
+  const note = analysis?.momentsNote;
+  if (!analysis?.moments) return { pitchId, done: false, reason: "lines stored; the read named no moments", note };
 
   const { error: statErr } = await sb
     .from("pitch_analyses")
@@ -103,7 +104,7 @@ export async function backfillPitchStats(pitchId: string): Promise<BackfillResul
     .eq("pitch_id", pitchId)
     .eq("company_id", companyId);
   if (statErr) throw new Error(`stats write failed: ${statErr.message}`);
-  return { pitchId, done: true, reason: writeLines ? "lines + stats" : "stats (lines kept)" };
+  return { pitchId, done: true, reason: writeLines ? "lines + stats" : "stats (lines kept)", note };
   }
 }
 
@@ -196,7 +197,9 @@ export async function backfillDueStats(limit = 2): Promise<number> {
     await log({ stage: "attempt" });
     try {
       const r = await backfillPitchStats(id);
-      await log({ stage: "result", done: r.done, reason: r.reason });
+      // The note is counts and a rep verdict only (no transcript text): it shows whether an empty read was the model
+      // naming nothing or the checks dropping what it named.
+      await log({ stage: "result", done: r.done, reason: r.reason, ...(r.note ? { note: r.note } : {}) });
       if (r.done) done++;
     } catch (e) {
       console.error(`[stats backfill] pitch ${id} failed: ${e instanceof Error ? e.message : String(e)}`);

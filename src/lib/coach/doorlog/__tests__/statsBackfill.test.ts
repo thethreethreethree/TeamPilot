@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   words: [] as unknown[],
   lists: {} as Record<string, unknown[]>,
   reads: [] as Array<{ table: string; filters: Record<string, unknown> }>,
+  inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -26,7 +27,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         gte: (k: string, v: unknown) => ((filters[`gte:${k}`] = v), chain),
         in: (k: string, v: unknown) => ((filters[`in:${k}`] = v), chain),
         limit: async () => (h.reads.push({ table, filters }), { data: h.lists[table] ?? [], error: null }),
-        insert: async () => ({ error: null }),
+        insert: async (row: Record<string, unknown>) => (h.inserts.push({ table, row }), { error: null }),
         maybeSingle: async () => ({ data: h.rows[table] ?? null, error: null }),
         update: (patch: Record<string, unknown>) => {
           const u = { table, patch, filters: {} as Record<string, unknown> };
@@ -44,7 +45,7 @@ vi.mock("@/lib/coach/v5/stitchSessionAudio", () => ({ startsWithNewRecordingHead
 vi.mock("@/lib/care/voice/elevenlabs", () => ({ transcribeSpeechTimed: vi.fn(async () => ({ text: h.sttText, words: h.words })) }));
 vi.mock("@/lib/coach/remote/redactionSettings", () => ({ healthRedactionForStorage: async () => false }));
 vi.mock("../analyze", () => ({
-  analyzePitch: vi.fn(async () => ({ moments: { firstQuestion: 1, pitchStart: null, objections: [], closeAttempts: [], repSpeaker: "r" }, scores: { close: 1 } })),
+  analyzePitch: vi.fn(async () => ({ moments: { firstQuestion: 1, pitchStart: null, objections: [], closeAttempts: [], repSpeaker: "r" }, momentsNote: { rep: "named", given: 2, kept: 1, shape: "object" }, scores: { close: 1 } })),
 }));
 
 import { transcribeSpeechTimed } from "@/lib/care/voice/elevenlabs";
@@ -64,7 +65,7 @@ beforeEach(() => {
 describe("backfillPitchStats", () => {
   it("allowed: writes only lines and field_stats, scoped by pitch and company", async () => {
     const r = await backfillPitchStats("p1");
-    expect(r).toEqual({ pitchId: "p1", done: true, reason: "lines + stats" });
+    expect(r).toEqual({ pitchId: "p1", done: true, reason: "lines + stats", note: { rep: "named", given: 2, kept: 1, shape: "object" } });
     expect(h.updates.map((u) => [u.table, Object.keys(u.patch)])).toEqual([
       ["pitch_transcripts", ["lines"]],
       ["pitch_analyses", ["field_stats"]],
@@ -149,5 +150,19 @@ describe("backfillDueStats (which pitches the sweep may take)", () => {
     h.lists.events = [{ subject: "pitch:p9", payload: { stage: "attempt" }, created_at: new Date().toISOString(), kind: BACKFILL_EVENT_KIND }];
     expect(await backfillDueStats(2)).toBe(0);
     expect(h.reads.some((r) => r.table === "pitch_analyses")).toBe(false);
+  });
+});
+
+describe("the result entry says how much of the read survived (counts only)", () => {
+  it("logs the note with the result, and no transcript text", async () => {
+    h.reads = [];
+    h.inserts = [];
+    h.lists = { pitch_analyses: [{ pitch_id: "p1", company_id: "co1" }], events: [] };
+    h.rows = { pitches: pitch, pitch_transcripts: { text: "x", lines: [{ startMs: 0, endMs: 900, text: "Hi there.", speaker: "r" }] }, pitch_analyses: { field_stats: null } };
+    const { backfillDueStats } = await import("../statsBackfill");
+    await backfillDueStats(1);
+    const result = h.inserts.find((i) => (i.row.payload as { stage?: string }).stage === "result");
+    expect(result?.row.payload).toMatchObject({ done: true, note: { rep: "named", given: 2, kept: 1 } });
+    expect(JSON.stringify(result?.row.payload)).not.toContain("Hi there");
   });
 });

@@ -431,6 +431,12 @@ the backfill's to fill; later pitches get their stats from the worker. A later p
 otherwise join the pool for good, and enough of them would fill the 200-row read and stall the sweep. No door pitch
 arrived between 2026-11-04 and the cutoff, so none is left out.
 
+**25j — An empty door read explains itself (2026-12-06).** 2 of the first 10 long two-speaker pitches backfilled (both
+sold) came back with no rep and no moments. Each backfill result now records, as counts only, whether the read named a
+rep and how many of the moments it gave survived the checks — so an empty read shows whether the model named nothing or
+the checks dropped it. A live check on a made-up 53-line pitch read correctly 3 of 3 times, so the parser was not
+changed on a guess.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  momentsNote,
   linesFromWords, redactLines, sentenceLines, numberedTranscript, parseFieldMoments, fieldStats, readFieldStats,
   averageFieldStats, mmss, LINE_MAX_WORDS, doorConversation,
 } from "../pitchLines";
@@ -157,5 +158,24 @@ describe("talk numbers kept with the stats (period averages without transcript r
     expect(fieldStats({ ...m, repSpeaker: null }, lines).talk).toBeNull();
     expect(fieldStats(m, [{ startMs: 0 }, { startMs: 1 }, { startMs: 2 }, { startMs: 3 }]).talk).toBeNull();
     expect(averageFieldStats([fieldStats(m, null)]).talk).toBeNull();
+  });
+});
+
+describe("momentsNote (why a read came back empty — counts only)", () => {
+  const lines = [{ speaker: "s1" }, { speaker: "s2" }, { speaker: "s1" }];
+  it("named rep: counts what the model gave and what the checks kept", () => {
+    const raw = { rep_speaker: "A", first_question: 1, pitch_start: 3, objections: [2, 9], close_attempts: [3] };
+    expect(momentsNote(raw, parseFieldMoments(raw, lines))).toEqual({ rep: "named", given: 5, kept: 4, shape: "object" });
+  });
+  it("the model named nothing: rep none, nothing given", () => {
+    const raw = { rep_speaker: null, first_question: null, pitch_start: null, objections: [], close_attempts: [] };
+    expect(momentsNote(raw, parseFieldMoments(raw, lines))).toEqual({ rep: "none", given: 0, kept: 0, shape: "object" });
+  });
+  it("the checks dropped what it named: an unknown rep letter and string line numbers show as given > kept", () => {
+    const raw = { rep_speaker: "[A]", first_question: "1", pitch_start: null, objections: ["2"], close_attempts: [] };
+    expect(momentsNote(raw, parseFieldMoments(raw, lines))).toEqual({ rep: "unmatched", given: 2, kept: 0, shape: "object" });
+  });
+  it("no moments block at all", () => {
+    expect(momentsNote(undefined, null)).toEqual({ rep: "none", given: 0, kept: 0, shape: "missing" });
   });
 });

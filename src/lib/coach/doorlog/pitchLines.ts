@@ -137,6 +137,22 @@ export function parseFieldMoments(raw: unknown, lines: number | readonly { speak
   };
 }
 
+/**
+ * How much of the read's "moments" survived the checks — counts and a rep verdict only, never text, so it can sit in
+ * the event log. Lets an empty result say whether the model named nothing or the checks dropped what it named. Pure.
+ */
+export type MomentsNote = { rep: "named" | "none" | "unmatched"; given: number; kept: number; shape: "object" | "missing" };
+
+export function momentsNote(raw: unknown, m: FieldMoments | null): MomentsNote {
+  if (!raw || typeof raw !== "object") return { rep: "none", given: 0, kept: 0, shape: "missing" };
+  const x = raw as Record<string, unknown>;
+  const count = (v: unknown) => (Array.isArray(v) ? v.length : v === null || v === undefined ? 0 : 1);
+  const given = count(x.first_question) + count(x.pitch_start) + count(x.objections) + count(x.close_attempts);
+  const kept = m ? (m.firstQuestion !== null ? 1 : 0) + (m.pitchStart !== null ? 1 : 0) + m.objections.length + m.closeAttempts.length : 0;
+  const rep = typeof x.rep_speaker !== "string" || !x.rep_speaker.trim() ? "none" : m?.repSpeaker ? "named" : "unmatched";
+  return { rep, given, kept, shape: "object" };
+}
+
 /** What's stored on the analysis (pitch_analyses.field_stats, 0431). Times are ms from the recording's start. */
 export type FieldStats = {
   v: 1;
