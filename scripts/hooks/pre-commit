@@ -38,10 +38,13 @@ stage with the exact format to use.
 EOF
 fi
 
-# TBC (AMD-008): cheap doc + manifest integrity at commit time. The full set
-# (all four gates) runs in `npm run check`. set -e above makes a non-zero exit
-# block the commit — intended once the protocol is mandatory.
+# TBC (AMD-008): doc, manifest, record-artifact and residual integrity at commit time (each ~0.1 s). The full
+# set runs in `npm run check`. set -e above makes a non-zero exit block the commit.
+# 2026-12-06: tbc:artifacts and tbc:residual added — a record missing its write-path line (E19, 5a88f7f) reached
+# main because only docs + manifest ran here and the full check had been run before the record was written.
 npm run --silent tbc:docs
 npm run --silent tbc:manifest
+npm run --silent tbc:artifacts
+npm run --silent tbc:residual
 
 exit 0
