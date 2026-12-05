@@ -149,9 +149,31 @@ export function useDoorRecorder() {
     if (wl) void wl.release().catch(() => {});
   }, []);
 
-  /** Request the mic once (on tab entry) + build the analyser. Safe to call repeatedly. */
+  /** Free the mic stream, its cloned analyser track and the audio graph — so the next arm() opens a fresh mic. */
+  const releaseMic = useCallback(() => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    analyserStreamRef.current?.getTracks().forEach((t) => t.stop());
+    void audioCtxRef.current?.close().catch(() => {});
+    streamRef.current = null;
+    analyserStreamRef.current = null;
+    audioCtxRef.current = null;
+    analyserRef.current = null;
+    setArmed(false);
+  }, []);
+
+  /** Request the mic (on tab entry, and again at Record if the held one died) + build the analyser. Safe to call repeatedly. */
   const arm = useCallback(async () => {
-    if (streamRef.current) return true;
+    // A held mic is reused only while its track is LIVE. iOS ends a web app's mic track when the phone locks or the app
+    // goes to the background (walking between doors); a recorder started on that dead track records NOTHING — no data,
+    // no error. Field record 2026-11-01..04: 17 of 18 zero-audio iPhone pitches had the track `ended` at Stop while
+    // its `onended` (attached at Record) never fired — dead before Record was tapped, because the stream armed at tab
+    // entry was reused. A dead stream is released here and the mic re-acquired (start() calls arm() inside the Record
+    // tap, the user gesture iOS requires for getUserMedia).
+    if (streamRef.current) {
+      const t = streamRef.current.getAudioTracks()[0];
+      if (t && t.readyState === "live") return true;
+      releaseMic();
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (unmountedRef.current) {
@@ -193,7 +215,7 @@ export function useDoorRecorder() {
     } catch {
       return false; // mic denied / unavailable — the caller shows the honest "can't record" state
     }
-  }, []);
+  }, [releaseMic]);
 
   const tickLevel = useCallback(() => {
     const analyser = analyserRef.current;
@@ -214,6 +236,12 @@ export function useDoorRecorder() {
     async (recordingId?: string) => {
       const ok = await arm();
       if (!ok || !streamRef.current) return false;
+      // Never start a recorder on a mic that isn't live (a fresh getUserMedia can still hand back an ended track if
+      // iOS took the mic away): the caller shows "can't record" instead of the rep pitching into nothing.
+      if (streamRef.current.getAudioTracks()[0]?.readyState !== "live") {
+        releaseMic();
+        return false;
+      }
       try {
         chunksRef.current = [];
         seqRef.current = 0;
@@ -307,7 +335,7 @@ export function useDoorRecorder() {
         return false;
       }
     },
-    [arm, tickLevel, uploadChunk, requestWakeLock],
+    [arm, releaseMic, tickLevel, uploadChunk, requestWakeLock],
   );
 
   /**
