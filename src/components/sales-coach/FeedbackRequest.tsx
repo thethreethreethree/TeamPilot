@@ -9,13 +9,16 @@ import { MessageSquarePlus } from "lucide-react";
  * The rep's side of the coaching loop. Shown only to the call's own rep (the route says `mine`); a manager sees
  * requests in the Coach Assessment inbox instead. States, in words (never colour alone):
  *   · no request yet  → button, with an optional note for the manager;
- *   · open            → "Feedback requested — waiting on your manager";
+ *   · open            → "Feedback requested — waiting on <who was asked>" (the rep picks anyone above them when
+ *                       there is more than one; the direct manager is the default);
  *   · answered        → "Your manager answered" + ask-again button (a new request, the old one stays on record);
  *                       showing it records that the rep saw the answer (feedback-seen, 0321).
  * Before migration 0278 the route says so and this renders nothing — the call page is unchanged.
  */
-type Req = { id: string; createdAt: string; message: string | null; toNamedManager: boolean; open: boolean };
-type Wire = { available: false } | { available: true; mine: boolean; requests: Req[] };
+type Req = { id: string; createdAt: string; message: string | null; toNamedManager: boolean; recipientId?: string | null; open: boolean };
+type Person = { id: string; name: string };
+/** `askable`: the rep's managers, nearest first (F16.1 "anyone above you", 2026-12-06); absent from older servers. */
+type Wire = { available: false } | { available: true; mine: boolean; requests: Req[]; askable?: Person[] };
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -23,6 +26,7 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
   const [wire, setWire] = useState<Wire | null>(null);
   const [writing, setWriting] = useState(false);
   const [note, setNote] = useState("");
+  const [to, setTo] = useState<string>("");
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -49,6 +53,9 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
 
   if (!wire || !wire.available || !wire.mine) return null;
   const latest = wire.requests[wire.requests.length - 1] ?? null;
+  const askable = wire.askable ?? [];
+  const nameOf = (id: string | null | undefined) => (id ? (askable.find((p) => p.id === id)?.name ?? null) : null);
+  const waitingOn = latest ? (nameOf(latest.recipientId) ?? (latest.toNamedManager ? "your manager" : "your managers")) : "";
 
   const send = async () => {
     setSending(true);
@@ -57,7 +64,7 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
       const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/feedback-request`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: note.trim() || undefined }),
+        body: JSON.stringify({ message: note.trim() || undefined, recipientId: to || undefined }),
       });
       const j = (await r.json().catch(() => ({}))) as { request?: Req; error?: string };
       if (!r.ok || !j.request) {
@@ -79,19 +86,39 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
       {latest?.open ? (
         <p className="text-xs text-secondary">
           <span className="font-semibold text-primary">Feedback requested</span> {when(latest.createdAt)} — waiting on{" "}
-          {latest.toNamedManager ? "your manager" : "your managers"}.
+          {waitingOn}.
           {latest.message ? <span className="block text-muted mt-1">Your note: “{latest.message}”</span> : null}
         </p>
       ) : (
         <>
           {latest && (
             <p className="text-xs text-secondary">
-              <span className="font-semibold text-primary">Answered.</span> Your manager responded to your request from {when(latest.createdAt)} —
+              <span className="font-semibold text-primary">Answered.</span> {nameOf(latest.recipientId) ?? "Your manager"} responded to your request from {when(latest.createdAt)} —
               see their comments and corrections on this call.
             </p>
           )}
           {writing ? (
             <div className="space-y-2">
+              {askable.length > 1 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="text-xs text-muted" htmlFor={`fr-to-${sessionId}`}>
+                    Ask
+                  </label>
+                  <select
+                    id={`fr-to-${sessionId}`}
+                    value={to || askable[0]!.id}
+                    onChange={(e) => setTo(e.target.value === askable[0]!.id ? "" : e.target.value)}
+                    className="rounded-lg border border-default bg-surface px-2 py-1 text-xs text-primary"
+                  >
+                    {askable.map((p, i) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                        {i === 0 ? " (your manager)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <label className="block text-xs text-muted" htmlFor={`fr-${sessionId}`}>
                 What would you like feedback on? (optional)
               </label>

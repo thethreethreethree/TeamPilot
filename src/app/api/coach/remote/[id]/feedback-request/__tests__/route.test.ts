@@ -20,6 +20,12 @@ const db = vi.hoisted(() => ({
   requests: [] as Array<Record<string, unknown>>,
   requestsError: null as null | { code: string; message: string },
   profile: { full_name: "Rae", manager_id: "mgr1" } as Record<string, unknown> | null,
+  // The tree above the rep: mgr1 → mgr2 → top. peer9 reports to mgr1 too (a peer, not above the rep).
+  others: {
+    mgr1: { id: "mgr1", full_name: "Mo", manager_id: "mgr2" },
+    mgr2: { id: "mgr2", full_name: "Di", manager_id: null },
+    peer9: { id: "peer9", full_name: "Pip", manager_id: "mgr1" },
+  } as Record<string, Record<string, unknown>>,
   inserted: [] as Array<Record<string, unknown>>,
   eqs: [] as Array<[string, string, unknown]>,
 }));
@@ -27,15 +33,17 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const b: Record<string, unknown> = {};
+      let byId: unknown = null;
       b.select = () => b;
       b.order = () => b;
       b.eq = (c: string, v: unknown) => {
         db.eqs.push([table, c, v]);
+        if (c === "id") byId = v;
         return b;
       };
       b.maybeSingle = async () =>
         table === "profiles"
-          ? { data: db.profile, error: null }
+          ? { data: byId === "rep1" || byId === null ? db.profile : (db.others[String(byId)] ?? null), error: null }
           : { data: { id: "fr1", created_at: "2026-11-20T10:00:00Z" }, error: null };
       b.insert = (row: Record<string, unknown>) => {
         db.inserted.push({ table, ...row });
@@ -117,5 +125,47 @@ describe("GET feedback-request", () => {
     db.requestsError = { code: "42P01", message: "missing" };
     const body = await (await GET(new Request("http://t/x") as never, ctx)).json();
     expect(body.available).toBe(false);
+  });
+});
+
+describe("ask anyone above you (F16.1, 2026-12-06)", () => {
+  it("allowed: the rep picks their manager's manager → stored to them, their bell rings", async () => {
+    const res = await post({ recipientId: "mgr2" });
+    expect(res.status).toBe(200);
+    expect(db.inserted[0]).toMatchObject({ table: "feedback_requests", recipient_id: "mgr2" });
+    expect(mock(notifyFeedbackRequested).mock.calls[0]![0]).toMatchObject({ recipientId: "mgr2" });
+    // Every profile read on the way up is pinned to the company.
+    const profileIds = db.eqs.filter(([t, c]) => t === "profiles" && c === "id").length;
+    const profileCos = db.eqs.filter(([t, c, v]) => t === "profiles" && c === "company_id" && v === "co1").length;
+    expect(profileCos).toBe(profileIds);
+  });
+
+  it("refused: a peer (not above the rep) → 400, nothing stored, no bell", async () => {
+    const res = await post({ recipientId: "peer9" });
+    expect(res.status).toBe(400);
+    expect(db.inserted).toHaveLength(0);
+    expect(notifyFeedbackRequested).not.toHaveBeenCalled();
+  });
+
+  it("refused: no manager set → no one to pick; a named recipient is refused", async () => {
+    db.profile = { full_name: "Rae", manager_id: null };
+    const res = await post({ recipientId: "mgr2" });
+    expect(res.status).toBe(400);
+    expect(db.inserted).toHaveLength(0);
+  });
+
+  it("GET gives the rep their managers, nearest first; a manager reading the call gets none", async () => {
+    const mine = await (await GET(new Request("http://t/x") as never, ctx)).json();
+    expect(mine.askable).toEqual([{ id: "mgr1", name: "Mo" }, { id: "mgr2", name: "Di" }]);
+    mock(getSession).mockResolvedValue({ id: "s1", companyId: "co1", agentId: "someoneElse", context: "phone", status: "ended" });
+    const theirs = await (await GET(new Request("http://t/x") as never, ctx)).json();
+    expect(theirs.askable).toEqual([]);
+  });
+
+  it("a loop in the tree stops the walk (never spins): mgr2 → rep1 → …", async () => {
+    db.others.mgr2 = { id: "mgr2", full_name: "Di", manager_id: "rep1" };
+    const r = await (await GET(new Request("http://t/x") as never, ctx)).json();
+    expect(r.askable).toEqual([{ id: "mgr1", name: "Mo" }, { id: "mgr2", name: "Di" }]);
+    db.others.mgr2 = { id: "mgr2", full_name: "Di", manager_id: null };
   });
 });

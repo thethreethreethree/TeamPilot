@@ -437,6 +437,16 @@ rep and how many of the moments it gave survived the checks — so an empty read
 the checks dropped it. A live check on a made-up 53-line pitch read correctly 3 of 3 times, so the parser was not
 changed on a guess.
 
+## Phase 26 — Coaching-loop gaps (2026-12-06; from checking every DESIGNED row of 02-FEATURE-MENU against the code)
+
+59 of the 62 DESIGNED rows were built; two were partial and one was not built by the founder's own choice (an outcome to
+close a call is skippable, 2026-08-29). This phase closes the two partial rows, in the plan's own words.
+
+**26a — Ask anyone above you (F16.1).** A rep asking for feedback on a call can pick anyone above them in the reporting
+tree — their manager by default, or that manager's manager and so on up. The server walks the tree from the rep's
+manager and refuses anyone else (a peer, a report, someone in another company). The person asked gets the bell and sees
+the request as theirs in the coaching inbox; the rep's screen names who they asked. With one manager there is no picker.
+
 ## Gate between phases
 
 - `npm run check` green (typecheck → lint → theme:audit → rls:audit → invariant:audit → tbc → test).

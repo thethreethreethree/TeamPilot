@@ -20,12 +20,50 @@ import { notifyFeedbackRequested } from "@/lib/coach/gamification/notify";
  * agent id proves it is theirs), only on a finished phone/video call (D1). One open request per call: asking
  * again while one is open is refused with the reason, so a manager is not stacked with the same ask.
  *
- * TO WHOM. The rep's manager_id when set; otherwise null = "my managers" (0278 header). Read with the service
- * role, pinned to the company (INV29); a missing column (0272 not applied) means null, today's behaviour.
+ * TO WHOM. Anyone above the rep in the reporting tree (F16.1 "anyone above you", 2026-12-06): POST { recipientId } must
+ * be one of the rep's own managers, walked up from manager_id; anyone else is refused. Without a choice it is the rep's
+ * manager_id; with no manager set, null = "my managers" (0278 header). GET gives the rep that chain by name (`askable`).
+ * Read with the service role, pinned to the company (INV29); a missing column (0272 not applied) means no chain and
+ * null, today's behaviour. A higher-up already sees the rep's calls at any depth (rss_can_view_rep, 0272).
  *
  * Open/closed is derived (feedback.ts closesUnderEveryPolicy), never stored.
  */
 const MISSING = new Set(["PGRST205", "42P01", "42703", "PGRST204"]);
+/** A reporting tree deeper than this is cut off (the 0272 trigger already refuses loops; this only bounds the walk). */
+const MAX_CHAIN = 20;
+
+/**
+ * The rep's managers, nearest first: manager_id, then theirs, and so on. One company-pinned read per level; stops at the
+ * top, at a loop, or at MAX_CHAIN. Empty when no manager is set or the column is missing (0272 not applied).
+ */
+async function managersAbove(companyId: string, managerId: string | null, repId: string): Promise<Array<{ id: string; name: string }>> {
+  const admin = createAdminClient();
+  const out: Array<{ id: string; name: string }> = [];
+  let cur = managerId;
+  while (cur && cur !== repId && !out.some((m) => m.id === cur) && out.length < MAX_CHAIN) {
+    const { data, error } = await admin
+      .from("profiles")
+      .select("id, full_name, manager_id")
+      .eq("company_id", companyId)
+      .eq("id", cur)
+      .maybeSingle();
+    if (error || !data) break;
+    out.push({ id: String(data.id), name: (data.full_name as string | null) ?? "Unnamed manager" });
+    cur = (data.manager_id as string | null) ?? null;
+  }
+  return out;
+}
+
+async function repProfile(companyId: string, repId: string): Promise<{ name: string | null; managerId: string | null }> {
+  const admin = createAdminClient();
+  const { data, error } = await admin.from("profiles").select("full_name, manager_id").eq("company_id", companyId).eq("id", repId).maybeSingle();
+  if (!error && data) return { name: (data.full_name as string | null) ?? null, managerId: (data.manager_id as string | null) ?? null };
+  if (error && MISSING.has(String(error.code))) {
+    const { data: d2 } = await admin.from("profiles").select("full_name").eq("company_id", companyId).eq("id", repId).maybeSingle();
+    return { name: (d2?.full_name as string | null) ?? null, managerId: null };
+  }
+  return { name: null, managerId: null };
+}
 
 async function readRequests(companyId: string, sessionId: string) {
   const admin = createAdminClient();
@@ -51,6 +89,7 @@ async function readRequests(companyId: string, sessionId: string) {
       createdAt: r.created_at,
       message: r.message,
       toNamedManager: r.recipient_id !== null,
+      recipientId: r.recipient_id,
       open: isRequestOpen(
         { sessionId, managerId: r.recipient_id, requesterId: r.requester_id, createdAt: new Date(r.created_at) },
         events,
@@ -76,7 +115,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     console.error(`[feedback-request] read failed session=${id}: ${read.error.message}`);
     return NextResponse.json({ error: "Couldn't load feedback requests." }, { status: 500 });
   }
-  return NextResponse.json({ available: true, mine: session.agentId === ctx.userId, requests: read.requests });
+  const mine = session.agentId === ctx.userId;
+  // The rep's own managers, for "Ask" (only the rep sees this; a manager reading the call gets no tree).
+  const askable = mine ? await managersAbove(session.companyId, (await repProfile(session.companyId, ctx.userId)).managerId, ctx.userId) : [];
+  return NextResponse.json({ available: true, mine, requests: read.requests, askable });
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -86,7 +128,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const { id } = await params;
 
-  let body: { message?: unknown } = {};
+  let body: { message?: unknown; recipientId?: unknown } = {};
   try {
     body = await req.json();
   } catch {
@@ -122,27 +164,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const admin = createAdminClient();
-  let recipientId: string | null = null;
-  let repName: string | null = null;
-  {
-    const { data, error } = await admin
-      .from("profiles")
-      .select("full_name, manager_id")
-      .eq("company_id", session.companyId)
-      .eq("id", ctx.userId)
-      .maybeSingle();
-    if (!error && data) {
-      recipientId = (data.manager_id as string | null) ?? null;
-      repName = (data.full_name as string | null) ?? null;
-    } else if (error && MISSING.has(String(error.code))) {
-      const { data: d2 } = await admin
-        .from("profiles")
-        .select("full_name")
-        .eq("company_id", session.companyId)
-        .eq("id", ctx.userId)
-        .maybeSingle();
-      repName = (d2?.full_name as string | null) ?? null;
+  const rep = await repProfile(session.companyId, ctx.userId);
+  const repName = rep.name;
+  let recipientId: string | null = rep.managerId;
+  const chosen = typeof body.recipientId === "string" && body.recipientId.trim() ? body.recipientId.trim() : null;
+  if (chosen && chosen !== rep.managerId) {
+    // Only someone above the rep in the tree: never a peer, a report, or someone in another company.
+    const chain = await managersAbove(session.companyId, rep.managerId, ctx.userId);
+    if (!chain.some((m) => m.id === chosen)) {
+      return NextResponse.json({ error: "You can ask your own managers only — anyone above you on the team." }, { status: 400 });
     }
+    recipientId = chosen;
   }
 
   const { data: inserted, error } = await admin
@@ -167,7 +199,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     message,
   });
   return NextResponse.json({
-    request: { id: inserted.id, createdAt: inserted.created_at, message, toNamedManager: recipientId !== null, open: true },
+    request: { id: inserted.id, createdAt: inserted.created_at, message, toNamedManager: recipientId !== null, recipientId, open: true },
     notified,
   });
 }
