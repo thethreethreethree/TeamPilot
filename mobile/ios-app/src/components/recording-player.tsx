@@ -20,10 +20,12 @@
  * refuses outright. That is a bug the rep would experience as "the app sometimes
  * records silence", one screen away from where it was caused.
  */
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { audio } from '@/lib/audio/module';
+import { LISTEN_AUDIO_MODE, RELEASED_AUDIO_MODE } from '@/lib/audio/audio-modes';
+import { LOCK_SCREEN_OPTIONS, type NowPlaying } from '@/lib/audio/now-playing';
 import { useLargeText } from '@/lib/use-large-text';
 
 /** mm:ss — a call is minutes long, so hours would be noise. */
@@ -34,17 +36,32 @@ function clock(seconds: number): string {
 
 const SKIP_SECONDS = 15;
 
-export function RecordingPlayer({ fileUri }: { fileUri: string }) {
+/**
+ * `nowPlaying` — a call the server holds, listened to like any audio (Gong F30.8): it keeps playing when the phone
+ * locks, and the lock screen and CarPlay's Now Playing show its name with play/pause and 15-second skips. Only given
+ * for a call on the call screen; the pre-send preview on Recordings stays a plain foreground player.
+ */
+export function RecordingPlayer({ fileUri, nowPlaying }: { fileUri: string; nowPlaying?: NowPlaying }) {
   const stacked = useLargeText();
   // Guarded by the caller, which only mounts this when the module loaded. The
   // non-null assertion is safe for the same reason the recorder's is.
   const player = audio!.useAudioPlayer(fileUri);
   const status = audio!.useAudioPlayerStatus(player);
+  // Whether this player took the lock screen and the listening mode, so unmounting gives back exactly what it took.
+  const claimed = useRef(false);
 
   // Hand the audio session back. Without this the next recording is quiet or
   // fails, and nothing on the recorder screen would explain why.
   useEffect(() => {
     return () => {
+      if (claimed.current) {
+        try {
+          player.clearLockScreenControls();
+        } catch {
+          /* already gone */
+        }
+        audio?.setAudioModeAsync(RELEASED_AUDIO_MODE).catch(() => {});
+      }
       try {
         player.remove();
       } catch {
@@ -52,6 +69,20 @@ export function RecordingPlayer({ fileUri }: { fileUri: string }) {
       }
     };
   }, [player]);
+
+  /** Play; a call being listened to first takes the listening mode and the lock screen (once). */
+  const play = async () => {
+    if (nowPlaying && !claimed.current) {
+      try {
+        await audio!.setAudioModeAsync(LISTEN_AUDIO_MODE);
+        player.setActiveForLockScreen(true, { title: nowPlaying.title, artist: nowPlaying.artist }, LOCK_SCREEN_OPTIONS);
+        claimed.current = true;
+      } catch {
+        // Lock-screen controls are a convenience: if the OS refuses them, the call still plays in the app.
+      }
+    }
+    player.play();
+  };
 
   const duration = status.duration || 0;
   const position = status.currentTime || 0;
@@ -72,7 +103,7 @@ export function RecordingPlayer({ fileUri }: { fileUri: string }) {
           above the threshold, both stay on screen. */}
       <View className={stacked ? 'gap-0.5' : 'flex-row items-center justify-between'}>
         <Text className="font-emphasis text-xs uppercase tracking-widest text-muted-foreground">
-          Listen first
+          {nowPlaying ? 'Listen' : 'Listen first'}
         </Text>
         <Text
           accessibilityLabel={`${clock(position)} of ${clock(duration)}`}
@@ -94,7 +125,7 @@ export function RecordingPlayer({ fileUri }: { fileUri: string }) {
         </Pressable>
 
         <Pressable
-          onPress={() => (playing ? player.pause() : player.play())}
+          onPress={() => (playing ? player.pause() : void play())}
           accessibilityRole="button"
           accessibilityLabel={playing ? 'Pause' : 'Play this recording'}
           className="min-h-7 flex-1 items-center justify-center rounded-md border border-border-control py-3 active:opacity-70"

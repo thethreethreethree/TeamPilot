@@ -53,6 +53,7 @@ import { useLargeText } from '@/lib/use-large-text';
 import { OutcomePicker } from '@/components/outcome-picker';
 import { NOT_THE_REP, SpeakerPicker } from '@/components/speaker-picker';
 import { RecordingPlayer } from '@/components/recording-player';
+import { nowPlayingFor, type NowPlaying } from '@/lib/audio/now-playing';
 import { AfterPitchCard } from '@/components/after-pitch-card';
 import { reReadRecording } from '@/lib/after-pitch';
 import {
@@ -115,7 +116,7 @@ type Row =
    * to HEAR the objection should not have to scroll a transcript to find the
    * control that plays it.
    */
-  | { kind: 'audio'; assetUrl: string }
+  | { kind: 'audio'; assetUrl: string; nowPlaying: NowPlaying }
   /** The manager's comments on the call (Gong F30.7), under the recording they point into. */
   | { kind: 'comments'; sessionId: string }
   /** The call brief — highlights, next steps, next meeting (Gong F30.7 AI insights); read only, never generated here. */
@@ -1288,7 +1289,7 @@ function RowView({
   // Says plainly that this is a saved copy and when it was taken. A rep deciding
   // whether the coach cued them needs to know they are looking at yesterday.
   if (row.kind === 'audio') {
-    return <SessionAudio assetUrl={row.assetUrl} />;
+    return <SessionAudio assetUrl={row.assetUrl} nowPlaying={row.nowPlaying} />;
   }
 
   if (row.kind === 'comments') {
@@ -1441,7 +1442,11 @@ function buildRows(
   // control that produces silence is worse than none: a rep would conclude the
   // recording was lost rather than that it was never uploaded.
   if (session.audio_asset_url) {
-    built.push({ kind: 'audio', assetUrl: session.audio_asset_url });
+    built.push({
+      kind: 'audio',
+      assetUrl: session.audio_asset_url,
+      nowPlaying: nowPlayingFor({ clientLabel: session.client_label ?? null, startedAt: session.started_at ?? null }, shortDate),
+    });
   }
   built.push({ kind: 'comments', sessionId: session.id });
   built.push({ kind: 'brief', sessionId: session.id });
@@ -1579,7 +1584,7 @@ function buildRows(
  * says exactly that. A rep who reads "could not play" and concludes their
  * recording is gone has been told something false by omission.
  */
-function SessionAudio({ assetUrl }: { assetUrl: string }) {
+function SessionAudio({ assetUrl, nowPlaying }: { assetUrl: string; nowPlaying: NowPlaying }) {
   // Its own reading: this is a separate component from the screen above.
   const online = useOnline();
   const [uri, setUri] = useState<string | null>(null);
@@ -1587,7 +1592,7 @@ function SessionAudio({ assetUrl }: { assetUrl: string }) {
 
   if (!RECORDING_AVAILABLE) return null;
 
-  if (uri) return <RecordingPlayer fileUri={uri} />;
+  if (uri) return <RecordingPlayer fileUri={uri} nowPlaying={nowPlaying} />;
 
   return (
     <View className="mt-4">

@@ -700,7 +700,12 @@ what it needs:
       scored call on the website with "Save and send to rep", then open that call on the rep's phone);
       2026-12-06: CALL BRIEF on the phone — a remote call's screen shows its stored brief (highlights, next steps, next
       meeting, bring up); read only, never generated from the phone. Not seen signed in (founder check: open a recent
-      Macro Mode call on the phone). Earlier note: F6.5 needs a WidgetKit extension (a second signed target on the Apple
+      Macro Mode call on the phone);
+      2026-12-06: LISTEN IN THE CAR (F30.8) on the phone — a call being played keeps playing when the phone locks, and
+      the lock screen and CarPlay's Now Playing show its name with play/pause and 15 s skips; the session is released
+      when the call screen closes. NOT built: a CarPlay app of its own (browse calls on the car screen) — needs Apple's
+      CarPlay audio entitlement on the founder's developer account. Founder check: play a call, lock the phone, use the
+      lock-screen controls; in a car, see it under Now Playing. Earlier note: F6.5 needs a WidgetKit extension (a second signed target on the Apple
       account, so the next store build depends on its provisioning).
 
 ## Filed by the Pulse build (2026-12-06)

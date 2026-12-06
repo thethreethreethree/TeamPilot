@@ -75,3 +75,21 @@ export const ENROLL_AUDIO_MODE: Partial<AudioMode> = {
 export const RELEASED_AUDIO_MODE: Partial<AudioMode> = {
   allowsRecording: false,
 };
+
+/**
+ * Listening back to a call the server holds — in a pocket, on the lock screen, or in the car (Gong F30.8 "Listen in
+ * the car"; F30.7 "Apple CarPlay listening").
+ *
+ * NO MICROPHONE. This is playback only, so `allowsRecording` stays false: a rep listening on the drive must never have
+ * the mic held for them. `shouldPlayInBackground` keeps the call playing when the phone locks or another app opens
+ * (paired with UIBackgroundModes audio, as above). `doNotMix` is what expo-audio 57 requires for lock-screen controls
+ * — the same Now Playing controls CarPlay shows — and it pauses the radio or a podcast the way any call player would.
+ *
+ * Released with RELEASED_AUDIO_MODE when the player goes, so the next recording starts on a clean session.
+ */
+export const LISTEN_AUDIO_MODE: Partial<AudioMode> = {
+  allowsRecording: false,
+  playsInSilentMode: true,
+  shouldPlayInBackground: true,
+  interruptionMode: 'doNotMix',
+};
