@@ -1,5 +1,6 @@
 "use client";
 
+import { useWarningSince, SinceLine } from "./WarningSince";
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { DealAccountContacts, type DealContact, type SuggestedContact } from "./DealAccountContacts";
 import { DealBoard } from "./DealBoard";
@@ -838,7 +839,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
       {!simple && d.prospect.status === "open" && d.prospect.stage_label && <StagePractice key={d.prospect.stage_label} prospectId={id} />}
       </>)}
 
-      {shown === "Warnings" && <DealWarnings risk={risk} />}
+      {shown === "Warnings" && <DealWarnings risk={risk} dealId={p.id} />}
       {shown === "Contacts" && <DealAccountContacts dealId={p.id} account={d.account ?? null} contacts={d.contacts ?? []} suggested={d.suggested === undefined ? [] : d.suggested} busy={busy} post={post} reload={() => { void load(); onChanged(); }} />}
       {shown === "Playbook" && <DealPlaybook dealId={p.id} />}
       {shown === "Brief" && (
@@ -1089,9 +1090,10 @@ function StagePractice({ prospectId }: { prospectId: string }) {
   );
 }
 
-/** The deal panel's Warnings tab: each warning in words, with what to do about it (RISK_FIX). */
-function DealWarnings({ risk }: { risk: ReturnType<typeof dealRisk> | null }) {
+/** The deal panel's Warnings tab: each warning in words, with what to do about it (RISK_FIX) and how long it has been on the nightly record (R17a). */
+function DealWarnings({ risk, dealId }: { risk: ReturnType<typeof dealRisk> | null; dealId: string }) {
   const { words: RISK_WORDS } = useRiskLimits();
+  const since = useWarningSince(risk && risk.reasons.length ? dealId : null, risk?.reasons ?? []);
   if (!risk) return <p className="text-xs text-secondary">Open this deal from the pipeline list to see its warnings.</p>;
   if (risk.reasons.length === 0) return <p className="text-xs text-secondary">No warnings on this deal.</p>;
   return (
@@ -1099,11 +1101,13 @@ function DealWarnings({ risk }: { risk: ReturnType<typeof dealRisk> | null }) {
       <p className={`text-xs font-semibold ${risk.level === "at_risk" ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>
         {risk.level === "at_risk" ? "At risk" : risk.level === "watch" ? "Watch" : "Missing information"}
       </p>
+      {since === "failed" && <p className="text-[11px] text-muted">Couldn&apos;t read when these warnings began.</p>}
       <ul className="space-y-1.5">
         {risk.reasons.map((r) => (
           <li key={r} className="rounded-lg border border-default p-2 text-xs">
             <p className="font-semibold text-primary">{RISK_WORDS[r]}</p>
             <p className="text-secondary">{RISK_FIX[r]}</p>
+            <SinceLine since={since && since !== "failed" ? since[r] : undefined} />
           </li>
         ))}
       </ul>
