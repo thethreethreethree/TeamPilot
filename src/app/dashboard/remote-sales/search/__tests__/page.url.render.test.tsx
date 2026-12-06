@@ -34,4 +34,21 @@ describe("Search — filters from the URL", () => {
     expect(q.get("rep")).toBeNull();
     expect(q.get("from")).toBeNull();
   });
+  it("a topic share from the URL is sent with its topic; a share left without a topic isn't sent (F11.12)", async () => {
+    window.history.replaceState(null, "", "/dashboard/remote-sales/search?topic=pricing&topicShare=20");
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn((u: string) => (urls.push(u), json({ rows: [], searches: [], trackers: [], members: [], available: true }))));
+    const { unmount } = render(<SearchCallsPage />);
+    await waitFor(() => expect(urls.some((u) => u.startsWith("/api/coach/remote/search?"))).toBe(true));
+    let q = new URLSearchParams(urls.find((u) => u.startsWith("/api/coach/remote/search?"))!.split("?")[1]);
+    expect(q.get("topic")).toBe("pricing");
+    expect(q.get("topicShare")).toBe("20");
+    unmount();
+    urls.length = 0;
+    window.history.replaceState(null, "", "/dashboard/remote-sales/search?topicShare=20");
+    render(<SearchCallsPage />);
+    await waitFor(() => expect(urls.some((u) => u.startsWith("/api/coach/remote/search?"))).toBe(true));
+    q = new URLSearchParams(urls.find((u) => u.startsWith("/api/coach/remote/search?"))!.split("?")[1]);
+    expect(q.get("topicShare")).toBeNull();
+  });
 });

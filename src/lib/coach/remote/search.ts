@@ -43,6 +43,9 @@ export type CallSearchFilters = {
   disputed?: boolean;
   /** A topic or competitor the call's AI read found (coach.session_intel_generated) — Gong F11.12. Case-insensitive. */
   topic?: string;
+  /** F11.12 (2026-12-06): with `topic`, the least share of the call's lines the topic took, whole percent (intel-v2's
+   *  topicTime.share, from 5 December). A call read before then has no share and can't satisfy it. */
+  topicShareMin?: number;
   /** Remote Sales' own search: phone and video calls only (founder 2026-11-22, separate from Sales Coach). */
   remoteOnly?: boolean;
   /** RSS Phase 16a (F12.1): the call's length in minutes (conversationDurationSeconds — the one length rule). */
@@ -208,6 +211,13 @@ export function parseCallSearch(params: URLSearchParams): { filters: CallSearchF
     if (topic.length > 60) return { error: "Keep the topic under 60 characters." };
     f.topic = topic;
   }
+  const share = params.get("topicShare");
+  if (share !== null && share !== "") {
+    const n = Number(share);
+    if (!Number.isInteger(n) || n < 1 || n > 100) return { error: "Topic share is a whole percent from 1 to 100." };
+    if (!f.topic) return { error: "Pick a topic for the share to apply to." };
+    f.topicShareMin = n;
+  }
   return { filters: f };
 }
 
@@ -215,7 +225,7 @@ export function parseCallSearch(params: URLSearchParams): { filters: CallSearchF
  * Which calls' latest intel read names `term` among its topics or competitors (case-insensitive, substring — "price"
  * finds "pricing"). Events arrive newest first; only the first (latest) read per call counts. Pure.
  */
-export function sessionsWithTopic(events: Array<{ subject: string | null; payload: unknown }>, term: string): Set<string> {
+export function sessionsWithTopic(events: Array<{ subject: string | null; payload: unknown }>, term: string, minSharePct?: number): Set<string> {
   const seen = new Set<string>();
   const out = new Set<string>();
   const t = term.toLowerCase();
@@ -223,7 +233,15 @@ export function sessionsWithTopic(events: Array<{ subject: string | null; payloa
     const id = typeof e.subject === "string" && e.subject.startsWith("sales_session:") ? e.subject.slice("sales_session:".length) : null;
     if (!id || seen.has(id)) continue;
     seen.add(id);
-    const intel = (e.payload as { intel?: { topics?: unknown; competitors?: unknown } } | null)?.intel;
+    const intel = (e.payload as { intel?: { topics?: unknown; competitors?: unknown; topicTime?: unknown } } | null)?.intel;
+    if (minSharePct !== undefined) {
+      // F11.12 share: the matching topic's share of the call's lines (the largest, when the term names several topics;
+      // their lines can overlap, so they aren't added). Competitors carry no share; a read without topicTime has none.
+      const times = Array.isArray(intel?.topicTime) ? (intel.topicTime as Array<{ topic?: unknown; share?: unknown }>) : [];
+      const best = Math.max(-1, ...times.filter((x) => typeof x.topic === "string" && x.topic.toLowerCase().includes(t) && typeof x.share === "number").map((x) => Number(x.share)));
+      if (best >= 0 && best * 100 >= minSharePct) out.add(id);
+      continue;
+    }
     const words = [...(Array.isArray(intel?.topics) ? intel.topics : []), ...(Array.isArray(intel?.competitors) ? intel.competitors : [])];
     if (words.some((w) => typeof w === "string" && w.toLowerCase().includes(t))) out.add(id);
   }
@@ -352,7 +370,7 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
       return { ok: false, status: 500, error: "The topic filter failed." };
     }
     if ((evs ?? []).length >= READ_CAP) narrower = true;
-    restrictTo = narrow(restrictTo, sessionsWithTopic((evs ?? []) as Array<{ subject: string | null; payload: unknown }>, f.topic));
+    restrictTo = narrow(restrictTo, sessionsWithTopic((evs ?? []) as Array<{ subject: string | null; payload: unknown }>, f.topic, f.topicShareMin));
     if (restrictTo.size === 0) return { ok: true, rows: [], truncated: false };
   }
 

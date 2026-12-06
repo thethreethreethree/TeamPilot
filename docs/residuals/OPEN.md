@@ -663,6 +663,7 @@ what it needs:
 - [ ] 2026-11-27 · gong-gaps · NEEDS DATA WE DON'T CAPTURE: F11.12 search by topic share (no topic durations);
       F4.4 / F33.8 domain exclusions and F5.10 bot leaves (no participant emails without calendar/bot, D12);
       F8.2 multi-speaker diarization (speech vendor settings).
+      2026-12-06: F11.12 DONE (docs/tbc/2026-12-06-search-by-topic-share): topic durations exist since F10.11 (72725c0), so Search takes "topic took at least N% of the call's lines" with a topic; calls read before 5 December have no share and don't match (said under the field). F4.4 / F33.8 / F5.10 / F8.2 stay open as above.
 - [ ] 2026-11-27 · gong-gaps · OTHER REPO / LATER: F30.7 / F30.9 / F6.5 mobile app (separate repo); F1.4 mixed sign-in
       methods (after F1.2 is live); F1.8 several emails per person; F33.3 muting numbers in the audio (transcripts are
       already redacted).

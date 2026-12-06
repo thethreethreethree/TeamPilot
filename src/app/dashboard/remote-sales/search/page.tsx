@@ -30,6 +30,8 @@ type Filters = {
   element: string; grade: string; talkMin: string; talkMax: string; disputed: string;
   // F11.12: a topic or competitor the call's AI read found.
   topic: string;
+  // F11.12: the least share of the call's lines the topic took (whole percent).
+  topicShare: string;
   // F10.10 (0367): the call's current category.
   category: string;
   // Phase 15d (F9.8): a #tag in the call's comments.
@@ -41,7 +43,7 @@ type Filters = {
 
 const EMPTY: Filters = {
   q: "", channel: "all", rep: "", outcome: "all", from: "", to: "", scoreMin: "", scoreMax: "", tracker: "",
-  element: "", grade: "missed", talkMin: "", talkMax: "", disputed: "", topic: "", category: "", tag: "",
+  element: "", grade: "missed", talkMin: "", talkMax: "", disputed: "", topic: "", topicShare: "", category: "", tag: "",
   minMinutes: "", maxMinutes: "", deal: "", account: "", comments: "", monologueMinS: "", interactivityMin: "", interactivityMax: "", patienceMinS: "", rubric: "",
 };
 const CHANNEL: Record<string, string> = { phone: "Phone", video: "Video" }; // Remote Sales: phone and video only
@@ -51,6 +53,7 @@ const SPEAKER: Record<string, string> = { rep: "Rep", customer: "Customer" };
 const toQuery = (f: Filters) => {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(f)) if (v && v !== "all") p.set(k, v);
+  if (!f.topic.trim()) p.delete("topicShare"); // a share applies to a topic only (the server refuses one alone)
   return p.toString();
 };
 const fromQuery = (q: string): Filters => {
@@ -242,6 +245,13 @@ export default function SearchCallsPage() {
               Topic or competitor
               <input value={f.topic} onChange={set("topic")} placeholder="e.g. pricing, Spectrum" maxLength={60} className={input} />
             </label>
+            {f.topic.trim() !== "" && (
+              <label className="block text-[11px] text-muted">
+                Topic took at least (% of the call&apos;s lines)
+                <input inputMode="numeric" value={f.topicShare} onChange={set("topicShare")} placeholder="e.g. 20" className={input} />
+                <span className="mt-0.5 block text-[10px]">Calls read before 5 December have no topic share, so they don&apos;t match.</span>
+              </label>
+            )}
             <label className="block text-[11px] text-muted">
               Comment tag
               <input value={f.tag} onChange={set("tag")} placeholder="e.g. #pricing" maxLength={41} className={input} />

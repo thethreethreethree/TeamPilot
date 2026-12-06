@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { callSearchCsv, parseCallSearch, runCallSearch, type CallSearchRow } from "../search";
+import { callSearchCsv, parseCallSearch, runCallSearch, sessionsWithTopic, type CallSearchRow } from "../search";
 
 vi.mock("@/lib/coach/v5/nonSalesSubjects", () => ({ NON_SALES_KINDS: ["meeting", "huddle"] }));
 
@@ -323,5 +323,44 @@ describe("runCallSearch — filters applied after the read look past the newest 
     expect(r.ok && r.truncated).toBe(true);
     expect(r.ok && r.narrower).toBe(false);
     expect(ranges).toEqual([[0, 200]]);
+  });
+});
+
+describe("search by topic share (F11.12, 2026-12-06)", () => {
+  const ev = (id: string, intel: Record<string, unknown>) => ({ subject: `sales_session:${id}`, payload: { intel } });
+  it("parses a whole percent with a topic; refuses one alone or out of range", () => {
+    expect(parseCallSearch(new URLSearchParams("topic=Pricing&topicShare=20"))).toEqual({ filters: expect.objectContaining({ topic: "pricing", topicShareMin: 20 }) });
+    expect(parseCallSearch(new URLSearchParams("topicShare=20"))).toEqual({ error: "Pick a topic for the share to apply to." });
+    for (const v of ["0", "101", "12.5", "lots"]) expect(parseCallSearch(new URLSearchParams(`topic=x&topicShare=${v}`))).toEqual({ error: "Topic share is a whole percent from 1 to 100." });
+  });
+  it("matches the topic's share of the call's lines from the latest read; a read without a share, or a competitor, doesn't", () => {
+    const events = [
+      ev("big", { topics: ["Pricing"], topicTime: [{ topic: "Pricing", lines: 30, share: 0.3, ms: 1000 }] }),
+      ev("small", { topics: ["Pricing"], topicTime: [{ topic: "Pricing", lines: 5, share: 0.05, ms: 100 }] }),
+      ev("old", { topics: ["Pricing"] }), // read before 5 December: no topicTime
+      ev("rival", { topics: [], competitors: ["Pricing Co"] }),
+      ev("edge", { topics: ["Pricing"], topicTime: [{ topic: "Pricing", lines: 20, share: 0.2, ms: null }] }),
+      ev("big", { topics: ["Pricing"], topicTime: [{ topic: "Pricing", lines: 1, share: 0.01, ms: 10 }] }), // older read of "big": ignored
+    ];
+    expect([...sessionsWithTopic(events, "pricing", 20)].sort()).toEqual(["big", "edge"]);
+    expect([...sessionsWithTopic(events, "pricing")].sort()).toEqual(["big", "edge", "old", "rival", "small"]);
+  });
+});
+
+describe("runCallSearch — topic share reaches the search (F11.12)", () => {
+  it("only calls where the topic took the share are listed", async () => {
+    const { db } = fakeDb({
+      events: [
+        { subject: "sales_session:s1", payload: { intel: { topics: ["Pricing"], topicTime: [{ topic: "Pricing", lines: 30, share: 0.3, ms: 1 }] } } },
+        { subject: "sales_session:s2", payload: { intel: { topics: ["Pricing"], topicTime: [{ topic: "Pricing", lines: 2, share: 0.02, ms: 1 }] } } },
+      ],
+      coaching_sessions: [{ id: "s1", agent_id: "r1", context: "phone", client_label: null, started_at: "2026-12-05T10:00:00Z", outcome: null }],
+      profiles: [{ id: "r1", full_name: "Rae" }],
+    });
+    const calls: string[][] = [];
+    const spy = { from: (t: string) => { const q = (db as { from: (t: string) => Record<string, unknown> }).from(t); const inn = q.in as (...a: unknown[]) => unknown; q.in = (c: string, v: string[]) => (t === "coaching_sessions" && c === "id" && calls.push([...v]), inn(c, v)); return q; } };
+    const r = await runCallSearch(spy as never, { topic: "pricing", topicShareMin: 20 });
+    expect(r.ok).toBe(true);
+    expect(calls[0]).toEqual(["s1"]); // s2 (2%) never reaches the call read
   });
 });
