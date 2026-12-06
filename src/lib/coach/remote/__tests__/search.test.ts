@@ -267,3 +267,61 @@ describe("review 2026-12-01", () => {
     expect(r.ok).toBe(false);
   });
 });
+
+/** rss-p16: a caller client whose coaching_sessions read honours range(), like PostgREST. */
+function pagedDb(sessions: Array<Record<string, unknown>>, scores: Array<{ session_id: string; total: number }>) {
+  const ranges: Array<[number, number]> = [];
+  const db = {
+    from: (t: string) => {
+      let window: [number, number] | null = null;
+      let ids: string[] | null = null;
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "textSearch", "order", "limit", "not", "eq", "gte", "lte"]) b[m] = () => b;
+      b.in = (_c: string, v: string[]) => ((ids = v), b);
+      b.range = (from: number, to: number) => ((window = [from, to]), ranges.push([from, to]), b);
+      b.then = (res: (v: unknown) => unknown) => {
+        if (t === "coaching_sessions") return res({ data: window ? sessions.slice(window[0], window[1] + 1) : sessions, error: null });
+        if (t === "pitch_scores") return res({ data: scores.filter((s) => !ids || ids.includes(s.session_id)), error: null });
+        return res({ data: [], error: null });
+      };
+      return b;
+    },
+  };
+  return { db: db as never, ranges };
+}
+const calls = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({ id: `c${i}`, agent_id: "r1", context: "phone", client_label: null, started_at: new Date(Date.UTC(2026, 10, 30) - i * 3_600_000).toISOString(), audio_started_at: null, outcome: null, audio_duration_seconds: 600, ended_at: null }));
+
+describe("runCallSearch — filters applied after the read look past the newest 200 (rss-p16)", () => {
+  it("a score filter finds an older match beyond the first page, and doesn't claim 'more than 200'", async () => {
+    const { db, ranges } = pagedDb(calls(450), [{ session_id: "c300", total: 80 }]);
+    const r = await runCallSearch(db, { scoreMin: 50 });
+    expect(r.ok && r.rows.map((x) => x.sessionId)).toEqual(["c300"]);
+    expect(r.ok && r.truncated).toBe(false);
+    expect(r.ok && r.narrower).toBe(false);
+    expect(ranges).toEqual([[0, 200], [201, 401], [402, 602]]);
+  });
+  it("stops at its page limit and says the search may be incomplete", async () => {
+    const { db, ranges } = pagedDb(calls(2500), [{ session_id: "c2400", total: 80 }]);
+    const r = await runCallSearch(db, { scoreMin: 50 });
+    expect(r.ok && r.rows).toEqual([]);
+    expect(r.ok && r.narrower).toBe(true);
+    expect(ranges).toHaveLength(10);
+  });
+  it("more than 200 matches: the newest 200, truncated", async () => {
+    const all = calls(450);
+    const { db } = pagedDb(all, all.map((c) => ({ session_id: c.id, total: 90 })));
+    const r = await runCallSearch(db, { scoreMin: 50 });
+    expect(r.ok && r.rows.length).toBe(200);
+    expect(r.ok && r.rows[0]!.sessionId).toBe("c0");
+    expect(r.ok && r.truncated).toBe(true);
+  });
+  it("no filter after the read: one page, as before", async () => {
+    const { db, ranges } = pagedDb(calls(450), []);
+    const r = await runCallSearch(db, {});
+    expect(r.ok && r.rows.length).toBe(200);
+    expect(r.ok && r.truncated).toBe(true);
+    expect(r.ok && r.narrower).toBe(false);
+    expect(ranges).toEqual([[0, 200]]);
+  });
+});

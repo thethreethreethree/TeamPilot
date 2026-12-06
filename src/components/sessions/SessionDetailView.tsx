@@ -513,10 +513,19 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         <TopBar title={session.clientLabel ?? "Call"} subtitle={`${CONTEXT_LABEL[session.context] ?? "Call"} · Macro Mode`} />
         <div key={stageNonce} className="flex-1 overflow-y-auto px-4 py-6 max-w-6xl mx-auto w-full space-y-4 bg-base">
           {/* Founder edits 2026-11-30 (E5): in Macro Mode the calls are listed under Recordings. */}
-          <Link href="/dashboard/remote-sales/recordings" className="inline-flex items-center gap-1.5 text-xs text-secondary hover:text-primary">
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden />
-            Back to recordings
-          </Link>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Link href="/dashboard/remote-sales/recordings" className="inline-flex items-center gap-1.5 text-xs text-secondary hover:text-primary">
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden />
+              Back to recordings
+            </Link>
+            {/* Pre-Zoom audit 2026-12-01: in Macro Mode a call starts from Today, so the rep who just ran this one gets a
+                direct way to the next (a manager reviewing it doesn't start calls). */}
+            {!!viewerId && viewerId === session.agentId && (
+              <Link href="/dashboard/remote-sales/today" className="inline-flex items-center rounded-lg bg-brand px-3 py-2 text-xs font-semibold text-black hover:opacity-90">
+                Start the next call
+              </Link>
+            )}
+          </div>
           {/* The General Sales Interface PDF's picture: the three tabs on the left, the player and talk lanes on the
               right; on a phone the player comes first. "That's it. Nothing else." (founder 2026-11-25) — stage chips,
               consent, downloads, clips, trims, stats and notes are in the full call page (stage chips only while it's processing), one tap away. */}

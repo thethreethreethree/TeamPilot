@@ -58,7 +58,7 @@ describe("call search export", () => {
   it("audits the filters and the count — never the rows", async () => {
     await get();
     const meta = vi.mocked(recordAudit).mock.calls[0]![1].meta as Record<string, unknown>;
-    expect(meta).toEqual({ filters: { q: "price" }, rows: 1, truncated: false });
+    expect(meta).toEqual({ filters: { q: "price" }, rows: 1, truncated: false, narrower: false });
     expect(JSON.stringify(meta)).not.toContain("pricey");
   });
 

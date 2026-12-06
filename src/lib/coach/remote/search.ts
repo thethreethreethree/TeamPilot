@@ -87,6 +87,8 @@ export type CallSearchResult =
   | { ok: false; status: 400 | 500 | 503; error: string };
 
 const MAX_ROWS = 200;
+/** rss-p16: with a filter applied after the read, how many pages of MAX_ROWS + 1 calls one search reads at most. */
+const SCAN_PAGES = 10;
 const MAX_HITS_PER_CALL = 5;
 const MISSING = new Set(["PGRST205", "42P01", "42703", "PGRST204"]);
 const OUTCOMES = new Set(["sold", "follow_up", "no_sale", "undecided"]);
@@ -472,114 +474,139 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
   }
 
   // 3. Calls, with every remaining filter, RLS-scoped.
-  let query = db
-    .from("coaching_sessions")
-    .select("id, agent_id, context, client_label, started_at, audio_started_at, outcome, audio_duration_seconds, ended_at")
-    .not("session_kind", "in", `(${NON_SALES_KINDS.join(",")})`)
-    .order("started_at", { ascending: false })
-    .limit(MAX_ROWS + 1);
-  if (restrictTo) {
-    if (restrictTo.size > READ_CAP) narrower = true;
-    query = query.in("id", [...restrictTo].slice(0, READ_CAP));
-  }
-  if (f.channel) query = query.eq("context", f.channel);
-  else if (f.remoteOnly) query = query.in("context", [...REMOTE_CONTEXTS]);
-  if (f.repId) query = query.eq("agent_id", f.repId);
-  if (f.outcome) query = query.eq("outcome", f.outcome);
-  if (f.from) query = query.gte("started_at", f.from);
-  if (f.to) query = query.lte("started_at", f.to);
-  if (f.endedAfter) query = query.gte("ended_at", f.endedAfter);
-  const { data: sessions, error: sErr } = await query;
-  if (sErr) {
-    console.error(`[callSearch] session read failed: ${sErr.message}`);
-    return { ok: false, status: 500, error: "The search failed." };
-  }
-  type S = { id: string; agent_id: string; context: string; client_label: string | null; started_at: string; audio_started_at: string | null; outcome: string | null; audio_duration_seconds: number | null; ended_at: string | null };
-  let rows = (sessions ?? []) as S[];
-  const truncated = rows.length > MAX_ROWS;
-  rows = rows.slice(0, MAX_ROWS);
-  if (rows.length === 0) return { ok: true, rows: [], truncated: false, narrower };
-
-  // 4. Scores and names for those calls.
-  const ids = rows.map((r) => String(r.id));
+  // rss-p16 (2026-12-06): the score, scorecard, length and stat filters are applied after this read, so with one of them
+  // set the calls are read a page at a time, newest first, until MAX_ROWS match or SCAN_PAGES pages are read — they
+  // used to apply only within the newest MAX_ROWS calls, so an older match was missed and "showing the newest 200" was
+  // said when fewer had matched. A scan that stops at its page limit with more calls left marks the search narrower.
   const wantTalk = f.talkMin !== undefined || f.talkMax !== undefined;
   // Phase 16a: the other conversation stats, from the same row as the talk share.
   const wantStats = wantTalk || f.monologueMinS !== undefined || f.interactivityMin !== undefined || f.interactivityMax !== undefined || f.patienceMinS !== undefined;
-  const [{ data: scores, error: scoreErr }, { data: people }, statsRead] = await Promise.all([
-    db.from("pitch_scores").select("session_id, total, rubric_version").in("session_id", ids),
-    db.from("profiles").select("id, full_name").in("id", [...new Set(rows.map((r) => String(r.agent_id)))]),
-    wantStats
-      ? db.from("session_interaction_stats").select("session_id, transcript_version, talk_ratio_time, longest_rep_monologue_ms, interactivity, patience_ms").in("session_id", ids)
-      : Promise.resolve({ data: [], error: null }),
-  ]);
-  // A failed score read can't satisfy a score or scorecard filter — said, never an empty list (review 2026-12-01).
-  if (scoreErr && (f.rubric || f.scoreMin !== undefined || f.scoreMax !== undefined)) {
-    console.error(`[callSearch] score read failed: ${scoreErr.message}`);
-    return { ok: false, status: 500, error: "The scorecard filter failed." };
-  }
-  if (statsRead.error) {
-    console.error(`[callSearch] stats read failed: ${statsRead.error.message}`);
-    return { ok: false, status: 500, error: "The talk-share filter failed." };
-  }
-  // The newest transcript version's stats per call — what the session page shows.
-  const nOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
-  const talkBySession = new Map<string, { v: number; ratio: number | null; monologueMs: number | null; interactivity: number | null; patienceMs: number | null }>();
-  for (const st of (statsRead.data ?? []) as Array<{ session_id: string; transcript_version: number; talk_ratio_time: number | string | null; longest_rep_monologue_ms?: number | string | null; interactivity?: number | string | null; patience_ms?: number | string | null }>) {
-    const k = String(st.session_id);
-    const prev = talkBySession.get(k);
-    if (!prev || st.transcript_version > prev.v) talkBySession.set(k, { v: st.transcript_version, ratio: nOrNull(st.talk_ratio_time), monologueMs: nOrNull(st.longest_rep_monologue_ms), interactivity: nOrNull(st.interactivity), patienceMs: nOrNull(st.patience_ms) });
-  }
-  const scoreBySession = new Map(((scores ?? []) as Array<{ session_id: string; total: number | string }>).map((s) => [String(s.session_id), Number(s.total)]));
-  const rubricBySession = new Map(((scores ?? []) as Array<{ session_id: string; rubric_version: string | null }>).map((s) => [String(s.session_id), s.rubric_version ?? null]));
-  const nameById = new Map(((people ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [String(p.id), p.full_name]));
+  const afterRead = wantStats || !!f.rubric || f.scoreMin !== undefined || f.scoreMax !== undefined || f.minMinutes !== undefined || f.maxMinutes !== undefined;
+  const PAGE = MAX_ROWS + 1;
+  const pages = afterRead ? SCAN_PAGES : 1;
+  if (restrictTo && restrictTo.size > READ_CAP) narrower = true;
+  const sessionsPage = (offset: number) => {
+    let query = db
+      .from("coaching_sessions")
+      .select("id, agent_id, context, client_label, started_at, audio_started_at, outcome, audio_duration_seconds, ended_at")
+      .not("session_kind", "in", `(${NON_SALES_KINDS.join(",")})`)
+      .order("started_at", { ascending: false })
+      .order("id") // a stable order across pages
+      .range(offset, offset + PAGE - 1);
+    if (restrictTo) query = query.in("id", [...restrictTo].slice(0, READ_CAP));
+    if (f.channel) query = query.eq("context", f.channel);
+    else if (f.remoteOnly) query = query.in("context", [...REMOTE_CONTEXTS]);
+    if (f.repId) query = query.eq("agent_id", f.repId);
+    if (f.outcome) query = query.eq("outcome", f.outcome);
+    if (f.from) query = query.gte("started_at", f.from);
+    if (f.to) query = query.lte("started_at", f.to);
+    if (f.endedAfter) query = query.gte("ended_at", f.endedAfter);
+    return query;
+  };
+  type S = { id: string; agent_id: string; context: string; client_label: string | null; started_at: string; audio_started_at: string | null; outcome: string | null; audio_duration_seconds: number | null; ended_at: string | null };
+
+  // 4. Scores and names for one page of calls, then the filters read from them.
+  const matchPage = async (rows: S[]) => {
+    const ids = rows.map((r) => String(r.id));
+    const [{ data: scores, error: scoreErr }, { data: people }, statsRead] = await Promise.all([
+      db.from("pitch_scores").select("session_id, total, rubric_version").in("session_id", ids),
+      db.from("profiles").select("id, full_name").in("id", [...new Set(rows.map((r) => String(r.agent_id)))]),
+      wantStats
+        ? db.from("session_interaction_stats").select("session_id, transcript_version, talk_ratio_time, longest_rep_monologue_ms, interactivity, patience_ms").in("session_id", ids)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    // A failed score read can't satisfy a score or scorecard filter — said, never an empty list (review 2026-12-01).
+    if (scoreErr && (f.rubric || f.scoreMin !== undefined || f.scoreMax !== undefined)) {
+      console.error(`[callSearch] score read failed: ${scoreErr.message}`);
+      return { ok: false as const, status: 500 as const, error: "The scorecard filter failed." };
+    }
+    if (statsRead.error) {
+      console.error(`[callSearch] stats read failed: ${statsRead.error.message}`);
+      return { ok: false as const, status: 500 as const, error: "The talk-share filter failed." };
+    }
+    // The newest transcript version's stats per call — what the session page shows.
+    const nOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+    const talkBySession = new Map<string, { v: number; ratio: number | null; monologueMs: number | null; interactivity: number | null; patienceMs: number | null }>();
+    for (const st of (statsRead.data ?? []) as Array<{ session_id: string; transcript_version: number; talk_ratio_time: number | string | null; longest_rep_monologue_ms?: number | string | null; interactivity?: number | string | null; patience_ms?: number | string | null }>) {
+      const k = String(st.session_id);
+      const prev = talkBySession.get(k);
+      if (!prev || st.transcript_version > prev.v) talkBySession.set(k, { v: st.transcript_version, ratio: nOrNull(st.talk_ratio_time), monologueMs: nOrNull(st.longest_rep_monologue_ms), interactivity: nOrNull(st.interactivity), patienceMs: nOrNull(st.patience_ms) });
+    }
+    const scoreBySession = new Map(((scores ?? []) as Array<{ session_id: string; total: number | string }>).map((s) => [String(s.session_id), Number(s.total)]));
+    const rubricBySession = new Map(((scores ?? []) as Array<{ session_id: string; rubric_version: string | null }>).map((s) => [String(s.session_id), s.rubric_version ?? null]));
+    const nameById = new Map(((people ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [String(p.id), p.full_name]));
+
+    const out: CallSearchRow[] = [];
+    for (const r of rows) {
+      const score = scoreBySession.get(String(r.id)) ?? null;
+      if (f.scoreMin !== undefined && (score === null || score < f.scoreMin)) continue;
+      if (f.scoreMax !== undefined && (score === null || score > f.scoreMax)) continue;
+      // Phase 16b: which scorecard scored it; an unscored call matches neither.
+      if (f.rubric) {
+        const v = rubricBySession.get(String(r.id));
+        if (!v) continue;
+        if ((v === REMOTE_RUBRIC_VERSION) !== (f.rubric === "remote")) continue;
+      }
+      // Phase 16a: length by the one length rule; an open-ended call has no known length and can't satisfy a length filter.
+      if (f.minMinutes !== undefined || f.maxMinutes !== undefined) {
+        const secs = conversationDurationSeconds(r.audio_duration_seconds, r.started_at, r.ended_at);
+        if (secs === null) continue;
+        if (f.minMinutes !== undefined && secs < f.minMinutes * 60) continue;
+        if (f.maxMinutes !== undefined && secs > f.maxMinutes * 60) continue;
+      }
+      if (f.monologueMinS !== undefined || f.interactivityMin !== undefined || f.interactivityMax !== undefined || f.patienceMinS !== undefined) {
+        const st = talkBySession.get(String(r.id));
+        if (f.monologueMinS !== undefined && (st?.monologueMs == null || st.monologueMs < f.monologueMinS * 1000)) continue;
+        if (f.interactivityMin !== undefined && (st?.interactivity == null || st.interactivity < f.interactivityMin)) continue;
+        if (f.interactivityMax !== undefined && (st?.interactivity == null || st.interactivity > f.interactivityMax)) continue;
+        if (f.patienceMinS !== undefined && (st?.patienceMs == null || st.patienceMs < f.patienceMinS * 1000)) continue;
+      }
+      if (wantTalk) {
+        const ratio = talkBySession.get(String(r.id))?.ratio ?? null;
+        if (ratio === null) continue; // no measured talk share — it cannot satisfy a talk filter
+        if (f.talkMin !== undefined && ratio * 100 < f.talkMin) continue;
+        if (f.talkMax !== undefined && ratio * 100 > f.talkMax) continue;
+      }
+      // Offsets from the recording's own clock (0300), as every other reader of a line's position.
+      const started = Date.parse(audioBaseIso(r.started_at, r.audio_started_at) ?? r.started_at);
+      out.push({
+        sessionId: String(r.id),
+        repId: String(r.agent_id),
+        repName: nameById.get(String(r.agent_id)) ?? null,
+        channel: r.context,
+        callLabel: r.client_label,
+        startedAt: r.started_at,
+        outcome: r.outcome,
+        score,
+        // Hit times become offsets into the call, so the session page can play from them.
+        hits: (hitsBySession.get(String(r.id)) ?? []).map((h) => ({ ...h, atMs: h.atMs === null ? null : Math.max(0, h.atMs - started) })),
+      });
+    }
+    return { ok: true as const, out };
+  };
 
   const out: CallSearchRow[] = [];
-  for (const r of rows) {
-    const score = scoreBySession.get(String(r.id)) ?? null;
-    if (f.scoreMin !== undefined && (score === null || score < f.scoreMin)) continue;
-    if (f.scoreMax !== undefined && (score === null || score > f.scoreMax)) continue;
-    // Phase 16b: which scorecard scored it; an unscored call matches neither.
-    if (f.rubric) {
-      const v = rubricBySession.get(String(r.id));
-      if (!v) continue;
-      if ((v === REMOTE_RUBRIC_VERSION) !== (f.rubric === "remote")) continue;
+  let truncated = false;
+  for (let page = 0; page < pages; page += 1) {
+    const { data: sessions, error: sErr } = await sessionsPage(page * PAGE);
+    if (sErr) {
+      console.error(`[callSearch] session read failed: ${sErr.message}`);
+      return { ok: false, status: 500, error: "The search failed." };
     }
-    // Phase 16a: length by the one length rule; an open-ended call has no known length and can't satisfy a length filter.
-    if (f.minMinutes !== undefined || f.maxMinutes !== undefined) {
-      const secs = conversationDurationSeconds(r.audio_duration_seconds, r.started_at, r.ended_at);
-      if (secs === null) continue;
-      if (f.minMinutes !== undefined && secs < f.minMinutes * 60) continue;
-      if (f.maxMinutes !== undefined && secs > f.maxMinutes * 60) continue;
+    const read = (sessions ?? []) as S[];
+    if (read.length === 0) break;
+    const m = await matchPage(read);
+    if (!m.ok) return m;
+    out.push(...m.out);
+    if (out.length > MAX_ROWS) {
+      truncated = true;
+      break;
     }
-    if (f.monologueMinS !== undefined || f.interactivityMin !== undefined || f.interactivityMax !== undefined || f.patienceMinS !== undefined) {
-      const st = talkBySession.get(String(r.id));
-      if (f.monologueMinS !== undefined && (st?.monologueMs == null || st.monologueMs < f.monologueMinS * 1000)) continue;
-      if (f.interactivityMin !== undefined && (st?.interactivity == null || st.interactivity < f.interactivityMin)) continue;
-      if (f.interactivityMax !== undefined && (st?.interactivity == null || st.interactivity > f.interactivityMax)) continue;
-      if (f.patienceMinS !== undefined && (st?.patienceMs == null || st.patienceMs < f.patienceMinS * 1000)) continue;
-    }
-    if (wantTalk) {
-      const ratio = talkBySession.get(String(r.id))?.ratio ?? null;
-      if (ratio === null) continue; // no measured talk share — it cannot satisfy a talk filter
-      if (f.talkMin !== undefined && ratio * 100 < f.talkMin) continue;
-      if (f.talkMax !== undefined && ratio * 100 > f.talkMax) continue;
-    }
-    // Offsets from the recording's own clock (0300), as every other reader of a line's position.
-    const started = Date.parse(audioBaseIso(r.started_at, r.audio_started_at) ?? r.started_at);
-    out.push({
-      sessionId: String(r.id),
-      repId: String(r.agent_id),
-      repName: nameById.get(String(r.agent_id)) ?? null,
-      channel: r.context,
-      callLabel: r.client_label,
-      startedAt: r.started_at,
-      outcome: r.outcome,
-      score,
-      // Hit times become offsets into the call, so the session page can play from them.
-      hits: (hitsBySession.get(String(r.id)) ?? []).map((h) => ({ ...h, atMs: h.atMs === null ? null : Math.max(0, h.atMs - started) })),
-    });
+    if (read.length < PAGE) break; // the last page
+    if (page === pages - 1 && afterRead) narrower = true; // stopped at the page limit with calls left unread
   }
-  return { ok: true, rows: out, truncated, narrower };
+  if (out.length === 0) return { ok: true, rows: [], truncated: false, narrower };
+  return { ok: true, rows: out.slice(0, MAX_ROWS), truncated, narrower };
 }
 
 /** CSV for the managers' export. Every cell quoted; a leading = + - @ is neutralised (spreadsheet formula injection). */

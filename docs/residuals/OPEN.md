@@ -822,13 +822,13 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
 - [ ] 2026-11-30 · rss-p15c · a customer share link made before the call was made private keeps working (moot while
       EXTERNAL_SHARING_ENABLED is unset — D11).
 - [x] 2026-11-30 · rss-p15d · door (in-person) session comments show #tags as plain text. KEPT ON PURPOSE 2026-12-06: a tag link opens call search, which covers phone and video calls only (runCallSearch maps comments through pitch_scores sessions), so a door tag link would find nothing — commentTags.ts's own rule is that a link always finds its comment. Revisit if search grows door sessions.
-- [ ] 2026-11-30 · rss-p16 · search's length, stat and scorecard filters apply within the newest calls it reads (its
+- [x] 2026-11-30 · rss-p16 · DONE 2026-12-06 (docs/tbc/2026-12-06-search-pages-and-next-call): with a score, scorecard, length or stat filter set, search reads calls a page at a time (newest first) until 200 match or 10 pages are read; stopping at the limit marks it narrower, and "showing the newest 200" is said only when more than 200 matched. Was: search's length, stat and scorecard filters apply within the newest calls it reads (its
       row cap), as the score and talk filters already did.
 - [ ] 2026-12-01 · rss-p17 · per-tracker filters inside one board and ramp time aren't built.
 - [ ] 2026-12-01 · rss-p18 · "handled" is the model's reading of each objection; no human check of a sample yet.
 - [ ] 2026-12-01 · rss-p18 review · "Read recent calls" guards double reads per server; two servers could each read
       one call once (the unique indexes keep the stored rows single; the cost is one extra AI read).
-- [ ] 2026-12-01 · pre-Zoom audit · after a call ends in Macro Mode, the only link out is "Back to recordings";
+- [x] 2026-12-01 · pre-Zoom audit · DONE 2026-12-06 (docs/tbc/2026-12-06-search-pages-and-next-call): the call's own rep gets "Start the next call" (to Today) beside it; a manager reviewing doesn't. Was: after a call ends in Macro Mode, the only link out is "Back to recordings";
       the next call starts from Today, one more tap away.
 - [x] 2026-12-01 · pre-Zoom review · the sentence in progress when the rep presses Stop (often the prospect's last
       answer) is dropped — FIXED 2026-12-01 on phone/video (stopPartialTurns: each side's partial becomes a final

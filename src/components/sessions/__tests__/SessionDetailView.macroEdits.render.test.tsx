@@ -73,6 +73,17 @@ describe("Macro Mode on: the call page (founder edits 2026-11-30)", () => {
     expect(screen.getByText("TRANSCRIPT")).toBeTruthy();
     expect(screen.getByText("Back to recordings").closest("a")?.getAttribute("href")).toBe("/dashboard/remote-sales/recordings");
   });
+  it("a finished call: its rep gets a direct way to the next call; a manager reviewing it doesn't (pre-Zoom audit)", async () => {
+    stub("ended");
+    const { SessionDetailView } = await import("../SessionDetailView");
+    const { unmount } = render(<SessionDetailView module="remote_sales" />);
+    expect((await screen.findByText("Start the next call")).closest("a")?.getAttribute("href")).toBe("/dashboard/remote-sales/today");
+    unmount();
+    viewer.id = "mgr1";
+    render(<SessionDetailView module="remote_sales" />);
+    expect(await screen.findByText("MACRO-TABS")).toBeTruthy();
+    expect(screen.queryByText("Start the next call")).toBeNull();
+  });
   it("Macro Mode off: a live call keeps the transcript and the panels as before", async () => {
     macro.on = false;
     stub("active");

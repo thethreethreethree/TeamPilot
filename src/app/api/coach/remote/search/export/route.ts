@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
     action: "session.export",
     objectType: "call_search",
     objectId: day,
-    meta: { filters: parsed.filters, rows: result.rows.length, truncated: result.truncated },
+    meta: { filters: parsed.filters, rows: result.rows.length, truncated: result.truncated, narrower: result.narrower === true }, // rss-p16: the scan stopped early
   });
   return new NextResponse(callSearchCsv(result.rows), {
     headers: {
