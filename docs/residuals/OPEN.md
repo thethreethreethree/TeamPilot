@@ -791,7 +791,7 @@ founder decision, 12 open and buildable now.
       open (contacts are readable through a call; accounts through a deal) — the page then says it isn't theirs.
 - [ ] 2026-11-30 · revenue-p12 review · erasing a contact (not an account) doesn't remove account or deal briefs that
       name them; briefs are erased by their calls, deals and accounts.
-- [ ] 2026-11-30 · revenue-p13c · the nightly record keeps each open deal's amount, stage and close date from 0413 on;
+- [x] 2026-11-30 · revenue-p13c · CLOSED, NOT BUILT 2026-12-06: the past pipeline is already read back from the source of truth — Pipeline → Forecast's "What changed" (this or last week) and its 8-week open-value trend replay each deal's events (prospects/changes, openValueAt; §3.1). A second read-back from the nightly copy would be two answers to one question that could drift (§2.2); the copy keeps serving stage conversion. Production then: 7 nights of rows with stage, amount and close date, 1 company [OBSERVED, read-only counts]. Was: the nightly record keeps each open deal's amount, stage and close date from 0413 on;
       no screen reads a past day's pipeline back yet (it needs weeks of rows first).
 
 ## Filed by the pre-Zoom audit (2026-12-01): residuals from RSS phases 14–18 and both founder-edit batches
