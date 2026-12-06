@@ -98,6 +98,8 @@ type P = {
    * another tool (0438). Counts against "gone quiet" like a call. Undefined = not read (older callers): calls only.
    */
   lastReplyAt?: string | null;
+  /** 0440: the last meeting held that another tool logged (0438). Clears a missed booked call like a call does. */
+  lastMeetingAt?: string | null;
   createdAt: string;
   nextTodo: { due: string | null } | null;
   /** dealSentiment.ts — the last call's net customer sentiment, when read. */
@@ -131,7 +133,7 @@ export function dealRisk(p: P, today: string, limits: RiskLimits = DEFAULT_RISK_
   const reasons: RiskReason[] = [];
   const todayMs = Date.parse(`${today}T12:00:00Z`);
   if (!p.nextCallDate) reasons.push("no_next_call");
-  else if (p.nextCallDate < today && !(p.lastCallAt && dayOf(p.lastCallAt) >= p.nextCallDate)) reasons.push("missed_next_call");
+  else if (p.nextCallDate < today && ![p.lastCallAt, p.lastMeetingAt ?? null].some((t) => t && dayOf(t) >= p.nextCallDate!)) reasons.push("missed_next_call");
   const contact = lastContactAt(p);
   const quiet = contact
     ? todayMs - Date.parse(contact) > limits.quietDays * DAY

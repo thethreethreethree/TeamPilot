@@ -57,6 +57,8 @@ type Prospect = {
   lastCallAt: string | null;
   /** 0439: the customer's last reply outside a call; dealRisk counts it against "gone quiet". */
   lastReplyAt?: string | null;
+  /** 0440: the last meeting held another tool logged; clears a missed booked call. */
+  lastMeetingAt?: string | null;
   callCount: number;
   createdAt: string;
   openTodos: number;

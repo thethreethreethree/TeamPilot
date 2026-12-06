@@ -32,6 +32,8 @@ export type ProspectRow = {
   lastCallAt: string | null;
   /** 0439: the customer's last reply outside a call (email/message received, meeting held); null = none logged. */
   lastReplyAt: string | null;
+  /** 0440: the last meeting held another tool logged; null = none. */
+  lastMeetingAt: string | null;
   callCount: number;
   createdAt: string;
   openTodos: number;
@@ -60,6 +62,7 @@ type CurrentRow = {
   next_call_time?: string | null;
   account_id?: string | null;
   last_reply_at?: string | null;
+  last_meeting_at?: string | null;
 };
 type TaskRow = { id: string; title: string; status: string | null; due_date: string | null };
 
@@ -80,6 +83,7 @@ function toRow(r: CurrentRow, todos: TaskRow[]): ProspectRow {
     nextCallTime: r.next_call_time ?? null,
     lastCallAt: r.last_call_at,
     lastReplyAt: r.last_reply_at ?? null,
+    lastMeetingAt: r.last_meeting_at ?? null,
     callCount: Number(r.call_count) || 0,
     createdAt: r.created_at,
     openTodos: open.length,
@@ -105,7 +109,7 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
     (from, to) => {
       let q = pin(db
         .from("remote_prospects_current")
-        .select("id, rep_id, name, organization, status, stage_label, amount, next_call_date, last_call_at, call_count, created_at, source, close_date, next_call_time, account_id, last_reply_at"))
+        .select("id, rep_id, name, organization, status, stage_label, amount, next_call_date, last_call_at, call_count, created_at, source, close_date, next_call_time, account_id, last_reply_at, last_meeting_at"))
         .order("created_at", { ascending: false })
         .order("id", { ascending: false });
       if (repId) q = q.eq("rep_id", repId);

@@ -30,4 +30,5 @@
 | E27 | Shared flows (F24.6) | 0436 a personal flow's owner shares it with teammates (append-only); 0437 a flow stays readable to whoever has people in it, new enrolments need a company, own or shared flow |
 | E28 | Digital interactions (F4.7) | 0438 key scope `activities`; `POST /api/v1/activities` logs an email, message or meeting from another tool on a deal (facts only, hashed external id); shown on the account timeline |
 | E29 | Replies count against "gone quiet" | 0439 `remote_prospects_current.last_reply_at` (email/message received, meeting held); dealRisk and the gone-quiet agents count the later of last call and last reply |
+| E29b | A logged meeting clears a missed booked call | 0440 `remote_prospects_current.last_meeting_at`; dealRisk's missed_next_call counts a meeting held on or after the booked date |
 | later | Auto email (needs E1 in 00), dialer (E4 in 00), CRM sync | — |

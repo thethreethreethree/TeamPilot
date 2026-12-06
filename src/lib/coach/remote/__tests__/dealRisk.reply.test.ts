@@ -33,4 +33,11 @@ describe("gone quiet · replies (0439)", () => {
   it("the warning says replies count", () => {
     expect(riskWords().gone_quiet).toMatch(/^No call or reply in \d+\+ days$/);
   });
+  it("a meeting held on or after the booked date clears 'missed next call' (0440); a reply or an earlier meeting doesn't", () => {
+    const booked = { nextCallDate: "2026-11-20", lastCallAt: "2026-11-10T15:00:00Z" };
+    expect(dealRisk(p(booked), TODAY).reasons).toContain("missed_next_call");
+    expect(dealRisk(p({ ...booked, lastMeetingAt: "2026-11-20T16:00:00Z" }), TODAY).reasons).not.toContain("missed_next_call");
+    expect(dealRisk(p({ ...booked, lastMeetingAt: "2026-11-19T16:00:00Z" }), TODAY).reasons).toContain("missed_next_call");
+    expect(dealRisk(p({ ...booked, lastReplyAt: "2026-11-21T16:00:00Z" }), TODAY).reasons).toContain("missed_next_call");
+  });
 });

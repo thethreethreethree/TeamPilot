@@ -27,6 +27,7 @@ const p = (id: string, over: Partial<ProspectRow> = {}): ProspectRow => ({
   nextCallTime: null,
   lastCallAt: null,
   lastReplyAt: null,
+  lastMeetingAt: null,
   callCount: 0,
   createdAt: "2026-11-01T00:00:00Z",
   openTodos: 0,
