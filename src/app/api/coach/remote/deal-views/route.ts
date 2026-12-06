@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { BOARD_COLUMNS } from "@/lib/coach/remote/revenue/dealBoard";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -21,6 +22,8 @@ const Filters = z.object({
   minAmount: z.number().nonnegative().max(1e12).optional(),
   maxAmount: z.number().nonnegative().max(1e12).optional(),
   q: z.string().max(80).optional(),
+  // R15b: the columns the tab hides (dealBoard.BOARD_COLUMNS); unknown names are refused, not stored.
+  hide: z.array(z.enum(BOARD_COLUMNS)).max(BOARD_COLUMNS.length).optional(),
 }).strict();
 const Body = z.union([
   z.object({ name: z.string().trim().min(1).max(40), filters: Filters }),

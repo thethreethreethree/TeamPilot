@@ -59,4 +59,41 @@ describe("DealBoard", () => {
     expect(screen.getByText("Small")).toBeTruthy();
     expect(screen.getByText("Unpriced")).toBeTruthy();
   });
+  it("R15b: Columns hides a column's header and cells; Clear and a ready-made view keep it hidden; Save view keeps the columns", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") posts.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ views: [] }));
+    }));
+    render(
+      <DealBoard
+        deals={[deal({ id: "a", name: "Alpha", nextTodo: { title: "Send pricing", due: null } })]}
+        stages={null} canEditStages={false} onStagesSaved={() => {}} onOpen={() => {}} repName={null} today={T}
+      />,
+    );
+    const heads = () => screen.getAllByRole("columnheader").map((h) => h.textContent);
+    expect(heads()).toContain("To do");
+    expect(screen.getByText("Send pricing")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
+    fireEvent.click(screen.getByLabelText("To do"));
+    expect(heads()).not.toContain("To do");
+    expect(screen.queryByText("Send pricing")).toBeNull();
+    expect(screen.getByRole("button", { name: "Columns (1 hidden)" })).toBeTruthy();
+    // The group header still spans every shown column.
+    // The group header spans the deal column plus the 7 still shown.
+    expect(screen.getAllByRole("columnheader").find((h) => h.getAttribute("colspan"))?.getAttribute("colspan")).toBe("8");
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(heads()).not.toContain("To do");
+    fireEvent.click(screen.getAllByRole("button", { pressed: false }).find((b) => b.closest("[aria-label='Ready-made views']"))!);
+    expect(screen.getByRole("button", { name: "Columns (1 hidden)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(heads()).not.toContain("To do");
+    fireEvent.change(screen.getByLabelText("View name"), { target: { value: "Lean" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save view" }));
+    await vi.waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]).toMatchObject({ name: "Lean", filters: { hide: ["todo"] } });
+    fireEvent.click(screen.getByLabelText("To do"));
+    expect(heads()).toContain("To do");
+    expect(screen.getByRole("button", { name: "Columns" })).toBeTruthy();
+  });
 });

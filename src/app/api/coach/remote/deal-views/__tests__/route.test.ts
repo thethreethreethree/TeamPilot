@@ -27,6 +27,12 @@ describe("saved deal views", () => {
     expect((await post({ name: "X", filters: { minAmount: -1 } })).status).toBe(400);
     expect((await post({ name: "X", filters: { maxAmount: "lots" } })).status).toBe(400);
   });
+  it("R15b: a view keeps the columns it hides; an unknown column is refused", async () => {
+    expect((await post({ name: "Lean", filters: { hide: ["contacts", "todo"] } })).status).toBe(200);
+    expect(st.rows.at(-1)).toMatchObject({ filters: { hide: ["contacts", "todo"] } });
+    expect((await post({ name: "X", filters: { hide: ["deal"] } })).status).toBe(400);
+    expect((await post({ name: "X", filters: { hide: "todo" } })).status).toBe(400);
+  });
   it("removing is a new row", async () => {
     await post({ name: "Old", removed: true });
     expect(st.rows).toEqual([{ company_id: "co1", user_id: "u1", name: "Old", filters: {}, removed: true }]);

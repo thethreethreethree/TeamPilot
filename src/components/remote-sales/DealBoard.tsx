@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, BookOpen, Bookmark, Plus, Settings2, Trash2, X } from "lucide-react";
 import { parseElements, type Element } from "@/lib/coach/remote/revenue/playbook";
-import { BOARD_RECIPES, sameFilters, byStage, filterDeals, rollUp, type BoardDeal, type BoardFilters, type ClosePeriod, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
+import { BOARD_COLUMNS, BOARD_RECIPES, COLUMN_WORDS, sameFilters, byStage, filterDeals, rollUp, visibleColumns, type BoardColumn, type BoardDeal, type BoardFilters, type ClosePeriod, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
 import { dealRisk } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { WarningLimitsEditor } from "@/components/remote-sales/WarningLimitsEditor";
@@ -14,6 +14,8 @@ import { WarningLimitsEditor } from "@/components/remote-sales/WarningLimitsEdit
  * status, stage, close period, account, risk and words; rolled up per stage in the company's order; one row per deal
  * with its account, stage, amount, close date, last and next call, contacts, risk and next to-do. A row opens the deal
  * in the list. Saved views are yours alone. A manager or admin sets the company's stages here.
+ * R15b (F20.1 "columns"): Columns hides or shows any column but the deal's; a saved view keeps its columns. Hiding a
+ * column is not a filter — Clear and the ready-made views keep the columns you chose.
  */
 const CLOSE_WORDS: Record<ClosePeriod, string> = {
   overdue: "Close date passed", this_month: "Closing this month", next_month: "Closing next month",
@@ -89,7 +91,18 @@ export function DealBoard({
   const risk0 = useRiskLimits();
   const shown = useMemo(() => filterDeals(deals, f, today, risk0.limits), [deals, f, today, risk0.limits]);
   const withPlaybook = deals.some((d) => d.playbook?.length);
-  const cols = withPlaybook ? 10 : 9;
+  const shownCols = visibleColumns(f.hide, withPlaybook);
+  const on = (c: BoardColumn) => shownCols.includes(c);
+  const cols = 1 + shownCols.length;
+  const [pickCols, setPickCols] = useState(false);
+  const toggleCol = (c: BoardColumn) =>
+    setF((cur) => {
+      const h = new Set(cur.hide ?? []);
+      if (h.has(c)) h.delete(c);
+      else h.add(c);
+      const hide = BOARD_COLUMNS.filter((x) => h.has(x));
+      return { ...cur, hide: hide.length ? hide : undefined };
+    });
   const total = rollUp(shown);
   // "All" lists the open deals by stage, then the closed ones under Closed Won / Closed Lost — byStage keeps open deals
   // only, so before (review 2026-12-01) "All" counted the closed deals in its total but never listed them.
@@ -122,7 +135,7 @@ export function DealBoard({
     setSaving(true);
     setMsg(null);
     try {
-      const body = removed ? { name: removed, removed: true } : { name: viewName.trim(), filters: Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined && v !== "")) };
+      const body = removed ? { name: removed, removed: true } : { name: viewName.trim(), filters: Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0))) };
       const r = await fetch("/api/coach/remote/deal-views", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that view.");
@@ -168,8 +181,23 @@ export function DealBoard({
         <input aria-label="Amount at least" inputMode="numeric" value={f.minAmount ?? ""} onChange={(e) => setAmount("minAmount", e.currentTarget.value)} placeholder="Amount from" className={`${field} w-24`} />
         <input aria-label="Amount at most" inputMode="numeric" value={f.maxAmount ?? ""} onChange={(e) => setAmount("maxAmount", e.currentTarget.value)} placeholder="to" className={`${field} w-20`} />
         <input aria-label="Search deals" value={f.q ?? ""} onChange={(e) => set("q", e.currentTarget.value)} placeholder="Search deals or accounts" className={`${field} min-w-0 flex-1`} />
-        <button type="button" onClick={() => setF({ status: "open" })} className="px-1 text-[11px] text-muted hover:text-primary">Clear</button>
+        <button type="button" onClick={() => setF((cur) => ({ status: "open", hide: cur.hide }))} className="px-1 text-[11px] text-muted hover:text-primary">Clear</button>
+        <button type="button" aria-expanded={pickCols} onClick={() => setPickCols((v) => !v)} className="px-1 text-[11px] text-secondary hover:text-primary">
+          Columns{f.hide?.length ? ` (${f.hide.length} hidden)` : ""}
+        </button>
       </div>
+      {pickCols && (
+        <fieldset className="flex flex-wrap items-center gap-3 rounded-xl border border-default bg-surface p-2 text-xs">
+          <legend className="sr-only">Columns shown</legend>
+          <span className="text-[11px] text-muted">Show:</span>
+          {BOARD_COLUMNS.filter((c) => c !== "playbook" || withPlaybook).map((c) => (
+            <label key={c} className="inline-flex items-center gap-1 text-secondary">
+              <input type="checkbox" checked={!(f.hide ?? []).includes(c)} onChange={() => toggleCol(c)} /> {COLUMN_WORDS[c]}
+            </label>
+          ))}
+          <span className="text-[11px] text-muted">Save a view to keep these columns.</span>
+        </fieldset>
+      )}
 
       {/* RSS Phase 17a (Gong F20.13): views that come with the product — the board's own filters, one tap each. */}
       <div className="flex flex-wrap items-center gap-2 text-xs" role="group" aria-label="Ready-made views">
@@ -182,7 +210,7 @@ export function DealBoard({
               type="button"
               title={r.why}
               aria-pressed={on}
-              onClick={() => setF({ ...r.filters })}
+              onClick={() => setF((cur) => ({ ...r.filters, hide: cur.hide }))}
               className={`rounded-full border px-2.5 py-0.5 ${on ? "border-brand bg-brand/10 font-medium text-primary" : "border-default text-secondary hover:text-primary"}`}
             >
               {r.name}
@@ -239,15 +267,9 @@ export function DealBoard({
             <thead>
               <tr className="border-b border-default text-[10px] uppercase tracking-wide text-muted">
                 <th className="px-3 py-2 font-medium">Deal</th>
-                <th className="px-3 py-2 font-medium">Account</th>
-                <th className="px-3 py-2 text-right font-medium">Amount</th>
-                <th className="px-3 py-2 font-medium">Close</th>
-                <th className="px-3 py-2 font-medium">Last call</th>
-                <th className="px-3 py-2 font-medium">Next call</th>
-                <th className="px-3 py-2 text-right font-medium">Contacts</th>
-                <th className="px-3 py-2 font-medium">Risk</th>
-                {withPlaybook && <th className="px-3 py-2 font-medium">Playbook</th>}
-                <th className="px-3 py-2 font-medium">To do</th>
+                {shownCols.map((c) => (
+                  <th key={c} className={`px-3 py-2 font-medium${c === "amount" || c === "contacts" ? " text-right" : ""}`}>{COLUMN_WORDS[c]}</th>
+                ))}
               </tr>
             </thead>
             {groups.map((g) => {
@@ -272,23 +294,23 @@ export function DealBoard({
                           <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(d.id); }} className="text-left font-medium text-primary hover:underline">{d.name ?? "Unnamed deal"}</button>
                           {repName && <span className="block text-[11px] text-muted">{repName(d.repId) ?? ""}</span>}
                         </td>
-                        <td className="px-3 py-2">
+                        {on("account") && <td className="px-3 py-2">
                           {d.accountId ? <Link onClick={(e) => e.stopPropagation()} href={`/dashboard/remote-sales/accounts/${d.accountId}`} className="text-primary hover:underline">{d.accountName}</Link> : <span className="text-muted">—</span>}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-primary">{d.amount !== null ? money(d.amount) : "—"}</td>
-                        <td className={`px-3 py-2 ${overdueClose ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>{short(d.closeDate)}</td>
-                        <td className="px-3 py-2 text-secondary">{short(d.lastCallAt)}</td>
+                        </td>}
+                        {on("amount") && <td className="px-3 py-2 text-right tabular-nums text-primary">{d.amount !== null ? money(d.amount) : "—"}</td>}
+                        {on("close") && <td className={`px-3 py-2 ${overdueClose ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>{short(d.closeDate)}</td>}
+                        {on("lastCall") && <td className="px-3 py-2 text-secondary">{short(d.lastCallAt)}</td>}
                         {/* The booked time too (0325), now the Board stands in for the List (founder edits 2026-12-01). */}
-                        <td className="px-3 py-2 text-secondary">{short(d.nextCallDate)}{d.nextCallDate && (d as { nextCallTime?: string | null }).nextCallTime ? ` · ${clockOf((d as { nextCallTime?: string | null }).nextCallTime!)}` : ""}</td>
-                        <td className="px-3 py-2 text-right tabular-nums text-secondary">{d.contacts ?? 0}</td>
-                        <td className="px-3 py-2">
+                        {on("nextCall") && <td className="px-3 py-2 text-secondary">{short(d.nextCallDate)}{d.nextCallDate && (d as { nextCallTime?: string | null }).nextCallTime ? ` · ${clockOf((d as { nextCallTime?: string | null }).nextCallTime!)}` : ""}</td>}
+                        {on("contacts") && <td className="px-3 py-2 text-right tabular-nums text-secondary">{d.contacts ?? 0}</td>}
+                        {on("risk") && <td className="px-3 py-2">
                           {risk.level === "ok" ? <span className="text-muted">—</span> : (
                             <span title={risk.reasons.map((x) => risk0.words[x]).join(" · ")} className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${risk.level === "at_risk" ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-base text-secondary"}`}>
                               <AlertCircle className="h-3 w-3" aria-hidden /> {risk.level === "at_risk" ? "At risk" : "Watch"}
                             </span>
                           )}
-                        </td>
-                        {withPlaybook && (
+                        </td>}
+                        {on("playbook") && (
                           <td className="px-3 py-2">
                             <span className="inline-flex gap-0.5" aria-label={(d.playbook ?? []).map((x) => `${x.name}: ${x.state.replace("_", " ")}`).join(", ")}>
                               {(d.playbook ?? []).map((x, k) => (
@@ -297,7 +319,7 @@ export function DealBoard({
                             </span>
                           </td>
                         )}
-                        <td className="px-3 py-2 text-secondary">{d.nextTodo?.title ? `${d.nextTodo.title}${d.nextTodo.due ? ` (${short(d.nextTodo.due)})` : ""}` : "—"}</td>
+                        {on("todo") && <td className="px-3 py-2 text-secondary">{d.nextTodo?.title ? `${d.nextTodo.title}${d.nextTodo.due ? ` (${short(d.nextTodo.due)})` : ""}` : "—"}</td>}
                       </tr>
                     );
                   })}

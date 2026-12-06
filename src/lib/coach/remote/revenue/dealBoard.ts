@@ -31,6 +31,21 @@ export type BoardDeal = {
 };
 
 export type ClosePeriod = "overdue" | "this_month" | "next_month" | "this_quarter" | "next_quarter" | "none";
+/**
+ * Revenue line 15 (R15b, Gong F20.1 "columns"): the board's optional columns. The deal's own column is always shown.
+ * A tab stores the columns it HIDES, so a tab saved before a column existed still shows that column.
+ */
+export const BOARD_COLUMNS = ["account", "amount", "close", "lastCall", "nextCall", "contacts", "risk", "playbook", "todo"] as const;
+export type BoardColumn = (typeof BOARD_COLUMNS)[number];
+export const COLUMN_WORDS: Record<BoardColumn, string> = {
+  account: "Account", amount: "Amount", close: "Close", lastCall: "Last call", nextCall: "Next call", contacts: "Contacts", risk: "Risk", playbook: "Playbook", todo: "To do",
+};
+/** The columns shown, in board order: every column not hidden; the playbook column only when some deal has a playbook. Pure. */
+export function visibleColumns(hide: readonly string[] | undefined, withPlaybook: boolean): BoardColumn[] {
+  const h = new Set(hide ?? []);
+  return BOARD_COLUMNS.filter((c) => !h.has(c) && (c !== "playbook" || withPlaybook));
+}
+
 export type BoardFilters = {
   status?: StageKind;
   stage?: string; // a stage name, or "(none)" for deals with no stage
@@ -41,6 +56,8 @@ export type BoardFilters = {
   minAmount?: number;
   maxAmount?: number;
   q?: string;
+  /** R15b: the columns this tab hides (not a filter: no deal is left out because of it). */
+  hide?: BoardColumn[];
 };
 
 /** The months a period covers, as YYYY-MM, from `today` (YYYY-MM-DD). */
@@ -145,6 +162,7 @@ export const BOARD_RECIPES: ReadonlyArray<{ id: string; name: string; why: strin
 
 /** Two filter sets name the same view: the same non-empty values, whatever the key order. */
 export function sameFilters(a: BoardFilters, b: BoardFilters): boolean {
-  const norm = (x: BoardFilters) => Object.entries(x).filter(([, v]) => v !== undefined && v !== "").sort(([k1], [k2]) => (k1 < k2 ? -1 : 1));
+  // Hidden columns change what is shown about each deal, not which deals: a ready-made view stays lit whatever columns you hide.
+  const norm = (x: BoardFilters) => Object.entries(x).filter(([k, v]) => k !== "hide" && v !== undefined && v !== "").sort(([k1], [k2]) => (k1 < k2 ? -1 : 1));
   return JSON.stringify(norm(a)) === JSON.stringify(norm(b));
 }
