@@ -15,6 +15,12 @@ describe("matchSpeaker", () => {
     expect(matchSpeaker("Jose Ruiz", cs)?.id).toBe("c2");
     expect(matchSpeaker("Dana Lee.", cs)?.id).toBe("c1");
   });
+  it("allowed: an apostrophe joins a name (straight or curly), a hyphen separates", () => {
+    const irish = [{ id: "o1", name: "Sean OBrien" }, { id: "o2", name: "Ann Lee-Smith" }];
+    expect(matchSpeaker("Sean O'Brien", irish)?.id).toBe("o1");
+    expect(matchSpeaker("sean o’brien", irish)?.id).toBe("o1");
+    expect(matchSpeaker("Ann Lee Smith", irish)?.id).toBe("o2");
+  });
   it("allowed: a single word that is exactly one contact's first name", () => {
     expect(matchSpeaker("Dana", cs)?.id).toBe("c1");
   });

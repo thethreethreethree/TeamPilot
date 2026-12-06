@@ -14,6 +14,8 @@ const norm = (s: string) =>
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
+    // An apostrophe joins a name ("O'Brien" = "OBrien"); any other punctuation separates words ("Lee-Smith" = "Lee Smith").
+    .replace(/['’ʼ]/g, "")
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
