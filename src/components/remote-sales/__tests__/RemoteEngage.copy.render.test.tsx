@@ -73,3 +73,37 @@ describe("Engage — copy the manager (F24.3)", () => {
     expect((posts[1]!.steps as Array<Record<string, unknown>>)[0]).not.toHaveProperty("copy");
   });
 });
+
+describe("Engage — AI draft of an email step (E32, F24.1)", () => {
+  const serveDraft = (draftRes: Record<string, unknown>, status = 200) => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("/engage/draft")) return new Response(JSON.stringify(draftRes), { status });
+      if (init?.method === "POST") return new Response(JSON.stringify({ ok: true }));
+      return new Response(JSON.stringify(u.includes("/enrolments") ? { items: [item({})], outcomes: [], viewerId: "me" } : { flows: [] }));
+    }));
+  };
+  it("allowed: the draft replaces the text, is editable, and is what Open in email sends", async () => {
+    serveDraft({ draft: "Hi Dana,\nAs agreed, Tuesday.", citations: [], sessionId: "s1" });
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByText("Draft from the last call"));
+    const box = (await screen.findByLabelText("Email draft")) as HTMLTextAreaElement;
+    expect(box.value).toBe("Hi Dana,\nAs agreed, Tuesday.");
+    fireEvent.change(box, { target: { value: "Hi Dana, see you Tuesday." } });
+    expect(screen.getByText("Open in email").closest("a")!.getAttribute("href")).toContain(`body=${encodeURIComponent("Hi Dana, see you Tuesday.")}`);
+    fireEvent.click(screen.getByText("Use the flow's text instead"));
+    expect(screen.getByText("Open in email").closest("a")!.getAttribute("href")).toContain("body=Hello");
+  });
+  it("refused: suppressed or an error is said; the flow's text stays", async () => {
+    serveDraft({ draft: null, suppressed: true });
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByText("Draft from the last call"));
+    expect(await screen.findByText(/switched off for this account/)).toBeTruthy();
+    expect(screen.queryByLabelText("Email draft")).toBeNull();
+    cleanup();
+    serveDraft({ error: "No call on this deal yet — a draft is written from the deal's last call." }, 409);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByText("Draft from the last call"));
+    expect(await screen.findByText(/No call on this deal yet/)).toBeTruthy();
+  });
+});

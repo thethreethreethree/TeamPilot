@@ -119,7 +119,31 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
   const [note, setNote] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // E32 (F24.1): an AI draft of this email from the deal's newest call. It replaces the flow's text only on this screen,
+  // for the rep to read and change; nothing is sent or saved.
+  const [draft, setDraft] = useState<string | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const [draftNote, setDraftNote] = useState<string | null>(null);
   const s = item.step;
+  const writeDraft = async () => {
+    setDrafting(true);
+    setDraftNote(null);
+    try {
+      const r = await fetch("/api/coach/remote/engage/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enrolmentId: item.enrolmentId }) });
+      const j = (await r.json().catch(() => ({}))) as { draft?: string | null; suppressed?: boolean; error?: string };
+      if (!r.ok) setDraftNote(j.error ?? "Couldn't write a draft — try again.");
+      else if (j.suppressed || !j.draft) setDraftNote("Coaching answers are switched off for this account right now.");
+      else {
+        setDraft(j.draft);
+        setCopied(false);
+      }
+    } catch {
+      setDraftNote("Couldn't write a draft — try again.");
+    } finally {
+      setDrafting(false);
+    }
+  };
+  const bodyText = draft ?? s?.text ?? "";
   const act = async (kind: string, extra: Record<string, unknown> = {}) => {
     setBusy(true);
     setErr(null);
@@ -137,7 +161,7 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
     }
   };
   const cc = item.copy?.email ? `${item.copy.how}=${encodeURIComponent(item.copy.email)}&` : "";
-  const mailto = s?.kind === "email" && item.contactEmail ? `mailto:${encodeURIComponent(item.contactEmail)}?${cc}subject=${encodeURIComponent(s.subject)}&body=${encodeURIComponent(s.text)}` : null;
+  const mailto = s?.kind === "email" && item.contactEmail ? `mailto:${encodeURIComponent(item.contactEmail)}?${cc}subject=${encodeURIComponent(s.subject)}&body=${encodeURIComponent(bodyText)}` : null;
   const copyWord = item.copy?.how === "bcc" ? "BCC" : "CC";
   return (
     <li className={`rounded-xl border bg-surface p-3 text-xs ${item.overdue && item.state === "active" ? "border-amber-500/50" : "border-default"}`}>
@@ -153,14 +177,26 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
         </span>
         <span className={`text-[11px] ${item.overdue && item.state === "active" ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>{item.state === "paused" ? "Paused" : item.snoozedUntil ? `Snoozed until ${when(item.snoozedUntil)}` : `Due ${when(item.dueAt)}`}</span>
       </div>
-      {s?.text && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-base p-2 text-secondary">{s.text}</p>}
+      {draft !== null ? (
+        <div className="mt-2 space-y-1">
+          <p className="text-[11px] text-muted">AI draft from the deal&apos;s last call — read it and change anything before sending.</p>
+          <textarea value={draft} onChange={(e) => setDraft(e.currentTarget.value)} rows={7} maxLength={4000} aria-label="Email draft" className={`${field} w-full`} />
+          <button type="button" onClick={() => setDraft(null)} className="text-[11px] text-secondary hover:text-primary">Use the flow&apos;s text instead</button>
+        </div>
+      ) : (
+        s?.text && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-base p-2 text-secondary">{s.text}</p>
+      )}
       {item.state === "active" && s && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {s.kind === "email" && (
             <>
               {mailto ? <a href={mailto} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary"><Mail className="h-3.5 w-3.5" aria-hidden /> Open in email</a> : <span className="text-[11px] text-muted">No email address on this contact — add one on the deal.</span>}
-              <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(`${s.subject}\n\n${s.text}`); setCopied(true); } catch { setErr("Couldn't copy — select the text above instead."); } }} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary"><Copy className="h-3.5 w-3.5" aria-hidden /> {copied ? "Copied" : "Copy"}</button>
+              <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(`${s.subject}\n\n${bodyText}`); setCopied(true); } catch { setErr("Couldn't copy — select the text above instead."); } }} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary"><Copy className="h-3.5 w-3.5" aria-hidden /> {copied ? "Copied" : "Copy"}</button>
               <button type="button" disabled={busy} onClick={() => void act("complete_step")} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">Mark sent</button>
+              {draft === null && (
+                <button type="button" disabled={drafting} onClick={() => void writeDraft()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">{drafting ? "Drafting…" : "Draft from the last call"}</button>
+              )}
+              {draftNote && <span className="w-full text-[11px] text-amber-700 dark:text-amber-300">{draftNote}</span>}
               {item.copy && (
                 <span className={`w-full text-[11px] ${item.copy.email ? "text-muted" : "text-amber-700 dark:text-amber-300"}`}>
                   {item.copy.email ? `${copyWord}s the rep's manager (${item.copy.email}).` : item.copy.failed ? `Couldn't look up the manager's email — add them to ${copyWord} yourself.` : `This step ${copyWord}s the rep's manager, but no manager email is set — set the manager under Team, or add them yourself.`}

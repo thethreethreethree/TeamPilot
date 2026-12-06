@@ -35,4 +35,5 @@
 | E28d | Activities for AI assistants | MCP `get_deal` returns the deal's latest logged emails, messages and meetings and its last reply / last meeting |
 | E30 | Copy the manager on flow emails (F24.3, other half) | Flow editor: an email step can CC or BCC my manager; Today fills it in Open in email, or says why it can't (0441) |
 | E31 | Company prompts in Ask (F27.8 skills) | A call's Prompt library: "Your company" lists the instructions managers saved as on-demand agents; picking one fills the box |
+| E32 | AI draft of a flow email (F24.1 manual email) | Today: "Draft from the last call" writes the step's email from the deal's newest call; the rep edits it before Open in email |
 | later | Auto email (needs E1 in 00), dialer (E4 in 00), CRM sync | — |
