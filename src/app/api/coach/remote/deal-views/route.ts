@@ -18,6 +18,8 @@ const Filters = z.object({
   close: z.enum(["overdue", "this_month", "next_month", "this_quarter", "next_quarter", "none"]).optional(),
   accountId: z.string().uuid().optional(),
   risk: z.enum(["at_risk", "watch", "ok", "flagged"]).optional(),
+  minAmount: z.number().nonnegative().max(1e12).optional(),
+  maxAmount: z.number().nonnegative().max(1e12).optional(),
   q: z.string().max(80).optional(),
 }).strict();
 const Body = z.union([

@@ -35,6 +35,15 @@ describe("filters", () => {
     expect(ids(filterDeals([a, b, c], { stage: "demo" }, T))).toEqual(["a"]);
     expect(ids(filterDeals([a, b, c], { stage: "(none)" }, T))).toEqual(["c"]);
   });
+  it("amount range is inclusive; with a bound set, a deal with no amount is left out; no bound keeps everyone", () => {
+    const big = deal({ id: "big", amount: 50_000 }), mid = deal({ id: "mid", amount: 10_000 }), none = deal({ id: "none", amount: null });
+    const all = [big, mid, none];
+    expect(ids(filterDeals(all, { minAmount: 10_000 }, T))).toEqual(["big", "mid"]);
+    expect(ids(filterDeals(all, { maxAmount: 10_000 }, T))).toEqual(["mid"]);
+    expect(ids(filterDeals(all, { minAmount: 10_001, maxAmount: 50_000 }, T))).toEqual(["big"]);
+    expect(ids(filterDeals(all, { minAmount: 0 }, T))).toEqual(["big", "mid"]);
+    expect(ids(filterDeals(all, {}, T))).toEqual(["big", "mid", "none"]);
+  });
   it("account, status, text", () => {
     expect(ids(filterDeals([a, b, c], { accountId: "acc1" }, T))).toEqual(["a"]);
     expect(ids(filterDeals([a, b, c], { status: "won" }, T))).toEqual(["c"]);

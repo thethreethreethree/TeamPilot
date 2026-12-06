@@ -12,7 +12,7 @@ Gong IDs are the teardown's (`reference/gong-teardown.json`). SETTLED = founder-
 | 1 | Account page: every deal, call, contact and task, as one timeline | F21.2, F21.3 | BUILT (165aec2; checked 2026-12-06) |
 | 1 | Accounts list: name, open deals, amount open, last call, contacts, activity level | F21.1 | BUILT (165aec2, af19324; checked 2026-12-06) |
 | 2 | Company stage list; a deal's stage as a stage id | F20.1 tabs | PARTIAL (2026-12-06: stage list built b3e8745; a deal's stage is still its text label matched by name, not a stage id) |
-| 2 | Deal board: filters (rep, stage, close period, amount, account, warning), tabs saved per person, columns, roll-ups | F20.1, F20.13 | PARTIAL (2026-12-06: board, filters and saved tabs built b3e8745; no amount filter, columns fixed) |
+| 2 | Deal board: filters (rep, stage, close period, amount, account, warning), tabs saved per person, columns, roll-ups | F20.1, F20.13 | PARTIAL (2026-12-06: board, filters and saved tabs built b3e8745; amount range added the same day (R15a); columns are fixed — no column chooser) |
 | 2 | Deal panel: Overview · Warnings · Contacts · Activity · Playbook · Brief | F20.3 | BUILT (b3e8745, c2a308b; checked 2026-12-06) |
 | 3 | Warnings: 7 kinds, company thresholds, nightly raise/clear events, chips and the Warnings tab with mitigations | F20.5 | PARTIAL (2026-12-06: kinds, limits, chips and mitigations built c5cd8ec, 9224950; the nightly record is a daily snapshot per deal, not raise/clear events, so when a warning was raised isn't shown) |
 | 3 | Playbooks: MEDDICC / BANT / SPICED / custom, letters on each deal | F20.6 | BUILT (043e5d4; checked 2026-12-06) |

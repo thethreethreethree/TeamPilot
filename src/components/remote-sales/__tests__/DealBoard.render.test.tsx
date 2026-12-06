@@ -41,4 +41,22 @@ describe("DealBoard", () => {
     expect(screen.getByText("Slipping")).toBeTruthy();
     expect(screen.queryByText("Healthy")).toBeNull();
   });
+  it("the amount range keeps deals in it (commas allowed), leaves out unpriced ones, and ignores non-digits", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ views: [] }))));
+    render(
+      <DealBoard
+        deals={[deal({ id: "a", name: "Small", amount: 500 }), deal({ id: "b", name: "Large", amount: 25_000 }), deal({ id: "c", name: "Unpriced", amount: null })]}
+        stages={null} canEditStages={false} onStagesSaved={() => {}} onOpen={() => {}} repName={null} today={T}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Amount at least"), { target: { value: "10,000" } });
+    expect(screen.getByText("Large")).toBeTruthy();
+    expect(screen.queryByText("Small")).toBeNull();
+    expect(screen.queryByText("Unpriced")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Amount at least"), { target: { value: "10k" } });
+    expect((screen.getByLabelText("Amount at least") as HTMLInputElement).value).toBe("10000");
+    fireEvent.change(screen.getByLabelText("Amount at least"), { target: { value: "" } });
+    expect(screen.getByText("Small")).toBeTruthy();
+    expect(screen.getByText("Unpriced")).toBeTruthy();
+  });
 });

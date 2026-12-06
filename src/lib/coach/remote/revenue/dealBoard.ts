@@ -37,6 +37,9 @@ export type BoardFilters = {
   close?: ClosePeriod;
   accountId?: string;
   risk?: RiskLevel | "flagged"; // "flagged" = at_risk or watch
+  /** Amount bounds, inclusive (Revenue line 15). With either set, a deal with no amount is left out: unknown isn't in range. */
+  minAmount?: number;
+  maxAmount?: number;
   q?: string;
 };
 
@@ -73,6 +76,11 @@ export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, to
     }
     if (f.close && !closeMatches(d.closeDate, f.close, today)) return false;
     if (f.accountId && d.accountId !== f.accountId) return false;
+    if (f.minAmount !== undefined || f.maxAmount !== undefined) {
+      if (d.amount === null) return false;
+      if (f.minAmount !== undefined && d.amount < f.minAmount) return false;
+      if (f.maxAmount !== undefined && d.amount > f.maxAmount) return false;
+    }
     if (f.risk) {
       const level = dealRisk(d, today, limits).level;
       if (f.risk === "flagged" ? level === "ok" : level !== f.risk) return false;

@@ -112,6 +112,12 @@ export function DealBoard({
   }, [deals]);
 
   const set = (k: keyof BoardFilters, v: string) => setF((cur) => ({ ...cur, [k]: v || undefined }));
+  // Digits only (commas and spaces ignored); empty clears the bound.
+  const setAmount = (k: "minAmount" | "maxAmount", v: string) => {
+    const digits = v.replace(/[,\s]/g, "");
+    if (digits !== "" && !/^\d{1,12}$/.test(digits)) return;
+    setF((cur) => ({ ...cur, [k]: digits === "" ? undefined : Number(digits) }));
+  };
   const saveView = async (removed?: string) => {
     setSaving(true);
     setMsg(null);
@@ -158,6 +164,9 @@ export function DealBoard({
           <option value="flagged">At risk or watch</option>
           <option value="ok">No flags</option>
         </select>
+        {/* Revenue line 15: an amount range; a deal with no amount isn't in any range (the roll-up still counts them). */}
+        <input aria-label="Amount at least" inputMode="numeric" value={f.minAmount ?? ""} onChange={(e) => setAmount("minAmount", e.currentTarget.value)} placeholder="Amount from" className={`${field} w-24`} />
+        <input aria-label="Amount at most" inputMode="numeric" value={f.maxAmount ?? ""} onChange={(e) => setAmount("maxAmount", e.currentTarget.value)} placeholder="to" className={`${field} w-20`} />
         <input aria-label="Search deals" value={f.q ?? ""} onChange={(e) => set("q", e.currentTarget.value)} placeholder="Search deals or accounts" className={`${field} min-w-0 flex-1`} />
         <button type="button" onClick={() => setF({ status: "open" })} className="px-1 text-[11px] text-muted hover:text-primary">Clear</button>
       </div>

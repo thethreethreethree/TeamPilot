@@ -21,6 +21,12 @@ describe("saved deal views", () => {
     expect((await post({ name: "At risk this month", filters: { risk: "at_risk", close: "this_month" } })).status).toBe(200);
     expect(st.rows).toEqual([{ company_id: "co1", user_id: "u1", name: "At risk this month", filters: { risk: "at_risk", close: "this_month" }, removed: false }]);
   });
+  it("an amount range is kept with the view; a negative or text amount is refused", async () => {
+    expect((await post({ name: "Big ones", filters: { minAmount: 10000, maxAmount: 50000 } })).status).toBe(200);
+    expect(st.rows.at(-1)).toMatchObject({ filters: { minAmount: 10000, maxAmount: 50000 } });
+    expect((await post({ name: "X", filters: { minAmount: -1 } })).status).toBe(400);
+    expect((await post({ name: "X", filters: { maxAmount: "lots" } })).status).toBe(400);
+  });
   it("removing is a new row", async () => {
     await post({ name: "Old", removed: true });
     expect(st.rows).toEqual([{ company_id: "co1", user_id: "u1", name: "Old", filters: {}, removed: true }]);
