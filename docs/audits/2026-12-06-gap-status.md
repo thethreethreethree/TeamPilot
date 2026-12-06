@@ -27,6 +27,7 @@ Labels: [OBSERVED] from the record; [INFERRED] reasoned, basis stated.
 | F31.4 | Meetings API (next call) | a7e9ddb |
 | F34.2 | API reference, drift-tested | e3a3eed |
 | F8.3 | Speaker-to-contact by name, confirmed by a person (E33) | dbf4b32 |
+| F27.11 | Automation rules, checked against the teardown's four actions [OBSERVED]: webhook / Zapier on matching calls = an agent with a `tracker_heard` trigger and a `webhook` action (agentSchema.ts); auto-set private = hide by phrase (0337, hidePhrases.ts); auto-delete is not built on purpose, because §3.1.1 point 5 makes erasure the only path that may delete. Not covered: filters by rep, team or length on a call trigger (low value) | existing; no new commit |
 
 ## Still open, and why
 
@@ -43,7 +44,6 @@ Labels: [OBSERVED] from the record; [INFERRED] reasoned, basis stated.
 | F24.9 | Import from Outreach/Salesloft: low value until asked | A customer asking |
 | F26.3 | Admin reassign: every to-do belongs to a deal and a deal's rep never changes | Founder decision: deal transfer |
 | F26.8 | Open/click/bounce tracking needs automatic sending | Auto email decision |
-| F27.11 | Filter-driven automation rules: mostly covered by agents and webhooks [INFERRED from E5/E8] | — |
 | F28.1 | Credits / metering of voice and realtime | Billing decision |
 | F30.6 | Outlook add-in | Scope decision |
 | F31.7, F32.2, F32.4 | OAuth apps and OAuth for MCP: "OAuth apps come later" (Engage 00-OPEN-DECISIONS row E7) | Founder go-ahead |

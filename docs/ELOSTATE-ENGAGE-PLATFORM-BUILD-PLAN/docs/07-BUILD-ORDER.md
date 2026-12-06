@@ -42,4 +42,5 @@
 | E36 | Accounts count logged replies | Accounts list: "No call or reply in N days", sorted by latest contact; "replied <date>" beside the last call when newer |
 | E37 | Contact taken off the deal | A flow step on Today says when its contact was taken off the deal (the flow isn't ended for it); the rep decides whether to take them out |
 | E38 | Only people on the deal go into its flows | The app route and the public API refuse a contact who isn't on the deal now (taken off, or never on), the rule the deal panel and agents already used (onDeal.ts) |
+| E39 | Off-deal flows in the deal panel | Under the deal's contacts: who was taken off the deal but is still in a running flow, with "Take out of flow" — the next decision offered where the first was made |
 | later | Auto email (needs E1 in 00), dialer (E4 in 00), CRM sync | — |

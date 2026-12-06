@@ -1,5 +1,6 @@
 "use client";
 
+import { OffDealFlows } from "./OffDealFlows";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Building2, UserPlus, X } from "lucide-react";
@@ -158,6 +159,8 @@ export function DealAccountContacts({
             </li>
           ))}
         </ul>
+        {/* E39: re-read whenever the deal's contacts change (a removal is the moment it matters). */}
+        <OffDealFlows key={contacts.map((c) => `${c.id}:${c.role}`).join(",")} dealId={dealId} />
         {suggested === null ? (
           <p className="mt-2 text-[11px] text-muted">Couldn&apos;t check who else was on this account&apos;s calls.</p>
         ) : suggested.length > 0 && (
