@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   // Both reads stop at PostgREST's 1000-row cap; the names are suggestions, so the 1000 most recent prospects suffice.
   const db = callerScopedDb(req) ?? (await createClient());
   const [tags, labels, list] = await Promise.all([
-    createAdminClient().from("training_scenario_stages_current").select("scenario_id, stage_label").eq("company_id", mgr.companyId).limit(1000),
+    createAdminClient().from("training_scenario_stages_current").select("scenario_id, stage_label_now").eq("company_id", mgr.companyId).limit(1000),
     db
       .from("remote_prospects_current")
       .select("stage_label")
@@ -44,7 +44,8 @@ export async function GET(req: NextRequest) {
   }
   return NextResponse.json({
     available: true,
-    tags: ((tags.data ?? []) as Array<{ scenario_id: string; stage_label: string }>).map((t) => ({ scenarioId: t.scenario_id, label: t.stage_label })),
+    // 0447: each tag by its stage's name today; two tags that are now the same stage show once.
+    tags: [...new Map(((tags.data ?? []) as Array<{ scenario_id: string; stage_label_now: string }>).map((t) => [`${t.scenario_id}|${stageKey(t.stage_label_now)}`, { scenarioId: t.scenario_id, label: t.stage_label_now }])).values()],
     stages: stageChoices(
       list.error ? null : ((list.data?.stages ?? null) as Array<{ name: string }> | null)?.map((x) => x.name) ?? null,
       stagesInUse(((labels.data ?? []) as Array<{ stage_label: string | null }>).map((l) => l.stage_label)),
@@ -74,14 +75,25 @@ export async function PUT(req: NextRequest) {
   }
   if (!scen) return NextResponse.json({ error: "Scenario not found." }, { status: 404 });
   if (b.on && scen.retired_at) return NextResponse.json({ error: "That scenario is retired." }, { status: 409 });
-  const { error } = await admin.from("training_scenario_stages").insert({
+  // 0447: untagging a stage switches off every tag that is now that stage — including one set under its old name before
+  // a rename — or that tag would stay on and keep matching deals.
+  const labels = [label];
+  if (!b.on) {
+    const { data: cur, error: cErr } = await admin.from("training_scenario_stages_current").select("stage_label").eq("company_id", mgr.companyId).eq("scenario_id", scenarioId).eq("stage_key_now", stageKey(label));
+    if (cErr && !MISSING.has(String(cErr.code))) {
+      console.error(`[scenario-stages] tag read failed: ${cErr.message}`);
+      return NextResponse.json({ error: "Couldn't save that." }, { status: 500 });
+    }
+    for (const c of (cur ?? []) as Array<{ stage_label: string }>) if (!labels.some((l) => stageKey(l) === stageKey(c.stage_label))) labels.push(c.stage_label);
+  }
+  const { error } = await admin.from("training_scenario_stages").insert(labels.map((l) => ({
     company_id: mgr.companyId,
     scenario_id: scenarioId,
-    stage_label: label,
-    stage_key: stageKey(label),
+    stage_label: l,
+    stage_key: stageKey(l),
     is_on: b.on,
     set_by: mgr.userId,
-  });
+  })));
   if (error) {
     if (MISSING.has(String(error.code))) return NextResponse.json({ error: NOT_READY }, { status: 503 });
     console.error(`[scenario-stages] write failed: ${error.message}`);

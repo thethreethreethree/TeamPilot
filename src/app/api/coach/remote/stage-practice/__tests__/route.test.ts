@@ -9,10 +9,12 @@ const st = vi.hoisted(() => ({
   insert: { data: { id: "new-a" }, error: null } as Res,
   existing: { data: { id: "old-a" }, error: null } as Res,
   inserted: [] as unknown[],
+  eqs: [] as unknown[][],
 }));
 const chain = (res: () => Res, onInsert?: (row: unknown) => void) => {
   const b: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "in", "is", "order", "limit"]) b[m] = () => b;
+  for (const m of ["select", "in", "is", "order", "limit"]) b[m] = () => b;
+  b.eq = (...a: unknown[]) => (st.eqs.push(a), b);
   b.maybeSingle = async () => res();
   b.insert = (row: unknown) => (onInsert?.(row), { select: () => ({ maybeSingle: async () => st.insert }) });
   b.then = (r: (v: unknown) => unknown) => r(res());
@@ -102,5 +104,14 @@ describe("POST stage-practice", () => {
   it("starting it twice returns the same practice", async () => {
     st.insert = { data: null, error: { code: "23505", message: "dup" } };
     expect(await (await POST(post({ prospectId: "p1", scenarioId: "s1" }))).json()).toEqual({ assignmentId: "old-a", started: false });
+  });
+  // 0447: a scenario tagged under a stage's old name still matches a deal at the renamed stage.
+  it("matches tags by their stage's name today, not the name they were set under", async () => {
+    vi.mocked(resolveApiAuth).mockResolvedValue({ userId: ME, companyId: "co1" } as never);
+    st.caller.remote_prospects_current = prospect({ stage_label: "  Qualify " });
+    st.eqs = [];
+    await GET(get());
+    expect(st.eqs).toContainEqual(["stage_key_now", "qualify"]);
+    expect(st.eqs.some((a) => a[0] === "stage_key")).toBe(false);
   });
 });

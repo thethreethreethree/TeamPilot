@@ -32,7 +32,7 @@ async function matching(req: NextRequest, ctx: Ctx, prospectId: string) {
   const prospect = p as Prospect;
   const key = stageKey(prospect.stage_label);
   if (prospect.status !== "open" || !key) return { prospect, scenarios: [] as Scen[], db };
-  const { data: tags, error: tErr } = await db.from("training_scenario_stages_current").select("scenario_id").eq("stage_key", key);
+  const { data: tags, error: tErr } = await db.from("training_scenario_stages_current").select("scenario_id").eq("stage_key_now", key); // 0447: a tag follows its stage's rename
   if (tErr) return { error: MISSING.has(String(tErr.code)) ? (503 as const) : (500 as const) };
   const ids = [...new Set(((tags ?? []) as Array<{ scenario_id: string }>).map((t) => t.scenario_id))];
   if (!ids.length) return { prospect, scenarios: [] as Scen[], db };
