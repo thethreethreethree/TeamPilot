@@ -315,6 +315,8 @@ const ALLOWLIST = new Map([
   ["engage_enrolments.delete", "0377 §3.1 append-only (DB rule): removing a person from a flow is a 'remove' activity."],
   ["engage_activities.update", "0377 §3.1 append-only (DB rule, erasure-aware like 0285)."],
   ["engage_activities.delete", "0377 §3.1 append-only except legal erasure (which blanks a note, keeping the row)."],
+  ["engage_flow_shares.update", "0436 §3.1 append-only (DB rule): the latest row per flow and teammate wins; stopping sharing is a new row."],
+  ["engage_flow_shares.delete", "0436 §3.1 append-only (DB rule): no customer data, so erasure has nothing to remove."],
   ["forecast_submissions.update", "0376 §3.1 append-only (DB rule): every submission is kept; the latest is the forecast and the earlier ones are its snapshots."],
   ["forecast_submissions.delete", "0376 §3.1 append-only (DB rule): accuracy is measured from the kept submissions."],
   ["forecast_targets.update", "0376 §3.1 append-only (DB rule): a new target is a new row; the latest wins."],

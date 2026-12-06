@@ -27,4 +27,5 @@
 | E24 | Agent adds a deal's contacts to a flow (F27.4, add-to-flow half) | 0432 `add_to_flow` {flow, role?}; opted-out people left out (one rule with the enrol route) |
 | E25 | Assign and unassign flows through the API (F24.7) | 0433 key scope `flows`; `POST /api/v1/flows` assign / unassign; company flows only; opt-outs refused |
 | E26 | Meetings API (F31.4) | 0435 key scope `meetings`; `POST /api/v1/meetings` books or clears a deal's next call (the pipeline's own event) |
+| E27 | Shared flows (F24.6) | 0436 a personal flow's owner shares it with teammates (append-only); 0437 a flow stays readable to whoever has people in it, new enrolments need a company, own or shared flow |
 | later | Auto email (needs E1 in 00), dialer (E4 in 00), CRM sync | — |

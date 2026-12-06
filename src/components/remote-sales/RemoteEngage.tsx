@@ -21,7 +21,19 @@ type Item = {
   /** 0425 (F26.3): put off until then; absent from an older server. */
   snoozedUntil?: string | null;
 };
-type Flow = { id: string; name: string; isCompany: boolean; steps: Step[]; mine: boolean };
+type Flow = { id: string; name: string; isCompany: boolean; steps: Step[]; mine: boolean; ownerId?: string; sharedWith?: string[] };
+
+/** The company's active members (id → name), for labels and the share picker; null while loading or if it failed. */
+function useTeamMembers() {
+  const [members, setMembers] = useState<Array<{ id: string; name: string }> | null>(null);
+  useEffect(() => {
+    fetch("/api/team", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d: { members?: Array<{ id: string; full_name?: string | null }> }) => setMembers((d.members ?? []).map((m) => ({ id: m.id, name: m.full_name ?? "A teammate" }))))
+      .catch(() => setMembers(null));
+  }, []);
+  return members;
+}
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
 const field = "rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary";
@@ -185,6 +197,10 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
 
 function Flows() {
   const isManager = useIsSalesCoachManager();
+  const members = useTeamMembers();
+  const nameOf = (id?: string) => members?.find((m) => m.id === id)?.name ?? "a teammate";
+  const [sharing, setSharing] = useState<string | null>(null);
+  const [shareErr, setShareErr] = useState<string | null>(null);
   const [flows, setFlows] = useState<Flow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -205,6 +221,12 @@ function Flows() {
     const r = await fetch("/api/coach/remote/engage/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ retire: id }) });
     if (r.ok) void load();
   };
+  const share = async (flowId: string, userId: string, shared: boolean) => {
+    setShareErr(null);
+    const r = await fetch("/api/coach/remote/engage/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ share: flowId, userId, shared }) });
+    if (!r.ok) setShareErr(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't change who can use that flow.");
+    void load();
+  };
   if (failed) return <p className="text-xs text-secondary">Couldn&apos;t load flows. Refresh to try again.</p>;
   if (!flows) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
   return (
@@ -217,9 +239,28 @@ function Flows() {
           {flows.map((f) => (
             <li key={f.id} className="rounded-xl border border-default bg-surface p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-primary">{f.name} <span className="font-normal text-muted">· {f.isCompany ? "company" : "yours"} · {f.steps.length} step{f.steps.length === 1 ? "" : "s"}</span></span>
-                {(f.mine || (f.isCompany && isManager)) && <button type="button" onClick={() => void retire(f.id)} className="text-[11px] text-muted hover:text-primary">Retire</button>}
+                <span className="font-semibold text-primary">{f.name} <span className="font-normal text-muted">· {f.isCompany ? "company" : f.mine ? "yours" : `shared by ${nameOf(f.ownerId)}`} · {f.steps.length} step{f.steps.length === 1 ? "" : "s"}</span></span>
+                <span className="flex items-center gap-3">
+                  {f.mine && !f.isCompany && <button type="button" onClick={() => { setShareErr(null); setSharing(sharing === f.id ? null : f.id); }} aria-expanded={sharing === f.id} className="text-[11px] text-muted hover:text-primary">Share…</button>}
+                  {(f.mine || (f.isCompany && isManager)) && <button type="button" onClick={() => void retire(f.id)} className="text-[11px] text-muted hover:text-primary">Retire</button>}
+                </span>
               </div>
+              {f.mine && !f.isCompany && (f.sharedWith?.length ?? 0) > 0 && <p className="mt-1 text-muted">Shared with {f.sharedWith!.map((u) => nameOf(u)).join(", ")}</p>}
+              {sharing === f.id && (
+                <fieldset className="mt-2 rounded-lg border border-default p-2">
+                  <legend className="px-1 text-[11px] text-secondary">Teammates who can see this flow and put their own deals&apos; people through it</legend>
+                  {members === null ? <p className="text-muted">Couldn&apos;t load your team. Refresh to try again.</p> : members.filter((m) => m.id !== f.ownerId).length === 0 ? <p className="text-muted">Nobody else on your team yet.</p> : (
+                    <ul className="grid gap-1 sm:grid-cols-2">
+                      {members.filter((m) => m.id !== f.ownerId).map((m) => {
+                        const on = f.sharedWith?.includes(m.id) ?? false;
+                        return <li key={m.id}><label className="inline-flex items-center gap-1.5 text-secondary"><input type="checkbox" checked={on} onChange={() => void share(f.id, m.id, !on)} /> {m.name}</label></li>;
+                      })}
+                    </ul>
+                  )}
+                  <p className="mt-1 text-[11px] text-muted">Only you can change or retire it. Stopping sharing doesn&apos;t take out people already in it.</p>
+                  {shareErr && <p className="mt-1 text-amber-700 dark:text-amber-300">{shareErr}</p>}
+                </fieldset>
+              )}
               <ol className="mt-1 space-y-0.5 text-secondary">
                 {f.steps.map((s, i) => <li key={i}>{i + 1}. {s.kind === "email" ? "Email" : s.kind === "call" ? "Call" : "Task"}: {s.title} <span className="text-muted">— {s.delay.amount === 0 ? (i === 0 ? "right away" : "same day") : `after ${s.delay.amount} ${s.delay.unit === "hours" ? "hour" : "business day"}${s.delay.amount === 1 ? "" : "s"}`}</span></li>)}
               </ol>
@@ -504,12 +545,15 @@ function useTrackers() {
   return trackers;
 }
 
-/** Flows the caller may use (0377's select policy = 0432's canUseFlow): company flows and their own, live only. */
+/**
+ * Flows an agent may use (0432's canUseFlow): company flows and the caller's own, live only. A flow a teammate shared
+ * with the caller (0436) is visible to them but left out here — an agent works for the company, a share is personal.
+ */
 function useUsableFlows() {
   const [flows, setFlows] = useState<Array<{ id: string; name: string; isCompany: boolean }> | null>(null);
   useEffect(() => {
     fetch("/api/coach/remote/engage/flows", { cache: "no-store" })
-      .then(async (r) => { if (!r.ok) throw new Error(String(r.status)); setFlows(((await r.json()) as { flows?: Array<{ id: string; name: string; isCompany: boolean }> }).flows ?? []); })
+      .then(async (r) => { if (!r.ok) throw new Error(String(r.status)); setFlows((((await r.json()) as { flows?: Array<{ id: string; name: string; isCompany: boolean; mine?: boolean }> }).flows ?? []).filter((f) => f.isCompany || f.mine)); })
       .catch(() => setFlows(null));
   }, []);
   return flows;
