@@ -2,14 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Building2, CheckSquare, Loader2, Phone, TrendingUp, UserPlus } from "lucide-react";
+import { ArrowLeft, Building2, CheckSquare, Loader2, Mail, Phone, TrendingUp, UserPlus } from "lucide-react";
 import { AddContact } from "./DealAccountContacts";
 import { AskCalls } from "./AskCalls";
 import { AccountBrief } from "./DealBrief";
 
 /**
  * One account (revenue Phase 1, 0370; Gong F21.2 panel + F21.3 console): the name (editable), open/won/lost totals, its
- * deals, its contacts, and one timeline of calls, deal changes and to-dos, newest first. Every item links to where it
+ * deals, its contacts, and one timeline of calls, deal changes, to-dos and emails / messages / meetings logged from other
+ * tools (0438, F4.7), newest first. Every item links to where it
  * lives (the deal in Pipeline, the call page), so the account is a hub, not a dead end.
  */
 type Deal = { id: string; name: string | null; status: string; stage_label: string | null; amount: number | null; close_date: string | null; last_call_at: string | null; next_call_date: string | null };
@@ -17,7 +18,8 @@ type Contact = { id: string; name: string; title: string | null; rank: string };
 type Item =
   | { kind: "call"; at: string; sessionId: string; label: string | null; channel: string | null; dealId: string | null }
   | { kind: "deal"; at: string; dealId: string; what: string; value: Record<string, unknown> }
-  | { kind: "task"; at: string; dealId: string; taskId: string; title: string; done: boolean };
+  | { kind: "task"; at: string; dealId: string; taskId: string; title: string; done: boolean }
+  | { kind: "activity"; at: string; dealId: string; what: string; source: string };
 type Data = { account: { id: string; name: string }; deals: Deal[]; contacts: Contact[]; timeline: Item[] };
 
 const RANK_WORD: Record<string, string> = { c_level: "C-level", vp: "VP", director: "Director", manager: "Manager", individual: "Individual" };
@@ -33,6 +35,8 @@ function describe(i: Extract<Item, { kind: "deal" }>, dealName: string): string 
   return `${dealName}: next call ${v.date ? day(String(v.date)) : "cleared"}`;
 }
 
+const ACTIVITY_WORD: Record<string, string> = { email_sent: "Email sent", email_received: "Email received", message_sent: "Message sent", message_received: "Message received", meeting_held: "Meeting held" };
+
 export function RemoteAccount({ id }: { id: string }) {
   const [d, setD] = useState<Data | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "missing" | "failed">("loading");
@@ -41,7 +45,7 @@ export function RemoteAccount({ id }: { id: string }) {
   const [adding, setAdding] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   // Timeline filters (revenue Phase 12a; Gong F21.2): what kind, and which deal.
-  const [kind, setKind] = useState<"all" | "call" | "deal" | "task">("all");
+  const [kind, setKind] = useState<"all" | "call" | "deal" | "task" | "activity">("all");
   const [onlyDeal, setOnlyDeal] = useState<string>("");
 
   const load = useCallback(async () => {
@@ -122,7 +126,7 @@ export function RemoteAccount({ id }: { id: string }) {
             <h3 className="text-sm font-semibold text-primary">Timeline</h3>
             {d.timeline.length > 0 && (
               <div className="flex flex-wrap items-center gap-1 text-[11px]" role="group" aria-label="Show">
-                {([["all", "All"], ["call", "Calls"], ["deal", "Deal changes"], ["task", "To-dos"]] as const).map(([k, w]) => (
+                {([["all", "All"], ["call", "Calls"], ["activity", "Emails & messages"], ["deal", "Deal changes"], ["task", "To-dos"]] as const).map(([k, w]) => (
                   <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`rounded-full border px-2 py-0.5 ${kind === k ? "border-brand text-primary" : "border-default text-secondary hover:text-primary"}`}>{w}</button>
                 ))}
                 {d.deals.length > 1 && (
@@ -142,13 +146,15 @@ export function RemoteAccount({ id }: { id: string }) {
               {shownTimeline.map((i, n) => (
                 <li key={`${i.kind}-${n}`} className="flex gap-2 text-xs">
                   <span className="mt-0.5 text-muted" aria-hidden>
-                    {i.kind === "call" ? <Phone className="h-3.5 w-3.5" /> : i.kind === "task" ? <CheckSquare className="h-3.5 w-3.5" /> : <TrendingUp className="h-3.5 w-3.5" />}
+                    {i.kind === "call" ? <Phone className="h-3.5 w-3.5" /> : i.kind === "task" ? <CheckSquare className="h-3.5 w-3.5" /> : i.kind === "activity" ? <Mail className="h-3.5 w-3.5" /> : <TrendingUp className="h-3.5 w-3.5" />}
                   </span>
                   <span className="min-w-0">
                     {i.kind === "call" ? (
                       <Link href={`/dashboard/remote-sales/calls/${i.sessionId}`} className="text-primary hover:underline">
                         {i.channel === "video" ? "Video call" : "Phone call"}{i.label ? ` · ${i.label}` : ""}{i.dealId ? ` · ${dealName.get(i.dealId) ?? "a deal"}` : ""}
                       </Link>
+                    ) : i.kind === "activity" ? (
+                      <Link href={`/dashboard/remote-sales/pipeline?p=${i.dealId}`} className="text-primary hover:underline">{ACTIVITY_WORD[i.what] ?? "Activity"} · {dealName.get(i.dealId) ?? "A deal"} <span className="text-muted">· from {i.source}</span></Link>
                     ) : i.kind === "task" ? (
                       <Link href={`/dashboard/remote-sales/pipeline?p=${i.dealId}`} className={i.done ? "text-muted line-through hover:underline" : "text-primary hover:underline"}>To-do: {i.title}</Link>
                     ) : (

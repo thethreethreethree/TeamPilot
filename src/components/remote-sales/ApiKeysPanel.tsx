@@ -22,6 +22,8 @@ export function ApiKeysPanel() {
   const [flows, setFlows] = useState(false);
   // Engage plan E26 (0435): a key that can also book a deal's next call.
   const [meetings, setMeetings] = useState(false);
+  // Engage plan E28 (0438): a key that can also log emails, messages and meetings from another tool on a deal.
+  const [activities, setActivities] = useState(false);
   // Engage plan E15 (0393): trusted addresses, set when the key is made; empty = anywhere.
   const [ips, setIps] = useState("");
   const [shown, setShown] = useState<string | null>(null);
@@ -77,7 +79,9 @@ export function ApiKeysPanel() {
         still a company admin. A key that &ldquo;also uploads calls&rdquo; can send a recording to <code>POST /api/v1/calls</code> for
         one of your reps; the rep confirms consent and picks their voice before it is scored. A key that &ldquo;also adds people to
         flows&rdquo; can put a deal&apos;s contact into a company flow, or take them out, at <code>POST /api/v1/flows</code> — never someone who
-        asked not to be contacted. One that &ldquo;also books next calls&rdquo; can set a deal&apos;s next call at <code>POST /api/v1/meetings</code>. Revoke any key you no longer use.
+        asked not to be contacted. One that &ldquo;also books next calls&rdquo; can set a deal&apos;s next call at <code>POST /api/v1/meetings</code>. One that
+        &ldquo;also logs emails and messages&rdquo; can put an email, message or meeting from another tool on a deal&apos;s timeline at
+        <code>POST /api/v1/activities</code> — what happened and when, never its subject or words. Revoke any key you no longer use.
       </p>
       <p className="mt-1 text-secondary">
         AI assistants (Claude, ChatGPT, Copilot): add EloState as an MCP server at <code>{typeof window === "undefined" ? "" : window.location.origin}/api/mcp</code> with
@@ -96,7 +100,7 @@ export function ApiKeysPanel() {
             {API_REFERENCE.map((e) => (
               <tr key={`${e.method} ${e.path}`} className="border-t border-default align-top">
                 <td className="whitespace-nowrap py-1 pr-2"><code>{e.method} {e.path}</code></td>
-                <td className="py-1 pr-2 text-secondary">{e.scope === "upload" ? "also uploads" : e.scope === "flows" ? "also flows" : e.scope === "meetings" ? "also meetings" : "read"}</td>
+                <td className="py-1 pr-2 text-secondary">{e.scope === "upload" ? "also uploads" : e.scope === "flows" ? "also flows" : e.scope === "meetings" ? "also meetings" : e.scope === "activities" ? "also activities" : "read"}</td>
                 <td className="py-1 text-secondary">{e.what}{e.params ? <span className="block text-muted">{e.params}</span> : null}</td>
               </tr>
             ))}
@@ -125,7 +129,8 @@ export function ApiKeysPanel() {
         <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={upload} onChange={(e) => setUpload(e.currentTarget.checked)} /> Also uploads calls</label>
         <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={flows} onChange={(e) => setFlows(e.currentTarget.checked)} /> Also adds people to flows</label>
         <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={meetings} onChange={(e) => setMeetings(e.currentTarget.checked)} /> Also books next calls</label>
-        <button type="button" disabled={!name.trim()} onClick={() => void post({ name: name.trim(), scopes: ["read", ...(mcp ? ["mcp"] : []), ...(upload ? ["upload"] : []), ...(flows ? ["flows"] : []), ...(meetings ? ["meetings"] : [])], ...(ips.trim() ? { allowedIps: ips.split(/[\s,]+/).filter(Boolean) } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Make a key</button>
+        <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={activities} onChange={(e) => setActivities(e.currentTarget.checked)} /> Also logs emails and messages</label>
+        <button type="button" disabled={!name.trim()} onClick={() => void post({ name: name.trim(), scopes: ["read", ...(mcp ? ["mcp"] : []), ...(upload ? ["upload"] : []), ...(flows ? ["flows"] : []), ...(meetings ? ["meetings"] : []), ...(activities ? ["activities"] : [])], ...(ips.trim() ? { allowedIps: ips.split(/[\s,]+/).filter(Boolean) } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Make a key</button>
       </div>
       <input value={ips} onChange={(e) => setIps(e.currentTarget.value)} maxLength={600} placeholder="Only from these addresses (optional): 203.0.113.7, 198.51.100.0/24" aria-label="Trusted addresses" className="mt-1 w-full rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
       {msg && <p className="mt-1 text-amber-700 dark:text-amber-300">{msg}</p>}

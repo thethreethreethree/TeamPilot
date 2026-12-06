@@ -28,4 +28,5 @@
 | E25 | Assign and unassign flows through the API (F24.7) | 0433 key scope `flows`; `POST /api/v1/flows` assign / unassign; company flows only; opt-outs refused |
 | E26 | Meetings API (F31.4) | 0435 key scope `meetings`; `POST /api/v1/meetings` books or clears a deal's next call (the pipeline's own event) |
 | E27 | Shared flows (F24.6) | 0436 a personal flow's owner shares it with teammates (append-only); 0437 a flow stays readable to whoever has people in it, new enrolments need a company, own or shared flow |
+| E28 | Digital interactions (F4.7) | 0438 key scope `activities`; `POST /api/v1/activities` logs an email, message or meeting from another tool on a deal (facts only, hashed external id); shown on the account timeline |
 | later | Auto email (needs E1 in 00), dialer (E4 in 00), CRM sync | — |

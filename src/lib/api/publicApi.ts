@@ -25,7 +25,7 @@ export function hashApiKey(key: string): string {
 export type ApiCaller = { keyId: string; companyId: string; createdBy: string; scopes: string[] };
 
 /** The key on a request, checked: a live key with `scope`, inside its limits. Returns the caller or the response to send. */
-export async function authenticateApiKey(req: Request, scope: "read" | "mcp" | "upload" | "flows" | "meetings", route: string): Promise<ApiCaller | NextResponse> {
+export async function authenticateApiKey(req: Request, scope: "read" | "mcp" | "upload" | "flows" | "meetings" | "activities", route: string): Promise<ApiCaller | NextResponse> {
   const key = bearerToken(req);
   if (!/^els_[A-Za-z0-9_-]{40,}$/.test(key)) return NextResponse.json({ error: "Send a valid API key as 'Authorization: Bearer els_…'." }, { status: 401 });
   const admin = createAdminClient();
@@ -46,7 +46,7 @@ export async function authenticateApiKey(req: Request, scope: "read" | "mcp" | "
     await recordApiUsage(caller, route, 403);
     return NextResponse.json({ error: "This key can't be used from this address." }, { status: 403 });
   }
-  if (!scopes.includes(scope)) return NextResponse.json({ error: `That key can't use the ${scope === "mcp" ? "MCP server" : scope === "upload" ? "call upload" : scope === "flows" ? "flows API" : scope === "meetings" ? "meetings API" : "read API"}.` }, { status: 403 });
+  if (!scopes.includes(scope)) return NextResponse.json({ error: `That key can't use the ${scope === "mcp" ? "MCP server" : scope === "upload" ? "call upload" : scope === "flows" ? "flows API" : scope === "meetings" ? "meetings API" : scope === "activities" ? "activities API" : "read API"}.` }, { status: 403 });
   const { count, error: cErr } = await admin.from("api_usage").select("id", { count: "exact", head: true }).eq("company_id", caller.companyId).eq("key_id", caller.keyId).neq("status", 403).gte("at", new Date(Date.now() - 86_400_000).toISOString());
   if (cErr) return NextResponse.json({ error: "The API is unavailable. Try again." }, { status: 503 });
   if ((count ?? 0) >= API_PER_DAY) {

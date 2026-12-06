@@ -112,9 +112,13 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
 export type TimelineItem =
   | { kind: "call"; at: string; sessionId: string; label: string | null; channel: string | null; dealId: string | null }
   | { kind: "deal"; at: string; dealId: string; what: string; value: unknown }
-  | { kind: "task"; at: string; dealId: string; taskId: string; title: string; done: boolean };
+  | { kind: "task"; at: string; dealId: string; taskId: string; title: string; done: boolean }
+  | { kind: "activity"; at: string; dealId: string; what: string; source: string };
 
-/** One account: its deals, contacts, and one timeline of calls, deal changes and to-dos, newest first (Gong F21.3). */
+/**
+ * One account: its deals, contacts, and one timeline of calls, deal changes, to-dos and emails / messages / meetings
+ * logged from other tools (0438, F4.7), newest first (Gong F21.3).
+ */
 export async function accountDetail(db: SupabaseClient, accountId: string) {
   const { data: acc, error } = await db.from("accounts_current").select("id, name, created_at").eq("id", accountId).maybeSingle();
   if (error) throw new AccountReadError(`account: ${error.message}`);
@@ -132,12 +136,13 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
   const contacts = await contactsOfAccount(db, accountId);
   const timeline: TimelineItem[] = [];
   if (dealIds.length) {
-    const [calls, evs, links] = await Promise.all([
+    const [calls, evs, links, acts] = await Promise.all([
       db.from("remote_prospect_calls").select("prospect_id, session_id").in("prospect_id", dealIds).order("id").limit(1000),
       db.from("remote_prospect_events").select("prospect_id, kind, value, created_at").in("prospect_id", dealIds).in("kind", ["stage", "amount", "close_date", "next_call"]).order("id", { ascending: false }).limit(500),
       db.from("remote_prospect_tasks").select("prospect_id, task_id").in("prospect_id", dealIds).order("id").limit(1000),
+      db.from("deal_activities").select("prospect_id, kind, occurred_at, source").in("prospect_id", dealIds).order("occurred_at", { ascending: false }).limit(300),
     ]);
-    if (calls.error || evs.error || links.error) throw new AccountReadError(`timeline: ${(calls.error ?? evs.error ?? links.error)?.message}`);
+    if (calls.error || evs.error || links.error || acts.error) throw new AccountReadError(`timeline: ${(calls.error ?? evs.error ?? links.error ?? acts.error)?.message}`);
     const callRows = (calls.data ?? []) as Array<{ prospect_id: string; session_id: string }>;
     const dealOfCall = new Map(callRows.map((c) => [c.session_id, c.prospect_id]));
     const sessionIds = callRows.map((c) => c.session_id);
@@ -152,6 +157,9 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
     }
     for (const e of (evs.data ?? []) as Array<{ prospect_id: string; kind: string; value: unknown; created_at: string }>) {
       timeline.push({ kind: "deal", at: e.created_at, dealId: e.prospect_id, what: e.kind, value: e.value });
+    }
+    for (const a of (acts.data ?? []) as Array<{ prospect_id: string; kind: string; occurred_at: string; source: string }>) {
+      timeline.push({ kind: "activity", at: a.occurred_at, dealId: a.prospect_id, what: a.kind, source: a.source });
     }
     const dealOfTask = new Map(taskRows.map((t) => [t.task_id, t.prospect_id]));
     for (const t of (tasks.data ?? []) as Array<{ id: string; title: string; status: string | null; created_at: string }>) {
