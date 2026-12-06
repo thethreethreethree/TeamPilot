@@ -690,7 +690,11 @@ what it needs:
       days (two highlights, two next steps), joined to rep, call label and deal, from GET /api/coach/remote/pulse/calls
       (caller's client; the briefs' RLS decides who sees which call; no model call). Not seen signed in (founder check:
       Home → Pulse after a summarized call). Each call card also lists its objections from the objection tracker (0421),
-      unhandled first. STILL OPEN: weekly account recaps, red-flag emails, following accounts. Earlier note: F6.5 needs a WidgetKit extension (a second signed target on the Apple
+      unhandled first. STILL OPEN: weekly account recaps, red-flag emails, following accounts;
+      2026-12-06: LISTEN LATER on the phone — Home → Listen later lists the calls in the caller's own "Listen later"
+      library folder (the website's folder, same route), each opens the call screen, Remove takes it out; Pulse call cards
+      open the call and save it. Not seen signed in (founder check: save a call from Pulse, then find it on the website's
+      Library → Mine → Listen later). Earlier note: F6.5 needs a WidgetKit extension (a second signed target on the Apple
       account, so the next store build depends on its provisioning).
 
 ## Filed by the Pulse build (2026-12-06)
@@ -702,6 +706,11 @@ what it needs:
       branch whose migration history drifted, not a fresh replay (our fresh-replay migration audit exits 0). Config
       outside the repo (§1.5.3): founder, in Supabase → Branches, reset or delete the preview branch, or turn branching
       off if it isn't used. Verify: the next push shows "Supabase Preview" success. Production is not affected.
+
+- [ ] 2026-12-06 · library-duplicates · Adding a call to the same library folder twice makes two items: library_items
+      (0280) has no uniqueness rule and POST /api/coach/remote/library {action add} doesn't look for an existing one. The
+      website's "Listen later" button (RemoteCallPanel) can therefore save a call twice; the phone avoids it by reading the
+      folder first. Fix when touched: on a whole-call add with no note, return the folder's existing item for that call.
 
 ## Filed by Engage E7–E9 (2026-11-27)
 

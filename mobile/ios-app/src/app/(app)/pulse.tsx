@@ -11,10 +11,11 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 
-import { coachGet } from '@/lib/coach-api';
+import { coachGet, coachPost } from '@/lib/coach-api';
 import { humanError } from '@/lib/error-message';
+import { addBody, isLibraryReply, LIBRARY_MINE_PATH, LIBRARY_PATH, savedSessions } from '@/lib/listen-later';
 import { shortDate } from '@/lib/format';
 import {
   callTitle,
@@ -34,6 +35,7 @@ import { C } from '@/lib/theme';
 type Phase = 'loading' | 'ready' | 'error';
 
 export default function PulseScreen() {
+  const router = useRouter();
   const [data, setData] = useState<PulseData | null>(null);
   const [phase, setPhase] = useState<Phase>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +43,39 @@ export default function PulseScreen() {
   // The calls section loads on its own: a failed calls read must not hide the deal changes, nor the reverse.
   const [calls, setCalls] = useState<PulseCall[] | null>(null);
   const [callsError, setCallsError] = useState<string | null>(null);
+
+  // Listen later: which calls are already saved (null = unknown, so no button: the library would keep a second copy).
+  const [saved, setSaved] = useState<Set<string> | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<{
+    sessionId: string;
+    text: string;
+  } | null>(null);
+
+  const loadSaved = useCallback(async () => {
+    try {
+      const d = await coachGet<unknown>(LIBRARY_MINE_PATH);
+      setSaved(isLibraryReply(d) && d.available ? savedSessions(d.items) : null);
+    } catch {
+      setSaved(null);
+    }
+  }, []);
+
+  const listenLater = async (sessionId: string) => {
+    setSaving(sessionId);
+    setSaveError(null);
+    try {
+      await coachPost(LIBRARY_PATH, addBody(sessionId));
+      setSaved((cur) => new Set([...(cur ?? []), sessionId]));
+    } catch (e) {
+      setSaveError({
+        sessionId,
+        text: humanError(e, 'Couldn’t save it. Try again.'),
+      });
+    } finally {
+      setSaving(null);
+    }
+  };
 
   const loadCalls = useCallback(async () => {
     try {
@@ -56,6 +91,7 @@ export default function PulseScreen() {
 
   const load = useCallback(async () => {
     void loadCalls();
+    void loadSaved();
     try {
       const d = await coachGet<PulseData>(pulsePath(pulseWindow()));
       if (!Array.isArray(d?.changes) || !d.summary) throw new Error('incomplete');
@@ -66,7 +102,7 @@ export default function PulseScreen() {
       setError(humanError(e, 'Couldn’t load what changed. Try again when you have signal.'));
       setPhase('error');
     }
-  }, [loadCalls]);
+  }, [loadCalls, loadSaved]);
 
   useFocusEffect(
     useCallback(() => {
@@ -171,35 +207,63 @@ export default function PulseScreen() {
                   const t = callTitle(c);
                   const ob = objectionLine(c);
                   return (
-                    <View
-                      key={c.sessionId}
-                      accessible
-                      accessibilityLabel={`${t.title}, ${t.byline}. ${c.keyPoints.join('. ')}${c.nextSteps.length ? `. Next: ${c.nextSteps.join('. ')}` : ''}${ob ? `. Objections: ${ob.text}` : ''}`}
-                      className="rounded-md border border-border bg-surface p-3"
-                    >
-                      <Text className="font-strong text-base text-foreground" numberOfLines={1}>
-                        {t.title}
-                      </Text>
-                      <Text className="mt-0.5 font-body text-xs text-muted-foreground">{t.byline}</Text>
-                      {c.keyPoints.map((k, i) => (
-                        <Text key={`k${i}`} className="mt-1.5 font-body text-sm text-foreground">
-                          • {k}
+                    <View key={c.sessionId} className="rounded-md border border-border bg-surface p-3">
+                      <Pressable
+                        onPress={() =>
+                          router.push({
+                            pathname: '/(app)/[id]',
+                            params: { id: c.sessionId },
+                          })
+                        }
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t.title}, ${t.byline}. ${c.keyPoints.join('. ')}${c.nextSteps.length ? `. Next: ${c.nextSteps.join('. ')}` : ''}${ob ? `. Objections: ${ob.text}` : ''}. Open the call.`}
+                      >
+                        <Text className="font-strong text-base text-foreground" numberOfLines={1}>
+                          {t.title}
                         </Text>
-                      ))}
-                      {c.nextSteps.length ? (
-                        <>
-                          <Text className="mt-2 font-emphasis text-xs uppercase tracking-widest text-primary">Next steps</Text>
-                          {c.nextSteps.map((n, i) => (
-                            <Text key={`n${i}`} className="mt-1 font-body text-sm text-foreground">
-                              → {n}
-                            </Text>
-                          ))}
-                        </>
-                      ) : null}
-                      {ob ? (
-                        <Text className={`mt-2 font-body text-sm ${ob.unhandled ? 'text-destructive' : 'text-muted-foreground'}`}>
-                          {ob.unhandled ? 'Objections not handled: ' : 'Objections: '}
-                          {ob.text}
+                        <Text className="mt-0.5 font-body text-xs text-muted-foreground">{t.byline}</Text>
+                        {c.keyPoints.map((k, i) => (
+                          <Text key={`k${i}`} className="mt-1.5 font-body text-sm text-foreground">
+                            • {k}
+                          </Text>
+                        ))}
+                        {c.nextSteps.length ? (
+                          <>
+                            <Text className="mt-2 font-emphasis text-xs uppercase tracking-widest text-primary">Next steps</Text>
+                            {c.nextSteps.map((n, i) => (
+                              <Text key={`n${i}`} className="mt-1 font-body text-sm text-foreground">
+                                → {n}
+                              </Text>
+                            ))}
+                          </>
+                        ) : null}
+                        {ob ? (
+                          <Text
+                            className={`mt-2 font-body text-sm ${ob.unhandled ? 'text-destructive' : 'text-muted-foreground'}`}
+                          >
+                            {ob.unhandled ? 'Objections not handled: ' : 'Objections: '}
+                            {ob.text}
+                          </Text>
+                        ) : null}
+                      </Pressable>
+                      {saved === null ? null : saved.has(c.sessionId) ? (
+                        <Text className="mt-2 font-body text-xs text-muted-foreground">In Listen later</Text>
+                      ) : (
+                        <Pressable
+                          disabled={saving === c.sessionId}
+                          onPress={() => void listenLater(c.sessionId)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Save ${t.title} to Listen later`}
+                          className="mt-2 min-h-7 self-start justify-center rounded-md border border-border-control px-4"
+                        >
+                          <Text className="font-body text-sm text-foreground">
+                            {saving === c.sessionId ? 'Saving…' : 'Listen later'}
+                          </Text>
+                        </Pressable>
+                      )}
+                      {saveError?.sessionId === c.sessionId ? (
+                        <Text accessibilityRole="alert" className="mt-1 font-body text-sm text-destructive">
+                          {saveError.text}
                         </Text>
                       ) : null}
                     </View>

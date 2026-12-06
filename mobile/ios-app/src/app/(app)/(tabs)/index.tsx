@@ -396,6 +396,14 @@ function StandardHome({
           onPress={() => router.push('/(app)/pulse')}
         />
       </View>
+      {/* Gong F30.7 listen-later: the calls saved to hear later, the same folder as the website's "Listen later". */}
+      <View className="mt-3">
+        <Card
+          title="Listen later"
+          hint="Calls you saved to hear when you have a moment"
+          onPress={() => router.push('/(app)/listen-later')}
+        />
+      </View>
 
       <MacroSwitch macro={macro} />
 
