@@ -698,7 +698,7 @@ function OnDemandAgents() {
   return (
     <section aria-label="On-demand agents" className="space-y-2 rounded-xl border border-default bg-surface p-3">
       <h3 className="font-semibold text-primary">On-demand agents</h3>
-      <p className="text-secondary">An instruction your team runs from a deal&apos;s “Ask about this deal” box, answered from that deal&apos;s calls with the lines it rests on. It changes nothing and the answer isn&apos;t saved.</p>
+      <p className="text-secondary">An instruction your team runs from a deal&apos;s “Ask about this deal” box, answered from that deal&apos;s calls with the lines it rests on. It changes nothing and the answer isn&apos;t saved. It also shows under “Your company” in a call&apos;s Prompt library, where anyone can pick it and edit it before asking.</p>
       <input value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} placeholder="Name, e.g. Risks raised" aria-label="On-demand agent name" className={`${field} w-full`} />
       <textarea value={instruction} onChange={(e) => setInstruction(e.currentTarget.value)} maxLength={1000} rows={3} placeholder="e.g. List every risk or concern the customer raised, who raised it, and whether we answered it." aria-label="Instruction" className={`${field} w-full`} />
       <button type="button" disabled={!name.trim() || instruction.trim().length < 10} onClick={() => void post({ name: name.trim(), instruction: instruction.trim() })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Add on-demand agent</button>
