@@ -64,6 +64,7 @@ import {
   recoveryWording,
 } from '@/lib/transcript-recovery';
 import { SessionReadCard } from '@/components/session-read-card';
+import { CallComments } from '@/components/call-comments';
 import { RECORDING_AVAILABLE } from '@/lib/audio/module';
 import { signedRecordingUrl } from '@/lib/sync/recording-url';
 import {
@@ -114,6 +115,8 @@ type Row =
    * control that plays it.
    */
   | { kind: 'audio'; assetUrl: string }
+  /** The manager's comments on the call (Gong F30.7), under the recording they point into. */
+  | { kind: 'comments'; sessionId: string }
   /**
    * A meeting or huddle, in place of the debrief and the read.
    *
@@ -1285,6 +1288,10 @@ function RowView({
     return <SessionAudio assetUrl={row.assetUrl} />;
   }
 
+  if (row.kind === 'comments') {
+    return <CallComments sessionId={row.sessionId} />;
+  }
+
   if (row.kind === 'read') {
     return <SessionReadCard sessionId={row.sessionId} segments={row.segments} />;
   }
@@ -1429,6 +1436,7 @@ function buildRows(
   if (session.audio_asset_url) {
     built.push({ kind: 'audio', assetUrl: session.audio_asset_url });
   }
+  built.push({ kind: 'comments', sessionId: session.id });
   // Under the facts and the audio, above the outcome: a rep who has just
   // listened back is exactly who wants to read how it went.
   if (!isSalesCall(session.session_kind)) {

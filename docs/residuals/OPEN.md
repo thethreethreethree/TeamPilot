@@ -694,7 +694,10 @@ what it needs:
       2026-12-06: LISTEN LATER on the phone — Home → Listen later lists the calls in the caller's own "Listen later"
       library folder (the website's folder, same route), each opens the call screen, Remove takes it out; Pulse call cards
       open the call and save it. Not seen signed in (founder check: save a call from Pulse, then find it on the website's
-      Library → Mine → Listen later). Earlier note: F6.5 needs a WidgetKit extension (a second signed target on the Apple
+      Library → Mine → Listen later);
+      2026-12-06: COMMENTS on the phone — a call's screen shows the manager's comments on its Pitch Score (time in the
+      recording, edited mark), from the website's pitch-recordings route. Not seen signed in (founder check: comment on a
+      scored call on the website with "Save and send to rep", then open that call on the rep's phone). Earlier note: F6.5 needs a WidgetKit extension (a second signed target on the Apple
       account, so the next store build depends on its provisioning).
 
 ## Filed by the Pulse build (2026-12-06)
