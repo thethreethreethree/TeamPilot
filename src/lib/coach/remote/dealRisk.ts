@@ -17,8 +17,6 @@ export type RiskReason =
 export type RiskLevel = "at_risk" | "watch" | "ok";
 
 export const QUIET_DAYS = 21;
-/** A prospect with no call at all is "quiet" once it has been in the pipeline this long. */
-export const NEW_GRACE_DAYS = 14;
 /** Closed deals needed before the pipeline's own win rate is used for a forecast. */
 export const MIN_CLOSED_FOR_FORECAST = 5;
 /** Gong F20.5 defaults (docs/ELOSTATE-REVENUE-BUILD-PLAN/docs/04-REVENUE-RULES.md; plan R4). */
@@ -134,10 +132,10 @@ export function dealRisk(p: P, today: string, limits: RiskLimits = DEFAULT_RISK_
   const todayMs = Date.parse(`${today}T12:00:00Z`);
   if (!p.nextCallDate) reasons.push("no_next_call");
   else if (p.nextCallDate < today && ![p.lastCallAt, p.lastMeetingAt ?? null].some((t) => t && dayOf(t) >= p.nextCallDate!)) reasons.push("missed_next_call");
-  const contact = lastContactAt(p);
-  const quiet = contact
-    ? todayMs - Date.parse(contact) > limits.quietDays * DAY
-    : todayMs - Date.parse(p.createdAt) > NEW_GRACE_DAYS * DAY;
+  // A deal never called is measured from the day it was added, against the same company limit (2026-12-06: a fixed
+  // 14 days ignored the company's setting, and the warning then said "No call or reply in 21+ days" of a 15-day-old deal).
+  const contact = lastContactAt(p) ?? p.createdAt;
+  const quiet = todayMs - Date.parse(contact) > limits.quietDays * DAY;
   if (quiet) reasons.push("gone_quiet");
   if (p.nextTodo?.due && p.nextTodo.due < today) reasons.push("overdue_todo");
   // The customer cooled over the last call (net sentiment from its timeline, 2026-11-23).

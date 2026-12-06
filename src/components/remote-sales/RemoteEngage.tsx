@@ -6,7 +6,7 @@ import { Check, Copy, ListChecks, Loader2, Mail, Pause, Phone, Play, Plus, SkipF
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import type { Outcome, Step } from "@/lib/coach/remote/engage/flows";
 import { AGENT_TEMPLATES, type AgentTemplate } from "@/lib/coach/remote/engage/agentTemplates";
-import { NEW_GRACE_DAYS, QUIET_DAYS } from "@/lib/coach/remote/dealRisk";
+import { QUIET_DAYS } from "@/lib/coach/remote/dealRisk";
 
 /**
  * Remote Sales → Engage (plan E1, 0377; Gong M24 flows, F26.3 to-dos, M25 outcomes). Today: every step due across your
@@ -691,7 +691,7 @@ function Agents() {
                 </span>
               </div>
               <p className="mt-1 text-secondary">
-                {a.trigger.kind === "call_linked" ? <>When a call is added to a deal: {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "next_call_tomorrow" ? <>The day before an open deal&apos;s booked call, or that morning if it was booked after the night&apos;s check (once per deal and date): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "deal_gone_quiet" ? <>When an open deal goes quiet — no call within your company&apos;s gone-quiet limit ({QUIET_DAYS} days unless changed under the board&apos;s Warning limits), or none after {NEW_GRACE_DAYS} days in the pipeline (checked each night, once per quiet spell): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "close_date_near" ? <>When an open deal&apos;s close date is {a.trigger.days} day{a.trigger.days === 1 ? "" : "s"} away (checked each night): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "tracker_heard" ? <>When a tracker{trackerName(a.trigger.tracker_id) ? ` (“${trackerName(a.trigger.tracker_id)}”)` : ""} is first heard on a deal&apos;s call: {a.actions.map(ACTION_WORD).join(", then ")}.</> : <>
+                {a.trigger.kind === "call_linked" ? <>When a call is added to a deal: {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "next_call_tomorrow" ? <>The day before an open deal&apos;s booked call, or that morning if it was booked after the night&apos;s check (once per deal and date): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "deal_gone_quiet" ? <>When an open deal goes quiet — no call or reply within your company&apos;s gone-quiet limit ({QUIET_DAYS} days unless changed under the board&apos;s Warning limits), counted from the day it was added if it has had none (checked each night, once per quiet spell): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "close_date_near" ? <>When an open deal&apos;s close date is {a.trigger.days} day{a.trigger.days === 1 ? "" : "s"} away (checked each night): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "tracker_heard" ? <>When a tracker{trackerName(a.trigger.tracker_id) ? ` (“${trackerName(a.trigger.tracker_id)}”)` : ""} is first heard on a deal&apos;s call: {a.actions.map(ACTION_WORD).join(", then ")}.</> : <>
                 When a deal {a.trigger.label ? `reaches “${a.trigger_stage_label_now ?? a.trigger.label}”` : ""}{a.trigger.label && a.trigger.status ? " and " : ""}{a.trigger.status ? (a.trigger.status === "won" ? "is won" : a.trigger.status === "lost" ? "is lost" : "is open") : ""}: {a.actions.map(ACTION_WORD).join(", then ")}.</>}
               </p>
               <ul className="mt-1 space-y-0.5">
@@ -828,7 +828,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
         <p className="text-secondary">The day before an open deal&apos;s booked next call (by your company&apos;s day), or that morning if it was booked after the night&apos;s check. Once per deal and date — a call moved to another day runs again before it.</p>
       ) : when === "quiet" ? (
         <div className="space-y-1 text-secondary">
-          <p>When an open deal has had no call within your company&apos;s gone-quiet limit ({QUIET_DAYS} days unless changed under the board&apos;s Warning limits), or none at all after {NEW_GRACE_DAYS} days in the pipeline — the same rule as the deal&apos;s “gone quiet” warning. Checked each night, once per quiet spell (a new call starts a new one).</p>
+          <p>When an open deal has had no call or reply within your company&apos;s gone-quiet limit ({QUIET_DAYS} days unless changed under the board&apos;s Warning limits), counted from the day it was added if it has had none — the same rule as the deal&apos;s “gone quiet” warning. Checked each night, once per quiet spell (a new call starts a new one).</p>
           <p className="text-[11px] text-muted">Its first night, it runs on every open deal that is already quiet.</p>
         </div>
       ) : when === "close" ? (

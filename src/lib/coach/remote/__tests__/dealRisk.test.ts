@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, withMovedDates } from "../dealRisk";
+import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, withMovedDates, DEFAULT_RISK_LIMITS } from "../dealRisk";
 
 const TODAY = "2026-11-23";
 const p = (over: Partial<Parameters<typeof dealRisk>[0]> = {}) => ({
@@ -19,10 +19,19 @@ describe("dealRisk", () => {
     expect(dealRisk(p({ nextCallDate: "2026-11-18" }), TODAY).reasons).toEqual([]); // called on the 20th
     expect(dealRisk(p({ nextCallDate: "2026-11-21" }), TODAY).reasons).toEqual(["missed_next_call"]);
   });
-  it("quiet: 21+ days since the last call, or 14+ days in the pipeline with no call at all", () => {
+  it("quiet: 21+ days since the last call; a deal never called is counted from the day it was added", () => {
     expect(dealRisk(p({ lastCallAt: "2026-10-30T12:00:00Z" }), TODAY).reasons).toContain("gone_quiet");
     expect(dealRisk(p({ lastCallAt: null, createdAt: "2026-11-15T00:00:00Z" }), TODAY).reasons).not.toContain("gone_quiet");
-    expect(dealRisk(p({ lastCallAt: null, createdAt: "2026-11-05T00:00:00Z" }), TODAY).reasons).toContain("gone_quiet");
+    expect(dealRisk(p({ lastCallAt: null, createdAt: "2026-10-30T00:00:00Z" }), TODAY).reasons).toContain("gone_quiet");
+  });
+  it("a deal never called follows the company's gone-quiet limit, not a fixed 14 days (2026-12-06)", () => {
+    // 13 days old: under the 21-day default the words "No call or reply in 21+ days" would be false, so it isn't quiet.
+    const young = p({ lastCallAt: null, createdAt: "2026-11-10T00:00:00Z" });
+    expect(dealRisk(young, TODAY).reasons).not.toContain("gone_quiet");
+    // A company that set 7 days hears about it at 7, like any other deal.
+    expect(dealRisk(young, TODAY, { ...DEFAULT_RISK_LIMITS, quietDays: 7 }).reasons).toContain("gone_quiet");
+    // One that set 60 isn't told at 44.
+    expect(dealRisk(p({ lastCallAt: null, createdAt: "2026-10-10T00:00:00Z" }), TODAY, { ...DEFAULT_RISK_LIMITS, quietDays: 60 }).reasons).not.toContain("gone_quiet");
   });
   it("a missing amount is shown but never makes a deal at risk on its own", () => {
     expect(dealRisk(p({ amount: null }), TODAY)).toEqual({ level: "ok", reasons: ["no_amount"] });

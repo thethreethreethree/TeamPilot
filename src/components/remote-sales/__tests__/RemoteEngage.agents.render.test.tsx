@@ -76,7 +76,7 @@ describe("Engage → Agents", () => {
     }));
     render(<RemoteEngage />);
     fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
-    expect(await screen.findByText(/When an open deal goes quiet — no call within your company.s gone-quiet limit \(21 days unless changed/)).toBeTruthy();
+    expect(await screen.findByText(/When an open deal goes quiet — no call or reply within your company.s gone-quiet limit \(21 days unless changed/)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Gone quiet" }));
     expect((screen.getByLabelText("Agent name") as HTMLInputElement).value).toBe("Gone quiet");
     expect(screen.getByRole("button", { name: "A deal goes quiet" }).getAttribute("aria-pressed")).toBe("true");

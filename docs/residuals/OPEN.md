@@ -804,7 +804,7 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       Knocking" now appears only on the door (in-person) screen, where it belongs.
 - [ ] 2026-11-30 · macro-mode-founder-edits · the Macro Mode and Macro Off layouts were checked by tests and code, not
       yet by eye in a signed-in browser — the Zoom test with a rep is the first look.
-- [ ] 2026-11-30 · gap-scan review · a new deal with no call counts as gone quiet after a fixed 14 days, whatever the
+- [x] 2026-11-30 · gap-scan review · DONE 2026-12-06 (docs/tbc/2026-12-06-new-deal-quiet-follows-limit): a deal never called is counted from the day it was added against the company's limit; NEW_GRACE_DAYS removed (it also made the warning's "21+ days" words false). Was: a new deal with no call counts as gone quiet after a fixed 14 days, whatever the
       company's gone-quiet limit.
 - [ ] 2026-11-30 · rss-p14a · Gong's "Calls attended" column on coaching metrics isn't built.
 - [ ] 2026-11-30 · rss-p14b · learning resources attach to the phone & video rubric only; door scores don't show them.
