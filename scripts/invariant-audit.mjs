@@ -2824,6 +2824,7 @@ const PAGING_UNIQUE_ALLOWLIST = new Map([
   ["src/app/api/coach/remote/[id]/share-links/route.ts::rss_share_link_list::", "the function orders by (working, created_at desc, id) itself (0400); id is the link's primary key, so pages never repeat or skip."],
   ["src/lib/coach/remote/revenue/daily.ts::agent_fires::agent_id,fire_key", "agent_fires primary key (agent_id, fire_key) (0383): one row per pair."],
   ["src/lib/coach/remote/prospects.ts::deal_contacts_current::prospect_id,contact_id", "the view is distinct on (prospect_id, contact_id) (0370): one row per pair."],
+  ["src/lib/coach/remote/engage/today.ts::deal_contacts_current::prospect_id,contact_id", "the view is distinct on (prospect_id, contact_id) (0370): one row per pair (E37a, the removed links)."],
   ["src/app/api/coach/remote/hide-phrases/route.ts::call_unhides::hide_id", "call_unhides_once: unique (hide_id) (0337)."],
   ["src/lib/coach/remote/hidePhrases.ts::call_unhides::hide_id", "call_unhides_once: unique (hide_id) (0337)."],
   ["src/lib/coach/remote/hidePhrases.ts::rss_hidden_calls_for::session_id", "the function returns DISTINCT session ids (0347)."],

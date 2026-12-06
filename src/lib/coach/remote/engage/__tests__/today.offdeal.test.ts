@@ -43,4 +43,24 @@ describe("Engage Today — contact taken off the deal (E37)", () => {
   it("a failed read is said, never 'still on the deal'", async () => {
     await expect(listEngage(db(base([link("removed")]), "deal_contacts_current"))).rejects.toBeInstanceOf(EngageReadError);
   });
+  it("reads every page of removed links (a full first page is not the end) and asks only for removed ones", async () => {
+    const eqs: Array<[string, string, unknown]> = [];
+    const filler = Array.from({ length: 1000 }, (_, i) => link("removed", `x${i}`));
+    const tables = base([]);
+    const paged = {
+      from: (table: string) => {
+        const q: Record<string, unknown> = {};
+        for (const m of ["select", "order", "in"]) q[m] = () => q;
+        q.eq = (c: string, v: unknown) => (eqs.push([table, c, v]), q);
+        const rows = (tables as Record<string, unknown[]>)[table] ?? [];
+        q.range = async (f: number) =>
+          table === "deal_contacts_current" ? { data: f === 0 ? filler : f === 1000 ? [link("removed")] : [], error: null } : { data: f > 0 ? [] : rows, error: null };
+        q.then = (r: (v: unknown) => unknown) => r({ data: rows, error: null });
+        return q;
+      },
+    } as never;
+    const [item] = await listEngage(paged);
+    expect(item!.offDealAt).toBe("2026-12-04T09:00:00Z");
+    expect(eqs).toContainEqual(["deal_contacts_current", "role", "removed"]);
+  });
 });

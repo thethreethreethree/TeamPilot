@@ -98,10 +98,19 @@ export async function listEngage(
   }
   // E37: who was taken off their deal (latest link per deal and contact, read as the caller like the rest).
   const offDeal = new Map<string, string>();
+  // Only the "removed" links are asked for, and paged in (deal, contact) order — a deal has many contacts, and an
+  // unpaged read stops at the server's 1000 rows without saying so (the 2026-11-26 lesson).
   for (const ids of chunk(dealIds)) {
-    const { data, error } = await db.from("deal_contacts_current").select("prospect_id, contact_id, role, created_at").in("prospect_id", ids);
-    if (error) throw new EngageReadError(`deal contacts: ${error.message}`);
-    for (const l of (data ?? []) as Array<{ prospect_id: string; contact_id: string; role: string; created_at: string }>) if (l.role === "removed") offDeal.set(`${l.prospect_id}:${l.contact_id}`, l.created_at);
+    let rows: Array<{ prospect_id: string; contact_id: string; role: string; created_at: string }>;
+    try {
+      rows = await fetchAllPaged(
+        (from, to) => db.from("deal_contacts_current").select("prospect_id, contact_id, role, created_at").in("prospect_id", ids).eq("role", "removed").order("prospect_id").order("contact_id").range(from, to),
+        { label: "deal contacts", maxRows: 200_000 },
+      );
+    } catch (e) {
+      throw new EngageReadError(`deal contacts: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    for (const l of rows) if (l.role === "removed") offDeal.set(`${l.prospect_id}:${l.contact_id}`, l.created_at);
   }
   for (const ids of chunk(enrolments.map((e) => e.id))) {
     let rows: Array<{ enrolment_id: string; step_index: number; action: Activity["action"]; created_at: string; id: number; snooze_until: string | null }>;
