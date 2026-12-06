@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { BOARD_COLUMNS } from "@/lib/coach/remote/revenue/dealBoard";
+import { BOARD_COLUMNS, withStageNow } from "@/lib/coach/remote/revenue/dealBoard";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -9,7 +9,8 @@ import { readBody } from "@/lib/api/validate";
 
 /**
  * /api/coach/remote/deal-views — your saved deal-board views (revenue Phase 2, 0371; Gong F20.1 saved tabs; F20.13 in part — personal views only, no shipped recipe views).
- *   GET → { views: [{ name, filters }] } — your own (RLS).
+ *   GET → { views: [{ name, filters }] } — your own (RLS). A view's stage is the stage's name today (0452), so a view
+ *     saved before a rename still finds that stage's deals.
  *   POST { name, filters } saves (the latest per name wins) · { name, removed: true } takes one off.
  */
 const Filters = z.object({
@@ -36,12 +37,13 @@ export async function GET(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data, error } = await db.from("deal_board_views_current").select("name, filters").order("name").limit(50);
+  const { data, error } = await db.from("deal_board_views_current").select("name, filters, stage_now").order("name").limit(50);
   if (error) {
     console.error(`[deal-views] read failed user=${ctx.userId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load your saved views." }, { status: 500 });
   }
-  return NextResponse.json({ views: data ?? [] });
+  const rows = (data ?? []) as Array<{ name: string; filters: Record<string, unknown>; stage_now: string | null }>;
+  return NextResponse.json({ views: rows.map((v) => ({ name: v.name, filters: withStageNow(v.filters, v.stage_now) })) });
 }
 
 export async function POST(req: NextRequest) {

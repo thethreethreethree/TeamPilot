@@ -161,6 +161,11 @@ export const BOARD_RECIPES: ReadonlyArray<{ id: string; name: string; why: strin
   { id: "flagged", name: "Any warning", why: "Open deals at risk or on watch", filters: { status: "open", risk: "flagged" } },
 ];
 
+/** A saved view's filters with its stage as named today (0452's stage_now decides; consumed, never re-derived — §2.2). */
+export function withStageNow<T extends Record<string, unknown>>(filters: T, stageNow: string | null): T {
+  return typeof filters.stage === "string" && stageNow ? { ...filters, stage: stageNow } : filters;
+}
+
 /** Two filter sets name the same view: the same non-empty values, whatever the key order. */
 export function sameFilters(a: BoardFilters, b: BoardFilters): boolean {
   // Hidden columns change what is shown about each deal, not which deals: a ready-made view stays lit whatever columns you hide.

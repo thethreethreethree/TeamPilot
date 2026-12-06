@@ -1,19 +1,31 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /** /api/coach/remote/deal-views (0371): your own saved board views; a removal is a row, never a delete. */
-const st = vi.hoisted(() => ({ rows: [] as unknown[], error: null as { message: string } | null }));
+const st = vi.hoisted(() => ({ rows: [] as unknown[], error: null as { message: string } | null, read: [] as unknown[], readError: null as { message: string } | null, selected: "" }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/api/callerScopedDb", () => ({
-  callerScopedDb: () => ({ from: () => ({ insert: async (row: unknown) => (st.rows.push(row), { error: st.error }) }) }),
+  callerScopedDb: () => ({
+    from: () => ({
+      insert: async (row: unknown) => (st.rows.push(row), { error: st.error }),
+      select: (cols: string) => {
+        st.selected = cols;
+        return { order: () => ({ limit: async () => ({ data: st.readError ? null : st.read, error: st.readError }) }) };
+      },
+    }),
+  }),
 }));
 import { NextRequest } from "next/server";
-import { POST } from "../route";
+import { GET, POST } from "../route";
+import { withStageNow } from "@/lib/coach/remote/revenue/dealBoard";
 const post = (body: unknown) => POST(new NextRequest("http://x/api", { method: "POST", body: JSON.stringify(body) }));
 beforeEach(() => {
   st.rows = [];
   st.error = null;
+  st.read = [];
+  st.readError = null;
+  st.selected = "";
 });
 
 describe("saved deal views", () => {
@@ -51,3 +63,31 @@ describe("saved deal views", () => {
   });
 });
 
+describe("0452: a saved view's stage follows a rename", () => {
+  const get = () => GET(new NextRequest("http://x/api"));
+  it("a view saved on a stage since renamed opens on the stage's name today", async () => {
+    st.read = [{ name: "Late", filters: { stage: "Proposal", risk: "flagged" }, stage_now: "Offer" }];
+    const r = await get();
+    expect(r.status).toBe(200);
+    expect(st.selected).toContain("stage_now");
+    expect((await r.json()).views).toEqual([{ name: "Late", filters: { stage: "Offer", risk: "flagged" } }]);
+  });
+  it("a view without a stage, or whose stage reads back as written, is unchanged", async () => {
+    st.read = [
+      { name: "Any", filters: { risk: "flagged" }, stage_now: null },
+      { name: "None", filters: { stage: "(none)" }, stage_now: "(none)" },
+    ];
+    expect((await (await get()).json()).views).toEqual([
+      { name: "Any", filters: { risk: "flagged" } },
+      { name: "None", filters: { stage: "(none)" } },
+    ]);
+  });
+  it("a failed read is a 500, never an empty list", async () => {
+    st.readError = { message: "boom" };
+    expect((await get()).status).toBe(500);
+  });
+  it("withStageNow never adds a stage a view didn't have", () => {
+    expect(withStageNow({ risk: "ok" }, "Offer")).toEqual({ risk: "ok" });
+    expect(withStageNow({ stage: "Proposal" }, null)).toEqual({ stage: "Proposal" });
+  });
+});
