@@ -26,7 +26,7 @@ Labels: [OBSERVED] from the record; [INFERRED] reasoned, basis stated.
 | F31.3 | Coaching API | a85d937 |
 | F31.4 | Meetings API (next call) | a7e9ddb |
 | F34.2 | API reference, drift-tested | e3a3eed |
-| F8.3 | Speaker-to-contact by name, confirmed by a person (E33) | pending commit |
+| F8.3 | Speaker-to-contact by name, confirmed by a person (E33) | dbf4b32 |
 
 ## Still open, and why
 
@@ -52,5 +52,20 @@ Labels: [OBSERVED] from the record; [INFERRED] reasoned, basis stated.
 | F33.7 | Bring-your-own-key encryption | Infrastructure decision |
 | F33.8 | Domain/address exclusions: no participant emails without a calendar or bot (D12); phrase hide is built | Calendar/bot decision |
 | F34.1 | Warehouse export: needs warehouse credentials per customer | A customer + their warehouse |
+
+## Sweep: what counts as contact (after E28/E29)
+
+Once other tools could log a customer's reply or a meeting (0438/0439), every place that reasoned about "last call"
+was checked for whether it meant "last contact" [OBSERVED, grep of `lastCallAt` / `last_call_at` / `dealRisk(`]:
+
+| Surface | Before | Now | Commit |
+|---|---|---|---|
+| Deal warnings (board, pipeline, nightly snapshots, drivers, gone-quiet agents) | call only | `lastContactAt` via `listProspects` | 9b42653, 1589e1b |
+| Flow steps on Today | no notice | "a reply or meeting was logged" | 65f428d |
+| Pipeline Ask | last call only; window by call | reply line; window by contact | 178028f |
+| Accounts list | "No call in N days"; sorted by call | "No call or reply in N days"; sorted by contact | c9edd58 |
+| MCP get_deal, public read API | — | activities + last reply / meeting | 24b7687, ab47e72 |
+| Board and pipeline "Last call" columns | call | unchanged: they are labelled as calls and are correct | — |
+| Deal brief | calls | unchanged by spec: every point cites a transcript line | — |
 
 Not opened: PDFs, WhatsApp files, and the SYSTEM UPDATES*, ELOSTATE UPDATE* and Evidence Protocol folders.
