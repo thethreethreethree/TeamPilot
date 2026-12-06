@@ -4,6 +4,8 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { createClient } from "@/lib/supabase/server";
 import { sanitizeOrIlikeTerm } from "@/lib/data/searchTerm";
 import { runCallSearch } from "@/lib/coach/remote/search";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { coOwnedDealIds } from "@/lib/coach/remote/revenue/dealSplits";
 
 /**
  * GET /api/search?q=...
@@ -13,7 +15,8 @@ import { runCallSearch } from "@/lib/coach/remote/search";
  *   • chat_messages (body)
  *   • support_messages (body, excluding internal notes)
  *   • accounts, deals and contacts by name (revenue Phase 12c, F12.4) — through the caller's client, so their RLS and the
- *     reporting tree decide; a failed read is reported (revenueFailed), never shown as "none".
+ *     reporting tree decide; a failed read is reported (revenueFailed), never shown as "none". Deals the caller only
+ *     co-owns (0395) are added the way the pipeline adds them: the co-owner check, then a read pinned to their company.
  *   • sales calls by what was said (RSS Phase 5, F12.4) — through runCallSearch, the same function as Remote Sales →
  *     Search: the caller's RLS and reporting tree, sales calls only, trimmed lines already gone. A failed call search
  *     is reported (salesCallsFailed), never shown as "no calls".
@@ -87,7 +90,9 @@ export async function GET(req: NextRequest) {
   const dealsPromise = sb.from("remote_prospects_current").select("id, name, organization, status").or(`name.ilike.${term},organization.ilike.${term}`).order("created_at", { ascending: false }).limit(20);
   const contactsPromise = sb.from("contacts_current").select("id, name, title, account_id").or(`name.ilike.${term},title.ilike.${term}`).order("name").limit(20);
 
-  const [files, chats, supports, calls, accounts, deals, contacts] = await Promise.all([
+  const coOwnedPromise = coOwnedMatches(auth.userId, auth.companyId, term);
+
+  const [files, chats, supports, calls, accounts, deals, contacts, coOwned] = await Promise.all([
     filesPromise,
     chatPromise,
     supportPromise,
@@ -95,9 +100,13 @@ export async function GET(req: NextRequest) {
     accountsPromise,
     dealsPromise,
     contactsPromise,
+    coOwnedPromise,
   ]);
-  const revenueFailed = !!(accounts.error || deals.error || contacts.error);
-  if (revenueFailed) console.error(`[search] revenue read failed: ${(accounts.error ?? deals.error ?? contacts.error)?.message}`);
+  const revenueFailed = !!(accounts.error || deals.error || contacts.error || coOwned === null);
+  if (revenueFailed) console.error(`[search] revenue read failed: ${(accounts.error ?? deals.error ?? contacts.error)?.message ?? "co-owned deals"}`);
+  const dealRows = (deals.data ?? []) as Array<{ id: string }>;
+  const seen = new Set(dealRows.map((d) => d.id));
+  const allDeals = [...dealRows, ...(coOwned ?? []).filter((d) => !seen.has(d.id))].slice(0, 20);
 
   return NextResponse.json({
     files: files.data ?? [],
@@ -116,8 +125,29 @@ export async function GET(req: NextRequest) {
         : [],
     salesCallsFailed: !!calls && !calls.ok,
     accounts: accounts.data ?? [],
-    deals: deals.data ?? [],
+    deals: allDeals,
     contacts: contacts.data ?? [],
     revenueFailed,
   });
+}
+
+/**
+ * Deals the caller co-owns but isn't the rep on, matching the search (0395, founder picker 2026-11-28 "Co-owners see
+ * deals they co-own"): the same check the pipeline uses (coOwnedDealIds), then a service-role read pinned to the
+ * caller's company and to exactly those ids. Null on a failed read, so the screen says so rather than "none".
+ */
+async function coOwnedMatches(userId: string, companyId: string, term: string): Promise<Array<{ id: string; name: string | null; organization: string | null; status: string }> | null> {
+  const admin = createAdminClient();
+  const ids = await coOwnedDealIds(admin, userId);
+  if (ids === null) return null;
+  if (ids.length === 0) return [];
+  const { data, error } = await admin
+    .from("remote_prospects_current")
+    .select("id, name, organization, status")
+    .eq("company_id", companyId)
+    .in("id", ids.slice(0, 150))
+    .or(`name.ilike.${term},organization.ilike.${term}`)
+    .order("created_at", { ascending: false })
+    .limit(20);
+  return error ? null : ((data ?? []) as Array<{ id: string; name: string | null; organization: string | null; status: string }>);
 }

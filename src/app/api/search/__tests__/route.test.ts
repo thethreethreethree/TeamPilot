@@ -3,6 +3,20 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentAuthContext: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
 vi.mock("@/lib/coach/remote/search", () => ({ runCallSearch: vi.fn() }));
+// 0395: deals the caller only co-owns, through the pipeline's own check and a read pinned to the company and those ids.
+const co = vi.hoisted(() => ({ ids: [] as string[] | null, rows: [] as unknown[], fail: false, calls: [] as Array<[string, unknown]> }));
+vi.mock("@/lib/coach/remote/revenue/dealSplits", () => ({ coOwnedDealIds: vi.fn(async () => co.ids) }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: (table: string) => {
+      co.calls.push(["from", table]);
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "in", "or", "order", "limit"]) b[m] = (...a: unknown[]) => (co.calls.push([m, a]), b);
+      b.then = (res: (v: unknown) => unknown) => res(co.fail ? { data: null, error: { message: "down" } } : { data: co.rows, error: null });
+      return b;
+    },
+  }),
+}));
 // Per-table answers (revenue Phase 12c): accounts, deals and contacts by name, through the caller's client.
 const tables = vi.hoisted(() => ({ rows: {} as Record<string, unknown[]>, failing: new Set<string>(), seen: [] as string[] }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -27,6 +41,10 @@ beforeEach(() => {
   tables.rows = {};
   tables.failing = new Set();
   tables.seen = [];
+  co.ids = [];
+  co.rows = [];
+  co.fail = false;
+  co.calls = [];
 });
 
 describe("GET /api/search — sales calls (RSS Phase 5, F12.4)", () => {
@@ -76,5 +94,34 @@ describe("GET /api/search — accounts, deals and contacts (revenue Phase 12c, F
     vi.spyOn(console, "error").mockImplementation(() => {});
     const j = await (await GET(req("acme"))).json();
     expect(j.revenueFailed).toBe(true);
+  });
+});
+
+describe("GET /api/search — deals you co-own (0395)", () => {
+  it("a co-owned deal matching the search is listed, read pinned to your company and exactly your co-owned ids; one you can already read isn't listed twice", async () => {
+    vi.mocked(runCallSearch).mockResolvedValue({ ok: true, truncated: false, rows: [] });
+    tables.rows = { remote_prospects_current: [{ id: "d1", name: "Acme rollout", organization: "Acme", status: "open" }] };
+    co.ids = ["d1", "d9"];
+    co.rows = [{ id: "d1", name: "Acme rollout", organization: "Acme", status: "open" }, { id: "d9", name: "Acme expansion", organization: "Acme", status: "open" }];
+    const j = await (await GET(req("acme"))).json();
+    expect(j.deals.map((d: { id: string }) => d.id)).toEqual(["d1", "d9"]);
+    expect(co.calls).toContainEqual(["eq", ["company_id", "co1"]]);
+    expect(co.calls).toContainEqual(["in", ["id", ["d1", "d9"]]]);
+    expect(j.revenueFailed).toBe(false);
+  });
+  it("no co-owned deals: no extra read", async () => {
+    vi.mocked(runCallSearch).mockResolvedValue({ ok: true, truncated: false, rows: [] });
+    co.ids = [];
+    await GET(req("acme"));
+    expect(co.calls).toEqual([]);
+  });
+  it("a failed co-owner check or read is flagged, never shown as none", async () => {
+    vi.mocked(runCallSearch).mockResolvedValue({ ok: true, truncated: false, rows: [] });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    co.ids = null;
+    expect((await (await GET(req("acme"))).json()).revenueFailed).toBe(true);
+    co.ids = ["d9"];
+    co.fail = true;
+    expect((await (await GET(req("acme"))).json()).revenueFailed).toBe(true);
   });
 });
