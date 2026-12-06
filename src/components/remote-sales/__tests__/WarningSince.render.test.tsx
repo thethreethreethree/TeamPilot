@@ -58,4 +58,20 @@ describe("WarningSince (R17a)", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(f).not.toHaveBeenCalled();
   });
+  // Review fix: moving to another deal never shows the previous deal's history (or its failure) while the new one loads.
+  it("switching deals shows nothing from the previous deal while the new history loads", async () => {
+    let release: (() => void) | null = null;
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      if (u.includes("/d1/")) return new Response("{}", { status: 500 });
+      await new Promise<void>((r) => (release = r));
+      return new Response(JSON.stringify({ today: "2026-12-06", days: [{ day: "2026-12-05", reasons: ["gone_quiet"] }] }));
+    }));
+    const { rerender } = render(<Harness dealId="d1" reasons={["gone_quiet"]} />);
+    expect(await screen.findByText(/Couldn.t read when these warnings began/)).toBeTruthy();
+    rerender(<Harness dealId="d2" reasons={["gone_quiet"]} />);
+    expect(screen.queryByText(/Couldn.t read when these warnings began/)).toBeNull();
+    await waitFor(() => expect(release).not.toBeNull());
+    release!();
+    await waitFor(() => expect(screen.getByTestId("gone_quiet").textContent).toBe("On every nightly check since Dec 5"));
+  });
 });

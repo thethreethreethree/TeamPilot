@@ -12,7 +12,11 @@ import { warningSince, type Since, type Snapshot } from "@/lib/coach/remote/reve
 export type SinceState = Record<string, Since> | "failed" | null;
 
 export function useWarningSince(dealId: string | null, reasons: string[]): SinceState {
-  const [hist, setHist] = useState<{ today: string; days: Snapshot[] } | "failed" | null>(null);
+  // Kept with the deal it was read for (review fix): on moving to another deal, the previous deal's history (or its
+  // failed read) is never shown against the new deal's warnings while the new read is in flight.
+  const [state, setState] = useState<{ dealId: string; hist: { today: string; days: Snapshot[] } | "failed" } | null>(null);
+  const setHist = (h: { today: string; days: Snapshot[] } | "failed") => setState(dealId ? { dealId, hist: h } : null);
+  const hist = state && state.dealId === dealId ? state.hist : null;
   useEffect(() => {
     if (!dealId) return;
     let live = true;
@@ -29,6 +33,7 @@ export function useWarningSince(dealId: string | null, reasons: string[]): Since
     return () => {
       live = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setHist closes over dealId, the only dependency
   }, [dealId]);
   if (hist === null || hist === "failed") return hist;
   return warningSince(reasons, hist.days, hist.today);

@@ -85,4 +85,22 @@ unbuilt. One live defect found and fixed: the API keys panel's "API or download?
 which the founder took off the screen on 1 December (69f5060a); it now points at the Forecast view's Download CSV. Win/loss and
 deal drivers are built but off the screen by that same decision ("data will decide").
 
+## Review of this session's later work (R17a–R14b, E3a), 6 December
+
+A code review of 43f67c1..d7b5660, each finding checked against the code before acting [OBSERVED unless marked]:
+
+| # | Finding | State |
+|---|---|---|
+| 1 | 0446 rebuilt the stage-list check from 0371's text and dropped 0372's `stall_days` term, so a bad limit could be stored past the route | Fixed, 0448; probe: -5 and "abc" refused, 30 accepted |
+| 2 | A stage saved before 0446 with a 57–60 character name gets an id of up to 65 characters, which the 60 cap refused, so the list could never be saved again | Fixed: ids up to 80 (route and 0448); probe: 65 accepted, 81 refused |
+| 3 | A stage created after deals already carried its name got a random id, so those deals (production has 4 stage events and no list) were not in it and fell out on a rename | Fixed: a new stage takes "name:" + its name when free (withNewStageIds); probe: a deal staged before any list follows the rename |
+| 4 | The brief panel and the steps route disagreed on the current brief when a deal's calls went back to an earlier set, so every step decision was refused in a loop | Fixed: one rule, currentDealBrief (the brief of the calls as they are now, else the newest, stale) |
+| 5 | "Add as to-do" made the to-do before checking the step, so a step added in another tab got a duplicate | Fixed: the panel re-reads the step (new GET) first; two clicks in the same instant in two tabs can still both pass [INFERRED, narrow] |
+| 6 | Practice tags grouped by name: tagging a new stage that reuses a renamed stage's old name replaced the renamed stage's tag | Fixed, 0448: grouped by the stage each tag meant; 0447's extra untag rows removed (they would now hit the new stage) |
+| 7 | A newly written brief answered "no decisions" even if a racing request had saved some | Fixed: always read |
+| 8 | Warning history flashed the previous deal's history on switching deals | Fixed: kept per deal |
+| 9 | Ask read the deal or account record before checking the call count and the deep limit | Fixed: checks first |
+| 10 | "The panel says the to-do was added when it failed" | Not a defect: addStep already stops when no to-do id comes back |
+| 11 | A step's age uses the UTC day | Left: a day's drift at the 14-day line doesn't change the advice (R20b record) |
+
 Not opened: PDFs, WhatsApp files, and the SYSTEM UPDATES*, ELOSTATE UPDATE* and Evidence Protocol folders.

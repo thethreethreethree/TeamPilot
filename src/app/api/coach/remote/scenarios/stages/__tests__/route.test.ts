@@ -57,7 +57,7 @@ describe("scenario stages route", () => {
   });
   it("PUT appends an event with the normalised key", async () => {
     expect((await PUT(put({ scenarioId: "s1", stage: "  Demo   Booked ", on: true }))).status).toBe(200);
-    expect(st.inserted[0]).toEqual([{ company_id: "co1", scenario_id: "s1", stage_label: "Demo Booked", stage_key: "demo booked", is_on: true, set_by: "m1" }]);
+    expect(st.inserted[0]).toEqual({ company_id: "co1", scenario_id: "s1", stage_label: "Demo Booked", stage_key: "demo booked", is_on: true, set_by: "m1" });
   });
   it("PUT refuses a bad body, an unknown scenario, and tagging a retired one", async () => {
     expect((await PUT(put({ scenarioId: "s1", stage: "", on: true }))).status).toBe(400);
@@ -68,21 +68,12 @@ describe("scenario stages route", () => {
     expect((await PUT(put({ scenarioId: "s1", stage: "Demo", on: true }))).status).toBe(409);
     expect((await PUT(put({ scenarioId: "s1", stage: "Demo", on: false }))).status).toBe(200); // untagging a retired one is fine
   });
-  // 0447: after "Discovery" was renamed "Qualify", a tag set under "Discovery" shows as Qualify, and untagging Qualify
-  // switches off the old-named tag too (else it would stay on and keep matching deals).
+  // 0447/0448: after "Discovery" was renamed "Qualify", a tag set under "Discovery" shows as Qualify (the old-named row is
+  // listed last on purpose: a reader of stage_label would show "Discovery"); untagging writes one off event for Qualify.
   it("a tag set before a rename shows by the new name, once, and untagging switches it off", async () => {
     st.reads.training_scenario_stages_current = { data: [{ scenario_id: "s1", stage_label: "Qualify", stage_label_now: "Qualify" }, { scenario_id: "s1", stage_label: "Discovery", stage_label_now: "Qualify" }], error: null };
     expect((await (await GET(get())).json()).tags).toEqual([{ scenarioId: "s1", label: "Qualify" }]);
     expect((await PUT(put({ scenarioId: "s1", stage: "Qualify", on: false }))).status).toBe(200);
-    expect((st.inserted[0] as Array<{ stage_key: string; is_on: boolean }>).map((r) => [r.stage_key, r.is_on])).toEqual([["qualify", false], ["discovery", false]]) // the old-named tag is listed last on purpose: a reader of stage_label would show "Discovery";
-  });
-  it("tagging writes only the stage named; a failed read of the tags on untag writes nothing", async () => {
-    st.reads.training_scenario_stages_current = { data: [{ stage_label: "Discovery" }], error: null };
-    await PUT(put({ scenarioId: "s1", stage: "Qualify", on: true }));
-    expect((st.inserted[0] as unknown[]).length).toBe(1);
-    st.inserted = [];
-    st.reads.training_scenario_stages_current = { data: null, error: { code: "XX000", message: "x" } };
-    expect((await PUT(put({ scenarioId: "s1", stage: "Qualify", on: false }))).status).toBe(500);
-    expect(st.inserted).toEqual([]);
+    expect(st.inserted).toEqual([expect.objectContaining({ stage_key: "qualify", is_on: false })]); // 0448: the view groups by stage, so this off event covers the old-named tag; a "Discovery" row would hit a new stage of that name;
   });
 });

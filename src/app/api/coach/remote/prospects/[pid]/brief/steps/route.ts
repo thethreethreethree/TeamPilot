@@ -6,7 +6,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
-import { readableDealBrief } from "@/lib/coach/remote/revenue/dealDryRun";
+import { currentDealBrief } from "@/lib/coach/remote/revenue/dealDryRun";
+import { loadDealCalls } from "@/lib/coach/remote/revenue/dealCalls";
+import { basisKey } from "@/lib/coach/remote/revenue/dealBrief";
 import { allowedStep, readStepDecisions } from "@/lib/coach/remote/revenue/dealSteps";
 
 /**
@@ -25,6 +27,30 @@ const Body = z.discriminatedUnion("decision", [
   z.object({ decision: z.literal("reopened"), briefId: z.number().int().positive(), step: z.number().int().min(0).max(49) }),
 ]);
 
+/**
+ * GET ?briefId= → { steps } — each step's state now, for the deal's current brief (review fix: the panel checks a step
+ * is still open right before it creates a to-do, so a step added in another tab or by a teammate doesn't get a second
+ * to-do). 409 when that brief is no longer the current one.
+ */
+export async function GET(req: NextRequest, { params }: { params: Promise<{ pid: string }> }) {
+  const limited = rateLimit(req, { id: "remote-deal-brief-steps-read", windowMs: 60_000, max: 120 });
+  if (limited) return limited;
+  const ctx = await resolveApiAuth(req);
+  if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  const { pid } = await params;
+  const briefId = Number(req.nextUrl.searchParams.get("briefId"));
+  if (!UUID.test(pid) || !Number.isInteger(briefId) || briefId <= 0) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
+  const db = callerScopedDb(req) ?? (await createClient());
+  const dc = await loadDealCalls(db, pid);
+  if (dc === "failed") return NextResponse.json({ error: "Couldn't check that step — try again." }, { status: 500 });
+  const brief = await currentDealBrief(db, createAdminClient(), pid, ctx.userId, basisKey(dc.calls));
+  if (brief === "failed") return NextResponse.json({ error: "Couldn't check that step — try again." }, { status: 500 });
+  if (brief === "missing" || !brief || brief.id !== briefId) return NextResponse.json({ error: "This brief has been replaced — reload to see the current one." }, { status: 409 });
+  const steps = await readStepDecisions(db, brief.id);
+  if (steps === "failed") return NextResponse.json({ error: "Couldn't check that step — try again." }, { status: 500 });
+  return NextResponse.json({ steps });
+}
+
 export async function POST(req: NextRequest, { params }: { params: Promise<{ pid: string }> }) {
   const limited = rateLimit(req, { id: "remote-deal-brief-steps", windowMs: 60_000, max: 60 });
   if (limited) return limited;
@@ -38,7 +64,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   const { data: deal, error: dErr } = await db.from("remote_prospects").select("id, company_id").eq("id", pid).maybeSingle();
   if (dErr) return NextResponse.json({ error: "Couldn't record that — try again." }, { status: 500 });
   if (!deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
-  const brief = await readableDealBrief(db, createAdminClient(), pid, ctx.userId);
+  const dc = await loadDealCalls(db, pid);
+  if (dc === "failed") return NextResponse.json({ error: "Couldn't record that — try again." }, { status: 500 });
+  const brief = await currentDealBrief(db, createAdminClient(), pid, ctx.userId, basisKey(dc.calls));
   if (brief === "failed") return NextResponse.json({ error: "Couldn't record that — try again." }, { status: 500 });
   if (brief === "missing" || !brief || brief.id !== body.briefId) return NextResponse.json({ error: "This brief has been replaced — reload to see the current one." }, { status: 409 });
   if (body.step >= brief.brief.next.length) return NextResponse.json({ error: "That next step isn't in this brief." }, { status: 400 });

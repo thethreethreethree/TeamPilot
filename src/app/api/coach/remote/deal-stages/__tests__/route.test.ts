@@ -33,7 +33,7 @@ describe("deal stages", () => {
   it("saves the whole list, company and actor from the session", async () => {
     const res = await post({ stages: [{ name: " Demo ", kind: "open" }] });
     expect(res.status).toBe(200);
-    expect(st.rows).toEqual([{ company_id: "co1", stages: [{ name: "Demo", kind: "open", id: expect.stringMatching(/^s_[0-9a-f-]{36}$/) }], actor_id: "u1" }]);
+    expect(st.rows).toEqual([{ company_id: "co1", stages: [{ name: "Demo", kind: "open", id: "name:demo" }], actor_id: "u1" }]);
   });
   // 0446: a renamed stage keeps its id, so its deals stay in it; a new stage gets its own.
   it("a stage sent back with its id keeps it on a rename; a new one gets a fresh id", async () => {
@@ -41,6 +41,17 @@ describe("deal stages", () => {
     const saved = (st.rows[0] as { stages: Array<{ id: string; name: string }> }).stages;
     expect(saved[0]).toEqual({ id: "name:discovery", name: "Qualify", kind: "open" });
     expect(saved[1]!.id).not.toBe(saved[2]!.id);
+  });
+  // 0448: a new stage is known by its name, so deals written under that name before any list are in it; but a new stage
+  // reusing a name a renamed stage still holds the key for gets a fresh id, so the renamed stage's deals stay put.
+  it("a new stage takes its name's key unless a renamed stage holds it; a long legacy id still saves", async () => {
+    await post({ stages: [{ name: "Discovery", kind: "open" }, { id: "name:proposal", name: "Offer", kind: "open" }, { name: "Proposal", kind: "open" }] });
+    const ids = (st.rows[0] as { stages: Array<{ id: string }> }).stages.map((s) => s.id);
+    expect(ids[0]).toBe("name:discovery");
+    expect(ids[1]).toBe("name:proposal");
+    expect(ids[2]).toMatch(/^s_[0-9a-f-]{36}$/);
+    const long = "x".repeat(60);
+    expect((await post({ stages: [{ id: `name:${long}`, name: long, kind: "open" }] })).status).toBe(200);
   });
   it("GET gives every stage its id: its own, or a stage saved before ids is known by its name", async () => {
     st.read = { data: { stages: [{ name: " Discovery ", kind: "open" }, { id: "s_1", name: "Proposal", kind: "open" }], created_at: "2026-12-06" }, error: null };

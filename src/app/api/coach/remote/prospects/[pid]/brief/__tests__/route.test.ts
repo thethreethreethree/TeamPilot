@@ -17,6 +17,7 @@ const st = vi.hoisted(() => ({
   decisions: [] as unknown[],
   decErr: null as unknown,
   decQueries: [] as unknown[],
+  briefRows: null as unknown[] | null,
 }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async (_a: unknown, ids: string[]) => new Set(ids.filter((i) => st.hidden.has(i)))) }));
 vi.mock("server-only", () => ({}));
@@ -28,8 +29,15 @@ vi.mock("@/lib/claude", () => ({ dealBriefCoach: vi.fn(async () => (st.aiCalls++
 vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
 const q = (table: string) => {
   const b: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "order", "limit"]) b[m] = () => b;
-  b.maybeSingle = async () => ({ data: table === "remote_prospects" ? st.deal : table === "deal_briefs" ? (st.latest ?? st.stored) : null, error: null });
+  let basis: string | undefined;
+  for (const m of ["select", "order", "limit"]) b[m] = () => b;
+  b.eq = (c: string, v: unknown) => ((c === "basis" ? (basis = String(v)) : null), b);
+  // deal_briefs: newest first; a basis filter keeps only rows of that basis (rows without one, as some fixtures, match any).
+  const briefRow = () => {
+    const rows = ((st.briefRows ?? [st.latest ?? st.stored]) as Array<{ basis?: string } | null>).filter((r) => r && (basis === undefined || r.basis === undefined || r.basis === basis));
+    return rows.at(-1) ?? null;
+  };
+  b.maybeSingle = async () => ({ data: table === "remote_prospects" ? st.deal : table === "deal_briefs" ? briefRow() : null, error: null });
   b.range = async (f: number) => (st.decQueries.push(table), { data: f > 0 ? [] : st.decisions, error: st.decErr });
   b.insert = async (row: unknown) => (st.inserts.push(row), (st.stored = { brief: (row as { brief: unknown }).brief, created_at: "now" }), { error: null });
   return b;
@@ -65,6 +73,14 @@ describe("R20a: the brief comes with its id and its step decisions", () => {
     expect(st.decQueries).toContain("deal_step_decisions");
     expect(j.callDates).toEqual({ s1: "2026-11-20T10:00:00Z" }); // R20b
   });
+  // Review fix: a brief another request saved a moment earlier (this run's insert lost the race, stored:false) may already
+  // carry decisions; the answer reads them instead of claiming none.
+  it("a newly written brief still answers with any decisions already on it", async () => {
+    st.ai = { text: good };
+    st.decisions = [{ step: 0, decision: "declined", task_id: null, actor_id: "u2", created_at: "2026-12-06T10:00:00Z" }];
+    const j = await (await run()).json();
+    expect(j.steps).toMatchObject({ 0: { state: "declined" } });
+  });
   it("refused: a failed decisions read is steps: null (the panel says so), never {} (nothing decided)", async () => {
     st.latest = { id: 7, basis: "s1:2", brief: JSON.parse(good), created_at: "now" };
     st.decErr = { message: "boom" };
@@ -87,6 +103,19 @@ describe("the deal brief", () => {
     expect(await (await GET(new NextRequest("http://x/api"), P)).json()).toMatchObject({ stale: true });
     st.latest = { basis: "s1:2", brief: { standing: "", happened: [], risks: [], next: [] }, created_at: "t" };
     expect(await (await GET(new NextRequest("http://x/api"), P)).json()).toMatchObject({ stale: false });
+  });
+  // Review fix: after a call is unlinked the calls go back to an earlier set; that set's stored brief is current again,
+  // even with a newer row on record — so the panel and the step decisions agree on which brief is current.
+  it("the brief for the deal's calls as they are now wins over a newer one for other calls", async () => {
+    st.briefRows = [
+      { id: 1, basis: "s1:2", brief: { standing: "A", happened: [], risks: [], next: [] }, created_at: "t1" },
+      { id: 2, basis: "s1:2|s9:1", brief: { standing: "B", happened: [], risks: [], next: [] }, created_at: "t2" },
+    ];
+    const j = await (await GET(new NextRequest("http://x/api"), P)).json();
+    expect(j).toMatchObject({ briefId: 1, stale: false, brief: { standing: "A" } });
+    st.briefRows = [{ id: 2, basis: "s1:2|s9:1", brief: { standing: "B", happened: [], risks: [], next: [] }, created_at: "t2" }];
+    expect(await (await GET(new NextRequest("http://x/api"), P)).json()).toMatchObject({ briefId: 2, stale: true });
+    st.briefRows = null;
   });
   it("suppressed (409) or unusable (502) store nothing", async () => {
     st.ai = { text: "", suppressed: true };

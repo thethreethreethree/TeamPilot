@@ -75,25 +75,16 @@ export async function PUT(req: NextRequest) {
   }
   if (!scen) return NextResponse.json({ error: "Scenario not found." }, { status: 404 });
   if (b.on && scen.retired_at) return NextResponse.json({ error: "That scenario is retired." }, { status: 409 });
-  // 0447: untagging a stage switches off every tag that is now that stage — including one set under its old name before
-  // a rename — or that tag would stay on and keep matching deals.
-  const labels = [label];
-  if (!b.on) {
-    const { data: cur, error: cErr } = await admin.from("training_scenario_stages_current").select("stage_label").eq("company_id", mgr.companyId).eq("scenario_id", scenarioId).eq("stage_key_now", stageKey(label));
-    if (cErr && !MISSING.has(String(cErr.code))) {
-      console.error(`[scenario-stages] tag read failed: ${cErr.message}`);
-      return NextResponse.json({ error: "Couldn't save that." }, { status: 500 });
-    }
-    for (const c of (cur ?? []) as Array<{ stage_label: string }>) if (!labels.some((l) => stageKey(l) === stageKey(c.stage_label))) labels.push(c.stage_label);
-  }
-  const { error } = await admin.from("training_scenario_stages").insert(labels.map((l) => ({
+  // 0448: the tag view groups events by the stage each one meant (rss_stage_key at its time), so untagging "Qualify"
+  // switches off a tag set as "Discovery" before the rename by itself — one row, and never touching a new "Discovery".
+  const { error } = await admin.from("training_scenario_stages").insert({
     company_id: mgr.companyId,
     scenario_id: scenarioId,
-    stage_label: l,
-    stage_key: stageKey(l),
+    stage_label: label,
+    stage_key: stageKey(label),
     is_on: b.on,
     set_by: mgr.userId,
-  })));
+  });
   if (error) {
     if (MISSING.has(String(error.code))) return NextResponse.json({ error: NOT_READY }, { status: 503 });
     console.error(`[scenario-stages] write failed: ${error.message}`);

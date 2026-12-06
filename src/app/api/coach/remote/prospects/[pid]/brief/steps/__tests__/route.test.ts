@@ -12,6 +12,7 @@ const st = vi.hoisted(() => ({
   steps: {} as unknown,
   insertErr: null as unknown,
   inserts: [] as unknown[],
+  calls: { calls: [], linked: 1 } as unknown,
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("server-only", () => ({}));
@@ -28,14 +29,15 @@ const db = {
 };
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => db) }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => db }));
-vi.mock("@/lib/coach/remote/revenue/dealDryRun", () => ({ readableDealBrief: vi.fn(async () => st.brief) }));
+vi.mock("@/lib/coach/remote/revenue/dealDryRun", () => ({ currentDealBrief: vi.fn(async () => st.brief) }));
+vi.mock("@/lib/coach/remote/revenue/dealCalls", () => ({ loadDealCalls: vi.fn(async () => st.calls) }));
 vi.mock("@/lib/coach/remote/revenue/dealSteps", async (orig) => ({ ...(await orig<typeof import("@/lib/coach/remote/revenue/dealSteps")>()), readStepDecisions: vi.fn(async () => st.steps) }));
-import { POST } from "../route";
+import { GET, POST } from "../route";
 const PID = "11111111-1111-4111-8111-111111111111";
 const TASK = "22222222-2222-4222-8222-222222222222";
 const post = (body: unknown) => POST(new NextRequest("http://x", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ pid: PID }) });
 beforeEach(() => {
-  Object.assign(st, { deal: { id: PID, company_id: "co1" }, steps: {}, insertErr: null, inserts: [] });
+  Object.assign(st, { deal: { id: PID, company_id: "co1" }, steps: {}, insertErr: null, inserts: [], calls: { calls: [], linked: 1 } });
   st.brief = { id: 7, basis: "b", brief: { standing: "", happened: [], risks: [], next: [{ text: "Send pricing", cites: [] }, { text: "Book CFO", cites: [] }] }, createdAt: "x" };
 });
 
@@ -81,5 +83,20 @@ describe("brief step decisions route", () => {
     st.brief = "failed";
     expect((await post({ briefId: 7, step: 0, decision: "declined" })).status).toBe(500);
     expect(st.inserts).toEqual([]);
+  });
+  // Review fix: the panel checks a step is still open right before it creates a to-do.
+  it("GET gives the current brief's step states; another brief, a bad id or a failed read is not an answer", async () => {
+    const get = (q: string) => GET(new NextRequest(`http://x/api${q}`), { params: Promise.resolve({ pid: PID }) });
+    st.steps = { 0: { state: "added", taskId: TASK, actorId: "u2", at: "x" } };
+    const r = await get("?briefId=7");
+    expect(r.status).toBe(200);
+    expect((await r.json()).steps[0].state).toBe("added");
+    expect((await get("?briefId=8")).status).toBe(409);
+    expect((await get("?briefId=abc")).status).toBe(404);
+    st.steps = "failed";
+    expect((await get("?briefId=7")).status).toBe(500);
+    st.steps = {};
+    st.calls = "failed";
+    expect((await get("?briefId=7")).status).toBe(500);
   });
 });

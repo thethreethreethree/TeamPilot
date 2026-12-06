@@ -43,6 +43,12 @@ describe("ask route with a deal's record (R25a)", () => {
     expect(d.recordIncluded).toBe(true);
     expect(st.deep.mock.calls[0]![0]).toMatchObject({ record: "Now: stage Proposal" });
   });
+  // Review fix: a request refused for its call count reads no record.
+  it("refused: a wrong call count is refused before the record is read, normal and deep", async () => {
+    expect((await post({ question: "What's blocking?", sessionIds: [], prospectId: PID })).status).toBe(400);
+    expect((await post({ question: "What's blocking?", sessionIds: Array.from({ length: 60 }, (_, i) => `s${i}`), deep: true, prospectId: PID })).status).toBe(400);
+    expect(st.load).not.toHaveBeenCalled();
+  });
   it("a deal the caller can't see: answered from the calls, and said", async () => {
     st.rec = "hidden";
     const j = await (await post({ question: "What's blocking?", sessionIds: ["s1"], prospectId: PID })).json();

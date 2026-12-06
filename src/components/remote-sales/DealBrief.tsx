@@ -123,6 +123,22 @@ function BriefPanel({ url, addTodo, stepsUrl, words }: { url: string; addTodo?: 
     setStepBusy(i);
     setMsg(null);
     try {
+      // Is the step still open? Another tab or a teammate may have added it since this panel loaded; creating the to-do
+      // first would leave a duplicate the decision then refuses.
+      if (stepsUrl && data?.briefId != null) {
+        const r = await fetch(`${stepsUrl}?briefId=${data.briefId}`, { cache: "no-store" });
+        const j = (await r.json().catch(() => ({}))) as { error?: string; steps?: Steps };
+        if (!r.ok || !j.steps) {
+          setMsg(j.error ?? "Couldn't check that step — try again.");
+          return;
+        }
+        setData((d) => (d ? { ...d, steps: j.steps ?? null } : d));
+        const now = j.steps[i]?.state ?? "open";
+        if (now !== "open") {
+          setMsg(now === "added" ? "This step is already a to-do." : "This step was marked “Not doing” — undo that first.");
+          return;
+        }
+      }
       const taskId = await addTodo(text.slice(0, 200));
       if (!taskId) return; // the deal panel already said why
       if (!(await decide(i, { decision: "added", taskId }))) setMsg("The to-do was added, but this step couldn't be marked as done — it may offer “Add” again.");

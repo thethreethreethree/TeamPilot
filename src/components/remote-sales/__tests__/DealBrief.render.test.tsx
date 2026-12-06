@@ -19,10 +19,15 @@ const BRIEF = {
 };
 
 /** A fake server: the brief (id 7) with its step decisions; POSTs to /steps append a decision and answer with the steps. */
-function serve(steps: Record<number, unknown> | null = {}, opts: { stepStatus?: number } = {}, dates: Record<string, string> = { s1: new Date().toISOString() }) {
+function serve(steps: Record<number, unknown> | null = {}, opts: { stepStatus?: number; elsewhere?: Record<number, unknown> } = {}, dates: Record<string, string> = { s1: new Date().toISOString() }) {
   const posts: Array<Record<string, unknown>> = [];
   let cur = steps;
   vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+    // The step check before a to-do is made: the server's state now (opts.elsewhere = decided in another tab since load).
+    if (String(u).includes("/brief/steps?briefId=7")) {
+      if (opts.elsewhere) cur = { ...(cur ?? {}), ...opts.elsewhere };
+      return new Response(JSON.stringify({ steps: cur }));
+    }
     if (String(u).endsWith("/brief/steps")) {
       const b = JSON.parse(String(init!.body)) as Record<string, unknown>;
       posts.push(b);
@@ -50,6 +55,17 @@ describe("DealBrief", () => {
     expect(addTodo).toHaveBeenCalledWith("Send the pricing sheet.");
     expect(posts).toEqual([{ briefId: 7, step: 0, decision: "added", taskId: "t1" }]);
     expect(screen.queryByRole("button", { name: /Add as to-do/ })).toBeNull();
+  });
+  // Review fix: a step added in another tab since this panel loaded gets no second to-do.
+  it("a step added elsewhere since loading is not made a to-do again", async () => {
+    const posts = serve({}, { elsewhere: { 0: { state: "added", taskId: "t9", actorId: "u2", at: "2026-12-06T10:00:00Z" } } });
+    const addTodo = vi.fn(async () => "t1");
+    render(<DealBrief dealId="d1" addTodo={addTodo} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Add as to-do/ }));
+    expect(await screen.findByText("This step is already a to-do.")).toBeTruthy();
+    expect(screen.getByText("Added as a to-do")).toBeTruthy();
+    expect(addTodo).not.toHaveBeenCalled();
+    expect(posts).toEqual([]);
   });
   it("after a reload, a step already added shows as added — no second 'Add' (R20a)", async () => {
     serve({ 0: { state: "added", taskId: "t1", actorId: "u1", at: "2026-12-05T10:00:00Z" } });

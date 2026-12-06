@@ -7,7 +7,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { loadDealCalls } from "@/lib/coach/remote/revenue/dealCalls";
 import { basisKey } from "@/lib/coach/remote/revenue/dealBrief";
-import { readableDealBrief } from "@/lib/coach/remote/revenue/dealDryRun";
+import { currentDealBrief } from "@/lib/coach/remote/revenue/dealDryRun";
 import { writeDealBrief } from "@/lib/coach/remote/revenue/dealBriefRun";
 
 export const maxDuration = 90;
@@ -39,15 +39,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   if (!deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   // A brief quotes the calls it was written from (its basis). If any of them is hidden from this reader now, the brief
   // isn't theirs to read: they get none, and may write one from the calls they can hear (readableDealBrief, the one rule).
-  const data = await readableDealBrief(db, createAdminClient(), pid, ctx.userId);
+  // The brief for the deal's calls as they are now, else the newest (stale) — currentDealBrief, the one rule shared with
+  // the step decisions route.
+  const dc = await loadDealCalls(db, pid);
+  if (dc === "failed") return NextResponse.json({ error: "Couldn't read this deal's calls." }, { status: 500 });
+  const data = await currentDealBrief(db, createAdminClient(), pid, ctx.userId, basisKey(dc.calls));
   if (data === "missing") return NextResponse.json({ available: false });
   if (data === "failed") return NextResponse.json({ error: "Couldn't read this deal's brief." }, { status: 500 });
   if (!data) return NextResponse.json({ available: true, brief: null });
-  const dc = await loadDealCalls(db, pid);
-  if (dc === "failed") return NextResponse.json({ error: "Couldn't read this deal's calls." }, { status: 500 });
   // R20a: what was decided on each next step; a failed read is null (the panel says it can't tell), never "nothing decided".
   const steps = await readStepDecisions(db, data.id);
-  return NextResponse.json({ available: true, brief: data.brief, briefId: data.id, steps: steps === "failed" ? null : steps, callDates: callDates(dc.calls), createdAt: data.createdAt, stale: basisKey(dc.calls) !== data.basis });
+  return NextResponse.json({ available: true, brief: data.brief, briefId: data.id, steps: steps === "failed" ? null : steps, callDates: callDates(dc.calls), createdAt: data.createdAt, stale: data.stale });
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ pid: string }> }) {
@@ -68,7 +70,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (r === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
   if (r === "unusable") return NextResponse.json({ error: "The brief didn't come back usable — try again." }, { status: 502 });
   if (r === "failed") return NextResponse.json({ error: "The brief couldn't be saved — try again." }, { status: 500 });
-  // A stored brief (same calls) keeps its decisions; a new one starts with none.
-  const steps = r.stored ? await readStepDecisions(db, r.id) : {};
+  // Always read: a stored brief (same calls) keeps its decisions, and one another request saved a moment earlier may
+  // already have some; a brand-new brief reads as none.
+  const steps = await readStepDecisions(db, r.id);
   return NextResponse.json({ brief: r.brief, briefId: r.id, steps: steps === "failed" ? null : steps, callDates: callDates(dc.calls), createdAt: r.createdAt, stale: false });
 }

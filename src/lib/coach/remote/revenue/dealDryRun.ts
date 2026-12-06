@@ -27,8 +27,11 @@ export async function readableDealBrief(
   admin: SupabaseClient,
   prospectId: string,
   userId: string,
+  basis?: string,
 ): Promise<{ id: number; basis: string; brief: DealBriefBody; createdAt: string } | null | "missing" | "failed"> {
-  const { data, error } = await db.from("deal_briefs").select("id, basis, brief, created_at").eq("prospect_id", prospectId).order("id", { ascending: false }).limit(1).maybeSingle();
+  let q = db.from("deal_briefs").select("id, basis, brief, created_at").eq("prospect_id", prospectId);
+  if (basis !== undefined) q = q.eq("basis", basis);
+  const { data, error } = await q.order("id", { ascending: false }).limit(1).maybeSingle();
   if (error) {
     if (["PGRST205", "42P01"].includes(String(error.code))) return "missing";
     console.error(`[deal-brief] read failed deal=${prospectId}: ${error.message}`);
@@ -132,4 +135,25 @@ export function buildDryRun(args: {
   const focus = clip(next[0] ?? (stage ? `Moving the deal on from ${stage}` : "Moving the deal to its next step"), FOCUS_MAX);
   const title = clip(`Practice the next call${stage ? ` (${stage})` : ""}`, 120);
   return { title, persona, situation, focus };
+}
+
+/**
+ * The deal's CURRENT brief for this reader (R20a review): the one written from the deal's calls as they are now (its
+ * basis), else the newest one they may read, marked stale. One rule for the brief panel and the step decisions (§2.2):
+ * when a call is unlinked and the calls go back to an earlier set, the stored brief for that set is current again, even
+ * though a newer row exists — so the panel and the steps route never disagree about which brief decisions belong to.
+ */
+export async function currentDealBrief(
+  db: SupabaseClient,
+  admin: SupabaseClient,
+  prospectId: string,
+  userId: string,
+  currentBasis: string,
+): Promise<{ id: number; basis: string; brief: DealBriefBody; createdAt: string; stale: boolean } | null | "missing" | "failed"> {
+  const exact = await readableDealBrief(db, admin, prospectId, userId, currentBasis);
+  if (exact === "missing" || exact === "failed") return exact;
+  if (exact) return { ...exact, stale: false };
+  const newest = await readableDealBrief(db, admin, prospectId, userId);
+  if (newest === "missing" || newest === "failed" || !newest) return newest;
+  return { ...newest, stale: newest.basis !== currentBasis };
 }
