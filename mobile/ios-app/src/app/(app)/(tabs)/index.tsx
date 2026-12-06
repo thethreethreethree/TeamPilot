@@ -382,13 +382,18 @@ function StandardHome({
         />
       </View>
 
-      {/* Gong F30.7: put in your forecast from the phone. The website's Pipeline → Forecast is where the team's board
-          lives; this is the rep's own number, between calls. */}
-      <View className="mt-3">
+      {/* Gong F30.7: put in your forecast from the phone (the website's Pipeline → Forecast holds the team's board),
+          and Pulse — what changed in your deals this week (the CRM-change part of Gong's Business pulse feed). */}
+      <View className={`mt-3 ${stacked ? 'gap-3' : 'flex-row gap-3'}`}>
         <Card
           title="Forecast"
           hint="Your Commit and Best case for the quarter"
           onPress={() => router.push('/(app)/forecast')}
+        />
+        <Card
+          title="Pulse"
+          hint="What changed in your deals this week"
+          onPress={() => router.push('/(app)/pulse')}
         />
       </View>
 

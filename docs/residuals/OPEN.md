@@ -680,7 +680,12 @@ what it needs:
       (/api/coach/remote/forecast, kind submit — the server snapshots the open deals behind it, as on the website).
       Checked: tests, production bundle, route answers 401 signed out. NOT seen signed in (no account on this machine) —
       founder check: Home → Forecast, submit a Commit, then see it on the website's Pipeline → Forecast. Still open in
-      F30.7: Business pulse feed, CarPlay (F30.8); F6.5 needs a WidgetKit extension (a second signed target on the Apple
+      F30.7: Business pulse feed, CarPlay (F30.8);
+      2026-12-06: Business pulse PART 1 DONE — Home → Pulse: what changed in the caller's deals in the last 7 days (new,
+      won, lost, stage moves, amount and close-date changes), read from /api/coach/remote/prospects/changes?repId=team
+      (the website's event replay; a manager's tree, a rep's own). Not seen signed in (founder check: Home → Pulse after
+      a deal changes). STILL OPEN from Gong's feed: new calls with risks / next steps, weekly account recaps, red-flag
+      emails, objections, and following accounts (no follow table yet). Earlier note: F6.5 needs a WidgetKit extension (a second signed target on the Apple
       account, so the next store build depends on its provisioning).
 
 ## Filed by Engage E7–E9 (2026-11-27)
