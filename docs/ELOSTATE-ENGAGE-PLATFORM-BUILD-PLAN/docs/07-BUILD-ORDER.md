@@ -26,4 +26,5 @@
 | E23 | More agent templates (F27.1) | lost-deal review, close date in 30 days, brief on every linked call — 9 templates |
 | E24 | Agent adds a deal's contacts to a flow (F27.4, add-to-flow half) | 0432 `add_to_flow` {flow, role?}; opted-out people left out (one rule with the enrol route) |
 | E25 | Assign and unassign flows through the API (F24.7) | 0433 key scope `flows`; `POST /api/v1/flows` assign / unassign; company flows only; opt-outs refused |
+| E26 | Meetings API (F31.4) | 0435 key scope `meetings`; `POST /api/v1/meetings` books or clears a deal's next call (the pipeline's own event) |
 | later | Auto email (needs E1 in 00), dialer (E4 in 00), CRM sync | — |

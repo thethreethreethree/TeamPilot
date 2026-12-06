@@ -3,7 +3,7 @@
  * keys panel renders it; apiReference.test.ts fails if a route file under src/app/api/v1 (or one of its methods) is
  * missing here, or if an entry here has no route — so the reference can't drift from the code. Pure data.
  */
-export type ApiScope = "read" | "upload" | "flows";
+export type ApiScope = "read" | "upload" | "flows" | "meetings";
 export type ApiEndpoint = { method: "GET" | "POST"; path: string; scope: ApiScope; what: string; params?: string };
 
 const PAGED = "?limit (1–100, default 50), ?page (from 0)";
@@ -15,6 +15,7 @@ export const API_REFERENCE: readonly ApiEndpoint[] = [
   { method: "GET", path: "/api/v1/users", scope: "read", what: "People: name, role, status, manager.", params: PAGED },
   { method: "GET", path: "/api/v1/calls", scope: "read", what: "Phone and video calls, newest first: rep, channel, start, end, outcome. Calls with an active hide are left out; read on while `more` is true.", params: `${PAGED}, ?since, ?until (ISO times on the call's start; until is exclusive), ?repId` },
   { method: "GET", path: "/api/v1/calls/{id}", scope: "read", what: "One call: the list's fields plus length, linked deal and talk numbers from the latest transcript. A hidden or unknown call is 404." },
+  { method: "POST", path: "/api/v1/meetings", scope: "meetings", what: "Book a deal's next call: {dealId, date: \"YYYY-MM-DD\", time?: \"HH:MM\" (the rep's local time)} → {ok, nextCall}; date null clears it. The same next call the pipeline shows." },
   { method: "POST", path: "/api/v1/flows", scope: "flows", what: "Put a contact of one of your deals into a company flow as the deal's rep — {action: \"assign\", flowId, dealId, contactId} → {id} — or take them out: {action: \"unassign\", enrolmentId}. Someone who asked not to be contacted is refused (409). Steps become the rep's tasks; nothing is sent to the customer." },
   { method: "POST", path: "/api/v1/calls", scope: "upload", what: "Upload a recording for one of your reps: multipart with file, repId, channel (phone | video), optional startedAt and title — or JSON for a signed upload of a large file. Send an Idempotency-Key header to make retries safe. The rep confirms consent before it is scored." },
   { method: "POST", path: "/api/v1/calls/{id}/finalize", scope: "upload", what: "After PUTting a large file to the signed upload: {path} attaches it to the call, ends and transcribes it." },
