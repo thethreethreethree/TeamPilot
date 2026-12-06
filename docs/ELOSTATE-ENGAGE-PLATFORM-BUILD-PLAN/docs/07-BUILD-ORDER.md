@@ -23,4 +23,5 @@
 | E20 | Sender placeholders (F24.3, half) | Flow steps: `{my_name}`, `{my_manager}` filled on Today; CC/BCC presets still open (manager emails live in auth) |
 | E21 | API reference (F34.2) | Settings → API keys: "API reference (14 endpoints)" — tested against the route files both ways |
 | E22 | Coaching API (F31.3, coaching) | `GET /api/v1/coaching?days=7\|30\|90` — per-manager counts by the inbox's rule |
+| E23 | More agent templates (F27.1) | lost-deal review, close date in 30 days, brief on every linked call — 9 templates |
 | later | Auto email (needs E1 in 00), dialer (E4 in 00), CRM sync | — |

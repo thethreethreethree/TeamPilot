@@ -52,4 +52,26 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     trigger: { kind: "deal_gone_quiet" },
     actions: [{ kind: "notify", to: "rep" }, { kind: "todo", title: RISK_FIX.gone_quiet.slice(0, 200), due_days: 1 }],
   },
+  // F27.1 (2026-12-06): more ready-made agents, each built only from triggers and actions the route already accepts.
+  {
+    key: "lost_review",
+    name: "Lost-deal review",
+    why: "When a deal is lost, you're told and the rep has a to-do to write down why, while it's fresh — so the next loss review has reasons, not guesses.",
+    trigger: { kind: "deal_stage", status: "lost" },
+    actions: [{ kind: "notify", to: "owner" }, { kind: "todo", title: "Write down why the deal was lost (what the customer said)", due_days: 2 }],
+  },
+  {
+    key: "close_in_30",
+    name: "Close date in 30 days",
+    why: "A month before an open deal's expected close date, the brief is written fresh and the rep is told — time to fix what's missing, not just to confirm.",
+    trigger: { kind: "close_date_near", days: 30 },
+    actions: [{ kind: "brief" }, { kind: "notify", to: "rep" }],
+  },
+  {
+    key: "brief_each_call",
+    name: "Brief after each call",
+    why: "When a call is added to a deal, the deal's brief is written again from all its calls, so anyone opening the deal reads where it stands now.",
+    trigger: { kind: "call_linked" },
+    actions: [{ kind: "brief" }],
+  },
 ];
