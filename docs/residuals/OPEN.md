@@ -675,6 +675,13 @@ what it needs:
       passcode, so the real "no passcode" branch on a phone is covered by unit tests only — founder check: on an iPhone
       with the passcode off, the app should show "Set a passcode on this iPhone…". F6.5 (lock-screen Live Activity) and
       the rest of F30.7 stay open.
+      2026-12-06: F30.7 forecasts DONE in the app: Home → Forecast shows the rep's latest Commit and Best case for this
+      quarter, their own target and the due day, and submits a new number through the website's route
+      (/api/coach/remote/forecast, kind submit — the server snapshots the open deals behind it, as on the website).
+      Checked: tests, production bundle, route answers 401 signed out. NOT seen signed in (no account on this machine) —
+      founder check: Home → Forecast, submit a Commit, then see it on the website's Pipeline → Forecast. Still open in
+      F30.7: Business pulse feed, CarPlay (F30.8); F6.5 needs a WidgetKit extension (a second signed target on the Apple
+      account, so the next store build depends on its provisioning).
 
 ## Filed by Engage E7–E9 (2026-11-27)
 

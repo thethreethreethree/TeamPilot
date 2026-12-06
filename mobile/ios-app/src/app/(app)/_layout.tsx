@@ -146,6 +146,7 @@ export default function AppLayout() {
       <Stack.Screen name="progress" options={{ title: 'Your points' }} />
       <Stack.Screen name="scoreboard" options={{ title: 'Scoreboard' }} />
       <Stack.Screen name="alerts" options={{ title: 'Alerts' }} />
+      <Stack.Screen name="forecast" options={{ title: 'Forecast' }} />
       <Stack.Screen name="calibration" options={{ title: 'Score calibration' }} />
       <Stack.Screen name="trend" options={{ title: 'How it is moving' }} />
       <Stack.Screen name="team" options={{ title: 'Your team' }} />

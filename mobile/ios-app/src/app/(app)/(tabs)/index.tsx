@@ -382,6 +382,16 @@ function StandardHome({
         />
       </View>
 
+      {/* Gong F30.7: put in your forecast from the phone. The website's Pipeline → Forecast is where the team's board
+          lives; this is the rep's own number, between calls. */}
+      <View className="mt-3">
+        <Card
+          title="Forecast"
+          hint="Your Commit and Best case for the quarter"
+          onPress={() => router.push('/(app)/forecast')}
+        />
+      </View>
+
       <MacroSwitch macro={macro} />
 
       <View className="mt-3 flex-row gap-3">
