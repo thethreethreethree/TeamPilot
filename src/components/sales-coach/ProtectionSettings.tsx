@@ -20,7 +20,8 @@ import { VocabularySettings } from "@/components/remote-sales/VocabularySettings
  *   · Erasing a customer's data (F33.6; CLAUDE.md §3.1.1, AMD-014): find the calls by phone, email or client name,
  *     review each with the line that matched, confirm. Their words, recordings and the AI's reads of them are deleted;
  *     that the call happened, its rep and its score stay. The typed identifier is never stored (hash + hint only).
- *   · Webhooks (F31.8): send session.scored / session.closed / deal.closed to the company's own https address,
+ *   · Webhooks (F31.8): send session.scored / session.closed / deal.closed (a door pitch sold), deal.created and
+ *     deal.stage_changed (pipeline deals, 0445) and the rest of WEBHOOK_EVENTS to the company's own https address,
  *     signed with that endpoint's secret.
  */
 type Retention = { keepLastPerRep: number | null; transcriptOnly?: boolean; graceHours?: number; isDefault: boolean; defaultKeep: number; defaultDays: number; min: number; max: number; canManage: boolean; notReady?: string };
@@ -623,6 +624,8 @@ const EVENT_WORDS: Record<string, string> = {
   "deal.closed": "A deal is marked sold",
   "call.to_crm": "A call is sent to your CRM (from Highlights)",
   "agent.ran": "An agent acted on a deal (Engage → Agents)",
+  "deal.created": "A pipeline deal is added",
+  "deal.stage_changed": "A pipeline deal changes stage (incl. won / lost)",
 };
 
 function WebhooksPanel() {
