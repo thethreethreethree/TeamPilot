@@ -75,6 +75,6 @@ was checked for whether it meant "last contact" [OBSERVED, grep of `lastCallAt` 
 | 1 | Manager-copy lookup (E30): a thrown read escaped and took the whole Engage list down; managers past the 200th read as "no manager" | Fixed, 2575ac6 |
 | 2 | Erasure (§3.1.1): `rss_erase_sessions` blanked every contact ever linked to the erased calls, including one a person had taken off. Live probe on made-up rows: before 2 renamed, after 1. Production had 0 such rows and 0 erasures, so nobody was harmed [OBSERVED, read-only counts] | Fixed, migration 0442, applied |
 | 3 | A contact linked to a call by mistake and then taken off stays visible to anyone who can see that call (`contacts_select` checks any `call_contacts` row, not the current link) | Open, low: same company only, and the contact was linked by someone allowed to see both. Why "Not them" on E33's suggestion is not saved as a `linked=false` row |
-| 4 | Draft route (E32) picks the newest call from the first 200 call links, unordered | Open, low: a deal with more than 200 calls [INFERRED: none today] |
+| 4 | Draft route (E32) picked the newest call from the first 200 call links, unordered | Fixed: links read newest first (E32a) |
 
 Not opened: PDFs, WhatsApp files, and the SYSTEM UPDATES*, ELOSTATE UPDATE* and Evidence Protocol folders.

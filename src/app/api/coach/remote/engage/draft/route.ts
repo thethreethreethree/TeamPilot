@@ -44,7 +44,8 @@ export async function POST(req: NextRequest) {
   if (item.state !== "active" || item.step?.kind !== "email") return NextResponse.json({ error: "Only an email step that's due can be drafted." }, { status: 409 });
 
   // The deal's newest call, read as the asker: a call they can't open isn't offered.
-  const { data: links, error: lErr } = await db.from("remote_prospect_calls").select("session_id").eq("prospect_id", item.prospectId);
+  // Newest links first, capped: a deal past 200 calls still offers its newest (the 2026-11-28 recommendedContacts lesson).
+  const { data: links, error: lErr } = await db.from("remote_prospect_calls").select("session_id").eq("prospect_id", item.prospectId).order("id", { ascending: false }).limit(200);
   if (lErr) return NextResponse.json({ error: "Couldn't read the deal's calls — try again." }, { status: 500 });
   const ids = [...new Set((links ?? []).map((l) => String((l as { session_id: string }).session_id)))].slice(0, 200);
   let newest: string | null = null;

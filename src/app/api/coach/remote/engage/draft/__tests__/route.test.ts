@@ -59,6 +59,7 @@ describe("engage draft", () => {
     expect(j.draft).toBe("Hi Dana,\nThanks for the call.");
     expect(j.sessionId).toBe("s-new");
     expect(st.orders).toContainEqual(["started_at", { ascending: false }]);
+    expect(st.orders).toContainEqual(["id", { ascending: false }]); // newest call links first, before the 200 cap
     const a = st.ask.mock.calls[0]![0];
     expect(a).toMatchObject({ companyId: "co1", userId: "u1", sessionIds: ["s-new"], save: false, chatId: null });
     expect(a.question).toContain("TO Dana Smith (VP)");
