@@ -845,7 +845,7 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
 - [ ] 2026-12-01 · pre-Zoom manager review · a door (in-person) session whose rep closes the tab at the naming step
       stays "active" until the 6-hour auto-close — naming ends door sessions by design (founder 2026-08-01). Phone and
       video calls now end at finalize (81abb5f8).
-- [ ] 2026-12-01 · pre-Zoom tracker review · a keyword or smart tracker's start/end dates are read as UTC midnight
+- [x] 2026-12-01 · pre-Zoom tracker review · DONE 2026-12-06 (docs/tbc/2026-12-06-tracker-dates-company-calendar): trackerAppliesTo places each call on the company's calendar day (companies.timezone); the live keyword and smart scans, the create/publish backfill (read widened a day each side, then placed), adoption (tracker and board) and the coverage share all pass the zone; the list's "ended"/"scheduled" compare with the company's today from GET. Was: a keyword or smart tracker's start/end dates are read as UTC midnight
       (trackers.ts trackerAppliesTo; the create backfill; KeywordTrackers' "ended" label) — for a US manager a tracker
       ending Dec 1 stops counting around 4–7 pm local on Dec 1. The answer is on record: the company's own time zone
       (companies.timezone, already "today" for the schedule — src/lib/schedule/settings.ts). Not built yet because nothing

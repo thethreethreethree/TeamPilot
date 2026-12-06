@@ -38,9 +38,10 @@ const callsWord = (c: Channels) => (c === "phone" ? "phone calls" : c === "video
 const channelsLabel = (t: Tracker) => (t.channels?.length === 1 ? ` · ${t.channels[0] === "phone" ? "phone" : "video"} calls only` : "");
 /** 0344 (F11.5): "from 1 Dec" / "until 31 Dec" / "1–31 Dec"; future start = scheduled. */
 const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-function datesLabel(t: Tracker): string {
+function datesLabel(t: Tracker, companyToday?: string): string {
   if (!t.starts_on && !t.ends_on) return "";
-  const today = new Date().toISOString().slice(0, 10);
+  // The company's today (2026-12-06): tracker dates are its calendar days, so "ended" matches when counting stops.
+  const today = companyToday ?? new Date().toISOString().slice(0, 10);
   if (t.ends_on && t.ends_on < today) return ` · ended ${fmtDay(t.ends_on)}`;
   if (t.starts_on && t.starts_on > today) return ` · scheduled from ${fmtDay(t.starts_on)}${t.ends_on ? ` until ${fmtDay(t.ends_on)}` : ""}`;
   if (t.starts_on && t.ends_on) return ` · ${fmtDay(t.starts_on)} – ${fmtDay(t.ends_on)}`;
@@ -54,7 +55,7 @@ type Preview = {
   examples: Array<{ sessionId: string; label: string | null; startedAt: string; atMs: number | null; speaker: string; matched: string; text: string }>;
 };
 type Read =
-  | { available: true; trackers: Tracker[]; canManage: boolean; pack?: PackItem[] }
+  | { available: true; trackers: Tracker[]; canManage: boolean; pack?: PackItem[]; today?: string }
   | { available: false; reason: string; canManage: boolean };
 
 const SIDE: Record<Tracker["side"], string> = { rep: "Rep says it", customer: "Customer says it", any: "Either side" };
@@ -308,7 +309,7 @@ export function KeywordTrackers() {
                     {t.active ? SIDE[t.side] : "Switched off"}
                     {windowLabel(t)}
                     {stagesLabel(t)}
-                    {datesLabel(t)}
+                    {datesLabel(t, read.today)}
                     {channelsLabel(t)} ·{" "}
                     {t.kind === "smart" ? t.phrases.map((p) => `“${p}”`).join(" ") : t.phrases.join(", ")}
                   </span>

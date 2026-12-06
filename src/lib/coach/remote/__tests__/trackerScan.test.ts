@@ -7,13 +7,13 @@ import { scanSessionTrackers } from "../trackerScan";
  * transcript version; writes are idempotent by inserting only hits not already stored (never ON CONFLICT, which
  * Postgres refuses on a table with an UPDATE rule); nothing throws.
  */
-function fake(session: Record<string, unknown> | null, segs: Array<Record<string, unknown>>, trackers: unknown[], stored: unknown[] = []) {
+function fake(session: Record<string, unknown> | null, segs: Array<Record<string, unknown>>, trackers: unknown[], stored: unknown[] = [], companyTz = "UTC") {
   const inserts: Array<{ rows: unknown }> = [];
   const from = (table: string) => {
     const b: Record<string, unknown> = {};
     for (const m of ["select", "eq", "order", "range"]) b[m] = () => b; // range: the paged transcript read (Phase 16c)
     if (table === "tracker_hits") b.upsert = () => { throw new Error("ON CONFLICT is refused on a rule table"); };
-    b.maybeSingle = async () => ({ data: session, error: null });
+    b.maybeSingle = async () => ({ data: table === "companies" ? { timezone: companyTz } : session, error: null });
     b.then = (res: (v: unknown) => unknown) =>
       res({ data: table === "keyword_trackers_live" ? trackers : table === "tracker_hits" ? stored : segs, error: null });
     b.insert = async (rows: unknown) => (inserts.push({ rows }), { error: null });
@@ -73,5 +73,15 @@ describe("scanSessionTrackers — tracker dates (0344, F11.5)", () => {
     expect(await scanSessionTrackers("s1", ended.db)).toBe(0);
     const inside = fake(S, segs, [{ ...T[0], starts_on: "2026-11-01", ends_on: "2026-11-15" }]);
     expect(await scanSessionTrackers("s1", inside.db)).toBe(1);
+  });
+});
+
+describe("scanSessionTrackers — dates on the company's calendar (2026-12-06)", () => {
+  it("a New York call at 22:00 on the tracker's last day counts; read as a UTC day it wouldn't", async () => {
+    const late = { ...S, started_at: "2026-11-16T03:00:00.000Z" }; // 22:00 on 15 Nov in New York
+    const segs = [{ speaker: "customer", text: "We have Spectrum", seq: 3, spoken_at: null, version: 2 }];
+    const dated = [{ ...T[0], starts_on: "2026-11-01", ends_on: "2026-11-15" }];
+    expect(await scanSessionTrackers("s1", fake(late, segs, dated, [], "America/New_York").db)).toBe(1);
+    expect(await scanSessionTrackers("s1", fake(late, segs, dated, [], "UTC").db)).toBe(0);
   });
 });

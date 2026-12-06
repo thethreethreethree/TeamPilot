@@ -15,14 +15,14 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => { throw new Er
 
 import { scanSmartTrackers, carrySmartHits } from "../smartTrackerScan";
 
-function fake(opts: { session?: Record<string, unknown> | null; trackers?: unknown[]; segs?: unknown[]; stored?: unknown[] }) {
+function fake(opts: { session?: Record<string, unknown> | null; trackers?: unknown[]; segs?: unknown[]; stored?: unknown[]; companyTz?: string }) {
   const inserts: unknown[] = [];
   const filters: Array<[string, string, unknown]> = [];
   const from = (table: string) => {
     const b: Record<string, unknown> = {};
     for (const m of ["select", "order", "limit", "range"]) b[m] = () => b; // range: the paged transcript read (Phase 16c)
     b.eq = (k: string, v: unknown) => (filters.push([table, k, v]), b);
-    b.maybeSingle = async () => ({ data: opts.session ?? null, error: null });
+    b.maybeSingle = async () => ({ data: table === "companies" ? { timezone: opts.companyTz ?? "UTC" } : opts.session ?? null, error: null });
     b.then = (res: (v: unknown) => unknown) =>
       res({ data: table === "keyword_trackers_live" ? opts.trackers ?? [] : table === "tracker_hits" ? opts.stored ?? [] : opts.segs ?? [], error: null });
     b.insert = async (rows: unknown) => (inserts.push(rows), { error: null });
@@ -130,5 +130,17 @@ describe("smart trackers with a window (0335)", () => {
     ai.text = JSON.stringify({ hits: [{ tracker: 1, line: 3, example: 1 }] });
     const wide = fake({ session: S, trackers: [{ ...T[0], within_first_seconds: 120 }], segs: SEGS });
     expect(await scanSmartTrackers("s1", wide.db)).toBe(1);
+  });
+});
+
+describe("scanSmartTrackers — dates on the company's calendar (2026-12-06)", () => {
+  it("a New York call at 22:00 on the tracker's last day is read; read as a UTC day it would be skipped", async () => {
+    const late = { ...S, started_at: "2026-11-16T03:00:00.000Z" }; // 22:00 on 15 Nov in New York
+    const dated = [{ ...T[0], starts_on: "2026-11-01", ends_on: "2026-11-15" }];
+    await scanSmartTrackers("s1", fake({ session: late, trackers: dated, segs: SEGS, companyTz: "America/New_York" }).db);
+    expect(ai.calls).toHaveLength(1);
+    ai.calls = [];
+    expect(await scanSmartTrackers("s1", fake({ session: late, trackers: dated, segs: SEGS, companyTz: "UTC" }).db)).toBe(0);
+    expect(ai.calls).toEqual([]);
   });
 });

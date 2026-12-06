@@ -14,7 +14,7 @@ export type CoverageInput = {
   callIds: string[];
   /** Each call's start and channel (review 2026-11-26), so a tracker's share is over the calls it listens to. */
   callInfo?: Map<string, { startedAt: string | null; channel: string | null }>;
-  trackers: Array<{ id: string; name: string; active: boolean; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null }>;
+  trackers: Array<{ id: string; name: string; active: boolean; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; timeZone?: string | null }>;
   hits: Array<{ trackerId: string; sessionId: string }>;
   /** coach.session_intel_generated events, NEWEST FIRST (the first per call is its latest read). */
   intel: Array<{ subject: string | null; payload: unknown }>;

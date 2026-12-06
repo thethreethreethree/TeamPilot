@@ -67,3 +67,12 @@ describe("adoption counts only the calls a tracker listens to (2026-11-26)", () 
   });
 });
 
+
+describe("computeAdoption — a dated tracker on the company's calendar (2026-12-06)", () => {
+  it("a New York call at 22:00 on the last day counts; the same call on UTC days wouldn't", () => {
+    const calls = [{ sessionId: "late", repId: "r1", startedAt: "2026-11-21T03:00:00Z", version: 1 }]; // 22:00 on 20 Nov, New York
+    const hits = [{ sessionId: "late", version: 1 }];
+    expect(computeAdoption("2026-11-01T00:00:00Z", calls, hits, { ends_on: "2026-11-20", timeZone: "America/New_York" })).toMatchObject({ calls: 1, said: 1 });
+    expect(computeAdoption("2026-11-01T00:00:00Z", calls, hits, { ends_on: "2026-11-20" })).toMatchObject({ calls: 0, said: 0 });
+  });
+});

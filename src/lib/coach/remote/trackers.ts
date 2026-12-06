@@ -39,20 +39,31 @@ export function stageAllows(t: { stages?: string[] | null }, stageAtCall: string
   return t.stages.some((s) => stageKey(s) === stageKey(stageAtCall));
 }
 
+/** The calendar day (YYYY-MM-DD) an instant falls on in an IANA time zone; UTC when the zone is unknown. */
+export function dayInZone(ms: number, timeZone = "UTC"): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+  } catch {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+}
+
 /**
  * Whether a tracker counts on a call that started at `callStartIso` (0344, F11.5): on or after its start date, and no
- * later than the end of its end date (UTC calendar days, as stored); and (0361) of one of its call types, when it has
- * any. No dates → always. A call with no known start can't
- * be placed, so a dated tracker leaves it out.
+ * later than its end date — calendar days in the COMPANY'S time zone (`timeZone`, companies.timezone; 2026-12-06: they
+ * were UTC days, so a US tracker ending Dec 1 stopped counting in the afternoon of Dec 1); and (0361) of one of its
+ * call types, when it has any. No dates → always. A call with no known start can't be placed, so a dated tracker
+ * leaves it out. `timeZone` defaults to UTC, the company default.
  */
-export function trackerAppliesTo(t: { starts_on?: string | null; ends_on?: string | null; channels?: string[] | null }, callStartIso: string | null | undefined, channel?: string | null): boolean {
+export function trackerAppliesTo(t: { starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; timeZone?: string | null }, callStartIso: string | null | undefined, channel?: string | null): boolean {
   // 0361 (F11.3): a tracker limited to call types counts only on those. A call of unknown type can't be placed.
   if (t.channels && t.channels.length && (!channel || !t.channels.includes(channel))) return false;
   if (!t.starts_on && !t.ends_on) return true;
   const at = callStartIso ? Date.parse(callStartIso) : NaN;
   if (!Number.isFinite(at)) return false;
-  if (t.starts_on && at < Date.parse(`${t.starts_on}T00:00:00Z`)) return false;
-  if (t.ends_on && at >= Date.parse(`${t.ends_on}T00:00:00Z`) + 86_400_000) return false;
+  const day = dayInZone(at, t.timeZone ?? "UTC");
+  if (t.starts_on && day < t.starts_on) return false;
+  if (t.ends_on && day > t.ends_on) return false;
   return true;
 }
 

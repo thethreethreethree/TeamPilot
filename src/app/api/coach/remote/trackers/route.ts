@@ -1,3 +1,4 @@
+import { getScheduleSettings, todayInTz } from "@/lib/schedule/settings";
 import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { scopeColumns, scopeError, TrackerScopeFields } from "@/lib/coach/remote/trackerScope";
@@ -9,7 +10,7 @@ import { readBody } from "@/lib/api/validate";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterReps } from "@/lib/api/treeAccess";
-import { normalisePhrases, TrackerError } from "@/lib/coach/remote/trackers";
+import { normalisePhrases, TrackerError, trackerAppliesTo } from "@/lib/coach/remote/trackers";
 import { scanSessionTrackers } from "@/lib/coach/remote/trackerScan";
 import { cleanExamples, MAX_SMART_TRACKERS } from "@/lib/coach/remote/smartTrackers";
 import { scanSmartTrackers } from "@/lib/coach/remote/smartTrackerScan";
@@ -86,7 +87,9 @@ export async function GET(req: NextRequest) {
   // A draft is the manager's work in progress (0352): reps see what their calls are listened for, which a draft isn't.
   const trackers = ((data ?? []) as Array<{ draft?: boolean }>).filter((t) => manager || !t.draft);
   // The ready-made pack (0423): what each one listens for, so a manager can see it before switching it on.
-  return NextResponse.json({ available: true, trackers, canManage: !!manager, pack: TRACKER_PACK });
+  // Today in the company's zone, so "ended" / "scheduled" on the list match the days the tracker counts (2026-12-06).
+  const today = todayInTz((await getScheduleSettings(createAdminClient(), ctx.companyId)).timezone);
+  return NextResponse.json({ available: true, trackers, canManage: !!manager, pack: TRACKER_PACK, today });
 }
 
 export async function POST(req: NextRequest) {
@@ -219,18 +222,23 @@ async function queueSmartBackfill(
   // A dated tracker (0344) reads back only calls inside its dates (a past start date is "from then on").
   let rq = admin
     .from("coaching_sessions")
-    .select("id, agent_id, session_kind")
+    .select("id, agent_id, session_kind, started_at")
     .eq("company_id", companyId)
     .in("context", channels?.length ? channels : ["phone", "video"]) // 0361: only its call types
     .neq("status", "active");
-  if (startsOn) rq = rq.gte("started_at", `${startsOn}T00:00:00Z`);
-  if (endsOn) rq = rq.lt("started_at", new Date(Date.parse(`${endsOn}T00:00:00Z`) + 86_400_000).toISOString());
+  // The dates are the company's calendar days (2026-12-06): the read is widened a day each side (no zone is more than
+  // 14 hours from UTC) and each call is then placed by trackerAppliesTo in the company's zone.
+  if (startsOn) rq = rq.gte("started_at", new Date(Date.parse(`${startsOn}T00:00:00Z`) - 86_400_000).toISOString());
+  if (endsOn) rq = rq.lt("started_at", new Date(Date.parse(`${endsOn}T00:00:00Z`) + 2 * 86_400_000).toISOString());
+  const timeZone = startsOn || endsOn ? (await getScheduleSettings(admin, companyId)).timezone : "UTC";
   const { data: recent, error: rErr } = await rq.order("started_at", { ascending: false }).limit(SMART_BACKFILL_CALLS * 4);
   if (rErr) {
     console.error(`[remote/trackers] backfill list failed company=${companyId}: ${rErr.message}`);
     return 0;
   }
-  const rows = ((recent ?? []) as Array<{ id: string; agent_id: string; session_kind: string | null }>).filter((r) => isSalesCall(r.session_kind ?? "sales"));
+  const rows = ((recent ?? []) as Array<{ id: string; agent_id: string; session_kind: string | null; started_at: string | null }>).filter(
+    (r) => isSalesCall(r.session_kind ?? "sales") && trackerAppliesTo({ starts_on: startsOn, ends_on: endsOn, timeZone }, r.started_at),
+  );
   const visible = new Set(await treeFilterReps(req, [...new Set(rows.map((r) => String(r.agent_id)))]));
   const calls = rows.filter((r) => visible.has(String(r.agent_id))).slice(0, SMART_BACKFILL_CALLS).map((r) => String(r.id));
   after(async () => {

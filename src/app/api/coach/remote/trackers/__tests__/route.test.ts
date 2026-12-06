@@ -20,16 +20,17 @@ vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/ser
 const db = vi.hoisted(() => ({
   inserts: [] as Array<Record<string, unknown>>,
   updates: [] as Array<{ patch: Record<string, unknown>; filters: Array<[string, unknown]> }>,
-  sessions: [] as Array<{ id: string; agent_id: string; session_kind?: string | null }>,
+  sessions: [] as Array<{ id: string; agent_id: string; session_kind?: string | null; started_at?: string | null }>,
   smartOn: 0,
   updateFound: true,
   ranges: [] as Array<[string, string, unknown]>, // 0344: gte/lt on the backfill list
   read: { kind: "keyword", draft: true, active: true } as Record<string, unknown>, // a plain read (0352 publish)
   insertError: null as null | { code: string; message: string }, // 0423: a duplicate ready-made tracker
+  tz: "UTC", // companies.timezone (2026-12-06: tracker dates are the company's calendar days)
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    from: () => {
+    from: (table: string) => {
       const filters: Array<[string, unknown]> = [];
       let patch: Record<string, unknown> | null = null;
       const b: Record<string, unknown> = {};
@@ -40,6 +41,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       b.insert = (row: Record<string, unknown>) => (db.inserts.push(row), b);
       b.update = (p: Record<string, unknown>) => ((patch = p), b);
       b.maybeSingle = async () => {
+        if (table === "companies") return { data: { timezone: db.tz, workweek_start: 1, schedule_name: null }, error: null };
         if (patch) {
           db.updates.push({ patch, filters: [...filters] });
           return { data: db.updateFound ? { id: "t1" } : null, error: null };
@@ -57,7 +59,9 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterReps } from "@/lib/api/treeAccess";
 import { scanSessionTrackers } from "@/lib/coach/remote/trackerScan";
 import { scanSmartTrackers } from "@/lib/coach/remote/smartTrackerScan";
-import { POST, PATCH } from "../route";
+import { GET, POST, PATCH } from "../route";
+import { createClient } from "@/lib/supabase/server";
+import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 
 const mock = <T,>(f: T) => f as unknown as ReturnType<typeof vi.fn>;
 const req = (body: unknown, method = "POST") =>
@@ -69,6 +73,7 @@ beforeEach(() => {
   db.inserts = [];
   db.updates = [];
   db.sessions = [];
+  db.tz = "UTC";
   db.smartOn = 0;
   later.fns = [];
   db.read = { kind: "keyword", draft: true, active: true };
@@ -202,12 +207,30 @@ describe("POST — start and end dates (0344, F11.5)", () => {
     expect(db.inserts).toEqual([]);
   });
   it("a dated smart tracker reads back only calls inside its dates (end = through that whole day)", async () => {
-    db.sessions = [{ id: "s1", agent_id: "r1" }];
-    expect((await POST(req({ name: "Locked", phrases: ["We're locked in"], kind: "smart", startsOn: "2026-11-01", endsOn: "2026-11-15" }))).status).toBe(201);
+    db.sessions = [{ id: "s1", agent_id: "r1", started_at: "2026-11-15T12:00:00Z" }, { id: "s0", agent_id: "r1", started_at: "2026-10-31T12:00:00Z" }];
+    const res = await POST(req({ name: "Locked", phrases: ["We're locked in"], kind: "smart", startsOn: "2026-11-01", endsOn: "2026-11-15" }));
+    expect(res.status).toBe(201);
+    expect((await res.json()).backfilling).toBe(1);
+    // The read is a day wider each side; each call is then placed on the company's calendar.
     expect(db.ranges).toEqual([
-      ["gte", "started_at", "2026-11-01T00:00:00Z"],
-      ["lt", "started_at", "2026-11-16T00:00:00.000Z"],
+      ["gte", "started_at", "2026-10-31T00:00:00.000Z"],
+      ["lt", "started_at", "2026-11-17T00:00:00.000Z"],
     ]);
+  });
+  it("the dates are the company's calendar days, not UTC days (2026-12-06)", async () => {
+    db.tz = "America/New_York";
+    db.sessions = [
+      { id: "in-late", agent_id: "r1", started_at: "2026-11-16T03:00:00Z" }, // 22:00 on 15 Nov in New York: inside
+      { id: "out-next", agent_id: "r1", started_at: "2026-11-16T06:00:00Z" }, // 01:00 on 16 Nov: after the end
+      { id: "out-before", agent_id: "r1", started_at: "2026-11-01T03:00:00Z" }, // 23:00 on 31 Oct: before the start
+      { id: "in-first", agent_id: "r1", started_at: "2026-11-01T05:00:00Z" }, // 01:00 on 1 Nov: inside
+      { id: "no-start", agent_id: "r1", started_at: null }, // can't be placed
+    ];
+    const res = await POST(req({ name: "Locked", phrases: ["We're locked in"], kind: "smart", startsOn: "2026-11-01", endsOn: "2026-11-15" }));
+    expect((await res.json()).backfilling).toBe(2);
+    later.fns.forEach((f) => void f());
+    await Promise.resolve();
+    expect(vi.mocked(scanSmartTrackers).mock.calls.map((c) => c[0])).toEqual(["in-late", "in-first"]);
   });
 });
 
@@ -299,5 +322,27 @@ describe("POST — question trackers (0426)", () => {
   it("counts toward the smart-tracker cap", async () => {
     db.smartOn = 10;
     expect((await POST(req({ name: "Q", kind: "smart", mode: "question", phrases: ["Did the customer bring up a competitor?"] }))).status).toBe(409);
+  });
+});
+
+describe("GET — today on the company's calendar (2026-12-06)", () => {
+  it("returns today in the company's zone, so the list's 'ended' matches when counting stops", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T03:00:00Z")); // still 1 Dec in New York
+    try {
+      db.tz = "America/New_York";
+      mock(resolveApiAuth).mockResolvedValue(MGR);
+      const q: Record<string, unknown> = {};
+      q.select = () => q;
+      q.order = () => q;
+      q.then = (res: (v: unknown) => unknown) => res({ data: [], error: null });
+      mock(createClient).mockResolvedValue({ from: () => q });
+      const body = await (await GET(new Request("http://t/api/coach/remote/trackers") as never)).json();
+      expect(body.today).toBe("2026-12-01");
+      db.tz = "UTC";
+      expect((await (await GET(new Request("http://t/api/coach/remote/trackers") as never)).json()).today).toBe("2026-12-02");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

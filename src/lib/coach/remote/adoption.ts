@@ -12,7 +12,8 @@ import { trackerAppliesTo } from "./trackers";
  */
 export type AdoptionCall = { sessionId: string; repId: string; startedAt: string; version: number; channel?: string | null };
 /** What a tracker listens to (0344 dates, 0361 call types): adoption counts only the calls it applies to. */
-export type TrackerScope = { starts_on?: string | null; ends_on?: string | null; channels?: string[] | null };
+/** `timeZone`: the company's (companies.timezone) — a tracker's dates are its calendar days (2026-12-06). */
+export type TrackerScope = { starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; timeZone?: string | null };
 export type AdoptionHit = { sessionId: string; version: number };
 export type RepAdoption = { repId: string; calls: number; said: number; rate: number | null };
 export type WeekAdoption = { weekStart: string; calls: number; said: number; rate: number | null };

@@ -1,3 +1,4 @@
+import { getScheduleSettings } from "@/lib/schedule/settings";
 import "server-only";
 import { fireTrackerAgents } from "./engage/agents";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -45,8 +46,11 @@ export async function scanSessionTrackers(sessionId: string, client?: SupabaseCl
     }
     // Smart trackers (0329) are matched by meaning in smartTrackerScan.ts, never as phrases here.
     // Smart trackers are matched elsewhere; a dated tracker (0344) counts only on calls inside its dates.
-    const dated = ((trackerRows ?? []) as Array<KeywordTracker & { kind?: string }>).filter(
-      (t) => (t.kind ?? "keyword") !== "smart" && trackerAppliesTo(t, (s.started_at as string | null) ?? null, (s.context as string | null) ?? null),
+    // A tracker's dates are the company's calendar days (2026-12-06) — its time zone read only when a tracker is dated.
+    const rowsT = (trackerRows ?? []) as Array<KeywordTracker & { kind?: string; starts_on?: string | null; ends_on?: string | null }>;
+    const timeZone = rowsT.some((t) => t.starts_on || t.ends_on) ? (await getScheduleSettings(admin, companyId)).timezone : "UTC";
+    const dated = rowsT.filter(
+      (t) => (t.kind ?? "keyword") !== "smart" && trackerAppliesTo({ ...t, timeZone }, (s.started_at as string | null) ?? null, (s.context as string | null) ?? null),
     );
     // 0420 (Phase 16c): a tracker limited to deal stages counts only when the call's deal was at one of them when the
     // call started. Read once, only when some tracker needs it; a failed read skips those trackers (never "any stage").

@@ -72,3 +72,25 @@ describe('trackerAppliesTo — call types (0361)', () => {
   });
 });
 
+
+describe("tracker dates are the company's calendar days (2026-12-06)", () => {
+  it("dayInZone names the local day; a bad zone falls back to the UTC day", async () => {
+    const { dayInZone } = await import("../trackers");
+    const ms = Date.parse("2026-12-02T03:00:00Z");
+    expect(dayInZone(ms)).toBe("2026-12-02");
+    expect(dayInZone(ms, "America/New_York")).toBe("2026-12-01");
+    expect(dayInZone(Date.parse("2026-12-01T20:00:00Z"), "Pacific/Auckland")).toBe("2026-12-02");
+    expect(dayInZone(ms, "Not/AZone")).toBe("2026-12-02");
+  });
+  it("a New York tracker ending 1 Dec still counts a call at 22:00 that evening, and not one at 00:30 on 2 Dec", () => {
+    const t = { starts_on: "2026-12-01", ends_on: "2026-12-01", timeZone: "America/New_York" };
+    expect(trackerAppliesTo(t, "2026-12-02T03:00:00Z")).toBe(true); // 22:00 on 1 Dec, New York
+    expect(trackerAppliesTo(t, "2026-12-02T05:30:00Z")).toBe(false); // 00:30 on 2 Dec
+    expect(trackerAppliesTo(t, "2026-12-01T04:30:00Z")).toBe(false); // 23:30 on 30 Nov: before the start
+    expect(trackerAppliesTo(t, "2026-12-01T05:30:00Z")).toBe(true); // 00:30 on 1 Dec
+    // The same calls read as UTC days (the old rule) land the other way round at both edges.
+    const utc = { starts_on: "2026-12-01", ends_on: "2026-12-01" };
+    expect(trackerAppliesTo(utc, "2026-12-02T03:00:00Z")).toBe(false);
+    expect(trackerAppliesTo(utc, "2026-12-01T04:30:00Z")).toBe(true);
+  });
+});

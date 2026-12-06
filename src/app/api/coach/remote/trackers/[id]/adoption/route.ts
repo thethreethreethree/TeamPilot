@@ -1,3 +1,4 @@
+import { getScheduleSettings } from "@/lib/schedule/settings";
 import { NextRequest, NextResponse } from "next/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -41,7 +42,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const calls = inputs.calls;
   const hits = inputs.hitsByTracker.get(id) ?? [];
   // Only the calls this tracker listens to (its dates and call types, 2026-11-26).
-  const scope = { starts_on: (tracker.starts_on as string | null) ?? null, ends_on: (tracker.ends_on as string | null) ?? null, channels: (tracker.channels as string[] | null) ?? null };
+  // A tracker's dates are the company's calendar days (2026-12-06).
+  const timeZone = tracker.starts_on || tracker.ends_on ? (await getScheduleSettings(createAdminClient(), ctx.companyId)).timezone : "UTC";
+  const scope = { starts_on: (tracker.starts_on as string | null) ?? null, ends_on: (tracker.ends_on as string | null) ?? null, channels: (tracker.channels as string[] | null) ?? null, timeZone };
   const result = computeAdoption(String(tracker.created_at), calls, hits, scope);
 
   // The goal (0318), if a manager set one. A missing table (0318 not applied) is no goal; any other failure is a 500.

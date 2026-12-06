@@ -1,3 +1,4 @@
+import { getScheduleSettings } from "@/lib/schedule/settings";
 import "server-only";
 import { fireTrackerAgents } from "./engage/agents";
 import { trackerAppliesTo } from "@/lib/coach/remote/trackers";
@@ -36,7 +37,9 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
     }
     // A dated tracker (0344) counts only on calls inside its dates — filtered before any AI call is made.
     type Row = TrackerWindow & { id: string; name: string; phrases: string[]; side: SmartTracker["side"]; mode?: string | null; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; stages?: string[] | null };
-    const dated = ((tr ?? []) as Row[]).filter((t) => trackerAppliesTo(t, (s.started_at as string | null) ?? null, (s.context as string | null) ?? null));
+    // A tracker's dates are the company's calendar days (2026-12-06) — its time zone read only when a tracker is dated.
+    const timeZone = ((tr ?? []) as Row[]).some((t) => t.starts_on || t.ends_on) ? (await getScheduleSettings(admin, companyId)).timezone : "UTC";
+    const dated = ((tr ?? []) as Row[]).filter((t) => trackerAppliesTo({ ...t, timeZone }, (s.started_at as string | null) ?? null, (s.context as string | null) ?? null));
     // 0420 (Phase 16c): a staged tracker counts only when the call's deal was at one of its stages — decided before any
     // AI call is made; a failed read skips those trackers (never "any stage").
     let stage: string | null | "failed" = null;

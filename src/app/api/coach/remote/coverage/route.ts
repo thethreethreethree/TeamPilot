@@ -1,3 +1,4 @@
+import { getScheduleSettings } from "@/lib/schedule/settings";
 import { NextRequest, NextResponse } from "next/server";
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -89,10 +90,12 @@ export async function GET(req: NextRequest) {
   // Newest first across chunks, so each call's first event is its latest read.
   intel.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 
+  // A tracker's dates are the company's calendar days (2026-12-06).
+  const timeZone = (await getScheduleSettings(createAdminClient(), mgr.companyId)).timezone;
   const out = coverageShare({
     callIds,
     callInfo,
-    trackers: ((trackers ?? []) as Array<{ id: string; name: string; active: boolean; starts_on: string | null; ends_on: string | null; channels: string[] | null }>).map((t) => ({ id: String(t.id), name: t.name, active: t.active !== false, starts_on: t.starts_on, ends_on: t.ends_on, channels: t.channels })),
+    trackers: ((trackers ?? []) as Array<{ id: string; name: string; active: boolean; starts_on: string | null; ends_on: string | null; channels: string[] | null }>).map((t) => ({ id: String(t.id), name: t.name, active: t.active !== false, starts_on: t.starts_on, ends_on: t.ends_on, channels: t.channels, timeZone })),
     hits,
     intel,
   });

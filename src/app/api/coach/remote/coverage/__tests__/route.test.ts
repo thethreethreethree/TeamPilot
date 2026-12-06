@@ -5,6 +5,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "mgr", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+// Tracker dates are the company's calendar days (2026-12-06): the zone comes from the company's schedule settings.
+vi.mock("@/lib/schedule/settings", () => ({ getScheduleSettings: vi.fn(async () => ({ timezone: "UTC", workweekStart: 1, scheduleName: null })) }));
 const st = vi.hoisted(() => ({
   eqs: [] as Array<[string, string, unknown]>,
   ins: [] as Array<[string, string, unknown]>,

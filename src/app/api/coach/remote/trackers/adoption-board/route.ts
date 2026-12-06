@@ -1,3 +1,4 @@
+import { getScheduleSettings } from "@/lib/schedule/settings";
 import { NextRequest, NextResponse } from "next/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -114,10 +115,12 @@ export async function GET(req: NextRequest) {
     deals = { dealOf, statusOf, closedAtOf };
   }
 
+  // A tracker's dates are the company's calendar days (2026-12-06).
+  const timeZone = (await getScheduleSettings(createAdminClient(), ctx.companyId)).timezone;
   const rows = list.map((t) => {
     const hits = inputs.hitsByTracker.get(t.id) ?? [];
     // Only the calls each tracker listens to (its dates and call types, 2026-11-26).
-    const scope = { starts_on: t.starts_on ?? null, ends_on: t.ends_on ?? null, channels: t.channels ?? null };
+    const scope = { starts_on: t.starts_on ?? null, ends_on: t.ends_on ?? null, channels: t.channels ?? null, timeZone };
     const r = computeAdoption(startOf(t), inputs.calls, hits, scope);
     const goal = currentGoal(goalsBy.get(t.id) ?? []);
     // By team: the same rule over each team's calls only (calls this caller may see).
