@@ -55,6 +55,8 @@ type Prospect = {
   nextCallTime?: string | null;
   closeDate?: string | null;
   lastCallAt: string | null;
+  /** 0439: the customer's last reply outside a call; dealRisk counts it against "gone quiet". */
+  lastReplyAt?: string | null;
   callCount: number;
   createdAt: string;
   openTodos: number;

@@ -18,8 +18,8 @@ describe("deal-warning limits", () => {
     expect(dealRisk(deal(), "2026-11-30", { ...DEFAULT_RISK_LIMITS, quietDays: 11 }).reasons).not.toContain("gone_quiet");
   });
   it("the words say the company's numbers", () => {
-    expect(riskWords({ ...DEFAULT_RISK_LIMITS, quietDays: 9 }).gone_quiet).toBe("No call in 9+ days");
-    expect(riskWords().gone_quiet).toBe(`No call in ${DEFAULT_RISK_LIMITS.quietDays}+ days`);
+    expect(riskWords({ ...DEFAULT_RISK_LIMITS, quietDays: 9 }).gone_quiet).toBe("No call or reply in 9+ days");
+    expect(riskWords().gone_quiet).toBe(`No call or reply in ${DEFAULT_RISK_LIMITS.quietDays}+ days`);
   });
   it("none set is the defaults; the latest row is the company's; a failed read throws", async () => {
     expect(await readRiskLimits(db([]), "co1")).toEqual({ limits: DEFAULT_RISK_LIMITS, custom: false });

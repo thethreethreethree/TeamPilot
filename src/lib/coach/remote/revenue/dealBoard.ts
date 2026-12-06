@@ -17,6 +17,8 @@ export type BoardDeal = {
   closeDate?: string | null;
   nextCallDate: string | null;
   lastCallAt: string | null;
+  /** 0439: the customer's last reply outside a call; dealRisk counts it against "gone quiet". */
+  lastReplyAt?: string | null;
   createdAt: string;
   nextTodo: { id?: string; title?: string; due: string | null } | null;
   accountId?: string | null;

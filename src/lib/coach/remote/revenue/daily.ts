@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
-import { dealRisk, DEFAULT_RISK_LIMITS, type RiskLimits } from "../dealRisk";
+import { dealRisk, DEFAULT_RISK_LIMITS, lastContactAt, type RiskLimits } from "../dealRisk";
 import { listProspects, type ProspectRow } from "../prospects";
 import { runAgent, type AgentRow } from "../engage/agents";
 import { sendForecastReminders } from "./forecastReminders";
@@ -70,8 +70,12 @@ export function closeDateFires(agents: AgentRow[], deals: ProspectRow[], day: st
   return out;
 }
 
-/** The fire key of a gone-quiet run: the deal and its last call ("none" before the first), so a new call starts a new spell. */
-export const quietFireKey = (prospectId: string, lastCallAt: string | null) => `quiet:${prospectId}:${lastCallAt ?? "none"}`;
+/**
+ * The fire key of a gone-quiet run: the deal and its last contact — its last call, or the customer's last reply if later
+ * (0439; dealRisk.lastContactAt, the same moment "gone quiet" counts from) — "none" before the first, so a new call or
+ * reply starts a new spell. A deal with no reply keeps its old key, so nothing already fired fires again.
+ */
+export const quietFireKey = (prospectId: string, lastContact: string | null) => `quiet:${prospectId}:${lastContact ?? "none"}`;
 
 /**
  * Which gone-quiet agents (0389) fire on which open deals today: those dealRisk judges gone_quiet — its verdict, consumed,
@@ -83,7 +87,7 @@ export function quietFires(agents: AgentRow[], deals: ProspectRow[], day: string
   for (const a of agents) {
     if (a.trigger.kind !== "deal_gone_quiet") continue;
     for (const d of quiet) {
-      const fireKey = quietFireKey(d.id, d.lastCallAt);
+      const fireKey = quietFireKey(d.id, lastContactAt(d));
       if (!fired.has(`${a.id}|${fireKey}`)) out.push({ agent: a, prospectId: d.id, fireKey });
     }
   }

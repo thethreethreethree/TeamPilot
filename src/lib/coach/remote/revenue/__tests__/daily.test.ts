@@ -90,6 +90,14 @@ describe("quietFires (0389, E8)", () => {
     // A call since then ends the spell; quiet again later is a new key.
     expect(quietFireKey("quiet", "2026-11-01T00:00:00Z")).not.toBe(quietFireKey("quiet", "2026-10-01T00:00:00Z"));
   });
+  it("a recent reply (0439) keeps a deal from firing; an old one keys the spell from the reply, not the call", () => {
+    const replied = [deal("quiet", { lastCallAt: "2026-10-01T00:00:00Z", lastReplyAt: `${DAY}T08:00:00Z` })] as never;
+    expect(quietFires([agent], replied, DAY, new Set())).toEqual([]);
+    const oldReply = [deal("quiet", { lastCallAt: "2026-10-01T00:00:00Z", lastReplyAt: "2026-10-05T00:00:00Z" })] as never;
+    expect(quietFires([agent], oldReply, DAY, new Set()).map((f) => f.fireKey)).toEqual([quietFireKey("quiet", "2026-10-05T00:00:00Z")]);
+    // No reply: the key is the call's, exactly as before 0439 — nothing already fired fires again.
+    expect(quietFires([agent], [deal("quiet", { lastCallAt: "2026-10-01T00:00:00Z", lastReplyAt: null })] as never, DAY, new Set()).map((f) => f.fireKey)).toEqual([quietFireKey("quiet", "2026-10-01T00:00:00Z")]);
+  });
   it("other triggers never fire here", () => {
     expect(quietFires([{ ...agent, trigger: { kind: "close_date_near", days: 7 } }] as never, [deal("quiet", { lastCallAt: "2026-10-01T00:00:00Z" })] as never, DAY, new Set())).toEqual([]);
   });

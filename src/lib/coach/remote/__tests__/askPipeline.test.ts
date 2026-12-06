@@ -26,6 +26,7 @@ const p = (id: string, over: Partial<ProspectRow> = {}): ProspectRow => ({
   closeDate: null,
   nextCallTime: null,
   lastCallAt: null,
+  lastReplyAt: null,
   callCount: 0,
   createdAt: "2026-11-01T00:00:00Z",
   openTodos: 0,
@@ -151,7 +152,7 @@ describe("buildPipelineContext risk line", () => {
       new Map(),
       "2026-11-23",
     );
-    expect(text).toContain("risk: AT RISK — No next call booked; No call in 21+ days; Overdue to-do");
+    expect(text).toContain("risk: AT RISK — No next call booked; No call or reply in 21+ days; Overdue to-do");
     expect(text.split("[P2]")[1]).not.toContain("risk:");
   });
 });

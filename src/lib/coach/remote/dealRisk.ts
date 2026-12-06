@@ -53,7 +53,7 @@ export function riskWords(l: RiskLimits = DEFAULT_RISK_LIMITS): Record<RiskReaso
   return {
     no_next_call: "No next call booked",
     missed_next_call: "Booked call date passed, no call since",
-    gone_quiet: `No call in ${l.quietDays}+ days`,
+    gone_quiet: `No call or reply in ${l.quietDays}+ days`,
     overdue_todo: "Overdue to-do",
     cooled: "Customer cooled on the last call",
     past_close_date: "Expected close date passed",
@@ -93,6 +93,11 @@ type P = {
   /** 0320 — when the rep expects it to close; optional so older callers still type-check. */
   closeDate?: string | null;
   lastCallAt: string | null;
+  /**
+   * 0439: when the customer last answered outside a call — an email or message received, or a meeting held, logged by
+   * another tool (0438). Counts against "gone quiet" like a call. Undefined = not read (older callers): calls only.
+   */
+  lastReplyAt?: string | null;
   createdAt: string;
   nextTodo: { due: string | null } | null;
   /** dealSentiment.ts — the last call's net customer sentiment, when read. */
@@ -111,6 +116,12 @@ type P = {
 };
 
 const DAY = 86_400_000;
+/** The deal's last two-way contact: its last call or the customer's last reply (0439), whichever is later. Pure. */
+export function lastContactAt(p: { lastCallAt: string | null; lastReplyAt?: string | null }): string | null {
+  const a = p.lastCallAt, b = p.lastReplyAt ?? null;
+  if (!a || !b) return a ?? b;
+  return Date.parse(b) > Date.parse(a) ? b : a;
+}
 const dayOf = (iso: string) => iso.slice(0, 10);
 
 /** Why an OPEN deal may slip, and how much: two or more of the first six reasons = at risk; one = watch. A missing
@@ -121,8 +132,9 @@ export function dealRisk(p: P, today: string, limits: RiskLimits = DEFAULT_RISK_
   const todayMs = Date.parse(`${today}T12:00:00Z`);
   if (!p.nextCallDate) reasons.push("no_next_call");
   else if (p.nextCallDate < today && !(p.lastCallAt && dayOf(p.lastCallAt) >= p.nextCallDate)) reasons.push("missed_next_call");
-  const quiet = p.lastCallAt
-    ? todayMs - Date.parse(p.lastCallAt) > limits.quietDays * DAY
+  const contact = lastContactAt(p);
+  const quiet = contact
+    ? todayMs - Date.parse(contact) > limits.quietDays * DAY
     : todayMs - Date.parse(p.createdAt) > NEW_GRACE_DAYS * DAY;
   if (quiet) reasons.push("gone_quiet");
   if (p.nextTodo?.due && p.nextTodo.due < today) reasons.push("overdue_todo");
