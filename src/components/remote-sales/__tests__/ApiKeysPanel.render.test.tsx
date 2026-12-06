@@ -82,7 +82,9 @@ describe("ApiKeysPanel", () => {
   it("says when to use a key and when to download (E17; F34.3)", async () => {
     serve();
     render(<ApiKeysPanel />);
-    expect((await screen.findByText(/API or download\?/)).closest("p")?.textContent).toMatch(/data warehouse.*Sources view/);
+    expect((await screen.findByText(/API or download\?/)).closest("p")?.textContent).toMatch(/data warehouse.*Download CSV on the pipeline.s Forecast view/);
+    // Sources left the screen on 2026-12-01 (69f5060a): the note must never send anyone there again.
+    expect((await screen.findByText(/API or download\?/)).closest("p")?.textContent).not.toMatch(/Sources/);
   });
   it("the API reference (F34.2) lists every endpoint with its key and filters; a non-admin never sees it", async () => {
     serve();

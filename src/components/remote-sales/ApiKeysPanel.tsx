@@ -107,11 +107,12 @@ export function ApiKeysPanel() {
           </tbody>
         </table>
       </details>
-      {/* Engage plan E17 (Gong F34.3): which way to take data out. */}
+      {/* Engage plan E17 (Gong F34.3): which way to take data out. The download half pointed at the Sources view until it
+          left the screen (69f5060a, 2026-12-01); the Forecast board's CSV is the download still on screen. */}
       <p className="mt-1 text-secondary">
         <span className="font-medium text-primary">API or download?</span> Use a key for a tool that keeps in step with
         EloState — a data warehouse, a BI tool or your CRM: it reads page by page, as often as it needs, within the limits
-        above, and its use shows below. For a one-off look in a spreadsheet, download the CSV in the pipeline&apos;s Sources view (Win and loss by how deals ran).
+        above, and its use shows below. For a one-off look in a spreadsheet, use Download CSV on the pipeline&apos;s Forecast view.
       </p>
       {shown && (
         <div className="mt-2 rounded-lg border border-brand/60 bg-brand/10 p-2" role="status">

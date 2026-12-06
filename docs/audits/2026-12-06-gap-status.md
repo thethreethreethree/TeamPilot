@@ -27,7 +27,7 @@ Labels: [OBSERVED] from the record; [INFERRED] reasoned, basis stated.
 | F31.4 | Meetings API (next call) | a7e9ddb |
 | F34.2 | API reference, drift-tested | e3a3eed |
 | F8.3 | Speaker-to-contact by name, confirmed by a person (E33) | dbf4b32 |
-| F27.11 | Automation rules, checked against the teardown's four actions [OBSERVED]: webhook / Zapier on matching calls = an agent with a `tracker_heard` trigger and a `webhook` action (agentSchema.ts); auto-set private = hide by phrase (0337, hidePhrases.ts); auto-delete is not built on purpose, because §3.1.1 point 5 makes erasure the only path that may delete. Not covered: filters by rep, team or length on a call trigger (low value) | existing; no new commit |
+| F27.11 | Automation rules, checked against the teardown's four actions [OBSERVED]: webhook / Zapier on matching calls = an agent with a `tracker_heard` trigger and a `webhook` action (agentSchema.ts); auto-set private = hide by phrase (0337, hidePhrases.ts); auto-delete is not built on purpose, because §3.1.1 point 5 makes erasure the only path that may delete. Not covered: filters by rep, team or length on a call trigger (low value). In production nothing is SENT yet: /api/health reports webhooks=false (RSS_WEBHOOK_SIGNING_SECRET unset, OPEN.md 2026-11-25), so webhooks queue until the founder sets it [OBSERVED 2026-12-06] | existing; no new commit |
 
 ## Still open, and why
 
@@ -76,5 +76,13 @@ was checked for whether it meant "last contact" [OBSERVED, grep of `lastCallAt` 
 | 2 | Erasure (§3.1.1): `rss_erase_sessions` blanked every contact ever linked to the erased calls, including one a person had taken off. Live probe on made-up rows: before 2 renamed, after 1. Production had 0 such rows and 0 erasures, so nobody was harmed [OBSERVED, read-only counts] | Fixed, migration 0442, applied |
 | 3 | A contact linked to a call by mistake and then taken off stayed visible to anyone who can see that call (`contacts_select` checked any `call_contacts` row) | Fixed for calls: migration 0443, applied, probed as a signed-in user; "Not them" is now saved. The deal branch keeps the old shape on purpose: a contact removed from a deal can still be in an Engage flow on it |
 | 4 | Draft route (E32) picked the newest call from the first 200 call links, unordered | Fixed: links read newest first (E32a) |
+
+## Feature menus checked against the code (6 December)
+
+Every DESIGNED row of the Engage and Revenue feature menus was checked against the code and retagged BUILT (with the commits) or
+PARTIAL (with what is missing): Engage 21 built, 3 partial; Revenue 25 built, 7 partial; none unbuilt; the PROPOSAL rows still
+unbuilt. One live defect found and fixed: the API keys panel's "API or download?" note sent people to the pipeline's Sources view,
+which the founder took off the screen on 1 December (69f5060a); it now points at the Forecast view's Download CSV. Win/loss and
+deal drivers are built but off the screen by that same decision ("data will decide").
 
 Not opened: PDFs, WhatsApp files, and the SYSTEM UPDATES*, ELOSTATE UPDATE* and Evidence Protocol folders.
