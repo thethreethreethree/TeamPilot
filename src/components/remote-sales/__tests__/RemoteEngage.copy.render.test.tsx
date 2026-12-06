@@ -107,3 +107,11 @@ describe("Engage — AI draft of an email step (E32, F24.1)", () => {
     expect(await screen.findByText(/No call on this deal yet/)).toBeTruthy();
   });
 });
+
+describe("Engage — reply logged on the deal (E34)", () => {
+  it("the step says a reply was logged and points at They replied; without one, nothing", async () => {
+    serve([item({ replyLoggedAt: new Date(Date.now() - 3_600_000).toISOString() }), item({ enrolmentId: "e2", replyLoggedAt: null })]);
+    render(<RemoteEngage />);
+    expect(await screen.findAllByText(/A reply or meeting was logged on this deal/)).toHaveLength(1);
+  });
+});

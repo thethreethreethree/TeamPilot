@@ -37,4 +37,5 @@
 | E31 | Company prompts in Ask (F27.8 skills) | A call's Prompt library: "Your company" lists the instructions managers saved as on-demand agents; picking one fills the box |
 | E32 | AI draft of a flow email (F24.1 manual email) | Today: "Draft from the last call" writes the step's email from the deal's newest call; the rep edits it before Open in email |
 | E33 | Who was on the call, from the name (F8.3) | A call's "With:" panel: when the customer side is named, "is that <contact>?" — Yes links them; nothing links without it |
+| E34 | A logged reply shows on flow steps | Today: a reply or meeting logged on the deal since the flow's last action is said on the step, pointing at "They replied" |
 | later | Auto email (needs E1 in 00), dialer (E4 in 00), CRM sync | — |

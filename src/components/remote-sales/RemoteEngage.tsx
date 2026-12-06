@@ -22,6 +22,8 @@ type Item = {
   snoozedUntil?: string | null;
   /** F24.3: this email step copies the rep's manager; absent from an older server. */
   copy?: { how: "cc" | "bcc"; email: string | null; failed: boolean } | null;
+  /** E34: a reply or meeting logged on the deal since this flow's last action; absent from an older server. */
+  replyLoggedAt?: string | null;
 };
 type Flow = { id: string; name: string; isCompany: boolean; steps: Step[]; mine: boolean; ownerId?: string; sharedWith?: string[] };
 
@@ -177,6 +179,11 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
         </span>
         <span className={`text-[11px] ${item.overdue && item.state === "active" ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>{item.state === "paused" ? "Paused" : item.snoozedUntil ? `Snoozed until ${when(item.snoozedUntil)}` : `Due ${when(item.dueAt)}`}</span>
       </div>
+      {item.replyLoggedAt && item.state === "active" && (
+        <p className="mt-2 rounded-lg border border-amber-500/40 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-300">
+          A reply or meeting was logged on this deal {when(item.replyLoggedAt)}. If it answers this flow, mark “They replied” instead of sending the next step.
+        </p>
+      )}
       {draft !== null ? (
         <div className="mt-2 space-y-1">
           <p className="text-[11px] text-muted">AI draft from the deal&apos;s last call — read it and change anything before sending.</p>
