@@ -16,7 +16,18 @@ import { useFocusEffect } from 'expo-router';
 import { coachGet } from '@/lib/coach-api';
 import { humanError } from '@/lib/error-message';
 import { shortDate } from '@/lib/format';
-import { changeLine, newestFirst, pulseHeadline, pulsePath, pulseWindow, type PulseData } from '@/lib/pulse';
+import {
+  callTitle,
+  changeLine,
+  isCallsReply,
+  newestFirst,
+  PULSE_CALLS_PATH,
+  pulseHeadline,
+  pulsePath,
+  pulseWindow,
+  type PulseCall,
+  type PulseData,
+} from '@/lib/pulse';
 import { C } from '@/lib/theme';
 
 type Phase = 'loading' | 'ready' | 'error';
@@ -26,8 +37,24 @@ export default function PulseScreen() {
   const [phase, setPhase] = useState<Phase>('loading');
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  // The calls section loads on its own: a failed calls read must not hide the deal changes, nor the reverse.
+  const [calls, setCalls] = useState<PulseCall[] | null>(null);
+  const [callsError, setCallsError] = useState<string | null>(null);
+
+  const loadCalls = useCallback(async () => {
+    try {
+      const d = await coachGet<unknown>(PULSE_CALLS_PATH);
+      if (!isCallsReply(d)) throw new Error('incomplete');
+      setCalls(d.calls);
+      setCallsError(null);
+    } catch (e) {
+      setCalls(null);
+      setCallsError(humanError(e, 'Couldn’t load recent calls. Pull down to try again.'));
+    }
+  }, []);
 
   const load = useCallback(async () => {
+    void loadCalls();
     try {
       const d = await coachGet<PulseData>(pulsePath(pulseWindow()));
       if (!Array.isArray(d?.changes) || !d.summary) throw new Error('incomplete');
@@ -38,7 +65,7 @@ export default function PulseScreen() {
       setError(humanError(e, 'Couldn’t load what changed. Try again when you have signal.'));
       setPhase('error');
     }
-  }, []);
+  }, [loadCalls]);
 
   useFocusEffect(
     useCallback(() => {
@@ -119,6 +146,59 @@ export default function PulseScreen() {
                 );
               })}
             </View>
+
+            <Text accessibilityRole="header" className="mt-8 font-heading text-lg text-foreground">
+              Recent calls
+            </Text>
+            <Text className="mt-1 font-body text-xs text-muted-foreground">
+              What was said and agreed on each call this week, from its stored summary.
+            </Text>
+            {callsError ? (
+              <Text accessibilityRole="alert" className="mt-3 font-body text-base text-destructive">
+                {callsError}
+              </Text>
+            ) : calls === null ? (
+              <View className="mt-3 flex-row items-center gap-2">
+                <ActivityIndicator color={C['muted-foreground']} />
+                <Text className="font-body text-sm text-muted-foreground">Reading calls…</Text>
+              </View>
+            ) : calls.length === 0 ? (
+              <Text className="mt-3 font-body text-base text-muted-foreground">No summarized calls in the last 7 days.</Text>
+            ) : (
+              <View className="mt-3 gap-3">
+                {calls.map((c) => {
+                  const t = callTitle(c);
+                  return (
+                    <View
+                      key={c.sessionId}
+                      accessible
+                      accessibilityLabel={`${t.title}, ${t.byline}. ${c.keyPoints.join('. ')}${c.nextSteps.length ? `. Next: ${c.nextSteps.join('. ')}` : ''}`}
+                      className="rounded-md border border-border bg-surface p-3"
+                    >
+                      <Text className="font-strong text-base text-foreground" numberOfLines={1}>
+                        {t.title}
+                      </Text>
+                      <Text className="mt-0.5 font-body text-xs text-muted-foreground">{t.byline}</Text>
+                      {c.keyPoints.map((k, i) => (
+                        <Text key={`k${i}`} className="mt-1.5 font-body text-sm text-foreground">
+                          • {k}
+                        </Text>
+                      ))}
+                      {c.nextSteps.length ? (
+                        <>
+                          <Text className="mt-2 font-emphasis text-xs uppercase tracking-widest text-primary">Next steps</Text>
+                          {c.nextSteps.map((n, i) => (
+                            <Text key={`n${i}`} className="mt-1 font-body text-sm text-foreground">
+                              → {n}
+                            </Text>
+                          ))}
+                        </>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
           </>
         )}
       </ScrollView>

@@ -59,3 +59,23 @@ test('the screen reads the route through the app’s signed-in GET and is reacha
   assert.match(screen, /Array\.isArray\(d\?\.changes\)/);
   assert.match(home, /router\.push\('\/\(app\)\/pulse'\)/);
 });
+
+test('a call card is titled by its deal, then its label, and never invents a name', async () => {
+  const { callTitle, isCallsReply } = await import('@/lib/pulse');
+  const base = { sessionId: 's', at: '2026-12-06T10:00:00Z', keyPoints: ['a'], nextSteps: [] };
+  assert.equal(callTitle({ ...base, repName: 'Pat', callLabel: 'Acme call', dealName: 'Acme renewal' }).title, 'Acme renewal');
+  assert.equal(callTitle({ ...base, repName: null, callLabel: 'Acme call', dealName: null }).title, 'Acme call');
+  assert.equal(callTitle({ ...base, repName: null, callLabel: ' ', dealName: null }).title, 'A call');
+  assert.match(callTitle({ ...base, repName: 'Pat', callLabel: null, dealName: null }).byline, /^Pat · /);
+  assert.doesNotMatch(callTitle({ ...base, repName: null, callLabel: null, dealName: null }).byline, /·/);
+  assert.equal(isCallsReply({ days: 7, calls: [] }), true);
+  assert.equal(isCallsReply({ error: 'x' }), false);
+  assert.equal(isCallsReply(null), false);
+});
+
+test('the calls section reads its own route and a failure is shown, never "no calls"', () => {
+  const screen = readFileSync(new URL('../src/app/(app)/pulse.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /coachGet<unknown>\(PULSE_CALLS_PATH\)/);
+  assert.match(screen, /if \(!isCallsReply\(d\)\) throw/);
+  assert.match(screen, /callsError \?/);
+});

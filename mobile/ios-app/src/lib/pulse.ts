@@ -81,3 +81,32 @@ export function pulseHeadline(s: PulseSummary): string {
   if (s.slipped) parts.push(`${s.slipped} close date${s.slipped === 1 ? '' : 's'} pushed out`);
   return parts.length ? `${parts.join(' · ')} in the last ${PULSE_DAYS} days.` : `No deal changes in the last ${PULSE_DAYS} days.`;
 }
+
+/**
+ * Pulse, part 2 — the last week's calls with their highlights and next steps (Gong F30.7 "new customer calls"). The
+ * website's /api/coach/remote/pulse/calls picks each call's latest stored brief under the briefs' own RLS (the rep, or a
+ * manager over them; never a hidden call); this only words the card.
+ */
+export type PulseCall = {
+  sessionId: string;
+  at: string;
+  repName: string | null;
+  callLabel: string | null;
+  dealName: string | null;
+  keyPoints: string[];
+  nextSteps: string[];
+};
+
+export const PULSE_CALLS_PATH = '/api/coach/remote/pulse/calls';
+
+/** The card's title and its who/when line: the deal or call name, then the rep and the date. */
+export function callTitle(c: PulseCall): { title: string; byline: string } {
+  const title = c.dealName?.trim() || c.callLabel?.trim() || 'A call';
+  const who = c.repName?.trim();
+  return { title, byline: who ? `${who} · ${shortDate(c.at)}` : shortDate(c.at) };
+}
+
+/** Whether a reply is the list the route promises; anything else is a failure, never "no calls". */
+export function isCallsReply(d: unknown): d is { calls: PulseCall[] } {
+  return !!d && typeof d === 'object' && Array.isArray((d as { calls?: unknown }).calls);
+}

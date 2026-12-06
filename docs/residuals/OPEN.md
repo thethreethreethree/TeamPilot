@@ -685,7 +685,12 @@ what it needs:
       won, lost, stage moves, amount and close-date changes), read from /api/coach/remote/prospects/changes?repId=team
       (the website's event replay; a manager's tree, a rep's own). Not seen signed in (founder check: Home → Pulse after
       a deal changes). STILL OPEN from Gong's feed: new calls with risks / next steps, weekly account recaps, red-flag
-      emails, objections, and following accounts (no follow table yet). Earlier note: F6.5 needs a WidgetKit extension (a second signed target on the Apple
+      emails, objections, and following accounts (no follow table yet);
+      2026-12-06: Business pulse PART 2 DONE — Pulse → Recent calls: each call's latest stored brief from the last 7
+      days (two highlights, two next steps), joined to rep, call label and deal, from GET /api/coach/remote/pulse/calls
+      (caller's client; the briefs' RLS decides who sees which call; no model call). Not seen signed in (founder check:
+      Home → Pulse after a summarized call). STILL OPEN: weekly account recaps, red-flag emails, objections, following
+      accounts. Earlier note: F6.5 needs a WidgetKit extension (a second signed target on the Apple
       account, so the next store build depends on its provisioning).
 
 ## Filed by Engage E7–E9 (2026-11-27)
