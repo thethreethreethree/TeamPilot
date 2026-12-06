@@ -17,7 +17,7 @@ import { normalizeEntry, validEntry } from "@/lib/api/ipAllow";
  */
 const Body = z.union([
   // allowedIps (0393, E15): trusted addresses or CIDR ranges; none = anywhere.
-  z.object({ name: z.string().trim().min(1).max(60), scopes: z.array(z.enum(["read", "mcp", "upload"])).min(1).max(3), allowedIps: z.array(z.string().trim().min(2).max(50)).max(20).optional() }),
+  z.object({ name: z.string().trim().min(1).max(60), scopes: z.array(z.enum(["read", "mcp", "upload", "flows"])).min(1).max(4), allowedIps: z.array(z.string().trim().min(2).max(50)).max(20).optional() }),
   z.object({ revoke: z.string().uuid() }),
 ]);
 
