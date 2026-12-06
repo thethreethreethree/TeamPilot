@@ -21,4 +21,15 @@ describe("ShareWithCustomer", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(container.textContent).toBe("");
   });
+  it("a player's count says page loads, not plays; a link's says opened (rss-p10b review)", async () => {
+    const at = "2099-01-01T00:00:00Z";
+    const links = [
+      { id: "p1", kind: "player", clip: null, expiresAt: at, revokedAt: null, createdAt: at, views: 3, lastViewedAt: null },
+      { id: "l1", kind: "link", clip: null, expiresAt: at, revokedAt: null, createdAt: at, views: 1, lastViewedAt: null },
+    ];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ enabled: true, offMessage: null, origin: "https://x", links }))));
+    render(<ShareWithCustomer sessionId="s1" />);
+    expect(await screen.findByText("loaded 3 times (page loads, not plays)")).toBeTruthy();
+    expect(screen.getByText("opened 1 time")).toBeTruthy();
+  });
 });

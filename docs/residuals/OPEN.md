@@ -780,7 +780,7 @@ founder decision, 12 open and buildable now.
 - [ ] 2026-11-29 · rss-p10b · FOUNDER DECISION if wanted: the internal embed can't play inside a wiki on another site,
       because the browser doesn't send the EloState sign-in to that frame (it shows "Open this call in EloState").
       Making it play there needs a cross-site sign-in cookie or the browser's storage-access prompt — a security trade.
-- [ ] 2026-11-30 · rss-p10b review · a player's "opened N times" counts loads of the page it sits in (bots and
+- [x] 2026-11-30 · rss-p10b review · DONE 2026-12-06 (docs/tbc/2026-12-06-player-count-says-page-loads): a player's count reads "loaded N times (page loads, not plays)"; a link keeps "opened" (counted by the page's own script, so link previews that run none aren't counted). Counting plays isn't built: sharing is off until D11. Was: a player's "opened N times" counts loads of the page it sits in (bots and
       prefetchers too), not plays.
 
 ## Filed by revenue phase 12 (2026-11-30: account depth) and its review

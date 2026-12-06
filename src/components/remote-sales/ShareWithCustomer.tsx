@@ -110,7 +110,7 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
               <li key={l.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-default p-2">
                 <span className="text-primary">{l.kind === "player" ? "Player" : l.clip ? `Clip ${mmss(l.clip.startMs)}–${mmss(l.clip.endMs)}` : "Whole call"}</span>
                 <span className="text-muted">{l.revokedAt ? "revoked" : expired ? "expired" : `until ${new Date(l.expiresAt).toLocaleDateString()}`}</span>
-                <span className="text-secondary">opened {l.views} time{l.views === 1 ? "" : "s"}{l.lastViewedAt ? `, last ${new Date(l.lastViewedAt).toLocaleString()}` : ""}</span>
+                <span className="text-secondary">{/* rss-p10b review: a player counts each load of the page it sits in, not each play. */}{l.kind === "player" ? "loaded" : "opened"} {l.views} time{l.views === 1 ? "" : "s"}{l.kind === "player" ? " (page loads, not plays)" : ""}{l.lastViewedAt ? `, last ${new Date(l.lastViewedAt).toLocaleString()}` : ""}</span>
                 {!l.revokedAt && !expired && <button type="button" onClick={() => void post({ revoke: l.id })} className="ml-auto text-muted hover:text-primary">Revoke</button>}
               </li>
             );
