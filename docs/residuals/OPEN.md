@@ -697,7 +697,10 @@ what it needs:
       Library → Mine → Listen later);
       2026-12-06: COMMENTS on the phone — a call's screen shows the manager's comments on its Pitch Score (time in the
       recording, edited mark), from the website's pitch-recordings route. Not seen signed in (founder check: comment on a
-      scored call on the website with "Save and send to rep", then open that call on the rep's phone). Earlier note: F6.5 needs a WidgetKit extension (a second signed target on the Apple
+      scored call on the website with "Save and send to rep", then open that call on the rep's phone);
+      2026-12-06: CALL BRIEF on the phone — a remote call's screen shows its stored brief (highlights, next steps, next
+      meeting, bring up); read only, never generated from the phone. Not seen signed in (founder check: open a recent
+      Macro Mode call on the phone). Earlier note: F6.5 needs a WidgetKit extension (a second signed target on the Apple
       account, so the next store build depends on its provisioning).
 
 ## Filed by the Pulse build (2026-12-06)

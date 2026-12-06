@@ -65,6 +65,7 @@ import {
 } from '@/lib/transcript-recovery';
 import { SessionReadCard } from '@/components/session-read-card';
 import { CallComments } from '@/components/call-comments';
+import { CallBriefCard } from '@/components/call-brief-card';
 import { RECORDING_AVAILABLE } from '@/lib/audio/module';
 import { signedRecordingUrl } from '@/lib/sync/recording-url';
 import {
@@ -117,6 +118,8 @@ type Row =
   | { kind: 'audio'; assetUrl: string }
   /** The manager's comments on the call (Gong F30.7), under the recording they point into. */
   | { kind: 'comments'; sessionId: string }
+  /** The call brief — highlights, next steps, next meeting (Gong F30.7 AI insights); read only, never generated here. */
+  | { kind: 'brief'; sessionId: string }
   /**
    * A meeting or huddle, in place of the debrief and the read.
    *
@@ -1292,6 +1295,10 @@ function RowView({
     return <CallComments sessionId={row.sessionId} />;
   }
 
+  if (row.kind === 'brief') {
+    return <CallBriefCard sessionId={row.sessionId} />;
+  }
+
   if (row.kind === 'read') {
     return <SessionReadCard sessionId={row.sessionId} segments={row.segments} />;
   }
@@ -1437,6 +1444,7 @@ function buildRows(
     built.push({ kind: 'audio', assetUrl: session.audio_asset_url });
   }
   built.push({ kind: 'comments', sessionId: session.id });
+  built.push({ kind: 'brief', sessionId: session.id });
   // Under the facts and the audio, above the outcome: a rep who has just
   // listened back is exactly who wants to read how it went.
   if (!isSalesCall(session.session_kind)) {
