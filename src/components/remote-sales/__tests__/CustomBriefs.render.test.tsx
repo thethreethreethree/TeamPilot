@@ -55,18 +55,20 @@ describe("CustomBriefs — a late stored-answers read", () => {
 
 describe("CustomBriefs — a read that starts after the run", () => {
   it("still can't overwrite the run's answers", async () => {
-    const releases: Array<() => void> = [];
+    // Held by kind, not by arrival order: under load the read and the run can reach fetch in either order (a test that
+    // released by index failed in the full suite when they swapped).
+    const held: { run?: () => void; reads: Array<() => void> } = { reads: [] };
     vi.stubGlobal("fetch", vi.fn((u: string, init?: { method?: string }) => {
       if (u.startsWith("/api/coach/remote/brief-templates")) return ok({ available: true, templates: [T] });
-      if (init?.method === "POST") return new Promise((res) => releases.push(() => res({ ok: true, status: 200, json: () => Promise.resolve({ brief: { answers: [{ question: "Budget?", answer: "Ten.", seqs: [1] }] } }) })));
-      return new Promise((res) => releases.push(() => res({ ok: true, status: 200, json: () => Promise.resolve({ available: true, brief: null }) })));
+      if (init?.method === "POST") return new Promise((res) => (held.run = () => res({ ok: true, status: 200, json: () => Promise.resolve({ brief: { answers: [{ question: "Budget?", answer: "Ten.", seqs: [1] }] } }) })));
+      return new Promise((res) => held.reads.push(() => res({ ok: true, status: 200, json: () => Promise.resolve({ available: true, brief: null }) })));
     }));
     render(<CustomBriefs sessionId="s1" />);
     fireEvent.click(await screen.findByRole("button", { name: "Answer from this call" }));
-    await waitFor(() => expect(releases.length).toBe(2));
-    releases[1]!(); // the run answers first …
+    await waitFor(() => expect(held.run && held.reads.length > 0).toBe(true));
+    held.run!(); // the run answers first …
     await screen.findByText("Ten.");
-    releases[0]!(); // … then the older read lands
+    held.reads.forEach((r) => r()); // … then the older read lands
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.getByText("Ten.")).toBeTruthy();
   });
