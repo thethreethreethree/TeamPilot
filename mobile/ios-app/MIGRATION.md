@@ -64,3 +64,7 @@ See `EVIDENCE.md` for every migrated file with a fact read from inside it.
 
 - 2026-12-06: `assets/images/favicon.png` (used only by the web build) was the Expo template's light-blue chevron,
   older than the app's own icon. Replaced with the app icon (yellow graduation cap on near-black) scaled to 48×48.
+- 2026-12-06: npm 11 warned that three packages' install scripts (`@sentry/cli`, `fsevents`, `unrs-resolver`) are
+  "not yet covered by allowScripts". Checked: `npx sentry-cli --version` → 2.58.4 (it ships as the platform package
+  `@sentry/cli-darwin`), and `app.json` has no `@sentry/react-native` build plugin, so builds upload nothing to Sentry
+  either way. Crash reporting runs only when a Sentry DSN is set (`src/lib/crash-init.ts`). No action needed.
