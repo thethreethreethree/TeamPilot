@@ -19,6 +19,7 @@ export const API_REFERENCE: readonly ApiEndpoint[] = [
   { method: "POST", path: "/api/v1/calls/{id}/finalize", scope: "upload", what: "After PUTting a large file to the signed upload: {path} attaches it to the call, ends and transcribes it." },
   { method: "GET", path: "/api/v1/scores", scope: "read", what: "Call scores: the verdict and each item's grade and points — no transcript, audio, evidence or reasons.", params: PAGED },
   { method: "GET", path: "/api/v1/stats", scope: "read", what: "Per rep and team: calls and talk numbers (talk share, longest monologue, customer story, interactivity, patience, questions).", params: "?days (7, 30 or 90; default 30)" },
+  { method: "GET", path: "/api/v1/coaching", scope: "read", what: "Coaching per manager: feedback given, calls with feedback, calls with a comment sent to the rep, calls where they changed a score, calls coached in person — the same rule as the app's coaching inbox. Counts only.", params: "?days (7, 30 or 90; default 30)" },
   { method: "GET", path: "/api/v1/todos", scope: "read", what: "Deals' to-dos: title, status, due date, assignee; deleted ones left out.", params: PAGED },
   { method: "GET", path: "/api/v1/library", scope: "read", what: "Company library folders and their calls; archived folders, removed items and hidden calls left out; no notes.", params: PAGED },
   { method: "GET", path: "/api/v1/flows", scope: "read", what: "Engage flows and their enrolments.", params: PAGED },

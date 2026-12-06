@@ -65,7 +65,7 @@ export function ApiKeysPanel() {
     <section aria-label="API keys" className="rounded-xl border border-default bg-surface p-4 text-xs">
       <h3 className="flex items-center gap-1.5 text-sm font-semibold text-primary"><KeyRound className="h-4 w-4 text-brand" aria-hidden /> API keys</h3>
       <p className="mt-1 text-secondary">
-        Read-only keys for outside tools: deals, accounts, contacts, calls, scores, people, team stats, to-dos, the company
+        Read-only keys for outside tools: deals, accounts, contacts, calls, scores, people, team stats, coaching, to-dos, the company
         library and flows at <code>/api/v1/…</code>, sent as
         <code> Authorization: Bearer els_…</code>. A key reads your whole company (no call with an active hide, no transcripts),
         3 requests a second and 10,000 a day. Calls can be narrowed with <code>?since=</code>, <code>?until=</code> and

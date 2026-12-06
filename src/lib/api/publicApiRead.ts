@@ -9,13 +9,14 @@ import { rubricByVersion } from "@/lib/coach/pitchScore/rubricRegistry";
 import { archivedFolderIds, underArchived } from "@/lib/coach/remote/library";
 import { replayEnrolment, type Activity, type Step } from "@/lib/coach/remote/engage/flows";
 import { authenticateApiKey, OUTSIDE_READER, paging, recordApiUsage } from "./publicApi";
+import { feedbackTotals, loadCoachingEvents, type CoachingEvent } from "@/lib/coach/remote/feedback";
 
 /**
  * The read endpoints of /api/v1 (Engage plan E3; Gong F31.1–F31.3; the audit log F31.5), one handler. Every statement pins the key's
  * company (the service role bypasses RLS, so this filter is the tenant boundary), lists are ordered by a unique key
  * last, and calls with an active hide are left out (OUTSIDE_READER). No transcripts leave through this API.
  */
-export type Resource = "deals" | "accounts" | "contacts" | "calls" | "audit" | "users" | "stats" | "scores" | "todos" | "library" | "flows";
+export type Resource = "deals" | "accounts" | "contacts" | "calls" | "audit" | "users" | "stats" | "scores" | "todos" | "library" | "flows" | "coaching";
 
 export async function readResource(req: Request, resource: Resource): Promise<NextResponse> {
   const route = `/api/v1/${resource}`;
@@ -54,6 +55,50 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
     const { data, error } = await admin.from("profiles").select("id, full_name, role, sales_coach_role, status, manager_id, created_at").eq("company_id", caller.companyId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
     if (error) return done({ error: "Couldn't read people." }, 500);
     return done({ data: (data ?? []).map((u) => ({ id: u.id, name: u.full_name, role: u.role, salesCoachRole: u.sales_coach_role, status: u.status, managerId: u.manager_id, createdAt: u.created_at })), page, limit });
+  }
+  if (resource === "coaching") {
+    // Coaching activity per manager (F31.3, 2026-12-06): over 7 / 30 / 90 days, the same D8 rule and the same function
+    // as the app's coaching inbox (feedbackTotals) — a manager's numbers can't differ between the API and the screen.
+    // Feedback is counted by when it was given, on phone and video calls from up to 180 days before the period (as the
+    // inbox does); calls with an active hide are left out (OUTSIDE_READER). Counts only: no comment text leaves.
+    const days = Number(url.searchParams.get("days") ?? 30);
+    if (![7, 30, 90].includes(days)) return done({ error: "`days` is 7, 30 or 90." }, 400);
+    const nowMs = Date.now();
+    const sinceIso = new Date(nowMs - days * 86_400_000).toISOString();
+    const callsSince = new Date(nowMs - (180 + days) * 86_400_000).toISOString();
+    let hiddenC: Set<string>;
+    try {
+      hiddenC = await hiddenInCompanyFrom(admin, caller.companyId, OUTSIDE_READER);
+    } catch {
+      return done({ error: "Couldn't read coaching." }, 500);
+    }
+    const { data: calls, error: cErr } = await fetchAllPagedResult<{ id: string }>(
+      (f, t) => admin.from("coaching_sessions").select("id").eq("company_id", caller.companyId).in("context", ["phone", "video"]).gte("started_at", callsSince).order("id", { ascending: true }).range(f, t),
+      { label: "api coaching calls", maxRows: 50_000 },
+    );
+    if (cErr) return done({ error: "Couldn't read coaching." }, 500);
+    const ids = (calls ?? []).map((c) => String(c.id)).filter((id) => !hiddenC.has(id));
+    const events: CoachingEvent[] = [];
+    try {
+      for (let i = 0; i < ids.length; i += 150) events.push(...(await loadCoachingEvents(admin, caller.companyId, ids.slice(i, i + 150))));
+    } catch {
+      // A failed read is an error, never "no feedback given".
+      return done({ error: "Couldn't read coaching." }, 500);
+    }
+    const t = feedbackTotals(events, sinceIso, new Date(nowMs).toISOString());
+    const managers = [...new Set([...Object.keys(t.feedbackGiven), ...Object.keys(t.callsInPerson), ...Object.keys(t.callsScoreChanged)])].sort();
+    return done({
+      days,
+      managers: managers.map((id) => ({
+        managerId: id,
+        feedbackGiven: t.feedbackGiven[id] ?? 0,
+        callsWithFeedback: t.callsWithFeedback[id] ?? 0,
+        callsWithComments: t.callsWithComments[id] ?? 0,
+        callsScoreChanged: t.callsScoreChanged[id] ?? 0,
+        callsInPerson: t.callsInPerson[id] ?? 0,
+      })),
+      note: "Counts only, by when feedback was given; phone and video calls; calls with an active hide are left out. A manager with no feedback in the period is not listed.",
+    });
   }
   if (resource === "stats") {
     // Per rep and team: calls and the interaction stats over 7 / 30 / 90 days (Engage plan E7; Gong F31.2) — the same

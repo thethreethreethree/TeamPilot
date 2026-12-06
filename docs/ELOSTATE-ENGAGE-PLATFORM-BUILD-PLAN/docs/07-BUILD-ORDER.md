@@ -22,4 +22,5 @@
 | E19 | Calls API: filters and one call (F31.1) | `GET /api/v1/calls?since=&until=&repId=`, `GET /api/v1/calls/{id}` (length, deal, talk numbers; no transcript; a hidden call is 404) |
 | E20 | Sender placeholders (F24.3, half) | Flow steps: `{my_name}`, `{my_manager}` filled on Today; CC/BCC presets still open (manager emails live in auth) |
 | E21 | API reference (F34.2) | Settings → API keys: "API reference (14 endpoints)" — tested against the route files both ways |
+| E22 | Coaching API (F31.3, coaching) | `GET /api/v1/coaching?days=7\|30\|90` — per-manager counts by the inbox's rule |
 | later | Auto email (needs E1 in 00), dialer (E4 in 00), CRM sync | — |
