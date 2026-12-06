@@ -63,6 +63,7 @@ describe("R20a: the brief comes with its id and its step decisions", () => {
     expect(j.briefId).toBe(7);
     expect(j.steps).toEqual({ 0: { state: "declined", taskId: null, actorId: "u1", at: "2026-12-06T10:00:00Z" } });
     expect(st.decQueries).toContain("deal_step_decisions");
+    expect(j.callDates).toEqual({ s1: "2026-11-20T10:00:00Z" }); // R20b
   });
   it("refused: a failed decisions read is steps: null (the panel says so), never {} (nothing decided)", async () => {
     st.latest = { id: 7, basis: "s1:2", brief: JSON.parse(good), created_at: "now" };

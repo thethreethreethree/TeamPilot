@@ -19,7 +19,7 @@ const BRIEF = {
 };
 
 /** A fake server: the brief (id 7) with its step decisions; POSTs to /steps append a decision and answer with the steps. */
-function serve(steps: Record<number, unknown> | null = {}, opts: { stepStatus?: number } = {}) {
+function serve(steps: Record<number, unknown> | null = {}, opts: { stepStatus?: number } = {}, dates: Record<string, string> = { s1: new Date().toISOString() }) {
   const posts: Array<Record<string, unknown>> = [];
   let cur = steps;
   vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
@@ -31,7 +31,7 @@ function serve(steps: Record<number, unknown> | null = {}, opts: { stepStatus?: 
       cur = { ...(cur ?? {}), [Number(b.step)]: b.decision === "reopened" ? { state: "open", taskId: null, actorId: "u1", at } : { state: b.decision, taskId: b.taskId ?? null, actorId: "u1", at } };
       return new Response(JSON.stringify({ steps: cur }));
     }
-    return new Response(JSON.stringify({ available: true, brief: BRIEF, briefId: 7, steps: cur, createdAt: "2026-11-27T10:00:00Z", stale: false }));
+    return new Response(JSON.stringify({ available: true, brief: BRIEF, briefId: 7, steps: cur, callDates: dates, createdAt: "2026-11-27T10:00:00Z", stale: false }));
   }));
   return posts;
 }
@@ -91,5 +91,16 @@ describe("DealBrief", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
     render(<DealBrief dealId="d1" addTodo={vi.fn(async () => null)} />);
     expect(await screen.findByText(/Couldn.t load this deal.s brief/)).toBeTruthy();
+  });
+  it("R20b: a next step says which call it came from; one from a call over two weeks old says to check it", async () => {
+    const old = new Date(Date.now() - 20 * 86_400_000).toISOString();
+    serve({}, {}, { s1: old });
+    render(<DealBrief dealId="d1" addTodo={vi.fn(async () => null)} />);
+    expect(await screen.findByText(/from the .* call \(over 2 weeks ago — check it still stands\)/)).toBeTruthy();
+    cleanup();
+    serve({}, {}, { s1: new Date().toISOString() });
+    render(<DealBrief dealId="d1" addTodo={vi.fn(async () => null)} />);
+    expect(await screen.findByText(/· from the .* call$/)).toBeTruthy();
+    expect(screen.queryByText(/over 2 weeks ago/)).toBeNull();
   });
 });

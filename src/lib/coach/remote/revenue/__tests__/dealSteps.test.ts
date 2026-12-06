@@ -32,3 +32,17 @@ describe("deal step decisions", () => {
     expect(s[3]).toBeUndefined();
   });
 });
+
+import { stepSource } from "../dealSteps";
+describe("R20b: which call a next step comes from", () => {
+  const dates = { s1: "2026-12-03T10:00:00Z", s2: "2026-11-21T10:00:00Z", s3: "2026-11-22T10:00:00Z" };
+  it("allowed: the newest cited call's day; within two weeks is recent", () => {
+    expect(stepSource([{ sessionId: "s2" }, { sessionId: "s1" }], dates, "2026-12-06")).toEqual({ day: "2026-12-03", old: false });
+    expect(stepSource([{ sessionId: "s3" }], dates, "2026-12-06")).toEqual({ day: "2026-11-22", old: false }); // 14 days: still recent
+  });
+  it("refused: over two weeks is marked old; unknown calls claim nothing", () => {
+    expect(stepSource([{ sessionId: "s2" }], dates, "2026-12-06")).toEqual({ day: "2026-11-21", old: true }); // 15 days
+    expect(stepSource([{ sessionId: "zz" }], dates, "2026-12-06")).toBeNull();
+    expect(stepSource([], dates, "2026-12-06")).toBeNull();
+  });
+});

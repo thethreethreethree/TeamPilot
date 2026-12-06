@@ -51,3 +51,18 @@ export async function readStepDecisions(db: SupabaseClient, briefId: number): Pr
   if (error) return "failed";
   return replaySteps(data ?? []);
 }
+
+/**
+ * Revenue R20b (Gong F20.4, "next steps from this and last week's calls"): which call a next step comes from. The brief
+ * reads the deal's newest calls; a step resting only on calls more than two weeks old is marked as such, so an old
+ * suggestion isn't taken for a fresh one. `day` is the newest cited call's date (YYYY-MM-DD); null when none of its
+ * calls' dates is known (then nothing is claimed). Pure.
+ */
+export const RECENT_DAYS = 14;
+export function stepSource(cites: Array<{ sessionId: string }>, callDates: Record<string, string>, today: string): { day: string; old: boolean } | null {
+  const days = cites.map((c) => callDates[c.sessionId]?.slice(0, 10)).filter((d): d is string => !!d).sort();
+  const day = days.at(-1);
+  if (!day) return null;
+  const ageDays = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000;
+  return { day, old: ageDays > RECENT_DAYS };
+}

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ListPlus, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import type { DealBriefBody, Point } from "@/lib/coach/remote/revenue/dealBrief";
-import type { StepState } from "@/lib/coach/remote/revenue/dealSteps";
+import { RECENT_DAYS, stepSource, type StepState } from "@/lib/coach/remote/revenue/dealSteps";
 
 /**
  * A deal's brief (revenue Phase 3c, 0374; Gong F20.3 Briefs, F20.4 suggested updates), inside the deal panel: where it
@@ -54,8 +54,22 @@ type Words = { intro: string; stale: string; empty: string; failed: string; happ
 
 type Steps = Record<number, StepState> | null;
 
+/** R20b: which call a next step came from; one resting only on calls over two weeks old says so. */
+function StepSource({ p, callDates }: { p: Point; callDates?: Record<string, string> }) {
+  if (!callDates) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  const s = stepSource(p.cites, callDates, today);
+  if (!s) return null;
+  const words = new Date(`${s.day}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+  return (
+    <span className={`ml-1 text-[10px] ${s.old ? "text-amber-700 dark:text-amber-300" : "text-muted"}`}>
+      · from the {words} call{s.old ? ` (over ${RECENT_DAYS / 7} weeks ago — check it still stands)` : ""}
+    </span>
+  );
+}
+
 function BriefPanel({ url, addTodo, stepsUrl, words }: { url: string; addTodo?: (title: string) => Promise<string | null>; stepsUrl?: string; words: Words }) {
-  const [data, setData] = useState<{ available: boolean; brief: DealBriefBody | null; briefId?: number; steps?: Steps; stale?: boolean; createdAt?: string } | null>(null);
+  const [data, setData] = useState<{ available: boolean; brief: DealBriefBody | null; briefId?: number; steps?: Steps; callDates?: Record<string, string>; stale?: boolean; createdAt?: string } | null>(null);
   const [stepBusy, setStepBusy] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -80,9 +94,9 @@ function BriefPanel({ url, addTodo, stepsUrl, words }: { url: string; addTodo?: 
     setMsg(null);
     try {
       const r = await fetch(url, { method: "POST" });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; brief?: DealBriefBody; briefId?: number; steps?: Steps; createdAt?: string };
+      const j = (await r.json().catch(() => ({}))) as { error?: string; brief?: DealBriefBody; briefId?: number; steps?: Steps; callDates?: Record<string, string>; createdAt?: string };
       if (!r.ok || !j.brief) throw new Error(j.error ?? "Couldn't write the brief.");
-      setData({ available: true, brief: j.brief, briefId: j.briefId, steps: j.steps ?? null, createdAt: j.createdAt, stale: false });
+      setData({ available: true, brief: j.brief, briefId: j.briefId, steps: j.steps ?? null, callDates: j.callDates, createdAt: j.createdAt, stale: false });
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Couldn't write the brief.");
     } finally {
@@ -165,7 +179,7 @@ function BriefPanel({ url, addTodo, stepsUrl, words }: { url: string; addTodo?: 
         <ul className="mt-0.5 space-y-1">
           {ps.map((p, i) => (
             <li key={i} className="flex flex-wrap items-start gap-1 text-xs text-primary">
-              <span className="min-w-0">{p.text}<Cites p={p} /></span>
+              <span className="min-w-0">{p.text}<Cites p={p} />{todo && <StepSource p={p} callDates={data?.callDates} />}</span>
               {todo && stepControls(i, p)}
             </li>
           ))}

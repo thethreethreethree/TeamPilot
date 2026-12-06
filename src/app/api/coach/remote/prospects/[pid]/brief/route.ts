@@ -24,6 +24,9 @@ export const maxDuration = 90;
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** R20b: when each of the deal's calls happened, so a next step can say which call it came from. */
+const callDates = (calls: Array<{ sessionId: string; startedAt: string }>) => Object.fromEntries(calls.map((c) => [c.sessionId, c.startedAt]));
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ pid: string }> }) {
   const limited = rateLimit(req, { id: "remote-deal-brief", windowMs: 60_000, max: 60 });
   if (limited) return limited;
@@ -44,7 +47,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   if (dc === "failed") return NextResponse.json({ error: "Couldn't read this deal's calls." }, { status: 500 });
   // R20a: what was decided on each next step; a failed read is null (the panel says it can't tell), never "nothing decided".
   const steps = await readStepDecisions(db, data.id);
-  return NextResponse.json({ available: true, brief: data.brief, briefId: data.id, steps: steps === "failed" ? null : steps, createdAt: data.createdAt, stale: basisKey(dc.calls) !== data.basis });
+  return NextResponse.json({ available: true, brief: data.brief, briefId: data.id, steps: steps === "failed" ? null : steps, callDates: callDates(dc.calls), createdAt: data.createdAt, stale: basisKey(dc.calls) !== data.basis });
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ pid: string }> }) {
@@ -67,5 +70,5 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (r === "failed") return NextResponse.json({ error: "The brief couldn't be saved — try again." }, { status: 500 });
   // A stored brief (same calls) keeps its decisions; a new one starts with none.
   const steps = r.stored ? await readStepDecisions(db, r.id) : {};
-  return NextResponse.json({ brief: r.brief, briefId: r.id, steps: steps === "failed" ? null : steps, createdAt: r.createdAt, stale: false });
+  return NextResponse.json({ brief: r.brief, briefId: r.id, steps: steps === "failed" ? null : steps, callDates: callDates(dc.calls), createdAt: r.createdAt, stale: false });
 }
