@@ -73,3 +73,31 @@ describe("learning resources on the scorecard", () => {
     expect((await post({ kind: "remove", key })).status).toBe(404);
   });
 });
+
+describe("0453: resources on the in-person scorecard too", () => {
+  it("an in-person element takes a resource, stored with its scorecard; the phone & video one is the default", async () => {
+    expect((await add({ rubric: "in_person", elementId: "intro.trucks" })).status).toBe(200);
+    expect(db.inserted.at(-1)).toMatchObject({ rubric: "in_person", element_id: "intro.trucks" });
+    expect((await add()).status).toBe(200);
+    expect(db.inserted.at(-1)).toMatchObject({ rubric: "remote", element_id: "disc.currentBill" });
+    const j = await (await GET(new Request("http://x/api") as never)).json();
+    expect(j.resources.map((r: { rubric: string; elementId: string }) => `${r.rubric}:${r.elementId}`)).toEqual(["in_person:intro.trucks", "remote:disc.currentBill"]);
+  });
+  it("an element of the other scorecard is refused", async () => {
+    expect((await add({ rubric: "in_person", elementId: "intro.reasonForCall" })).status).toBe(400); // phone & video only
+    expect((await add({ elementId: "intro.trucks" })).status).toBe(400); // in person only
+    expect((await add({ rubric: "door", elementId: "intro.who" })).status).toBe(400);
+    expect(db.inserted).toEqual([]);
+  });
+  it("five per element counts each scorecard apart: the same id on the other scorecard is a different element", async () => {
+    for (let i = 0; i < 5; i++) expect((await add({ elementId: "intro.who", title: `r${i}` })).status).toBe(200);
+    expect((await add({ elementId: "intro.who", title: "sixth" })).status).toBe(409);
+    expect((await add({ rubric: "in_person", elementId: "intro.who", title: "door one" })).status).toBe(200);
+  });
+  it("removing keeps the resource's scorecard on the retired row", async () => {
+    await add({ rubric: "in_person", elementId: "intro.trucks" });
+    const key = String(db.inserted[0]!.resource_key);
+    expect((await post({ kind: "remove", key })).status).toBe(200);
+    expect(db.inserted.at(-1)).toMatchObject({ rubric: "in_person", retired: true, resource_key: key });
+  });
+});

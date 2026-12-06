@@ -3,15 +3,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { BookOpen, ExternalLink, Loader2, Plus, X } from "lucide-react";
-import { REMOTE_ELEMENTS } from "@/lib/coach/pitchScore/rubricRemote";
-import { lowScoreResources, PER_ELEMENT_MAX, type Resource } from "@/lib/coach/remote/elementResources";
+import { lowScoreResources, PER_ELEMENT_MAX, RUBRIC_ELEMENTS, type Resource, type ResourceRubric } from "@/lib/coach/remote/elementResources";
 
 /**
  * Learning resources on a scorecard element (RSS Phase 14b, 0416; Gong F15.16).
  *
  *   LowScoreResources — under a call's score: for each element the call missed or partly hit, what the team's managers
  *     attached to it. Built from the score already on screen, so it shows only what the viewer may see.
- *   ElementResourceManager — on Training, for managers: attach a title and a link to any element, or remove one.
+ *   ElementResourceManager — on Training, for managers: attach a title and a link to any element of either scorecard
+ *     (phone & video, or in person — 0453), or remove one.
  */
 const URL_ = "/api/coach/remote/element-resources";
 type Wire = { available: boolean; canEdit?: boolean; resources: Resource[] };
@@ -49,9 +49,9 @@ function ResourceLink({ r }: { r: Resource }) {
   );
 }
 
-export function LowScoreResources({ elements }: { elements: Array<{ elementId: string; label: string; grade: string }> }) {
+export function LowScoreResources({ elements, rubric = "remote" }: { elements: Array<{ elementId: string; label: string; grade: string }>; rubric?: ResourceRubric }) {
   const { wire } = useResources();
-  const rows = useMemo(() => (wire?.available ? lowScoreResources(elements, wire.resources) : []), [wire, elements]);
+  const rows = useMemo(() => (wire?.available ? lowScoreResources(elements, wire.resources, rubric) : []), [wire, elements, rubric]);
   if (!rows.length) return null;
   return (
     <section aria-label="Learning resources" className="mt-3 rounded-xl border border-default bg-surface p-3">
@@ -89,7 +89,9 @@ const SECTIONS: Array<{ id: string; title: string }> = [
 
 export function ElementResourceManager() {
   const { wire, setWire, failed, reload } = useResources();
-  const [elementId, setElementId] = useState<string>(REMOTE_ELEMENTS[0]!.id);
+  const [rubric, setRubric] = useState<ResourceRubric>("remote");
+  const list = RUBRIC_ELEMENTS[rubric];
+  const [elementId, setElementId] = useState<string>(RUBRIC_ELEMENTS.remote[0]!.id);
   const [title, setTitle] = useState("");
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -97,8 +99,9 @@ export function ElementResourceManager() {
 
   if (failed) return <p className="text-xs text-secondary">Couldn&apos;t load the learning resources.</p>;
   if (!wire || !wire.available || !wire.canEdit) return null;
+  const mine = wire.resources.filter((r) => r.rubric === rubric);
   const byElement = new Map<string, Resource[]>();
-  for (const r of wire.resources) byElement.set(r.elementId, [...(byElement.get(r.elementId) ?? []), r]);
+  for (const r of mine) byElement.set(r.elementId, [...(byElement.get(r.elementId) ?? []), r]);
 
   const send = async (body: Record<string, unknown>) => {
     setBusy(true);
@@ -127,11 +130,27 @@ export function ElementResourceManager() {
       <p className="mt-0.5 text-xs text-secondary">
         Attach a link to an element. When a call misses it, or only partly hits it, the link shows under that call&apos;s score — for the rep and for you.
       </p>
+      <div className="mt-3 flex gap-1 text-xs" role="group" aria-label="Scorecard">
+        {(["remote", "in_person"] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={rubric === k}
+            onClick={() => {
+              setRubric(k);
+              setElementId(RUBRIC_ELEMENTS[k][0]!.id);
+            }}
+            className={`rounded-lg border px-2 py-1 ${rubric === k ? "border-brand text-primary" : "border-default text-muted hover:text-primary"}`}
+          >
+            {k === "remote" ? "Phone & video" : "In person"}
+          </button>
+        ))}
+      </div>
       <form
         className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,1fr)_auto]"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (await send({ kind: "add", elementId, title, url })) {
+          if (await send({ kind: "add", rubric, elementId, title, url })) {
             setTitle("");
             setUrl("");
           }
@@ -141,7 +160,7 @@ export function ElementResourceManager() {
         <select id="er-element" value={elementId} onChange={(e) => setElementId(e.target.value)} className="rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary">
           {SECTIONS.map((s) => (
             <optgroup key={s.id} label={s.title}>
-              {REMOTE_ELEMENTS.filter((el) => el.section === s.id).map((el) => (
+              {list.filter((el) => el.section === s.id).map((el) => (
                 <option key={el.id} value={el.id}>{el.label}</option>
               ))}
             </optgroup>
@@ -157,11 +176,11 @@ export function ElementResourceManager() {
       </form>
       {full && <p className="mt-1 text-[11px] text-muted">This element holds {PER_ELEMENT_MAX} resources already; remove one to add another.</p>}
       {msg && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300" role="alert">{msg}</p>}
-      {wire.resources.length === 0 ? (
+      {mine.length === 0 ? (
         <p className="mt-3 text-xs text-muted">No resources attached yet.</p>
       ) : (
         <ul className="mt-3 space-y-2">
-          {REMOTE_ELEMENTS.filter((el) => byElement.has(el.id)).map((el) => (
+          {list.filter((el) => byElement.has(el.id)).map((el) => (
             <li key={el.id} className="text-xs">
               <p className="font-medium text-primary">{el.label}</p>
               <ul className="mt-0.5 space-y-0.5">

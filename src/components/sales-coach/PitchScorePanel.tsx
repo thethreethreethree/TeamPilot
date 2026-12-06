@@ -9,6 +9,7 @@ import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import type { SalesContext } from "@/lib/coach/sessionContext";
 import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
+import { RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubric";
 import { VISIBILITY_BADGE, VISIBILITY_LABEL, type ScoreVisibility } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
@@ -205,8 +206,10 @@ export function PitchScorePanel({
             onDispute={(item) => setDisputing(item)}
           />
           {/* RSS Phase 14b (0416; Gong F15.16): what the managers attached to the elements this call missed or partly hit.
-              From the score on screen, so it shows nothing the viewer couldn't already see. Phone & video rubric only. */}
-          {state.pitch.rubricVersion === REMOTE_RUBRIC_VERSION && <LowScoreResources elements={state.pitch.elements} />}
+              From the score on screen, so it shows nothing the viewer couldn't already see. Each scorecard's own
+              resources (0453): the phone & video rubric's, or the in-person one's. */}
+          {state.pitch.rubricVersion === REMOTE_RUBRIC_VERSION && <LowScoreResources elements={state.pitch.elements} rubric="remote" />}
+          {state.pitch.rubricVersion === RUBRIC_VERSION && <LowScoreResources elements={state.pitch.elements} rubric="in_person" />}
           <RescoreControl sessionId={sessionId} onDone={load} />
         </>
       )}

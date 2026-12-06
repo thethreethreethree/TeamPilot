@@ -807,7 +807,9 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
 - [x] 2026-11-30 · gap-scan review · DONE 2026-12-06 (docs/tbc/2026-12-06-new-deal-quiet-follows-limit): a deal never called is counted from the day it was added against the company's limit; NEW_GRACE_DAYS removed (it also made the warning's "21+ days" words false). Was: a new deal with no call counts as gone quiet after a fixed 14 days, whatever the
       company's gone-quiet limit.
 - [ ] 2026-11-30 · rss-p14a · Gong's "Calls attended" column on coaching metrics isn't built.
-- [ ] 2026-11-30 · rss-p14b · learning resources attach to the phone & video rubric only; door scores don't show them.
+      why-unresolved (2026-12-06): nothing records who attended a call live — calls come from the rep's own capture, with no participant list, and D12 keeps participant data out without a calendar or bot. A count here would be a guess.
+      next-action: build it with the calendar/bot decision (same gate as F33.8 address exclusions)
+- [x] 2026-11-30 · rss-p14b · DONE 2026-12-06 (0453, docs/tbc/2026-12-06-door-learning-resources): each resource names its scorecard; Training's editor switches Phone & video / In person; a door score shows the in-person ones. Was: learning resources attach to the phone & video rubric only; door scores don't show them.
 - [ ] 2026-11-30 · rss-p14c · a name the deal doesn't hold (said on a call, never added as a contact) can still appear
       in a deal brief's text, on screen and in the practice built from it.
 - [ ] 2026-11-30 · rss-p15 review · a colleague share stays active if the sharer later loses access to the call.

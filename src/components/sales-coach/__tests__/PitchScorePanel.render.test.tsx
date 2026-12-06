@@ -55,6 +55,9 @@ const isRecordingsRead = (input: unknown) =>
   typeof input === "string" && input.includes("/pitch-recordings");
 // The badge's read of who sees scores (0401) — answered on its own, not from the queue.
 const isVisibilityRead = (input: unknown) => typeof input === "string" && input.includes("/score-visibility");
+// The learning-resources card's read (0416/0453) — answered on its own, like the reads above.
+const isResourcesRead = (input: unknown) => typeof input === "string" && input.includes("/element-resources");
+const resources = { list: [] as unknown[] };
 const visibility = { settings: { door: "rep_and_managers", remote: "rep_and_managers" } as Record<string, string> };
 
 const respond = (...responses: { ok: boolean; body?: unknown }[]) => {
@@ -62,16 +65,18 @@ const respond = (...responses: { ok: boolean; body?: unknown }[]) => {
 };
 
 /** Calls the panel itself made — the number these tests mean by "called N times". */
-const panelCalls = () => fetchMock.mock.calls.filter((c) => !isRecordingsRead(c[0]) && !isVisibilityRead(c[0]));
+const panelCalls = () => fetchMock.mock.calls.filter((c) => !isRecordingsRead(c[0]) && !isVisibilityRead(c[0]) && !isResourcesRead(c[0]));
 
 beforeEach(() => {
   vi.clearAllMocks();
   queued.length = 0;
+  resources.list = [];
   visibility.settings = { door: "rep_and_managers", remote: "rep_and_managers" };
   fetchMock.mockImplementation(async (input: unknown) => {
     // ManagerComments: no comments, which is the normal state of a pitch and renders nothing.
     if (isRecordingsRead(input)) return { ok: true, json: async () => ({ moments: [] }) };
     if (isVisibilityRead(input)) return { ok: true, json: async () => visibility };
+    if (isResourcesRead(input)) return { ok: true, json: async () => ({ available: true, resources: resources.list }) };
     const next = queued.shift();
     if (!next) return { ok: false, json: async () => ({}) };
     return { ok: next.ok, json: async () => next.body ?? {} };
@@ -222,5 +227,19 @@ describe("which rubric a phone/video score was made with (D6, approved 2026-11-2
     respond({ ok: true, body: { pitch: SCORED } });
     render(<PitchScorePanel sessionId="s1" channel="video" />);
     expect(await screen.findByText(/Scored with the door rubric/)).toBeTruthy();
+  });
+});
+
+// 0453: a door (in-person) score shows the in-person scorecard's resources; a phone resource on the same id doesn't.
+describe("learning resources on a door score", () => {
+  it("shows the in-person resource under a missed element, never the phone one sharing its id", async () => {
+    resources.list = [
+      { key: "k1", rubric: "in_person", elementId: "intro.who", title: "Door intro drill", url: "https://example.com/door", createdAt: "2026-12-01T00:00:00Z" },
+      { key: "k2", rubric: "remote", elementId: "intro.who", title: "Phone intro drill", url: "https://example.com/phone", createdAt: "2026-12-01T00:00:00Z" },
+    ];
+    respond({ ok: true, body: { pitch: { ...SCORED, elements: [{ elementId: "intro.who", label: "Who and what", grade: "missed" }] } } });
+    render(<PitchScorePanel sessionId="s1" />);
+    expect(await screen.findByText("Door intro drill")).toBeTruthy();
+    expect(screen.queryByText("Phone intro drill")).toBeNull();
   });
 });

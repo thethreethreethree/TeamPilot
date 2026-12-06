@@ -58,3 +58,17 @@ describe("the card on a call", () => {
     expect(lowScoreResources([], resources)).toEqual([]);
   });
 });
+
+describe("0453: each resource belongs to one scorecard", () => {
+  it("a row from before 0453 is the phone & video scorecard's; an in-person row needs an in-person element", () => {
+    const rows = [row(1, "a", "disc.currentBill"), { ...row(2, "b", "intro.trucks"), rubric: "in_person" }, { ...row(3, "c", "intro.trucks"), rubric: "remote" }];
+    expect(currentResources(rows).map((r) => `${r.rubric}:${r.elementId}`)).toEqual(["remote:disc.currentBill", "in_person:intro.trucks"]);
+  });
+  it("a call's card shows only its own scorecard's resources, even on an element id both share", () => {
+    const res = currentResources([row(1, "phone", "intro.who"), { ...row(2, "door", "intro.who"), rubric: "in_person" }]);
+    const missed = [{ elementId: "intro.who", label: "Who and what", grade: "missed" }];
+    expect(lowScoreResources(missed, res, "remote")[0]!.resources.map((r) => r.key)).toEqual(["phone"]);
+    expect(lowScoreResources(missed, res, "in_person")[0]!.resources.map((r) => r.key)).toEqual(["door"]);
+    expect(lowScoreResources(missed, res)[0]!.resources.map((r) => r.key)).toEqual(["phone"]);
+  });
+});
