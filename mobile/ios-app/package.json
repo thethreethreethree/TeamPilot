@@ -59,7 +59,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "test": "node --import ./tests/register.mjs --test tests/*.test.ts",
-    "pretest": "tsc --noEmit -p tsconfig.tests.json"
+    "pretest": "node scripts/ensure-expo-env.mjs && tsc --noEmit -p tsconfig.tests.json"
   },
   "private": true
 }
