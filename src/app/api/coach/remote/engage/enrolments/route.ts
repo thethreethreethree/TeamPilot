@@ -8,6 +8,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { DEFAULT_OUTCOMES, outcomeAction, replayEnrolment, applyAction, FlowError, type Activity, type EnrolAction, type Step } from "@/lib/coach/remote/engage/flows";
 import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
+import { optedOutContacts } from "@/lib/coach/remote/engage/optOut";
 
 /**
  * /api/coach/remote/engage/enrolments — people in flows and their steps (plan E1, 0377; Gong F26.3 to-dos, F25.7–F25.9).
@@ -61,17 +62,10 @@ export async function POST(req: NextRequest) {
   if (body.action === "enrol") {
     const { data: deal } = await db.from("remote_prospects").select("id, rep_id, company_id").eq("id", body.prospectId).maybeSingle();
     if (!deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
-    // An opt-out anywhere ends all outreach to this person. Read with the service role, pinned to the caller's company:
-    // the opt-out may sit on another rep's enrolment the caller can't see, and must still be honoured.
-    const admin = createAdminClient();
-    const { data: theirs, error: oErr } = await admin.from("engage_enrolments").select("id").eq("company_id", ctx.companyId).eq("contact_id", body.contactId).limit(200);
-    if (oErr) return NextResponse.json({ error: "Couldn't check this person's history." }, { status: 500 });
-    const ids = ((theirs ?? []) as Array<{ id: string }>).map((x) => x.id);
-    if (ids.length) {
-      const { count, error: cErr } = await admin.from("engage_activities").select("id", { count: "exact", head: true }).eq("company_id", ctx.companyId).in("enrolment_id", ids).eq("action", "opted_out");
-      if (cErr) return NextResponse.json({ error: "Couldn't check this person's history." }, { status: 500 });
-      if ((count ?? 0) > 0) return NextResponse.json({ error: "This person asked not to be contacted, so they can't be added to a flow." }, { status: 409 });
-    }
+    // An opt-out anywhere ends all outreach to this person — the one rule every enrol path uses (optOut.ts, 0432).
+    const out = await optedOutContacts(createAdminClient(), ctx.companyId, [body.contactId]);
+    if (out === "failed") return NextResponse.json({ error: "Couldn't check this person's history." }, { status: 500 });
+    if (out.has(body.contactId)) return NextResponse.json({ error: "This person asked not to be contacted, so they can't be added to a flow." }, { status: 409 });
     const { data, error } = await db.from("engage_enrolments").insert({ company_id: deal.company_id, flow_id: body.flowId, prospect_id: body.prospectId, contact_id: body.contactId, rep_id: deal.rep_id, created_by: ctx.userId }).select("id").single();
     if (error || !data) {
       if (error?.code === "23505") return NextResponse.json({ error: "This person is already in that flow." }, { status: 409 });

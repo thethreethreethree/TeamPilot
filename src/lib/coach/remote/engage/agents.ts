@@ -7,6 +7,7 @@ import { reviewPlaybook } from "../revenue/playbookReview";
 import { REVIEW_CALLS, REVIEW_LINES } from "../revenue/playbook";
 import { hiddenFrom } from "../hidePhrases";
 import { webhooksConfigured } from "../webhooks";
+import { optedOutContacts } from "./optOut";
 
 /**
  * Agents (Engage plan E5, 0379; Gong M27 F27.3–F27.6). One trigger — a deal reaching a stage (by status, by stage name,
@@ -26,7 +27,16 @@ export type Trigger =
   // 0392 (E12): a call is added to a deal (right after the link; once per agent, deal and call).
   | { kind: "call_linked" };
 // "playbook" (0392, E12; Gong F27.10): run the AI Deal Reviewer over the deal's calls the owner may hear.
-export type Action = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" };
+export type Action = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole };
+export type ContactRole = "decision_maker" | "champion" | "user";
+export const ROLE_WORD: Record<ContactRole, string> = { decision_maker: "decision maker", champion: "champion", user: "user" };
+/**
+ * Whether an agent's owner may use a flow (0432): a live flow of the company that is a company flow or the owner's own —
+ * the same rule as 0377's engage_flows_select, which the agents route relies on at save. One copy, used at run time.
+ */
+export function canUseFlow(flow: { company_id: string; owner_id: string; is_company: boolean; retired_at: string | null } | null, a: { company_id: string; owner_id: string }): boolean {
+  return !!flow && flow.company_id === a.company_id && flow.retired_at === null && (flow.is_company || flow.owner_id === a.owner_id);
+}
 export type StageEvent = { companyId: string; prospectId: string; status: string; label: string | null };
 
 /** Whether a stage change fires the trigger: every part the trigger names must match (stage names ignore case). Pure. */
@@ -238,7 +248,7 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   const results: ActionResult[] = [];
   for (const act of a.actions) {
     if (test) {
-      results.push({ kind: act.kind, ok: true, detail: act.kind === "brief" ? "Would write the deal brief." : act.kind === "notify" ? `Would notify the ${act.to === "rep" ? "deal's rep" : "agent's owner"}.` : act.kind === "todo" ? `Would add the to-do “${act.title}”.` : act.kind === "playbook" ? "Would read the playbook from the deal's calls." : "Would send an agent.ran webhook." });
+      results.push({ kind: act.kind, ok: true, detail: act.kind === "brief" ? "Would write the deal brief." : act.kind === "notify" ? `Would notify the ${act.to === "rep" ? "deal's rep" : "agent's owner"}.` : act.kind === "todo" ? `Would add the to-do “${act.title}”.` : act.kind === "playbook" ? "Would read the playbook from the deal's calls." : act.kind === "add_to_flow" ? `Would add the deal's ${act.role ? `${ROLE_WORD[act.role]} ` : ""}contacts to the flow.` : "Would send an agent.ran webhook." });
       continue;
     }
     try {
@@ -284,6 +294,7 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     });
     return error ? { kind: "notify", ok: false, detail: "Couldn't send the notification." } : { kind: "notify", ok: true, detail: `Notified the ${act.to === "rep" ? "deal's rep" : "owner"}.` };
   }
+  if (act.kind === "add_to_flow") return addToFlow(admin, a, deal, act);
   if (act.kind === "todo") {
     const due = act.due_days ? new Date(Date.now() + act.due_days * 86_400_000).toISOString().slice(0, 10) : null;
     const { data: rep } = await admin.from("profiles").select("full_name").eq("company_id", a.company_id).eq("id", deal.rep_id).maybeSingle();
@@ -307,4 +318,36 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
   return webhooksConfigured()
     ? { kind: "webhook", ok: true, detail: `${queued}.` }
     : { kind: "webhook", ok: false, detail: `${queued}, but webhook sending isn't switched on on this server yet (RSS_WEBHOOK_SIGNING_SECRET), so nothing is sent.` };
+}
+
+/**
+ * add_to_flow (0432, F27.4): enrol the deal's current contacts — or only those with the action's role — in the flow, as
+ * the deal's rep. Nobody who asked not to be contacted (optOut.ts, the enrol route's rule); someone already in the flow
+ * is counted, not an error. A failed read enrols nobody and says so. Steps are tasks for the rep: nothing is sent.
+ */
+async function addToFlow(admin: SupabaseClient, a: AgentRow, deal: { id: string; rep_id: string }, act: Extract<Action, { kind: "add_to_flow" }>): Promise<ActionResult> {
+  const fail = (detail: string): ActionResult => ({ kind: "add_to_flow", ok: false, detail });
+  const { data: flow, error: fErr } = await admin.from("engage_flows").select("id, name, company_id, owner_id, is_company, retired_at").eq("company_id", a.company_id).eq("id", act.flow_id).maybeSingle();
+  if (fErr) return fail("Couldn't read the flow; nobody was added.");
+  if (!canUseFlow(flow as Parameters<typeof canUseFlow>[0], a)) return fail("The flow is retired or isn't one the agent's owner can use; nobody was added.");
+  const { data: links, error: lErr } = await admin.from("deal_contacts_current").select("contact_id, role").eq("company_id", a.company_id).eq("prospect_id", deal.id).neq("role", "removed").limit(50);
+  if (lErr) return fail("Couldn't read the deal's contacts; nobody was added.");
+  const ids = [...new Set(((links ?? []) as Array<{ contact_id: string; role: string }>).filter((l) => !act.role || l.role === act.role).map((l) => String(l.contact_id)))];
+  const who = act.role ? `${ROLE_WORD[act.role]} ` : "";
+  if (!ids.length) return { kind: "add_to_flow", ok: true, detail: `No ${who}contacts on the deal; nobody was added.` };
+  const out = await optedOutContacts(admin, a.company_id, ids);
+  if (out === "failed") return fail("Couldn't check who asked not to be contacted; nobody was added.");
+  let added = 0, already = 0, failed = 0;
+  for (const contactId of ids.filter((id) => !out.has(id))) {
+    const { error } = await admin.from("engage_enrolments").insert({ company_id: a.company_id, flow_id: act.flow_id, prospect_id: deal.id, contact_id: contactId, rep_id: deal.rep_id, created_by: a.owner_id });
+    if (!error) added++;
+    else if (error.code === "23505") already++;
+    else failed++;
+  }
+  const name = String((flow as { name: string }).name);
+  const parts = [`Added ${added} ${who}contact${added === 1 ? "" : "s"} to “${name}”`];
+  if (already) parts.push(`${already} already in it`);
+  if (out.size) parts.push(`${out.size} asked not to be contacted`);
+  if (failed) parts.push(`${failed} couldn't be added`);
+  return { kind: "add_to_flow", ok: failed === 0, detail: `${parts.join("; ")}.` };
 }

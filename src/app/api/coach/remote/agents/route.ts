@@ -7,7 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
-import { runAgent, type Action, type Trigger } from "@/lib/coach/remote/engage/agents";
+import { canUseFlow, runAgent, type Action, type Trigger } from "@/lib/coach/remote/engage/agents";
 
 export const maxDuration = 90;
 
@@ -54,6 +54,13 @@ export async function POST(req: NextRequest) {
     if (body.trigger.kind === "tracker_heard") {
       const { data: t } = await db.from("keyword_trackers").select("id").eq("id", body.trigger.tracker_id).maybeSingle();
       if (!t) return NextResponse.json({ error: "Pick one of your company's trackers." }, { status: 400 });
+    }
+    // 0432: a flow the manager can use — the caller's RLS (0377 engage_flows_select) plus canUseFlow, the run-time rule.
+    for (const act of body.actions) {
+      if (act.kind !== "add_to_flow") continue;
+      const { data: f, error: fErr } = await db.from("engage_flows").select("id, company_id, owner_id, is_company, retired_at").eq("id", act.flow_id).maybeSingle();
+      if (fErr) return NextResponse.json({ error: "Couldn't check the flow." }, { status: 500 });
+      if (!canUseFlow(f as Parameters<typeof canUseFlow>[0], { company_id: ctx.companyId, owner_id: ctx.userId })) return NextResponse.json({ error: "Pick a live flow — a company flow or one of yours." }, { status: 400 });
     }
     const { data, error } = await db.from("agents").insert({ company_id: ctx.companyId, owner_id: ctx.userId, name: body.name, trigger: body.trigger, actions: body.actions }).select("id").single();
     if (error || !data) {

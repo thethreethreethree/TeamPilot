@@ -24,4 +24,6 @@ export const ActionZ = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("webhook") }),
   // 0392 (E12): read the playbook from the deal's calls (the AI Deal Reviewer).
   z.object({ kind: z.literal("playbook") }),
+  // 0432 (E24, F27.4): enrol the deal's contacts (or only those with one role) in a flow, as the deal's rep.
+  z.object({ kind: z.literal("add_to_flow"), flow_id: z.string().uuid(), role: z.enum(["decision_maker", "champion", "user"]).optional() }),
 ]);

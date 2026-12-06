@@ -49,10 +49,14 @@ describe("engage enrolments", () => {
     expect(st.inserts[0]).toMatchObject({ table: "engage_enrolments", row: { rep_id: "rep-1", created_by: "rep-1", company_id: "co1" } });
   });
   it("an opt-out on any of their enrolments blocks it (409), nothing written", async () => {
-    st.theirEnrolments = [{ id: "old" }];
-    st.optOuts = 1;
+    st.theirEnrolments = [{ id: "old", contact_id: U }];
+    st.acts = [{ enrolment_id: "old" }];
     expect((await post({ action: "enrol", flowId: U, prospectId: U, contactId: U })).status).toBe(409);
     expect(st.inserts).toEqual([]);
+  });
+  it("earlier enrolments without an opt-out don't block it", async () => {
+    st.theirEnrolments = [{ id: "old", contact_id: U }];
+    expect((await post({ action: "enrol", flowId: U, prospectId: U, contactId: U })).status).toBe(200);
   });
   it("a call step needs an outcome; 'Meeting booked' is stored as the enrolment's end", async () => {
     expect((await post({ action: "step", enrolmentId: U, kind: "complete_step" })).status).toBe(400);

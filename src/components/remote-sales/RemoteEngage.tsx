@@ -481,11 +481,13 @@ function Analytics() {
   );
 }
 
-type AgentAction = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" };
+type AgentAction = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole };
+type ContactRole = "decision_maker" | "champion" | "user";
+const ROLE_WORD: Record<ContactRole, string> = { decision_maker: "decision maker", champion: "champion", user: "user" };
 type AgentTrigger = { kind?: string; status?: string; label?: string; tracker_id?: string; days?: number };
 type AgentRow = { id: string; name: string; trigger: AgentTrigger; actions: AgentAction[]; enabled: boolean };
 type RunRow = { id: number; agent_id: string; prospect_id: string | null; test: boolean; ok: boolean; skipped: string | null; results: Array<{ kind: string; ok: boolean; detail: string }>; created_at: string };
-const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal brief" : a.kind === "playbook" ? "read the playbook from the deal's calls" : a.kind === "notify" ? (a.to === "rep" ? "notify the deal's rep" : "notify me") : a.kind === "todo" ? `add the to-do “${a.title}”${a.due_days ? ` due in ${a.due_days} days` : ""}` : "send an agent.ran webhook");
+const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal brief" : a.kind === "playbook" ? "read the playbook from the deal's calls" : a.kind === "notify" ? (a.to === "rep" ? "notify the deal's rep" : "notify me") : a.kind === "todo" ? `add the to-do “${a.title}”${a.due_days ? ` due in ${a.due_days} days` : ""}` : a.kind === "add_to_flow" ? `add the deal's ${a.role ? `${ROLE_WORD[a.role]} ` : ""}contacts to a flow` : "send an agent.ran webhook");
 
 /**
  * Engage → Agents (plan E5, 0379; Gong M27): when a deal reaches a stage (or is won or lost), do these things in order.
@@ -500,6 +502,17 @@ function useTrackers() {
       .catch(() => setTrackers([])); // names only: an agent still shows as "a tracker"
   }, []);
   return trackers;
+}
+
+/** Flows the caller may use (0377's select policy = 0432's canUseFlow): company flows and their own, live only. */
+function useUsableFlows() {
+  const [flows, setFlows] = useState<Array<{ id: string; name: string; isCompany: boolean }> | null>(null);
+  useEffect(() => {
+    fetch("/api/coach/remote/engage/flows", { cache: "no-store" })
+      .then(async (r) => { if (!r.ok) throw new Error(String(r.status)); setFlows(((await r.json()) as { flows?: Array<{ id: string; name: string; isCompany: boolean }> }).flows ?? []); })
+      .catch(() => setFlows(null));
+  }, []);
+  return flows;
 }
 
 function Agents() {
@@ -671,12 +684,17 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   const [days, setDays] = useState(startTodo?.due_days ?? 2);
   const [webhook, setWebhook] = useState(start ? !!has("webhook") : false);
   const [playbook, setPlaybook] = useState(start ? !!has("playbook") : false);
+  const flows = useUsableFlows();
+  const startFlow = has("add_to_flow") as Extract<AgentAction, { kind: "add_to_flow" }> | undefined;
+  const [flowId, setFlowId] = useState(startFlow?.flow_id ?? "");
+  const [flowRole, setFlowRole] = useState<"" | ContactRole>(startFlow?.role ?? "");
   const [err, setErr] = useState<string | null>(null);
   const actions: AgentAction[] = [
     ...(brief ? [{ kind: "brief" } as const] : []),
     ...(playbook ? [{ kind: "playbook" } as const] : []),
     ...(notify ? [{ kind: "notify", to: notify } as const] : []),
     ...(todo.trim() ? [{ kind: "todo", title: todo.trim(), due_days: days } as const] : []),
+    ...(flowId ? [{ kind: "add_to_flow", flow_id: flowId, ...(flowRole ? { role: flowRole } : {}) } as const] : []),
     ...(webhook ? [{ kind: "webhook" } as const] : []),
   ];
   const save = async () => {
@@ -749,6 +767,21 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
           <input value={todo} onChange={(e) => setTodo(e.currentTarget.value)} maxLength={200} placeholder="e.g. Send the proposal (optional)" aria-label="To-do" className={`${field} min-w-0 flex-1`} />
           due in <input type="number" min={0} max={365} value={days} onChange={(e) => setDays(Math.max(0, Math.min(365, Math.round(Number(e.currentTarget.value) || 0))))} aria-label="Due in days" className={`${field} w-14`} /> days
         </div>
+        <div className="flex flex-wrap items-center gap-1">
+          Add the deal&apos;s
+          <select value={flowRole} onChange={(e) => setFlowRole(e.currentTarget.value as "" | ContactRole)} aria-label="Which contacts" className={field}>
+            <option value="">contacts</option>
+            <option value="decision_maker">decision makers</option>
+            <option value="champion">champions</option>
+            <option value="user">users</option>
+          </select>
+          to the flow
+          <select value={flowId} onChange={(e) => setFlowId(e.currentTarget.value)} aria-label="Flow" disabled={flows === null} className={field}>
+            <option value="">{flows === null ? "couldn't load flows" : flows.length ? "(no flow)" : "no flows yet — make one under Flows"}</option>
+            {(flows ?? []).map((f) => <option key={f.id} value={f.id}>{f.name}{f.isCompany ? " (company)" : ""}</option>)}
+          </select>
+        </div>
+        <p className="text-[11px] text-muted">As the deal&apos;s rep. Steps become the rep&apos;s tasks — nothing is sent to the customer. Anyone who asked not to be contacted is left out.</p>
         <label className="flex items-center gap-1"><input type="checkbox" checked={webhook} onChange={(e) => setWebhook(e.currentTarget.checked)} /> Send an agent.ran webhook (to webhooks listening for it, on Protection)</label>
       </div>
       <div className="flex flex-wrap gap-2">
