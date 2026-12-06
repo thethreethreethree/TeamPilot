@@ -1,0 +1,52 @@
+# CI for the EloState Coach phone app (mobile/ios-app), added 2026-12-06 when the app moved into main.
+#
+# The web CI (ci.yml) does not touch this folder: its typecheck and tests read src/ only and its lint ignores
+# mobile/**. Before the move the app had no CI at all, so its 1,604 tests ran only when someone remembered.
+# This job runs the app's own gates whenever the app changes:
+#   - lint       (expo lint)
+#   - npm test   (pretest = tsc -p tsconfig.tests.json, then node --test over tests/*.test.ts)
+# Verified 2026-12-06 that both pass with NO .env.local (lint exit 0; 1604/1604 tests exit 0), so CI needs no secrets.
+# A native iOS build is not run here: it needs macOS + Xcode and the founder's Apple account (EAS).
+
+name: Mobile app CI
+
+on:
+  pull_request:
+    paths:
+      - "mobile/ios-app/**"
+      - ".github/workflows/mobile.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "mobile/ios-app/**"
+      - ".github/workflows/mobile.yml"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile/ios-app
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Node 24, matching ci.yml and the machine the app is developed on.
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/ios-app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npx expo lint
+
+      - name: Typecheck and test
+        run: npm test
