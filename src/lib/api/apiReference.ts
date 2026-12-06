@@ -1,0 +1,29 @@
+/**
+ * The public API reference (F34.2, 2026-12-06): every endpoint under /api/v1 and what it takes, in one list. The API
+ * keys panel renders it; apiReference.test.ts fails if a route file under src/app/api/v1 (or one of its methods) is
+ * missing here, or if an entry here has no route — so the reference can't drift from the code. Pure data.
+ */
+export type ApiScope = "read" | "upload";
+export type ApiEndpoint = { method: "GET" | "POST"; path: string; scope: ApiScope; what: string; params?: string };
+
+const PAGED = "?limit (1–100, default 50), ?page (from 0)";
+
+export const API_REFERENCE: readonly ApiEndpoint[] = [
+  { method: "GET", path: "/api/v1/deals", scope: "read", what: "Deals: name, status, stage, amount, close date, next call, last call, account, rep.", params: PAGED },
+  { method: "GET", path: "/api/v1/accounts", scope: "read", what: "Accounts: name and when added.", params: PAGED },
+  { method: "GET", path: "/api/v1/contacts", scope: "read", what: "Contacts: name, title, account, email, phone.", params: PAGED },
+  { method: "GET", path: "/api/v1/users", scope: "read", what: "People: name, role, status, manager.", params: PAGED },
+  { method: "GET", path: "/api/v1/calls", scope: "read", what: "Phone and video calls, newest first: rep, channel, start, end, outcome. Calls with an active hide are left out; read on while `more` is true.", params: `${PAGED}, ?since, ?until (ISO times on the call's start; until is exclusive), ?repId` },
+  { method: "GET", path: "/api/v1/calls/{id}", scope: "read", what: "One call: the list's fields plus length, linked deal and talk numbers from the latest transcript. A hidden or unknown call is 404." },
+  { method: "POST", path: "/api/v1/calls", scope: "upload", what: "Upload a recording for one of your reps: multipart with file, repId, channel (phone | video), optional startedAt and title — or JSON for a signed upload of a large file. Send an Idempotency-Key header to make retries safe. The rep confirms consent before it is scored." },
+  { method: "POST", path: "/api/v1/calls/{id}/finalize", scope: "upload", what: "After PUTting a large file to the signed upload: {path} attaches it to the call, ends and transcribes it." },
+  { method: "GET", path: "/api/v1/scores", scope: "read", what: "Call scores: the verdict and each item's grade and points — no transcript, audio, evidence or reasons.", params: PAGED },
+  { method: "GET", path: "/api/v1/stats", scope: "read", what: "Per rep and team: calls and talk numbers (talk share, longest monologue, customer story, interactivity, patience, questions).", params: "?days (7, 30 or 90; default 30)" },
+  { method: "GET", path: "/api/v1/todos", scope: "read", what: "Deals' to-dos: title, status, due date, assignee; deleted ones left out.", params: PAGED },
+  { method: "GET", path: "/api/v1/library", scope: "read", what: "Company library folders and their calls; archived folders, removed items and hidden calls left out; no notes.", params: PAGED },
+  { method: "GET", path: "/api/v1/flows", scope: "read", what: "Engage flows and their enrolments.", params: PAGED },
+  { method: "GET", path: "/api/v1/audit", scope: "read", what: "The audit log, newest first — only while the key's maker is still a company admin. Free text and secrets are removed.", params: "?limit, ?before (an id from the last page's `next`)" },
+];
+
+export const API_RULES =
+  "Send Authorization: Bearer els_… . A key reads your whole company, 3 requests a second and 10,000 a day; 401 = no or revoked key, 403 = the key lacks that scope or the address isn't trusted, 429 = over a limit. No transcripts or audio leave through the API.";

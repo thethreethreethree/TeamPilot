@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Copy, KeyRound } from "lucide-react";
+import { API_REFERENCE, API_RULES } from "@/lib/api/apiReference";
 
 /**
  * Protection → API keys (Engage plan E3, 0378; Gong M31). Company admins make read-only keys for outside tools (and, with
@@ -77,6 +78,25 @@ export function ApiKeysPanel() {
         a key that has “Also for AI assistants”. They can list deals, read a deal or account, find calls, ask about a deal
         or account from its calls, and write a deal&rsquo;s brief (saved on the deal, as yours). Nothing else is changed.
       </p>
+      {/* F34.2: the reference — one list, tested against the route files so it can't drift. */}
+      <details className="mt-2 rounded-lg border border-default p-2">
+        <summary className="cursor-pointer font-medium text-primary">API reference ({API_REFERENCE.length} endpoints)</summary>
+        <p className="mt-1 text-secondary">{API_RULES}</p>
+        <table className="mt-2 w-full text-left" aria-label="API reference">
+          <thead>
+            <tr className="text-muted"><th className="pr-2 font-normal">Endpoint</th><th className="pr-2 font-normal">Key</th><th className="font-normal">What it gives</th></tr>
+          </thead>
+          <tbody>
+            {API_REFERENCE.map((e) => (
+              <tr key={`${e.method} ${e.path}`} className="border-t border-default align-top">
+                <td className="whitespace-nowrap py-1 pr-2"><code>{e.method} {e.path}</code></td>
+                <td className="py-1 pr-2 text-secondary">{e.scope === "upload" ? "also uploads" : "read"}</td>
+                <td className="py-1 text-secondary">{e.what}{e.params ? <span className="block text-muted">{e.params}</span> : null}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
       {/* Engage plan E17 (Gong F34.3): which way to take data out. */}
       <p className="mt-1 text-secondary">
         <span className="font-medium text-primary">API or download?</span> Use a key for a tool that keeps in step with

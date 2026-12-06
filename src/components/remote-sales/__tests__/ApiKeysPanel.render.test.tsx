@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { ApiKeysPanel } from "../ApiKeysPanel";
+import { API_REFERENCE } from "@/lib/api/apiReference";
 
 /**
  * Protection → API keys (0378). Pinned: a new key is shown once, with the scopes asked for; revoking asks first (it
@@ -82,5 +83,20 @@ describe("ApiKeysPanel", () => {
     serve();
     render(<ApiKeysPanel />);
     expect((await screen.findByText(/API or download\?/)).closest("p")?.textContent).toMatch(/data warehouse.*Sources view/);
+  });
+  it("the API reference (F34.2) lists every endpoint with its key and filters; a non-admin never sees it", async () => {
+    serve();
+    render(<ApiKeysPanel />);
+    const table = await screen.findByLabelText("API reference");
+    const rows = [...table.querySelectorAll("tbody tr")].map((r) => r.textContent ?? "");
+    expect(rows.length).toBe(API_REFERENCE.length);
+    expect(rows.find((r) => r.startsWith("GET /api/v1/calls/{id}"))).toMatch(/404/);
+    expect(rows.find((r) => r.startsWith("POST /api/v1/calls"))).toMatch(/also uploads/);
+    expect(rows.find((r) => r.startsWith("GET /api/v1/calls") && r.includes("since"))).toBeTruthy();
+    cleanup();
+    serve(403);
+    const { container } = render(<ApiKeysPanel />);
+    await waitFor(() => expect(container.textContent).toBe("")); // the 403 has landed: the whole panel is gone
+    expect(screen.queryByLabelText("API reference")).toBeNull();
   });
 });
