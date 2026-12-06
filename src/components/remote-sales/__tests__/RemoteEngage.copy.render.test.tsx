@@ -115,3 +115,17 @@ describe("Engage — reply logged on the deal (E34)", () => {
     expect(await screen.findAllByText(/A reply or meeting was logged on this deal/)).toHaveLength(1);
   });
 });
+
+describe("Engage — contact taken off the deal (E37)", () => {
+  it("the step names who was taken off and points at taking them out; on the deal, or finished, nothing", async () => {
+    serve([
+      item({ offDealAt: new Date(Date.now() - 3_600_000).toISOString() }),
+      item({ enrolmentId: "e2", offDealAt: null }),
+      item({ enrolmentId: "e3", state: "finished", offDealAt: new Date().toISOString() }),
+    ]);
+    render(<RemoteEngage />);
+    const notes = await screen.findAllByText(/was taken off this deal/);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.textContent).toMatch(/^Dana was taken off this deal .*take them out of this flow/);
+  });
+});

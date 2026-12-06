@@ -40,4 +40,5 @@
 | E34 | A logged reply shows on flow steps | Today: a reply or meeting logged on the deal since the flow's last action is said on the step, pointing at "They replied" |
 | E35 | Pipeline Ask knows about logged replies | The pipeline Ask box tells the AI each deal's last logged reply or meeting, and picks its 60 deals by most recent contact |
 | E36 | Accounts count logged replies | Accounts list: "No call or reply in N days", sorted by latest contact; "replied <date>" beside the last call when newer |
+| E37 | Contact taken off the deal | A flow step on Today says when its contact was taken off the deal (the flow isn't ended for it); the rep decides whether to take them out |
 | later | Auto email (needs E1 in 00), dialer (E4 in 00), CRM sync | — |

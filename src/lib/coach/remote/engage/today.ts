@@ -42,6 +42,12 @@ export type TodayItem = {
    * isn't ended for them; the rep is told and decides ("They replied"). null when there's none since.
    */
   replyLoggedAt: string | null;
+  /**
+   * E37: the contact was taken off the deal (latest deal_contacts row is "removed") while still in this flow. Taking
+   * someone off a deal doesn't end their flow — the rep may still be working them — so the step says so and the rep
+   * decides. The time they were taken off; null when they're on the deal, never were linked, or the flow has ended.
+   */
+  offDealAt: string | null;
 };
 
 export async function listEngage(
@@ -89,6 +95,13 @@ export async function listEngage(
     const { data, error } = await db.from("contacts_current").select("id, name, title, account_id, email, phone").in("id", ids);
     if (error) throw new EngageReadError(`contacts: ${error.message}`);
     for (const c of (data ?? []) as Array<{ id: string; name: string | null; title: string | null; account_id: string | null; email: string | null; phone: string | null }>) contacts.set(c.id, { name: c.name, title: c.title, accountId: c.account_id, email: c.email, phone: c.phone });
+  }
+  // E37: who was taken off their deal (latest link per deal and contact, read as the caller like the rest).
+  const offDeal = new Map<string, string>();
+  for (const ids of chunk(dealIds)) {
+    const { data, error } = await db.from("deal_contacts_current").select("prospect_id, contact_id, role, created_at").in("prospect_id", ids);
+    if (error) throw new EngageReadError(`deal contacts: ${error.message}`);
+    for (const l of (data ?? []) as Array<{ prospect_id: string; contact_id: string; role: string; created_at: string }>) if (l.role === "removed") offDeal.set(`${l.prospect_id}:${l.contact_id}`, l.created_at);
   }
   for (const ids of chunk(enrolments.map((e) => e.id))) {
     let rows: Array<{ enrolment_id: string; step_index: number; action: Activity["action"]; created_at: string; id: number; snooze_until: string | null }>;
@@ -162,6 +175,7 @@ export async function listEngage(
         const last = [e.created_at, ...(acts.get(e.id) ?? []).map((a) => a.createdAt)].reduce((m, t) => (Date.parse(t) > Date.parse(m) ? t : m));
         return Date.parse(reply) > Date.parse(last) ? reply : null;
       })(),
+      offDealAt: r.state === "finished" || r.state === "removed" ? null : offDeal.get(`${e.prospect_id}:${e.contact_id}`) ?? null,
       copy: (() => {
         const c = copies(e);
         if (!c) return null;

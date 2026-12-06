@@ -24,6 +24,8 @@ type Item = {
   copy?: { how: "cc" | "bcc"; email: string | null; failed: boolean } | null;
   /** E34: a reply or meeting logged on the deal since this flow's last action; absent from an older server. */
   replyLoggedAt?: string | null;
+  /** E37: when the contact was taken off the deal while still in this flow; absent from an older server. */
+  offDealAt?: string | null;
 };
 type Flow = { id: string; name: string; isCompany: boolean; steps: Step[]; mine: boolean; ownerId?: string; sharedWith?: string[] };
 
@@ -182,6 +184,11 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
       {item.replyLoggedAt && item.state === "active" && (
         <p className="mt-2 rounded-lg border border-amber-500/40 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-300">
           A reply or meeting was logged on this deal {when(item.replyLoggedAt)}. If it answers this flow, mark “They replied” instead of sending the next step.
+        </p>
+      )}
+      {item.offDealAt && (item.state === "active" || item.state === "paused") && (
+        <p className="mt-2 rounded-lg border border-amber-500/40 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-300">
+          {item.contactName ?? "This contact"} was taken off this deal {when(item.offDealAt)}. If you&apos;re no longer working them, take them out of this flow (×).
         </p>
       )}
       {draft !== null ? (
