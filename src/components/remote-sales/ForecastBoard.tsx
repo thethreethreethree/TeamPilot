@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { accuracyBand, accuracyOverQuarter, attainment, categoryTotal, latest, metrics, movement, pace, periodOf, rollUp, shiftPeriod, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
+import { accuracyBand, accuracyOverQuarter, attainment, categoryTotal, latest, metrics, monthsOf, movement, pace, periodOf, rollUp, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
 import { toCsv } from "@/lib/export/toCsv";
 
 /**
@@ -31,6 +31,9 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // 0434 (F22.3): an optional split of a Commit / Best case across the quarter's three months; null = not split.
+  const [split, setSplit] = useState<string[] | null>(null);
+  useEffect(() => setSplit(null), [editing]);
 
   const load = useCallback(async () => {
     setFailed(false);
@@ -63,9 +66,14 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
     setBusy(true);
     setMsg(null);
     try {
+      const months = split ? split.map((x) => Number(x.replace(/[^0-9.]/g, "") || "0")) : null;
+      if (months && !splitMatches(months, v)) {
+        setBusy(false);
+        return setMsg(`The three months add up to ${money(months.reduce((a, b) => a + b, 0))}, not ${money(v)}.`);
+      }
       const body = editing.col === "target" || editing.col === "team_target"
         ? { kind: "target", period, userId: editing.userId, amount: v, ...(editing.col === "team_target" ? { team: true } : {}) }
-        : { kind: "submit", period, category: editing.col, amount: v };
+        : { kind: "submit", period, category: editing.col, amount: v, ...(months ? { months } : {}) };
       const r = await fetch("/api/coach/remote/forecast", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
@@ -297,6 +305,23 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
               <input autoFocus value={amount} onChange={(e) => setAmount(e.currentTarget.value)} inputMode="decimal" aria-label="Amount" placeholder="Amount" className="w-32 rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
               <button type="button" disabled={busy} onClick={() => void save()} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
               <button type="button" onClick={() => setEditing(null)} className="px-2 text-muted hover:text-primary">Cancel</button>
+              {editing.col !== "target" && editing.col !== "team_target" && (
+                split ? (
+                  <div className="flex w-full flex-wrap items-center gap-2" role="group" aria-label="Split by month">
+                    {monthsOf(period).map((mo, i) => (
+                      <label key={mo} className="flex items-center gap-1 text-secondary">
+                        {monthName(mo)}
+                        <input value={split[i] ?? ""} onChange={(e) => { const v = e.currentTarget.value; setSplit((s) => (s ? s.map((x, j) => (j === i ? v : x)) : s)); }} inputMode="decimal" aria-label={`${monthName(mo)} amount`} className="w-24 rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
+                      </label>
+                    ))}
+                    <button type="button" onClick={() => setSplit(splitFromDeals(deals, period, editing.userId).map(String))} className="text-secondary underline-offset-2 hover:text-primary hover:underline">Fill from my open deals&apos; close dates</button>
+                    <button type="button" onClick={() => setSplit(null)} className="text-muted hover:text-primary">Don&apos;t split</button>
+                    <span className="w-full text-[11px] text-muted">The three months must add up to the amount.</span>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => setSplit(["", "", ""])} className="text-secondary underline-offset-2 hover:text-primary hover:underline">Split by month…</button>
+                )
+              )}
             </div>
           ) : (
             <button type="button" onClick={() => setEditing(null)} className="text-muted hover:text-primary">Close</button>
@@ -338,6 +363,9 @@ function SubmissionDetail({ own, sub, moved, m, target, dealName }: {
       </p>
       {sub ? (
         <>
+          {sub.months?.length === 3 ? (
+            <p>By month: {monthsOf(sub.period).map((mo, i) => `${monthName(mo)} ${money(sub.months![i]!)}`).join(" · ")}.</p>
+          ) : null}
           <p>Submitted {new Date(sub.createdAt).toLocaleString()} with {sub.deals?.length ?? 0} open deal{sub.deals?.length === 1 ? "" : "s"} behind it{sub.deals?.length ? `: ${names(sub.deals.map((d) => d.id))}` : ""}.</p>
           {moved ? (
             <p>
@@ -351,6 +379,11 @@ function SubmissionDetail({ own, sub, moved, m, target, dealName }: {
       )}
     </div>
   );
+}
+
+/** 'YYYY-MM' → "Oct" (UTC, so the month never shifts with the viewer's time zone). */
+function monthName(ym: string): string {
+  return new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1)).toLocaleString("en-US", { month: "short", timeZone: "UTC" });
 }
 
 /** Attainment over the last four quarters (revenue Phase 13a; Gong F23.7): closed won ÷ target, per person. */

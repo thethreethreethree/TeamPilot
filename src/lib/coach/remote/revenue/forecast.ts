@@ -9,7 +9,7 @@ import { shareOf, type Share } from "./dealSplits";
 export type Category = "commit" | "best_case";
 /** Forecast due day names (0391), indexed 0 Sunday … 6 Saturday as companies.forecast_due_weekday. */
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
-export type Submission = { userId: string; period: string; category: Category; amount: number; createdAt: string; deals?: Array<{ id: string; amount: number | null }> };
+export type Submission = { userId: string; period: string; category: Category; amount: number; createdAt: string; deals?: Array<{ id: string; amount: number | null }>; /** 0434 (F22.3): the quarter's three months, in order; null = not split. */ months?: number[] | null };
 export type FDeal = { id?: string; name?: string | null; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; split?: Share[] | null };
 
 /** The quarter a date falls in, 'YYYY-Qn' (UTC calendar quarters). */
@@ -25,6 +25,37 @@ export function periodRange(period: string): { start: string; end: string } {
   const startM = (q - 1) * 3 + 1;
   const end = new Date(Date.UTC(y, startM + 2, 0)); // day 0 of the next month = last day of this quarter
   return { start: `${y}-${String(startM).padStart(2, "0")}-01`, end: end.toISOString().slice(0, 10) };
+}
+
+/** The quarter's three months, 'YYYY-MM', in order. */
+export function monthsOf(period: string): string[] {
+  const y = Number(period.slice(0, 4));
+  const first = (Number(period.slice(6)) - 1) * 3 + 1;
+  return [0, 1, 2].map((i) => `${y}-${String(first + i).padStart(2, "0")}`);
+}
+
+/**
+ * F22.3 (0434): a month split belongs to its amount — three numbers, none negative, adding up to it to the cent. The
+ * database's forecast_submissions_months check is the same rule; this copy lets the route and the form say so plainly.
+ */
+export function splitMatches(months: number[], amount: number): boolean {
+  return months.length === 3 && months.every((m) => Number.isFinite(m) && m >= 0) && Math.abs(months[0]! + months[1]! + months[2]! - amount) <= 0.01;
+}
+
+/**
+ * A starting split for the form only: the person's share of each open deal closing in the quarter, by its close date's
+ * month. The person may change it; what is saved is what they submit.
+ */
+export function splitFromDeals(deals: FDeal[], period: string, userId: string): number[] {
+  const months = monthsOf(period);
+  const out = [0, 0, 0];
+  for (const d of deals) {
+    if (d.status !== "open" || !d.closeDate || d.amount === null) continue;
+    const i = months.indexOf(d.closeDate.slice(0, 7));
+    const share = shareOf(d, userId);
+    if (i >= 0 && share > 0) out[i] = out[i]! + d.amount * share;
+  }
+  return out.map((x) => Math.round(x * 100) / 100);
 }
 
 export function shiftPeriod(period: string, by: number): string {

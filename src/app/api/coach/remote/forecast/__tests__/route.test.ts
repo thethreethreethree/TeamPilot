@@ -79,6 +79,14 @@ describe("forecast", () => {
     expect(j).toEqual({ ok: true, deals: 2 });
     expect(st.inserts[0]).toEqual({ table: "forecast_submissions", row: { company_id: "co1", user_id: "u1", period: "2026-Q4", category: "commit", amount: 1200, deals: [{ id: "d1", amount: 500 }, { id: "d4", amount: null }] } });
   });
+  it("0434 (F22.3): a month split that adds up is stored with the number; one that doesn't is refused, nothing saved", async () => {
+    st.pipeline = [{ id: "d1", status: "open", amount: 500, closeDate: "2026-11-30" }];
+    expect((await post({ kind: "submit", period: "2026-Q4", category: "commit", amount: 1200, months: [200, 500, 499] })).status).toBe(400);
+    expect(st.inserts).toEqual([]);
+    expect((await post({ kind: "submit", period: "2026-Q4", category: "commit", amount: 1200, months: [200, 500, 500] })).status).toBe(200);
+    expect(st.inserts[0]!.row).toMatchObject({ amount: 1200, months: [200, 500, 500] });
+    expect((await post({ kind: "submit", period: "2026-Q4", category: "commit", amount: 1200, months: [1200, 0] })).status).toBe(400);
+  });
   it("a pipeline that can't be read saves nothing", async () => {
     st.pipeline = null;
     expect((await post({ kind: "submit", period: "2026-Q4", category: "commit", amount: 1 })).status).toBe(500);

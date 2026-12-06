@@ -7,7 +7,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { listProspects } from "@/lib/coach/remote/prospects";
-import { periodRange, shiftPeriod } from "@/lib/coach/remote/revenue/forecast";
+import { periodRange, shiftPeriod, splitMatches } from "@/lib/coach/remote/revenue/forecast";
 import { coOwnedDealIds, shareOf, splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { latestCategories } from "@/lib/coach/remote/revenue/dealCategory";
@@ -27,7 +27,9 @@ import { latestCategories } from "@/lib/coach/remote/revenue/dealCategory";
  */
 const PERIOD = /^[0-9]{4}-Q[1-4]$/;
 const Body = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("submit"), period: z.string().regex(PERIOD), category: z.enum(["commit", "best_case"]), amount: z.number().min(0).max(1e12) }),
+  z.object({ kind: z.literal("submit"), period: z.string().regex(PERIOD), category: z.enum(["commit", "best_case"]), amount: z.number().min(0).max(1e12),
+    // 0434 (F22.3): optional split across the quarter's three months; must add up to the amount (splitMatches).
+    months: z.array(z.number().min(0).max(1e12)).length(3).optional() }),
   // team (0386, revenue phase 7): the target is for userId's team (their reporting tree), not for them alone.
   z.object({ kind: z.literal("target"), period: z.string().regex(PERIOD), userId: z.string().uuid(), amount: z.number().min(0).max(1e12), team: z.boolean().optional() }),
   // 0391 (revenue phase 8; Gong F22.4): the weekday forecasts are due (0 Sunday … 6 Saturday). Company admins only.
@@ -46,7 +48,7 @@ export async function GET(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
   // Every row, oldest first (the latest per person wins below; a capped read would silently drop the newest).
   const [subs, targets] = await Promise.all([
-    fetchAllPagedResult<{ id: number; user_id: string; period: string; category: string; amount: number; deals: Array<{ id: string; amount: number | null }> | null; created_at: string }>((f, t) => db.from("forecast_submissions").select("id, user_id, period, category, amount, deals, created_at").in("period", periods).order("id").range(f, t), { label: "forecast submissions" }),
+    fetchAllPagedResult<{ id: number; user_id: string; period: string; category: string; amount: number; deals: Array<{ id: string; amount: number | null }> | null; months?: Array<number | string> | null; created_at: string }>((f, t) => db.from("forecast_submissions").select("id, user_id, period, category, amount, deals, months, created_at").in("period", periods).order("id").range(f, t), { label: "forecast submissions" }),
     fetchAllPagedResult<{ id: number; user_id: string; period: string; amount: number; for_team: boolean | null; created_at: string }>((f, t) => db.from("forecast_targets").select("id, user_id, period, amount, for_team, created_at").in("period", periods).order("id").range(f, t), { label: "forecast targets" }),
   ]);
   // Revenue Phase 13b (0412): each visible deal's latest forecast category (the caller's own client: their deals).
@@ -77,6 +79,7 @@ export async function GET(req: NextRequest) {
       userId: x.user_id, period: x.period, category: x.category, amount: Number(x.amount), createdAt: x.created_at,
       // The open deals behind the number when it was submitted (F22.3); names come from the deals the reader can see.
       deals: Array.isArray(x.deals) ? x.deals.map((d) => ({ id: String(d.id), amount: d.amount === null ? null : Number(d.amount) })) : [],
+      months: Array.isArray(x.months) ? x.months.map(Number) : null,
     })),
     targets: [...t.values()],
     categories: Object.fromEntries([...latestCategories([...(catEvents.data ?? []), ...coCats]).entries()].map(([id, c]) => [id, c.category])),
@@ -135,6 +138,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ ok: true });
   }
+  if (body.months && !splitMatches(body.months, body.amount)) return NextResponse.json({ error: "The three months must add up to the amount." }, { status: 400 });
   // The snapshot: the caller's own open deals expected to close in the quarter, as they stand now.
   const own = await listProspects(db, ctx.userId);
   if (!own) return NextResponse.json({ error: "Couldn't read your pipeline, so the forecast wasn't saved." }, { status: 500 });
@@ -158,6 +162,7 @@ export async function POST(req: NextRequest) {
     .map(({ p, share }) => ({ id: p.id, amount: p.amount === null ? null : Math.round(p.amount * share * 100) / 100 }));
   const { error } = await db.from("forecast_submissions").insert({
     company_id: ctx.companyId, user_id: ctx.userId, period: body.period, category: body.category, amount: body.amount, deals,
+    ...(body.months ? { months: body.months } : {}),
   });
   if (error) {
     console.error(`[forecast] submit failed user=${ctx.userId}: ${error.message}`);
