@@ -853,3 +853,12 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
 - [ ] 2026-12-01 · pre-Zoom Coaching review · on Coaching, WeeklyRoutine and UnscoredBacklog ignore the ?team= picker (the
       backlog and dispute routes have no team filter). The other half — the routine not re-counting after "Score them
       all" — FIXED 2026-12-01 (it remounts on the backlog's onDone).
+
+## Filed by the ground-up audit (2026-12-06, docs/audits/2026-12-06-ground-up-audit-since-11-30.md)
+
+- [ ] 2026-12-06 · storage · BLOCKING SETUP before door volume resumes: file storage is at 53% of the free plan's 1 GB (543 MB, all recordings in assets-v1; by month Aug 297 MB, Sep 152, Oct 62, Nov 9 — counts only, read-only). At August's pace the quota fills in under two months, and recordings then fail to upload.
+      why-unresolved: a paid plan is a founder decision and lives outside the repo (§1.5.3)
+      next-action: move the Supabase project to a paid storage tier (or choose an archive rule for old recordings) before door teams return; /api/health already reports the level
+- [ ] 2026-12-06 · F9.13 · clip download needs a server audio cutter: cutting in the browser would decode a whole call (about 230 MB for an hour [INFERRED]).
+      why-unresolved: an infrastructure choice (a server-side cutter), not a code change
+      next-action: pick where the cutter runs, then build the clip route on it
