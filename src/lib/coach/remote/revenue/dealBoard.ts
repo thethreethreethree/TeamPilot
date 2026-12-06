@@ -5,7 +5,8 @@ import { dealRisk, DEFAULT_RISK_LIMITS, type RiskLevel, type RiskLimits } from "
  * warnings). Pure, so every filter is tested. Risk is dealRisk's verdict, consumed, never re-derived (§2.2).
  */
 export type StageKind = "open" | "won" | "lost";
-export type Stage = { name: string; kind: StageKind; stall_days?: number | null };
+/** `id` (0446): kept across renames, so a renamed stage keeps its deals. */
+export type Stage = { name: string; kind: StageKind; stall_days?: number | null; id?: string };
 
 export type BoardDeal = {
   id: string;

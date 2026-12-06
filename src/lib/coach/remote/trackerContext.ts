@@ -68,7 +68,7 @@ export async function stagesAtCalls(
   const evs: Array<{ id: number; prospect_id: string; value: { label?: unknown } | null; created_at: string }> = [];
   for (let i = 0; i < deals.length; i += 150) {
     const r = await fetchAllPagedResult<(typeof evs)[number]>(
-      (f, t) => db.from("remote_prospect_events").select("id, prospect_id, value, created_at").eq("company_id", companyId).eq("kind", "stage").in("prospect_id", deals.slice(i, i + 150)).order("id").range(f, t),
+      (f, t) => db.from("remote_prospect_events_now").select("id, prospect_id, value, created_at").eq("company_id", companyId).eq("kind", "stage").in("prospect_id", deals.slice(i, i + 150)).order("id").range(f, t),
       { label: "deal stage events" },
     );
     if (r.error) return "failed";

@@ -54,7 +54,7 @@ function fakeDb(tables: Record<string, Res>) {
 }
 const base = (): Record<string, Res> => ({
   remote_prospects_current: { data: now, error: null },
-  remote_prospect_events: { data: [], error: null },
+  remote_prospect_events_now: { data: [], error: null },
   deal_activities: { data: [], error: null },
   remote_prospect_tasks: { data: [{ task_id: "t1" }], error: null },
   tasks: { data: [{ title: "Send pricing", status: "To Do", due_date: null }], error: null },
@@ -79,7 +79,7 @@ describe("loadDealRecord", () => {
   });
   it("refused: a deal the caller can't see is hidden; any failed read is failed, never a partial record", async () => {
     expect(await loadDealRecord(fakeDb({ ...base(), remote_prospects_current: { data: null, error: null } }) as never, "p1")).toBe("hidden");
-    for (const t of ["remote_prospects_current", "remote_prospect_events", "deal_activities", "remote_prospect_tasks", "tasks", "deal_playbook_current", "deal_element_notes"]) {
+    for (const t of ["remote_prospects_current", "remote_prospect_events_now", "deal_activities", "remote_prospect_tasks", "tasks", "deal_playbook_current", "deal_element_notes"]) {
       expect(await loadDealRecord(fakeDb({ ...base(), [t]: { data: null, error: { code: "XX000", message: "boom" } } }) as never, "p1"), t).toBe("failed");
     }
   });

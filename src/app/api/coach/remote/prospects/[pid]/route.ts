@@ -103,7 +103,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     readOnly = true;
   }
   const [ev, calls, links, cat, acts] = await Promise.all([
-    db.from("remote_prospect_events").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(100),
+    db.from("remote_prospect_events_now").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(100),
     db.from("remote_prospect_calls").select("session_id, created_at").eq("prospect_id", pid),
     db.from("remote_prospect_tasks").select("task_id").eq("prospect_id", pid),
     // Revenue Phase 13b (0412): the deal's current forecast category, read on its own (the history window is 100 events).

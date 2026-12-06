@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
   for (let i = 0; i < ids.length; i += 100) {
     const chunk = ids.slice(i, i + 100);
     const r = await fetchAllPagedResult<{ id: number; prospect_id: string; kind: string; value: Record<string, unknown> | null; created_at: string }>(
-      (a, b) => db.from("remote_prospect_events").select("id, prospect_id, kind, value, created_at").in("prospect_id", chunk).order("id").range(a, b),
+      (a, b) => db.from("remote_prospect_events_now").select("id, prospect_id, kind, value, created_at").in("prospect_id", chunk).order("id").range(a, b),
       { label: "prospect events" },
     );
     if (r.error) {

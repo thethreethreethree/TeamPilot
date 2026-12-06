@@ -28,11 +28,15 @@ describe("webhook events: app and database agree (0445)", () => {
     expect(new Set(listIn(sql, "add constraint webhook_deliveries_event_check"))).toEqual(new Set([...WEBHOOK_EVENTS, "ping"]));
   });
   it("the deal events' payload keys match the key check, and no name is sent", () => {
-    const sql = readFileSync(join(dir, "0445_webhook_deal_events.sql"), "utf8");
+    // Each from the migration that last defines it (0446 redefined the stage trigger).
+    const sql = readFileSync(join(dir, latest(/add constraint webhook_deliveries_deal_keys_only/)), "utf8");
+    const createdSql = readFileSync(join(dir, latest(/function public\.rss_webhook_on_deal_created\(\)/)), "utf8");
+    const stageSql = readFileSync(join(dir, latest(/function public\.rss_webhook_on_deal_stage\(\)/)), "utf8");
     const at = sql.indexOf("add constraint webhook_deliveries_deal_keys_only");
     const check = sql.slice(at, sql.indexOf(";", at));
-    const created = sql.slice(sql.indexOf("'deal.created', jsonb_build_object("), sql.indexOf("));", sql.indexOf("'deal.created', jsonb_build_object(")));
-    const stage = sql.slice(sql.indexOf("'deal.stage_changed', jsonb_build_object("), sql.indexOf("));", sql.indexOf("'deal.stage_changed', jsonb_build_object(")));
+    const created = createdSql.slice(createdSql.indexOf("'deal.created', jsonb_build_object("), createdSql.indexOf("));", createdSql.indexOf("'deal.created', jsonb_build_object(")));
+    const stage = stageSql.slice(stageSql.indexOf("'deal.stage_changed', jsonb_build_object("), stageSql.indexOf("));", stageSql.indexOf("'deal.stage_changed', jsonb_build_object(")));
+    expect(stageSql).toContain("0446");
     const keys = (s: string) => [...s.matchAll(/(?<!->> )'([a-zA-Z]+)',/g)].map((m) => m[1]!).filter((k) => !k.includes("."));
     expect(keys(created).sort()).toEqual(["createdAt", "createdBy", "dealId", "repId"]);
     expect(keys(stage).sort()).toEqual(["changedAt", "changedBy", "dealId", "fromStage", "fromStatus", "repId", "stage", "status"]);

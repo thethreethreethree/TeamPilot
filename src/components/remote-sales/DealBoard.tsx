@@ -342,7 +342,7 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
     setBusy(true);
     setErr(null);
     try {
-      const r = await fetch("/api/coach/remote/deal-stages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stages: rows.map((x) => ({ name: x.name.trim(), kind: x.kind, ...(x.kind === "open" && x.stall_days ? { stall_days: x.stall_days } : {}) })) }) });
+      const r = await fetch("/api/coach/remote/deal-stages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stages: rows.map((x) => ({ name: x.name.trim(), kind: x.kind, ...(x.id ? { id: x.id } : {}), ...(x.kind === "open" && x.stall_days ? { stall_days: x.stall_days } : {}) })) }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the stages.");
       onSaved();
@@ -362,7 +362,7 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
   return (
     <div className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
       <p className="font-semibold text-primary">Your company&apos;s deal stages</p>
-      <p className="text-secondary">In the order a deal moves through them. Everyone picks from this list on a deal; names already on deals that aren&apos;t on it are kept as they are. A limit on an open stage flags a deal that sits there longer (leave it empty for no limit).</p>
+      <p className="text-secondary">In the order a deal moves through them. Everyone picks from this list on a deal. Renaming a stage keeps its deals in it; a removed stage&apos;s name stays on its deals as it was. A limit on an open stage flags a deal that sits there longer (leave it empty for no limit).</p>
       <ol className="space-y-1">
         {rows.map((s, i) => (
           <li key={i} className="flex flex-wrap items-center gap-2">

@@ -96,4 +96,26 @@ describe("DealBoard", () => {
     expect(heads()).toContain("To do");
     expect(screen.getByRole("button", { name: "Columns" })).toBeTruthy();
   });
+  // 0446: renaming a stage sends its id back, so its deals stay in it; a stage added in the editor goes without one.
+  it("a renamed stage is saved with its id; a new stage is saved without one", async () => {
+    const calls: Array<{ url: string; body: string | undefined }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url: String(url), body: init?.body as string | undefined });
+      return new Response(JSON.stringify({ views: [], ok: true }));
+    }));
+    render(
+      <DealBoard
+        deals={[]} stages={[{ id: "name:discovery", name: "Discovery", kind: "open" }]}
+        canEditStages onStagesSaved={() => {}} onOpen={() => {}} repName={null} today={T}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Stages/ }));
+    fireEvent.change(screen.getByLabelText("Stage 1 name"), { target: { value: "Qualify" } });
+    fireEvent.click(screen.getByRole("button", { name: /Add a stage/ }));
+    fireEvent.change(screen.getByLabelText("Stage 2 name"), { target: { value: "Demo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save stages" }));
+    await new Promise((r) => setTimeout(r, 0));
+    const save = calls.find((c) => c.url.includes("deal-stages"));
+    expect(JSON.parse(save!.body!)).toEqual({ stages: [{ name: "Qualify", kind: "open", id: "name:discovery" }, { name: "Demo", kind: "open" }] });
+  });
 });

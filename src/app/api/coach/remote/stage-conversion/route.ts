@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
   const ids = [...new Set(body.ids)];
   const events: StageEvent[] = [];
   for (let i = 0; i < ids.length; i += 150) {
-    const r = await fetchAllPagedResult<StageEvent & { id: number }>((from, to) => db.from("remote_prospect_events").select("id, prospect_id, value, created_at").eq("kind", "stage").in("prospect_id", ids.slice(i, i + 150)).order("id").range(from, to), { label: "stage events" });
+    const r = await fetchAllPagedResult<StageEvent & { id: number }>((from, to) => db.from("remote_prospect_events_now").select("id, prospect_id, value, created_at").eq("kind", "stage").in("prospect_id", ids.slice(i, i + 150)).order("id").range(from, to), { label: "stage events" });
     if (r.error) {
       console.error(`[stage-conversion] read failed company=${ctx.companyId}: ${r.error.message}`);
       return NextResponse.json({ error: "Couldn't count the stages." }, { status: 500 });

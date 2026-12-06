@@ -70,7 +70,7 @@ export async function loadDealRecord(db: Db, pid: string): Promise<{ text: strin
     if (now.error) return "failed";
     if (!now.data) return "hidden";
     const [ev, acts, links, pb] = await Promise.all([
-      db.from("remote_prospect_events").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(RECORD_LIMITS.changes),
+      db.from("remote_prospect_events_now").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(RECORD_LIMITS.changes),
       db.from("deal_activities").select("kind, occurred_at, source").eq("prospect_id", pid).order("occurred_at", { ascending: false }).order("id", { ascending: false }).limit(RECORD_LIMITS.activities),
       db.from("remote_prospect_tasks").select("task_id").eq("prospect_id", pid).order("id", { ascending: false }).limit(RECORD_LIMITS.todos),
       db.from("deal_playbook_current").select("id, elements").maybeSingle(),

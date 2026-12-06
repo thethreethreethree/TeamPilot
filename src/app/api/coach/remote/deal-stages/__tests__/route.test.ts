@@ -33,7 +33,19 @@ describe("deal stages", () => {
   it("saves the whole list, company and actor from the session", async () => {
     const res = await post({ stages: [{ name: " Demo ", kind: "open" }] });
     expect(res.status).toBe(200);
-    expect(st.rows).toEqual([{ company_id: "co1", stages: [{ name: "Demo", kind: "open" }], actor_id: "u1" }]);
+    expect(st.rows).toEqual([{ company_id: "co1", stages: [{ name: "Demo", kind: "open", id: expect.stringMatching(/^s_[0-9a-f-]{36}$/) }], actor_id: "u1" }]);
+  });
+  // 0446: a renamed stage keeps its id, so its deals stay in it; a new stage gets its own.
+  it("a stage sent back with its id keeps it on a rename; a new one gets a fresh id", async () => {
+    await post({ stages: [{ id: "name:discovery", name: "Qualify", kind: "open" }, { name: "Demo", kind: "open" }, { name: "Demo 2", kind: "open" }] });
+    const saved = (st.rows[0] as { stages: Array<{ id: string; name: string }> }).stages;
+    expect(saved[0]).toEqual({ id: "name:discovery", name: "Qualify", kind: "open" });
+    expect(saved[1]!.id).not.toBe(saved[2]!.id);
+  });
+  it("GET gives every stage its id: its own, or a stage saved before ids is known by its name", async () => {
+    st.read = { data: { stages: [{ name: " Discovery ", kind: "open" }, { id: "s_1", name: "Proposal", kind: "open" }], created_at: "2026-12-06" }, error: null };
+    const j = (await (await GET(new NextRequest("http://x/api"))).json()) as { stages: Array<{ id: string }> };
+    expect(j.stages.map((s) => s.id)).toEqual(["name:discovery", "s_1"]);
   });
   it("a rep is refused by the policy (403); a list the check refuses is a 400", async () => {
     st.insertError = { code: "42501", message: "rls" };

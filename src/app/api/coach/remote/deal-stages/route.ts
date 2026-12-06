@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
+import { withStageIds } from "@/lib/coach/remote/revenue/stageIds";
 
 /**
  * /api/coach/remote/deal-stages — the company's deal stages (revenue Phase 2, 0371; Gong F20.1 tabs).
@@ -12,11 +14,15 @@ import { readBody } from "@/lib/api/validate";
  *   POST { stages } → a new list (the whole list, one row, §3.1). Admins and Sales Coach managers only: 0371's insert
  *        policy (is_sales_coach_manager) is the gate, and its CHECK (rss_valid_stage_list) is the one rule for a valid
  *        list (1–20 stages, names once, at least one open) — this route does not re-derive it (§2.2).
+ * 0446: every stage has an id, so renaming a stage keeps its deals in it. GET gives each stage its id (a stage saved
+ * before 0446 is known by "name:" + its lower-cased name, rss_stage_key's rule); the editor sends it back; POST gives a
+ * stage without one a new id. The database's rss_stage_key decides which stage a deal is in — nothing here matches names.
  */
 const Body = z.object({
   stages: z.array(z.object({
     name: z.string().trim().min(1).max(60),
     kind: z.enum(["open", "won", "lost"]),
+    id: z.string().trim().min(1).max(60).optional(),
     // 0372: how many days a deal may sit in this stage before it counts as stalled (optional).
     stall_days: z.number().int().min(1).max(365).nullable().optional(),
   })).min(1).max(20),
@@ -33,7 +39,7 @@ export async function GET(req: NextRequest) {
     console.error(`[deal-stages] read failed company=${ctx.companyId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load the deal stages." }, { status: 500 });
   }
-  return NextResponse.json({ stages: (data?.stages as unknown) ?? null, setAt: data?.created_at ?? null });
+  return NextResponse.json({ stages: withStageIds(data?.stages), setAt: data?.created_at ?? null });
 }
 
 export async function POST(req: NextRequest) {
@@ -44,7 +50,7 @@ export async function POST(req: NextRequest) {
   const body = await readBody(req, Body);
   if (body instanceof NextResponse) return body;
   const db = callerScopedDb(req) ?? (await createClient());
-  const { error } = await db.from("deal_stage_lists").insert({ company_id: ctx.companyId, stages: body.stages, actor_id: ctx.userId });
+  const { error } = await db.from("deal_stage_lists").insert({ company_id: ctx.companyId, stages: body.stages.map((s) => ({ ...s, id: s.id ?? `s_${randomUUID()}` })), actor_id: ctx.userId });
   if (error) {
     if (error.code === "23514") return NextResponse.json({ error: "Each stage needs its own name, and at least one stage must be open." }, { status: 400 });
     if (error.code === "42501") return NextResponse.json({ error: "Only a manager or admin can change the stages." }, { status: 403 });
