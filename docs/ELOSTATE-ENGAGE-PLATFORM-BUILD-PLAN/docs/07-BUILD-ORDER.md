@@ -20,4 +20,5 @@
 | E17 | API or download? (F34.3) | Settings → API keys: when to use the API and when the win/loss CSV |
 | E18 | Deep Ask over more than 10 calls (F13.12) | A deal's or account's Ask box: "Ask all N calls (deep)" |
 | E19 | Calls API: filters and one call (F31.1) | `GET /api/v1/calls?since=&until=&repId=`, `GET /api/v1/calls/{id}` (length, deal, talk numbers; no transcript; a hidden call is 404) |
+| E20 | Sender placeholders (F24.3, half) | Flow steps: `{my_name}`, `{my_manager}` filled on Today; CC/BCC presets still open (manager emails live in auth) |
 | later | Auto email (needs E1 in 00), dialer (E4 in 00), CRM sync | — |

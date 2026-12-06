@@ -85,6 +85,19 @@ export async function listEngage(db: SupabaseClient, opts: { repId?: string; pro
     }
     for (const a of rows) acts.set(a.enrolment_id, [...(acts.get(a.enrolment_id) ?? []), { stepIndex: a.step_index, action: a.action, createdAt: a.created_at, snoozeUntil: a.snooze_until }]);
   }
+  // The sender's side (F24.3): each rep's name and their manager's, for {my_name} / {my_manager}. Read through the
+  // caller's client like everything here; a failed read leaves the placeholders visible ("[my_manager]") rather than
+  // failing the whole day — the gap shows before anything is sent.
+  const people = new Map<string, { name: string | null; managerId: string | null }>();
+  const readPeople = async (ids: string[]) => {
+    for (const part of chunk(ids)) {
+      const { data, error } = await db.from("profiles").select("id, full_name, manager_id").in("id", part);
+      if (error) return console.error(`[engage-today] people read failed: ${error.message}`);
+      for (const p of (data ?? []) as Array<{ id: string; full_name: string | null; manager_id: string | null }>) people.set(String(p.id), { name: p.full_name, managerId: p.manager_id });
+    }
+  };
+  await readPeople([...new Set(enrolments.map((e) => e.rep_id))]);
+  await readPeople([...new Set([...people.values()].map((p) => p.managerId).filter((x): x is string => !!x && !people.has(x)))]);
   const now = Date.now();
   return enrolments.map((e) => {
     const flow = flows.get(e.flow_id);
@@ -94,7 +107,8 @@ export async function listEngage(db: SupabaseClient, opts: { repId?: string; pro
     const contact = contacts.get(e.contact_id);
     const company = (contact?.accountId && accountName.get(contact.accountId)) || (deal?.account && accountName.get(deal.account)) || null;
     const raw = steps[r.stepIndex];
-    const vars = { name: contact?.name ?? null, company, deal: deal?.name ?? null };
+    const rep = people.get(e.rep_id);
+    const vars = { name: contact?.name ?? null, company, deal: deal?.name ?? null, myName: rep?.name ?? null, myManager: (rep?.managerId && people.get(rep.managerId)?.name) || null };
     return {
       enrolmentId: e.id,
       flowId: e.flow_id,

@@ -45,6 +45,13 @@ test("templates fill, and an empty placeholder stays visible", () => {
   if (fillTemplate("Hi {first_name}, about {company}", { name: "Dana Smith", company: "Acme" }) !== "Hi Dana, about Acme") throw new Error("fill");
   if (fillTemplate("Hi {first_name} at {company}", { name: "Dana", company: null }) !== "Hi Dana at [company]") throw new Error("gap");
 });
+test("F24.3: {my_name} and {my_manager} fill from the sender's side; a missing one stays visible", () => {
+  const vars = { name: "Dana Smith", company: "Acme", myName: "Rae Cole", myManager: "Mo Lee" };
+  assert.equal(fillTemplate("Thanks, {my_name} (cc {my_manager})", vars), "Thanks, Rae Cole (cc Mo Lee)");
+  assert.equal(fillTemplate("cc {my_manager}", { ...vars, myManager: null }), "cc [my_manager]");
+  assert.equal(fillTemplate("cc {my_manager}", { ...vars, myManager: "  " }), "cc [my_manager]");
+  assert.equal(fillTemplate("{my_boss} stays as typed", vars), "{my_boss} stays as typed");
+});
 test("replay: due from the step before; a stale or disallowed action is ignored", () => {
   const steps = [
     { kind: "email" as const, delay: { amount: 0, unit: "business_days" as const }, title: "Intro" },
