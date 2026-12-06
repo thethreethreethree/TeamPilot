@@ -9,13 +9,14 @@ export type ApiEndpoint = { method: "GET" | "POST"; path: string; scope: ApiScop
 const PAGED = "?limit (1–100, default 50), ?page (from 0)";
 
 export const API_REFERENCE: readonly ApiEndpoint[] = [
-  { method: "GET", path: "/api/v1/deals", scope: "read", what: "Deals: name, status, stage, amount, close date, next call, last call, account, rep.", params: PAGED },
+  { method: "GET", path: "/api/v1/deals", scope: "read", what: "Deals: name, status, stage, amount, close date, next call, last call, last reply and last meeting logged by other tools, account, rep.", params: PAGED },
   { method: "GET", path: "/api/v1/accounts", scope: "read", what: "Accounts: name and when added.", params: PAGED },
   { method: "GET", path: "/api/v1/contacts", scope: "read", what: "Contacts: name, title, account, email, phone.", params: PAGED },
   { method: "GET", path: "/api/v1/users", scope: "read", what: "People: name, role, status, manager.", params: PAGED },
   { method: "GET", path: "/api/v1/calls", scope: "read", what: "Phone and video calls, newest first: rep, channel, start, end, outcome. Calls with an active hide are left out; read on while `more` is true.", params: `${PAGED}, ?since, ?until (ISO times on the call's start; until is exclusive), ?repId` },
   { method: "GET", path: "/api/v1/calls/{id}", scope: "read", what: "One call: the list's fields plus length, linked deal and talk numbers from the latest transcript. A hidden or unknown call is 404." },
   { method: "POST", path: "/api/v1/meetings", scope: "meetings", what: "Book a deal's next call: {dealId, date: \"YYYY-MM-DD\", time?: \"HH:MM\" (the rep's local time)} → {ok, nextCall}; date null clears it. The same next call the pipeline shows." },
+  { method: "GET", path: "/api/v1/activities", scope: "read", what: "Emails, messages and meetings logged on deals, newest logged first: deal, kind, when it happened, the tool, when it was logged. Facts only.", params: PAGED },
   { method: "POST", path: "/api/v1/activities", scope: "activities", what: "Log an email, message or meeting from another tool on a deal: {dealId, kind (email_sent | email_received | message_sent | message_received | meeting_held), occurredAt (ISO time with offset), source (the tool's name), externalId?} → 201 {ok}; the same externalId again → 200 {ok, duplicate: true}. Facts only — no subject or body is accepted. Shows on the account's timeline." },
   { method: "POST", path: "/api/v1/flows", scope: "flows", what: "Put a contact of one of your deals into a company flow as the deal's rep — {action: \"assign\", flowId, dealId, contactId} → {id} — or take them out: {action: \"unassign\", enrolmentId}. Someone who asked not to be contacted is refused (409). Steps become the rep's tasks; nothing is sent to the customer." },
   { method: "POST", path: "/api/v1/calls", scope: "upload", what: "Upload a recording for one of your reps: multipart with file, repId, channel (phone | video), optional startedAt and title — or JSON for a signed upload of a large file. Send an Idempotency-Key header to make retries safe. The rep confirms consent before it is scored." },

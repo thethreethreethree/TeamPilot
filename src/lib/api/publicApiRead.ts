@@ -16,7 +16,7 @@ import { feedbackTotals, loadCoachingEvents, type CoachingEvent } from "@/lib/co
  * company (the service role bypasses RLS, so this filter is the tenant boundary), lists are ordered by a unique key
  * last, and calls with an active hide are left out (OUTSIDE_READER). No transcripts leave through this API.
  */
-export type Resource = "deals" | "accounts" | "contacts" | "calls" | "audit" | "users" | "stats" | "scores" | "todos" | "library" | "flows" | "coaching";
+export type Resource = "deals" | "accounts" | "contacts" | "calls" | "audit" | "users" | "stats" | "scores" | "todos" | "library" | "flows" | "coaching" | "activities";
 
 export async function readResource(req: Request, resource: Resource): Promise<NextResponse> {
   const route = `/api/v1/${resource}`;
@@ -32,13 +32,13 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
   if (resource === "deals") {
     const { data, error } = await admin
       .from("remote_prospects_current")
-      .select("id, rep_id, name, status, stage_label, amount, close_date, next_call_date, last_call_at, account_id, created_at")
+      .select("id, rep_id, name, status, stage_label, amount, close_date, next_call_date, last_call_at, last_reply_at, last_meeting_at, account_id, created_at")
       .eq("company_id", caller.companyId)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .range(from, to);
     if (error) return done({ error: "Couldn't read deals." }, 500);
-    return done({ data: (data ?? []).map((d) => ({ id: d.id, name: d.name, status: d.status, stage: d.stage_label, amount: d.amount, closeDate: d.close_date, nextCallDate: d.next_call_date, lastCallAt: d.last_call_at, accountId: d.account_id, repId: d.rep_id, createdAt: d.created_at })), page, limit });
+    return done({ data: (data ?? []).map((d) => ({ id: d.id, name: d.name, status: d.status, stage: d.stage_label, amount: d.amount, closeDate: d.close_date, nextCallDate: d.next_call_date, lastCallAt: d.last_call_at, lastReplyAt: d.last_reply_at, lastMeetingAt: d.last_meeting_at, accountId: d.account_id, repId: d.rep_id, createdAt: d.created_at })), page, limit });
   }
   if (resource === "accounts") {
     const { data, error } = await admin.from("accounts_current").select("id, name, created_at").eq("company_id", caller.companyId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
@@ -192,6 +192,13 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
       more: (data ?? []).length === limit,
       note: "Scores on calls with an active hide are left out; evidence quotes are not sent. A page may hold fewer than `limit` rows: read on while `more` is true.",
     });
+  }
+  if (resource === "activities") {
+    // 0438 (Engage E28; Gong F4.7): emails, messages and meetings logged on deals — facts only, newest logged first.
+    const { data, error } = await admin.from("deal_activities").select("id, prospect_id, kind, occurred_at, source, created_at").eq("company_id", caller.companyId).order("id", { ascending: false }).range(from, to);
+    if (error) return done({ error: "Couldn't read activities." }, 500);
+    const rows = (data ?? []) as Array<{ id: number; prospect_id: string; kind: string; occurred_at: string; source: string; created_at: string }>;
+    return done({ data: rows.map((a) => ({ id: a.id, dealId: a.prospect_id, kind: a.kind, occurredAt: a.occurred_at, source: a.source, loggedAt: a.created_at })), page, limit });
   }
   if (resource === "todos") {
     // The to-dos on deals (Engage plan E16; Gong F31.3): a deal's link, then the task. Pages by link, newest first.
