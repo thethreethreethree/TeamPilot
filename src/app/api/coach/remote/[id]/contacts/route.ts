@@ -5,13 +5,17 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
-import { AccountReadError, contactsOfCall } from "@/lib/coach/remote/revenue/accounts";
+import { AccountReadError, contactsOfAccount, contactsOfCall } from "@/lib/coach/remote/revenue/accounts";
+import { latestSpeakerNames } from "@/lib/coach/remote/speakerNames";
+import { matchSpeaker } from "@/lib/coach/remote/speakerMatch";
 
 /**
  * /api/coach/remote/:id/contacts — who was on this call (revenue Phase 1, 0370; Gong F29.1, by hand since there is no
  * CRM to match against, plan R2).
- *   GET → { contacts, accountId } — the call's linked contacts, and the account of the deal the call is on (if any), so
- *        a new contact can be created there.
+ *   GET → { contacts, accountId, suggested } — the call's linked contacts, and the account of the deal the call is on
+ *        (if any), so a new contact can be created there. `suggested` (E33, Gong F8.3): when the customer side has been
+ *        named (0343), the one account contact with that name who isn't linked yet — offered, never linked here. Its
+ *        reads are best-effort: if one fails there is simply no suggestion (an offer, not a measurement).
  *   POST { contactId, linked } → link or unlink, as an appended row (latest per pair wins, §3.1), through the CALLER's
  *        client: call_contacts' insert policy (they can see the call and the contact) is the gate.
  */
@@ -38,7 +42,23 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       if (pErr) throw new AccountReadError(`deal: ${pErr.message}`);
       accountId = (p?.account_id as string | null) ?? null;
     }
-    return NextResponse.json({ contacts, accountId, dealId: (link?.prospect_id as string | null) ?? null });
+    let suggested: { id: string; name: string; title: string | null; speakerName: string } | null = null;
+    if (accountId) {
+      const { data: names, error: nErr } = await db.from("call_speaker_names").select("id, speaker, name").eq("company_id", ctx.companyId).eq("session_id", id).order("id", { ascending: false }).limit(100);
+      const said = nErr ? null : latestSpeakerNames((names ?? []) as Array<{ id: number; speaker: string; name: string }>).customer ?? null;
+      if (nErr) console.error(`[call-contacts] speaker names read failed session=${id}: ${nErr.message}`);
+      if (said) {
+        try {
+          const linked = new Set(contacts.map((c) => c.id));
+          const pool = (await contactsOfAccount(db, accountId)).filter((c) => !linked.has(c.id) && c.name !== "(no name)");
+          const hit = matchSpeaker(said, pool);
+          if (hit) suggested = { id: hit.id, name: hit.name, title: hit.title, speakerName: said };
+        } catch (e) {
+          console.error(`[call-contacts] suggestion read failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+    }
+    return NextResponse.json({ contacts, accountId, dealId: (link?.prospect_id as string | null) ?? null, suggested });
   } catch (e) {
     if (!(e instanceof AccountReadError)) throw e;
     console.error(`[call-contacts] read failed session=${id}: ${e.message}`);

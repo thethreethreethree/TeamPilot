@@ -39,3 +39,31 @@ describe("CallContacts", () => {
     expect(await screen.findByText(/Couldn.t load who was on this call/)).toBeTruthy();
   });
 });
+
+describe("CallContacts — suggestion from the customer's name (E33)", () => {
+  const serveS = () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ ok: true }));
+      }
+      return new Response(JSON.stringify({ contacts: [], accountId: "a1", suggested: { id: "c1", name: "Dana Lee", title: "VP", speakerName: "Dana" } }));
+    }));
+    return posts;
+  };
+  it("asks, and Yes links them like a pick", async () => {
+    const posts = serveS();
+    render(<CallContacts sessionId="s1" />);
+    expect(await screen.findByText(/The customer is named “Dana” — is that Dana Lee · VP\?/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Yes, they were on it"));
+    await waitFor(() => expect(posts).toEqual([{ contactId: "c1", linked: true }]));
+  });
+  it("Not them hides the question and links nobody", async () => {
+    const posts = serveS();
+    render(<CallContacts sessionId="s1" />);
+    fireEvent.click(await screen.findByText("Not them"));
+    expect(screen.queryByText(/is that Dana Lee/)).toBeNull();
+    expect(posts).toEqual([]);
+  });
+});

@@ -8,11 +8,15 @@ import { AddContact } from "./DealAccountContacts";
  * Who was on this call (revenue Phase 1, 0370; Gong F29.1 by hand — there is no CRM to match attendees against, plan
  * R2). On every remote call page, beside "which prospect". Pick a contact (the deal's account's first) or make one on
  * that account. A contact on a call is seen by whoever can see the call, and its name joins the account's people.
+ * E33 (Gong F8.3): when the customer side has a name that fits one of the account's contacts, the panel asks "Is that
+ * …?" — Yes links them like a pick; Not them hides the question on this screen. Nothing is linked without a yes.
  */
 type C = { id: string; name: string; title: string | null };
+type Suggested = C & { speakerName: string };
 
 export function CallContacts({ sessionId }: { sessionId: string }) {
-  const [data, setData] = useState<{ contacts: C[]; accountId: string | null } | null>(null);
+  const [data, setData] = useState<{ contacts: C[]; accountId: string | null; suggested?: Suggested | null } | null>(null);
+  const [notThem, setNotThem] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -24,7 +28,7 @@ export function CallContacts({ sessionId }: { sessionId: string }) {
       const r = await fetch(`/api/coach/remote/${sessionId}/contacts`, { cache: "no-store" });
       if (r.status === 404) return setData(null);
       if (!r.ok) throw new Error(String(r.status));
-      setData((await r.json()) as { contacts: C[]; accountId: string | null });
+      setData((await r.json()) as { contacts: C[]; accountId: string | null; suggested?: Suggested | null });
     } catch {
       setFailed(true);
     }
@@ -70,6 +74,15 @@ export function CallContacts({ sessionId }: { sessionId: string }) {
           </button>
         )}
       </div>
+      {data.suggested && data.suggested.id !== notThem && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-base px-2 py-1">
+          <span className="text-secondary">
+            The customer is named “{data.suggested.speakerName}” — is that {data.suggested.name}{data.suggested.title ? ` · ${data.suggested.title}` : ""}?
+          </span>
+          <button type="button" disabled={busy} onClick={() => void link(data.suggested!.id, true)} className="rounded-lg bg-brand px-2 py-0.5 font-semibold text-black disabled:opacity-50">Yes, they were on it</button>
+          <button type="button" disabled={busy} onClick={() => setNotThem(data.suggested!.id)} className="text-secondary hover:text-primary">Not them</button>
+        </div>
+      )}
       {adding && (
         <AddContact
           accountId={data.accountId}
