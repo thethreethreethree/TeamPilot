@@ -40,12 +40,18 @@ export function canUseFlow(flow: { company_id: string; owner_id: string; is_comp
 export type StageEvent = { companyId: string; prospectId: string; status: string; label: string | null };
 
 /** Whether a stage change fires the trigger: every part the trigger names must match (stage names ignore case). Pure. */
-export function triggerMatches(t: Trigger, e: { status: string; label: string | null }): boolean {
+export function triggerMatches(t: Trigger, e: { status: string; label: string | null }, refs?: { trigger: string | null; event: string | null }): boolean {
   if (t.kind !== "deal_stage") return false;
 
   if (!t.status && !t.label) return false;
   if (t.status && t.status !== e.status) return false;
-  if (t.label && (e.label ?? "").trim().toLowerCase() !== t.label.trim().toLowerCase()) return false;
+  if (t.label) {
+    // 0450: the same STAGE, not the same spelling — the trigger's stage as named when the agent was saved, the deal's as
+    // now (rss_stage_key, both from the database), so a renamed stage still fires its agents. Without both keys (a
+    // failed read), the names are compared, as before 0450.
+    if (refs?.trigger && refs.event) return refs.trigger === refs.event;
+    if ((e.label ?? "").trim().toLowerCase() !== t.label.trim().toLowerCase()) return false;
+  }
   return true;
 }
 
@@ -61,13 +67,21 @@ type ActionResult = { kind: Action["kind"]; ok: boolean; detail: string };
 
 /** Run every enabled agent whose trigger this stage change fires. Never throws: a failure is recorded on the run. */
 export async function runAgentsForStage(admin: SupabaseClient, e: StageEvent): Promise<void> {
-  const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+  const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, trigger_stage_ref").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
   if (error) {
     console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
     return;
   }
-  for (const a of (agents ?? []) as AgentRow[]) {
-    if (!triggerMatches(a.trigger, e)) continue;
+  const rows = (agents ?? []) as Array<AgentRow & { trigger_stage_ref?: string | null }>;
+  // The deal's stage key, read once, only when some agent names a stage (0450).
+  let eventRef: string | null = null;
+  if (e.label && rows.some((a) => a.trigger.kind === "deal_stage" && a.trigger.label)) {
+    const { data: k, error: kErr } = await admin.rpc("rss_stage_key", { p_company: e.companyId, p_label: e.label, p_at: new Date().toISOString() });
+    if (kErr) console.error(`[agents] stage key read failed company=${e.companyId}: ${kErr.message} — comparing stage names`);
+    else eventRef = typeof k === "string" ? k : null;
+  }
+  for (const a of rows) {
+    if (!triggerMatches(a.trigger, e, { trigger: a.trigger_stage_ref ?? null, event: eventRef })) continue;
     await runAgent(admin, a, e.prospectId, false);
   }
 }

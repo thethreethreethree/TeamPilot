@@ -12,7 +12,7 @@ vi.mock("../../revenue/dealCalls", () => ({ loadDealCalls: vi.fn(async () => ({ 
 vi.mock("../../revenue/dealBriefRun", () => ({ writeDealBrief: vi.fn() }));
 const hid = vi.hoisted(() => ({ set: new Set<string>() }));
 vi.mock("../../hidePhrases", () => ({ hiddenFrom: vi.fn(async () => hid.set) }));
-import { fireTrackerAgents, firstHeard, runAgent, runAgentsForTrackers, stageChanged, triggerMatches } from "../agents";
+import { fireTrackerAgents, firstHeard, runAgent, runAgentsForStage, runAgentsForTrackers, stageChanged, triggerMatches } from "../agents";
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
@@ -41,6 +41,38 @@ describe("agents", () => {
     expect(triggerMatches({ kind: "deal_stage", status: "won", label: "Signed" }, { status: "won", label: "Signed" })).toBe(true);
     expect(triggerMatches({ kind: "deal_stage", status: "won", label: "Signed" }, { status: "won", label: "Other" })).toBe(false);
     expect(triggerMatches({ kind: "deal_stage" }, { status: "won", label: null })).toBe(false);
+  });
+  // 0450: a stage trigger matches the STAGE (keys from the database), so a renamed stage still fires its agents; with no
+  // keys (a failed read) the names are compared as before.
+  it("a stage trigger matches by stage key when both keys are known, by name otherwise", () => {
+    const t = { kind: "deal_stage" as const, label: "Proposal" };
+    expect(triggerMatches(t, { status: "open", label: "Offer" }, { trigger: "name:proposal", event: "name:proposal" })).toBe(true);
+    expect(triggerMatches(t, { status: "open", label: "Proposal" }, { trigger: "name:proposal", event: "s_new" })).toBe(false);
+    expect(triggerMatches(t, { status: "open", label: "Proposal" }, { trigger: "name:proposal", event: null })).toBe(true);
+    expect(triggerMatches(t, { status: "open", label: "Offer" }, { trigger: null, event: "name:proposal" })).toBe(false);
+    expect(triggerMatches(t, { status: "open", label: "proposal" }, { trigger: null, event: "s_x" })).toBe(true); // a missing key falls back to names
+    expect(triggerMatches({ kind: "deal_stage", status: "won", label: "Proposal" }, { status: "open", label: "Offer" }, { trigger: "k", event: "k" })).toBe(false);
+  });
+  it("runs the agent watching a renamed stage: the deal's stage key is read once and compared with each trigger's", async () => {
+    const rpcs: Array<[string, unknown]> = [];
+    const agents = [
+      { ...agent, id: "a-renamed", trigger: { kind: "deal_stage", label: "Proposal" }, trigger_stage_ref: "name:proposal" },
+      { ...agent, id: "a-other", trigger: { kind: "deal_stage", label: "Discovery" }, trigger_stage_ref: "name:discovery" },
+    ];
+    const db = {
+      from: (t: string) => {
+        if (t !== "agents") return (admin as unknown as { from: (x: string) => unknown }).from(t);
+        const q: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "is", "limit"]) q[m] = () => q;
+        q.then = (r: (v: unknown) => unknown) => r({ data: agents, error: null });
+        return q;
+      },
+      rpc: async (fn: string, args: unknown) => (rpcs.push([fn, args]), fn === "rss_stage_key" ? { data: "name:proposal", error: null } : { data: true, error: null }),
+    } as never;
+    await runAgentsForStage(db, { companyId: "co1", prospectId: "d1", status: "open", label: "Offer" });
+    expect(rpcs.filter((r) => r[0] === "rss_stage_key")).toHaveLength(1);
+    const ran = st.inserts.filter((i) => i.table === "agent_runs").map((i) => (i.row as { agent_id: string }).agent_id);
+    expect(ran).toEqual(["a-renamed"]);
   });
   it("acts in order and records each result", async () => {
     const r = await runAgent(admin, agent, "d1", false);
