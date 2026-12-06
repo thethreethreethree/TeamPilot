@@ -850,7 +850,7 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       is affected: production has 0 trackers, 0 dated (checked 2026-12-01, counts only; 1 of 25 companies is non-UTC).
       Build it before the first dated tracker: trackerAppliesTo, the create backfill and the "ended" label take the
       company's zone.
-- [ ] 2026-12-01 · pre-Zoom Coaching review · on Coaching, WeeklyRoutine and UnscoredBacklog ignore the ?team= picker (the
+- [x] 2026-12-01 · pre-Zoom Coaching review · DONE 2026-12-06 (docs/tbc/2026-12-06-coaching-routine-follows-team): the routine's four counts and the backlog (count and "Score them all") narrow to the picked team; disputes and backfill read ?team=, assignments &of=. Was: on Coaching, WeeklyRoutine and UnscoredBacklog ignore the ?team= picker (the
       backlog and dispute routes have no team filter). The other half — the routine not re-counting after "Score them
       all" — FIXED 2026-12-01 (it remounts on the backlog's onDone).
 

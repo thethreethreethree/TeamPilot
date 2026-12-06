@@ -4,12 +4,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeFilterReps } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked, treeFilterReps } from "@/lib/api/treeAccess";
+import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { assignmentStatus, currentDue, type Attempt } from "@/lib/coach/remote/training";
 
 /**
  * /api/coach/remote/assignments — practice given to reps with due dates (RSS Phase 7, Gong F17.10; migration 0282).
  *   GET   → a rep: their own ("Assigned to you"); a manager: their own + every rep the tree lets them see (?team=1).
+ *           &of=<manager> (2026-12-06) narrows the team view to that manager's team — never wider (teamScope).
  *           ?id= → one, with its scenario (the role-play page seeds from it).
  *   POST  { scenarioId, repIds[], dueAt } (managers) → assigns; a rep already assigned that scenario is skipped.
  *   PATCH { assignmentId, dueAt } (managers) → a new due date, recorded as a row (training_due_changes).
@@ -33,6 +35,8 @@ export async function GET(req: NextRequest) {
   const team = params.get("team") === "1";
   const mgr = team ? await requireSalesCoachManager(req) : null;
   if (team && !mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const scope = team && mgr ? await teamFromRequest(req, createAdminClient, mgr.companyId, (id) => (id === mgr.userId ? Promise.resolve(true) : treeAllowsRepChecked(req, id)), "of") : { ok: true as const, members: null };
+  if (!scope.ok) return NextResponse.json({ error: scope.error }, { status: scope.status });
 
   const admin = createAdminClient();
   let q = admin.from("training_assignments").select("id, scenario_id, rep_id, assigned_by, due_at, created_at").eq("company_id", ctx.companyId);
@@ -52,7 +56,7 @@ export async function GET(req: NextRequest) {
   let rows = (data ?? []) as A[];
   if (team) {
     const allowed = new Set(await treeFilterReps(req, [...new Set(rows.map((r) => String(r.rep_id)))]));
-    rows = rows.filter((r) => allowed.has(String(r.rep_id)));
+    rows = rows.filter((r) => allowed.has(String(r.rep_id)) && (!scope.members || scope.members.has(String(r.rep_id))));
   }
   const truncated = rows.length > SHOWN;
   rows = rows.slice(0, SHOWN);

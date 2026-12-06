@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
+import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { fetchAllPaged } from "@/lib/supabase/paginate";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
@@ -61,8 +64,8 @@ const STORE_FAILED_HALT = 2;
 export const maxDuration = 300;
 
 type Resolved =
-  | { ok: false; status: 401 | 403; error: string }
-  | { ok: true; companyId: string; db: Awaited<ReturnType<typeof createClient>> };
+  | { ok: false; status: number; error: string }
+  | { ok: true; companyId: string; userId: string; db: Awaited<ReturnType<typeof createClient>>; members: Set<string> | null };
 
 async function resolve(req: NextRequest): Promise<Resolved> {
   const db = callerScopedDb(req) ?? (await createClient());
@@ -89,7 +92,13 @@ async function resolve(req: NextRequest): Promise<Resolved> {
     return { ok: false, status: 403, error: "Scoring the backlog is for managers." };
   }
 
-  return { ok: true, companyId, db };
+  // ?team=<manager> (F10.9 / F16.6, 2026-12-06): the count and "Score them all" narrow to one manager's team, so the
+  // button scores exactly what the count shows. Never wider: the calls are still read through the caller's own client.
+  const userId = auth.user.id;
+  const team = await teamFromRequest(req, createAdminClient, companyId, (id) => (id === userId ? Promise.resolve(true) : treeAllowsRepChecked(req, id)));
+  if (!team.ok) return { ok: false, status: team.status, error: team.error };
+
+  return { ok: true, companyId, userId, db, members: team.members };
 }
 
 /**
@@ -116,7 +125,8 @@ function moduleOf(req: NextRequest): CallModule {
 async function unscoredSessionIds(
   db: Awaited<ReturnType<typeof createClient>>,
   companyId: string,
-  module: CallModule
+  module: CallModule,
+  members: Set<string> | null = null
 ): Promise<{ ids: string[]; scoring: number }> {
   const scored = await fetchAllPaged<{ session_id: string | null }>(
     (from, to) =>
@@ -129,12 +139,12 @@ async function unscoredSessionIds(
   );
   const done = new Set(scored.map((r) => r.session_id).filter((v): v is string => !!v));
 
-  const sessions = await fetchAllPaged<{ id: string; ended_at: string | null }>(
+  const sessions = await fetchAllPaged<{ id: string; ended_at: string | null; agent_id: string | null }>(
     (from, to) =>
     {
       const q = db
         .from("coaching_sessions")
-        .select("id, ended_at")
+        .select("id, ended_at, agent_id")
         .eq("company_id", companyId)
         // A huddle or a meeting is not a pitch, and scoreSession refuses them anyway — filtering
         // here keeps them out of the COUNT, so "142 unscored" never includes 60 team huddles that
@@ -153,7 +163,7 @@ async function unscoredSessionIds(
   // a phone/video call is now "ended" as soon as Stop's finalize arrives). Leaving it out keeps a manager draining the
   // backlog from scoring — and billing — the same call twice (pitch_scores has no one-per-call key).
   const cutoff = Date.now() - JUST_ENDED_MS;
-  const unscored = sessions.filter((s) => !done.has(s.id));
+  const unscored = sessions.filter((s) => !done.has(s.id) && (!members || (!!s.agent_id && members.has(String(s.agent_id)))));
   const justEnded = (s: { ended_at: string | null }) => !!s.ended_at && Date.parse(s.ended_at) >= cutoff;
   // `scoring`: the just-ended calls left out above, counted so the screen says "being scored now", never "every call is
   // scored" while one is (pre-Zoom review 2026-12-01).
@@ -216,7 +226,7 @@ export async function GET(req: NextRequest) {
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
 
   try {
-    const { ids, scoring } = await unscoredSessionIds(r.db, r.companyId, moduleOf(req));
+    const { ids, scoring } = await unscoredSessionIds(r.db, r.companyId, moduleOf(req), r.members);
     // `unscored` is what a press can score; `unscorable` is what it never can (no rep speech), said separately
     // so the panel neither offers a button that does nothing nor hides that those recordings exist.
     const scorable = await sessionsWithRepSpeech(r.db, ids);
@@ -240,7 +250,7 @@ export async function POST(req: NextRequest) {
 
   let candidates: string[];
   try {
-    candidates = (await unscoredSessionIds(r.db, r.companyId, moduleOf(req))).ids;
+    candidates = (await unscoredSessionIds(r.db, r.companyId, moduleOf(req), r.members)).ids;
   } catch (err) {
     console.error("[pitch-score/backfill] candidate read failed:", err);
     return NextResponse.json({ error: "The backlog could not be read." }, { status: 500 });

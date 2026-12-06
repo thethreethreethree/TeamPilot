@@ -40,9 +40,9 @@ export default function RemoteSalesCoachingPage() {
   return (
     <div className="space-y-6">
       <TeamPicker value={team} onChange={pickTeam} />
-      <WeeklyRoutine key={routineKey} />
+      <WeeklyRoutine key={routineKey} team={scoped} />
       <div id="unscored-calls" className="scroll-mt-20">
-        <UnscoredBacklog module="remote_sales" onDone={() => setRoutineKey((k) => k + 1)} />
+        <UnscoredBacklog module="remote_sales" team={scoped} onDone={() => setRoutineKey((k) => k + 1)} />
       </div>
       {/* RSS Phase 15a (Gong F5.9): the calls that weren't processed, and why. */}
       <SkippedCalls team={scoped} />

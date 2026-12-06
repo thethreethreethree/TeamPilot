@@ -22,6 +22,10 @@ vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: vi.fn(() => null) }
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: vi.fn(() => null) }));
 vi.mock("@/lib/supabase/paginate", () => ({ fetchAllPaged: vi.fn() }));
 vi.mock("@/lib/coach/v5/skillAccess", () => ({ isSalesCoachManager: vi.fn(() => true) }));
+// ?team= (2026-12-06): the scope itself is teamScope's, tested there; here only that the backlog narrows to it.
+vi.mock("@/lib/coach/remote/teamScope", () => ({ teamFromRequest: vi.fn(async () => ({ ok: true, members: null })) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRepChecked: vi.fn(async () => true) }));
 vi.mock("@/lib/coach/pitchScore/scoreSession", async () => {
   const actual = await vi.importActual<typeof import("@/lib/coach/pitchScore/scoreSession")>(
     "@/lib/coach/pitchScore/scoreSession"
@@ -30,6 +34,7 @@ vi.mock("@/lib/coach/pitchScore/scoreSession", async () => {
 });
 
 import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { scoreSession } from "@/lib/coach/pitchScore/scoreSession";
 import { POST, GET } from "../route";
@@ -61,13 +66,15 @@ const req = (offset = 0) =>
 let shortSessions = new Set<string>();
 /** When a candidate ended (default: null — an old row, or long enough ago not to matter). */
 let endedAt = new Map<string, string>();
+/** Whose call each candidate is (default: rep1). */
+let agentOf = new Map<string, string>();
 const lineText = (id: string) => Array.from({ length: shortSessions.has(id) ? 5 : 100 }, (_, i) => `w${i}`).join(" ");
 
 const serve = (scoredIds: string[], sessionIds: string[], repLines?: string[]) => {
   asMock(fetchAllPaged).mockReset();
   asMock(fetchAllPaged)
     .mockImplementationOnce(async () => scoredIds.map((id) => ({ session_id: id })))
-    .mockImplementationOnce(async () => sessionIds.map((id) => ({ id, ended_at: endedAt.get(id) ?? null })))
+    .mockImplementationOnce(async () => sessionIds.map((id) => ({ id, ended_at: endedAt.get(id) ?? null, agent_id: agentOf.get(id) ?? "rep1" })))
     // Each rep line carries 100 words by default — a real call's worth, over D5's floor (scoringFloor.test.ts).
     .mockImplementationOnce(async () => (repLines ?? sessionIds).map((id) => ({ session_id: id, text: lineText(id) })));
 };
@@ -78,6 +85,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   asMock(isSalesCoachManager).mockReturnValue(true);
   DB.auth.getUser.mockResolvedValue({ data: { user: { id: "mgr1" } } });
+  asMock(teamFromRequest).mockResolvedValue({ ok: true, members: null });
+  agentOf = new Map();
 });
 
 describe("the count a manager sees before anything is spent", () => {
@@ -448,5 +457,25 @@ describe("each module counts its own calls", () => {
     const calls = await candidateFilters("http://t/api");
     expect(calls).toContainEqual(["or", ["context.is.null,context.eq.in_person"]]);
     expect(calls.some(([m, a]) => m === "in" && a[0] === "context")).toBe(false);
+  });
+});
+
+describe("one manager's team (?team=, 2026-12-06)", () => {
+  it("the count and the drain narrow to the team's reps; with no team, the whole backlog", async () => {
+    agentOf = new Map([["s1", "repA"], ["s2", "repB"], ["s3", "repA"]]);
+    asMock(teamFromRequest).mockResolvedValue({ ok: true, members: new Set(["repA"]) });
+    serve([], ["s1", "s2", "s3"]);
+    expect(await (await GET(new Request("http://t/api?team=x") as never)).json()).toMatchObject({ unscored: 2 });
+    asMock(teamFromRequest).mockResolvedValue({ ok: true, members: null });
+    serve([], ["s1", "s2", "s3"]);
+    expect(await (await GET(new Request("http://t/api") as never)).json()).toMatchObject({ unscored: 3 });
+  });
+  it("a team the caller may not see is refused before anything is read or scored", async () => {
+    asMock(teamFromRequest).mockResolvedValue({ ok: false, status: 404, error: "Team not found." });
+    asMock(fetchAllPaged).mockReset();
+    expect((await GET(new Request("http://t/api?team=x") as never)).status).toBe(404);
+    expect((await POST(new Request("http://t/api?team=x", { method: "POST" }) as never)).status).toBe(404);
+    expect(fetchAllPaged).not.toHaveBeenCalled();
+    expect(scoreSession).not.toHaveBeenCalled();
   });
 });

@@ -23,6 +23,7 @@ vi.mock("@/lib/api/treeAccess", () => ({
   treeFilterReps: vi.fn(async (_req: unknown, ids: readonly string[]) => [...ids]),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/coach/remote/teamScope", () => ({ teamFromRequest: vi.fn() }));
 // 0337: no hidden calls unless a test says so; the verdict itself is tested in hidePhrases.test.ts.
 const hide = vi.hoisted(() => ({ ids: new Set<string>(), fail: false }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({
@@ -39,6 +40,7 @@ vi.mock("@/lib/coach/gamification/notify", () => ({ notifyDisputeAnswered: vi.fn
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { readDisputes } from "@/lib/coach/pitchScore/readDisputes";
+import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { GET, POST, AnswerSchema } from "../route";
 
@@ -289,3 +291,22 @@ describe("F15.21 — the rep hears the answer", () => {
   });
 });
 
+describe("GET — one manager's team (?team=, 2026-12-06)", () => {
+  it("keeps only the team's reps' disputes; without ?team= the scope isn't asked", async () => {
+    asMock(readDisputes).mockResolvedValue([
+      { id: "d1", pitchId: "p-door", repId: "rep1", note: "a", open: true },
+      { id: "d2", pitchId: "p-door", repId: "rep2", note: "b", open: true },
+    ]);
+    asMock(teamFromRequest).mockResolvedValue({ ok: true, members: new Set(["rep2"]) });
+    const body = await (await GET(getReq("team=11111111-1111-4111-8111-111111111112"))).json();
+    expect(body.disputes.map((d: { id: string }) => d.id)).toEqual(["d2"]);
+    asMock(teamFromRequest).mockClear();
+    await GET(getReq());
+    expect(teamFromRequest).not.toHaveBeenCalled();
+  });
+  it("a refused team is refused, never an empty queue", async () => {
+    asMock(teamFromRequest).mockResolvedValue({ ok: false, status: 404, error: "Team not found." });
+    expect((await GET(getReq("team=x"))).status).toBe(404);
+    expect(readDisputes).not.toHaveBeenCalled();
+  });
+});

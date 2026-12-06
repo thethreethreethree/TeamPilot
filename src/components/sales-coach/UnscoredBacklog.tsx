@@ -64,12 +64,15 @@ export const REFUSAL_LABEL: Record<ScoreRefusal, string> = {
 export function UnscoredBacklog({
   onDone,
   module = "sales_coach",
+  team,
 }: {
   onDone?: () => void;
+  /** One manager's team (F10.9 / F16.6, 2026-12-06): the count and "Score them all" both narrow to it. */
+  team?: string;
   /** Which module's calls: Sales Coach = in person, Remote Sales = phone/video (the route filters by channel). */
   module?: "sales_coach" | "remote_sales";
 }) {
-  const scope = module === "remote_sales" ? "&module=remote_sales" : "";
+  const scope = `${module === "remote_sales" ? "&module=remote_sales" : ""}${team ? `&team=${encodeURIComponent(team)}` : ""}`;
   const [unscored, setUnscored] = useState<number | null>(null);
   /** Recordings the scorer will always refuse (no rep speech) — told, never offered a button. */
   const [unscorable, setUnscorable] = useState(0);

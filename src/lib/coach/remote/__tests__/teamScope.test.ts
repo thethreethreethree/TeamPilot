@@ -46,4 +46,10 @@ describe("team scope (F10.9 / F16.6)", () => {
     expect(ok.ok && [...ok.members!].sort()).toEqual([ID.m1, "r9"].sort());
     expect(await teamFromRequest(req("team=22222222-2222-4222-8222-222222222222"), admin, "co1", async () => true)).toMatchObject({ ok: false, status: 404 });
   });
+  it("a named parameter (assignments' &of=, where team=1 means something else) is read instead of team", async () => {
+    // team=1 alone would be a bad id (400); read as `of`, it's ignored and the manager in `of` narrows.
+    const ok = await teamFromRequest(req(`team=1&of=${ID.m1}`), admin, "co1", async () => true, "of");
+    expect(ok.ok && [...ok.members!].sort()).toEqual([ID.m1, "r9"].sort());
+    expect(await teamFromRequest(req("team=1"), admin, "co1", async () => true, "of")).toEqual({ ok: true, members: null });
+  });
 });

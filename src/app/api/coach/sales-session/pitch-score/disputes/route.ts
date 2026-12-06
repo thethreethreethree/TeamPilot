@@ -8,7 +8,8 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readDisputes } from "@/lib/coach/pitchScore/readDisputes";
-import { treeAllowsRep, treeFilterReps } from "@/lib/api/treeAccess";
+import { treeAllowsRep, treeAllowsRepChecked, treeFilterReps } from "@/lib/api/treeAccess";
+import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
@@ -46,6 +47,12 @@ export async function GET(req: NextRequest) {
   const mgr = await requireSalesCoachManager(req);
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
 
+  // ?team=<manager> (F10.9 / F16.6, 2026-12-06): narrow to one manager's team — never wider than the caller's own tree.
+  const team = req.nextUrl.searchParams.get("team")
+    ? await teamFromRequest(req, createAdminClient, mgr.companyId, (id) => (id === mgr.userId ? Promise.resolve(true) : treeAllowsRepChecked(req, id)))
+    : { ok: true as const, members: null };
+  if (!team.ok) return NextResponse.json({ error: team.error }, { status: team.status });
+
   const repId = req.nextUrl.searchParams.get("repId") ?? undefined;
   const includeAnswered = req.nextUrl.searchParams.get("includeAnswered") === "1";
 
@@ -81,7 +88,7 @@ export async function GET(req: NextRequest) {
     console.error(`[pitch-disputes] visibility check failed: ${e instanceof Error ? e.message : String(e)}`);
     return NextResponse.json({ error: "Could not load the dispute queue." }, { status: 500 });
   }
-  const mine = disputes.filter((d) => visible.has(d.repId) && seeable.has(String(d.pitchId)) && !(d.sessionId && hidden.has(String(d.sessionId))));
+  const mine = disputes.filter((d) => visible.has(d.repId) && (!team.members || team.members.has(d.repId)) && seeable.has(String(d.pitchId)) && !(d.sessionId && hidden.has(String(d.sessionId))));
 
   // Each module's queue holds its own calls' disputes (founder 2026-11-22: Remote Sales separate from Sales Coach):
   // ?module=remote_sales → phone/video; default → in-person. The channel comes from pitch_scores_by_channel (0301), the

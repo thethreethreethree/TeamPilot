@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Circle, HelpCircle, ListChecks } from "lucide-react";
 import { routineProgress, routineSteps, type Count, type StepKey } from "@/lib/coach/remote/routine";
+import { withTeam } from "@/lib/coach/remote/teamQuery";
 
 /**
  * "This week's coaching" (2026-11-23, routine.ts; ledger F16.12): the manager's routine, built from what is waiting
@@ -20,7 +21,8 @@ async function read(url: string, pick: (j: unknown) => number): Promise<Count | 
   }
 }
 
-export function WeeklyRoutine() {
+/** `team` (F10.9 / F16.6, 2026-12-06): every count narrows to that manager's team, like the panels below it. */
+export function WeeklyRoutine({ team }: { team?: string } = {}) {
   const [counts, setCounts] = useState<Record<StepKey, Count> | null>(null);
   // Calls just ended and still being scored by their own finish (the backlog leaves them out for 10 minutes).
   const [scoringNow, setScoringNow] = useState(0);
@@ -31,13 +33,13 @@ export function WeeklyRoutine() {
     void Promise.all([
       // Open requests addressed to THIS manager (or to "my managers") — one sent to another manager is theirs to answer
       // (pre-Zoom review 2026-12-01: an admin was told they owed feedback only that manager can close).
-      read("/api/coach/remote/coaching-inbox", (j) => ((j as { items?: Array<{ open?: boolean; toYou?: boolean }> }).items ?? []).filter((i) => i.open && i.toYou !== false).length),
-      read("/api/coach/sales-session/pitch-score/disputes?module=remote_sales", (j) => ((j as { disputes?: unknown[] }).disputes ?? []).length),
-      read("/api/coach/sales-session/pitch-score/backfill?module=remote_sales", (j) => {
+      read(withTeam("/api/coach/remote/coaching-inbox", team), (j) => ((j as { items?: Array<{ open?: boolean; toYou?: boolean }> }).items ?? []).filter((i) => i.open && i.toYou !== false).length),
+      read(withTeam("/api/coach/sales-session/pitch-score/disputes?module=remote_sales", team), (j) => ((j as { disputes?: unknown[] }).disputes ?? []).length),
+      read(withTeam("/api/coach/sales-session/pitch-score/backfill?module=remote_sales", team), (j) => {
         setScoringNow(Number((j as { scoring?: number }).scoring ?? 0));
         return Number((j as { unscored?: number }).unscored ?? 0);
       }),
-      read("/api/coach/remote/assignments?team=1", (j) => ((j as { assignments?: Array<{ state?: string }> }).assignments ?? []).filter((a) => a.state === "overdue").length),
+      read(`/api/coach/remote/assignments?team=1${team ? `&of=${encodeURIComponent(team)}` : ""}`, (j) => ((j as { assignments?: Array<{ state?: string }> }).assignments ?? []).filter((a) => a.state === "overdue").length),
     ]).then(([feedback, disputes, unscored, practice]) => {
       if (!live) return;
       if ([feedback, disputes, unscored, practice].every((x) => x === "not-manager")) return setHidden(true);
@@ -47,7 +49,7 @@ export function WeeklyRoutine() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [team]);
 
   if (hidden || !counts) return null;
   const steps = routineSteps(counts, { scoringNow });

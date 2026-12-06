@@ -45,3 +45,21 @@ describe("WeeklyRoutine", () => {
     expect(container.innerHTML).toBe("");
   });
 });
+
+describe("WeeklyRoutine — one manager's team (2026-12-06)", () => {
+  it("every count asks for the chosen team", async () => {
+    const f = vi.fn((url: string) => {
+      if (url.includes("coaching-inbox")) return json({ items: [] });
+      if (url.includes("disputes")) return json({ disputes: [] });
+      if (url.includes("backfill")) return json({ unscored: 0 });
+      return json({ assignments: [] });
+    });
+    vi.stubGlobal("fetch", f);
+    render(<WeeklyRoutine team="m-2" />);
+    await screen.findByText("No open disputes.");
+    const urls = f.mock.calls.map((c) => String(c[0]));
+    expect(urls.filter((u) => /coaching-inbox|disputes|backfill/.test(u)).every((u) => u.includes("team=m-2"))).toBe(true);
+    expect(urls.find((u) => u.includes("assignments"))).toContain("team=1&of=m-2");
+    expect(urls).toHaveLength(4);
+  });
+});

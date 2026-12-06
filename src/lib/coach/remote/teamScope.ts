@@ -51,8 +51,10 @@ export async function teamFromRequest(
   admin: () => SupabaseClient,
   companyId: string,
   allows: (managerId: string) => Promise<boolean | null>,
+  /** The query parameter holding the manager id; "of" where a route's `team` already means something else (assignments). */
+  param = "team",
 ): Promise<{ ok: true; members: Set<string> | null } | { ok: false; status: number; error: string }> {
-  const team = new URL(req.url).searchParams.get("team");
+  const team = new URL(req.url).searchParams.get(param);
   if (!team) return { ok: true, members: null };
   if (!UUID.test(team)) return { ok: false, status: 400, error: "Unknown team." };
   // null = the tree couldn't be asked (treeAllowsRepChecked): say so, never "not found" (2026-11-26).
