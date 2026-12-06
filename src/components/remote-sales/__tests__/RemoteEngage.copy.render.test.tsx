@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+
+/**
+ * F24.3 preset recipients. Pinned: a step that copies the manager puts them in the mail app's CC (or BCC); with no
+ * address, or a failed lookup, the screen says so instead of opening an email that quietly leaves them off; the flow
+ * editor saves the choice on email steps and drops it when the step stops being an email.
+ */
+vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false }));
+import { RemoteEngage } from "../RemoteEngage";
+
+const item = (o: Record<string, unknown>) => ({
+  enrolmentId: "e1", flowName: "After the call", prospectId: "d1", dealName: "Acme", contactName: "Dana", contactTitle: null,
+  contactEmail: "dana@example.com", contactPhone: null, state: "active", stepIndex: 0, stepCount: 1,
+  step: { kind: "email", delay: { amount: 0, unit: "business_days" }, title: "Hi", subject: "Hi Dana", text: "Hello" },
+  dueAt: new Date(Date.now() - 60_000).toISOString(), overdue: true, ...o,
+});
+function serve(items: unknown[]) {
+  const posts: Array<Record<string, unknown>> = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      posts.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ ok: true }));
+    }
+    const u = String(url);
+    return new Response(JSON.stringify(u.includes("/enrolments") ? { items, outcomes: [], viewerId: "me" } : u.includes("/api/team") ? { members: [] } : { flows: [] }));
+  }));
+  return posts;
+}
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("Engage — copy the manager (F24.3)", () => {
+  it("allowed: CC fills the mail app's cc and says who is copied", async () => {
+    serve([item({ copy: { how: "cc", email: "mo@example.com", failed: false } })]);
+    render(<RemoteEngage />);
+    const link = (await screen.findByText("Open in email")).closest("a")!;
+    expect(link.getAttribute("href")).toBe(`mailto:${encodeURIComponent("dana@example.com")}?cc=${encodeURIComponent("mo@example.com")}&subject=Hi%20Dana&body=Hello`);
+    expect(screen.getByText(/CCs the rep's manager \(mo@example.com\)/)).toBeTruthy();
+  });
+  it("BCC uses bcc", async () => {
+    serve([item({ copy: { how: "bcc", email: "mo@example.com", failed: false } })]);
+    render(<RemoteEngage />);
+    expect((await screen.findByText("Open in email")).closest("a")!.getAttribute("href")).toContain(`?bcc=${encodeURIComponent("mo@example.com")}&`);
+  });
+  it("refused to hide it: no manager email, or a failed lookup, is said on the step", async () => {
+    serve([item({ copy: { how: "cc", email: null, failed: false } }), item({ enrolmentId: "e2", copy: { how: "cc", email: null, failed: true } })]);
+    render(<RemoteEngage />);
+    expect(await screen.findByText(/no manager email is set/)).toBeTruthy();
+    expect(screen.getByText(/Couldn't look up the manager's email/)).toBeTruthy();
+    for (const a of screen.getAllByText("Open in email")) expect(a.closest("a")!.getAttribute("href")).not.toMatch(/[?&]b?cc=/);
+  });
+  it("the editor saves CC on an email step and drops it when the step becomes a call", async () => {
+    const posts = serve([]);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByText("Flows"));
+    fireEvent.click(await screen.findByText("New flow"));
+    fireEvent.change(screen.getByLabelText("Flow name"), { target: { value: "Intro" } });
+    fireEvent.change(screen.getByLabelText("Step 1 copy"), { target: { value: "cc_manager" } });
+    fireEvent.click(screen.getByText("Save flow"));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect((posts[0]!.steps as Array<Record<string, unknown>>)[0]!.copy).toBe("cc_manager");
+    fireEvent.click(await screen.findByText("New flow"));
+    fireEvent.change(screen.getByLabelText("Flow name"), { target: { value: "Calls" } });
+    fireEvent.change(screen.getByLabelText("Step 1 copy"), { target: { value: "bcc_manager" } });
+    fireEvent.change(screen.getByLabelText("Step 1 kind"), { target: { value: "call" } });
+    expect(screen.queryByLabelText("Step 1 copy")).toBeNull();
+    fireEvent.click(screen.getByText("Save flow"));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect((posts[1]!.steps as Array<Record<string, unknown>>)[0]).not.toHaveProperty("copy");
+  });
+});

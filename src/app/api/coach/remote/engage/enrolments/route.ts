@@ -7,6 +7,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { DEFAULT_OUTCOMES, outcomeAction, replayEnrolment, applyAction, FlowError, type Activity, type EnrolAction, type Step } from "@/lib/coach/remote/engage/flows";
+import { managerEmails } from "@/lib/coach/remote/engage/managerEmail";
 import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
 import { optedOutContacts } from "@/lib/coach/remote/engage/optOut";
 
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest) {
   if ((scope !== "mine" && scope !== "team" && !UUID.test(scope)) || (prospectId && !UUID.test(prospectId))) return NextResponse.json({ error: "Unknown scope." }, { status: 400 });
   const db = callerScopedDb(req) ?? (await createClient());
   try {
-    const items = await listEngage(db, { repId: prospectId ? undefined : scope === "team" ? undefined : scope === "mine" ? ctx.userId : scope, prospectId: prospectId ?? undefined });
+    const items = await listEngage(db, { repId: prospectId ? undefined : scope === "team" ? undefined : scope === "mine" ? ctx.userId : scope, prospectId: prospectId ?? undefined, managerEmails: (ids) => managerEmails(ctx.companyId, ids) });
     return NextResponse.json({ items, outcomes: DEFAULT_OUTCOMES, viewerId: ctx.userId });
   } catch (e) {
     if (!(e instanceof EngageReadError)) throw e;

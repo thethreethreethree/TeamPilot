@@ -31,9 +31,17 @@ export type TodayItem = {
   overdue: boolean;
   /** 0425: the step was put off until then (dueAt is that time); null when not snoozed. */
   snoozedUntil: string | null;
+  /**
+   * F24.3: the current email step copies the rep's manager. `email` is null when there is no manager or no address to
+   * use, `failed` when it couldn't be read — the screen says so rather than opening an email without the copy.
+   */
+  copy: { how: "cc" | "bcc"; email: string | null; failed: boolean } | null;
 };
 
-export async function listEngage(db: SupabaseClient, opts: { repId?: string; prospectId?: string } = {}): Promise<TodayItem[]> {
+export async function listEngage(
+  db: SupabaseClient,
+  opts: { repId?: string; prospectId?: string; managerEmails?: (ids: string[]) => Promise<Map<string, string> | "failed"> } = {},
+): Promise<TodayItem[]> {
   let enrolments: Array<{ id: string; flow_id: string; prospect_id: string; contact_id: string; rep_id: string; created_at: string }>;
   try {
     enrolments = await fetchAllPaged((from, to) => {
@@ -89,20 +97,34 @@ export async function listEngage(db: SupabaseClient, opts: { repId?: string; pro
   // caller's client like everything here; a failed read leaves the placeholders visible ("[my_manager]") rather than
   // failing the whole day — the gap shows before anything is sent.
   const people = new Map<string, { name: string | null; managerId: string | null }>();
+  let peopleFailed = false;
   const readPeople = async (ids: string[]) => {
     for (const part of chunk(ids)) {
       const { data, error } = await db.from("profiles").select("id, full_name, manager_id").in("id", part);
-      if (error) return console.error(`[engage-today] people read failed: ${error.message}`);
+      if (error) {
+        peopleFailed = true;
+        return console.error(`[engage-today] people read failed: ${error.message}`);
+      }
       for (const p of (data ?? []) as Array<{ id: string; full_name: string | null; manager_id: string | null }>) people.set(String(p.id), { name: p.full_name, managerId: p.manager_id });
     }
   };
   await readPeople([...new Set(enrolments.map((e) => e.rep_id))]);
   await readPeople([...new Set([...people.values()].map((p) => p.managerId).filter((x): x is string => !!x && !people.has(x)))]);
+  // F24.3 preset recipients: only the managers a current email step copies are looked up (emails live in auth). Without
+  // a lookup (callers that don't open email) the copy reads as failed, never as "no manager".
+  const replays = new Map(enrolments.map((e) => [e.id, replayEnrolment(flows.get(e.flow_id)?.steps ?? [], e.created_at, acts.get(e.id) ?? [])]));
+  const copies = (e: (typeof enrolments)[number]) => {
+    const r = replays.get(e.id)!;
+    const step = (flows.get(e.flow_id)?.steps ?? [])[r.stepIndex];
+    return step?.kind === "email" && step.copy && r.state !== "finished" && r.state !== "removed" ? step.copy : null;
+  };
+  const copyMgrs = [...new Set(enrolments.filter((e) => copies(e)).map((e) => people.get(e.rep_id)?.managerId).filter((x): x is string => !!x))];
+  const emails = copyMgrs.length ? (opts.managerEmails ? await opts.managerEmails(copyMgrs) : "failed") : new Map<string, string>();
   const now = Date.now();
   return enrolments.map((e) => {
     const flow = flows.get(e.flow_id);
     const steps = flow?.steps ?? [];
-    const r = replayEnrolment(steps, e.created_at, acts.get(e.id) ?? []);
+    const r = replays.get(e.id)!;
     const deal = deals.get(e.prospect_id);
     const contact = contacts.get(e.contact_id);
     const company = (contact?.accountId && accountName.get(contact.accountId)) || (deal?.account && accountName.get(deal.account)) || null;
@@ -128,6 +150,12 @@ export async function listEngage(db: SupabaseClient, opts: { repId?: string; pro
       dueAt: r.dueAt,
       overdue: !!r.dueAt && Date.parse(r.dueAt) < now,
       snoozedUntil: r.snoozedUntil,
+      copy: (() => {
+        const c = copies(e);
+        if (!c) return null;
+        const mgr = rep?.managerId ?? null;
+        return { how: c === "bcc_manager" ? "bcc" : "cc", email: mgr && emails !== "failed" ? emails.get(mgr) ?? null : null, failed: peopleFailed || (!!mgr && emails === "failed") };
+      })(),
     };
   });
 }

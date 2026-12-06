@@ -20,6 +20,8 @@ type Item = {
   step: (Step & { text: string; subject: string }) | null; dueAt: string | null; overdue: boolean;
   /** 0425 (F26.3): put off until then; absent from an older server. */
   snoozedUntil?: string | null;
+  /** F24.3: this email step copies the rep's manager; absent from an older server. */
+  copy?: { how: "cc" | "bcc"; email: string | null; failed: boolean } | null;
 };
 type Flow = { id: string; name: string; isCompany: boolean; steps: Step[]; mine: boolean; ownerId?: string; sharedWith?: string[] };
 
@@ -134,7 +136,9 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
       setBusy(false);
     }
   };
-  const mailto = s?.kind === "email" && item.contactEmail ? `mailto:${encodeURIComponent(item.contactEmail)}?subject=${encodeURIComponent(s.subject)}&body=${encodeURIComponent(s.text)}` : null;
+  const cc = item.copy?.email ? `${item.copy.how}=${encodeURIComponent(item.copy.email)}&` : "";
+  const mailto = s?.kind === "email" && item.contactEmail ? `mailto:${encodeURIComponent(item.contactEmail)}?${cc}subject=${encodeURIComponent(s.subject)}&body=${encodeURIComponent(s.text)}` : null;
+  const copyWord = item.copy?.how === "bcc" ? "BCC" : "CC";
   return (
     <li className={`rounded-xl border bg-surface p-3 text-xs ${item.overdue && item.state === "active" ? "border-amber-500/50" : "border-default"}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -157,6 +161,11 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
               {mailto ? <a href={mailto} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary"><Mail className="h-3.5 w-3.5" aria-hidden /> Open in email</a> : <span className="text-[11px] text-muted">No email address on this contact — add one on the deal.</span>}
               <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(`${s.subject}\n\n${s.text}`); setCopied(true); } catch { setErr("Couldn't copy — select the text above instead."); } }} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary"><Copy className="h-3.5 w-3.5" aria-hidden /> {copied ? "Copied" : "Copy"}</button>
               <button type="button" disabled={busy} onClick={() => void act("complete_step")} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">Mark sent</button>
+              {item.copy && (
+                <span className={`w-full text-[11px] ${item.copy.email ? "text-muted" : "text-amber-700 dark:text-amber-300"}`}>
+                  {item.copy.email ? `${copyWord}s the rep's manager (${item.copy.email}).` : item.copy.failed ? `Couldn't look up the manager's email — add them to ${copyWord} yourself.` : `This step ${copyWord}s the rep's manager, but no manager email is set — set the manager under Team, or add them yourself.`}
+                </span>
+              )}
             </>
           )}
           {s.kind === "call" && (
@@ -262,7 +271,7 @@ function Flows() {
                 </fieldset>
               )}
               <ol className="mt-1 space-y-0.5 text-secondary">
-                {f.steps.map((s, i) => <li key={i}>{i + 1}. {s.kind === "email" ? "Email" : s.kind === "call" ? "Call" : "Task"}: {s.title} <span className="text-muted">— {s.delay.amount === 0 ? (i === 0 ? "right away" : "same day") : `after ${s.delay.amount} ${s.delay.unit === "hours" ? "hour" : "business day"}${s.delay.amount === 1 ? "" : "s"}`}</span></li>)}
+                {f.steps.map((s, i) => <li key={i}>{i + 1}. {s.kind === "email" ? "Email" : s.kind === "call" ? "Call" : "Task"}: {s.title}{s.copy ? ` (${s.copy === "bcc_manager" ? "BCC" : "CC"} manager)` : ""} <span className="text-muted">— {s.delay.amount === 0 ? (i === 0 ? "right away" : "same day") : `after ${s.delay.amount} ${s.delay.unit === "hours" ? "hour" : "business day"}${s.delay.amount === 1 ? "" : "s"}`}</span></li>)}
               </ol>
             </li>
           ))}
@@ -305,7 +314,7 @@ function FlowEditor({ canCompany, onSaved, onCancel }: { canCompany: boolean; on
           <li key={i} className="space-y-1 rounded-lg border border-default p-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="w-5 text-right tabular-nums text-muted">{i + 1}</span>
-              <select value={s.kind} onChange={(e) => set(i, { kind: e.currentTarget.value as Step["kind"] })} aria-label={`Step ${i + 1} kind`} className={field}>
+              <select value={s.kind} onChange={(e) => { const kind = e.currentTarget.value as Step["kind"]; set(i, kind === "email" ? { kind } : { kind, copy: undefined }); }} aria-label={`Step ${i + 1} kind`} className={field}>
                 <option value="email">Email</option>
                 <option value="call">Call</option>
                 <option value="task">Task</option>
@@ -316,6 +325,13 @@ function FlowEditor({ canCompany, onSaved, onCancel }: { canCompany: boolean; on
                 <option value="business_days">business days</option>
                 <option value="hours">hours</option>
               </select>
+              {s.kind === "email" && (
+                <select value={s.copy ?? ""} onChange={(e) => set(i, { copy: (e.currentTarget.value || undefined) as Step["copy"] })} aria-label={`Step ${i + 1} copy`} className={field}>
+                  <option value="">copy nobody</option>
+                  <option value="cc_manager">CC my manager</option>
+                  <option value="bcc_manager">BCC my manager</option>
+                </select>
+              )}
               <button type="button" onClick={() => setSteps((cur) => cur.filter((_, k) => k !== i))} aria-label={`Remove step ${i + 1}`} className="ml-auto text-muted hover:text-primary"><Trash2 className="h-3.5 w-3.5" aria-hidden /></button>
             </div>
             <input value={s.title} onChange={(e) => set(i, { title: e.currentTarget.value })} maxLength={120} placeholder={s.kind === "email" ? "Subject" : "What to do"} aria-label={`Step ${i + 1} title`} className={`${field} w-full`} />

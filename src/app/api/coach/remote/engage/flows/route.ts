@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
-import { checkSteps, FlowError, type Step } from "@/lib/coach/remote/engage/flows";
+import { checkSteps, FlowError, STEP_COPIES, type Step } from "@/lib/coach/remote/engage/flows";
 
 /**
  * /api/coach/remote/engage/flows — Engage flows (plan E1, 0377; Gong M24).
@@ -20,6 +20,7 @@ const StepZ = z.object({
   delay: z.object({ amount: z.number().int().min(0), unit: z.enum(["hours", "business_days"]) }),
   title: z.string().trim().min(1).max(120),
   body: z.string().max(4000).optional(),
+  copy: z.enum(STEP_COPIES).optional(),
 });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const Body = z.union([
