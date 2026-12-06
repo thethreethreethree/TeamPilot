@@ -116,8 +116,11 @@ export function DealBoard({
   const stageNames = useMemo(() => {
     const names = new Set<string>((stages ?? []).filter((s) => s.kind === "open").map((s) => s.name));
     for (const d of deals) if (d.stageLabel?.trim()) names.add(d.stageLabel.trim());
+    // A saved view can filter on a stage no deal or list carries any more (a removed stage): list it, so the picker shows
+    // what the board is filtering on instead of "Any stage" over an empty board.
+    if (f.stage && f.stage !== "(none)") names.add(f.stage);
     return [...names];
-  }, [deals, stages]);
+  }, [deals, stages, f.stage]);
   const accounts = useMemo(() => {
     const m = new Map<string, string>();
     for (const d of deals) if (d.accountId) m.set(d.accountId, d.accountName ?? "(no name)");

@@ -29,6 +29,19 @@ describe("DealBoard", () => {
     expect(heads[1]).toMatch(/^Demo.*2 · 500.*1 unpriced/);
     expect(screen.getByText(/1 with no amount \(not counted\)/)).toBeTruthy();
   });
+  it("a saved view on a stage no deal or list has any more shows that stage in the picker, not \"Any stage\"", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ views: [{ name: "Old", filters: { status: "open", stage: "Ghost" } }] }))));
+    render(
+      <DealBoard
+        deals={[deal({ id: "a", name: "Alpha", stageLabel: "Demo" })]}
+        stages={[{ name: "Demo", kind: "open" }]}
+        canEditStages={false} onStagesSaved={() => {}} onOpen={() => {}} repName={null} today={T}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Old" }));
+    expect((screen.getByLabelText("Stage") as HTMLSelectElement).value).toBe("Ghost");
+    expect(screen.queryByText("Alpha")).toBeNull();
+  });
   it("the risk filter keeps only at-risk deals", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ views: [] }))));
     render(
