@@ -20,6 +20,7 @@ import {
   callTitle,
   changeLine,
   isCallsReply,
+  objectionLine,
   newestFirst,
   PULSE_CALLS_PATH,
   pulseHeadline,
@@ -168,11 +169,12 @@ export default function PulseScreen() {
               <View className="mt-3 gap-3">
                 {calls.map((c) => {
                   const t = callTitle(c);
+                  const ob = objectionLine(c);
                   return (
                     <View
                       key={c.sessionId}
                       accessible
-                      accessibilityLabel={`${t.title}, ${t.byline}. ${c.keyPoints.join('. ')}${c.nextSteps.length ? `. Next: ${c.nextSteps.join('. ')}` : ''}`}
+                      accessibilityLabel={`${t.title}, ${t.byline}. ${c.keyPoints.join('. ')}${c.nextSteps.length ? `. Next: ${c.nextSteps.join('. ')}` : ''}${ob ? `. Objections: ${ob.text}` : ''}`}
                       className="rounded-md border border-border bg-surface p-3"
                     >
                       <Text className="font-strong text-base text-foreground" numberOfLines={1}>
@@ -193,6 +195,12 @@ export default function PulseScreen() {
                             </Text>
                           ))}
                         </>
+                      ) : null}
+                      {ob ? (
+                        <Text className={`mt-2 font-body text-sm ${ob.unhandled ? 'text-destructive' : 'text-muted-foreground'}`}>
+                          {ob.unhandled ? 'Objections not handled: ' : 'Objections: '}
+                          {ob.text}
+                        </Text>
                       ) : null}
                     </View>
                   );

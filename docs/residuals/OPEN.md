@@ -689,9 +689,19 @@ what it needs:
       2026-12-06: Business pulse PART 2 DONE — Pulse → Recent calls: each call's latest stored brief from the last 7
       days (two highlights, two next steps), joined to rep, call label and deal, from GET /api/coach/remote/pulse/calls
       (caller's client; the briefs' RLS decides who sees which call; no model call). Not seen signed in (founder check:
-      Home → Pulse after a summarized call). STILL OPEN: weekly account recaps, red-flag emails, objections, following
-      accounts. Earlier note: F6.5 needs a WidgetKit extension (a second signed target on the Apple
+      Home → Pulse after a summarized call). Each call card also lists its objections from the objection tracker (0421),
+      unhandled first. STILL OPEN: weekly account recaps, red-flag emails, following accounts. Earlier note: F6.5 needs a WidgetKit extension (a second signed target on the Apple
       account, so the next store build depends on its provisioning).
+
+## Filed by the Pulse build (2026-12-06)
+
+- [ ] 2026-12-06 · supabase-preview · GitHub's "Supabase Preview" check (Supabase's own branching app, not our CI) fails
+      on every recent commit (f672239, 3d1415d, e13b26d, ae61fbe): applying 0305's manager_notifications_type_check
+      fails with 23514 "violated by some row". 0305 allows 13 types; later migrations (0332 on) add call_scored and more,
+      so the preview database already holds rows of later types and is re-applying 0305 over them — a long-lived preview
+      branch whose migration history drifted, not a fresh replay (our fresh-replay migration audit exits 0). Config
+      outside the repo (§1.5.3): founder, in Supabase → Branches, reset or delete the preview branch, or turn branching
+      off if it isn't used. Verify: the next push shows "Supabase Preview" success. Production is not affected.
 
 ## Filed by Engage E7–E9 (2026-11-27)
 

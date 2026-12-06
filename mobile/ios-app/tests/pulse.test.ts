@@ -79,3 +79,15 @@ test('the calls section reads its own route and a failure is shown, never "no ca
   assert.match(screen, /if \(!isCallsReply\(d\)\) throw/);
   assert.match(screen, /callsError \?/);
 });
+
+test('a call’s objections: unhandled flagged, handled marked, and nothing said when there are none', async () => {
+  const { objectionLine } = await import('@/lib/pulse');
+  const base = { sessionId: 's', at: '2026-12-06T10:00:00Z', repName: null, callLabel: null, dealName: null, keyPoints: ['a'], nextSteps: [] };
+  assert.deepEqual(objectionLine({ ...base, objections: [{ label: 'Price', handled: false }, { label: 'Timing', handled: true }] }), {
+    text: 'Price · Timing (handled)', unhandled: 1,
+  });
+  assert.equal(objectionLine({ ...base, objections: [] }), null);
+  assert.equal(objectionLine(base), null);
+  const screen = readFileSync(new URL('../src/app/(app)/pulse.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /objectionLine\(c\)/);
+});

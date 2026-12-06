@@ -17,7 +17,7 @@ function chain(table: string) {
   st.asked.push(table);
   const res = st.tables[table] ?? { data: [], error: null };
   const q: Record<string, unknown> = {};
-  for (const m of ["select", "gte", "order", "limit", "in", "eq"]) q[m] = () => q;
+  for (const m of ["select", "gte", "order", "limit", "in", "eq", "range"]) q[m] = () => q;
   q.then = (ok: (r: Res) => unknown) => Promise.resolve(res).then(ok);
   return q;
 }
@@ -42,6 +42,7 @@ beforeEach(() => {
     remote_prospect_calls: { data: [{ session_id: "s1", prospect_id: "p1" }], error: null },
     profiles: { data: [{ id: "rep-1", full_name: "Pat Rep" }], error: null },
     remote_prospects_current: { data: [{ id: "p1", name: "Acme renewal" }], error: null },
+    call_objections: { data: [{ id: 1, session_id: "s1", transcript_version: 1, category: "price", handled: false }], error: null },
   };
 });
 
@@ -55,7 +56,7 @@ describe("pulse calls route", () => {
   it("joins each call's brief to its rep, label and deal", async () => {
     const r = await get();
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ days: 7, calls: [{ sessionId: "s1", at: "2026-12-06T09:00:00Z", repName: "Pat Rep", callLabel: "Acme call", dealName: "Acme renewal", keyPoints: ["Budget approved"], nextSteps: ["Send the quote"] }] });
+    expect(r.body).toEqual({ days: 7, calls: [{ sessionId: "s1", at: "2026-12-06T09:00:00Z", repName: "Pat Rep", callLabel: "Acme call", dealName: "Acme renewal", keyPoints: ["Budget approved"], nextSteps: ["Send the quote"], objections: [{ label: "Price", handled: false }] }] });
   });
 
   it("no briefs in the week is an empty feed, without further reads", async () => {
@@ -65,7 +66,7 @@ describe("pulse calls route", () => {
     expect(st.asked).toEqual(["remote_call_briefs"]);
   });
 
-  for (const t of ["remote_call_briefs", "coaching_sessions", "remote_prospect_calls", "profiles", "remote_prospects_current"]) {
+  for (const t of ["remote_call_briefs", "coaching_sessions", "remote_prospect_calls", "call_objections", "profiles", "remote_prospects_current"]) {
     it(`a failed ${t} read is a 500, never an empty feed`, async () => {
       st.tables[t] = { data: null, error: { message: "boom" } };
       const r = await get();

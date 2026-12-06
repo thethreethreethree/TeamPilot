@@ -95,6 +95,8 @@ export type PulseCall = {
   dealName: string | null;
   keyPoints: string[];
   nextSteps: string[];
+  /** From the objection tracker: each type once, unhandled first. Empty may mean "not read yet", so say nothing then. */
+  objections?: { label: string; handled: boolean }[];
 };
 
 export const PULSE_CALLS_PATH = '/api/coach/remote/pulse/calls';
@@ -109,4 +111,12 @@ export function callTitle(c: PulseCall): { title: string; byline: string } {
 /** Whether a reply is the list the route promises; anything else is a failure, never "no calls". */
 export function isCallsReply(d: unknown): d is { calls: PulseCall[] } {
   return !!d && typeof d === 'object' && Array.isArray((d as { calls?: unknown }).calls);
+}
+
+/** The card's objection line, or null when there are none to show (never "no objections": the call may be unread). */
+export function objectionLine(c: PulseCall): { text: string; unhandled: number } | null {
+  const list = Array.isArray(c.objections) ? c.objections : [];
+  if (!list.length) return null;
+  const unhandled = list.filter((o) => !o.handled).length;
+  return { text: list.map((o) => (o.handled ? `${o.label} (handled)` : o.label)).join(' · '), unhandled };
 }

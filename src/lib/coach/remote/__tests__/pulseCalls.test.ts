@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { PULSE_CALL_LIMIT, pulseCalls, type BriefRow, type CallRow } from "../pulseCalls";
+import { PULSE_CALL_LIMIT, callObjections, pulseCalls, type BriefRow, type CallRow } from "../pulseCalls";
 
 /** Pulse part 2: each call's latest brief, joined to its call, newest first; nothing shown without its call. */
 const brief = (session_id: string, v: number, kp: string[], ns: string[] = []): BriefRow => ({
@@ -19,7 +19,7 @@ describe("pulseCalls", () => {
 
   it("joins the rep's name, the call label and the linked deal", () => {
     const [x] = run([brief("s1", 1, ["Budget approved"], ["Send the quote"])], [call("s1", "2026-12-06T09:00:00Z")]);
-    expect(x).toEqual({ sessionId: "s1", at: "2026-12-06T09:00:00Z", repName: "Pat Rep", callLabel: "Acme call", dealName: "Acme renewal", keyPoints: ["Budget approved"], nextSteps: ["Send the quote"] });
+    expect(x).toEqual({ sessionId: "s1", at: "2026-12-06T09:00:00Z", repName: "Pat Rep", callLabel: "Acme call", dealName: "Acme renewal", keyPoints: ["Budget approved"], nextSteps: ["Send the quote"], objections: [] });
   });
 
   it("drops a brief whose call the caller can't read, and a brief with nothing in it", () => {
@@ -48,5 +48,29 @@ describe("pulseCalls", () => {
     expect(x!.callLabel).toBeNull();
     expect(x!.repName).toBeNull();
     expect(x!.dealName).toBeNull();
+  });
+});
+
+describe("callObjections", () => {
+  const o = (session_id: string, v: number, category: string, handled: boolean) => ({ session_id, transcript_version: v, category, handled });
+
+  it("uses the latest read version only, each type once, unhandled first, in the tracker's words", () => {
+    const m = callObjections([o("s1", 1, "trust", false), o("s1", 2, "price", true), o("s1", 2, "timing", true), o("s1", 2, "timing", false)]);
+    // Alphabetical would put Price first: Timing leads because it went unhandled once.
+    expect(m.get("s1")).toEqual([{ label: "Timing", handled: false }, { label: "Price", handled: true }]);
+  });
+
+  it("an unknown type reads as Other, and a call with no rows has no entry (never 'no objections')", () => {
+    const m = callObjections([o("s1", 1, "weird", true)]);
+    expect(m.get("s1")).toEqual([{ label: "Other", handled: true }]);
+    expect(m.has("s2")).toBe(false);
+  });
+
+  it("reaches the call card", () => {
+    const [x] = pulseCalls({
+      briefs: [brief("s1", 1, ["p"])], calls: [call("s1", "2026-12-06T09:00:00Z")], names: new Map(), deals: new Map(),
+      objections: [o("s1", 1, "no_need", false)],
+    });
+    expect(x!.objections).toEqual([{ label: "No need", handled: false }]);
   });
 });
