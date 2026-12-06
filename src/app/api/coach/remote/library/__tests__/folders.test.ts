@@ -20,6 +20,9 @@ const st = vi.hoisted(() => ({
   events: [] as unknown[], // 0346 folder archive/restore rows
   folder: null as Record<string, unknown> | null, // the folder an archive/restore targets
   queue: [] as Array<Record<string, unknown>>, // successive single-row folder reads (add by id, then its ancestors)
+  items: [] as unknown[], // the folder's whole-call items for the call (reuse check)
+  removals: [] as unknown[],
+  itemsError: null as null | { message: string },
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -40,7 +43,12 @@ vi.mock("@/lib/supabase/admin", () => ({
       b.eq = (k: string, v: unknown) => (t === "library_folders" && st.lookups.push([k, v]), b);
       b.insert = (row: Record<string, unknown>) => (st.inserts.push({ t, row }), b);
       b.maybeSingle = async () => ({ data: t === "library_folders" ? (st.queue.length ? st.queue.shift() : st.folder ?? { id: "f-new" }) : { id: "item-1" }, error: null });
-      b.then = (res: (v: unknown) => unknown) => res({ data: t === "library_folders" ? st.existing : t === "library_folder_events" ? st.events : [], error: null });
+      b.then = (res: (v: unknown) => unknown) =>
+        res(
+          t === "library_items"
+            ? { data: st.itemsError ? null : st.items, error: st.itemsError }
+            : { data: t === "library_folders" ? st.existing : t === "library_folder_events" ? st.events : t === "library_item_removals" ? st.removals : [], error: null },
+        );
       b.range = async (f: number) => ({ data: f > 0 ? [] : t === "library_folder_events" ? st.events : [], error: null });
       return b;
     },
@@ -56,6 +64,40 @@ beforeEach(() => {
   st.events = [];
   st.folder = null;
   st.queue = [];
+  st.items = [];
+  st.removals = [];
+  st.itemsError = null;
+});
+
+describe("saving a call the folder already holds (OPEN.md library-duplicates)", () => {
+  it("reuses the live item: no second item, and the reply says so", async () => {
+    st.items = [{ id: "item-old", note: null, created_at: "2026-12-01T00:00:00Z" }];
+    const r = await add({ scope: "mine", folderName: "Listen later" });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ item: { id: "item-old" }, alreadySaved: true });
+    expect(st.inserts.some((i) => i.t === "library_items")).toBe(false);
+  });
+
+  it("a removed item doesn't count: the call is saved again", async () => {
+    st.items = [{ id: "item-old", note: null, created_at: "2026-12-01T00:00:00Z" }];
+    st.removals = [{ item_id: "item-old" }];
+    const r = await add({ scope: "mine", folderName: "Listen later" });
+    expect(await r.json()).toMatchObject({ alreadySaved: false });
+    expect(st.inserts.some((i) => i.t === "library_items")).toBe(true);
+  });
+
+  it("a clip is always its own item", async () => {
+    st.items = [{ id: "item-old", note: null, created_at: "2026-12-01T00:00:00Z" }];
+    await add({ scope: "mine", folderName: "Listen later", clip: { startMs: 1000, endMs: 5000, title: "Price" } });
+    expect(st.inserts.some((i) => i.t === "library_items")).toBe(true);
+  });
+
+  it("a failed read of the folder's items is a 500, never a silent second copy", async () => {
+    st.itemsError = { message: "boom" };
+    const r = await add({ scope: "mine", folderName: "Listen later" });
+    expect(r.status).toBe(500);
+    expect(st.inserts.some((i) => i.t === "library_items")).toBe(false);
+  });
 });
 
 describe("library folders by name", () => {

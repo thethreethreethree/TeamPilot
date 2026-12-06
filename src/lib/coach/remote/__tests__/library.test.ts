@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { canPlay, shareBySession, SnippetError, validateSnippet } from "../library";
+import { canPlay, reusableItem, shareBySession, SnippetError, validateSnippet } from "../library";
 
 describe("validateSnippet", () => {
   it("accepts a ≥1 s whole-ms stretch inside the recording", () => {
@@ -93,5 +93,21 @@ describe("nested folders (0353, F12.6)", () => {
     expect([...underArchived(F, new Set(["a"]))].sort()).toEqual(["b", "c"]);
     expect([...underArchived(F, new Set(["b"]))]).toEqual(["c"]);
     expect([...underArchived(F, new Set(["d"]))]).toEqual([]);
+  });
+});
+
+describe("reusableItem", () => {
+  const i = (id: string, note: string | null, created_at: string) => ({ id, note, created_at });
+  it("the oldest live item for the call, when the add brings no note", () => {
+    expect(reusableItem([i("b", null, "2026-12-02"), i("a", "x", "2026-12-01")], new Set(), null)).toBe("a");
+  });
+  it("skips removed items; none live means insert", () => {
+    expect(reusableItem([i("a", null, "2026-12-01"), i("b", null, "2026-12-02")], new Set(["a"]), null)).toBe("b");
+    expect(reusableItem([i("a", null, "2026-12-01")], new Set(["a"]), null)).toBeNull();
+    expect(reusableItem([], new Set(), null)).toBeNull();
+  });
+  it("a note: reused only where the same note is already there; a different note is kept as its own item", () => {
+    expect(reusableItem([i("a", null, "2026-12-01"), i("b", "for Friday", "2026-12-02")], new Set(), "for Friday")).toBe("b");
+    expect(reusableItem([i("a", null, "2026-12-01")], new Set(), "for Friday")).toBeNull();
   });
 });

@@ -436,8 +436,8 @@ export function RemoteCallPanel({
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ action: "add", scope: "mine", sessionId, folderName: "Listen later", note: saveNoteText.trim() || undefined }),
                   });
-                  const j = (await r.json().catch(() => ({}))) as { error?: string; restored?: boolean };
-                  setSaveNote(r.ok ? `Added to “Listen later” in your library.${j.restored ? " That folder was archived — it's back in your library now." : ""}` : j.error ?? "Couldn't save it.");
+                  const j = (await r.json().catch(() => ({}))) as { error?: string; restored?: boolean; alreadySaved?: boolean };
+                  setSaveNote(r.ok ? `${j.alreadySaved ? "Already in" : "Added to"} “Listen later” in your library.${j.restored ? " That folder was archived — it's back in your library now." : ""}` : j.error ?? "Couldn't save it.");
                   if (r.ok) setSaveNoteText("");
                 } catch {
                   setSaveNote("Couldn't reach the server. Try again.");

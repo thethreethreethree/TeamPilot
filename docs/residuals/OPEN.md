@@ -707,7 +707,7 @@ what it needs:
       outside the repo (§1.5.3): founder, in Supabase → Branches, reset or delete the preview branch, or turn branching
       off if it isn't used. Verify: the next push shows "Supabase Preview" success. Production is not affected.
 
-- [ ] 2026-12-06 · library-duplicates · Adding a call to the same library folder twice makes two items: library_items
+- [x] 2026-12-06 · library-duplicates · RESOLVED (docs/tbc/2026-12-06-library-reuse-item): a whole call already live in the folder (same or no note) is reused and the reply says alreadySaved; the website says "Already in". Rows saved twice before stay as they are (append-only); the phone lists each call once. Original finding: Adding a call to the same library folder twice makes two items: library_items
       (0280) has no uniqueness rule and POST /api/coach/remote/library {action add} doesn't look for an existing one. The
       website's "Listen later" button (RemoteCallPanel) can therefore save a call twice; the phone avoids it by reading the
       folder first. Fix when touched: on a whole-call add with no note, return the folder's existing item for that call.

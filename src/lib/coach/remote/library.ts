@@ -130,3 +130,20 @@ export function underArchived(folders: FolderNode[], archived: Set<string>): Set
   }
   return out;
 }
+
+/**
+ * Saving a whole call into a folder that already holds it (OPEN.md 2026-12-06 library-duplicates): library_items (0280)
+ * has no uniqueness rule, so every add made another item and a call could sit in "Listen later" twice. The route now
+ * reuses the folder's live item for that call instead. Only whole calls (a clip is its own moment, never merged), and
+ * only when the add brings no note or the same note — a different note is something new the person wrote, kept as its
+ * own item. Returns the item to reuse, or null to insert. Oldest live match first, so repeated adds settle on one.
+ */
+export function reusableItem(
+  existing: Array<{ id: string; note: string | null; created_at: string }>,
+  removedIds: Set<string>,
+  note: string | null,
+): string | null {
+  const live = existing.filter((i) => !removedIds.has(String(i.id))).sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
+  const match = live.find((i) => note === null || (i.note ?? null) === note);
+  return match ? String(match.id) : null;
+}

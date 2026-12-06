@@ -9,7 +9,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterReps } from "@/lib/api/treeAccess";
 import { getSession } from "@/lib/data/salesCoach";
-import { archivedFolderIds, canPlay, folderPathParts, FolderPathError, folderPaths, shareBySession, SnippetError, underArchived, validateSnippet } from "@/lib/coach/remote/library";
+import { archivedFolderIds, canPlay, folderPathParts, FolderPathError, folderPaths, reusableItem, shareBySession, SnippetError, underArchived, validateSnippet } from "@/lib/coach/remote/library";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { assetUrlToStoragePath, signAssetUrl } from "@/lib/storage/assets";
 
@@ -20,6 +20,7 @@ import { assetUrlToStoragePath, signAssetUrl } from "@/lib/storage/assets";
  *   POST { action: "add", scope, folderId?, folderName?, sessionId, clip?: { startMs, endMs, title }, note? }
  *        folderName works for BOTH scopes (2026-11-25, F12.6 / F9.16): a named folder of your own ("Listen later",
  *        "Objections") or a named company folder; found by name, created on first use. Default: "Mine" / "Team examples".
+ *        A whole call the folder already holds (live, same or no note) returns that item with alreadySaved: true.
  *   POST { action: "remove", itemId }
  *
  * WHO SEES WHAT
@@ -458,6 +459,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't add it." }, { status: 500 });
   }
 
+  // A whole call already in this folder is reused, not added again (reusableItem): a second "Listen later" tap, or the
+  // website and the phone both saving it, leaves one item. A failed read is a 500, never a silent second copy.
+  let reusedId: string | null = null;
+  if (!clip) {
+    const { data: same, error: sameErr } = await admin
+      .from("library_items")
+      .select("id, note, created_at")
+      .eq("company_id", ctx.companyId)
+      .eq("folder_id", folderId)
+      .eq("session_id", sessionId)
+      .is("snippet_id", null)
+      .limit(200);
+    const sameIds = (same ?? []).map((r) => String(r.id));
+    const { data: gone, error: goneErr } = sameIds.length
+      ? await admin.from("library_item_removals").select("item_id").eq("company_id", ctx.companyId).in("item_id", sameIds)
+      : { data: [], error: null };
+    if (sameErr || goneErr) {
+      console.error(`[library] existing-item read failed folder=${folderId}: ${(sameErr ?? goneErr)?.message}`);
+      return NextResponse.json({ error: "Couldn't add it." }, { status: 500 });
+    }
+    reusedId = reusableItem(
+      (same ?? []) as Array<{ id: string; note: string | null; created_at: string }>,
+      new Set((gone ?? []).map((g: { item_id: string }) => String(g.item_id))),
+      note,
+    );
+  }
+
   let snippetId: string | null = null;
   if (clip) {
     const { data: snip, error } = await admin
@@ -480,11 +508,13 @@ export async function POST(req: NextRequest) {
     snippetId = String(snip.id);
   }
 
-  const { data: item, error: itemErr } = await admin
-    .from("library_items")
-    .insert({ company_id: ctx.companyId, folder_id: folderId, session_id: sessionId, snippet_id: snippetId, rep_id: session.agentId, note, added_by: ctx.userId })
-    .select("id")
-    .maybeSingle();
+  const { data: item, error: itemErr } = reusedId
+    ? { data: { id: reusedId }, error: null }
+    : await admin
+        .from("library_items")
+        .insert({ company_id: ctx.companyId, folder_id: folderId, session_id: sessionId, snippet_id: snippetId, rep_id: session.agentId, note, added_by: ctx.userId })
+        .select("id")
+        .maybeSingle();
   if (itemErr || !item) {
     console.error(`[library] item insert failed: ${itemErr?.message ?? "no row"}`);
     return NextResponse.json({ error: "Couldn't add it." }, { status: 500 });
@@ -497,5 +527,5 @@ export async function POST(req: NextRequest) {
     needsApproval = !(c?.share.shareable ?? false);
     pitchId = c?.pitchId ?? null;
   }
-  return NextResponse.json({ item: { id: item.id, folderId, snippetId }, needsApproval, pitchId, restored });
+  return NextResponse.json({ item: { id: item.id, folderId, snippetId }, needsApproval, pitchId, restored, alreadySaved: reusedId !== null });
 }
