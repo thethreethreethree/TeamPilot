@@ -59,3 +59,8 @@ The web app's checks don't touch this folder: its typecheck and tests read `src/
   `close_topic(p_topic_id, p_summary)` — all present in production with those arguments (read-only check, 2026-12-06).
 
 See `EVIDENCE.md` for every migrated file with a fact read from inside it.
+
+## After the migration
+
+- 2026-12-06: `assets/images/favicon.png` (used only by the web build) was the Expo template's light-blue chevron,
+  older than the app's own icon. Replaced with the app icon (yellow graduation cap on near-black) scaled to 48×48.
