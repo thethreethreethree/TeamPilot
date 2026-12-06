@@ -14,7 +14,8 @@ import { matchSpeaker } from "@/lib/coach/remote/speakerMatch";
  * CRM to match against, plan R2).
  *   GET → { contacts, accountId, suggested } — the call's linked contacts, and the account of the deal the call is on
  *        (if any), so a new contact can be created there. `suggested` (E33, Gong F8.3): when the customer side has been
- *        named (0343), the one account contact with that name who isn't linked yet — offered, never linked here. Its
+ *        named (0343), the one account contact with that name nobody has decided on for this call yet (linked, or
+ *        answered "Not them") — offered, never linked here. Its
  *        reads are best-effort: if one fails there is simply no suggestion (an offer, not a measurement).
  *   POST { contactId, linked } → link or unlink, as an appended row (latest per pair wins, §3.1), through the CALLER's
  *        client: call_contacts' insert policy (they can see the call and the contact) is the gate.
@@ -49,7 +50,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       if (nErr) console.error(`[call-contacts] speaker names read failed session=${id}: ${nErr.message}`);
       if (said) {
         try {
-          const linked = new Set(contacts.map((c) => c.id));
+          // Anyone already decided on for this call is not asked about again: on it (linked) or "Not them" (an
+          // appended linked=false row — 0443 keeps it from opening the contact, 0442 keeps erasure off it).
+          const { data: decided, error: dErr } = await db.from("call_contacts_current").select("contact_id").eq("session_id", id).limit(200);
+          if (dErr) throw new Error(`decided read: ${dErr.message}`);
+          const linked = new Set([...contacts.map((c) => c.id), ...((decided ?? []) as Array<{ contact_id: string }>).map((d) => String(d.contact_id))]);
           const pool = (await contactsOfAccount(db, accountId)).filter((c) => !linked.has(c.id) && c.name !== "(no name)");
           const hit = matchSpeaker(said, pool);
           if (hit) suggested = { id: hit.id, name: hit.name, title: hit.title, speakerName: said };

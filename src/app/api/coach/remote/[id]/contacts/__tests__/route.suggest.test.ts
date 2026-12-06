@@ -11,6 +11,8 @@ const st = vi.hoisted(() => ({
   account: [] as unknown[],
   names: [] as unknown[],
   namesErr: null as unknown,
+  decided: [] as unknown[],
+  decidedErr: null as unknown,
   accountId: "a1" as string | null,
   eqs: [] as Array<[string, string, unknown]>,
 }));
@@ -33,7 +35,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
         table === "coaching_sessions" ? { data: { id: S1 }, error: null }
         : table === "remote_prospect_calls" ? { data: { prospect_id: "d1" }, error: null }
         : { data: { account_id: st.accountId }, error: null };
-      b.then = (r: (v: unknown) => unknown) => r({ data: st.names, error: st.namesErr });
+      b.then = (r: (v: unknown) => unknown) => r(table === "call_contacts_current" ? { data: st.decided, error: st.decidedErr } : { data: st.names, error: st.namesErr });
       return b;
     },
   }),
@@ -47,6 +49,8 @@ beforeEach(() => {
   st.account = [dana, { id: "c2", name: "Sam Ortiz", title: null, rank: 0, accountId: "a1" }];
   st.names = [{ id: 2, speaker: "customer", name: "dana lee" }, { id: 1, speaker: "customer", name: "Someone" }];
   st.namesErr = null;
+  st.decided = [];
+  st.decidedErr = null;
   st.accountId = "a1";
   st.eqs = [];
 });
@@ -72,6 +76,17 @@ describe("call contacts — suggest from the customer's name (E33)", () => {
   });
   it("a failed names read: no suggestion, the panel still loads", async () => {
     st.namesErr = { message: "x" };
+    const j = await get();
+    expect(j.suggested).toBeNull();
+    expect(j.contacts).toEqual([]);
+  });
+  it("refused: a contact answered 'Not them' on this call (linked=false) is not asked about again", async () => {
+    st.decided = [{ contact_id: "c1" }];
+    expect((await get()).suggested).toBeNull();
+    expect(st.eqs).toContainEqual(["call_contacts_current", "session_id", S1]);
+  });
+  it("refused: if who was decided can't be read, no suggestion — and the panel still loads", async () => {
+    st.decidedErr = { message: "x" };
     const j = await get();
     expect(j.suggested).toBeNull();
     expect(j.contacts).toEqual([]);

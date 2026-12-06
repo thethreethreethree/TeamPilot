@@ -59,11 +59,13 @@ describe("CallContacts — suggestion from the customer's name (E33)", () => {
     fireEvent.click(screen.getByText("Yes, they were on it"));
     await waitFor(() => expect(posts).toEqual([{ contactId: "c1", linked: true }]));
   });
-  it("Not them hides the question and links nobody", async () => {
+  it("Not them hides the question at once and saves them as not on the call (never linked)", async () => {
     const posts = serveS();
     render(<CallContacts sessionId="s1" />);
     fireEvent.click(await screen.findByText("Not them"));
     expect(screen.queryByText(/is that Dana Lee/)).toBeNull();
-    expect(posts).toEqual([]);
+    await waitFor(() => expect(posts).toEqual([{ contactId: "c1", linked: false }]));
+    // the reload still offers c1 here (the mock server doesn't apply the save); the screen keeps it hidden
+    expect(screen.queryByText(/is that Dana Lee/)).toBeNull();
   });
 });

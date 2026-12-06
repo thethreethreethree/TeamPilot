@@ -9,7 +9,7 @@ import { AddContact } from "./DealAccountContacts";
  * R2). On every remote call page, beside "which prospect". Pick a contact (the deal's account's first) or make one on
  * that account. A contact on a call is seen by whoever can see the call, and its name joins the account's people.
  * E33 (Gong F8.3): when the customer side has a name that fits one of the account's contacts, the panel asks "Is that
- * …?" — Yes links them like a pick; Not them hides the question on this screen. Nothing is linked without a yes.
+ * …?" — Yes links them like a pick; Not them is saved as "not on this call" (it isn't asked again). Nothing is linked without a yes.
  */
 type C = { id: string; name: string; title: string | null };
 type Suggested = C & { speakerName: string };
@@ -80,7 +80,11 @@ export function CallContacts({ sessionId }: { sessionId: string }) {
             The customer is named “{data.suggested.speakerName}” — is that {data.suggested.name}{data.suggested.title ? ` · ${data.suggested.title}` : ""}?
           </span>
           <button type="button" disabled={busy} onClick={() => void link(data.suggested!.id, true)} className="rounded-lg bg-brand px-2 py-0.5 font-semibold text-black disabled:opacity-50">Yes, they were on it</button>
-          <button type="button" disabled={busy} onClick={() => setNotThem(data.suggested!.id)} className="text-secondary hover:text-primary">Not them</button>
+          <button type="button" disabled={busy} onClick={() => {
+              // Saved as "not on this call", so the question doesn't come back next time; hidden here at once either way.
+              setNotThem(data.suggested!.id);
+              void link(data.suggested!.id, false);
+            }} className="text-secondary hover:text-primary">Not them</button>
         </div>
       )}
       {adding && (
