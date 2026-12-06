@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 const st = vi.hoisted(() => ({
   eqs: [] as Array<[string, string, unknown]>, deal: null as unknown, deals: [] as unknown[],
-  hidden: new Set<string>(), sessions: [] as unknown[], loadedIds: null as string[] | null, account: null as unknown, links: [] as unknown[], dealCalls: { calls: [] as unknown[], linked: 0 }, briefArgs: null as unknown,
+  hidden: new Set<string>(), sessions: [] as unknown[], loadedIds: null as string[] | null, account: null as unknown, links: [] as unknown[], acts: [] as unknown[], dealCalls: { calls: [] as unknown[], linked: 0 }, briefArgs: null as unknown,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/publicApi", () => ({
@@ -26,7 +26,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       for (const m of ["select", "order", "limit", "ilike", "in", "neq", "gte"]) q[m] = () => q;
       q.eq = (c: string, v: unknown) => (st.eqs.push([table, c, v]), q);
       q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? st.deal : table === "accounts_current" ? st.account : null, error: null });
-      q.then = (r: (v: unknown) => unknown) => r({ data: table === "remote_prospects_current" ? st.deals : table === "coaching_sessions" ? st.sessions : table === "remote_prospect_calls" ? st.links : [], error: null });
+      q.then = (r: (v: unknown) => unknown) => r({ data: table === "remote_prospects_current" ? st.deals : table === "coaching_sessions" ? st.sessions : table === "remote_prospect_calls" ? st.links : table === "deal_activities" ? st.acts : [], error: null });
       return q;
     },
   }),
@@ -45,6 +45,7 @@ beforeEach(() => {
   st.loadedIds = null;
   st.links = [];
   st.account = null;
+  st.acts = [];
 });
 
 describe("MCP server", () => {
@@ -65,6 +66,15 @@ describe("MCP server", () => {
     const j = await (await rpc("tools/call", { name: "get_deal", arguments: { deal_id: "11111111-1111-4111-8111-111111111111" } })).json();
     expect(j.result.isError).toBe(true);
     expect(j.result.content[0].text).toMatch(/No deal/);
+  });
+  it("get_deal carries the deal's logged activities in words, read in the company", async () => {
+    st.deal = { id: "11111111-1111-4111-8111-111111111111", name: "Acme", account_id: null, last_reply_at: "2026-12-03T09:00:00Z" };
+    st.acts = [{ kind: "email_received", occurred_at: "2026-12-03T09:00:00Z", source: "HubSpot" }];
+    const j = await (await rpc("tools/call", { name: "get_deal", arguments: { deal_id: "11111111-1111-4111-8111-111111111111" } })).json();
+    const out = JSON.parse(j.result.content[0].text);
+    expect(out.activities).toEqual([{ what: "Email received", at: "2026-12-03T09:00:00Z", from: "HubSpot" }]);
+    expect(out.deal.last_reply_at).toBe("2026-12-03T09:00:00Z");
+    expect(st.eqs).toContainEqual(["deal_activities", "company_id", "co1"]);
   });
   it("an unknown method is -32601", async () => {
     expect((await (await rpc("resources/list")).json()).error.code).toBe(-32601);

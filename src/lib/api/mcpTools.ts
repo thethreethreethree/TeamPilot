@@ -1,4 +1,5 @@
 import "server-only";
+import { activityWord } from "@/lib/coach/remote/dealActivities";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hiddenInCompanyFrom } from "@/lib/coach/remote/hidePhrases";
 import { DEAL_CALLS, DEAL_LINES, loadCallsByIds } from "@/lib/coach/remote/revenue/dealCalls";
@@ -25,7 +26,7 @@ export const MCP_TOOLS = [
   },
   {
     name: "get_deal",
-    description: "One deal: its stage, amount, dates, account, contacts and latest AI brief (where it stands, what happened, risks, next steps).",
+    description: "One deal: its stage, amount, dates (incl. the customer's last reply and last meeting logged by other tools), account, contacts, the latest emails, messages and meetings logged on it, and its latest AI brief (where it stands, what happened, risks, next steps).",
     inputSchema: { type: "object", properties: { deal_id: { type: "string" } }, required: ["deal_id"] },
   },
   {
@@ -77,7 +78,7 @@ export function resolveCallRefs(answer: string, calls: CallLines[]): Array<{ ref
 
 async function dealInCompany(admin: SupabaseClient, companyId: string, dealId: string) {
   if (!UUID.test(dealId)) throw new ToolError("deal_id must be a deal's id (from list_deals).");
-  const { data, error } = await admin.from("remote_prospects_current").select("id, name, status, stage_label, amount, close_date, next_call_date, last_call_at, account_id, created_at").eq("company_id", companyId).eq("id", dealId).maybeSingle();
+  const { data, error } = await admin.from("remote_prospects_current").select("id, name, status, stage_label, amount, close_date, next_call_date, last_call_at, last_reply_at, last_meeting_at, account_id, created_at").eq("company_id", companyId).eq("id", dealId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new ToolError("No deal with that id in this company.");
   return data;
@@ -147,12 +148,14 @@ export async function runTool(admin: SupabaseClient, companyId: string, name: st
   }
   if (name === "get_deal") {
     const deal = await dealInCompany(admin, companyId, String(args.deal_id ?? ""));
-    const [acc, links, brief] = await Promise.all([
+    const [acc, links, brief, acts] = await Promise.all([
       deal.account_id ? admin.from("accounts_current").select("id, name").eq("company_id", companyId).eq("id", deal.account_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
       admin.from("deal_contacts_current").select("contact_id, role").eq("company_id", companyId).eq("prospect_id", deal.id).neq("role", "removed").limit(50),
       admin.from("deal_briefs").select("basis, brief, created_at").eq("company_id", companyId).eq("prospect_id", deal.id).order("id", { ascending: false }).limit(1).maybeSingle(),
+      // 0438 (F4.7): what other tools logged on the deal — facts only, the latest 20.
+      admin.from("deal_activities").select("kind, occurred_at, source").eq("company_id", companyId).eq("prospect_id", deal.id).order("occurred_at", { ascending: false }).limit(20),
     ]);
-    if (acc.error || links.error || brief.error) throw new Error("read");
+    if (acc.error || links.error || brief.error || acts.error) throw new Error("read");
     const ids = ((links.data ?? []) as Array<{ contact_id: string; role: string }>).map((l) => l.contact_id);
     const { data: cs, error: cErr } = ids.length ? await admin.from("contacts_current").select("id, name, title").eq("company_id", companyId).in("id", ids) : { data: [], error: null };
     if (cErr) throw new Error(cErr.message);
@@ -162,7 +165,8 @@ export async function runTool(admin: SupabaseClient, companyId: string, name: st
       const hidden = await hiddenInCompanyFrom(admin, companyId, OUTSIDE_READER);
       if (basisSessions(String(b.basis)).some((id) => hidden.has(id))) b = null;
     }
-    return JSON.stringify({ deal, account: acc.data, contacts: cs ?? [], brief: b ? { ...(b.brief as object), writtenAt: b.created_at } : null });
+    const activities = ((acts.data ?? []) as Array<{ kind: string; occurred_at: string; source: string }>).map((a) => ({ what: activityWord(a.kind), at: a.occurred_at, from: a.source }));
+    return JSON.stringify({ deal, account: acc.data, contacts: cs ?? [], activities, brief: b ? { ...(b.brief as object), writtenAt: b.created_at } : null });
   }
   if (name === "get_account") {
     const id = String(args.account_id ?? "");

@@ -32,4 +32,5 @@
 | E29 | Replies count against "gone quiet" | 0439 `remote_prospects_current.last_reply_at` (email/message received, meeting held); dealRisk and the gone-quiet agents count the later of last call and last reply |
 | E29b | A logged meeting clears a missed booked call | 0440 `remote_prospects_current.last_meeting_at`; dealRisk's missed_next_call counts a meeting held on or after the booked date |
 | E28c | Activities in the read API | `GET /api/v1/activities` (read key) and the deals read's lastReplyAt / lastMeetingAt |
+| E28d | Activities for AI assistants | MCP `get_deal` returns the deal's latest logged emails, messages and meetings and its last reply / last meeting |
 | later | Auto email (needs E1 in 00), dialer (E4 in 00), CRM sync | — |
