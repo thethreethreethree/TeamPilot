@@ -13,7 +13,8 @@ import { kindOf, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, Check, GraduationCap, Loader2, Phone, Plus, Sparkles, Video, X } from "lucide-react";
+import { AlertCircle, Check, GraduationCap, Loader2, Mail, Phone, Plus, Sparkles, Video, X } from "lucide-react";
+import { activityWord } from "@/lib/coach/remote/dealActivities";
 import { useIsSalesCoachManager, useCurrentUserRole, isCompanyAdminRole } from "@/lib/hooks/useCurrentUserRole";
 import { TASK_STATUS_TRANSITIONS } from "@/lib/tasks/statusLabels";
 import { stepsToCompleted } from "@/lib/coach/remote/macroMode";
@@ -505,6 +506,8 @@ type Detail = {
   prospect: { id: string; name: string | null; organization: string | null; status: string; stage_label: string | null; amount: number | string | null; next_call_date: string | null; source?: string | null; close_date?: string | null; next_call_time?: string | null };
   calls: Array<{ id: string; label: string | null; context: string; startedAt: string; outcome: string | null }>;
   todos: Array<{ id: string; title: string; due: string | null; status: string; done: boolean }>;
+  // 0438 (F4.7): emails, messages and meetings other tools logged on the deal, newest first.
+  activities?: Array<{ kind: string; at: string; source: string }>;
   // Revenue phase 8 (F23.11): the deal's own event log, newest first, and who made each change.
   history?: HistoryEvent[];
   forecastCategory?: { category: DealCategory; reason: CategoryReason } | null;
@@ -863,6 +866,19 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
               </li>
             ))}
           </ul>
+        )}
+        {(d.activities?.length ?? 0) > 0 && (
+          <>
+            <p className="mb-1 mt-3 text-[11px] font-semibold uppercase tracking-wider text-muted">Emails &amp; messages</p>
+            <ul className="space-y-1">
+              {d.activities!.map((a, i) => (
+                <li key={i} className="flex items-center gap-2 text-xs text-secondary">
+                  <Mail className="h-3.5 w-3.5 text-muted" aria-hidden />
+                  {shortDate(a.at)} · {activityWord(a.kind)} <span className="text-muted">· from {a.source}</span>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </div>}
       </fieldset>

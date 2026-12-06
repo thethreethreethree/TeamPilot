@@ -6,6 +6,7 @@ import { ArrowLeft, Building2, CheckSquare, Loader2, Mail, Phone, TrendingUp, Us
 import { AddContact } from "./DealAccountContacts";
 import { AskCalls } from "./AskCalls";
 import { AccountBrief } from "./DealBrief";
+import { activityWord } from "@/lib/coach/remote/dealActivities";
 
 /**
  * One account (revenue Phase 1, 0370; Gong F21.2 panel + F21.3 console): the name (editable), open/won/lost totals, its
@@ -34,8 +35,6 @@ function describe(i: Extract<Item, { kind: "deal" }>, dealName: string): string 
   if (i.what === "close_date") return `${dealName}: expected close ${v.date ? day(String(v.date)) : "cleared"}`;
   return `${dealName}: next call ${v.date ? day(String(v.date)) : "cleared"}`;
 }
-
-const ACTIVITY_WORD: Record<string, string> = { email_sent: "Email sent", email_received: "Email received", message_sent: "Message sent", message_received: "Message received", meeting_held: "Meeting held" };
 
 export function RemoteAccount({ id }: { id: string }) {
   const [d, setD] = useState<Data | null>(null);
@@ -154,7 +153,7 @@ export function RemoteAccount({ id }: { id: string }) {
                         {i.channel === "video" ? "Video call" : "Phone call"}{i.label ? ` · ${i.label}` : ""}{i.dealId ? ` · ${dealName.get(i.dealId) ?? "a deal"}` : ""}
                       </Link>
                     ) : i.kind === "activity" ? (
-                      <Link href={`/dashboard/remote-sales/pipeline?p=${i.dealId}`} className="text-primary hover:underline">{ACTIVITY_WORD[i.what] ?? "Activity"} · {dealName.get(i.dealId) ?? "A deal"} <span className="text-muted">· from {i.source}</span></Link>
+                      <Link href={`/dashboard/remote-sales/pipeline?p=${i.dealId}`} className="text-primary hover:underline">{activityWord(i.what)} · {dealName.get(i.dealId) ?? "A deal"} <span className="text-muted">· from {i.source}</span></Link>
                     ) : i.kind === "task" ? (
                       <Link href={`/dashboard/remote-sales/pipeline?p=${i.dealId}`} className={i.done ? "text-muted line-through hover:underline" : "text-primary hover:underline"}>To-do: {i.title}</Link>
                     ) : (

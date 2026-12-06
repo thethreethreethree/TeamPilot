@@ -21,7 +21,8 @@ import { CATEGORY_REASONS, DEAL_CATEGORIES, categoryValue } from "@/lib/coach/re
 export const maxDuration = 90;
 /**
  * /api/coach/remote/prospects/:pid — one prospect in the Remote Sales pipeline (Macro Mode, 0303).
- *   GET  → { prospect, history, calls, todos }
+ *   GET  → { prospect, history, calls, todos, activities } — activities: emails, messages and meetings other tools logged
+ *          on the deal (0438, F4.7), newest 100, facts only
  *   POST { action: "set", kind, value }   — a new fact (stage/amount/next call/name/organization/source/expected close date, 0320) as an EVENT (§3.1)
  *        { action: "link", sessionId }    — this call belongs to this prospect (last call date is derived from links)
  *        { action: "todo", title, due }   — a to-do, created as a Task assigned to the prospect's rep
@@ -101,14 +102,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     db = admin as unknown as typeof db;
     readOnly = true;
   }
-  const [ev, calls, links, cat] = await Promise.all([
+  const [ev, calls, links, cat, acts] = await Promise.all([
     db.from("remote_prospect_events").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(100),
     db.from("remote_prospect_calls").select("session_id, created_at").eq("prospect_id", pid),
     db.from("remote_prospect_tasks").select("task_id").eq("prospect_id", pid),
     // Revenue Phase 13b (0412): the deal's current forecast category, read on its own (the history window is 100 events).
     db.from("remote_prospect_events").select("value, created_at").eq("prospect_id", pid).eq("kind", "forecast_category").order("id", { ascending: false }).limit(1),
+    // 0438 (F4.7): logged by other tools through the API; pinned to the company too, for the co-owner (service-role) read.
+    db.from("deal_activities").select("kind, occurred_at, source").eq("company_id", ctx.companyId).eq("prospect_id", pid).order("occurred_at", { ascending: false }).limit(100),
   ]);
-  if (ev.error || calls.error || links.error || cat.error) return NextResponse.json({ error: "Couldn't load this prospect." }, { status: 500 });
+  if (ev.error || calls.error || links.error || cat.error || acts.error) return NextResponse.json({ error: "Couldn't load this prospect." }, { status: 500 });
   const forecastCategory = categoryValue((cat.data?.[0] as { value?: unknown } | undefined)?.value);
   let sessionIds = ((calls.data ?? []) as Array<{ session_id: string }>).map((c) => c.session_id);
   if (readOnly && sessionIds.length) {
@@ -193,6 +196,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     todos: ((tasks.data ?? []) as Array<{ id: string; title: string; status: string | null; due_date: string | null }>)
       .map((t) => ({ id: String(t.id), title: t.title, due: t.due_date, status: t.status ?? "To Do", done: isTaskClosed(t.status) }))
       .sort((a, b) => Number(a.done) - Number(b.done) || (a.due ?? "9999").localeCompare(b.due ?? "9999")),
+    activities: ((acts.data ?? []) as Array<{ kind: string; occurred_at: string; source: string }>).map((a) => ({ kind: a.kind, at: a.occurred_at, source: a.source })),
   });
 }
 

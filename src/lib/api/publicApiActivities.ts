@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { ACTIVITY_KINDS } from "@/lib/coach/remote/dealActivities";
 import { recordApiUsage, type ApiCaller } from "./publicApi";
 
 /**
@@ -14,7 +15,6 @@ import { recordApiUsage, type ApiCaller } from "./publicApi";
  * ahead is refused (a mistake, not a plan — future meetings go to /api/v1/meetings). Pinned to the key's company; an
  * unknown deal is 404. Made by the key's maker.
  */
-export const ACTIVITY_KINDS = ["email_sent", "email_received", "message_sent", "message_received", "meeting_held"] as const;
 const Body = z.object({
   dealId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
   kind: z.enum(ACTIVITY_KINDS),
