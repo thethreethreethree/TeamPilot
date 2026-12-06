@@ -74,3 +74,6 @@ See `EVIDENCE.md` for every migrated file with a fact read from inside it.
   `npm test` now writes Expo's default file first if it is missing (`scripts/ensure-expo-env.mjs`). Checked as a
   fresh clone (no `expo-env.d.ts`, `.expo/`, `.env.local`): exit 0, 1604/1604, and the written file is byte-identical
   to Expo's.
+- 2026-12-06: Gong F30.9 — the app only runs on a phone with a passcode (`src/components/passcode-gate.tsx`, rule in
+  `src/lib/device-lock.ts`, module `expo-local-authentication` ~57.0.3 — a native module, so it needs a new build).
+  The iOS simulator always reports a passcode, so the block screen never shows there on its own.

@@ -667,6 +667,14 @@ what it needs:
 - [ ] 2026-11-27 · gong-gaps · OTHER REPO / LATER: F30.7 / F30.9 / F6.5 mobile app (separate repo); F1.4 mixed sign-in
       methods (after F1.2 is live); F1.8 several emails per person; F33.3 muting numbers in the audio (transcripts are
       already redacted).
+      2026-12-06: the phone app is no longer a separate repo — it moved into mobile/ios-app on main (6dfa030), so its
+      rows are buildable here. F30.9 DONE: the app refuses to run on a phone with no passcode (src/lib/device-lock.ts,
+      src/components/passcode-gate.tsx; wraps sign-in too; re-checks on return from Settings; a failed check lets the rep
+      in rather than locking everyone out on a bug). Seen in a Release build on the iPhone 18 Pro simulator: opens
+      normally, and the block screen as a rep would see it (forced in a throwaway build). The simulator always reports a
+      passcode, so the real "no passcode" branch on a phone is covered by unit tests only — founder check: on an iPhone
+      with the passcode off, the app should show "Set a passcode on this iPhone…". F6.5 (lock-screen Live Activity) and
+      the rest of F30.7 stay open.
 
 ## Filed by Engage E7–E9 (2026-11-27)
 

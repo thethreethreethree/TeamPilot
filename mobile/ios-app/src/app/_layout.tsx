@@ -19,6 +19,7 @@ import {
 } from '@expo-google-fonts/inter';
 
 import { AuthProvider, useAuth } from '@/lib/auth-context';
+import { PasscodeGate } from '@/components/passcode-gate';
 import { installUncaughtHandlers, startCrashReporting } from '@/lib/crash-init';
 
 // Hold the native splash until the fonts are ready, so text never flashes in the
@@ -116,9 +117,12 @@ export default function RootLayout() {
         {/* The status bar paints outside the React tree, so it takes a value,
             not a class. "light" is the CONTENT colour, for our matte-black ground. */}
         <StatusBar style="light" />
+        {/* Outside AuthProvider on purpose: a phone with no passcode is stopped before sign-in too (F30.9). */}
+        <PasscodeGate>
         <AuthProvider>
           <AuthGate />
         </AuthProvider>
+        </PasscodeGate>
       </View>
     </SafeAreaProvider>
     </GestureHandlerRootView>
