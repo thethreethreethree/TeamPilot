@@ -592,7 +592,7 @@ type AgentAction = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } |
 type ContactRole = "decision_maker" | "champion" | "user";
 const ROLE_WORD: Record<ContactRole, string> = { decision_maker: "decision maker", champion: "champion", user: "user" };
 type AgentTrigger = { kind?: string; status?: string; label?: string; tracker_id?: string; days?: number };
-type AgentRow = { id: string; name: string; trigger: AgentTrigger; actions: AgentAction[]; enabled: boolean };
+type AgentRow = { id: string; name: string; trigger: AgentTrigger; actions: AgentAction[]; enabled: boolean; trigger_stage_label_now?: string | null };
 type RunRow = { id: number; agent_id: string; prospect_id: string | null; test: boolean; ok: boolean; skipped: string | null; results: Array<{ kind: string; ok: boolean; detail: string }>; created_at: string };
 const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal brief" : a.kind === "playbook" ? "read the playbook from the deal's calls" : a.kind === "notify" ? (a.to === "rep" ? "notify the deal's rep" : "notify me") : a.kind === "todo" ? `add the to-do “${a.title}”${a.due_days ? ` due in ${a.due_days} days` : ""}` : a.kind === "add_to_flow" ? `add the deal's ${a.role ? `${ROLE_WORD[a.role]} ` : ""}contacts to a flow` : "send an agent.ran webhook");
 
@@ -692,7 +692,7 @@ function Agents() {
               </div>
               <p className="mt-1 text-secondary">
                 {a.trigger.kind === "call_linked" ? <>When a call is added to a deal: {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "next_call_tomorrow" ? <>The day before an open deal&apos;s booked call, or that morning if it was booked after the night&apos;s check (once per deal and date): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "deal_gone_quiet" ? <>When an open deal goes quiet — no call within your company&apos;s gone-quiet limit ({QUIET_DAYS} days unless changed under the board&apos;s Warning limits), or none after {NEW_GRACE_DAYS} days in the pipeline (checked each night, once per quiet spell): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "close_date_near" ? <>When an open deal&apos;s close date is {a.trigger.days} day{a.trigger.days === 1 ? "" : "s"} away (checked each night): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "tracker_heard" ? <>When a tracker{trackerName(a.trigger.tracker_id) ? ` (“${trackerName(a.trigger.tracker_id)}”)` : ""} is first heard on a deal&apos;s call: {a.actions.map(ACTION_WORD).join(", then ")}.</> : <>
-                When a deal {a.trigger.label ? `reaches “${a.trigger.label}”` : ""}{a.trigger.label && a.trigger.status ? " and " : ""}{a.trigger.status ? (a.trigger.status === "won" ? "is won" : a.trigger.status === "lost" ? "is lost" : "is open") : ""}: {a.actions.map(ACTION_WORD).join(", then ")}.</>}
+                When a deal {a.trigger.label ? `reaches “${a.trigger_stage_label_now ?? a.trigger.label}”` : ""}{a.trigger.label && a.trigger.status ? " and " : ""}{a.trigger.status ? (a.trigger.status === "won" ? "is won" : a.trigger.status === "lost" ? "is lost" : "is open") : ""}: {a.actions.map(ACTION_WORD).join(", then ")}.</>}
               </p>
               <ul className="mt-1 space-y-0.5">
                 {data.runs.filter((r) => r.agent_id === a.id).slice(0, 5).map((r) => (

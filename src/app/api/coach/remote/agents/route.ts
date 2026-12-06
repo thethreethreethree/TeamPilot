@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
   const [agents, runs] = await Promise.all([
-    db.from("agents").select("id, name, owner_id, trigger, actions, enabled, created_at").is("retired_at", null).order("created_at", { ascending: false }).limit(100),
+    db.from("agents").select("id, name, owner_id, trigger, actions, enabled, created_at, trigger_stage_label_now").is("retired_at", null).order("created_at", { ascending: false }).limit(100),
     db.from("agent_runs").select("id, agent_id, prospect_id, test, ok, skipped, results, created_at").order("id", { ascending: false }).limit(100),
   ]);
   if (agents.error || runs.error) {

@@ -15,6 +15,26 @@ afterEach(() => {
 });
 
 describe("Engage → Agents", () => {
+  // 0451: an agent set on "Proposal" keeps firing after the stage is renamed (0450); the list names it as it is now.
+  it("names a stage trigger by the stage's name today, else as written", async () => {
+    const agents = [
+      { id: "a1", name: "Renamed", trigger: { kind: "deal_stage", label: "Proposal" }, actions: [{ kind: "notify", to: "rep" }], enabled: true, trigger_stage_label_now: "Offer" },
+      { id: "a2", name: "Plain", trigger: { kind: "deal_stage", label: "Demo" }, actions: [{ kind: "notify", to: "rep" }], enabled: true },
+    ];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const u = String(url);
+      if (u.includes("/on-demand-agents")) return new Response(JSON.stringify({ agents: [] }));
+      if (u.includes("/agents")) return new Response(JSON.stringify({ agents, runs: [] }));
+      if (u.includes("/trackers")) return new Response(JSON.stringify({ trackers: [] }));
+      if (u.includes("/prospects")) return new Response(JSON.stringify({ prospects: [] }));
+      return new Response(JSON.stringify({ items: [], outcomes: [], flows: [], viewerId: "me" }));
+    }));
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/When a deal reaches “Offer”/)).toBeTruthy();
+    expect(screen.queryByText(/reaches “Proposal”/)).toBeNull();
+    expect(screen.getByText(/When a deal reaches “Demo”/)).toBeTruthy();
+  });
   it("saves a close-date agent with its days", async () => {
     const posts: Array<Record<string, unknown>> = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
