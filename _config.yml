@@ -1,0 +1,18 @@
+# GitHub Pages (Jekyll) configuration — added 2026-12-06. This repository had none, so Pages ran with Jekyll's defaults.
+#
+# Why: after the phone app moved into mobile/ios-app (commit 6dfa030), every "pages build and deployment" run failed.
+# The build log stops on mobile/ios-app/design-governance/templates/DESIGN-CONTRACT.template.md, whose front matter is
+# a fill-in template (`date: <YYYY-MM-DD>`); Jekyll parses every front-matter `date` and aborts on one it cannot read.
+# Only two files in the repository have such a date, both that template (checked 2026-12-06). The template is correct
+# as a template, so the app's folder is kept out of the Pages build instead of the template being changed.
+#
+# Setting `exclude` replaces Jekyll 3.10's default list, so the defaults are repeated here unchanged.
+exclude:
+  - Gemfile
+  - Gemfile.lock
+  - node_modules
+  - vendor/bundle/
+  - vendor/cache/
+  - vendor/gems/
+  - vendor/ruby/
+  - mobile
