@@ -39,6 +39,12 @@ create or replace rule training_scenario_stages_no_update as on update to public
 create or replace rule training_scenario_stages_no_delete as on delete to public.training_scenario_stages do instead nothing;
 
 -- The tags in force: the latest event per (scenario, stage key) that is "on". security_invoker: the caller's RLS applies.
+-- RE-RUN GUARD (added 2026-12-06, A12; the 0149 pattern). Later migrations (0447, 0448) widen this view, and
+-- `create or replace` cannot remove a column, so replaying this file after them failed ("cannot drop columns from view")
+-- and CI's migration audit was red from 23 November on. Dropping first makes the replay apply; the later migrations then
+-- widen it again in order. Running THIS FILE ALONE by hand on a migrated database narrows public.training_scenario_stages_current until
+-- those later files are re-run too. No cascade: if anything ever depends on it, the drop fails loudly instead.
+drop view if exists public.training_scenario_stages_current;
 create or replace view public.training_scenario_stages_current with (security_invoker = true) as
 select company_id, scenario_id, stage_key, stage_label, set_by, created_at
 from (

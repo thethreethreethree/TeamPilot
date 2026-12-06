@@ -28,6 +28,12 @@ create or replace function public.rss_valid_stage_list(p jsonb) returns boolean
      and exists (select 1 from jsonb_array_elements(p) s where s ->> 'kind' = 'open')
 $$;
 
+-- RE-RUN GUARD (added 2026-12-06, A12; the 0149 pattern). Later migrations (0375, 0446) widen this function, and
+-- `create or replace` cannot remove a returned column, so replaying this file after them failed ("cannot change return type of existing function")
+-- and CI's migration audit was red from 23 November on. Dropping first makes the replay apply; the later migrations then
+-- widen it again in order. Running THIS FILE ALONE by hand on a migrated database narrows public.rss_deal_signals until
+-- those later files are re-run too. No cascade: if anything ever depends on it, the drop fails loudly instead.
+drop function if exists public.rss_deal_signals(uuid[]);
 create or replace function public.rss_deal_signals(p_ids uuid[])
 returns table (prospect_id uuid, last_two_way_at timestamptz, pricing_mentioned boolean, stage_entered_at timestamptz, contacts jsonb)
   language sql stable security invoker set search_path = public as $$

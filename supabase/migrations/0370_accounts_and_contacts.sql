@@ -250,12 +250,22 @@ select a.id, a.company_id, a.created_by, a.created_at,
 from accounts a;
 grant select on public.accounts_current to authenticated, service_role;
 
+-- RE-RUN GUARD (added 2026-12-06, A12). 0377 widens this view with `email` and `phone`, and `create or replace`
+-- cannot remove a column, so replaying this file after it failed ("cannot drop columns from view"). Skipped exactly
+-- when `email` already exists — which only 0377 can have added — so a first apply always runs it, unchanged.
+do $rerun$ begin
+  if not exists (select 1 from information_schema.columns
+                 where table_schema = 'public' and table_name = 'contacts_current' and column_name = 'email') then
+    execute $view$
 create or replace view public.contacts_current with (security_invoker = true) as
 select c.id, c.company_id, c.created_by, c.created_at,
        (select e.value ->> 'text' from contact_events e where e.contact_id = c.id and e.kind = 'name' order by e.id desc limit 1) as name,
        (select e.value ->> 'text' from contact_events e where e.contact_id = c.id and e.kind = 'title' order by e.id desc limit 1) as title,
        (select nullif(e.value ->> 'account_id', '')::uuid from contact_events e where e.contact_id = c.id and e.kind = 'account' order by e.id desc limit 1) as account_id
-from contacts c;
+from contacts c
+$view$;
+  end if;
+end $rerun$;
 grant select on public.contacts_current to authenticated, service_role;
 
 -- The current contacts of each deal and each call: the latest row per pair, minus the removed ones.
@@ -270,6 +280,15 @@ from call_contacts cc order by cc.session_id, cc.contact_id, cc.id desc;
 grant select on public.call_contacts_current to authenticated, service_role;
 
 -- 0325's view, column for column, plus `account_id` last.
+-- RE-RUN GUARD (added 2026-12-06, A12). 0439 widens this view with `last_reply_at`, and `create or replace` cannot remove a
+-- column, so replaying this file after it failed ("cannot drop columns from view") and CI's migration audit was red
+-- from 23 November on. The view can't be dropped first: policy accounts_select (0370/0381) depends on it. So the
+-- definition below is skipped exactly when `last_reply_at` already exists — which only a later migration can have added, so
+-- a first apply always runs it, unchanged.
+do $rerun$ begin
+  if not exists (select 1 from information_schema.columns
+                 where table_schema = 'public' and table_name = 'remote_prospects_current' and column_name = 'last_reply_at') then
+    execute $view$
 create or replace view public.remote_prospects_current with (security_invoker = true) as
 select
   p.id, p.company_id, p.rep_id, p.created_at,
@@ -285,7 +304,10 @@ select
   (select e.value ->> 'date' from remote_prospect_events e where e.prospect_id = p.id and e.kind = 'close_date' order by e.id desc limit 1) as close_date,
   (select e.value ->> 'time' from remote_prospect_events e where e.prospect_id = p.id and e.kind = 'next_call' order by e.id desc limit 1) as next_call_time,
   (select nullif(e.value ->> 'account_id', '')::uuid from remote_prospect_events e where e.prospect_id = p.id and e.kind = 'account' order by e.id desc limit 1) as account_id
-from remote_prospects p;
+from remote_prospects p
+$view$;
+  end if;
+end $rerun$;
 grant select on public.remote_prospects_current to authenticated, service_role;
 
 -- 8. Find or make an account, rename one (service role only; the route checks the caller first) -----------------------

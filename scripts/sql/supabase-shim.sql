@@ -42,6 +42,15 @@ create table if not exists auth.users (
 
 -- storage.buckets — the columns matter: four migrations set file_size_limit and
 -- allowed_mime_types, and omitting them is what made the first run of this script fail.
+-- auth.sessions — Supabase's one row per sign-in. Added 2026-12-06: 0327 (rss_sign_in_times) reads it, and its absence
+-- here made that migration CANNOT APPLY in CI from 23 November on. Only the columns migrations name.
+create table if not exists auth.sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users(id) on delete cascade,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
+);
+
 create table if not exists storage.buckets (
   id text primary key,
   name text,
@@ -73,7 +82,15 @@ do $shim$ begin
   if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
   if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin bypassrls; end if;
   if not exists (select 1 from pg_roles where rolname = 'supabase_auth_admin') then create role supabase_auth_admin nologin; end if;
+  -- PostgREST's login role. 0315 sets its pgrst.db_pre_request; added 2026-12-06 (that migration was CANNOT APPLY here).
+  if not exists (select 1 from pg_roles where rolname = 'authenticator') then create role authenticator noinherit login; end if;
 end $shim$;
+
+-- Schema auth is usable by the API roles, as on Supabase (production read 2026-12-06: anon, authenticated and
+-- service_role all have USAGE on auth and EXECUTE on auth.jwt()/auth.uid()). Without it, any policy calling auth.jwt()
+-- — every policy behind 0309's rss_mfa_ok — fails as "permission denied for schema auth" before the rule is judged,
+-- which is how the 0267 and 0269 RLS probes failed in CI from 23 November on.
+grant usage on schema auth to anon, authenticated, service_role;
 
 -- The JWT helpers. Every RLS policy in the repo routes through auth.uid(); these read the same
 -- GUCs PostgREST sets, so a policy can be exercised by setting request.jwt.claim.sub.

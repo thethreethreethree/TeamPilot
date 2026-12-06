@@ -172,6 +172,15 @@ create or replace rule remote_prospect_tasks_no_delete as on delete to public.re
 
 -- The current state of each prospect, derived from its events (§3.1) — never stored. security_invoker: the caller's
 -- RLS on every table applies.
+-- RE-RUN GUARD (added 2026-12-06, A12). 0313 widens this view with `source`, and `create or replace` cannot remove a
+-- column, so replaying this file after it failed ("cannot drop columns from view") and CI's migration audit was red
+-- from 23 November on. The view can't be dropped first: policy accounts_select (0370/0381) depends on it. So the
+-- definition below is skipped exactly when `source` already exists — which only a later migration can have added, so
+-- a first apply always runs it, unchanged.
+do $rerun$ begin
+  if not exists (select 1 from information_schema.columns
+                 where table_schema = 'public' and table_name = 'remote_prospects_current' and column_name = 'source') then
+    execute $view$
 create or replace view public.remote_prospects_current with (security_invoker = true) as
 select
   p.id, p.company_id, p.rep_id, p.created_at,
@@ -183,7 +192,10 @@ select
   (select e.value ->> 'date' from remote_prospect_events e where e.prospect_id = p.id and e.kind = 'next_call' order by e.id desc limit 1) as next_call_date,
   (select max(s.started_at) from remote_prospect_calls c join coaching_sessions s on s.id = c.session_id where c.prospect_id = p.id) as last_call_at,
   (select count(*) from remote_prospect_calls c where c.prospect_id = p.id) as call_count
-from remote_prospects p;
+from remote_prospects p
+$view$;
+  end if;
+end $rerun$;
 grant select on public.remote_prospects_current to authenticated, service_role;
 
 -- 5. Follow-up drafts and the daily brain dump ------------------------------------------------------------------
