@@ -4,13 +4,14 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { applyAction, FlowError, replayEnrolment, type Activity, type EnrolAction, type Step } from "@/lib/coach/remote/engage/flows";
 import { optedOutContacts } from "@/lib/coach/remote/engage/optOut";
+import { isOnDeal } from "@/lib/coach/remote/engage/onDeal";
 import { recordApiUsage, type ApiCaller } from "./publicApi";
 
 /**
  * POST /api/v1/flows (0433; Engage plan E25; Gong F24.7) — a key with the "flows" scope:
  *   { action: "assign", flowId, dealId, contactId } → { id } — the contact goes into a COMPANY flow (the ones GET lists)
- *     as the deal's rep, made by the key's maker. 409 if they asked not to be contacted (optOut.ts, the app's rule) or
- *     are already in it; 404 for a flow, deal or contact the company doesn't have (one answer: no probing).
+ *     as the deal's rep, made by the key's maker. 409 if they asked not to be contacted (optOut.ts, the app's rule), aren't
+ *     on that deal now (onDeal.ts), or are already in it; 404 for a flow, deal or contact the company doesn't have (one answer: no probing).
  *   { action: "unassign", enrolmentId } → { ok } — a 'remove' activity appended at the current step (the app's replay
  *     decides; an enrolment that has ended is 409).
  * Every read and write is pinned to the key's company (service role). Nothing is sent to the customer.
@@ -47,6 +48,10 @@ export async function writeFlows(req: Request, caller: ApiCaller): Promise<NextR
     ]);
     if (flow.error || deal.error || contact.error) return done({ error: "Couldn't read the flow, deal or contact." }, 500);
     if (!flow.data || !deal.data || !contact.data) return done({ error: "No such live company flow, deal or contact." }, 404);
+    // E38: only someone on that deal now — the app route's and the agent's rule (onDeal.ts).
+    const on = await isOnDeal(admin, co, body.dealId, body.contactId);
+    if (on === "failed") return done({ error: "Couldn't check who is on the deal." }, 500);
+    if (!on) return done({ error: "That contact isn't on that deal; add them to the deal first." }, 409);
     const out = await optedOutContacts(admin, co, [body.contactId]);
     if (out === "failed") return done({ error: "Couldn't check this person's history." }, 500);
     if (out.has(body.contactId)) return done({ error: "This person asked not to be contacted, so they can't be added to a flow." }, 409);

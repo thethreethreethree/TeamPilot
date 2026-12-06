@@ -10,12 +10,14 @@ import { DEFAULT_OUTCOMES, outcomeAction, replayEnrolment, applyAction, FlowErro
 import { managerEmails } from "@/lib/coach/remote/engage/managerEmail";
 import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
 import { optedOutContacts } from "@/lib/coach/remote/engage/optOut";
+import { isOnDeal } from "@/lib/coach/remote/engage/onDeal";
 
 /**
  * /api/coach/remote/engage/enrolments — people in flows and their steps (plan E1, 0377; Gong F26.3 to-dos, F25.7–F25.9).
  *   GET ?scope=mine|team|<repId>&prospectId= → { items } — every enrolment the caller can see, at its current step.
  *   POST { action: "enrol", flowId, prospectId, contactId } — the deal's rep becomes the enrolment's rep. Refused when
- *        the contact asked not to be contacted on any flow (an opt-out ends all outreach, plan E2).
+ *        the contact asked not to be contacted on any flow (an opt-out ends all outreach, plan E2), or isn't on the deal
+ *        now (E38, onDeal.ts).
  *   POST { action: "step", enrolmentId, kind, outcome?, note? } — done / skipped / paused / resumed / removed / replied /
  *        meeting booked / opted out. A call step needs an outcome (F25.9); "Meeting booked" and "Asked not to be
  *        contacted" carry their effect on the enrolment (outcomeAction). The replay decides whether it applies.
@@ -63,6 +65,10 @@ export async function POST(req: NextRequest) {
   if (body.action === "enrol") {
     const { data: deal } = await db.from("remote_prospects").select("id, rep_id, company_id").eq("id", body.prospectId).maybeSingle();
     if (!deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
+    // E38: only someone on this deal now (the agent's rule, 0432; onDeal.ts).
+    const on = await isOnDeal(createAdminClient(), ctx.companyId, body.prospectId, body.contactId);
+    if (on === "failed") return NextResponse.json({ error: "Couldn't check who is on this deal." }, { status: 500 });
+    if (!on) return NextResponse.json({ error: "They're not on this deal — add them to the deal first." }, { status: 409 });
     // An opt-out anywhere ends all outreach to this person — the one rule every enrol path uses (optOut.ts, 0432).
     const out = await optedOutContacts(createAdminClient(), ctx.companyId, [body.contactId]);
     if (out === "failed") return NextResponse.json({ error: "Couldn't check this person's history." }, { status: 500 });

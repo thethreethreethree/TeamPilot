@@ -12,6 +12,8 @@ const st = vi.hoisted(() => ({
   steps: [{ kind: "call", delay: { amount: 0, unit: "business_days" }, title: "Call" }, { kind: "email", delay: { amount: 1, unit: "business_days" }, title: "Mail" }] as unknown,
   acts: [] as unknown[],
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
+  link: { role: "champion" } as unknown,
+  linkErr: false,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -21,7 +23,7 @@ vi.mock("@/lib/coach/remote/engage/today", () => ({ listEngage: vi.fn(async () =
 const q = (table: string) => {
   const b: Record<string, unknown> = {};
   for (const m of ["select", "eq", "in", "order", "limit"]) b[m] = () => b;
-  b.maybeSingle = async () => ({ data: table === "remote_prospects" ? st.deal : table === "engage_enrolments" ? st.enrolment : table === "engage_flows" ? { steps: st.steps } : null, error: null });
+  b.maybeSingle = async () => table === "deal_contacts_current" ? (st.linkErr ? { data: null, error: { message: "x" } } : { data: st.link, error: null }) : ({ data: table === "remote_prospects" ? st.deal : table === "engage_enrolments" ? st.enrolment : table === "engage_flows" ? { steps: st.steps } : null, error: null });
   b.then = (r: (v: unknown) => unknown) => r(table === "engage_enrolments" ? { data: st.theirEnrolments, error: null } : table === "engage_activities" ? { data: st.acts, error: null, count: st.optOuts } : { data: [], error: null });
   b.insert = (row: Record<string, unknown>) => {
     st.inserts.push({ table, row });
@@ -41,6 +43,8 @@ beforeEach(() => {
   st.optOuts = 0;
   st.acts = [];
   st.inserts = [];
+  st.link = { role: "champion" };
+  st.linkErr = false;
 });
 
 describe("engage enrolments", () => {
@@ -52,6 +56,15 @@ describe("engage enrolments", () => {
     st.theirEnrolments = [{ id: "old", contact_id: U }];
     st.acts = [{ enrolment_id: "old" }];
     expect((await post({ action: "enrol", flowId: U, prospectId: U, contactId: U })).status).toBe(409);
+    expect(st.inserts).toEqual([]);
+  });
+  it("E38: only someone on the deal now — taken off or never on is 409, a failed read 500, nothing written", async () => {
+    st.link = { role: "removed" };
+    expect((await post({ action: "enrol", flowId: U, prospectId: U, contactId: U })).status).toBe(409);
+    st.link = null;
+    expect((await post({ action: "enrol", flowId: U, prospectId: U, contactId: U })).status).toBe(409);
+    st.link = { role: "champion" }; st.linkErr = true;
+    expect((await post({ action: "enrol", flowId: U, prospectId: U, contactId: U })).status).toBe(500);
     expect(st.inserts).toEqual([]);
   });
   it("earlier enrolments without an opt-out don't block it", async () => {

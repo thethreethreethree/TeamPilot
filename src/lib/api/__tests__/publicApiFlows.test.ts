@@ -49,7 +49,7 @@ const assign = () => call({ action: "assign", flowId: F, dealId: D, contactId: C
 const steps = [{ kind: "call", delay: { amount: 0, unit: "business_days" }, title: "Call" }, { kind: "email", delay: { amount: 1, unit: "business_days" }, title: "Mail" }];
 beforeEach(() => {
   st.auth = { keyId: "k1", companyId: "co1", createdBy: "admin-1", scopes: ["read", "flows"] };
-  st.rows = { engage_flows: { id: F, steps }, remote_prospects: { id: D, rep_id: "rep-1" }, contacts: { id: C }, engage_enrolments: { id: E, flow_id: F, created_at: "2026-12-01T10:00:00Z" } };
+  st.rows = { engage_flows: { id: F, steps }, remote_prospects: { id: D, rep_id: "rep-1" }, contacts: { id: C }, deal_contacts_current: { role: "user" }, engage_enrolments: { id: E, flow_id: F, created_at: "2026-12-01T10:00:00Z" } };
   st.lists = {};
   st.fail = "";
   st.dupe = false;
@@ -58,6 +58,16 @@ beforeEach(() => {
 });
 
 describe("POST /api/v1/flows", () => {
+  it("E38: a contact not on that deal now (taken off, or never on) is 409; a failed read 500 — nothing added", async () => {
+    st.rows.deal_contacts_current = { role: "removed" };
+    expect((await assign()).status).toBe(409);
+    st.rows.deal_contacts_current = null;
+    expect((await assign()).status).toBe(409);
+    st.rows.deal_contacts_current = { role: "user" }; st.fail = "deal_contacts_current";
+    expect((await assign()).status).toBe(500);
+    expect(st.inserts).toEqual([]);
+    expect(st.eqs).toContainEqual(["deal_contacts_current", "company_id", "co1"]);
+  });
   it("needs the flows scope", async () => {
     st.auth = NextResponse.json({ error: "That key can't use the flows API." }, { status: 403 });
     expect((await assign()).status).toBe(403);
