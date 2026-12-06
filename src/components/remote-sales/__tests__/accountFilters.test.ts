@@ -17,3 +17,14 @@ describe("accounts list filters", () => {
     expect(applyAccountFilters(rows, { quietDays: 30, openOnly: true }, NOW).map((r) => r.id)).toEqual(["c"]);
   });
 });
+
+describe("accounts quiet filter — a logged reply counts (E36)", () => {
+  it("an account with an old call but a recent reply isn't quiet; an old reply doesn't rescue it", () => {
+    const r = [
+      { id: "x", openDeals: 1, lastCallAt: "2026-08-01T12:00:00Z", lastReplyAt: "2026-11-28T12:00:00Z" },
+      { id: "y", openDeals: 1, lastCallAt: "2026-08-01T12:00:00Z", lastReplyAt: "2026-09-01T12:00:00Z" },
+      { id: "z", openDeals: 1, lastCallAt: null, lastReplyAt: "2026-11-29T12:00:00Z" },
+    ];
+    expect(applyAccountFilters(r, { quietDays: 30 }, NOW).map((a) => a.id)).toEqual(["y"]);
+  });
+});

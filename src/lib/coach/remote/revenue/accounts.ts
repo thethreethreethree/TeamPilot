@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { lastContactAt } from "../dealRisk";
 import { fetchAllPaged } from "@/lib/supabase/paginate";
 import { rankOf, type Rank } from "./rank";
 import { activityLevel, activityScore, type Level } from "./activity";
@@ -19,6 +20,8 @@ export type AccountRow = {
   wonDeals: number;
   lostDeals: number;
   lastCallAt: string | null;
+  /** E36: the newest customer reply or meeting another tool logged on any of the account's deals (0438/0439). */
+  lastReplyAt: string | null;
   contacts: number;
   reps: string[];
   /** Revenue Phase 4 (0375; Gong F21.4): engagement over the last 90 days, from two-way calls. */
@@ -29,12 +32,12 @@ export type ContactRow = { id: string; name: string; title: string | null; rank:
 
 const CAP = 1000;
 
-type ProspectLite = { id: string; rep_id: string; account_id: string | null; status: string; amount: number | null; last_call_at: string | null; name: string | null; stage_label: string | null; close_date: string | null; created_at: string };
+type ProspectLite = { id: string; rep_id: string; account_id: string | null; status: string; amount: number | null; last_call_at: string | null; last_reply_at?: string | null; name: string | null; stage_label: string | null; close_date: string | null; created_at: string };
 
 async function visibleProspects(db: SupabaseClient, scope: { repId?: string } = {}): Promise<ProspectLite[]> {
   let q = db
     .from("remote_prospects_current")
-    .select("id, rep_id, account_id, status, amount, last_call_at, name, stage_label, close_date, created_at")
+    .select("id, rep_id, account_id, status, amount, last_call_at, last_reply_at, name, stage_label, close_date, created_at")
     .not("account_id", "is", null)
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
@@ -86,7 +89,9 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
   const accounts = rows.map((a) => {
     const mine = deals.filter((d) => d.account_id === a.id);
     const open = mine.filter((d) => d.status === "open");
-    const lastCall = mine.map((d) => d.last_call_at).filter((x): x is string => !!x).sort().at(-1) ?? null;
+    const latest = (xs: Array<string | null | undefined>) => xs.filter((x): x is string => !!x).sort((x, y) => Date.parse(x) - Date.parse(y)).at(-1) ?? null;
+    const lastCall = latest(mine.map((d) => d.last_call_at));
+    const lastReply = latest(mine.map((d) => d.last_reply_at));
     return {
       id: a.id,
       name: a.name ?? "(no name)",
@@ -96,6 +101,7 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
       wonDeals: mine.filter((d) => d.status === "won").length,
       lostDeals: mine.filter((d) => d.status === "lost").length,
       lastCallAt: lastCall,
+      lastReplyAt: lastReply,
       contacts: contactCount.get(a.id) ?? 0,
       reps: [...new Set(mine.map((d) => d.rep_id))],
       activity: (() => {
@@ -105,7 +111,9 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
       })(),
     };
   });
-  accounts.sort((x, y) => (y.lastCallAt ?? y.createdAt).localeCompare(x.lastCallAt ?? x.createdAt));
+  // Most recent contact first — a call, or a reply/meeting another tool logged (E36; the deals' quiet rule, E29).
+  const contact = (a: AccountRow) => lastContactAt({ lastCallAt: a.lastCallAt, lastReplyAt: a.lastReplyAt }) ?? a.createdAt;
+  accounts.sort((x, y) => Date.parse(contact(y)) - Date.parse(contact(x)));
   return { accounts, capped: (accs ?? []).length >= CAP || deals.length >= CAP };
 }
 

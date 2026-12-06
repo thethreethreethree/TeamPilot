@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Building2, Loader2, Search } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { nearMatches } from "@/lib/coach/remote/revenue/accountMatch";
+import { lastContactAt } from "@/lib/coach/remote/dealRisk";
 
 /**
  * Remote Sales → Accounts (revenue Phase 1, 0370; Gong F21.1 account boards). Every account the caller can see: their
@@ -17,14 +18,15 @@ import { nearMatches } from "@/lib/coach/remote/revenue/accountMatch";
 type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; openOnly?: boolean; quietDays?: number };
 const DAY_MS = 86_400_000;
 /** The rows a tab's filters keep (pure; the list's own fields). */
-export function applyAccountFilters<T extends { openDeals: number; lastCallAt: string | null; activity?: { level: string } }>(rows: T[], f: Filters, now = Date.now()): T[] {
-  return rows.filter((a) =>
-    (!f.activity || a.activity?.level === f.activity) &&
-    (!f.openOnly || a.openDeals > 0) &&
-    (!f.quietDays || !a.lastCallAt || now - Date.parse(a.lastCallAt) > f.quietDays * DAY_MS),
-  );
+export function applyAccountFilters<T extends { openDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; activity?: { level: string } }>(rows: T[], f: Filters, now = Date.now()): T[] {
+  // "No call or reply in N days" (E36): the deals' quiet rule (dealRisk lastContactAt) — a logged customer reply or
+  // meeting counts as contact; never contacted counts as quiet.
+  return rows.filter((a) => {
+    const last = lastContactAt({ lastCallAt: a.lastCallAt, lastReplyAt: a.lastReplyAt ?? null });
+    return (!f.activity || a.activity?.level === f.activity) && (!f.openOnly || a.openDeals > 0) && (!f.quietDays || !last || now - Date.parse(last) > f.quietDays * DAY_MS);
+  });
 }
-type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number } };
+type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number } };
 const LEVEL_WORD = { high: "High", medium: "Medium", low: "Low", inactive: "Inactive" } as const;
 
 const money = (n: number) => (n ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : "—");
@@ -125,11 +127,11 @@ export function RemoteAccounts() {
           <option value="low">Low</option>
           <option value="inactive">Inactive</option>
         </select>
-        <select value={f.quietDays ?? ""} onChange={(e) => setF({ ...f, quietDays: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} aria-label="Last call" className="rounded-lg border border-default bg-base px-1.5 py-1 text-primary">
-          <option value="">Any last call</option>
-          <option value="30">No call in 30 days</option>
-          <option value="60">No call in 60 days</option>
-          <option value="90">No call in 90 days</option>
+        <select value={f.quietDays ?? ""} onChange={(e) => setF({ ...f, quietDays: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} aria-label="Last contact" className="rounded-lg border border-default bg-base px-1.5 py-1 text-primary">
+          <option value="">Any last contact</option>
+          <option value="30">No call or reply in 30 days</option>
+          <option value="60">No call or reply in 60 days</option>
+          <option value="90">No call or reply in 90 days</option>
         </select>
         <label className="inline-flex items-center gap-1 text-secondary"><input type="checkbox" checked={!!f.openOnly} onChange={(e) => setF({ ...f, openOnly: e.currentTarget.checked || undefined })} /> Open deals only</label>
         <input value={viewName} onChange={(e) => setViewName(e.currentTarget.value)} maxLength={40} placeholder="Name this tab" aria-label="Tab name" className="w-32 rounded-lg border border-default bg-base px-2 py-1 text-primary" />
@@ -191,7 +193,7 @@ export function RemoteAccounts() {
                   <td className="px-3 py-2 text-right tabular-nums text-primary">{a.openDeals}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-primary">{money(a.openAmount)}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-secondary">{a.wonDeals} · {a.lostDeals}</td>
-                  <td className="px-3 py-2 text-secondary">{day(a.lastCallAt)}</td>
+                  <td className="px-3 py-2 text-secondary">{day(a.lastCallAt)}{a.lastReplyAt && (!a.lastCallAt || Date.parse(a.lastReplyAt) > Date.parse(a.lastCallAt)) ? <span className="text-muted"> · replied {day(a.lastReplyAt)}</span> : null}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-secondary">{a.contacts}</td>
                   <td className="px-3 py-2">
                     {a.activity && (
