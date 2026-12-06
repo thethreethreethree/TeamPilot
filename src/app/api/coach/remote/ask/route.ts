@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { askCoach, askCoachDeep, DEEP_BATCH, DEEP_MAX, listChats } from "@/lib/coach/remote/askCoach";
+import { loadDealRecord } from "@/lib/coach/remote/revenue/dealRecord";
 
 /**
  * /api/coach/remote/ask — Ask Coach across calls, and your saved chats (RSS Phase 6, Gong F13.8, F13.13; 0281).
@@ -11,6 +12,9 @@ import { askCoach, askCoachDeep, DEEP_BATCH, DEEP_MAX, listChats } from "@/lib/c
  *   POST { sessionIds (1-10), question, chatId? } → { answer, chatId, citations } | { answer: null, suppressed }.
  *   POST { deep: true, sessionIds (11-50), question } → { answer, citations, batches } (E18; not saved; 3 a minute).
  * Every call is opened through the caller's client inside askCoach (RLS + the 0273 tree); sales calls only.
+ * Revenue R25a: `prospectId` adds that deal's record (dealRecord.ts: where it stands, its changes, logged emails /
+ * messages / meetings, to-dos, the team's playbook notes), read through the same client. A record the caller can't
+ * see (a split co-owner) is left out and said: `recordIncluded: false`. A failed read stops before any AI call.
  */
 // A deep question is up to six AI calls in a row (E18).
 export const maxDuration = 120;
@@ -30,7 +34,7 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  let body: { sessionIds?: unknown; question?: unknown; chatId?: unknown; deep?: unknown };
+  let body: { sessionIds?: unknown; question?: unknown; chatId?: unknown; deep?: unknown; prospectId?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -40,20 +44,31 @@ export async function POST(req: NextRequest) {
   if (question.length < 3 || question.length > 2000) return NextResponse.json({ error: "Ask a question (3 to 2000 characters)." }, { status: 400 });
   const sessionIds = Array.isArray(body.sessionIds) ? body.sessionIds.filter((x): x is string => typeof x === "string") : [];
   const chatId = typeof body.chatId === "string" ? body.chatId : null;
+  const db = callerScopedDb(req) ?? (await createClient());
+  // R25a: the deal's record, read as the caller, before any AI call.
+  let record: string | undefined;
+  let recordIncluded: boolean | undefined;
+  if (body.prospectId !== undefined) {
+    if (typeof body.prospectId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.prospectId)) return NextResponse.json({ error: "Which deal?" }, { status: 400 });
+    const rec = await loadDealRecord(db, body.prospectId);
+    if (rec === "failed") return NextResponse.json({ error: "Couldn't read this deal's record — try again." }, { status: 500 });
+    record = rec === "hidden" ? undefined : rec.text;
+    recordIncluded = rec !== "hidden";
+  }
   // Engage plan E18 (Gong F13.12): deep — 11 to 50 calls, 10 at a time, combined; not saved.
   if (body.deep === true) {
     if (sessionIds.length <= DEEP_BATCH || sessionIds.length > DEEP_MAX) return NextResponse.json({ error: `A deep question reads ${DEEP_BATCH + 1} to ${DEEP_MAX} calls.` }, { status: 400 });
     const deepLimited = rateLimit(req, { id: "remote-ask-deep", windowMs: 60_000, max: 3 });
     if (deepLimited) return deepLimited;
-    const r = await askCoachDeep({ db: callerScopedDb(req) ?? (await createClient()), companyId: ctx.companyId, userId: ctx.userId, sessionIds, question });
+    const r = await askCoachDeep({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, record });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
-    return NextResponse.json({ answer: r.answer, citations: r.citations, batches: r.batches, skipped: r.skipped ?? 0 });
+    return NextResponse.json({ answer: r.answer, citations: r.citations, batches: r.batches, skipped: r.skipped ?? 0, recordIncluded });
   }
   if (!chatId && (sessionIds.length < 1 || sessionIds.length > 10)) return NextResponse.json({ error: "Ask about 1 to 10 calls." }, { status: 400 });
 
-  const r = await askCoach({ db: callerScopedDb(req) ?? (await createClient()), companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, chatId });
+  const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, chatId, record });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
-  return NextResponse.json({ answer: r.answer, chatId: r.chatId, citations: r.citations });
+  return NextResponse.json({ answer: r.answer, chatId: r.chatId, citations: r.citations, recordIncluded });
 }

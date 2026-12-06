@@ -1,0 +1,63 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { NextRequest } from "next/server";
+
+/**
+ * R25a: Ask about a deal gives the coach the deal's record, read as the caller, before any AI call. A record the caller
+ * can't see is left out and said (recordIncluded: false); a failed read stops with no AI call; no prospectId = calls only.
+ */
+const st = vi.hoisted(() => ({ rec: { text: "Now: stage Proposal" } as unknown, ask: vi.fn(), deep: vi.fn(), load: vi.fn() }));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({ caller: true })) }));
+vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
+vi.mock("@/lib/coach/remote/revenue/dealRecord", () => ({ loadDealRecord: (...a: unknown[]) => (st.load(...a), Promise.resolve(st.rec)) }));
+vi.mock("@/lib/coach/remote/askCoach", () => ({
+  DEEP_BATCH: 10,
+  DEEP_MAX: 50,
+  listChats: vi.fn(),
+  askCoach: (a: unknown) => (st.ask(a), Promise.resolve({ ok: true, answer: "A.", chatId: null, citations: [], suppressed: false })),
+  askCoachDeep: (a: unknown) => (st.deep(a), Promise.resolve({ ok: true, answer: "D.", chatId: null, citations: [], suppressed: false, batches: 2, skipped: 0 })),
+}));
+import { POST } from "../route";
+const PID = "11111111-1111-4111-8111-111111111111";
+const post = (body: unknown) => POST(new NextRequest("http://x/api/coach/remote/ask", { method: "POST", body: JSON.stringify(body) }));
+beforeEach(() => {
+  st.rec = { text: "Now: stage Proposal" };
+  st.ask.mockClear();
+  st.deep.mockClear();
+  st.load.mockClear();
+});
+
+describe("ask route with a deal's record (R25a)", () => {
+  it("allowed: the record is read as the caller and given to the coach, normal and deep", async () => {
+    const j = await (await post({ question: "What's blocking?", sessionIds: ["s1"], prospectId: PID })).json();
+    expect(j.recordIncluded).toBe(true);
+    expect(st.load).toHaveBeenCalledWith({ caller: true }, PID);
+    expect(st.ask.mock.calls[0]![0]).toMatchObject({ record: "Now: stage Proposal", db: { caller: true } });
+    const ids = Array.from({ length: 12 }, (_, i) => `s${i}`);
+    const d = await (await post({ question: "What's blocking?", sessionIds: ids, deep: true, prospectId: PID })).json();
+    expect(d.recordIncluded).toBe(true);
+    expect(st.deep.mock.calls[0]![0]).toMatchObject({ record: "Now: stage Proposal" });
+  });
+  it("a deal the caller can't see: answered from the calls, and said", async () => {
+    st.rec = "hidden";
+    const j = await (await post({ question: "What's blocking?", sessionIds: ["s1"], prospectId: PID })).json();
+    expect(j.recordIncluded).toBe(false);
+    expect(st.ask.mock.calls[0]![0]).toMatchObject({ record: undefined });
+  });
+  it("refused: a failed record read stops before any AI call; a bad deal id is 400", async () => {
+    st.rec = "failed";
+    const r = await post({ question: "What's blocking?", sessionIds: ["s1"], prospectId: PID });
+    expect(r.status).toBe(500);
+    expect(st.ask).not.toHaveBeenCalled();
+    expect((await post({ question: "What's blocking?", sessionIds: ["s1"], prospectId: "nope" })).status).toBe(400);
+    expect(st.load).toHaveBeenCalledTimes(1);
+  });
+  it("no deal: calls only — nothing read, no record, no recordIncluded", async () => {
+    const j = await (await post({ question: "What's blocking?", sessionIds: ["s1"] })).json();
+    expect(st.load).not.toHaveBeenCalled();
+    expect(st.ask.mock.calls[0]![0]).toMatchObject({ record: undefined });
+    expect(j.recordIncluded).toBeUndefined();
+  });
+});

@@ -15,10 +15,15 @@ import { CitedAnswer, type Citation } from "@/components/sales-coach/CitedAnswer
  * over the same calls (/api/coach/remote/on-demand-agents, as the asker; the answer isn't saved). A failed list just
  * shows none — the Ask box still works.
  */
-export function AskCalls({ title, calls, starters = [], onDemand = false }: { title: string; calls: Array<{ sessionId: string; label: string | null }>; starters?: string[]; onDemand?: boolean }) {
+/**
+ * `dealId` (Revenue R25a): a deal's box also gives the coach the deal's record — where it stands, its changes, logged
+ * emails / messages / meetings, to-dos and the team's playbook notes (/api/coach/remote/ask `prospectId`). When the
+ * server says the record wasn't included (it isn't open to this person), the answer says so.
+ */
+export function AskCalls({ title, calls, starters = [], onDemand = false, dealId }: { title: string; calls: Array<{ sessionId: string; label: string | null }>; starters?: string[]; onDemand?: boolean; dealId?: string }) {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
-  const [answer, setAnswer] = useState<{ text: string; citations: Citation[] } | null>(null);
+  const [answer, setAnswer] = useState<{ text: string; citations: Citation[]; recordLeftOut?: boolean } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [agents, setAgents] = useState<Array<{ id: string; name: string; instruction: string }>>([]);
   const [ranAgent, setRanAgent] = useState<string | null>(null);
@@ -50,12 +55,12 @@ export function AskCalls({ title, calls, starters = [], onDemand = false }: { ti
       const askedIds = (deep && deepCalls.length > 10 ? deepCalls : asked).map((c) => c.sessionId);
       const r = agentId
         ? await fetch("/api/coach/remote/on-demand-agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run: agentId, sessionIds: asked.map((c) => c.sessionId) }) })
-        : await fetch("/api/coach/remote/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(deep && deepCalls.length > 10 ? { question: question.trim(), sessionIds: askedIds, deep: true } : { question: question.trim(), sessionIds: askedIds }) });
-      const j = (await r.json().catch(() => ({}))) as { answer?: string | null; citations?: Citation[]; error?: string; skipped?: number };
+        : await fetch("/api/coach/remote/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: question.trim(), sessionIds: askedIds, ...(deep && deepCalls.length > 10 ? { deep: true } : {}), ...(dealId ? { prospectId: dealId } : {}) }) });
+      const j = (await r.json().catch(() => ({}))) as { answer?: string | null; citations?: Citation[]; error?: string; skipped?: number; recordIncluded?: boolean };
       if (!r.ok) setErr(j.error ?? "The coach couldn't answer.");
       // Deep (E18): calls that couldn't be opened are said, not silently dropped.
       else {
-        setAnswer({ text: (j.answer ?? "The coach isn't answering on this account right now.") + (j.skipped ? `\n\n(${j.skipped} of the calls couldn't be opened and were left out.)` : ""), citations: j.citations ?? [] });
+        setAnswer({ text: (j.answer ?? "The coach isn't answering on this account right now.") + (j.skipped ? `\n\n(${j.skipped} of the calls couldn't be opened and were left out.)` : ""), citations: j.citations ?? [], recordLeftOut: !agentId && !!dealId && j.recordIncluded === false });
         // Only a real coach answer to a question can be kept (not an agent run, not "isn't answering").
         if (!agentId && j.answer) setLastAsk({ question: question.trim(), sessionIds: askedIds, text: j.answer, citations: j.citations ?? [] });
       }
@@ -77,6 +82,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false }: { ti
       <label className="block text-[11px] text-muted">
         <span className="inline-flex items-center gap-1"><Sparkles className="h-3 w-3 text-brand" aria-hidden /> {title}</span>
         {deep && unique.length > 10 ? ` (deep: ${deepCalls.length} of ${unique.length} calls, read 10 at a time)` : unique.length > asked.length ? ` (the ${asked.length} most recent of ${unique.length} calls)` : ` (${asked.length} call${asked.length === 1 ? "" : "s"})`}
+        {dealId ? " and the deal's record" : ""}
         <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={2000} placeholder="e.g. What did they say about budget?" className="mt-1 w-full rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary" />
       </label>
       <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -107,6 +113,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false }: { ti
       )}
       {err && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
       {answer && ranAgent && <p className="mt-1 text-[11px] text-muted">{ranAgent} · not saved</p>}
+      {answer?.recordLeftOut && <p className="mt-1 text-[11px] text-muted">From the calls only: this deal&apos;s record isn&apos;t open to you.</p>}
       {answer && <CitedAnswer text={answer.text} citations={answer.citations} labelFor={(c) => unique.find((x) => x.sessionId === c.sessionId)?.label ?? "call"} /* a deep answer cites calls past the newest 10 */ />}
       {answer && lastAsk && !ranAgent && <SaveAsDocument key={lastAsk.text} ask={lastAsk} />}
     </form>

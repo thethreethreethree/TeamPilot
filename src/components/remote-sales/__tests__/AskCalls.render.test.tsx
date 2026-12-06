@@ -100,4 +100,30 @@ describe("AskCalls — save as document (Phase 22b)", () => {
     expect(await screen.findByText(/isn't answering/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save as document" })).toBeNull();
   });
+  it("R25a: a deal's box sends the deal and says so; a record the person can't open is said under the answer", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => (bodies.push(JSON.parse(String(init!.body))), new Response(JSON.stringify({ answer: "Close moved.", citations: [], recordIncluded: false })))));
+    render(<AskCalls title="Ask about this deal" calls={calls.slice(0, 2)} dealId="d1" />);
+    expect(screen.getByText(/and the deal's record/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText(/budget/), { target: { value: "Why did it slip?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect(await screen.findByText(/From the calls only: this deal.s record isn.t open to you/)).toBeTruthy();
+    expect(bodies[0]).toMatchObject({ prospectId: "d1", sessionIds: ["s0", "s1"] });
+  });
+  it("R25a: included record shows no notice; an account box (no deal) sends no deal", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => (bodies.push(JSON.parse(String(init!.body))), new Response(JSON.stringify({ answer: "Close moved.", citations: [], recordIncluded: true })))));
+    render(<AskCalls title="Ask" calls={calls.slice(0, 2)} dealId="d1" />);
+    fireEvent.change(screen.getByPlaceholderText(/budget/), { target: { value: "Why did it slip?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect(await screen.findByText(/Close moved/)).toBeTruthy();
+    expect(screen.queryByText(/From the calls only/)).toBeNull();
+    cleanup();
+    render(<AskCalls title="Ask" calls={calls.slice(0, 2)} />);
+    expect(screen.queryByText(/deal's record/)).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText(/budget/), { target: { value: "Why did it slip?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await waitFor(() => expect(bodies.length).toBe(2));
+    expect(bodies[1]!.prospectId).toBeUndefined();
+  });
 });

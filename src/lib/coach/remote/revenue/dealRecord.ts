@@ -1,0 +1,109 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { fieldChanges, type HistoryEvent } from "./fieldHistory";
+import { replayNotes, type Element, type NoteEvent } from "./playbook";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+
+/**
+ * Revenue R25a (Gong #14 / F13.8, "Ask Anything over a deal — its calls, notes and events"): the deal's own record, as
+ * text for Ask Coach, read through the ASKER's client so RLS decides what they may see:
+ *   - where the deal stands now (stage, amount, close date, next call);
+ *   - its recorded changes (remote_prospect_events through fieldChanges — the same words the History tab uses);
+ *   - emails, messages and meetings other tools logged (0438: only that they happened, when, and which tool — no words
+ *     are stored, so none can be given);
+ *   - its to-dos;
+ *   - the notes people wrote on the deal's playbook (a person's note only; the AI's own earlier reads are left out, so
+ *     the coach never cites itself as evidence).
+ * Returns "hidden" when the asker's client can't see the deal (a split co-owner reads the deal panel through the
+ * service-role fallback; Ask then answers from the calls and says the record wasn't included) and "failed" on any read
+ * error — never a partial record presented as the whole.
+ */
+export const RECORD_LIMITS = { changes: 60, activities: 60, todos: 50 } as const;
+
+export type DealNow = { name: string | null; status: string | null; stage_label: string | null; amount: number | null; close_date: string | null; next_call_date: string | null };
+export type RecordInput = {
+  now: DealNow;
+  events: HistoryEvent[]; // newest first
+  activities: Array<{ kind: string; occurred_at: string; source: string }>; // newest first
+  todos: Array<{ title: string; status: string | null; due_date: string | null }>;
+  notes: Array<{ element: string; note: string; validated: boolean }>;
+};
+
+const day = (iso: string) => iso.slice(0, 10);
+const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+const ACT: Record<string, string> = {
+  email_sent: "Email sent to the customer",
+  email_received: "Email received from the customer",
+  message_sent: "Message sent to the customer",
+  message_received: "Message received from the customer",
+  meeting_held: "Meeting held",
+};
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+/** The record as plain lines, dated. Pure. */
+export function dealRecordText(r: RecordInput): string {
+  const out: string[] = [];
+  const n = r.now;
+  const stage = n.status === "won" ? "Won" : n.status === "lost" ? "Lost" : n.stage_label ? `${n.stage_label} (open)` : "Open";
+  out.push(`Now: stage ${stage}; amount ${n.amount == null ? "not set" : money(n.amount)}; close date ${n.close_date ?? "not set"}; next call ${n.next_call_date ?? "not booked"}.`);
+  const changes = fieldChanges(r.events, new Map(), { money, date: (d) => d.slice(0, 10) });
+  out.push("", "Changes (newest first):");
+  if (!changes.length) out.push("- none recorded");
+  for (const c of changes) out.push(`- ${day(c.at)}: ${c.field} ${c.from ? `changed from ${c.from} to ${c.to}` : `set to ${c.to}`}`);
+  out.push("", "Emails, messages and meetings logged by other tools (only that they happened; their words are not stored):");
+  if (!r.activities.length) out.push("- none logged");
+  for (const a of r.activities) out.push(`- ${day(a.occurred_at)}: ${ACT[a.kind] ?? a.kind} (logged by ${a.source})`);
+  out.push("", "To-dos:");
+  if (!r.todos.length) out.push("- none");
+  for (const t of r.todos) out.push(`- ${clip(t.title, 200)} (${t.status ?? "To Do"}${t.due_date ? `, due ${t.due_date}` : ""})`);
+  out.push("", "Playbook notes written by the team (a teammate's note, not the customer's words):");
+  if (!r.notes.length) out.push("- none");
+  for (const x of r.notes) out.push(`- ${x.element}${x.validated ? " (validated)" : ""}: ${clip(x.note, 1000)}`);
+  return out.join("\n");
+}
+
+type Db = SupabaseClient;
+
+export async function loadDealRecord(db: Db, pid: string): Promise<{ text: string } | "hidden" | "failed"> {
+  try {
+    const now = await db.from("remote_prospects_current").select("name, status, stage_label, amount, close_date, next_call_date").eq("id", pid).maybeSingle();
+    if (now.error) return "failed";
+    if (!now.data) return "hidden";
+    const [ev, acts, links, pb] = await Promise.all([
+      db.from("remote_prospect_events").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(RECORD_LIMITS.changes),
+      db.from("deal_activities").select("kind, occurred_at, source").eq("prospect_id", pid).order("occurred_at", { ascending: false }).order("id", { ascending: false }).limit(RECORD_LIMITS.activities),
+      db.from("remote_prospect_tasks").select("task_id").eq("prospect_id", pid).order("id", { ascending: false }).limit(RECORD_LIMITS.todos),
+      db.from("deal_playbook_current").select("id, elements").maybeSingle(),
+    ]);
+    if (ev.error || acts.error || links.error) return "failed";
+    // No playbook chosen (or the table not there yet) is "no notes"; any other failure is a failure.
+    if (pb.error && !["PGRST205", "42P01"].includes(String(pb.error.code))) return "failed";
+    const taskIds = ((links.data ?? []) as Array<{ task_id: string }>).map((l) => l.task_id);
+    const tasks = taskIds.length ? await db.from("tasks").select("title, status, due_date").in("id", taskIds).is("deleted_at", null) : { data: [], error: null };
+    if (tasks.error) return "failed";
+    let notes: RecordInput["notes"] = [];
+    if (pb.data) {
+      const elements = (pb.data as { elements: Element[] }).elements ?? [];
+      // The whole note history, paged as the playbook route reads it: a capped read would drop the newest notes.
+      const playbookId = (pb.data as { id: number }).id;
+      const ne = await fetchAllPagedResult<{ element: number; action: NoteEvent["action"]; note: string | null; ai: NoteEvent["ai"]; actor_id: string; created_at: string }>(
+        (f, t) => db.from("deal_element_notes").select("element, action, note, ai, actor_id, created_at").eq("prospect_id", pid).eq("playbook_id", playbookId).order("id", { ascending: true }).range(f, t),
+        { label: "deal element notes", maxRows: 20_000 },
+      );
+      if (ne.error) return "failed";
+      const events: NoteEvent[] = ((ne.data ?? []) as Array<{ element: number; action: NoteEvent["action"]; note: string | null; ai: NoteEvent["ai"]; actor_id: string; created_at: string }>).map((e) => ({ element: e.element, action: e.action, note: e.note, ai: e.ai, actorId: e.actor_id, at: e.created_at }));
+      notes = replayNotes(events, elements.length)
+        .filter((v) => v.note)
+        .map((v) => ({ element: elements[v.element]?.name ?? `Element ${v.element + 1}`, note: v.note!, validated: v.state === "validated" }));
+    }
+    const text = dealRecordText({
+      now: now.data as DealNow,
+      events: (ev.data ?? []) as HistoryEvent[],
+      activities: (acts.data ?? []) as RecordInput["activities"],
+      todos: (tasks.data ?? []) as RecordInput["todos"],
+      notes,
+    });
+    return { text };
+  } catch {
+    return "failed";
+  }
+}

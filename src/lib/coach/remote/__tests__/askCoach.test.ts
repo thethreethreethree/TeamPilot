@@ -75,6 +75,18 @@ describe("askCoach", () => {
     expect(r).toMatchObject({ ok: true, chatId: null, answer: "Price came up here [2].", citations: [{ ref: 2, sessionId: "s1" }] });
     expect(saved.rows).toEqual([]);
   });
+  it("R25a: a deal's record is given as its own block with its rule; without one, neither appears", async () => {
+    mock(askCoachTurn).mockResolvedValue({ text: "Price came up here [2].", suppressed: false });
+    await askCoach({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ["s1"], question: "price?", chatId: null, save: false, record: "Now: stage Proposal (open)" });
+    const withRec = mock(askCoachTurn).mock.calls[0]![0] as { systemPrompt: string; userMessage: string };
+    expect(withRec.userMessage).toContain("DEAL RECORD:\nNow: stage Proposal (open)");
+    expect(withRec.userMessage.indexOf("DEAL RECORD")).toBeLessThan(withRec.userMessage.indexOf("Question:"));
+    expect(withRec.systemPrompt).toContain("never give it a line number");
+    await askCoach({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ["s1"], question: "price?", chatId: null, save: false });
+    const without = mock(askCoachTurn).mock.calls[1]![0] as { systemPrompt: string; userMessage: string };
+    expect(without.userMessage).not.toContain("DEAL RECORD");
+    expect(without.systemPrompt).not.toContain("DEAL RECORD");
+  });
   it("empty answer, not suppressed → 502 (never a blank answer)", async () => {
     mock(askCoachTurn).mockResolvedValue({ text: "  ", suppressed: false });
     expect(await askCoach({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ["s1"], question: "price?", chatId: null })).toMatchObject({ ok: false, status: 502 });
