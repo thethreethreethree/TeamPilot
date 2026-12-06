@@ -618,13 +618,15 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
     void load();
   }, [load]);
 
-  const post = async (body: Record<string, unknown>) => {
+  // `onOk` (R20a): the response body, for a caller that needs what was created (the brief needs the new to-do's id).
+  const post = async (body: Record<string, unknown>, onOk?: (j: Record<string, unknown>) => void) => {
     setBusy(true);
     setErr(null);
     try {
       const r = await fetch(`/api/coach/remote/prospects/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
+      onOk?.(j as Record<string, unknown>);
       await load();
       onChanged();
       return true;
@@ -844,7 +846,14 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
       {shown === "Playbook" && <DealPlaybook dealId={p.id} />}
       {shown === "Brief" && (
         <>
-          <DealBrief dealId={p.id} addTodo={(title) => post({ action: "todo", title, due: null })} />
+          <DealBrief
+            dealId={p.id}
+            addTodo={async (title) => {
+              let taskId: string | null = null;
+              const ok = await post({ action: "todo", title, due: null }, (j) => { taskId = typeof j.taskId === "string" ? j.taskId : null; });
+              return ok ? taskId : null;
+            }}
+          />
           <AskCalls
             title="Ask about this deal"
             calls={d.calls.map((c) => ({ sessionId: c.id, label: `${shortDate(c.startedAt)}${c.label ? ` · ${c.label}` : ""}` }))}

@@ -18,29 +18,78 @@ const BRIEF = {
   next: [{ text: "Send the pricing sheet.", cites: [{ sessionId: "s1", seq: 9, atMs: null }] }],
 };
 
+/** A fake server: the brief (id 7) with its step decisions; POSTs to /steps append a decision and answer with the steps. */
+function serve(steps: Record<number, unknown> | null = {}, opts: { stepStatus?: number } = {}) {
+  const posts: Array<Record<string, unknown>> = [];
+  let cur = steps;
+  vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+    if (String(u).endsWith("/brief/steps")) {
+      const b = JSON.parse(String(init!.body)) as Record<string, unknown>;
+      posts.push(b);
+      if ((opts.stepStatus ?? 200) !== 200) return new Response(JSON.stringify({ error: "This step is already a to-do." }), { status: opts.stepStatus });
+      const at = "2026-12-06T10:00:00Z";
+      cur = { ...(cur ?? {}), [Number(b.step)]: b.decision === "reopened" ? { state: "open", taskId: null, actorId: "u1", at } : { state: b.decision, taskId: b.taskId ?? null, actorId: "u1", at } };
+      return new Response(JSON.stringify({ steps: cur }));
+    }
+    return new Response(JSON.stringify({ available: true, brief: BRIEF, briefId: 7, steps: cur, createdAt: "2026-11-27T10:00:00Z", stale: false }));
+  }));
+  return posts;
+}
+
 describe("DealBrief", () => {
-  it("cites each point's call line; a next step becomes a to-do once", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ available: true, brief: BRIEF, createdAt: "2026-11-27T10:00:00Z", stale: false }))));
-    const addTodo = vi.fn(async () => true);
+  it("cites each point's call line; adding a next step makes the to-do and records it on the step", async () => {
+    const posts = serve();
+    const addTodo = vi.fn(async () => "t1");
     render(<DealBrief dealId="d1" addTodo={addTodo} />);
     expect(await screen.findByText("Waiting on the CFO.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "[1:05]" }).getAttribute("href")).toBe("/dashboard/remote-sales/calls/s1?t=65");
     expect(screen.getByRole("link", { name: "[line 9]" }).getAttribute("href")).toBe("/dashboard/remote-sales/calls/s1");
     expect(screen.queryByRole("button", { name: /fresh brief/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Add as to-do/ }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /Added/ })).toBeTruthy());
+    expect(await screen.findByText("Added as a to-do")).toBeTruthy();
     expect(addTodo).toHaveBeenCalledWith("Send the pricing sheet.");
-    expect((screen.getByRole("button", { name: /Added/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(posts).toEqual([{ briefId: 7, step: 0, decision: "added", taskId: "t1" }]);
+    expect(screen.queryByRole("button", { name: /Add as to-do/ })).toBeNull();
+  });
+  it("after a reload, a step already added shows as added — no second 'Add' (R20a)", async () => {
+    serve({ 0: { state: "added", taskId: "t1", actorId: "u1", at: "2026-12-05T10:00:00Z" } });
+    render(<DealBrief dealId="d1" addTodo={vi.fn(async () => "t2")} />);
+    expect(await screen.findByText("Added as a to-do")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Add as to-do/ })).toBeNull();
+  });
+  it("Not doing is recorded and can be undone; a failed to-do records nothing", async () => {
+    const posts = serve();
+    render(<DealBrief dealId="d1" addTodo={vi.fn(async () => null)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Not doing" }));
+    expect(await screen.findByText(/Not doing ·/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByRole("button", { name: /Add as to-do/ })).toBeTruthy();
+    expect(posts.map((p) => p.decision)).toEqual(["declined", "reopened"]);
+    fireEvent.click(screen.getByRole("button", { name: /Add as to-do/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Add as to-do/ })).toBeTruthy());
+    expect(posts.length).toBe(2);
+  });
+  it("refused: when the decisions can't be read, it says so and offers no buttons; a refused decision shows the reason", async () => {
+    serve(null);
+    render(<DealBrief dealId="d1" addTodo={vi.fn(async () => "t1")} />);
+    expect(await screen.findByText(/Couldn.t read what was decided on these steps/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Add as to-do/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Not doing" })).toBeNull();
+    cleanup();
+    serve({}, { stepStatus: 409 });
+    render(<DealBrief dealId="d1" addTodo={vi.fn(async () => "t1")} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Not doing" }));
+    expect(await screen.findByText("This step is already a to-do.")).toBeTruthy();
   });
   it("a stale brief says so and offers a fresh one", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ available: true, brief: BRIEF, stale: true }))));
-    render(<DealBrief dealId="d1" addTodo={vi.fn()} />);
+    render(<DealBrief dealId="d1" addTodo={vi.fn(async () => null)} />);
     expect(await screen.findByText(/calls changed since this brief/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Write a fresh brief/ })).toBeTruthy();
   });
   it("a failed read is said, not shown as no brief", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
-    render(<DealBrief dealId="d1" addTodo={vi.fn()} />);
+    render(<DealBrief dealId="d1" addTodo={vi.fn(async () => null)} />);
     expect(await screen.findByText(/Couldn.t load this deal.s brief/)).toBeTruthy();
   });
 });

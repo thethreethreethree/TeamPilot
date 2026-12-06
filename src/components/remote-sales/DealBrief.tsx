@@ -4,12 +4,16 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ListPlus, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import type { DealBriefBody, Point } from "@/lib/coach/remote/revenue/dealBrief";
+import type { StepState } from "@/lib/coach/remote/revenue/dealSteps";
 
 /**
  * A deal's brief (revenue Phase 3c, 0374; Gong F20.3 Briefs, F20.4 suggested updates), inside the deal panel: where it
  * stands, what happened, the risks the customer raised, and the next steps — each point linking to the lines it rests
  * on. A next step becomes a to-do on the deal in one click. When a call is added or a transcript corrected, the brief
  * says it's out of date and offers a fresh one.
+ * R20a (0444, F20.4 "accepted or not"): what was decided on each next step is kept — "Added as a to-do", or "Not doing"
+ * (which can be undone) — so a reload doesn't offer "Add" on a step that is already a to-do, and a manager sees which
+ * suggestions the rep chose not to act on. If the decisions can't be read, the panel says so and offers no buttons.
  */
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 
@@ -25,11 +29,12 @@ function Cites({ p }: { p: Point }) {
   );
 }
 
-export function DealBrief({ dealId, addTodo }: { dealId: string; addTodo: (title: string) => Promise<boolean> }) {
+export function DealBrief({ dealId, addTodo }: { dealId: string; addTodo: (title: string) => Promise<string | null> }) {
   return (
     <BriefPanel
       url={`/api/coach/remote/prospects/${dealId}/brief`}
       addTodo={addTodo}
+      stepsUrl={`/api/coach/remote/prospects/${dealId}/brief/steps`}
       words={{ intro: "A brief reads this deal's latest calls: where it stands, what happened, the risks and the next steps.", stale: "The deal's calls changed since this brief was written.", empty: "The calls don't show enough yet to brief this deal.", failed: "Couldn't load this deal's brief.", happened: "What happened" }}
     />
   );
@@ -47,12 +52,14 @@ export function AccountBrief({ accountId }: { accountId: string }) {
 
 type Words = { intro: string; stale: string; empty: string; failed: string; happened: string };
 
-function BriefPanel({ url, addTodo, words }: { url: string; addTodo?: (title: string) => Promise<boolean>; words: Words }) {
-  const [data, setData] = useState<{ available: boolean; brief: DealBriefBody | null; stale?: boolean; createdAt?: string } | null>(null);
+type Steps = Record<number, StepState> | null;
+
+function BriefPanel({ url, addTodo, stepsUrl, words }: { url: string; addTodo?: (title: string) => Promise<string | null>; stepsUrl?: string; words: Words }) {
+  const [data, setData] = useState<{ available: boolean; brief: DealBriefBody | null; briefId?: number; steps?: Steps; stale?: boolean; createdAt?: string } | null>(null);
+  const [stepBusy, setStepBusy] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const [added, setAdded] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     setFailed(false);
@@ -73,13 +80,49 @@ function BriefPanel({ url, addTodo, words }: { url: string; addTodo?: (title: st
     setMsg(null);
     try {
       const r = await fetch(url, { method: "POST" });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; brief?: DealBriefBody; createdAt?: string };
+      const j = (await r.json().catch(() => ({}))) as { error?: string; brief?: DealBriefBody; briefId?: number; steps?: Steps; createdAt?: string };
       if (!r.ok || !j.brief) throw new Error(j.error ?? "Couldn't write the brief.");
-      setData({ available: true, brief: j.brief, createdAt: j.createdAt, stale: false });
+      setData({ available: true, brief: j.brief, briefId: j.briefId, steps: j.steps ?? null, createdAt: j.createdAt, stale: false });
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "Couldn't write the brief.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  // R20a: record a decision on step i of the current brief; the server answers with every step's state.
+  const decide = async (i: number, body: Record<string, unknown>): Promise<boolean> => {
+    if (!stepsUrl || data?.briefId == null) return false;
+    try {
+      const r = await fetch(stepsUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ briefId: data.briefId, step: i, ...body }) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string; steps?: Steps };
+      if (j.steps !== undefined) setData((d) => (d ? { ...d, steps: j.steps ?? null } : d));
+      if (!r.ok) throw new Error(j.error ?? "Couldn't record that.");
+      return true;
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Couldn't record that.");
+      return false;
+    }
+  };
+  const addStep = async (i: number, text: string) => {
+    if (!addTodo) return;
+    setStepBusy(i);
+    setMsg(null);
+    try {
+      const taskId = await addTodo(text.slice(0, 200));
+      if (!taskId) return; // the deal panel already said why
+      if (!(await decide(i, { decision: "added", taskId }))) setMsg("The to-do was added, but this step couldn't be marked as done — it may offer “Add” again.");
+    } finally {
+      setStepBusy(null);
+    }
+  };
+  const stepAction = async (i: number, decision: "declined" | "reopened") => {
+    setStepBusy(i);
+    setMsg(null);
+    try {
+      await decide(i, { decision });
+    } finally {
+      setStepBusy(null);
     }
   };
 
@@ -88,24 +131,42 @@ function BriefPanel({ url, addTodo, words }: { url: string; addTodo?: (title: st
   if (!data.available) return null;
   const b = data.brief;
   const empty = b && !b.happened.length && !b.risks.length && !b.next.length;
+  const link = "inline-flex items-center gap-0.5 text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline disabled:no-underline disabled:opacity-60";
+  const decided = (at: string | null) => (at ? new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
+  const stepControls = (i: number, p: Point) => {
+    if (!addTodo || data?.briefId == null || data.steps === null || data.steps === undefined) return null;
+    const s = data.steps[i];
+    const busyHere = stepBusy !== null;
+    if (s?.state === "added") return <span className="text-[11px] text-muted">Added as a to-do</span>;
+    if (s?.state === "declined") {
+      return (
+        <span className="inline-flex items-center gap-1 text-[11px] text-muted">
+          Not doing{s.at ? ` · ${decided(s.at)}` : ""}
+          <button type="button" disabled={busyHere} onClick={() => void stepAction(i, "reopened")} className={link}>Undo</button>
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-2">
+        <button type="button" disabled={busyHere} onClick={() => void addStep(i, p.text)} className={link}>
+          <ListPlus className="h-3 w-3" aria-hidden /> {stepBusy === i ? "Adding…" : "Add as to-do"}
+        </button>
+        <button type="button" disabled={busyHere} onClick={() => void stepAction(i, "declined")} className={link}>Not doing</button>
+      </span>
+    );
+  };
   const section = (title: string, ps: Point[], todo?: boolean) =>
     ps.length > 0 && (
       <div>
         <p className="text-[11px] font-semibold text-muted">{title}</p>
+        {todo && addTodo && data?.brief && data.steps === null && (
+          <p className="text-[11px] text-muted">Couldn&apos;t read what was decided on these steps, so they can&apos;t be added or declined right now.</p>
+        )}
         <ul className="mt-0.5 space-y-1">
           {ps.map((p, i) => (
             <li key={i} className="flex flex-wrap items-start gap-1 text-xs text-primary">
               <span className="min-w-0">{p.text}<Cites p={p} /></span>
-              {todo && addTodo && (
-                <button
-                  type="button"
-                  disabled={added.has(p.text)}
-                  onClick={async () => { if (await addTodo(p.text.slice(0, 200))) setAdded((s) => new Set(s).add(p.text)); }}
-                  className="inline-flex items-center gap-0.5 text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline disabled:no-underline disabled:opacity-60"
-                >
-                  <ListPlus className="h-3 w-3" aria-hidden /> {added.has(p.text) ? "Added" : "Add as to-do"}
-                </button>
-              )}
+              {todo && stepControls(i, p)}
             </li>
           ))}
         </ul>

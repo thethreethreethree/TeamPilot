@@ -27,8 +27,8 @@ export async function readableDealBrief(
   admin: SupabaseClient,
   prospectId: string,
   userId: string,
-): Promise<{ basis: string; brief: DealBriefBody; createdAt: string } | null | "missing" | "failed"> {
-  const { data, error } = await db.from("deal_briefs").select("basis, brief, created_at").eq("prospect_id", prospectId).order("id", { ascending: false }).limit(1).maybeSingle();
+): Promise<{ id: number; basis: string; brief: DealBriefBody; createdAt: string } | null | "missing" | "failed"> {
+  const { data, error } = await db.from("deal_briefs").select("id, basis, brief, created_at").eq("prospect_id", prospectId).order("id", { ascending: false }).limit(1).maybeSingle();
   if (error) {
     if (["PGRST205", "42P01"].includes(String(error.code))) return "missing";
     console.error(`[deal-brief] read failed deal=${prospectId}: ${error.message}`);
@@ -42,7 +42,7 @@ export async function readableDealBrief(
     return "failed";
   }
   if (hidden.size) return null;
-  return { basis: String(data.basis), brief: data.brief as DealBriefBody, createdAt: String(data.created_at) };
+  return { id: Number(data.id), basis: String(data.basis), brief: data.brief as DealBriefBody, createdAt: String(data.created_at) };
 }
 
 const ROLE_WORD: Record<string, string> = { decision_maker: "the decision maker", champion: "a champion for the deal", user: "someone who'd use it day to day", other: "someone else on their side" };

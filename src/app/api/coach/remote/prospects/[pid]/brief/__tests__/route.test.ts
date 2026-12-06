@@ -14,6 +14,9 @@ const st = vi.hoisted(() => ({
   aiCalls: 0,
   inserts: [] as unknown[],
   hidden: new Set<string>(),
+  decisions: [] as unknown[],
+  decErr: null as unknown,
+  decQueries: [] as unknown[],
 }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async (_a: unknown, ids: string[]) => new Set(ids.filter((i) => st.hidden.has(i)))) }));
 vi.mock("server-only", () => ({}));
@@ -27,6 +30,7 @@ const q = (table: string) => {
   const b: Record<string, unknown> = {};
   for (const m of ["select", "eq", "order", "limit"]) b[m] = () => b;
   b.maybeSingle = async () => ({ data: table === "remote_prospects" ? st.deal : table === "deal_briefs" ? (st.latest ?? st.stored) : null, error: null });
+  b.range = async (f: number) => (st.decQueries.push(table), { data: f > 0 ? [] : st.decisions, error: st.decErr });
   b.insert = async (row: unknown) => (st.inserts.push(row), (st.stored = { brief: (row as { brief: unknown }).brief, created_at: "now" }), { error: null });
   return b;
 };
@@ -46,6 +50,27 @@ beforeEach(() => {
   st.ai = { text: good };
   st.aiCalls = 0;
   st.inserts = [];
+  st.decisions = [];
+  st.decErr = null;
+  st.decQueries = [];
+});
+
+describe("R20a: the brief comes with its id and its step decisions", () => {
+  it("allowed: GET returns briefId and each step's replayed state", async () => {
+    st.latest = { id: 7, basis: "s1:2", brief: JSON.parse(good), created_at: "now" };
+    st.decisions = [{ step: 0, decision: "declined", task_id: null, actor_id: "u1", created_at: "2026-12-06T10:00:00Z" }];
+    const j = await (await GET(new NextRequest("http://x/api"), P)).json();
+    expect(j.briefId).toBe(7);
+    expect(j.steps).toEqual({ 0: { state: "declined", taskId: null, actorId: "u1", at: "2026-12-06T10:00:00Z" } });
+    expect(st.decQueries).toContain("deal_step_decisions");
+  });
+  it("refused: a failed decisions read is steps: null (the panel says so), never {} (nothing decided)", async () => {
+    st.latest = { id: 7, basis: "s1:2", brief: JSON.parse(good), created_at: "now" };
+    st.decErr = { message: "boom" };
+    const j = await (await GET(new NextRequest("http://x/api"), P)).json();
+    expect(j.steps).toBeNull();
+    expect(j.brief).toBeTruthy();
+  });
 });
 
 describe("the deal brief", () => {

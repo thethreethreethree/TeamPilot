@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readStepDecisions } from "@/lib/coach/remote/revenue/dealSteps";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -41,7 +42,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   if (!data) return NextResponse.json({ available: true, brief: null });
   const dc = await loadDealCalls(db, pid);
   if (dc === "failed") return NextResponse.json({ error: "Couldn't read this deal's calls." }, { status: 500 });
-  return NextResponse.json({ available: true, brief: data.brief, createdAt: data.createdAt, stale: basisKey(dc.calls) !== data.basis });
+  // R20a: what was decided on each next step; a failed read is null (the panel says it can't tell), never "nothing decided".
+  const steps = await readStepDecisions(db, data.id);
+  return NextResponse.json({ available: true, brief: data.brief, briefId: data.id, steps: steps === "failed" ? null : steps, createdAt: data.createdAt, stale: basisKey(dc.calls) !== data.basis });
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ pid: string }> }) {
@@ -62,5 +65,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (r === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
   if (r === "unusable") return NextResponse.json({ error: "The brief didn't come back usable — try again." }, { status: 502 });
   if (r === "failed") return NextResponse.json({ error: "The brief couldn't be saved — try again." }, { status: 500 });
-  return NextResponse.json({ brief: r.brief, createdAt: r.createdAt, stale: false });
+  // A stored brief (same calls) keeps its decisions; a new one starts with none.
+  const steps = r.stored ? await readStepDecisions(db, r.id) : {};
+  return NextResponse.json({ brief: r.brief, briefId: r.id, steps: steps === "failed" ? null : steps, createdAt: r.createdAt, stale: false });
 }

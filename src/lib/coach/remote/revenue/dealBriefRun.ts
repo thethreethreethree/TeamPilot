@@ -11,13 +11,13 @@ import { basisKey, DEAL_BRIEF_SYSTEM, parseDealBrief, type DealBriefBody } from 
  * panel's route and the agents both call it. `calls` must already be the calls the reader may see (the route reads them
  * through the caller's client; an agent through its owner's view). Once per basis; a point with no cited line is dropped.
  */
-export type BriefRun = { brief: DealBriefBody; createdAt: string; stored: boolean } | "suppressed" | "unusable" | "failed";
+export type BriefRun = { id: number; brief: DealBriefBody; createdAt: string; stored: boolean } | "suppressed" | "unusable" | "failed";
 
 export async function writeDealBrief(admin: SupabaseClient, args: { companyId: string; prospectId: string; actorId: string; aiCompanyId: string; calls: Array<CallLines & { version: number }> }): Promise<BriefRun> {
   const basis = basisKey(args.calls);
   const stored = async () => {
-    const { data, error } = await admin.from("deal_briefs").select("brief, created_at").eq("company_id", args.companyId).eq("prospect_id", args.prospectId).eq("basis", basis).maybeSingle();
-    return error ? null : data ? { brief: data.brief as DealBriefBody, createdAt: String(data.created_at) } : undefined;
+    const { data, error } = await admin.from("deal_briefs").select("id, brief, created_at").eq("company_id", args.companyId).eq("prospect_id", args.prospectId).eq("basis", basis).maybeSingle();
+    return error ? null : data ? { id: Number(data.id), brief: data.brief as DealBriefBody, createdAt: String(data.created_at) } : undefined;
   };
   const had = await stored();
   if (had === null) return "failed";

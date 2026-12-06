@@ -320,6 +320,8 @@ const ALLOWLIST = new Map([
   ["deal_activities.insert", "0438: only the public API writes (service role, pinned to the key's company) — absence as enforcement."],
   ["deal_activities.update", "0438 §3.1 append-only (DB rule)."],
   ["deal_activities.delete", "0438 §3.1 append-only (DB rule): facts only, no customer words, so erasure has nothing to remove."],
+  ["deal_step_decisions.update", "0444 §3.1 append-only (DB rule): a decision is changed by appending a newer one (reopened), never by editing."],
+  ["deal_step_decisions.delete", "0444 §3.1 append-only (DB rule): only a step's position and who decided, no text, so erasure has nothing to remove."],
   ["forecast_submissions.update", "0376 §3.1 append-only (DB rule): every submission is kept; the latest is the forecast and the earlier ones are its snapshots."],
   ["forecast_submissions.delete", "0376 §3.1 append-only (DB rule): accuracy is measured from the kept submissions."],
   ["forecast_targets.update", "0376 §3.1 append-only (DB rule): a new target is a new row; the latest wins."],
