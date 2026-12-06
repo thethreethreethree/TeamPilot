@@ -26,6 +26,8 @@ const eslintConfig = [
       "scripts/**",
       "__mocks__/**",
       "docs/**",
+      // The iOS app (Expo / React Native, migrated 2026-12-06) has its own lint, typecheck and tests (mobile/ios-app).
+      "mobile/**",
     ],
   },
   ...coreWebVitals,
