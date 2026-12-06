@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fieldChanges, type HistoryEvent } from "./fieldHistory";
+import { fieldChanges, valueWord, type HistoryEvent } from "./fieldHistory";
+import { AccountReadError, accountDetail, type TimelineItem } from "./accounts";
 import { replayNotes, type Element, type NoteEvent } from "./playbook";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
@@ -104,6 +105,46 @@ export async function loadDealRecord(db: Db, pid: string): Promise<{ text: strin
     });
     return { text };
   } catch {
+    return "failed";
+  }
+}
+
+/**
+ * Revenue R25b: an account's record for Ask — the same reader the account page uses (accountDetail, through the asker's
+ * client: the deals and timeline they may see), as text: each deal and where it stands (newest 50), then the newest 80
+ * deal changes, logged emails / messages / meetings and to-dos across them. Playbook notes stay per deal (a deal's Ask).
+ */
+export const ACCOUNT_LIMITS = { deals: 50, items: 80 } as const;
+type AccountDeal = { id: string; name?: unknown; status?: unknown; stage_label?: unknown; amount?: unknown; close_date?: unknown; next_call_date?: unknown };
+
+export function accountRecordText(d: { account: { name: string }; deals: AccountDeal[]; timeline: TimelineItem[] }): string {
+  const nameOf = new Map(d.deals.map((x) => [x.id, typeof x.name === "string" && x.name ? x.name : "Unnamed deal"]));
+  const out: string[] = [`Account: ${d.account.name}. ${d.deals.length} deal${d.deals.length === 1 ? "" : "s"} you can see.`, "", "Deals (newest first):"];
+  if (!d.deals.length) out.push("- none");
+  for (const x of d.deals.slice(0, ACCOUNT_LIMITS.deals)) {
+    const stage = x.status === "won" ? "Won" : x.status === "lost" ? "Lost" : typeof x.stage_label === "string" && x.stage_label ? `${x.stage_label} (open)` : "Open";
+    out.push(`- ${nameOf.get(x.id)}: stage ${stage}; amount ${typeof x.amount === "number" ? money(x.amount) : "not set"}; close date ${x.close_date ?? "not set"}; next call ${x.next_call_date ?? "not booked"}`);
+  }
+  if (d.deals.length > ACCOUNT_LIMITS.deals) out.push(`- (${d.deals.length - ACCOUNT_LIMITS.deals} older deals not listed)`);
+  const items = d.timeline.filter((i) => i.kind !== "call").slice(0, ACCOUNT_LIMITS.items);
+  out.push("", "Deal changes, logged emails / messages / meetings (their words are not stored) and to-dos, newest first:");
+  if (!items.length) out.push("- none");
+  for (const i of items) {
+    const deal = nameOf.get(i.dealId) ?? "a deal";
+    if (i.kind === "deal") out.push(`- ${day(i.at)}: ${deal}: ${i.what.replace("_", " ")} set to ${valueWord(i.what, (i.value ?? null) as Record<string, unknown> | null, { money, date: (s) => s.slice(0, 10) })}`);
+    else if (i.kind === "activity") out.push(`- ${day(i.at)}: ${deal}: ${ACT[i.what] ?? i.what} (logged by ${i.source})`);
+    else if (i.kind === "task") out.push(`- ${day(i.at)}: ${deal}: to-do "${clip(i.title, 200)}" (${i.done ? "closed" : "open"})`);
+  }
+  return out.join("\n");
+}
+
+export async function loadAccountRecord(db: Db, aid: string): Promise<{ text: string } | "hidden" | "failed"> {
+  try {
+    const d = await accountDetail(db, aid);
+    if (!d) return "hidden";
+    return { text: accountRecordText(d as never) };
+  } catch (e) {
+    if (!(e instanceof AccountReadError)) console.error("[accountRecord] read threw:", e);
     return "failed";
   }
 }

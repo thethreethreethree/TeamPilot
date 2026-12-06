@@ -6,7 +6,7 @@ import { AccountReadError, accountDetail } from "../accounts";
  * timeline at the time it happened, with its deal, kind and tool, in order with calls; only this account's deals are
  * asked for; a failed read of them throws — never a timeline quietly missing them.
  */
-const fake = (opts: { actsFail?: boolean; acts?: unknown[] } = {}) => {
+const fake = (opts: { actsFail?: boolean; acts?: unknown[]; tasks?: unknown[]; links?: unknown[] } = {}) => {
   const ins: Array<[string, string, unknown]> = [];
   const data: Record<string, unknown> = {
     accounts_current: { id: "a1", name: "Acme", created_at: "2026-11-01T00:00:00Z" },
@@ -14,7 +14,8 @@ const fake = (opts: { actsFail?: boolean; acts?: unknown[] } = {}) => {
     contacts_current: [],
     remote_prospect_calls: [{ prospect_id: "d1", session_id: "s1" }],
     remote_prospect_events: [],
-    remote_prospect_tasks: [],
+    remote_prospect_tasks: opts.links ?? [],
+    tasks: opts.tasks ?? [],
     coaching_sessions: [{ id: "s1", client_label: null, context: "phone", started_at: "2026-12-02T10:00:00Z" }],
     deal_activities: opts.acts ?? [
       { prospect_id: "d2", kind: "email_received", occurred_at: "2026-12-03T09:00:00Z", source: "HubSpot" },
@@ -43,5 +44,17 @@ describe("account timeline · activities", () => {
   it("a failed read of them throws", async () => {
     const { db } = fake({ actsFail: true });
     await expect(accountDetail(db, "a1")).rejects.toBeInstanceOf(AccountReadError);
+  });
+  it("a to-do is closed by the shared verdict: Completed and Cancelled are closed, anything else open", async () => {
+    const links = [{ prospect_id: "d1", task_id: "t1" }, { prospect_id: "d1", task_id: "t2" }, { prospect_id: "d1", task_id: "t3" }];
+    const tasks = [
+      { id: "t1", title: "a", status: "Completed", created_at: "2026-12-01T00:00:00Z" },
+      { id: "t2", title: "b", status: "Cancelled", created_at: "2026-12-01T00:00:00Z" },
+      { id: "t3", title: "c", status: "In Progress", created_at: "2026-12-01T00:00:00Z" },
+    ];
+    const { db } = fake({ links, tasks });
+    const r = await accountDetail(db, "a1");
+    const done = Object.fromEntries(r!.timeline.filter((i) => i.kind === "task").map((i) => [(i as { title: string }).title, (i as { done: boolean }).done]));
+    expect(done).toEqual({ a: true, b: true, c: false });
   });
 });

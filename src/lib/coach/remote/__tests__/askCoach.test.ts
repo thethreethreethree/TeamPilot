@@ -83,6 +83,8 @@ describe("askCoach", () => {
     expect(withRec.userMessage.indexOf("DEAL RECORD")).toBeLessThan(withRec.userMessage.indexOf("Question:"));
     expect(withRec.systemPrompt).toContain("never give it a line number");
     await askCoach({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ["s1"], question: "price?", chatId: null, save: false });
+    await askCoach({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ["s1"], question: "price?", chatId: null, save: false, record: "Account: Acme", recordLabel: "ACCOUNT RECORD" });
+    expect((mock(askCoachTurn).mock.calls[2]![0] as { userMessage: string }).userMessage).toContain("ACCOUNT RECORD:\nAccount: Acme");
     const without = mock(askCoachTurn).mock.calls[1]![0] as { systemPrompt: string; userMessage: string };
     expect(without.userMessage).not.toContain("DEAL RECORD");
     expect(without.systemPrompt).not.toContain("DEAL RECORD");

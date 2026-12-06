@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isTaskClosed } from "@/lib/tasks/statusLabels";
 import { lastContactAt } from "../dealRisk";
 import { fetchAllPaged } from "@/lib/supabase/paginate";
 import { rankOf, type Rank } from "./rank";
@@ -171,7 +172,7 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
     }
     const dealOfTask = new Map(taskRows.map((t) => [t.task_id, t.prospect_id]));
     for (const t of (tasks.data ?? []) as Array<{ id: string; title: string; status: string | null; created_at: string }>) {
-      timeline.push({ kind: "task", at: t.created_at, dealId: dealOfTask.get(t.id) ?? "", taskId: t.id, title: t.title, done: /done|closed|complete/i.test(t.status ?? "") });
+      timeline.push({ kind: "task", at: t.created_at, dealId: dealOfTask.get(t.id) ?? "", taskId: t.id, title: t.title, done: isTaskClosed(t.status) }); // the one verdict (§2.2); the old /done|closed|complete/ read a Cancelled to-do as open
     }
   }
   timeline.sort((a, b) => b.at.localeCompare(a.at));

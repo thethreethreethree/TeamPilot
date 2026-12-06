@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { dealRecordText, loadDealRecord } from "../dealRecord";
+import { accountRecordText, dealRecordText, loadAccountRecord, loadDealRecord } from "../dealRecord";
 
 /**
  * R25a: the deal's record for Ask — where it stands, its changes, logged activity (no words), to-dos, and the team's
@@ -94,5 +94,61 @@ describe("loadDealRecord", () => {
     const rows = [...old, { element: 0, action: "write", note: "newest note", ai: null, actor_id: "u1", created_at: "2026-12-05T00:00:00Z" }];
     const r = await loadDealRecord(fakeDb({ ...base(), deal_element_notes: { data: rows, error: null } }) as never, "p1");
     expect((r as { text: string }).text).toContain("- Economic buyer: newest note");
+  });
+});
+
+describe("accountRecordText (R25b)", () => {
+  const deals = [
+    { id: "d1", name: "Denver backup", status: "open", stage_label: "Proposal", amount: 18000, close_date: "2027-01-20", next_call_date: null },
+    { id: "d2", name: "", status: "won", stage_label: null, amount: null, close_date: null, next_call_date: null },
+  ];
+  it("allowed: each deal and where it stands; changes, activity and to-dos by deal and date; calls left to the transcripts", () => {
+    const t = accountRecordText({
+      account: { name: "Acme" },
+      deals,
+      timeline: [
+        { kind: "call", at: "2026-12-05T00:00:00Z", sessionId: "s1", label: null, channel: null, dealId: "d1" },
+        { kind: "deal", at: "2026-12-02T10:00:00Z", dealId: "d1", what: "close_date", value: { date: "2027-01-20" } },
+        { kind: "activity", at: "2026-11-29T09:00:00Z", dealId: "d1", what: "email_sent", source: "HubSpot" },
+        { kind: "task", at: "2026-11-28T09:00:00Z", dealId: "d2", taskId: "t1", title: "Send contract", done: true },
+      ],
+    });
+    expect(t).toContain("Account: Acme. 2 deals you can see.");
+    expect(t).toContain("- Denver backup: stage Proposal (open); amount 18,000; close date 2027-01-20; next call not booked");
+    expect(t).toContain("- Unnamed deal: stage Won; amount not set");
+    expect(t).toContain("- 2026-12-02: Denver backup: close date set to 2027-01-20");
+    expect(t).toContain("- 2026-11-29: Denver backup: Email sent to the customer (logged by HubSpot)");
+    expect(t).toContain('- 2026-11-28: Unnamed deal: to-do "Send contract" (closed)');
+    expect(t).not.toContain("2026-12-05");
+  });
+  it("past 50 deals the rest are counted, not dropped silently; nothing logged says none", () => {
+    const many = Array.from({ length: 53 }, (_, i) => ({ id: `d${i}`, name: `Deal ${i}`, status: "open", stage_label: null, amount: null, close_date: null, next_call_date: null }));
+    const t = accountRecordText({ account: { name: "Acme" }, deals: many, timeline: [] });
+    expect(t).toContain("- (3 older deals not listed)");
+    expect(t).not.toContain("Deal 50:");
+    expect(t).toContain("newest first:\n- none");
+  });
+  it("calls don't use up the 80-item record window (they are in the transcripts already)", () => {
+    const callItems = Array.from({ length: 90 }, (_, i) => ({ kind: "call" as const, at: `2026-12-05T00:${String(i % 60).padStart(2, "0")}:00Z`, sessionId: `s${i}`, label: null, channel: null, dealId: "d1" }));
+    const t = accountRecordText({ account: { name: "Acme" }, deals, timeline: [...callItems, { kind: "deal", at: "2026-11-01T00:00:00Z", dealId: "d1", what: "stage", value: { status: "open", label: "Proposal" } }] });
+    expect(t).toContain("- 2026-11-01: Denver backup: stage set to Proposal (open)");
+  });
+});
+
+describe("loadAccountRecord (R25b)", () => {
+  const db = (acc: Res) => ({ from: (t: string) => {
+    const q: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "order", "limit", "in", "is"]) q[m] = () => q;
+    q.maybeSingle = async () => (t === "accounts_current" ? acc : { data: null, error: null });
+    q.then = (ok: (v: Res) => unknown) => Promise.resolve({ data: [], error: null }).then(ok);
+    return q;
+  } });
+  it("allowed: the account the caller can see gives its record", async () => {
+    const r = await loadAccountRecord(db({ data: { id: "a1", name: "Acme", created_at: "2026-11-01T00:00:00Z" }, error: null }) as never, "a1");
+    expect((r as { text: string }).text).toContain("Account: Acme. 0 deals you can see.");
+  });
+  it("refused: an account the caller can't see is hidden; a failed read is failed", async () => {
+    expect(await loadAccountRecord(db({ data: null, error: null }) as never, "a1")).toBe("hidden");
+    expect(await loadAccountRecord(db({ data: null, error: { message: "boom" } }) as never, "a1")).toBe("failed");
   });
 });

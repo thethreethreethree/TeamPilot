@@ -126,4 +126,15 @@ describe("AskCalls — save as document (Phase 22b)", () => {
     await waitFor(() => expect(bodies.length).toBe(2));
     expect(bodies[1]!.prospectId).toBeUndefined();
   });
+  it("R25b: an account's box sends the account and says so; left out is said as the account's", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => (bodies.push(JSON.parse(String(init!.body))), new Response(JSON.stringify({ answer: "Uptime.", citations: [], recordIncluded: false })))));
+    render(<AskCalls title="Ask about this account" calls={calls.slice(0, 2)} accountId="a1" />);
+    expect(screen.getByText(/and the account's record/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText(/budget/), { target: { value: "What matters to them?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect(await screen.findByText(/this account.s record isn.t open to you/)).toBeTruthy();
+    expect(bodies[0]).toMatchObject({ accountId: "a1" });
+    expect(bodies[0]!.prospectId).toBeUndefined();
+  });
 });

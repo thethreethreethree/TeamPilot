@@ -11,7 +11,10 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({ caller: true })) }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
-vi.mock("@/lib/coach/remote/revenue/dealRecord", () => ({ loadDealRecord: (...a: unknown[]) => (st.load(...a), Promise.resolve(st.rec)) }));
+vi.mock("@/lib/coach/remote/revenue/dealRecord", () => ({
+  loadDealRecord: (...a: unknown[]) => (st.load("deal", ...a), Promise.resolve(st.rec)),
+  loadAccountRecord: (...a: unknown[]) => (st.load("account", ...a), Promise.resolve(st.rec)),
+}));
 vi.mock("@/lib/coach/remote/askCoach", () => ({
   DEEP_BATCH: 10,
   DEEP_MAX: 50,
@@ -33,8 +36,8 @@ describe("ask route with a deal's record (R25a)", () => {
   it("allowed: the record is read as the caller and given to the coach, normal and deep", async () => {
     const j = await (await post({ question: "What's blocking?", sessionIds: ["s1"], prospectId: PID })).json();
     expect(j.recordIncluded).toBe(true);
-    expect(st.load).toHaveBeenCalledWith({ caller: true }, PID);
-    expect(st.ask.mock.calls[0]![0]).toMatchObject({ record: "Now: stage Proposal", db: { caller: true } });
+    expect(st.load).toHaveBeenCalledWith("deal", { caller: true }, PID);
+    expect(st.ask.mock.calls[0]![0]).toMatchObject({ record: "Now: stage Proposal", recordLabel: "DEAL RECORD", db: { caller: true } });
     const ids = Array.from({ length: 12 }, (_, i) => `s${i}`);
     const d = await (await post({ question: "What's blocking?", sessionIds: ids, deep: true, prospectId: PID })).json();
     expect(d.recordIncluded).toBe(true);
@@ -59,5 +62,16 @@ describe("ask route with a deal's record (R25a)", () => {
     expect(st.load).not.toHaveBeenCalled();
     expect(st.ask.mock.calls[0]![0]).toMatchObject({ record: undefined });
     expect(j.recordIncluded).toBeUndefined();
+  });
+  it("R25b: an account's record is read as the caller and labelled ACCOUNT RECORD; a failed read stops; both at once is refused", async () => {
+    const j = await (await post({ question: "What do they care about?", sessionIds: ["s1"], accountId: PID })).json();
+    expect(j.recordIncluded).toBe(true);
+    expect(st.load).toHaveBeenCalledWith("account", { caller: true }, PID);
+    expect(st.ask.mock.calls[0]![0]).toMatchObject({ record: "Now: stage Proposal", recordLabel: "ACCOUNT RECORD" });
+    st.rec = "failed";
+    expect((await post({ question: "What do they care about?", sessionIds: ["s1"], accountId: PID })).status).toBe(500);
+    expect(st.ask).toHaveBeenCalledTimes(1);
+    expect((await post({ question: "What do they care about?", sessionIds: ["s1"], accountId: PID, prospectId: PID })).status).toBe(400);
+    expect((await post({ question: "What do they care about?", sessionIds: ["s1"], accountId: "x" })).status).toBe(400);
   });
 });
