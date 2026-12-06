@@ -45,7 +45,7 @@ type CallHit = {
 // Accounts, deals and contacts by name (revenue Phase 12c, F12.4).
 type AccountHit = { id: string; name: string | null };
 type DealHit = { id: string; name: string | null; organization: string | null; status: string };
-type ContactHit = { id: string; name: string | null; title: string | null; account_id: string | null };
+type ContactHit = { id: string; name: string | null; title: string | null; account_id: string | null; accountOpen?: boolean };
 
 export default function SearchPage() {
   const companyName = useCompanyName();
@@ -266,7 +266,8 @@ export default function SearchPage() {
                 );
                 return (
                   <li key={`c-${c.id}`}>
-                    {c.account_id ? (
+                    {/* Linked only when the account opens for you; otherwise the account page would say it isn't yours. */}
+                    {c.account_id && c.accountOpen ? (
                       <Link href={`/dashboard/remote-sales/accounts/${c.account_id}`} className="flex items-center gap-2 rounded-md border border-default p-2.5 hover:border-strong">{body}</Link>
                     ) : (
                       <div className="flex items-center gap-2 rounded-md border border-default p-2.5">{body}</div>

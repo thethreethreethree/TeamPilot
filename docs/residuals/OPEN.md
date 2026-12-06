@@ -785,9 +785,9 @@ founder decision, 12 open and buildable now.
 
 ## Filed by revenue phase 12 (2026-11-30: account depth) and its review
 
-- [ ] 2026-11-30 · revenue-p12 review · global search doesn't list deals the reader only co-owns (the pipeline adds them
+- [x] 2026-11-30 · revenue-p12 review · DONE 2026-12-06 (15530cc): search adds co-owned matches through the pipeline's own check, pinned to company and ids. Was: global search doesn't list deals the reader only co-owns (the pipeline adds them
       through a checked service-role read; search reads through the caller's own client).
-- [ ] 2026-11-30 · revenue-p12 review · a contact found by search links to its account, which a rep may not be able to
+- [x] 2026-11-30 · revenue-p12 review · DONE 2026-12-06 (docs/tbc/2026-12-06-search-contact-account-link): a contact links only when the caller's own access opens its account. Was: a contact found by search links to its account, which a rep may not be able to
       open (contacts are readable through a call; accounts through a deal) — the page then says it isn't theirs.
 - [ ] 2026-11-30 · revenue-p12 review · erasing a contact (not an account) doesn't remove account or deal briefs that
       name them; briefs are erased by their calls, deals and accounts.
@@ -819,7 +819,7 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       the notice, unread again; share-colleague route test pins read_at null on the upsert).
 - [ ] 2026-11-30 · rss-p15c · a customer share link made before the call was made private keeps working (moot while
       EXTERNAL_SHARING_ENABLED is unset — D11).
-- [ ] 2026-11-30 · rss-p15d · door (in-person) session comments show #tags as plain text.
+- [x] 2026-11-30 · rss-p15d · door (in-person) session comments show #tags as plain text. KEPT ON PURPOSE 2026-12-06: a tag link opens call search, which covers phone and video calls only (runCallSearch maps comments through pitch_scores sessions), so a door tag link would find nothing — commentTags.ts's own rule is that a link always finds its comment. Revisit if search grows door sessions.
 - [ ] 2026-11-30 · rss-p16 · search's length, stat and scorecard filters apply within the newest calls it reads (its
       row cap), as the score and talk filters already did.
 - [ ] 2026-12-01 · rss-p17 · per-tracker filters inside one board and ramp time aren't built.

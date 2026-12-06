@@ -104,6 +104,17 @@ export async function GET(req: NextRequest) {
   ]);
   const revenueFailed = !!(accounts.error || deals.error || contacts.error || coOwned === null);
   if (revenueFailed) console.error(`[search] revenue read failed: ${(accounts.error ?? deals.error ?? contacts.error)?.message ?? "co-owned deals"}`);
+  // A contact links to its account only when the caller can open that account (accounts through a deal, contacts through
+  // a call — 2026-11-30 review): asked through their own client, so the account page's own rule decides (§2.2).
+  const contactRows = (contacts.data ?? []) as Array<{ id: string; account_id: string | null }>;
+  const accountIds = [...new Set(contactRows.map((c) => c.account_id).filter((x): x is string => !!x))];
+  let openAccounts: Set<string> | null = new Set();
+  if (accountIds.length) {
+    const { data: acc, error: accErr } = await sb.from("accounts_current").select("id").in("id", accountIds.slice(0, 150));
+    if (accErr) console.error(`[search] contact account read failed: ${accErr.message}`);
+    openAccounts = accErr ? null : new Set(((acc ?? []) as Array<{ id: string }>).map((a) => a.id));
+  }
+  const contactsOut = contactRows.map((c) => ({ ...c, accountOpen: !!c.account_id && openAccounts !== null && openAccounts.has(c.account_id) }));
   const dealRows = (deals.data ?? []) as Array<{ id: string }>;
   const seen = new Set(dealRows.map((d) => d.id));
   const allDeals = [...dealRows, ...(coOwned ?? []).filter((d) => !seen.has(d.id))].slice(0, 20);
@@ -126,8 +137,8 @@ export async function GET(req: NextRequest) {
     salesCallsFailed: !!calls && !calls.ok,
     accounts: accounts.data ?? [],
     deals: allDeals,
-    contacts: contacts.data ?? [],
-    revenueFailed,
+    contacts: contactsOut,
+    revenueFailed: revenueFailed || openAccounts === null,
   });
 }
 

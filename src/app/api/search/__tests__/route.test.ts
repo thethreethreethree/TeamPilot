@@ -18,14 +18,16 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 // Per-table answers (revenue Phase 12c): accounts, deals and contacts by name, through the caller's client.
-const tables = vi.hoisted(() => ({ rows: {} as Record<string, unknown[]>, failing: new Set<string>(), seen: [] as string[] }));
+const tables = vi.hoisted(() => ({ rows: {} as Record<string, unknown[]>, failing: new Set<string>(), failingByIds: new Set<string>(), seen: [] as string[] }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
     from: (table: string) => {
       tables.seen.push(table);
       const b: Record<string, unknown> = {};
+      let byIds = false;
       for (const m of ["select", "is", "or", "order", "limit", "ilike", "eq"]) b[m] = () => b;
-      b.then = (res: (v: unknown) => unknown) => res(tables.failing.has(table) ? { data: null, error: { message: "down" } } : { data: tables.rows[table] ?? [], error: null });
+      b.in = () => ((byIds = true), b);
+      b.then = (res: (v: unknown) => unknown) => res(tables.failing.has(table) || (byIds && tables.failingByIds.has(table)) ? { data: null, error: { message: "down" } } : { data: tables.rows[table] ?? [], error: null });
       return b;
     },
   })),
@@ -40,6 +42,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   tables.rows = {};
   tables.failing = new Set();
+  tables.failingByIds = new Set();
   tables.seen = [];
   co.ids = [];
   co.rows = [];
@@ -123,5 +126,24 @@ describe("GET /api/search — deals you co-own (0395)", () => {
     co.ids = ["d9"];
     co.fail = true;
     expect((await (await GET(req("acme"))).json()).revenueFailed).toBe(true);
+  });
+});
+
+describe("GET /api/search — a contact links to its account only when you can open it", () => {
+  it("an account the caller can read is open; one RLS hides is not", async () => {
+    vi.mocked(runCallSearch).mockResolvedValue({ ok: true, truncated: false, rows: [] });
+    tables.rows = { contacts_current: [{ id: "c1", name: "Sam", title: null, account_id: "a1" }, { id: "c2", name: "Sami", title: null, account_id: "a2" }, { id: "c3", name: "Samo", title: null, account_id: null }], accounts_current: [{ id: "a1" }] };
+    const j = await (await GET(req("sam"))).json();
+    expect(j.contacts.map((c: { id: string; accountOpen: boolean }) => [c.id, c.accountOpen])).toEqual([["c1", true], ["c2", false], ["c3", false]]);
+    expect(j.revenueFailed).toBe(false);
+  });
+  it("a failed account check links none and is flagged", async () => {
+    vi.mocked(runCallSearch).mockResolvedValue({ ok: true, truncated: false, rows: [] });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    tables.rows = { contacts_current: [{ id: "c1", name: "Sam", title: null, account_id: "a1" }] };
+    tables.failingByIds = new Set(["accounts_current"]); // the account check fails; the account name search doesn't
+    const j = await (await GET(req("sam"))).json();
+    expect(j.contacts[0].accountOpen).toBe(false);
+    expect(j.revenueFailed).toBe(true);
   });
 });
