@@ -38,4 +38,5 @@
 | E32 | AI draft of a flow email (F24.1 manual email) | Today: "Draft from the last call" writes the step's email from the deal's newest call; the rep edits it before Open in email |
 | E33 | Who was on the call, from the name (F8.3) | A call's "With:" panel: when the customer side is named, "is that <contact>?" — Yes links them; nothing links without it |
 | E34 | A logged reply shows on flow steps | Today: a reply or meeting logged on the deal since the flow's last action is said on the step, pointing at "They replied" |
+| E35 | Pipeline Ask knows about logged replies | The pipeline Ask box tells the AI each deal's last logged reply or meeting, and picks its 60 deals by most recent contact |
 | later | Auto email (needs E1 in 00), dialer (E4 in 00), CRM sync | — |

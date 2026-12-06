@@ -4,7 +4,7 @@ import { askCoachTurn } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { listProspects, type ProspectRow } from "./prospects";
 import { readDealSentiment } from "./dealSentiment";
-import { dealRisk, DEFAULT_RISK_LIMITS, riskWords, type RiskLimits } from "./dealRisk";
+import { dealRisk, DEFAULT_RISK_LIMITS, lastContactAt, riskWords, type RiskLimits } from "./dealRisk";
 import { readRiskLimits } from "./revenue/riskLimits";
 
 /**
@@ -43,7 +43,7 @@ export function buildPipelineContext(prospects: ProspectRow[], briefs: Map<strin
     const b = briefs.get(p.id);
     const lines = [
       `[P${n}] ${name}${p.organization ? ` (${p.organization})` : ""} — ${p.status}${p.stageLabel ? `, stage "${p.stageLabel}"` : ""}${p.amount !== null ? `, $${p.amount}` : ""}${p.source ? `, source "${p.source}"` : ""}`,
-      `   next call: ${p.nextCallDate ? `${p.nextCallDate}${p.nextCallTime ? ` ${p.nextCallTime}` : ""}` : "none booked"} · expected close: ${p.closeDate ?? "not set"} · last call: ${p.lastCallAt ? p.lastCallAt.slice(0, 10) : "none"} · calls: ${p.callCount} · open to-dos: ${p.openTodos}${p.nextTodo ? ` (next: "${p.nextTodo.title}"${p.nextTodo.due ? ` due ${p.nextTodo.due}` : ""})` : ""}`,
+      `   next call: ${p.nextCallDate ? `${p.nextCallDate}${p.nextCallTime ? ` ${p.nextCallTime}` : ""}` : "none booked"} · expected close: ${p.closeDate ?? "not set"} · last call: ${p.lastCallAt ? p.lastCallAt.slice(0, 10) : "none"}${p.lastReplyAt ? ` · last customer reply or meeting (logged by another tool): ${p.lastReplyAt.slice(0, 10)}` : ""} · calls: ${p.callCount} · open to-dos: ${p.openTodos}${p.nextTodo ? ` (next: "${p.nextTodo.title}"${p.nextTodo.due ? ` due ${p.nextTodo.due}` : ""})` : ""}`,
     ];
     // The same risk rule the Pipeline shows (dealRisk.ts), so the answer and the screen agree (§2.2).
     const risk = dealRisk(p, today, limits);
@@ -100,7 +100,8 @@ export async function askPipeline(args: { db: SupabaseClient; companyId: string;
   const all = await listProspects(db, args.repId);
   if (all === null) return { ok: false, status: 500, error: "Couldn't read the pipeline — try again." };
   if (all.length === 0) return { ok: false, status: 400, error: "There are no prospects in this pipeline yet." };
-  const activity = (p: ProspectRow) => p.lastCallAt ?? p.createdAt;
+  // Most recent contact first — a call, or a reply/meeting another tool logged (E29's lastContactAt, the quiet rule's).
+  const activity = (p: ProspectRow) => lastContactAt(p) ?? p.createdAt;
   const recent = [...all].sort((a, b) => activity(b).localeCompare(activity(a))).slice(0, PIPELINE_CAP);
   // Sentiment only for the deals the answer reads (review 2026-11-26) — not every deal in a large pipeline.
   const sentimentOf = await readDealSentiment(db, recent.map((p) => p.id));

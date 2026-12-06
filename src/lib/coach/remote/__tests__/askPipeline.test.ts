@@ -172,3 +172,23 @@ describe("follow-ups (founder picker 2026-11-23: not stored)", () => {
     );
   });
 });
+
+describe("pipeline context — logged replies (E35)", () => {
+  it("a deal with a logged reply says so; one without reads as before", () => {
+    const { text } = buildPipelineContext([p("a", { lastReplyAt: "2026-12-03T09:00:00Z" }), p("b")], new Map(), "2026-12-06");
+    expect(text).toContain("last call: none · last customer reply or meeting (logged by another tool): 2026-12-03 · calls: 0");
+    expect(text.split("\n").filter((l) => l.includes("[P2]") || l.includes("last call: none · calls: 0"))).toHaveLength(2);
+  });
+});
+
+describe("pipeline window — most recent contact first (E35)", () => {
+  it("a deal the customer replied to yesterday makes the window over 60 older calls", async () => {
+    const old = Array.from({ length: 60 }, (_, i) => p(`o${i}`, { name: `Old ${i}`, lastCallAt: "2026-11-20T00:00:00Z" }));
+    const replied = p("r", { name: "Replied deal", lastCallAt: "2026-09-01T00:00:00Z", lastReplyAt: "2026-12-05T00:00:00Z" });
+    mock(listProspects).mockResolvedValue([...old, replied]);
+    mock(askCoachTurn).mockResolvedValue({ text: "ok", suppressed: false, provider: "x", model: "y" });
+    await askPipeline({ db: db({}), companyId: "c", question: "Who replied?" });
+    const msg = mock(askCoachTurn).mock.calls[0]![0].userMessage as string;
+    expect(msg).toContain("Replied deal");
+  });
+});
