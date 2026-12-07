@@ -54,4 +54,28 @@ describe("phone role lists match the database", () => {
   it("the phone's leader list for the AI-assisted mark is admin_roles() (the website's ADMIN_ROLES)", () => {
     expect(phoneList("src/lib/chat/ai-assisted.ts", "LEADER_COMPANY_ROLES").sort()).toEqual(adminRoles.sort());
   });
+
+  it("every company-role list in the phone app is admin_roles() — a new copy is checked without being named here", () => {
+    const found: Array<{ file: string; roles: string[] }> = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (/\.(ts|tsx)$/.test(e.name)) {
+          for (const m of readFileSync(p, "utf8").matchAll(/=\s*\[((?:\s*'[^']*'\s*,?)+)\]\s*as const/g)) {
+            const roles = [...m[1]!.matchAll(/'([^']+)'/g)].map((x) => x[1]!);
+            if (roles.some((r) => ["CEO", "CFO", "COO"].includes(r))) found.push({ file: p.replace(root + "/", ""), roles: roles.sort() });
+          }
+        }
+      }
+    };
+    walk(join(root, "mobile/ios-app/src"));
+    expect(found.map((f) => f.file).sort()).toEqual([
+      "mobile/ios-app/src/lib/chat/ai-assisted.ts",
+      "mobile/ios-app/src/lib/chat/close-topic.ts",
+      "mobile/ios-app/src/lib/kpi-scope.ts",
+    ]);
+    for (const f of found) expect({ file: f.file, roles: f.roles }).toEqual({ file: f.file, roles: [...adminRoles].sort() });
+  });
 });
+
