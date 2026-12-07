@@ -13,8 +13,13 @@ import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import { SecureStorageUnavailable } from "./secure-session-store";
 import { signInMessage } from "./sign-in-message";
+import { codeDigits, codeFailureKind, codeFailureMessage, codeVerdict, verifiedTotp } from "./sign-in-code";
 
-type AuthStatus = "loading" | "signedIn" | "signedOut";
+/**
+ * "needsCode": signed in, but the person turned sign-in codes on and this session hasn't passed one — the database
+ * (rss_mfa_ok, 0309) refuses every read until it does. The gate sends them to the code screen (sign-in-code.ts).
+ */
+type AuthStatus = "loading" | "signedIn" | "needsCode" | "signedOut";
 
 type AuthValue = {
   status: AuthStatus;
@@ -23,6 +28,8 @@ type AuthValue = {
   /** Returns null on success, or a human-readable message to show under the form. */
   signIn: (email: string, password: string) => Promise<string | null>;
   signOut: () => Promise<void>;
+  /** The 6-digit code from the person's authenticator. Null on success (the gate moves on), else a sentence. */
+  verifyCode: (code: string) => Promise<string | null>;
   /**
    * True when the rep was signed in and the session ENDED without them asking.
    *
@@ -56,12 +63,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    * event asks — and every deliberate sign-out would be reported as an expiry.
    */
   const deliberate = useRef(false);
+  /** Bumped on every session change, so a slow code check for an older session can't overwrite a newer answer. */
+  const checkSeq = useRef(0);
 
   useEffect(() => {
+    /**
+     * Signed in → ask the database whether this session may read (rss_mfa_ok, the rule every policy applies). A "no"
+     * means the person has codes on and must enter one; anything else opens the app (see codeVerdict).
+     */
+    const settle = (next: Session | null) => {
+      const seq = ++checkSeq.current;
+      if (!next) {
+        setStatus("signedOut");
+        return;
+      }
+      supabase
+        .rpc("rss_mfa_ok")
+        .then(
+          ({ data, error }) => codeVerdict(data, error),
+          () => "unknown" as const,
+        )
+        .then((v) => {
+          if (seq === checkSeq.current) setStatus(v === "needed" ? "needsCode" : "signedIn");
+        });
+    };
     // Hydrate from persisted (encrypted) storage, then subscribe to every future change.
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
-      setStatus(data.session ? "signedIn" : "signedOut");
+      settle(data.session);
     });
     const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
       setSession((was) => {
@@ -71,7 +100,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (was && !next && !deliberate.current) setEndedUnexpectedly(true);
         return next;
       });
-      setStatus(next ? "signedIn" : "signedOut");
+      // Every change is re-judged, including the one a verified code produces (MFA_CHALLENGE_VERIFIED).
+      settle(next);
     });
     return () => sub.subscription.unsubscribe();
   }, []);
@@ -115,6 +145,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setTimeout(() => {
             deliberate.current = false;
           }, 0);
+        }
+      },
+      async verifyCode(raw) {
+        const code = codeDigits(raw);
+        if (!code) return "Enter the 6-digit code from your authenticator app.";
+        try {
+          const { data: factors, error: listErr } = await supabase.auth.mfa.listFactors();
+          if (listErr) return codeFailureMessage("network");
+          const factorId = verifiedTotp(factors);
+          if (!factorId) return codeFailureMessage("no-factor");
+          const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code });
+          if (error) return codeFailureMessage(codeFailureKind(error));
+          return null; // the session is now aal2; onAuthStateChange re-judges it and the gate moves on
+        } catch {
+          return codeFailureMessage("network");
         }
       },
       endedUnexpectedly,

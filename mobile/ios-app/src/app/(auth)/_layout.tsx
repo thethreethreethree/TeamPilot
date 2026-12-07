@@ -41,6 +41,8 @@ export default function AuthLayout() {
       }}
     >
       <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+      {/* The code step paints its own screen too; Sign out on it is the way back. */}
+      <Stack.Screen name="sign-in-code" options={{ headerShown: false, gestureEnabled: false }} />
       {/* A header, and therefore a back arrow: this is the one screen here a
           person needs to be able to leave. */}
       <Stack.Screen name="report-problem" options={{ title: 'Report a problem' }} />

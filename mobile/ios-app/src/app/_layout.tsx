@@ -57,8 +57,13 @@ function AuthGate() {
   useEffect(() => {
     if (status === 'loading') return;
     const inAuthGroup = segments[0] === '(auth)';
-    if (status === 'signedOut' && !inAuthGroup) {
+    const screen = (segments as string[])[1];
+    if (status === 'signedOut' && (!inAuthGroup || screen === 'sign-in-code')) {
       router.replace('/(auth)/sign-in');
+    } else if (status === 'needsCode' && !(inAuthGroup && (screen === 'sign-in-code' || screen === 'report-problem'))) {
+      // Signed in, but the database won't serve this session until it passes a sign-in code (lib/sign-in-code.ts).
+      // Report a problem stays reachable, as it is for anyone stuck at the front door.
+      router.replace('/(auth)/sign-in-code');
     } else if (status === 'signedIn' && inAuthGroup) {
       // '/(app)/(tabs)', NOT '/(app)/index'. `(app)` is a group, so its index route IS
       // the path — and because a sibling [id] route exists, "/(app)/index" matches

@@ -287,7 +287,7 @@ See `docs/SUPABASE-QUOTA-OUTAGE-2026-11-11.md`.
       resolved 2026-11-23 (docs/tbc/2026-11-23-mfa-functions, 0315): a PostgREST pre-request hook refuses /rpc/* for a held session; live API shows x-rss-guard: 1; live invariant 33.
       why-unresolved: each must be read to see whether it reads or writes customer data
       next-action: add `if not public.rss_mfa_ok() then raise exception` to the data-bearing ones; a live invariant over the list
-- [ ] 2026-11-23 · mfa · the mobile app and Chrome extension have no code step, so they refuse an account with codes on
+- [x] 2026-11-23 · mfa · RESOLVED 2026-12-07 (docs/tbc/2026-12-07-phone-sign-in-code): the phone app asks for the code when the database rule rss_mfa_ok() says its session needs one, and verifies it on the phone's own session; the Settings warning is gone. Still to see on a device with codes on. Original: the mobile app and Chrome extension have no code step, so they refuse an account with codes on
       2026-11-27 (extension half): the extension takes its session from /extension/connect, which now waits for the code (middleware matcher), so it gets a session that has passed it. To verify once TOTP is on: connect, enter the code, use it past an hour. The mobile app half stays open (not in this repo).
       why-unresolved: each client needs its own MFA screen
       next-action: add the code step to each client's sign-in (challengeAndVerify), then drop the Settings warning
