@@ -18,7 +18,16 @@ export type PulseChange =
   | { kind: 'amount'; prospectId: string; at: string; from: number | null; to: number | null; name: string | null }
   | { kind: 'close_slipped' | 'close_pulled_in'; prospectId: string; at: string; from: string; to: string; name: string | null };
 
-export type PulseSummary = { new: number; newValue: number; won: number; wonValue: number; lost: number; lostValue: number; moved: number; slipped: number };
+export type PulseSummary = {
+  new: number;
+  newValue: number;
+  won: number;
+  wonValue: number;
+  lost: number;
+  lostValue: number;
+  moved: number;
+  slipped: number;
+};
 
 export type PulseData = { summary: PulseSummary; changes: PulseChange[] };
 
@@ -79,7 +88,9 @@ export function pulseHeadline(s: PulseSummary): string {
   if (s.new) parts.push(`${s.new} new`);
   if (s.moved) parts.push(`${s.moved} moved stage`);
   if (s.slipped) parts.push(`${s.slipped} close date${s.slipped === 1 ? '' : 's'} pushed out`);
-  return parts.length ? `${parts.join(' · ')} in the last ${PULSE_DAYS} days.` : `No deal changes in the last ${PULSE_DAYS} days.`;
+  return parts.length
+    ? `${parts.join(' · ')} in the last ${PULSE_DAYS} days.`
+    : `No deal changes in the last ${PULSE_DAYS} days.`;
 }
 
 /**
@@ -119,4 +130,30 @@ export function objectionLine(c: PulseCall): { text: string; unhandled: number }
   if (!list.length) return null;
   const unhandled = list.filter((o) => !o.handled).length;
   return { text: list.map((o) => (o.handled ? `${o.label} (handled)` : o.label)).join(' · '), unhandled };
+}
+
+/**
+ * Pulse, part 3 — this week's account recaps (Gong F30.7 weekly recaps). The website's /api/coach/remote/pulse/accounts
+ * returns each account's newest stored brief from the last week that the reader may see (the account panel's own
+ * verdict: no hidden call, every call theirs to open); this only words the card. No AI is asked anything new.
+ */
+export type PulseAccount = {
+  accountId: string;
+  name: string | null;
+  at: string;
+  standing: string | null;
+  risks: string[];
+  nextSteps: string[];
+};
+
+export const PULSE_ACCOUNTS_PATH = '/api/coach/remote/pulse/accounts';
+
+/** Whether a reply is the list the route promises; anything else is a failure, never "no recaps". */
+export function isAccountsReply(d: unknown): d is { accounts: PulseAccount[] } {
+  return !!d && typeof d === 'object' && Array.isArray((d as { accounts?: unknown }).accounts);
+}
+
+/** The card's title and when the recap was written. */
+export function accountTitle(a: PulseAccount): { title: string; byline: string } {
+  return { title: a.name?.trim() || 'An account', byline: `Recap of its latest calls · ${shortDate(a.at)}` };
 }

@@ -12,7 +12,7 @@ import { PULSE_CALL_DAYS, pulseCalls, type BriefRow, type CallRow, type Objectio
  *
  * Every read goes through the CALLER's client (Bearer from the app, cookie on the web): remote_call_briefs' RLS (the
  * rep, or a Sales Coach manager over them; hidden calls never — 0303, 0341) decides which calls appear, and the call,
- * rep-name and deal reads are under their own tables' RLS. Only stored briefs are read — no model call (A39).
+ * rep-name and deal reads are under their own tables' RLS. Only stored briefs are read — no model call.
  * Each call also carries its objections from the objection tracker (0421), types and handled only.
  * A failed read is a 500, never an empty feed: a quiet week and a broken read must not look the same.
  */

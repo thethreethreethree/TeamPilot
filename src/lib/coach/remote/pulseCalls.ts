@@ -2,7 +2,7 @@
  * Pulse, part 2 — recent calls with their highlights and next steps (Gong F30.7 "Business pulse": "New customer calls:
  * surfaces risks, highlights, and next steps from recent customer conversations").
  *
- * Built from what is already stored, never a new model call (A39): the call brief (0303, remote_call_briefs) is written
+ * Built from what is already stored, never a new model call (writing a brief costs one, and that stays a deliberate choice on the website): the call brief (0303, remote_call_briefs) is written
  * once per transcript version with every key point and next step tied to a transcript line that exists (callBrief.ts's
  * honesty guards). This module only picks each call's LATEST brief, joins the call's label, rep and deal, and caps the
  * lists. Pure, so every rule is tested.

@@ -12,7 +12,7 @@ import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { loadCallsByIds } from "@/lib/coach/remote/revenue/dealCalls";
 import { ACCOUNT_CALLS, ACCOUNT_LINES, basisKey, basisSessions, type AccountBriefBody } from "@/lib/coach/remote/revenue/accountBrief";
 import { writeAccountBrief } from "@/lib/coach/remote/revenue/accountBriefRun";
-import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
+import { briefVerdicts } from "@/lib/coach/remote/revenue/briefAccess";
 
 export const maxDuration = 90;
 
@@ -81,21 +81,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ aid:
     return NextResponse.json({ error: "Couldn't read this account's brief." }, { status: 500 });
   }
   if (!data) return NextResponse.json({ available: true, brief: null });
-  // A brief quotes the calls it read; if any is hidden from this reader now, it isn't theirs to read (the deal brief's rule).
-  let hidden: Set<string>;
+  // A brief quotes the calls it read: none may be hidden from this reader now, and they must be able to open every one
+  // (briefAccess.ts — the one verdict, shared with Pulse). Otherwise they get none and may write one from the calls they can hear.
+  let visible: boolean;
   try {
-    hidden = await hiddenFrom(createAdminClient(), basisSessions(String(data.basis)), ctx.userId);
+    visible = (await briefVerdicts(db, createAdminClient(), ctx.userId, [basisSessions(String(data.basis))]))[0] === true;
   } catch {
     return NextResponse.json({ error: "Couldn't read this account's brief." }, { status: 500 });
   }
-  if (hidden.size) return NextResponse.json({ available: true, brief: null });
-  // Every call it read must be one this reader can open (their own client: the tree, a teammate's calls on the same
-  // account) — an account is visible through any one deal on it, its calls are not. Otherwise they get none and may
-  // write one from the calls they can hear.
-  const basis = basisSessions(String(data.basis));
-  const { data: canOpen, error: oErr } = await db.from("coaching_sessions").select("id").in("id", basis);
-  if (oErr) return NextResponse.json({ error: "Couldn't read this account's brief." }, { status: 500 });
-  if (new Set(((canOpen ?? []) as Array<{ id: string }>).map((r) => String(r.id))).size < basis.length) return NextResponse.json({ available: true, brief: null });
+  if (!visible) return NextResponse.json({ available: true, brief: null });
   let ac: Awaited<ReturnType<typeof accountCalls>>;
   try {
     ac = await accountCalls(db, aid);

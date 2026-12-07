@@ -18,15 +18,19 @@ import { humanError } from '@/lib/error-message';
 import { addBody, isLibraryReply, LIBRARY_MINE_PATH, LIBRARY_PATH, savedSessions } from '@/lib/listen-later';
 import { shortDate } from '@/lib/format';
 import {
+  accountTitle,
   callTitle,
+  isAccountsReply,
   changeLine,
   isCallsReply,
   objectionLine,
   newestFirst,
+  PULSE_ACCOUNTS_PATH,
   PULSE_CALLS_PATH,
   pulseHeadline,
   pulsePath,
   pulseWindow,
+  type PulseAccount,
   type PulseCall,
   type PulseData,
 } from '@/lib/pulse';
@@ -43,6 +47,9 @@ export default function PulseScreen() {
   // The calls section loads on its own: a failed calls read must not hide the deal changes, nor the reverse.
   const [calls, setCalls] = useState<PulseCall[] | null>(null);
   const [callsError, setCallsError] = useState<string | null>(null);
+  // Account recaps load on their own too, for the same reason.
+  const [accounts, setAccounts] = useState<PulseAccount[] | null>(null);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
 
   // Listen later: which calls are already saved (null = unknown, so no button: the library would keep a second copy).
   const [saved, setSaved] = useState<Set<string> | null>(null);
@@ -89,8 +96,21 @@ export default function PulseScreen() {
     }
   }, []);
 
+  const loadAccounts = useCallback(async () => {
+    try {
+      const d = await coachGet<unknown>(PULSE_ACCOUNTS_PATH);
+      if (!isAccountsReply(d)) throw new Error('incomplete');
+      setAccounts(d.accounts);
+      setAccountsError(null);
+    } catch (e) {
+      setAccounts(null);
+      setAccountsError(humanError(e, 'Couldn’t load account recaps. Pull down to try again.'));
+    }
+  }, []);
+
   const load = useCallback(async () => {
     void loadCalls();
+    void loadAccounts();
     void loadSaved();
     try {
       const d = await coachGet<PulseData>(pulsePath(pulseWindow()));
@@ -102,7 +122,7 @@ export default function PulseScreen() {
       setError(humanError(e, 'Couldn’t load what changed. Try again when you have signal.'));
       setPhase('error');
     }
-  }, [loadCalls, loadSaved]);
+  }, [loadCalls, loadAccounts, loadSaved]);
 
   useFocusEffect(
     useCallback(() => {
@@ -265,6 +285,67 @@ export default function PulseScreen() {
                         <Text accessibilityRole="alert" className="mt-1 font-body text-sm text-destructive">
                           {saveError.text}
                         </Text>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+
+            <Text accessibilityRole="header" className="mt-8 font-heading text-lg text-foreground">
+              Accounts this week
+            </Text>
+            <Text className="mt-1 font-body text-xs text-muted-foreground">
+              Where each account stands, from a recap of its latest calls written this week.
+            </Text>
+            {accountsError ? (
+              <Text accessibilityRole="alert" className="mt-3 font-body text-base text-destructive">
+                {accountsError}
+              </Text>
+            ) : accounts === null ? (
+              <View className="mt-3 flex-row items-center gap-2">
+                <ActivityIndicator color={C['muted-foreground']} />
+                <Text className="font-body text-sm text-muted-foreground">Reading accounts…</Text>
+              </View>
+            ) : accounts.length === 0 ? (
+              <Text className="mt-3 font-body text-base text-muted-foreground">
+                No account recaps written in the last 7 days. A recap is written from an account’s page on the website.
+              </Text>
+            ) : (
+              <View className="mt-3 gap-3">
+                {accounts.map((a) => {
+                  const t = accountTitle(a);
+                  return (
+                    <View
+                      key={a.accountId}
+                      accessible
+                      accessibilityLabel={`${t.title}, ${t.byline}. ${a.standing ?? ''}${a.risks.length ? ` Risks: ${a.risks.join('. ')}.` : ''}${a.nextSteps.length ? ` Next: ${a.nextSteps.join('. ')}.` : ''}`}
+                      className="rounded-md border border-border bg-surface p-3"
+                    >
+                      <Text className="font-strong text-base text-foreground" numberOfLines={1}>
+                        {t.title}
+                      </Text>
+                      <Text className="mt-0.5 font-body text-xs text-muted-foreground">{t.byline}</Text>
+                      {a.standing ? <Text className="mt-1.5 font-body text-sm text-foreground">{a.standing}</Text> : null}
+                      {a.risks.length ? (
+                        <>
+                          <Text className="mt-2 font-emphasis text-xs uppercase tracking-widest text-destructive">Risks</Text>
+                          {a.risks.map((r, i) => (
+                            <Text key={`r${i}`} className="mt-1 font-body text-sm text-foreground">
+                              • {r}
+                            </Text>
+                          ))}
+                        </>
+                      ) : null}
+                      {a.nextSteps.length ? (
+                        <>
+                          <Text className="mt-2 font-emphasis text-xs uppercase tracking-widest text-primary">Next steps</Text>
+                          {a.nextSteps.map((n, i) => (
+                            <Text key={`n${i}`} className="mt-1 font-body text-sm text-foreground">
+                              → {n}
+                            </Text>
+                          ))}
+                        </>
                       ) : null}
                     </View>
                   );

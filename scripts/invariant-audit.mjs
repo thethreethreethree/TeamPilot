@@ -2880,6 +2880,8 @@ const PAGING_UNIQUE_ALLOWLIST = new Map([
 // vendor monitoring) still naming hidden calls to managers. THE RULE: an API route that uses createAdminClient and
 // reads a call table under the hide rules (or events about a call) calls hiddenFrom /
 // hiddenInCompanyFrom / hiddenCallsForCompany, or is listed here with why no hidden call can reach a person.
+// Functions that wrap the hide authority, with the file that must keep calling it (checked on every run).
+const HIDE_WRAPPERS = [["briefVerdicts", "src/lib/coach/remote/revenue/briefAccess.ts"]];
 const HIDE_ROUTE_ALLOWLIST = new Map([
   ["src/app/api/coach/remote/themes/route.ts", "Phase 19b (0424): the calls and their lines are read through the CALLER's client (coaching_sessions' rss_not_hidden drops a hidden call; a quote from a call the viewer can't open isn't returned); the service role only writes the analysis and its result."],
   ["src/app/api/coach/remote/skipped-calls/route.ts", "Phase 15a: failures, calls and scores are all read through the CALLER's client (coaching_sessions' rss_not_hidden drops a hidden call, and session_failures' policy is the call's own); the service role resolves the ?team= members (teamFromRequest) and whether a score EXISTS for the calls the caller's own read already returned (company-pinned; no score content) — never a call they couldn't open."],
@@ -2932,6 +2934,9 @@ const HIDE_ROUTE_ALLOWLIST = new Map([
     const callEvents = /\.from\(\s*["'`]events["'`]/.test(f.sql) && /sales_session:|pitch:/.test(f.sql);
     if (!callTable.test(f.sql) && !callEvents) continue;
     if (/\b(hiddenFrom|hiddenInCompanyFrom|hiddenCallsForCompany)\b/.test(f.sql)) continue;
+    // A verdict wrapper counts only while its own file still calls the hide authority (2026-12-07: briefVerdicts, the
+    // account brief's one visibility verdict, runs hiddenFrom over every call a brief read).
+    if (HIDE_WRAPPERS.some(([name, file]) => new RegExp(`\\b${name}\\b`).test(f.sql) && /\bhiddenFrom\s*\(/.test(readFileSync(file, "utf8")))) continue;
     seen.add(f.path);
     if (HIDE_ROUTE_ALLOWLIST.has(f.path)) continue;
     findings.push({
