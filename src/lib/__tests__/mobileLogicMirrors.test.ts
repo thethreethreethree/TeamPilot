@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { resolveCoachingMode } from "@/lib/coach/strategy/resolveCoachingMode";
 import { BANDS, BAND_LABEL, STRONG_SESSION_THRESHOLD, bandFor } from "@/lib/coach/gamification/bands";
+import { detectCaptureGap } from "@/lib/coach/v5/captureGap";
 import ts from "typescript";
 
 /**
@@ -23,10 +24,13 @@ import ts from "typescript";
  * function, so a change on the website (a new session kind, a moved band edge) would pass both test suites.
  */
 
-/** A phone module with no imports, compiled from its source and evaluated. */
+/**
+ * A phone module whose only imports are `import type` (erased by the compiler), compiled from its source and
+ * evaluated. A value import would need the phone's own module resolution, so it is refused rather than half-loaded.
+ */
 function phoneModule<T>(rel: string): T {
   const src = readFileSync(join(process.cwd(), "mobile/ios-app/src/lib", rel), "utf8");
-  if (/^\s*import\s/m.test(src)) throw new Error(`${rel} imports another module; this loader handles only self-contained files`);
+  if (/^\s*import\s+(?!type\s)/m.test(src)) throw new Error(`${rel} imports a value; this loader handles only self-contained files`);
   const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const mod = { exports: {} as Record<string, unknown> };
   new Function("module", "exports", js)(mod, mod.exports);
@@ -44,6 +48,10 @@ const phonePoints = phoneModule<{
   STRONG_SESSION_POINTS: number;
   bandFor: (p: number | null | undefined) => string | null;
 }>("gamification/points.ts");
+
+const phoneEmpty = phoneModule<{
+  customerSideMissing: (s: unknown) => boolean;
+}>("after-pitch-empty.ts");
 
 /** The session kinds the database allows, from the latest migration that constrains session_kind. */
 function sessionKinds(): string[] {
@@ -105,5 +113,35 @@ describe("phone points bands match the website's (gamification/points.ts ↔ coa
     expect(phonePoints.bandFor(null)).toBeNull();
     expect(phonePoints.bandFor(undefined)).toBeNull();
     expect(phonePoints.bandFor(Number.NaN)).toBeNull();
+  });
+});
+
+describe("phone capture-gap rule matches the website's (after-pitch-empty.ts ↔ coach/v5/captureGap.ts)", () => {
+  // Score lists as the scoring engine writes them: each key once; talk_ratio's caveat is `true` when the customer side
+  // carried no words (salesScore.ts) and absent otherwise.
+  const lists: Array<Array<{ key: string; caveat?: boolean }>> = [
+    [],
+    [{ key: "talk_ratio", caveat: true }],
+    [{ key: "talk_ratio", caveat: true }, { key: "question_rate" }],
+    [{ key: "question_rate" }, { key: "talk_ratio", caveat: true }],
+    [{ key: "talk_ratio" }],
+    [{ key: "talk_ratio", caveat: false }, { key: "question_rate" }],
+    [{ key: "question_rate", caveat: true }],
+    [{ key: "opener" }, { key: "close" }],
+  ];
+
+  it("the phone says 'customer's side missing' exactly when the website detects that gap", () => {
+    for (const scores of lists) {
+      for (const hasSignal of [true, false]) {
+        const summary = { hasSignal, narrative: { hasSignal }, scores };
+        expect(phoneEmpty.customerSideMissing(summary), JSON.stringify(summary)).toBe(
+          detectCaptureGap(summary) === "customer-missing",
+        );
+      }
+    }
+  });
+
+  it("no summary is no gap on the phone (the website's function is only called with one)", () => {
+    expect(phoneEmpty.customerSideMissing(null)).toBe(false);
   });
 });
