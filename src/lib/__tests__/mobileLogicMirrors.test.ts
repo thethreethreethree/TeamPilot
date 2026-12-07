@@ -1,0 +1,83 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { isSalesCall } from "@/lib/coach/v5/salesOnly";
+import { resolveCoachingMode } from "@/lib/coach/strategy/resolveCoachingMode";
+import { BANDS, BAND_LABEL, STRONG_SESSION_THRESHOLD, bandFor } from "@/lib/coach/gamification/bands";
+import * as phoneSales from "../../../mobile/ios-app/src/lib/sales-only";
+import * as phonePoints from "../../../mobile/ios-app/src/lib/gamification/points";
+
+/**
+ * Drift guard for the phone app's copies of the website's decision rules (§2.2: a re-derived decision must mirror its
+ * source and be tested against it). Sibling of mobileRoleMirrors.test.ts, which guards the role lists.
+ *
+ * The phone (mobile/ios-app) can't import the website's code, so these rules are written twice. Each phone file here
+ * imports nothing, so this test loads the phone's actual functions and runs them against the website's on the same
+ * inputs. A comparison of behaviour, not text: a reworded copy passes and a changed rule fails.
+ *
+ * Found 2026-12-07: the phone's own tests pinned each copy to fixed inputs, but nothing tied the copy to the website's
+ * function, so a change on the website (a new session kind, a moved band edge) would pass both test suites.
+ */
+
+/** The session kinds the database allows, from the latest migration that constrains session_kind. */
+function sessionKinds(): string[] {
+  const dir = join(process.cwd(), "supabase/migrations");
+  const re = /check\s*\(\s*session_kind\s+in\s*\(([^)]*)\)/i;
+  const file = readdirSync(dir)
+    .filter((f) => /^\d{4}_.*\.sql$/.test(f))
+    .sort()
+    .reverse()
+    .find((f) => re.test(readFileSync(join(dir, f), "utf8")));
+  if (!file) throw new Error("no migration constrains session_kind");
+  const m = re.exec(readFileSync(join(dir, file), "utf8"))!;
+  return [...m[1]!.matchAll(/'([^']+)'/g)].map((x) => x[1]!);
+}
+
+describe("phone sales-call rule matches the website's (sales-only.ts ↔ salesOnly.ts)", () => {
+  const kinds = sessionKinds();
+
+  it("reads the database's kinds", () => {
+    expect(kinds).toContain("sales");
+    expect(kinds.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("gives the same verdict on every kind, a missing kind and an unknown one", () => {
+    for (const k of [...kinds, null, undefined, "", "unknown", "SALES"]) {
+      expect(phoneSales.isSalesCall(k), String(k)).toBe(isSalesCall(k));
+    }
+  });
+
+  it("NON_SALES_KINDS is exactly the database kinds the website doesn't coach as sales", () => {
+    const nonSales = kinds.filter((k) => resolveCoachingMode(k) !== "sales").sort();
+    expect([...phoneSales.NON_SALES_KINDS].sort()).toEqual(nonSales);
+    expect(phoneSales.NON_SALES_KINDS_FILTER).toBe(`(${phoneSales.NON_SALES_KINDS.join(",")})`);
+  });
+});
+
+describe("phone points bands match the website's (gamification/points.ts ↔ coach/gamification/bands.ts)", () => {
+  it("same bands, same edges, same order", () => {
+    expect(phonePoints.BANDS.map(({ band, min, max }) => ({ band, min, max }))).toEqual(
+      BANDS.map(({ band, min, max }) => ({ band, min, max })),
+    );
+  });
+
+  it("same labels", () => {
+    expect(phonePoints.BAND_LABEL).toEqual(BAND_LABEL);
+  });
+
+  it("same strong-session line", () => {
+    expect(phonePoints.STRONG_SESSION_POINTS).toBe(STRONG_SESSION_THRESHOLD);
+  });
+
+  it("same band for every score, fractions and out-of-range values included", () => {
+    const scores = [-5, 0, 39, 39.4, 39.5, 40, 59, 60, 79, 79.5, 80, 89, 89.5, 90, 100, 120];
+    for (let p = 0; p <= 100; p++) scores.push(p);
+    for (const p of scores) expect(phonePoints.bandFor(p), String(p)).toBe(bandFor(p));
+  });
+
+  it("the phone's one deliberate difference: no score is no band (the website's bandFor takes only numbers)", () => {
+    expect(phonePoints.bandFor(null)).toBeNull();
+    expect(phonePoints.bandFor(undefined)).toBeNull();
+    expect(phonePoints.bandFor(Number.NaN)).toBeNull();
+  });
+});
