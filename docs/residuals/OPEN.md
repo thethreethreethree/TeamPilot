@@ -942,3 +942,6 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       the author and leaders), on both clients and the database; its own build
       next-action: a security-invoker view or RPC over chat_messages returning ai_assisted only when the reader is the
       author, a topic admin or in admin_roles(); switch both clients to it; a test per reader kind
+      measured 2026-12-07 (production, read-only, counts only): 8 of 314 chat messages carry the mark, none in the last
+      90 days; 3 topics with two or more people hold one. Real but small, so it waits for its own build rather than a
+      rushed change to how chat is read.
