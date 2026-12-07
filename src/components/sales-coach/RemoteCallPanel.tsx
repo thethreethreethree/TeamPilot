@@ -95,6 +95,8 @@ export function RemoteCallPanel({
   // Listen tracking: where the current played stretch began, and the last position seen while playing.
   const isManager = useIsSalesCoachManager();
   const [downloadNote, setDownloadNote] = useState<string | null>(null);
+  // F9.13 (2026-12-07): a marked clip, cut to MP3 on the server (download route, kind=clip).
+  const [clipDownloading, setClipDownloading] = useState(false);
   const [clipStart, setClipStart] = useState<number | null>(null);
   const [clipEnd, setClipEnd] = useState<number | null>(null);
   const [clipTitle, setClipTitle] = useState("");
@@ -400,6 +402,35 @@ export function RemoteCallPanel({
                     <EyeOff className="h-3.5 w-3.5" aria-hidden /> Trim this section
                   </button>
                 ))}
+                {isManager && (
+                  <button type="button" disabled={clipDownloading}
+                    onClick={async () => {
+                      setDownloadNote(null);
+                      setClipDownloading(true);
+                      try {
+                        const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/download?kind=clip&start=${Math.round(clipStart * 1000)}&end=${Math.round(clipEnd * 1000)}`);
+                        if (!r.ok) {
+                          const j = (await r.json().catch(() => ({}))) as { error?: string };
+                          setDownloadNote(j.error ?? "Couldn't download the clip.");
+                          return;
+                        }
+                        const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? "clip.mp3";
+                        const href = URL.createObjectURL(await r.blob());
+                        const a = document.createElement("a");
+                        a.href = href;
+                        a.download = name;
+                        a.click();
+                        setTimeout(() => URL.revokeObjectURL(href), 10_000);
+                      } catch {
+                        setDownloadNote("Couldn't reach the server.");
+                      } finally {
+                        setClipDownloading(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-muted hover:text-primary disabled:opacity-50">
+                    <Download className="h-3.5 w-3.5" aria-hidden /> {clipDownloading ? "Cutting…" : "Download clip"}
+                  </button>
+                )}
                 <input value={clipTitle} onChange={(e) => setClipTitle(e.target.value)} maxLength={120} placeholder="Clip title"
                   aria-label="Clip title" className="min-w-0 flex-1 rounded border border-default bg-surface px-2 py-1 text-xs text-primary" />
                 <button type="button" onClick={() => { setClipStart(null); setClipEnd(null); }} className="px-1 text-muted hover:text-primary">Cancel</button>

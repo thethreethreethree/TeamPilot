@@ -83,6 +83,12 @@ const nextConfig: NextConfig = {
   // Output a standalone server bundle for container deploys (Vercel ignores
   // this and uses its own runtime; Docker / Fly / Render benefit).
   output: "standalone",
+  // Clip download (Gong F9.13, 2026-12-07): the download route runs the bundled ffmpeg by path (src/lib/audio/cutClip.ts),
+  // so the tracer can't see it — include Vercel's linux-x64 binary in that one function only.
+  outputFileTracingIncludes: {
+    // "*" for the [id] segment: the key is a glob, where "[id]" would be a character class and match nothing.
+    "/api/coach/remote/*/download": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+  },
   images: {
     // No remote sources — every image in the product is currently local.
     // Add to remotePatterns when integrating with image-hosted services.

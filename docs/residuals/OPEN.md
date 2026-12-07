@@ -917,6 +917,16 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
 - [ ] 2026-12-06 · storage · BLOCKING SETUP before door volume resumes: file storage is at 53% of the free plan's 1 GB (543 MB, all recordings in assets-v1; by month Aug 297 MB, Sep 152, Oct 62, Nov 9 — counts only, read-only). At August's pace the quota fills in under two months, and recordings then fail to upload.
       why-unresolved: a paid plan is a founder decision and lives outside the repo (§1.5.3)
       next-action: move the Supabase project to a paid storage tier (or choose an archive rule for old recordings) before door teams return; /api/health already reports the level
-- [ ] 2026-12-06 · F9.13 · clip download needs a server audio cutter: cutting in the browser would decode a whole call (about 230 MB for an hour [INFERRED]).
+- [x] 2026-12-06 · F9.13 · RESOLVED 2026-12-07 (docs/tbc/2026-12-07-clip-download; founder picker: Vercel route + ffmpeg): GET /api/coach/remote/[id]/download?kind=clip cuts a marked clip to MP3 with the bundled ffmpeg; the call page has "Download clip" for managers. Original: clip download needs a server audio cutter: cutting in the browser would decode a whole call (about 230 MB for an hour [INFERRED]).
       why-unresolved: an infrastructure choice (a server-side cutter), not a code change
       next-action: pick where the cutter runs, then build the clip route on it
+
+## Filed by clip download (2026-12-07, docs/tbc/2026-12-07-clip-download)
+
+- [ ] 2026-12-07 · clip-download-live · The cutter is proven locally with the real ffmpeg (webm and m4a, over HTTP with
+      range requests) and the build puts the linux-x64 binary into the route (149 files traced), but no clip has been cut
+      on Vercel yet: that needs a signed-in manager.
+      why-unresolved: no manager session is available to the agent; production recordings are not opened by the agent
+      next-action: a manager opens a call on elostate.com, marks a clip under 10 minutes and clicks "Download clip". An
+      MP3 of that stretch downloads. If it says "Couldn't cut this clip", the Vercel log line "[download] clip cut failed"
+      gives the cause (e.g. "ffmpeg not bundled").

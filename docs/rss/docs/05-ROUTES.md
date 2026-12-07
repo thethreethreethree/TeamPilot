@@ -37,6 +37,7 @@ and the extension work unchanged. Every write goes through RLS as the signed-in 
 | `GET/POST /api/coach/remote/library` (+ `/items`) | 5 | user | Folders and items; company items need consent |
 | `GET /api/coach/remote/sessions.csv` | 5 | user (manager) | Export the filtered list; writes `audit_log` |
 | `GET /api/coach/remote/[id]/download?kind=audio|transcript` | 5 | user (manager) | Signed URL; writes `audit_log` |
+| `GET /api/coach/remote/[id]/download?kind=clip&start=<ms>&end=<ms>` | F9.13 (2026-12-07) | user (manager) | 1 s to 10 min, cut to MP3 on the route by the bundled ffmpeg; refused over an active trim; writes `audit_log` with the range |
 | `POST /api/coach/remote/[id]/callbacks` | 6 | pipeline | Action items → existing Tasks (`/api/tasks/spawn`) |
 | `POST /api/coach/sales-session/[id]/ask-coach` *(extend)* | 6 | user | Multi-turn: `chatId`; answers with `[{at_ms}]` citations |
 | `GET/POST /api/coach/remote/scenarios` | 7 | user (managers write) | Stored scenarios |
