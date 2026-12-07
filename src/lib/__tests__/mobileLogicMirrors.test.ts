@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { resolveCoachingMode } from "@/lib/coach/strategy/resolveCoachingMode";
 import { BANDS, BAND_LABEL, STRONG_SESSION_THRESHOLD, bandFor } from "@/lib/coach/gamification/bands";
-import * as phoneSales from "../../../mobile/ios-app/src/lib/sales-only";
-import * as phonePoints from "../../../mobile/ios-app/src/lib/gamification/points";
+import ts from "typescript";
 
 /**
  * Drift guard for the phone app's copies of the website's decision rules (§2.2: a re-derived decision must mirror its
@@ -15,9 +14,36 @@ import * as phonePoints from "../../../mobile/ios-app/src/lib/gamification/point
  * imports nothing, so this test loads the phone's actual functions and runs them against the website's on the same
  * inputs. A comparison of behaviour, not text: a reworded copy passes and a changed rule fails.
  *
+ * LOADED BY HAND, NOT BY `import`. Vite transforms a file with its nearest tsconfig, which for a phone file is
+ * mobile/ios-app/tsconfig.json, and that extends "expo/tsconfig.base" from the phone's own node_modules. CI never
+ * installs those, so an `import` failed there ("Tsconfig not found", CI on 0304ec24) while passing on a machine that
+ * has them. TypeScript's transpileModule strips the types without reading any tsconfig.
+ *
  * Found 2026-12-07: the phone's own tests pinned each copy to fixed inputs, but nothing tied the copy to the website's
  * function, so a change on the website (a new session kind, a moved band edge) would pass both test suites.
  */
+
+/** A phone module with no imports, compiled from its source and evaluated. */
+function phoneModule<T>(rel: string): T {
+  const src = readFileSync(join(process.cwd(), "mobile/ios-app/src/lib", rel), "utf8");
+  if (/^\s*import\s/m.test(src)) throw new Error(`${rel} imports another module; this loader handles only self-contained files`);
+  const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const mod = { exports: {} as Record<string, unknown> };
+  new Function("module", "exports", js)(mod, mod.exports);
+  return mod.exports as T;
+}
+
+const phoneSales = phoneModule<{
+  isSalesCall: (k: string | null | undefined) => boolean;
+  NON_SALES_KINDS: readonly string[];
+  NON_SALES_KINDS_FILTER: string;
+}>("sales-only.ts");
+const phonePoints = phoneModule<{
+  BANDS: ReadonlyArray<{ band: string; min: number; max: number }>;
+  BAND_LABEL: Record<string, string>;
+  STRONG_SESSION_POINTS: number;
+  bandFor: (p: number | null | undefined) => string | null;
+}>("gamification/points.ts");
 
 /** The session kinds the database allows, from the latest migration that constrains session_kind. */
 function sessionKinds(): string[] {
