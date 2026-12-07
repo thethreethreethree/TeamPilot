@@ -5,6 +5,9 @@ import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { resolveCoachingMode } from "@/lib/coach/strategy/resolveCoachingMode";
 import { BANDS, BAND_LABEL, STRONG_SESSION_THRESHOLD, bandFor } from "@/lib/coach/gamification/bands";
 import { competitionRanks } from "@/lib/coach/gamification/competitionRank";
+import { calculateDayTarget, dialFill, DOORS_CEILING, DOORS_FLOOR, STARTER_CLOSE_RATIO, STARTER_CONTACT_RATIO } from "@/lib/coach/doorlog/dayTarget";
+import { transcriptHasSpeech } from "@/lib/coach/doorlog/speechPresence";
+import { transcriptVoices } from "@/lib/coach/v5/transcriptVoices";
 import { detectCaptureGap } from "@/lib/coach/v5/captureGap";
 import { CALIBRATION_THRESHOLD, JUDGED_DIMENSIONS, computeCalibration } from "@/lib/coach/gamification/calibration";
 import ts from "typescript";
@@ -84,6 +87,21 @@ const phoneBoard = phoneModule<{
   rank: (rows: PhoneBoardRow[], me: string | null) => Array<PhoneBoardRow & { rank: number; band: string | null }>;
 }>("gamification/leaderboard.ts");
 const phoneFormat = phoneModule<{ OUTCOMES: string[] }>("format.ts");
+
+type DayIn = { salesGoal: number; closeRatio: number | null; contactRatio: number | null; qualified: boolean };
+const phoneDay = phoneModule<{
+  STARTER_CLOSE_RATIO: number;
+  STARTER_CONTACT_RATIO: number;
+  DOORS_FLOOR: number;
+  DOORS_CEILING: number;
+  calculateDayTarget: (i: DayIn) => unknown;
+  dialFill: (count: number, target: number) => number;
+}>("doors/day-target.ts");
+const phoneSpeech = phoneModule<{ hasSpeech: (t: string | null | undefined) => boolean }>("audio/speech-presence.ts");
+type Seg = { speaker: string; text: string; source?: string | null; speaker_cluster?: string | null };
+const phoneVoices = phoneModule<{
+  voicesFromTranscript: (s: Seg[]) => Array<{ speakerId: string; sample: string }> | null;
+}>("audio/relabel-unknown.ts");
 
 /** The session kinds the database allows, from the latest migration that constrains session_kind. */
 function sessionKinds(): string[] {
@@ -261,5 +279,66 @@ describe("phone outcome list matches the website's (format.ts ↔ SALES_OUTCOMES
     const web = [...m![1]!.matchAll(/"([^"]+)"/g)].map((x) => x[1]);
     expect(web.length).toBeGreaterThanOrEqual(5);
     expect(phoneFormat.OUTCOMES).toEqual(web);
+  });
+});
+
+describe("phone door-day targets match the website's (doors/day-target.ts ↔ coach/doorlog/dayTarget.ts)", () => {
+  it("same starter ratios and door bounds", () => {
+    expect(phoneDay.STARTER_CLOSE_RATIO).toBe(STARTER_CLOSE_RATIO);
+    expect(phoneDay.STARTER_CONTACT_RATIO).toBe(STARTER_CONTACT_RATIO);
+    expect(phoneDay.DOORS_FLOOR).toBe(DOORS_FLOOR);
+    expect(phoneDay.DOORS_CEILING).toBe(DOORS_CEILING);
+  });
+
+  it("same targets for every kind of input: no goal, starter, own ratios, unusable ratios, floor and ceiling", () => {
+    const ratios = [null, 0, -0.1, Number.NaN, Number.POSITIVE_INFINITY, 0.05, 0.111, 0.25, 0.5, 1];
+    const goals = [-1, 0, 0.2, 1, 2, 3.5, 10, 40];
+    for (const salesGoal of goals)
+      for (const closeRatio of ratios)
+        for (const contactRatio of ratios)
+          for (const qualified of [true, false]) {
+            const input = { salesGoal, closeRatio, contactRatio, qualified };
+            expect(phoneDay.calculateDayTarget(input), JSON.stringify(input)).toEqual(calculateDayTarget(input));
+          }
+  });
+
+  it("same dial fill, overshoot and no target included", () => {
+    for (const [c, t] of [[0, 0], [5, 0], [0, 80], [40, 80], [80, 80], [95, 80], [-3, 10], [3, -10], [5, Number.NaN]] as const) {
+      expect(phoneDay.dialFill(c, t), `${c}/${t}`).toBe(dialFill(c, t));
+    }
+  });
+});
+
+describe("phone speech detection matches the website's (audio/speech-presence.ts ↔ coach/doorlog/speechPresence.ts)", () => {
+  it("same verdict on words, sound annotations, punctuation and other scripts", () => {
+    const texts = [null, undefined, "", "   ", "Hi there", "[clicking]", "(laughs)", "*door closes*", "[music] (applause)",
+      "...", "—!?", "[noise] hello", "¿Qué?", "你好", "42", "[unclosed", "(a) b", "*", "[x](y)*z*", "ok."];
+    for (const t of texts) expect(phoneSpeech.hasSpeech(t), String(t)).toBe(transcriptHasSpeech(t));
+  });
+});
+
+describe("phone voice list matches the website's (audio/relabel-unknown.ts ↔ coach/v5/transcriptVoices.ts)", () => {
+  const seg = (speaker: string, text: string, cluster: string | null, source: string | null = null): Seg => ({
+    speaker, text, source, speaker_cluster: cluster,
+  });
+  const cases: Seg[][] = [
+    [],
+    [seg("unknown", "Hello", "A")], // one voice
+    [seg("unknown", "Hello", "A"), seg("unknown", "Hi", "B")], // two voices
+    [seg("unknown", "[clicking]", "A"), seg("unknown", "Hi", "B"), seg("unknown", "Real words", "A")], // sample skips noise
+    [seg("unknown", "Hello", "A"), seg("unknown", "Hi", "B"), seg("unknown", "Yo", "C")],
+    [seg("unknown", "Hello", "A"), seg("agent", "Hi", "B")], // already attributed
+    [seg("unknown", "Hello", "A"), seg("unknown", "Hi", "B", "manual")], // already answered
+    [seg("unknown", "Hello", "A"), seg("unknown", "Hi", null)], // a line without a voice id
+    [seg("unknown", "[noise]", "A"), seg("unknown", "Hi", "B")], // a voice with no words gets an empty sample
+    [seg("unknown", "x".repeat(300), "A"), seg("unknown", "Hi", "B")], // sample capped at 200
+  ];
+
+  it("same voices, in the same order, with the same sample, or null in the same cases", () => {
+    for (const segs of cases) {
+      const web = transcriptVoices(segs.map((x) => ({ speaker: x.speaker, text: x.text, source: x.source, speakerCluster: x.speaker_cluster })));
+      const phone = phoneVoices.voicesFromTranscript(segs);
+      expect(phone, JSON.stringify(segs)).toEqual(web === null ? null : web.map((v) => ({ speakerId: v.cluster, sample: v.sample })));
+    }
   });
 });
