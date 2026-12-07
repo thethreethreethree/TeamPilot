@@ -1,16 +1,9 @@
 /**
  * Regression tests for closing a chat topic from the phone.
  *
- * THE INTERESTING CASE is one where matching the website would be WRONG.
- *
- * The web shows its Close button to ["CEO", "CFO", "COO", "admin"]. The
- * `close_topic` database function accepts a per-topic admin, or
- * `role in ('CEO', 'COO')` — nothing else. A CFO and a company 'admin' are
- * therefore shown a button on the website that the database refuses.
- *
- * Copying that here would put a control on a phone that fails every time it is
- * pressed, at the exact moment somebody is trying to record what their team
- * decided. So these tests pin the phone to the FUNCTION, not to the web's UI.
+ * The button follows the `close_topic` database function: a per-topic admin, or a company role in admin_roles()
+ * (CEO, CFO, COO, admin — 0265, used by close_topic since 0291). Before 2026-12-07 these tests pinned CEO/COO only,
+ * which matched the function before 0291 and hid a working button from CFOs and admins after it.
  *
  *   npm test
  */
@@ -33,13 +26,14 @@ test('a CEO or COO can close any topic', () => {
   assert.equal(canCloseTopic({ topicRole: null, companyRole: 'COO' }), true);
 });
 
-test('a CFO CANNOT close — the web shows them a button that fails', () => {
-  // Not an oversight here. close_topic accepts ('CEO','COO') only.
-  assert.equal(canCloseTopic({ topicRole: 'member', companyRole: 'CFO' }), false);
+test('a CFO and a company admin can close — close_topic accepts admin_roles() since 0291', () => {
+  assert.equal(canCloseTopic({ topicRole: 'member', companyRole: 'CFO' }), true);
+  assert.equal(canCloseTopic({ topicRole: null, companyRole: 'admin' }), true);
 });
 
-test('a company "admin" CANNOT close either — same web bug', () => {
-  assert.equal(canCloseTopic({ topicRole: 'member', companyRole: 'admin' }), false);
+test('a role outside admin_roles() cannot, whatever its spelling', () => {
+  assert.equal(canCloseTopic({ topicRole: 'member', companyRole: 'ceo' }), false);
+  assert.equal(canCloseTopic({ topicRole: 'member', companyRole: 'manager' }), false);
 });
 
 test('an ordinary rep cannot close', () => {

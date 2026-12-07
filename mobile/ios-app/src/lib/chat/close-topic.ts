@@ -1,19 +1,14 @@
 /**
  * Who may close a chat topic, and what a close summary has to contain.
  *
- * THIS DELIBERATELY DOES NOT MATCH THE WEBSITE, and the difference is a bug on
- * the website rather than a divergence in this app.
+ * THE DATABASE DECIDES. The `close_topic` function accepts a per-topic admin, or a person whose company role is in
+ * `admin_roles()` — CEO, CFO, COO and admin (migration 0265; close_topic uses it since 0291, and refuses removed people
+ * since 0292). The button here shows for exactly those people, so it is never a control that fails when pressed.
  *
- * The web decides whether to show its Close button with `isCompanyAdminRole`,
- * whose list is ["CEO", "CFO", "COO", "admin"]. The `close_topic` function that
- * actually performs the close accepts only a per-topic admin or
- * `role in ('CEO', 'COO')`. So a CFO and a company 'admin' are both shown a
- * button the database then refuses.
- *
- * The phone follows the FUNCTION, because the function is the authority on what
- * will happen. A control that is always going to fail is worse than no control:
- * it teaches somebody the app is broken, and it does it at the moment they are
- * trying to record what their team decided.
+ * Corrected 2026-12-07: this file used to say the database accepted CEO and COO only and that the website was wrong to
+ * show Close to a CFO or an admin. That was true before 0291; after it, the phone was the one hiding a working button.
+ * A drift test on the website side (src/lib/__tests__/mobileRoleMirrors.test.ts) now reads admin_roles() and the latest
+ * close_topic from the migrations and fails if this list stops matching them.
  *
  * THE 20-CHARACTER MINIMUM is carried over exactly, and it is not padding for
  * its own sake — the web's own note says the summary is "the load-bearing claim
@@ -24,8 +19,8 @@
 /** The values `chat_participants.role` allows. */
 export type TopicRole = 'admin' | 'member' | 'observer';
 
-/** Exactly what the close_topic function accepts at company level. */
-const COMPANY_ROLES_THAT_MAY_CLOSE = ['CEO', 'COO'] as const;
+/** Exactly what the close_topic function accepts at company level: admin_roles() (0265, used by close_topic since 0291). */
+export const COMPANY_ROLES_THAT_MAY_CLOSE = ['CEO', 'CFO', 'COO', 'admin'] as const;
 
 export const MIN_SUMMARY = 20;
 

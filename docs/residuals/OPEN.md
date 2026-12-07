@@ -930,3 +930,15 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       next-action: a manager opens a call on elostate.com, marks a clip under 10 minutes and clicks "Download clip". An
       MP3 of that stretch downloads. If it says "Couldn't cut this clip", the Vercel log line "[download] clip cut failed"
       gives the cause (e.g. "ffmpeg not bundled").
+
+## Filed by the phone role-mirror audit (2026-12-07, docs/tbc/2026-12-07-phone-close-topic-roles)
+
+- [ ] 2026-12-07 · chat-ai-mark · The "written with the coach's help" mark on a chat message is hidden from peers on
+      screen only. Both the website (src/lib/data/chats.ts) and the phone (lib/chat/chat-api.ts) read `ai_assisted` for
+      every message straight from chat_messages under its RLS, so a peer's browser or phone receives the flag in the data,
+      and anyone opening developer tools could see it. The rule's own reason (a rep's fear that peers see them as unable
+      to answer without AI) makes this a privacy rule, not a badge.
+      why-unresolved: fixing it changes how chat messages are read (a view or function that returns the flag only to
+      the author and leaders), on both clients and the database; its own build
+      next-action: a security-invoker view or RPC over chat_messages returning ai_assisted only when the reader is the
+      author, a topic admin or in admin_roles(); switch both clients to it; a test per reader kind
