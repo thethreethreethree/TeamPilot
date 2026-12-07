@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { resolveCoachingMode } from "@/lib/coach/strategy/resolveCoachingMode";
 import { BANDS, BAND_LABEL, STRONG_SESSION_THRESHOLD, bandFor } from "@/lib/coach/gamification/bands";
+import { competitionRanks } from "@/lib/coach/gamification/competitionRank";
 import { detectCaptureGap } from "@/lib/coach/v5/captureGap";
 import { CALIBRATION_THRESHOLD, JUDGED_DIMENSIONS, computeCalibration } from "@/lib/coach/gamification/calibration";
 import ts from "typescript";
@@ -26,15 +27,24 @@ import ts from "typescript";
  */
 
 /**
- * A phone module whose only imports are `import type` (erased by the compiler), compiled from its source and
- * evaluated. A value import would need the phone's own module resolution, so it is refused rather than half-loaded.
+ * A phone module, compiled from its source and evaluated. `import type` is erased by the compiler; a relative import
+ * of another phone file is loaded the same way. Anything else (the phone's "@/" alias, a package) would need the
+ * phone's own module resolution and install, so it throws rather than half-loading.
  */
+const phoneCache = new Map<string, unknown>();
 function phoneModule<T>(rel: string): T {
-  const src = readFileSync(join(process.cwd(), "mobile/ios-app/src/lib", rel), "utf8");
-  if (/^\s*import\s+(?!type\s)/m.test(src)) throw new Error(`${rel} imports a value; this loader handles only self-contained files`);
+  const key = posix.normalize(rel);
+  if (phoneCache.has(key)) return phoneCache.get(key) as T;
+  const src = readFileSync(join(process.cwd(), "mobile/ios-app/src/lib", key), "utf8");
   const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const mod = { exports: {} as Record<string, unknown> };
-  new Function("module", "exports", js)(mod, mod.exports);
+  phoneCache.set(key, mod.exports);
+  const load = (spec: string) => {
+    if (!spec.startsWith("./") && !spec.startsWith("../")) throw new Error(`${key} imports ${spec}; only relative phone files can be loaded here`);
+    return phoneModule(`${posix.join(posix.dirname(key), spec)}.ts`);
+  };
+  new Function("module", "exports", "require", js)(mod, mod.exports, load);
+  phoneCache.set(key, mod.exports);
   return mod.exports as T;
 }
 
@@ -60,6 +70,20 @@ const phoneCalibration = phoneModule<{
   dimensionTrustworthy: (d: number | null) => boolean;
   overallTrustworthy: (r: Array<{ trustworthy: boolean | null }>) => boolean | null;
 }>("gamification/calibration.ts");
+
+type PhoneBoardRow = {
+  agentId: string;
+  fullName: string | null;
+  sessions: number;
+  totalPoints: number;
+  avgPoints: number;
+  bestPoints: number;
+  deals: number;
+};
+const phoneBoard = phoneModule<{
+  rank: (rows: PhoneBoardRow[], me: string | null) => Array<PhoneBoardRow & { rank: number; band: string | null }>;
+}>("gamification/leaderboard.ts");
+const phoneFormat = phoneModule<{ OUTCOMES: string[] }>("format.ts");
 
 /** The session kinds the database allows, from the latest migration that constrains session_kind. */
 function sessionKinds(): string[] {
@@ -189,5 +213,53 @@ describe("phone calibration verdicts match the website's (gamification/calibrati
 
   it("an unmeasured dimension is never trustworthy on the phone's helper (the screen renders the server's null instead)", () => {
     expect(phoneCalibration.dimensionTrustworthy(null)).toBe(false);
+  });
+});
+
+describe("phone leaderboard ranks match the website's (gamification/leaderboard.ts ↔ competitionRank.ts and the database function)", () => {
+  const row = (agentId: string, totalPoints: number, avgPoints: number, sessions: number): PhoneBoardRow => ({
+    agentId, fullName: agentId, sessions, totalPoints, avgPoints, bestPoints: avgPoints, deals: 0,
+  });
+
+  it("the phone sorts on the database function's keys, in its directions", () => {
+    // The latest migration that (re)creates the function: its ORDER BY is the board's order.
+    const dir = join(process.cwd(), "supabase/migrations");
+    const def = /create or replace function (public\.)?gamification_leaderboard\s*\(/i;
+    const file = readdirSync(dir).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort().reverse()
+      .find((f) => def.test(readFileSync(join(dir, f), "utf8")));
+    expect(file, "no migration creates gamification_leaderboard").toBeDefined();
+    const sql = readFileSync(join(dir, file!), "utf8").slice(readFileSync(join(dir, file!), "utf8").search(def));
+    expect(sql).toMatch(/order by coalesce\(p\.total_points, 0\) desc, coalesce\(p\.avg_points, 0\) desc, coalesce\(p\.sessions, 0\) asc;/);
+    // Rows arriving in reverse still come out in that order: total desc, then average desc, then fewer sessions.
+    const rows = [row("c", 100, 50, 2), row("b", 100, 50, 1), row("d", 100, 60, 3), row("a", 200, 40, 5)];
+    expect(phoneBoard.rank(rows, null).map((r) => r.agentId)).toEqual(["a", "d", "b", "c"]);
+  });
+
+  it("same rank numbers as the website's competitionRanks on the same ordered board, ties included", () => {
+    const boards: PhoneBoardRow[][] = [
+      [],
+      [row("a", 90, 90, 1)],
+      [row("a", 300, 75, 4), row("b", 200, 66, 3), row("c", 200, 50, 4), row("d", 100, 50, 2)], // 1, 2, 2, 4
+      [row("a", 50, 50, 1), row("b", 50, 50, 1), row("c", 50, 25, 2)], // 1, 1, 1
+      [row("a", 10, 10, 1), row("b", 0, 0, 0), row("c", 0, 0, 0)], // 1, 2, 2
+      [row("a", 400, 80, 5), row("b", 300, 60, 5), row("c", 300, 60, 5), row("d", 300, 50, 6), row("e", 10, 10, 1)],
+    ];
+    for (const board of boards) {
+      const ranked = phoneBoard.rank(board, null);
+      const web = competitionRanks(ranked.map((r) => ({ total_points: String(r.totalPoints) })));
+      expect(ranked.map((r) => r.rank), JSON.stringify(board)).toEqual(web);
+    }
+  });
+});
+
+describe("phone outcome list matches the website's (format.ts ↔ SALES_OUTCOMES in data/salesCoach.ts)", () => {
+  it("same outcomes, same order", () => {
+    // Read as text: salesCoach.ts is server-only and cannot be imported here.
+    const src = readFileSync(join(process.cwd(), "src/lib/data/salesCoach.ts"), "utf8");
+    const m = /export const SALES_OUTCOMES[^=]*=\s*\[([^\]]*)\]/.exec(src);
+    expect(m, "SALES_OUTCOMES not found in salesCoach.ts").not.toBeNull();
+    const web = [...m![1]!.matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+    expect(web.length).toBeGreaterThanOrEqual(5);
+    expect(phoneFormat.OUTCOMES).toEqual(web);
   });
 });
