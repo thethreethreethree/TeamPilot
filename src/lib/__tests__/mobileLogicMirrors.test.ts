@@ -5,6 +5,7 @@ import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { resolveCoachingMode } from "@/lib/coach/strategy/resolveCoachingMode";
 import { BANDS, BAND_LABEL, STRONG_SESSION_THRESHOLD, bandFor } from "@/lib/coach/gamification/bands";
 import { detectCaptureGap } from "@/lib/coach/v5/captureGap";
+import { CALIBRATION_THRESHOLD, JUDGED_DIMENSIONS, computeCalibration } from "@/lib/coach/gamification/calibration";
 import ts from "typescript";
 
 /**
@@ -52,6 +53,13 @@ const phonePoints = phoneModule<{
 const phoneEmpty = phoneModule<{
   customerSideMissing: (s: unknown) => boolean;
 }>("after-pitch-empty.ts");
+
+const phoneCalibration = phoneModule<{
+  JUDGED_DIMENSIONS: readonly string[];
+  TRUST_THRESHOLD: number;
+  dimensionTrustworthy: (d: number | null) => boolean;
+  overallTrustworthy: (r: Array<{ trustworthy: boolean | null }>) => boolean | null;
+}>("gamification/calibration.ts");
 
 /** The session kinds the database allows, from the latest migration that constrains session_kind. */
 function sessionKinds(): string[] {
@@ -143,5 +151,43 @@ describe("phone capture-gap rule matches the website's (after-pitch-empty.ts ↔
 
   it("no summary is no gap on the phone (the website's function is only called with one)", () => {
     expect(phoneEmpty.customerSideMissing(null)).toBe(false);
+  });
+});
+
+describe("phone calibration verdicts match the website's (gamification/calibration.ts ↔ coach/gamification/calibration.ts)", () => {
+  it("same judged dimensions and the same threshold", () => {
+    expect([...phoneCalibration.JUDGED_DIMENSIONS]).toEqual([...JUDGED_DIMENSIONS]);
+    expect(phoneCalibration.TRUST_THRESHOLD).toBe(CALIBRATION_THRESHOLD);
+  });
+
+  it("same per-dimension and overall verdict on reports the website computes, edges included", () => {
+    // Differences chosen to land on, just under and just over the line after the website's one-decimal rounding.
+    const diffs = [0, 1, 1.4, 1.5, 1.54, 1.55, 1.6, 2, 7];
+    const cases: Array<Array<Partial<Record<(typeof JUDGED_DIMENSIONS)[number], number>>>> = [
+      [], // nothing scored: overall is null, not false
+      ...diffs.map((d) => [{ opener: d }]), // one dimension measured, the rest unmeasured
+      [{ opener: 1, tone: 3 }], // one good, one bad
+      [{ opener: 1, objection: 1, tone: 1, close: 1, next_step: 1.5 }],
+      [{ opener: 1 }, { opener: 2 }], // averaged: 1.5
+      [{ opener: 1 }, { opener: 2.2 }], // averaged: 1.6
+    ];
+    for (const humanDiffs of cases) {
+      const pairs = humanDiffs.map((h, i) => ({
+        sessionId: `s${i}`,
+        human: Object.fromEntries(Object.entries(h).map(([k, v]) => [k, 5 + v])),
+        model: Object.fromEntries(Object.keys(h).map((k) => [k, 5])),
+      }));
+      const report = computeCalibration(pairs);
+      for (const d of report.perDimension) {
+        if (d.meanAbsDiff !== null) {
+          expect(phoneCalibration.dimensionTrustworthy(d.meanAbsDiff), `${d.dimension} ${d.meanAbsDiff}`).toBe(d.trustworthy);
+        }
+      }
+      expect(phoneCalibration.overallTrustworthy(report.perDimension), JSON.stringify(humanDiffs)).toBe(report.overallTrustworthy);
+    }
+  });
+
+  it("an unmeasured dimension is never trustworthy on the phone's helper (the screen renders the server's null instead)", () => {
+    expect(phoneCalibration.dimensionTrustworthy(null)).toBe(false);
   });
 });
