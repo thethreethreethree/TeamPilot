@@ -6,6 +6,7 @@ import { Archive, Download, Loader2, Play, Pause, Trash2 } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
 import { AskCalls } from "@/components/remote-sales/AskCalls";
 import { downloadFolderUsage, usageReady } from "@/lib/coach/remote/libraryUsageReport";
+import { downloadClip } from "@/lib/coach/remote/downloadClipClient";
 
 /**
  * Sales Coach → Library (RSS Phase 5; docs/rss/docs/06-UI-SPEC.md "Library": Mine and Company).
@@ -43,6 +44,29 @@ const mmss = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
+
+/** F9.13: a saved clip as an MP3, cut on the server — managers who can open the call (the route checks again). */
+function ClipDownload({ sessionId, startMs, endMs }: { sessionId: string; startMs: number; endMs: number }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  return (
+    <p className="mt-1">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setNote(await downloadClip(sessionId, startMs, endMs));
+          setBusy(false);
+        }}
+        className="inline-flex items-center gap-1 text-brand hover:underline disabled:opacity-50"
+      >
+        <Download className="h-3.5 w-3.5" aria-hidden /> {busy ? "Cutting…" : "Download clip"}
+      </button>
+      {note && <span className="ml-2 text-secondary">{note}</span>}
+    </p>
+  );
+}
 
 function ItemPlayer({ item }: { item: Item }) {
   const el = useRef<HTMLAudioElement>(null);
@@ -308,6 +332,9 @@ export default function LibraryPage() {
                           <button type="button" onClick={() => ask(i.pitchId!)} className="ml-2 text-brand hover:underline">Ask again</button>
                         )}
                       </p>
+                    )}
+                    {i.clip && i.canOpenCall && wire && wire.available && wire.isManager && (
+                      <ClipDownload sessionId={i.sessionId} startMs={i.clip.startMs} endMs={i.clip.endMs} />
                     )}
                     {i.canOpenCall && (
                       <Link

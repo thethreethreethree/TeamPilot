@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { BookmarkPlus, Download, EyeOff, Pause, Play, RotateCcw, RotateCw, Scissors, Undo2 } from "lucide-react";
 import { skipTo } from "@/lib/coach/remote/trim";
+import { downloadClip } from "@/lib/coach/remote/downloadClipClient";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { useCallMediaSession } from "@/lib/hooks/useCallMediaSession";
 
@@ -407,25 +408,8 @@ export function RemoteCallPanel({
                     onClick={async () => {
                       setDownloadNote(null);
                       setClipDownloading(true);
-                      try {
-                        const r = await fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/download?kind=clip&start=${Math.round(clipStart * 1000)}&end=${Math.round(clipEnd * 1000)}`);
-                        if (!r.ok) {
-                          const j = (await r.json().catch(() => ({}))) as { error?: string };
-                          setDownloadNote(j.error ?? "Couldn't download the clip.");
-                          return;
-                        }
-                        const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? "clip.mp3";
-                        const href = URL.createObjectURL(await r.blob());
-                        const a = document.createElement("a");
-                        a.href = href;
-                        a.download = name;
-                        a.click();
-                        setTimeout(() => URL.revokeObjectURL(href), 10_000);
-                      } catch {
-                        setDownloadNote("Couldn't reach the server.");
-                      } finally {
-                        setClipDownloading(false);
-                      }
+                      setDownloadNote(await downloadClip(sessionId, clipStart * 1000, clipEnd * 1000));
+                      setClipDownloading(false);
                     }}
                     className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-muted hover:text-primary disabled:opacity-50">
                     <Download className="h-3.5 w-3.5" aria-hidden /> {clipDownloading ? "Cutting…" : "Download clip"}
