@@ -309,6 +309,22 @@ export async function signAssetUrl(args: {
 }
 
 /**
+ * Sign many stored files in ONE storage request (createSignedUrls), for lists that play several recordings — the
+ * library signed each item in its own sequential request, up to 300 round trips per page load (2026-12-06). Returns
+ * path → signed URL; a path the storage refuses, or a failed request, maps to null (no link, as signAssetUrl does).
+ */
+export async function signAssetUrls(storagePaths: string[], expiresInSeconds = 300): Promise<Map<string, string | null>> {
+  const unique = [...new Set(storagePaths)];
+  const out = new Map<string, string | null>(unique.map((p) => [p, null]));
+  if (!unique.length) return out;
+  const sb = createAdminClient();
+  const { data, error } = await sb.storage.from(ASSETS_BUCKET).createSignedUrls(unique, expiresInSeconds);
+  if (error || !data) return out;
+  for (const r of data) if (r.path && !r.error && r.signedUrl) out.set(r.path, r.signedUrl);
+  return out;
+}
+
+/**
  * Create a SIGNED UPLOAD target so the browser can upload bytes DIRECT to
  * Storage (client → storage), bypassing the ~4.5 MB Vercel serverless
  * request-body limit that "Failed to fetch" on large files. The caller then

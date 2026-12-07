@@ -1,3 +1,4 @@
+import { signAssetUrls } from "@/lib/storage/assets";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /**
@@ -17,7 +18,7 @@ vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async (_r: unknow
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(async () => ({ id: "s1", companyId: "co1", agentId: "rep1", audioDurationSeconds: 60, endedAt: null, startedAt: "2026-11-20T10:00:00Z" })) }));
-vi.mock("@/lib/storage/assets", () => ({ assetUrlToStoragePath: () => "p", signAssetUrl: vi.fn(async () => "https://signed/a") }));
+vi.mock("@/lib/storage/assets", () => ({ assetUrlToStoragePath: () => "p", signAssetUrls: vi.fn(async (paths: string[]) => new Map(paths.map((p) => [p, "https://signed/a"]))) }));
 const consent = vi.hoisted(() => ({ s1: false, s2: true }));
 vi.mock("@/lib/coach/remote/library", async (orig) => ({
   ...(await orig<typeof import("@/lib/coach/remote/library")>()),
@@ -57,6 +58,7 @@ import { GET, POST } from "../route";
 const get = async () => (await GET(new Request("http://t/x?scope=company") as never)).json();
 
 beforeEach(() => {
+  vi.mocked(signAssetUrls).mockClear();
   who.userId = "peer";
   who.manager = false;
   who.tree = [];
@@ -67,6 +69,9 @@ describe("GET company library", () => {
     const body = await get();
     expect(body.items.map((i: { id: string }) => i.id)).toEqual(["i2"]);
     expect(body.items[0]).toMatchObject({ approved: true, canOpenCall: false, audioUrl: "https://signed/a" });
+    // Signed in ONE storage request for the page, never one per item; the raw asset path is not sent to the client.
+    expect(vi.mocked(signAssetUrls)).toHaveBeenCalledTimes(1);
+    expect(body.items[0]).not.toHaveProperty("audioAsset");
   });
   it("the rep sees their own unapproved item, marked as waiting", async () => {
     who.userId = "rep1";

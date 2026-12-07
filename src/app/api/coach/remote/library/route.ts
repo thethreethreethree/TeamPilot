@@ -11,7 +11,7 @@ import { treeFilterReps } from "@/lib/api/treeAccess";
 import { getSession } from "@/lib/data/salesCoach";
 import { archivedFolderIds, canPlay, folderPathParts, FolderPathError, folderPaths, reusableItem, shareBySession, SnippetError, underArchived, validateSnippet } from "@/lib/coach/remote/library";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
-import { assetUrlToStoragePath, signAssetUrl } from "@/lib/storage/assets";
+import { assetUrlToStoragePath, signAssetUrls } from "@/lib/storage/assets";
 
 /**
  * /api/coach/remote/library — Mine and Company (RSS Phase 5; docs/rss/docs/06-UI-SPEC.md "Library"; migration 0280).
@@ -61,10 +61,19 @@ async function archivedFor(admin: ReturnType<typeof createAdminClient>, companyI
   return archivedFolderIds(rows);
 }
 
-async function signedAudio(audioAssetUrl: string | null): Promise<string | null> {
-  const path = assetUrlToStoragePath(audioAssetUrl);
-  if (path) return signAssetUrl({ storagePath: path, expiresInSeconds: 3600 });
-  return audioAssetUrl?.startsWith("https://") ? audioAssetUrl : null;
+/**
+ * Every shown item's audio link, signed in ONE storage request (signAssetUrls) rather than one sequential request per
+ * item (up to SHOWN_ITEMS round trips, 2026-12-06). A stored path is signed; an outside https link passes through; a
+ * path the storage refuses gets no link, as before.
+ */
+async function signedAudioAll(audioAssetUrls: Array<string | null>): Promise<Array<string | null>> {
+  const paths = audioAssetUrls.map((u) => assetUrlToStoragePath(u));
+  const signed = await signAssetUrls(paths.filter((p): p is string => !!p), 3600);
+  return audioAssetUrls.map((u, i) => {
+    const p = paths[i];
+    if (p) return signed.get(p) ?? null;
+    return u?.startsWith("https://") ? u : null;
+  });
 }
 
 export async function GET(req: NextRequest) {
@@ -254,16 +263,19 @@ export async function GET(req: NextRequest) {
       // Managers in the company library: distinct people (not the rep) who played this call; null = not shown / unread.
       heardBy: heardBy ? heardBy.get(String(i.session_id)) ?? 0 : null,
       canRemove: String(i.added_by) === ctx.userId || folder?.owner_id === ctx.userId || (inCompanyFolder && isManager && viewerCanViewRep),
-      audioUrl: await signedAudio(s?.audio_asset_url ?? null),
+      audioUrl: null as string | null,
+      audioAsset: s?.audio_asset_url ?? null,
       addedAt: i.created_at,
     });
   }
+  const links = await signedAudioAll(out.map((o) => o.audioAsset));
+  const shown = out.map(({ audioAsset: _asset, ...o }, i) => ({ ...o, audioUrl: links[i] ?? null }));
   return NextResponse.json({
     available: true,
     scope,
     isManager,
     folders: folderList,
-    items: out,
+    items: shown,
     // More items than shown (SHOWN_ITEMS, newest first): the page says so rather than implying it's the whole library.
     truncated,
   });
