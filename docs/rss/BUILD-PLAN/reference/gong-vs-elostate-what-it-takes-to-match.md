@@ -139,7 +139,7 @@ P1 has 7 missing features and 32 partial ones. Account lockout (F1.5) and the re
 
 - **F17.3 Role-play scenarios.** Store scenarios so they can be reused and assigned. Add difficulty and length fields.
 - **F30.1 Notification settings.** Add per-type, per-channel settings for coach notifications. Today there is one toggle, and it's for C.A.R.E.
-- **F30.7 Mobile app.** The native app is in a separate repo and wasn't checked. Confirm it covers recording, the session page and notifications.
+- **F30.7 Mobile app.** The native app is in a separate repo and wasn't checked. Confirm it covers recording, the session page and notifications. *Checked 2026-12-07: the app moved into this repo as `mobile/ios-app/` on 2026-12-06 (commit 6dfa030). It has recording (`record.tsx`), the call page (`[id].tsx`, with audio, transcript, comments and the call brief) and in-app alerts (`alerts.tsx`). Push notifications are not built: the founder kept alerts in-app only (picker 2026-12-07, same as D10). Pulse, Listen later, forecast entry and lock-screen/CarPlay playback were added 2026-12-06/07.*
 - **F33.1 Retention.** Recording retention is fixed at the last 20 per rep. Make it a company setting with a sensible default, and show the policy to reps.
 
 ### "Different" P1 features to look at again
@@ -215,7 +215,7 @@ These gaps don't change what a rep sees, but they decide whether larger clients 
 
 - **Audit log (F31.5).** Write an append-only log of who viewed, overrode, deleted or exported what. The vendor monitoring log (0214) and the finance log (0120) show the pattern.
 - **Certifications (F33.9).** The privacy page says there's no SOC 2 at pilot scale. Gong lists ISO 27001/27701/42001, SOC 2 Type II and PCI DSS. Large buyers will ask, so this is a cost and timing decision, not a code task.
-- **Device passcode (F30.9).** Check whether the native app (separate repo) requires a device passcode, as Gong's does.
+- **Device passcode (F30.9).** Check whether the native app (separate repo) requires a device passcode, as Gong's does. *Done 2026-12-06 (commit 79a176e): the app refuses to open on a phone with no passcode (`passcode-gate.tsx`, `device-lock.ts`).*
 - **Rate limits (F31.6).** The limiter is in-memory, per instance. Move it to a shared store before scale, as the code comment already says.
 
 ### Sign-in and team admin
@@ -228,7 +228,7 @@ These gaps don't change what a rep sees, but they decide whether larger clients 
 
 - **Language (F8.6, F8.9).** Speech-to-text is fixed to English on purpose, because auto-detect mislabelled accented English. Matching Gong needs a language setting per company or rep, plus a custom vocabulary list for product and place names. Test on real recordings before you promise any language, including Taglish.
 - **Meeting bot and calendar (F5.1, F4.1, F4.2).** Gong records video calls with a bot that joins from the calendar. We record through the device mic or by upload. This is the most expensive single gap. Build it, buy a recording-bot service, or stay mic-and-upload: your decision, and it should follow demand from phone and video clients.
-- **Lock-screen recording indicator (F6.5).** Not possible in a web app. Only matters in the native app.
+- **Lock-screen recording indicator (F6.5).** Not possible in a web app. Only matters in the native app. *2026-12-07: the native app records in the background (`UIBackgroundModes: audio`, `allowsBackgroundRecording: true` in `audio-modes.ts`), and iOS itself shows its recording indicator whenever an app uses the microphone [INFERRED from iOS behaviour; not yet seen on a device].*
 - **Failure reasons (F5.9, F5.10).** We have curated failure messages but no closed list of reason codes. Make one, so a manager can see why sessions weren't analysed, as Gong's skip codes do.
 
 ### Integrations
