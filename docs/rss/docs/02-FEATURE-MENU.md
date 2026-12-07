@@ -123,7 +123,7 @@ Every feature in the Remote Sales System, tagged:
 | Assignments with due dates | BUILT (Phase 7) | F17.10 Lack | 0277 |
 | Manager notified on submission | BUILT (Phase 7) | F17.11 Lack | needs a new `manager_notifications` type |
 | Follow-up chat after a practice attempt | BUILT (Phase 7) | F17.8 Lack | reuses Ask Coach |
-| Voice role-play; scoring practice with the pitch rubric | NOT DECIDED (D9) | F17.5, F17.6 | — |
+| Voice role-play; scoring practice with the pitch rubric | SETTLED (D9, founder picker 2026-11-23: keep text role-play and the 0–100 focus score; revisit once the phone & video rubric has scored real calls) | F17.5, F17.6 | — |
 | Practice kept out of points and scoreboards | SETTLED | F17.9 Have | existing |
 
 ## Phase 8 — Protection
