@@ -7,10 +7,11 @@
  * NOT sending: the cooldown, the attempt cap, and the hard stop on the failure
  * that retrying cannot fix.
  *
- * The other half is consent. Auto-send may only touch a recording the rep has
- * named, because naming it is how they say it should go. A test that lets an
- * unnamed recording through would be permitting the app to upload a conversation
- * on its own initiative.
+ * The other half is consent, and it is given when the rep presses Record: a
+ * recording nobody named is still a conversation they chose to have coached, so
+ * it is sent under the name `filedAs` gives it (auto-title.ts). This used to say
+ * only named recordings could go; that rule left recordings stuck with no screen
+ * saying why, and it was replaced (see the unnamed-recording tests below).
  *
  * The sender is injected, not mocked: this file is about the DECISION to send,
  * not about the four HTTP steps, which have their own contract. That also keeps
