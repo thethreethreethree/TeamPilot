@@ -22,6 +22,10 @@ const db = vi.hoisted(() => ({
   prospectArgs: null as Record<string, unknown> | null,
   people: [] as Array<{ entity: string; id: string; name: string | null; detail: string | null }>,
   peopleArgs: null as Record<string, unknown> | null,
+  briefs: [] as Array<{ entity: string; brief_id: number; subject_id: string; subject_name: string | null }>,
+  briefArgs: null as Record<string, unknown> | null,
+  briefError: null as unknown,
+  briefsMissing: false,
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -32,6 +36,11 @@ vi.mock("@/lib/supabase/admin", () => ({
       if (fn === "rss_erasure_day_plan_matches") return { data: db.plans, error: null };
       if (fn === "rss_erasure_prospect_matches") return { data: db.prospects, error: null };
       if (fn === "rss_erasure_contact_matches") return { data: db.people, error: null };
+      if (fn === "rss_erasure_brief_matches") return db.briefsMissing ? { data: null, error: { code: "PGRST202", message: "no fn" } } : { data: db.briefs, error: null };
+      if (fn === "rss_erase_brief_mentions") {
+        db.briefArgs = args;
+        return db.briefError ? { data: null, error: db.briefError } : { data: db.briefs.length, error: null };
+      }
       if (fn === "rss_erase_contacts") {
         db.peopleArgs = args;
         return { data: (args.p_contacts as unknown[]).length + (args.p_accounts as unknown[]).length, error: null };
@@ -84,6 +93,10 @@ beforeEach(() => {
   db.matches = [M("s1"), M("s2")];
   db.people = [];
   db.peopleArgs = null;
+  db.briefs = [];
+  db.briefArgs = null;
+  db.briefError = null;
+  db.briefsMissing = false;
   db.audio = [];
   db.eraseError = null;
   db.requests = [];
@@ -146,7 +159,7 @@ describe("POST /api/coach/remote/erasure", () => {
     db.audio = [{ id: "s1", company_id: "co1", audio_asset_url: "assets-v1/co1/s1/recording.webm" }];
     const res = await POST(post({ action: "erase", kind: "phone", value: "+1 (555) 010-0123", sessionIds: ["s1"] }));
     expect(res.status).toBe(200);
-    expect(db.log).toEqual(["rpc:rss_erasure_matches", "rpc:rss_erasure_day_plan_matches", "rpc:rss_erasure_prospect_matches", "rpc:rss_erasure_contact_matches", "insert:erasure_requests", "rpc:rss_erase_sessions"]);
+    expect(db.log).toEqual(["rpc:rss_erasure_matches", "rpc:rss_erasure_day_plan_matches", "rpc:rss_erasure_prospect_matches", "rpc:rss_erasure_contact_matches", "rpc:rss_erasure_brief_matches", "insert:erasure_requests", "rpc:rss_erase_brief_mentions", "rpc:rss_erase_sessions"]);
     const reqRow = db.inserts[0]!.row;
     expect(reqRow).toMatchObject({ company_id: "co1", requested_by: "ceo", match_kind: "phone", match_hint: "phone ••••0123" });
     expect(String(reqRow.match_hash)).toMatch(/^[0-9a-f]{64}$/);
@@ -322,5 +335,53 @@ describe("pipeline prospects (0323)", () => {
     expect((await POST(post({ action: "erase", kind: "client_label", value: "Betty Ross", sessionIds: ["s1"], contactIds: ["zz"] }))).status).toBe(400);
     expect((await POST(post({ action: "erase", kind: "client_label", value: "Betty Ross", sessionIds: ["s1"], accountIds: ["zz"] }))).status).toBe(400);
     expect(db.inserts).toEqual([]);
+  });
+});
+
+// 0456: deal and account briefs whose AI text names the customer (§3.1.1 point 2) — listed by find, deleted by erase.
+describe("briefs that name the customer (0456)", () => {
+  const BRIEFS = [
+    { entity: "deal", brief_id: 7, subject_id: "p1", subject_name: "Ross renovation" },
+    { entity: "account", brief_id: 9, subject_id: "a1", subject_name: "Ross Plumbing" },
+  ];
+  it("find lists them by the deal's or account's name, never the brief's text", async () => {
+    db.briefs = BRIEFS;
+    const j = await (await POST(post({ action: "find", kind: "client_label", value: "Betty Ross" }))).json();
+    expect(j.briefs).toEqual([{ entity: "deal", name: "Ross renovation" }, { entity: "account", name: "Ross Plumbing" }]);
+  });
+  it("erase deletes them with the identifier as searched, before any step that can complete the request", async () => {
+    db.briefs = BRIEFS;
+    db.plans = [{ plan_id: 4, rep_id: "rep1", day: "2026-11-20" }];
+    const j = await (await POST(post({ action: "erase", kind: "client_label", value: "Betty Ross", sessionIds: ["s1"], dayPlanIds: [4] }))).json();
+    expect(j.briefsErased).toBe(2);
+    expect(db.briefArgs).toMatchObject({ p_kind: "client_label", p_value: "betty ross", p_complete: false });
+    expect(db.log.indexOf("rpc:rss_erase_brief_mentions")).toBeLessThan(db.log.indexOf("rpc:rss_erase_day_plans"));
+    expect(db.log.indexOf("rpc:rss_erase_brief_mentions")).toBeLessThan(db.log.lastIndexOf("rpc:rss_erase_sessions"));
+  });
+  it("a customer named only in briefs can be erased, and that step completes the request", async () => {
+    db.matches = [];
+    db.briefs = BRIEFS;
+    const res = await POST(post({ action: "erase", kind: "client_label", value: "Betty Ross", sessionIds: [] }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ erased: 0, briefsErased: 2 });
+    expect(db.briefArgs).toMatchObject({ p_complete: true });
+    expect(db.log).not.toContain("rpc:rss_erase_sessions");
+  });
+  it("with nothing picked and no briefs, erase is still refused and nothing is written", async () => {
+    db.matches = [];
+    expect((await POST(post({ action: "erase", kind: "client_label", value: "Betty Ross", sessionIds: [] }))).status).toBe(400);
+    expect(db.inserts).toEqual([]);
+  });
+  it("a failed brief step stops before the calls are erased (safe to repeat)", async () => {
+    db.briefError = { message: "boom" };
+    const res = await POST(post({ action: "erase", kind: "client_label", value: "Betty Ross", sessionIds: ["s1"] }));
+    expect(res.status).toBe(500);
+    expect(db.log).not.toContain("rpc:rss_erase_sessions");
+  });
+  it("before 0456 is applied, erasure works as before and skips the brief step", async () => {
+    db.briefsMissing = true;
+    const res = await POST(post({ action: "erase", kind: "client_label", value: "Betty Ross", sessionIds: ["s1"] }));
+    expect(res.status).toBe(200);
+    expect(db.log).not.toContain("rpc:rss_erase_brief_mentions");
   });
 });

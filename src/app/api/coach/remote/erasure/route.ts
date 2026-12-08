@@ -154,6 +154,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "The search failed. Nothing was erased." }, { status: 500 });
   }
   const peopleMatches = ((ctErr ? [] : peopleFound) ?? []) as Array<{ entity: "contact" | "account"; id: string; name: string | null; detail: string | null }>;
+  // Deal and account briefs whose AI text names the customer (0456). Not picked one by one: a brief is derived text,
+  // so every one that names them goes, and the find step lists them first. Before the migration: none.
+  const { data: briefFound, error: bfErr } = await admin.rpc("rss_erasure_brief_matches", { p_company: ctx.companyId, p_kind: kind, p_value: normalised });
+  if (bfErr && !MISSING.has(String(bfErr.code))) {
+    console.error(`[erasure] brief search failed company=${ctx.companyId}: ${bfErr.message}`);
+    return NextResponse.json({ error: "The search failed. Nothing was erased." }, { status: 500 });
+  }
+  const briefsMissing = Boolean(bfErr);
+  const briefMatches = ((bfErr ? [] : briefFound) ?? []) as Array<{ entity: "deal" | "account"; brief_id: number | string; subject_id: string; subject_name: string | null }>;
 
   if (b.action === "find") {
     const repIds = [...new Set([...matches.map((m) => String(m.agent_id)), ...planMatches.map((p) => String(p.rep_id)), ...prospectMatches.map((p) => String(p.rep_id))])];
@@ -176,6 +185,7 @@ export async function POST(req: NextRequest) {
       prospects: prospectMatches.map((p) => ({ id: String(p.prospect_id), repName: names.get(String(p.rep_id)) ?? null, name: p.name, organization: p.organization })),
       contacts: peopleMatches.filter((m) => m.entity === "contact").map((m) => ({ id: String(m.id), name: m.name, title: m.detail })),
       accounts: peopleMatches.filter((m) => m.entity === "account").map((m) => ({ id: String(m.id), name: m.name })),
+      briefs: briefMatches.map((m) => ({ entity: m.entity, name: m.subject_name })),
     });
   }
 
@@ -199,7 +209,8 @@ export async function POST(req: NextRequest) {
   const allowed = new Set(matches.map((m) => String(m.session_id)));
   const allowedPlans = new Set(planMatches.map((p) => Number(p.plan_id)));
   const allowedProspects = new Set(prospectMatches.map((p) => String(p.prospect_id)));
-  if (asked.length === 0 && askedPlans.length === 0 && askedProspects.length === 0 && askedPeople === 0) {
+  const nothingPicked = asked.length === 0 && askedPlans.length === 0 && askedProspects.length === 0 && askedPeople === 0;
+  if (nothingPicked && briefMatches.length === 0) {
     return NextResponse.json({ error: "Pick at least one call, day plan, prospect, contact or account to erase." }, { status: 400 });
   }
   if (asked.some((id) => !allowed.has(id)) || askedPlans.some((id) => !allowedPlans.has(id)) || askedProspects.some((id) => !allowedProspects.has(id))
@@ -269,6 +280,36 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Briefs that name the customer (0456), before any step that can record the completion. When nothing else was
+  // picked, this records it. Safe to repeat: a brief already deleted is simply not found again.
+  let briefsErased = 0;
+  if (!briefsMissing) {
+    const { data: n, error: bE } = await admin.rpc("rss_erase_brief_mentions", {
+      p_company: ctx.companyId,
+      p_request: request.id,
+      p_kind: kind,
+      p_value: normalised,
+      p_by: ctx.userId,
+      p_complete: nothingPicked,
+    });
+    if (bE) {
+      console.error(`[erasure] brief erasure failed request=${request.id}: ${bE.message}`);
+      return NextResponse.json({ error: "The briefs naming this customer couldn't be erased. Try again: it is safe to repeat.", audioRemoved }, { status: 500 });
+    }
+    briefsErased = Number(n) || 0;
+  }
+  if (nothingPicked) {
+    await recordAudit(admin, {
+      companyId: ctx.companyId,
+      actorId: ctx.userId,
+      action: "erasure.request",
+      objectType: "erasure_request",
+      objectId: String(request.id),
+      meta: { hint, kind, sessions: 0, plansErased: 0, prospectsErased: 0, peopleErased: 0, briefsErased },
+    });
+    return NextResponse.json({ erased: 0, plansErased: 0, prospectsErased: 0, peopleErased: 0, briefsErased, audioRemoved, hint });
+  }
+
   // Day plans (0322): the identifier inside each confirmed plan. With no calls, this records the completion itself.
   let plansErased = 0;
   if (askedPlans.length) {
@@ -331,9 +372,9 @@ export async function POST(req: NextRequest) {
       action: "erasure.request",
       objectType: "erasure_request",
       objectId: String(request.id),
-      meta: { hint, kind, sessions: 0, plansErased, prospectsErased, peopleErased },
+      meta: { hint, kind, sessions: 0, plansErased, prospectsErased, peopleErased, briefsErased },
     });
-    return NextResponse.json({ erased: 0, plansErased, prospectsErased, peopleErased, audioRemoved, hint });
+    return NextResponse.json({ erased: 0, plansErased, prospectsErased, peopleErased, briefsErased, audioRemoved, hint });
   }
 
   // Market topic groups (0385): a member that appears only on the calls being erased is blanked, decided before
@@ -372,7 +413,7 @@ export async function POST(req: NextRequest) {
     action: "erasure.request",
     objectType: "erasure_request",
     objectId: String(request.id),
-    meta: { hint, kind, sessions: asked.length, plansErased, prospectsErased, peopleErased, topicMembersErased, audioRemoved, result },
+    meta: { hint, kind, sessions: asked.length, plansErased, prospectsErased, peopleErased, briefsErased, topicMembersErased, audioRemoved, result },
   });
-  return NextResponse.json({ erased: asked.length, plansErased, prospectsErased, peopleErased, topicMembersErased, audioRemoved, hint, result });
+  return NextResponse.json({ erased: asked.length, plansErased, prospectsErased, peopleErased, briefsErased, topicMembersErased, audioRemoved, hint, result });
 }

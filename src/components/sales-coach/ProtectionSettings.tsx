@@ -312,11 +312,13 @@ const CHANNEL_WORDS: Record<string, string> = { phone: "Phone", video: "Video", 
 type DayPlanMatch = { id: number; repName: string | null; day: string };
 type ProspectMatch = { id: string; repName: string | null; name: string | null; organization: string | null };
 type PersonMatch = { id: string; name: string | null; title?: string | null };
+/** A deal or account brief whose AI text names the customer (0456). Not picked one by one: every one goes. */
+type BriefMatch = { entity: "deal" | "account"; name: string | null };
 
 function ErasurePanel() {
   const [kind, setKind] = useState<keyof typeof KIND_WORDS>("phone");
   const [value, setValue] = useState("");
-  const [found, setFound] = useState<{ hint: string; capped: boolean; matches: Found[]; dayPlans?: DayPlanMatch[]; prospects?: ProspectMatch[]; contacts?: PersonMatch[]; accounts?: PersonMatch[] } | null>(null);
+  const [found, setFound] = useState<{ hint: string; capped: boolean; matches: Found[]; dayPlans?: DayPlanMatch[]; prospects?: ProspectMatch[]; contacts?: PersonMatch[]; accounts?: PersonMatch[]; briefs?: BriefMatch[] } | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   // Reps' day plans that mention the customer (0322) — rep and day only; a plan's words are the rep's own.
   const [pickedPlans, setPickedPlans] = useState<Set<number>>(new Set());
@@ -360,7 +362,7 @@ function ErasurePanel() {
         setMsg(String(j.error ?? "The search failed."));
         return;
       }
-      const f = j as unknown as { hint: string; capped: boolean; matches: Found[]; dayPlans?: DayPlanMatch[]; prospects?: ProspectMatch[]; contacts?: PersonMatch[]; accounts?: PersonMatch[] };
+      const f = j as unknown as { hint: string; capped: boolean; matches: Found[]; dayPlans?: DayPlanMatch[]; prospects?: ProspectMatch[]; contacts?: PersonMatch[]; accounts?: PersonMatch[]; briefs?: BriefMatch[] };
       setFound(f);
       setPicked(new Set(f.matches.map((m) => m.sessionId)));
       setPickedPlans(new Set((f.dayPlans ?? []).map((d) => d.id)));
@@ -386,13 +388,14 @@ function ErasurePanel() {
       const plans = Number(j.plansErased ?? 0);
       const prospects = Number(j.prospectsErased ?? 0);
       const people = Number(j.peopleErased ?? 0);
+      const briefs = Number(j.briefsErased ?? 0);
       const extra = [
         plans ? `${plans} day plan${plans === 1 ? "" : "s"}` : "",
         prospects ? `${prospects} pipeline prospect${prospects === 1 ? "" : "s"}` : "",
         people ? `${people} contact${people === 1 ? "" : "s"} or account${people === 1 ? "" : "s"}` : "",
       ].filter(Boolean);
       setMsg(
-        `Erased ${String(j.erased)} call${j.erased === 1 ? "" : "s"}${extra.length ? ` and removed them from ${extra.join(" and ")}` : ""} for ${String(j.hint)}. The audit log below records it.`,
+        `Erased ${String(j.erased)} call${j.erased === 1 ? "" : "s"}${extra.length ? ` and removed them from ${extra.join(" and ")}` : ""}${briefs ? `, and deleted ${briefs} AI brief${briefs === 1 ? "" : "s"} that named them` : ""} for ${String(j.hint)}. The audit log below records it.`,
       );
       setFound(null);
       setValue("");
@@ -474,8 +477,8 @@ function ErasurePanel() {
       {found && (
         <div className="mt-3 space-y-2">
           {found.matches.length === 0 && (found.dayPlans?.length ?? 0) === 0 && (found.prospects?.length ?? 0) === 0
-            && (found.contacts?.length ?? 0) === 0 && (found.accounts?.length ?? 0) === 0 ? (
-            <p className="text-xs text-secondary">No calls, day plans, pipeline prospects, contacts or accounts mention {found.hint}.</p>
+            && (found.contacts?.length ?? 0) === 0 && (found.accounts?.length ?? 0) === 0 && (found.briefs?.length ?? 0) === 0 ? (
+            <p className="text-xs text-secondary">No calls, day plans, pipeline prospects, contacts, accounts or AI briefs mention {found.hint}.</p>
           ) : (
             <>
               {found.matches.length > 0 && (
@@ -581,28 +584,44 @@ function ErasurePanel() {
                   </ul>
                 </div>
               )}
+              {(found.briefs?.length ?? 0) > 0 && (
+                <div className="space-y-1">
+                  <p className="text-xs text-primary">
+                    {found.briefs!.length} AI brief{found.briefs!.length === 1 ? "" : "s"} name {found.hint}. Every one is deleted with this
+                    erasure: a brief is a summary the AI wrote, and it can be written again from what remains. The deal or account stays.
+                  </p>
+                  <ul className="space-y-1">
+                    {found.briefs!.map((b, i) => (
+                      <li key={`b-${i}`} className="rounded-lg border border-default p-2 text-xs text-primary">
+                        {b.entity === "deal" ? "Deal" : "Account"} brief: {b.name ?? "Unnamed"}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {confirming ? (
                 <div className="rounded-lg border border-default bg-base p-3 text-xs">
                   <p className="text-primary">
                     Erase {picked.size} call{picked.size === 1 ? "" : "s"}
                     {pickedPlans.size ? ` and remove them from ${pickedPlans.size} day plan${pickedPlans.size === 1 ? "" : "s"}` : ""}
                     {pickedProspects.size ? `${pickedPlans.size ? " and" : " and remove them from"} ${pickedProspects.size} pipeline prospect${pickedProspects.size === 1 ? "" : "s"}` : ""}
-                    {pickedContacts.size + pickedAccounts.size ? `, and the names of ${pickedContacts.size + pickedAccounts.size} contact${pickedContacts.size + pickedAccounts.size === 1 ? "" : "s"} or account${pickedContacts.size + pickedAccounts.size === 1 ? "" : "s"}` : ""} for {found.hint}?
+                    {pickedContacts.size + pickedAccounts.size ? `, and the names of ${pickedContacts.size + pickedAccounts.size} contact${pickedContacts.size + pickedAccounts.size === 1 ? "" : "s"} or account${pickedContacts.size + pickedAccounts.size === 1 ? "" : "s"}` : ""}
+                    {(found.briefs?.length ?? 0) ? `, and delete ${found.briefs!.length} AI brief${found.briefs!.length === 1 ? "" : "s"} naming them` : ""} for {found.hint}?
                     The calls&apos; transcripts, recordings, the AI&apos;s summaries and quotes, saved clips and Ask Coach chats about them
                     are deleted. This can&apos;t be undone.
                   </p>
                   <div className="mt-2 flex gap-2">
-                    <button type="button" disabled={busy || picked.size + pickedPlans.size + pickedProspects.size + pickedContacts.size + pickedAccounts.size === 0} onClick={() => void erase()}
+                    <button type="button" disabled={busy || picked.size + pickedPlans.size + pickedProspects.size + pickedContacts.size + pickedAccounts.size + (found.briefs?.length ?? 0) === 0} onClick={() => void erase()}
                       className="rounded-lg bg-ember-400 px-3 py-1.5 font-semibold text-ink-950 disabled:opacity-50">
-                      {busy ? "Erasing…" : `Erase ${picked.size + pickedPlans.size + pickedProspects.size + pickedContacts.size + pickedAccounts.size}`}
+                      {busy ? "Erasing…" : `Erase ${picked.size + pickedPlans.size + pickedProspects.size + pickedContacts.size + pickedAccounts.size + (found.briefs?.length ?? 0)}`}
                     </button>
                     <button type="button" onClick={() => setConfirming(false)} className="px-2 text-muted hover:text-primary">Keep them</button>
                   </div>
                 </div>
               ) : (
-                <button type="button" disabled={picked.size + pickedPlans.size + pickedProspects.size + pickedContacts.size + pickedAccounts.size === 0} onClick={() => setConfirming(true)}
+                <button type="button" disabled={picked.size + pickedPlans.size + pickedProspects.size + pickedContacts.size + pickedAccounts.size + (found.briefs?.length ?? 0) === 0} onClick={() => setConfirming(true)}
                   className="rounded-lg border border-default px-3 py-1.5 text-xs text-primary hover:bg-base disabled:opacity-50">
-                  Erase {picked.size + pickedPlans.size + pickedProspects.size + pickedContacts.size + pickedAccounts.size} selected…
+                  Erase {picked.size + pickedPlans.size + pickedProspects.size + pickedContacts.size + pickedAccounts.size + (found.briefs?.length ?? 0)} selected…
                 </button>
               )}
             </>

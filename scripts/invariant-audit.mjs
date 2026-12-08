@@ -2570,6 +2570,8 @@ for (const f of FILES) {
 // append-only rules yield to it — are not a second door: the function stays single and only the erasure route calls it
 // (checked above). Each is named here WITH what it adds, so a new mention of the flag still fails until reviewed.
 const ERASURE_EXTENSIONS = new Map([
+  ["0456_erasure_brief_mentions.sql",
+    "Deal and account briefs that name the customer without the customer's identifier being on a confirmed call (a brief also reads the deal's contacts): rss_erasure_brief_matches lists them in the find step and rss_erase_brief_mentions deletes them, with 0285's exact pattern (rss.erasure on for the delete, off after; the request must be this company's and not yet carried out), service role only. Called only by the same erasure route for the same request, before any step that can complete it (it completes the request itself only when nothing else was picked). Proven by sql-harness claim 10."],
   ["0442_erasure_current_call_contacts.sql",
     "Narrows, adds nothing (§3.1.1 point 2): rss_erase_sessions is 0428's exact body except that the contacts it blanks are read from call_contacts_current where linked, not every call_contacts row ever — a contact a person took off the call was not on it and keeps their details. Same function, same single caller; the flag is set and cleared only as 0428's body does."],
   ["0428_must_listen_lessons.sql",

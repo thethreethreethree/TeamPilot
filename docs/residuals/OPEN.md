@@ -845,8 +845,12 @@ founder decision, 12 open and buildable now.
       through a checked service-role read; search reads through the caller's own client).
 - [x] 2026-11-30 · revenue-p12 review · DONE 2026-12-06 (docs/tbc/2026-12-06-search-contact-account-link): a contact links only when the caller's own access opens its account. Was: a contact found by search links to its account, which a rep may not be able to
       open (contacts are readable through a call; accounts through a deal) — the page then says it isn't theirs.
-- [ ] 2026-11-30 · revenue-p12 review · erasing a contact (not an account) doesn't remove account or deal briefs that
-      name them; briefs are erased by their calls, deals and accounts.
+- [x] 2026-11-30 · revenue-p12 review · RESOLVED 2026-12-08 (0456, docs/tbc/2026-12-08-erasure-brief-mentions): every
+      erasure now deletes each deal and account brief in the company whose text names the customer
+      (rss_erase_brief_mentions, the same pattern as every other step), and the find step lists them by deal or account
+      before the admin confirms. A customer named only in briefs can be erased on their own. Proven against real Postgres
+      (sql-harness claim 10) with 7 mutants killed. Was: erasing a contact (not an account) doesn't remove account or deal
+      briefs that name them; briefs are erased by their calls, deals and accounts.
 - [x] 2026-11-30 · revenue-p13c · CLOSED, NOT BUILT 2026-12-06: the past pipeline is already read back from the source of truth — Pipeline → Forecast's "What changed" (this or last week) and its 8-week open-value trend replay each deal's events (prospects/changes, openValueAt; §3.1). A second read-back from the nightly copy would be two answers to one question that could drift (§2.2); the copy keeps serving stage conversion. Production then: 7 nights of rows with stage, amount and close date, 1 company [OBSERVED, read-only counts]. Was: the nightly record keeps each open deal's amount, stage and close date from 0413 on;
       no screen reads a past day's pipeline back yet (it needs weeks of rows first).
 

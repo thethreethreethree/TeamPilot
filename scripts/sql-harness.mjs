@@ -702,6 +702,60 @@ async function run() {
     })
   );
 
+  // ── CLAIM 10 — erasure deletes the deal and account briefs that name the customer (0456) ─────────────────────────────
+  //
+  // §3.1.1 point 2: erasure deletes "stored text derived from them (AI summaries ...)". A deal or account brief can name
+  // a customer whose identifier is on no confirmed call; 0456 deletes every such brief in the company, and only those.
+  results.push(
+    await claim(c, "0456: erasure deletes exactly the briefs that name the customer, in that company, once", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000000${n}`;
+      const [C, C2, ADM, P1, P2, A1, PX, R1, R2] = ["c1", "c2", "a1", "b1", "b2", "d1", "b3", "e1", "e2"].map(id);
+      const hash = "a".repeat(64);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim10 Co'),('${C2}','Claim10 Other')`);
+      await c.query(`insert into auth.users (id) values ('${ADM}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${ADM}','${C}','CEO','active')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P1}','${C}','${ADM}','${ADM}'),('${P2}','${C}','${ADM}','${ADM}'),('${PX}','${C2}','${ADM}','${ADM}')`);
+      await c.query(`insert into accounts (id, company_id, created_by) values ('${A1}','${C}','${ADM}')`);
+      const brief = (who) => JSON.stringify({ summary: `Spoke with ${who} about the roof.` }).replace(/'/g, "''");
+      await c.query(`insert into deal_briefs (company_id, prospect_id, basis, brief, created_by) values
+        ('${C}','${P1}','b1','${brief("Betty Ross")}','${ADM}'), ('${C}','${P2}','b2','${brief("Sam Lee")}','${ADM}'),
+        ('${C2}','${PX}','b3','${brief("Betty Ross")}','${ADM}')`);
+      await c.query(`insert into account_briefs (company_id, account_id, basis, session_ids, brief, created_by) values
+        ('${C}','${A1}','b4', array['${id("f1")}']::uuid[], '${brief("BETTY ROSS")}','${ADM}')`);
+      await c.query(`insert into erasure_requests (id, company_id, requested_by, match_kind, match_hash, match_hint) values
+        ('${R1}','${C}','${ADM}','client_label','${hash}','B…s'), ('${R2}','${C2}','${ADM}','client_label','${hash}','B…s')`);
+      await c.query(`set local session_replication_role = origin`);
+      const count = async (t, co) => Number((await c.query(`select count(*) n from ${t} where company_id = '${co}'`)).rows[0].n);
+
+      // Outside erasure the append-only rules hold: a plain delete removes nothing.
+      await c.query(`delete from deal_briefs where company_id = '${C}'`);
+      must((await count("deal_briefs", C)) === 2, "a plain delete removed a brief outside erasure");
+
+      const found = (await c.query(`select entity, subject_id from rss_erasure_brief_matches('${C}','client_label','betty ross') order by entity`)).rows;
+      must(found.length === 2 && found[0].entity === "account" && found[1].subject_id === P1, "find did not list exactly the deal and account briefs naming her");
+
+      const n = Number((await c.query(`select rss_erase_brief_mentions('${C}','${R1}','client_label','betty ross','${ADM}', true) n`)).rows[0].n);
+      must(n === 2, `deleted ${n} briefs, expected 2`);
+      must((await count("deal_briefs", C)) === 1, "the brief that doesn't name her was deleted, or hers was kept");
+      must((await count("account_briefs", C)) === 0, "the account brief naming her (in capitals) was kept");
+      must((await count("deal_briefs", C2)) === 1, "another company's brief was deleted");
+      must(Number((await c.query(`select count(*) n from erasure_completions where request_id = '${R1}'`)).rows[0].n) === 1, "p_complete did not record the completion");
+
+      let threw = false;
+      await c.query("savepoint e");
+      try { await c.query(`select rss_erase_brief_mentions('${C}','${R1}','client_label','betty ross','${ADM}', false)`); } catch { threw = true; }
+      await c.query(threw ? "rollback to savepoint e" : "release savepoint e");
+      must(threw, "a request already carried out ran again");
+      threw = false;
+      await c.query("savepoint e");
+      try { await c.query(`select rss_erase_brief_mentions('${C}','${R2}','client_label','betty ross','${ADM}', false)`); } catch { threw = true; }
+      await c.query(threw ? "rollback to savepoint e" : "release savepoint e");
+      must(threw, "another company's request erased in this company");
+      must((await c.query(`select coalesce(current_setting('rss.erasure', true), '') v`)).rows[0].v !== 'on', "rss.erasure was left on");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
