@@ -5,7 +5,7 @@
  * "fired" on a call when it has any hit row for it; a call's topics are its LATEST intel read's. Below MIN_CALLS calls
  * the shares are not given (a percentage of three calls says nothing — Gong's own floor is four). Pure.
  */
-import { trackerAppliesTo } from "./trackers";
+import { stageAllows, trackerAppliesTo } from "./trackers";
 
 export const MIN_CALLS = 4;
 const TOP_TOPICS = 10;
@@ -13,8 +13,9 @@ const TOP_TOPICS = 10;
 export type CoverageInput = {
   callIds: string[];
   /** Each call's start and channel (review 2026-11-26), so a tracker's share is over the calls it listens to. */
-  callInfo?: Map<string, { startedAt: string | null; channel: string | null }>;
-  trackers: Array<{ id: string; name: string; active: boolean; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; timeZone?: string | null }>;
+  /** `stageAtCall` (2026-12-08): the stage its deal was at when it started — read only when a tracker has stages (0420). */
+  callInfo?: Map<string, { startedAt: string | null; channel: string | null; stageAtCall?: string | null }>;
+  trackers: Array<{ id: string; name: string; active: boolean; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; stages?: string[] | null; timeZone?: string | null }>;
   hits: Array<{ trackerId: string; sessionId: string }>;
   /** coach.session_intel_generated events, NEWEST FIRST (the first per call is its latest read). */
   intel: Array<{ subject: string | null; payload: unknown }>;
@@ -54,9 +55,11 @@ export function coverageShare(input: CoverageInput): Coverage {
     .map((t) => {
       // A tracker's share is over the calls it listens to (review 2026-11-26): a video-only or dated tracker could never
       // fire on the others, so counting them understated it — the same rule adoption uses (trackerAppliesTo, §2.2).
-      const scoped = !!(t.starts_on || t.ends_on || t.channels?.length) && input.callInfo;
-      const of = scoped ? [...calls].filter((id) => { const c = input.callInfo!.get(id); return trackerAppliesTo(t, c?.startedAt ?? null, c?.channel ?? null); }).length : n;
-      const k = scoped ? [...(firedOn.get(t.id) ?? [])].filter((id) => { const c = input.callInfo!.get(id); return trackerAppliesTo(t, c?.startedAt ?? null, c?.channel ?? null); }).length : firedOn.get(t.id)?.size ?? 0;
+      // Its deal stages too (0420; 2026-12-08): a staged tracker never listens to a call at another stage.
+      const scoped = !!(t.starts_on || t.ends_on || t.channels?.length || t.stages?.length) && input.callInfo;
+      const listens = (id: string) => { const c = input.callInfo!.get(id); return trackerAppliesTo(t, c?.startedAt ?? null, c?.channel ?? null) && stageAllows(t, c?.stageAtCall); };
+      const of = scoped ? [...calls].filter(listens).length : n;
+      const k = scoped ? [...(firedOn.get(t.id) ?? [])].filter(listens).length : firedOn.get(t.id)?.size ?? 0;
       return { id: t.id, name: t.name, active: t.active, calls: k, of, enough: of >= MIN_CALLS, share: of ? k / of : 0 };
     })
     .sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name));

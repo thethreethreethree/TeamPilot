@@ -71,3 +71,26 @@ describe("GET coverage (F10.11)", () => {
     }
   });
 });
+
+/** A staged tracker (0420; 2026-12-08): its share is over calls whose deal was at its stages; a failed stage read is a 500. */
+describe("GET coverage — staged tracker", () => {
+  beforeEach(() => {
+    st.rows.coaching_sessions = ["c1", "c2", "c3", "c4", "c5"].map((id) => ({ id, started_at: "2026-11-20T10:00:00Z", context: "phone" }));
+    st.rows.keyword_trackers = [{ id: "t1", name: "Pricing at demo", active: true, stages: ["Demo"] }];
+    st.rows.remote_prospect_calls = [{ session_id: "c1", prospect_id: "p1" }, { session_id: "c2", prospect_id: "p1" }, { session_id: "c3", prospect_id: "p2" }];
+    st.rows.remote_prospect_events_now = [{ id: 1, prospect_id: "p1", value: { label: "Demo" }, created_at: "2026-11-01T00:00:00Z" }, { id: 2, prospect_id: "p2", value: { label: "Proposal" }, created_at: "2026-11-01T00:00:00Z" }];
+  });
+  it("the share is out of the calls at its stages only", async () => {
+    const j = await (await get()).json();
+    expect(j.trackers[0]).toMatchObject({ id: "t1", calls: 2, of: 2 });
+  });
+  it("a failed stage read is a 500", async () => {
+    st.fail = "remote_prospect_calls";
+    expect((await get()).status).toBe(500);
+  });
+  it("no staged tracker: no stage read", async () => {
+    st.rows.keyword_trackers = [{ id: "t1", name: "Pricing", active: true }];
+    st.fail = "remote_prospect_calls";
+    expect((await get()).status).toBe(200);
+  });
+});

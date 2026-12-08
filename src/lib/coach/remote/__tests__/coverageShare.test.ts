@@ -96,3 +96,17 @@ describe("coverageShare — time per topic (Phase 23, F10.11)", () => {
     expect(out.topics[0]).toMatchObject({ timed: 1, avgMs: 60_000 });
   });
 });
+
+/** A staged tracker (0420; 2026-12-08): its share is over the calls whose deal was at its stages, matched as the scan matches. */
+describe("coverage of a staged tracker", () => {
+  const ids = ["d1", "d2", "d3", "p1", "p2", "n1"];
+  const stageOf: Record<string, string | null> = { d1: "Demo", d2: "demo", d3: " Demo ", p1: "Proposal", p2: "Proposal", n1: null };
+  const callInfo = new Map(ids.map((id) => [id, { startedAt: "2026-11-20T10:00:00Z", channel: "phone", stageAtCall: stageOf[id] }]));
+  const hits = [{ trackerId: "s", sessionId: "d1" }, { trackerId: "s", sessionId: "d2" }, { trackerId: "u", sessionId: "d1" }];
+  it("counts only calls at its stages; an unstaged tracker still counts all", () => {
+    const r = coverageShare({ callIds: ids, callInfo, trackers: [{ id: "s", name: "Staged", active: true, stages: ["Demo"] }, { id: "u", name: "All", active: true }], hits, intel: [] });
+    const by = Object.fromEntries(r.trackers.map((t) => [t.id, t]));
+    expect(by.s).toMatchObject({ calls: 2, of: 3, enough: false });
+    expect(by.u).toMatchObject({ calls: 1, of: 6, enough: true });
+  });
+});
