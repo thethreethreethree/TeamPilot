@@ -889,6 +889,8 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       own, so the filter would sit on the tracker, where it also narrows which calls the tracker LISTENS to — Gong keeps
       it on the board line and leaves the tracker untouched. Ramp time: no rep start date is recorded anywhere, and
       Gong's help pages don't define it (teardown F18.5, marketing only); building it would mean inventing a definition.
+      value now: low — production had no stage list and 4 stage events on 2026-12-06 (0446's own count), so a stage
+      filter would have almost nothing to filter. Build it when companies keep deal stages.
 - [ ] 2026-12-01 · rss-p18 · "handled" is the model's reading of each objection; no human check of a sample yet.
 - [ ] 2026-12-01 · rss-p18 review · "Read recent calls" guards double reads per server; two servers could each read
       one call once (the unique indexes keep the stored rows single; the cost is one extra AI read).
@@ -900,6 +902,9 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
 - [ ] 2026-12-01 · pre-Zoom review · on video through laptop speakers the rep's mic can also hear the prospect, whose
       words would then be saved twice (once as the rep's). Headphones avoid it — the start hint now says so
       (2026-12-01); nothing detects it yet. Watch for it in the first Zoom test.
+      measured 2026-12-08 (production, read-only, counts only): 2 video and 1 phone call in 90 days; 0 agent lines that
+      repeat a customer line word for word within 5 s. Too few calls to tune a detector on; a laptop demo without
+      headphones (e.g. at an expo booth) is the setup that would show it.
 - [x] 2026-12-01 · pre-Zoom review · after Stop the rep waited for the whole review (often a minute) before the naming
       step opened — FIXED 2026-12-01 for phone/video: naming opens once Stop's finalize is sent (the lines are already
       saved; finalize checks nothing about the call's status). Door sessions still wait — their next page is the review.
