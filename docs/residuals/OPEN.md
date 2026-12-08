@@ -881,6 +881,14 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
 - [x] 2026-11-30 · rss-p16 · DONE 2026-12-06 (docs/tbc/2026-12-06-search-pages-and-next-call): with a score, scorecard, length or stat filter set, search reads calls a page at a time (newest first) until 200 match or 10 pages are read; stopping at the limit marks it narrower, and "showing the newest 200" is said only when more than 200 matched. Was: search's length, stat and scorecard filters apply within the newest calls it reads (its
       row cap), as the score and talk filters already did.
 - [ ] 2026-12-01 · rss-p17 · per-tracker filters inside one board and ramp time aren't built.
+      update 2026-12-08 (re-read of the code): per-tracker filters partly exist — since 0361 each tracker has its own call
+      types (phone, video, door) and date window, and adoption counts only calls inside them (trackers.ts
+      trackerAppliesTo, adoption.ts computeAdoption). What is missing is a STAGE filter (Gong's "discovery calls only").
+      It is buildable from the record: deal stages are append-only events (0303, stage ids since 0446), so a call's deal
+      stage at the time of the call can be replayed. Design point to settle first: the board stores no config of its
+      own, so the filter would sit on the tracker, where it also narrows which calls the tracker LISTENS to — Gong keeps
+      it on the board line and leaves the tracker untouched. Ramp time: no rep start date is recorded anywhere, and
+      Gong's help pages don't define it (teardown F18.5, marketing only); building it would mean inventing a definition.
 - [ ] 2026-12-01 · rss-p18 · "handled" is the model's reading of each objection; no human check of a sample yet.
 - [ ] 2026-12-01 · rss-p18 review · "Read recent calls" guards double reads per server; two servers could each read
       one call once (the unique indexes keep the stored rows single; the cost is one extra AI read).
