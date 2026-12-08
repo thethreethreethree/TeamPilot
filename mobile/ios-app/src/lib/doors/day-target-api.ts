@@ -4,6 +4,7 @@
  */
 import { coachGet, coachPost } from '@/lib/coach-api';
 import { authFailureOf } from '@/lib/auth-failure';
+import { humanError } from '@/lib/error-message';
 import { readDayTarget, type DayTargetResult } from './day-target-view';
 
 /**
@@ -32,7 +33,10 @@ export async function fetchDayTarget(timeZone: string): Promise<DayTargetResult>
     return {
       ok: false,
       reason: 'failed',
-      message: e instanceof Error && e.message ? e.message : undefined,
+      // Only a sentence written for a person (our own, or the server's). A raw exception — "fetch failed:
+      // UnexpectedException: The Internet connection appears to be offline", seen on Home 2026-12-08 — is dropped,
+      // so the screen says what it knows through reachError instead of printing the native error.
+      message: humanError(e, '') || undefined,
     };
   }
 }
@@ -57,7 +61,10 @@ export async function setTodayGoal(salesGoal: number, timeZone: string): Promise
     return {
       ok: false,
       reason: 'failed',
-      message: e instanceof Error && e.message ? e.message : undefined,
+      // Only a sentence written for a person (our own, or the server's). A raw exception — "fetch failed:
+      // UnexpectedException: The Internet connection appears to be offline", seen on Home 2026-12-08 — is dropped,
+      // so the screen says what it knows through reachError instead of printing the native error.
+      message: humanError(e, '') || undefined,
     };
   }
 }

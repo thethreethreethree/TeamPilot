@@ -19,6 +19,7 @@
  *                  missing. Telling a manager "saved" when half of it was
  *                  dropped is the kind of quiet lie this app keeps finding.
  */
+import { humanError } from '@/lib/error-message';
 import { coachGet, coachPatch } from '@/lib/coach-api';
 import { authFailureOf, type AuthFailure } from '@/lib/auth-failure';
 
@@ -102,6 +103,6 @@ function classify(
   }
   return {
     reason: 'failed',
-    message: e instanceof Error && e.message ? e.message : undefined,
+    message: humanError(e, '') || undefined,
   };
 }

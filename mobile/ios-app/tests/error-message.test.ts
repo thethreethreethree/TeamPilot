@@ -98,3 +98,12 @@ test('anything that is not an error at all still produces the screen sentence', 
     assert.equal(humanError(junk, SCREEN), SCREEN, String(junk));
   }
 });
+
+// Home, 2026-12-08: "Could not load today's target — fetch failed: UnexpectedException: The Internet connection
+// appears to be offline". day-target-api passed e.message straight through; it now passes humanError(e, '') || undefined.
+test('a native network exception is not a sentence for a person', () => {
+  const native = new Error('fetch failed: UnexpectedException: The Internet connection appears to be offline');
+  assert.equal(humanError(native, '') || undefined, undefined);
+  const server = Object.assign(new Error('Manager access required'), { status: 403 });
+  assert.equal(humanError(server, '') || undefined, 'Manager access required');
+});

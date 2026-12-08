@@ -12,6 +12,8 @@ import { useFocusEffect } from 'expo-router';
 import { coachGet } from '@/lib/coach-api';
 import { atLabel, commentsPath, mergeComments, parseComments, type CallComment } from '@/lib/call-comments';
 import { supabase } from '@/lib/supabase';
+import { useOnline } from '@/lib/use-online';
+import { reachError } from '@/lib/reach-failure';
 
 /** A call is scored once, occasionally re-scored; more than this would be a data problem, not a reason to read more. */
 const MAX_SCORES = 3;
@@ -19,7 +21,10 @@ const MAX_SCORES = 3;
 export function CallComments({ sessionId }: { sessionId: string }) {
   const [comments, setComments] = useState<CallComment[] | null>(null);
   const [scored, setScored] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // The failure's own sentence (reach-failure.ts): no connection, the server's end, or unreachable — never a cause
+  // the app didn't check. Null = no failure.
+  const [failed, setFailed] = useState<string | null>(null);
+  const online = useOnline();
 
   const load = useCallback(async () => {
     try {
@@ -34,7 +39,7 @@ export function CallComments({ sessionId }: { sessionId: string }) {
       setScored(ids.length > 0);
       if (!ids.length) {
         setComments([]);
-        setFailed(false);
+        setFailed(null);
         return;
       }
       const lists = await Promise.all(
@@ -45,11 +50,11 @@ export function CallComments({ sessionId }: { sessionId: string }) {
         }),
       );
       setComments(mergeComments(lists));
-      setFailed(false);
-    } catch {
-      setFailed(true);
+      setFailed(null);
+    } catch (e) {
+      setFailed(reachError(e, online, 'the comments on this call'));
     }
-  }, [sessionId]);
+  }, [sessionId, online]);
 
   useFocusEffect(
     useCallback(() => {
@@ -60,7 +65,7 @@ export function CallComments({ sessionId }: { sessionId: string }) {
   if (failed) {
     return (
       <View accessibilityRole="alert" className="mt-4 gap-2">
-        <Text className="font-body text-sm text-destructive">Couldn’t load the comments on this call.</Text>
+        <Text className="font-body text-sm text-destructive">{failed}</Text>
         <Pressable
           onPress={() => void load()}
           accessibilityRole="button"

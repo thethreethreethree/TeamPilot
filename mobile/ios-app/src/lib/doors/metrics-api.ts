@@ -15,6 +15,7 @@
  * passing the caller's client down. The blocked-state copy is kept for a real
  * refusal, which is still possible and still not the rep's fault.
  */
+import { humanError } from '@/lib/error-message';
 import { coachGet } from '@/lib/coach-api';
 import type { Metrics, MetricsPeriod } from './metrics-view';
 import { echoMatchesRange, rangeQuery, type DateRange } from './metrics-range';
@@ -63,7 +64,7 @@ export async function fetchMetrics(
     return {
       ok: false,
       reason: 'failed',
-      message: e instanceof Error && e.message ? e.message : undefined,
+      message: humanError(e, '') || undefined,
     };
   }
 }

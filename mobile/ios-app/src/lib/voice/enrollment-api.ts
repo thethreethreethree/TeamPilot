@@ -20,6 +20,7 @@
  * the biometric-data surface, and it is a property of the code, not a promise in
  * a privacy line.
  */
+import { humanError } from '@/lib/error-message';
 import { coachGet, coachPost } from '@/lib/coach-api';
 import { authFailureOf, type AuthFailure } from '@/lib/auth-failure';
 
@@ -87,7 +88,7 @@ export async function saveEnrollment(body: {
 }
 
 function messageOf(e: unknown): string | undefined {
-  return e instanceof Error && e.message ? e.message : undefined;
+  return humanError(e, '') || undefined;
 }
 
 /** What the rep reads when the server has not had the migration. */

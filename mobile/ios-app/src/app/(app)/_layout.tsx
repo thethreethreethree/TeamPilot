@@ -134,8 +134,11 @@ export default function AppLayout() {
       {/* The tab bar owns Home, Sessions, Analytics and Account, and paints its
           own headers — so this Stack shows none for it. Everything below is a
           screen you PUSH onto a tab: it keeps the back arrow, and the tab bar
-          stays out of its way. */}
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          stays out of its way.
+          Its title is never shown as a header, but iOS uses it as the label of the
+          BACK BUTTON on every screen pushed from a tab — with none, that button read
+          "(tabs)", the folder's name (seen on Session and Door log, 2026-12-08). */}
+      <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Back' }} />
       <Stack.Screen name="doors" options={{ title: 'Door log' }} />
       <Stack.Screen name="training" options={{ title: 'Training' }} />
       <Stack.Screen name="topic/[topicId]" options={{ title: 'Topic' }} />

@@ -23,6 +23,7 @@
  * over a whole call. A screen that fired that on open would spend a rep's money
  * every time they glanced at a session — so it happens only when they ask.
  */
+import { humanError } from '@/lib/error-message';
 import { coachGet, coachPost } from '@/lib/coach-api';
 import { authFailureOf, type AuthFailure } from '@/lib/auth-failure';
 import { type RecoveryResult, isRecoveryStatus } from '@/lib/transcript-recovery';
@@ -59,7 +60,7 @@ function classify(e: unknown): AfterPitchResult {
   return {
     ok: false,
     reason: 'failed',
-    message: e instanceof Error && e.message ? e.message : undefined,
+    message: humanError(e, '') || undefined,
   };
 }
 
