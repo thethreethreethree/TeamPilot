@@ -917,6 +917,9 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
 - [ ] 2026-12-06 · storage · BLOCKING SETUP before door volume resumes: file storage is at 53% of the free plan's 1 GB (543 MB, all recordings in assets-v1; by month Aug 297 MB, Sep 152, Oct 62, Nov 9 — counts only, read-only). At August's pace the quota fills in under two months, and recordings then fail to upload.
       why-unresolved: a paid plan is a founder decision and lives outside the repo (§1.5.3)
       next-action: move the Supabase project to a paid storage tier (or choose an archive rule for old recordings) before door teams return; /api/health already reports the level
+      measured 2026-12-08 (production, read-only, sizes only; ahead of the Blitz/expo): /api/health 53.6%; assets-v1 holds
+      680 files, 549 MB, average 0.81 MB, 90th percentile 1.70 MB. About 475 MB is left: roughly 580 recordings at the
+      average or 280 at the 90th percentile [INFERRED]. One event fits; sustained door volume still needs the decision.
 - [x] 2026-12-06 · F9.13 · RESOLVED 2026-12-07 (docs/tbc/2026-12-07-clip-download; founder picker: Vercel route + ffmpeg): GET /api/coach/remote/[id]/download?kind=clip cuts a marked clip to MP3 with the bundled ffmpeg; the call page has "Download clip" for managers. Original: clip download needs a server audio cutter: cutting in the browser would decode a whole call (about 230 MB for an hour [INFERRED]).
       why-unresolved: an infrastructure choice (a server-side cutter), not a code change
       next-action: pick where the cutter runs, then build the clip route on it
