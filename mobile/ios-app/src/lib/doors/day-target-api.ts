@@ -2,7 +2,7 @@
  * Fetching today's door target. The reading rule lives in `day-target-view.ts`,
  * which imports nothing native so it can actually be tested.
  */
-import { coachGet } from '@/lib/coach-api';
+import { coachGet, coachPost } from '@/lib/coach-api';
 import { authFailureOf } from '@/lib/auth-failure';
 import { readDayTarget, type DayTargetResult } from './day-target-view';
 
@@ -37,3 +37,27 @@ export async function fetchDayTarget(timeZone: string): Promise<DayTargetResult>
   }
 }
 
+
+export type SetGoalResult =
+  | { ok: true }
+  | { ok: false; reason: 'unavailable' | 'failed'; message?: string };
+
+/**
+ * Save the rep's own sales goal for TODAY (0455). The server works out which day "today" is from the zone sent, the
+ * same way the fetch above does, so the goal lands on the day the rep is looking at.
+ */
+export async function setTodayGoal(salesGoal: number, timeZone: string): Promise<SetGoalResult> {
+  try {
+    await coachPost<unknown>('/api/coach/doorlog/rep-goal/today', { salesGoal, tz: timeZone });
+    return { ok: true };
+  } catch (e) {
+    const status = (e as { status?: number })?.status;
+    // 503: the server is older than this feature. Said plainly rather than as a generic failure.
+    if (status === 503) return { ok: false, reason: 'unavailable' };
+    return {
+      ok: false,
+      reason: 'failed',
+      message: e instanceof Error && e.message ? e.message : undefined,
+    };
+  }
+}

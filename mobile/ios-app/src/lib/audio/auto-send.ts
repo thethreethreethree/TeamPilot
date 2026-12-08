@@ -78,9 +78,20 @@ const defaultSender: Sender = async (userId, rec, meta) => {
  *  explaining why, is one a rep believes is still on its way. */
 export const MAX_AUTO_ATTEMPTS = 4;
 
-/** True when automatic sending has given up on this one and only a manual send
- *  will move it. */
-export function autoSendGaveUp(rec: PendingRecording): boolean {
+/**
+ * After the quick tries, one try an hour — never "only by hand".
+ *
+ * WHY (2026-12-08). A tester's phone showed "35 recordings waiting to be sent", and the feedback was
+ * "send the recordings immediately so they don't have to click". Until now a recording that failed
+ * four times was dropped from automatic sending for good and moved only when a rep opened the list
+ * and pressed Send — at an expo, nobody does. Four quick tries still protect the battery and the
+ * data plan in a dead zone; after that the recording is retried hourly, which costs almost nothing
+ * and means every recording eventually arrives with no tap at all. Send by hand still works.
+ */
+export const SLOW_RETRY_MS = 60 * 60_000;
+
+/** True when this recording has used its quick tries and is now on the hourly retry. */
+export function autoSendSlowed(rec: PendingRecording): boolean {
   return rec.status !== 'uploaded' && rec.attempts >= MAX_AUTO_ATTEMPTS;
 }
 
@@ -90,9 +101,21 @@ const COOLDOWN_MS = 60_000;
 
 let lastRun = 0;
 let running = false;
-/** Set when the server has told us it cannot accept mobile tokens. Cleared only
- *  by a manual send succeeding, or by the app restarting. */
-let stoppedUntilRestart = false;
+/**
+ * A forced send that arrived while a sweep was running (2026-12-08). Its recording was saved after
+ * the running sweep read its queue, so that sweep will not send it; without this it waited for the
+ * next foreground sweep, up to 90 s. Now the running sweep goes round once more when it finishes.
+ */
+let again: { userId: string; send: Sender } | null = null;
+/**
+ * When the server last refused the app's sign-in (401/403/404 class). Sending pauses for
+ * STOP_PAUSE_MS rather than until the app restarts (2026-12-08): the usual cause is a sign-in token
+ * that has since been refreshed, and a pause that only a restart lifts left recordings sitting on a
+ * phone that was never closed. Ten minutes still stops a real refusal from being hammered.
+ */
+export const STOP_PAUSE_MS = 10 * 60_000;
+let stoppedAt: number | null = null;
+const isStopped = (now: number) => stoppedAt !== null && now - stoppedAt < STOP_PAUSE_MS;
 
 export type AutoSendResult = {
   attempted: number;
@@ -109,7 +132,7 @@ export type AutoSendResult = {
  * applies. Two copies of this condition would drift, and the first sign would be
  * a button promising to send three recordings and sending none.
  */
-export function isSendable(rec: PendingRecording): boolean {
+export function isSendable(rec: PendingRecording, now: number = Date.now()): boolean {
   if (rec.status === 'uploaded') return false;
   /*
     THE NAME NO LONGER GATES THIS, and removing that line is the point of the change.
@@ -120,7 +143,12 @@ export function isSendable(rec: PendingRecording): boolean {
     moment the rep pressed record; a recording nobody named is still a conversation they chose to
     have coached. `filedAs` supplies the name - see auto-title.ts.
   */
-  if (rec.attempts >= MAX_AUTO_ATTEMPTS) return false;
+  // Past the quick tries: once an hour (SLOW_RETRY_MS). A recording with no recorded try time
+  // (saved before 2026-12-08, or never tried) is due now.
+  if (rec.attempts >= MAX_AUTO_ATTEMPTS) {
+    const last = rec.lastAttemptAt ? Date.parse(rec.lastAttemptAt) : NaN;
+    if (Number.isFinite(last) && now - last < SLOW_RETRY_MS) return false;
+  }
   // The server refuses anything over its ceiling, and the upload path returns
   // BEFORE counting an attempt — so an oversize recording never ages out. It
   // would be re-selected by every sweep for the life of the app, and counted in
@@ -139,30 +167,34 @@ export function isSendable(rec: PendingRecording): boolean {
  */
 export async function runAutoSend(
   userId: string,
-  options: { force?: boolean; send?: Sender } = {},
+  options: { force?: boolean; send?: Sender; now?: number } = {},
 ): Promise<AutoSendResult> {
   const send = options.send ?? defaultSender;
-  if (running) return { attempted: 0, sent: 0, skipped: true, reason: 'already-running' };
+  const now = options.now ?? Date.now();
+  if (running) {
+    if (options.force) again = { userId, send };
+    return { attempted: 0, sent: 0, skipped: true, reason: 'already-running' };
+  }
   // Deliberately BEFORE the force check, and not overridable by it. `force`
   // means "skip the cooldown"; it does not mean "ignore that the server is
   // refusing these". Only clearAutoSendStop() lifts this, and only a manual send
   // that actually worked calls it — evidence, rather than optimism.
-  if (stoppedUntilRestart) {
+  if (isStopped(now)) {
     return { attempted: 0, sent: 0, skipped: true, reason: 'stopped' };
   }
-  if (!options.force && Date.now() - lastRun < COOLDOWN_MS) {
+  if (!options.force && now - lastRun < COOLDOWN_MS) {
     return { attempted: 0, sent: 0, skipped: true, reason: 'cooldown' };
   }
 
   running = true;
-  lastRun = Date.now();
+  lastRun = now;
   let attempted = 0;
   let sent = 0;
 
   try {
     // Read once, up front. A recording added mid-sweep is caught by the next
     // one, which is better than a list that changes while it is walked.
-    const queue = (await listRecordings(userId)).filter(isSendable);
+    const queue = (await listRecordings(userId)).filter((r) => isSendable(r, now));
     if (queue.length === 0) {
       return { attempted: 0, sent: 0, skipped: true, reason: 'nothing-to-send' };
     }
@@ -200,7 +232,7 @@ export async function runAutoSend(
       if (result.reason === 'needs-shim') {
         // Every other recording will hit the same wall. Stop the sweep rather
         // than failing each one in turn and counting four attempts against them.
-        stoppedUntilRestart = true;
+        stoppedAt = now;
         break;
       }
       if (
@@ -221,6 +253,10 @@ export async function runAutoSend(
     return { attempted, sent, skipped: false };
   } finally {
     running = false;
+    // Once, not a loop: the follow-up is itself not forced-again unless another save arrives.
+    const next = again;
+    again = null;
+    if (next) void runAutoSend(next.userId, { force: true, send: next.send }).catch(() => undefined);
   }
 }
 
@@ -229,17 +265,18 @@ export async function runAutoSend(
  * accepting uploads again, so automatic sending can resume without a restart.
  */
 export function clearAutoSendStop(): void {
-  stoppedUntilRestart = false;
+  stoppedAt = null;
 }
 
-/** True when auto-send has given up until the app restarts. */
-export function autoSendStopped(): boolean {
-  return stoppedUntilRestart;
+/** True while auto-send is paused after the server refused the app's sign-in (STOP_PAUSE_MS). */
+export function autoSendStopped(now: number = Date.now()): boolean {
+  return isStopped(now);
 }
 
 /** Test seam. Module-level state would otherwise leak between cases. */
 export function __resetAutoSend(): void {
   lastRun = 0;
   running = false;
-  stoppedUntilRestart = false;
+  again = null;
+  stoppedAt = null;
 }

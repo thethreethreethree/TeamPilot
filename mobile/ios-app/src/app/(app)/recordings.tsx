@@ -36,7 +36,7 @@ import { RecordingPlayer } from '@/components/recording-player';
 import * as Sharing from 'expo-sharing';
 import { uploadRecording } from '@/lib/audio/upload';
 import {
-  autoSendGaveUp,
+  autoSendSlowed,
   clearAutoSendStop,
   isSendable,
   runAutoSend,
@@ -652,7 +652,7 @@ function Row({
           included in automatic sends and a rep goes on believing it is on its
           way. Sending by hand still works and always will — the cap is on
           unattended retries, not on the rep. */}
-      {autoSendGaveUp(rec) ? (
+      {autoSendSlowed(rec) ? (
         <Text
           accessibilityRole="alert"
           className="mt-2 font-body text-sm leading-relaxed text-foreground"
@@ -660,8 +660,10 @@ function Row({
           {/* "Send below" pointed at a control by position — meaningless to a
               screen-reader user swiping through controls, and wrong whenever the
               row reflows. The button's own label carries the sentence instead. */}
-          This one is no longer being retried on its own. It is still here, and
-          Send still works.
+          {/* Since 2026-12-08 a recording is never left only for a tap: after four quick tries it
+              is retried once an hour on its own (auto-send.ts SLOW_RETRY_MS). */}
+          Four tries did not get through. It keeps trying once an hour on its own, and Send
+          still works now.
         </Text>
       ) : null}
 

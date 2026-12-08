@@ -148,6 +148,7 @@ export async function runUpload(
 
   await deps.update(userId, rec.clientId, {
     attempts: rec.attempts + 1,
+    lastAttemptAt: new Date().toISOString(),
     lastError: null,
   });
 

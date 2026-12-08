@@ -29,6 +29,7 @@ import { supabase } from '@/lib/supabase';
 import type { TopicDecisionRow } from './topic-decision';
 import type { TopicRole } from './close-topic';
 import { byActivity } from './topic-order';
+import { markedIds } from './ai-marks';
 
 export type ChatTopic = {
   id: string;
@@ -264,14 +265,21 @@ export async function listTopics(userId: string): Promise<ChatTopic[]> {
  * see MESSAGE_LIMIT.
  */
 export async function listMessages(topicId: string): Promise<ChatMessage[]> {
-  const { data, error } = await supabase
-    .from('chat_messages')
-    .select('id, topic_id, author_id, kind, body, media_url, media_type, reply_to_id, ai_assisted, edited_at, created_at')
-    .eq('topic_id', topicId)
-    // Newest first for the CUT, reversed below for the READ.
-    .order('created_at', { ascending: false })
-    .limit(MESSAGE_LIMIT);
+  // THE AI MARK IS READ THROUGH chat_ai_marks, NOT THE COLUMN (0454, 2026-12-08). The mark is private to its author
+  // and the topic's leaders; reading the column sent every peer's flag to this phone, where only the screen hid it.
+  // The function returns only the ids this caller may see. If it fails, no mark is shown — never a peer's.
+  const [{ data, error }, marks] = await Promise.all([
+    supabase
+      .from('chat_messages')
+      .select('id, topic_id, author_id, kind, body, media_url, media_type, reply_to_id, edited_at, created_at')
+      .eq('topic_id', topicId)
+      // Newest first for the CUT, reversed below for the READ.
+      .order('created_at', { ascending: false })
+      .limit(MESSAGE_LIMIT),
+    supabase.rpc('chat_ai_marks', { p_topic_id: topicId }),
+  ]);
   if (error) throw error;
+  const marked = markedIds(marks.data, marks.error);
   return (data ?? []).reverse().map((m) => ({
     id: m.id as string,
     topicId: m.topic_id as string,
@@ -282,7 +290,7 @@ export async function listMessages(topicId: string): Promise<ChatMessage[]> {
     editedAt: (m.edited_at as string | null) ?? null,
     mediaUrl: (m.media_url as string | null) ?? null,
     mediaType: (m.media_type as string | null) ?? null,
-    aiAssisted: m.ai_assisted === true,
+    aiAssisted: marked.has(m.id as string),
     createdAt: m.created_at as string,
   }));
 }
@@ -336,7 +344,7 @@ export async function sendMessage(input: {
       // say so explicitly rather than relying on a PostgREST default.
       reply_to_id: input.replyToId ?? null,
     })
-    .select('id, topic_id, author_id, kind, body, media_url, media_type, reply_to_id, ai_assisted, edited_at, created_at')
+    .select('id, topic_id, author_id, kind, body, media_url, media_type, reply_to_id, edited_at, created_at')
     .single();
   if (error) throw error;
   return {
@@ -349,7 +357,8 @@ export async function sendMessage(input: {
     editedAt: (data.edited_at as string | null) ?? null,
     mediaUrl: (data.media_url as string | null) ?? null,
     mediaType: (data.media_type as string | null) ?? null,
-    aiAssisted: data.ai_assisted === true,
+    // The phone never sends the mark (only the website's coach does), so a message posted here has none.
+    aiAssisted: false,
     createdAt: data.created_at as string,
   };
 }

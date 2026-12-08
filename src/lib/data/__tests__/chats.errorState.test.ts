@@ -14,6 +14,8 @@ vi.mock("@/lib/supabase/client", () => {
   const b: Record<string, unknown> = {};
   for (const m of ["from", "select", "eq", "is", "in", "order", "range", "maybeSingle"]) b[m] = () => b;
   (b as { then: unknown }).then = (resolve: (v: unknown) => void) => resolve(RESULT);
+  // The AI-mark verdict (0454): no marks. A failure here hides marks and never fails the thread (chats.aiMarks.test.ts).
+  b.rpc = async () => ({ data: [], error: null });
   return { supabaseEnabled: true, createClient: () => b };
 });
 

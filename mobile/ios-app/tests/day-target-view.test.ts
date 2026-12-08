@@ -91,3 +91,10 @@ test('the device timezone is a real IANA zone or a safe fallback', () => {
   const tz = deviceTimeZone();
   assert.ok(typeof tz === 'string' && tz.length > 0);
 });
+
+test("a goal the rep set for today is read as the rep's, not dropped as an unknown reason", () => {
+  // 0455: the server says goalBasis "rep" when the rep set today's goal. Dropping it would show no reason at all.
+  const v = readDayTarget({ target: { salesGoal: 4, goalBasis: 'rep' }, today: {} })!;
+  assert.equal(v.goalBasis, 'rep');
+  assert.equal(v.salesGoal, 4);
+});

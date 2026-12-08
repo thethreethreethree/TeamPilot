@@ -36,7 +36,7 @@ export type DayTargetView = DayTarget & {
    * The rep is owed the reason a target is what it is. A figure with no visible
    * derivation is indistinguishable from one somebody guessed.
    */
-  goalBasis: GoalBasis | "manager" | null;
+  goalBasis: GoalBasis | "manager" | "rep" | null;
 };
 
 /*
@@ -58,8 +58,51 @@ function windowStart(localDate: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Read the frozen day target for the rep's local day, or compute + freeze it on first open. */
+/**
+ * The day target, with the rep's own goal for today applied when they set one (0455, 2026-12-08).
+ *
+ * The founder's choice ("Rep sets today only"): a rep may set their sales goal for today; tomorrow the manager's or
+ * the derived goal applies again. The frozen row is never edited — the day's frozen RATIOS are kept (so the target
+ * still can't drift with the day's results) and only the goal is the rep's. The latest choice for the day wins.
+ */
 export async function getOrFreezeDayTarget(args: {
+  db: SupabaseClient;
+  repId: string;
+  companyId: string;
+  localDate: string;
+}): Promise<DayTargetView> {
+  const base = await frozenOrNewDayTarget(args);
+  const { data: choice, error } = await args.db
+    .from("rep_day_goal_choices")
+    .select("sales_goal")
+    .eq("rep_id", args.repId)
+    .eq("local_date", args.localDate)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    // Before 0455 is applied there is no table: the day works exactly as before. Any other failure is thrown, so a
+    // rep who set a goal is never silently shown the other one.
+    const missing =
+      error.code === "42P01" ||
+      error.code === "PGRST205" ||
+      /rep_day_goal_choices.*(does not exist|schema cache)/.test(error.message ?? "");
+    if (missing) return base;
+    throw error;
+  }
+  const goal = (choice?.sales_goal as number | null | undefined) ?? null;
+  if (goal == null || goal <= 0) return base;
+  const target = calculateDayTarget({
+    salesGoal: goal,
+    closeRatio: base.closeRatio,
+    contactRatio: base.contactRatio,
+    qualified: base.qualified,
+  });
+  return { ...base, ...target, salesGoal: goal, goalBasis: "rep" };
+}
+
+/** Read the frozen day target for the rep's local day, or compute + freeze it on first open. */
+async function frozenOrNewDayTarget(args: {
   db: SupabaseClient;
   repId: string;
   companyId: string;

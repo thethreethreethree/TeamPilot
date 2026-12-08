@@ -54,7 +54,8 @@ test('an unnamed recording is sendable — this is the twelve', () => {
 
 test('the rules that SHOULD still stop a recording are untouched', () => {
   assert.equal(isSendable(rec({ status: 'uploaded' })), false, 'already sent');
-  assert.equal(isSendable(rec({ attempts: 99 })), false, 'given up on');
+  // Past the quick tries and tried a minute ago: waits for its hourly retry (2026-12-08).
+  assert.equal(isSendable(rec({ attempts: 99, lastAttemptAt: new Date(Date.now() - 60_000).toISOString() })), false, 'on the hourly retry');
   assert.equal(isSendable(rec({ sizeBytes: 5_000_000_000 })), false, 'past the server ceiling');
 });
 

@@ -101,7 +101,7 @@ test('the rep is told where their daily goal came from, in every case', () => {
   // The goal is derived automatically now. A number that appears from nowhere is
   // indistinguishable from one somebody guessed, and this screen's whole
   // argument is that it does not guess.
-  for (const basis of ['manager', 'own-sales', 'own-activity', 'starter'] as const) {
+  for (const basis of ['manager', 'rep', 'own-sales', 'own-activity', 'starter'] as const) {
     const line = goalBasisLine(basis, 2)!;
     assert.ok(line && line.length > 0, `${basis} said nothing`);
     assert.match(line, /2 sales/);
@@ -152,4 +152,11 @@ test('no hint names a swipe DIRECTION, which was wrong on one page by constructi
 test('an index outside the pages falls back rather than rendering undefined', () => {
   assert.equal(homePagerHint(9), HOME_PAGER_HINTS[0]);
   assert.equal(homePagerHint(-1), HOME_PAGER_HINTS[0]);
+});
+
+test("the rep's own goal says it is theirs and lasts today only", () => {
+  // Founder picker 2026-12-08, "Rep sets today only". Without the second half a rep expects tomorrow to keep it.
+  const line = goalBasisLine('rep', 3)!;
+  assert.match(line, /You set today's goal to 3 sales/);
+  assert.match(line, /Tomorrow/);
 });

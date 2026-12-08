@@ -4,11 +4,11 @@
  *
  * Both sets are the web's own, read out of `SalesCoachShell.tsx`:
  *
- *   MACRO ON  → Home · Today's Metrics · Role Play
+ *   MACRO ON  → Home · Today's Metrics · Role Play · Sessions
  *               (the founder's 2026-08-23 revision promoted two door-to-door
  *                DATA surfaces into the nav; REV 1, confirmed in a picker on
  *                2026-10-01, took Pitch Performance back out: "that's what the
- *                home page is")
+ *                home page is"; Sessions joined on 2026-12-08 — see its tab)
  *   MACRO OFF → Home · Analytics · Sessions · Team Chat · Account
  *               (the 2026-07-04 PWA design, matching the web's MOBILE_TABS
  *                slot for slot AND in order — Analytics sits second there, and a
@@ -154,12 +154,17 @@ export default function TabsLayout() {
           href: macro ? null : undefined,
         }}
       />
+      {/*
+        SESSIONS IS A TAB IN BOTH MODES (founder picker 2026-12-08, "Fourth tab"). A tester on the door
+        product wrote "I just can't find sessions?": in Macro Mode the tab was hidden and neither home
+        pane linked to the list, so a rep's recorded calls had no way in. Four tabs fit — the clipping
+        recorded below was at five, and tests/tab-labels-fit.test.ts measures "Sessions" at 51.68dp.
+      */}
       <Tabs.Screen
         name="sessions"
         options={{
           title: 'Sessions',
           tabBarIcon: icon('video'),
-          href: macro ? null : undefined,
         }}
       />
       {/* The KPI board keeps its route — reached from Analytics and from Home —

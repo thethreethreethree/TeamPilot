@@ -945,3 +945,14 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       measured 2026-12-07 (production, read-only, counts only): 8 of 314 chat messages carry the mark, none in the last
       90 days; 3 topics with two or more people hold one. Real but small, so it waits for its own build rather than a
       rushed change to how chat is read.
+      update 2026-12-08 — phase A built (0454): chat_ai_marks(topic) is the single verdict (§2.2), security definer and
+      restating chat_messages' two read rules term for term (sql-harness claim 8 fails if a read rule is added or
+      dropped). Both apps now read the mark through it and select no ai_assisted. Found while building it: every chat
+      message's EVENT copied ai_assisted into events.payload, which the whole company reads — a wider leak than the
+      column. New events no longer carry it, and the 8 events already written (append-only, can't be edited) sit behind
+      a restrictive read rule that shows them only to the author and leaders. Mutations on the function, trigger and
+      rule were all caught except one equivalent mutant (the topic-admin `left_at` term: chat_participants has one row
+      per user, and the outer check already requires a live one).
+      still open — phase B: revoke signed-in readers' select on chat_messages.ai_assisted. It waits for the next phone
+      store build, because phones on the current build still select the column and would lose chat. Founder decides
+      when that build is out.

@@ -35,8 +35,10 @@ import {
   autoSendStopped,
   __resetAutoSend,
   isSendable,
-  autoSendGaveUp,
+  autoSendSlowed,
   MAX_AUTO_ATTEMPTS,
+  SLOW_RETRY_MS,
+  STOP_PAUSE_MS,
   type Sender,
 } from '@/lib/audio/auto-send';
 import type { UploadOutcome } from '@/lib/audio/upload';
@@ -191,16 +193,31 @@ test('force overrides the cooldown, for a deliberate retry', async () => {
   assert.deepEqual(calls, ['a', 'b']);
 });
 
-test('a recording that has failed too often is left for the rep', async () => {
+test('a recording that has failed too often waits an hour, then is tried again on its own', async () => {
+  // 2026-12-08: it used to be left for the rep to send by hand, forever. A tester's phone showed
+  // 35 recordings waiting; the ask was that nobody has to tap. Four quick tries, then hourly.
+  const now = Date.UTC(2026, 11, 8, 12, 0, 0);
   await add('a');
-  await updateRecording('rep-1', 'a', { attempts: 4, status: 'failed' });
+  await updateRecording('rep-1', 'a', {
+    attempts: 4,
+    status: 'failed',
+    lastAttemptAt: new Date(now - SLOW_RETRY_MS + 60_000).toISOString(),
+  });
   const { calls, send } = stubUpload(() => ({ ok: true, sessionId: 'sess-1' }));
 
-  await runAutoSend('rep-1', { send });
+  await runAutoSend('rep-1', { send, now });
+  assert.deepEqual(calls, [], 'inside the hour: not tried');
 
-  assert.deepEqual(calls, [], 'automatic retries stopped');
-  // But it is still there, and still sendable by hand.
-  assert.equal((await listRecordings('rep-1')).length, 1);
+  await runAutoSend('rep-1', { send, now: now + 61_000, force: true });
+  assert.deepEqual(calls, ['a'], 'the hour has passed: tried with no tap');
+});
+
+test('a capped recording with no recorded try time is due now (saved before the slow retry existed)', async () => {
+  await add('old');
+  await updateRecording('rep-1', 'old', { attempts: 9, status: 'failed' });
+  const { calls, send } = stubUpload(() => ({ ok: true, sessionId: 'sess-1' }));
+  await runAutoSend('rep-1', { send });
+  assert.deepEqual(calls, ['old']);
 });
 
 test('a 401 stops the whole sweep instead of burning every recording attempt', async () => {
@@ -239,6 +256,22 @@ test('once stopped, later sweeps do not even try', async () => {
 
   assert.deepEqual(calls, []);
   assert.equal(result.reason, 'stopped');
+});
+
+test('the stop is a pause: after STOP_PAUSE_MS sending resumes with no restart and no tap', async () => {
+  // 2026-12-08: it lasted until the app restarted, and a phone that is never closed never sent again.
+  const t0 = Date.UTC(2026, 11, 8, 9, 0, 0);
+  await add('a');
+  const refusing = stubUpload(() => ({ ok: false, reason: 'needs-shim', message: 'refused' }));
+  await runAutoSend('rep-1', { send: refusing.send, now: t0 });
+  assert.equal(autoSendStopped(t0 + STOP_PAUSE_MS - 1), true);
+  assert.equal(autoSendStopped(t0 + STOP_PAUSE_MS), false);
+
+  const willing = stubUpload(() => ({ ok: true, sessionId: 'sess-1' }));
+  const early = await runAutoSend('rep-1', { send: willing.send, now: t0 + STOP_PAUSE_MS - 1, force: true });
+  assert.equal(early.reason, 'stopped');
+  await runAutoSend('rep-1', { send: willing.send, now: t0 + STOP_PAUSE_MS, force: true });
+  assert.deepEqual(willing.calls, ['a']);
 });
 
 test('a successful manual send lets automatic sending resume', async () => {
@@ -307,10 +340,11 @@ test('isSendable is the same rule a "send all" button must count by', async () =
   await add('sent');
   await updateRecording('rep-1', 'sent', { status: 'uploaded' });
   await add('exhausted');
-  await updateRecording('rep-1', 'exhausted', { attempts: 4, status: 'failed' });
+  // Tried a minute ago: on the hourly retry, so not in this sweep (since 2026-12-08 it is retried hourly, not dropped).
+  await updateRecording('rep-1', 'exhausted', { attempts: 4, status: 'failed', lastAttemptAt: new Date(Date.now() - 60_000).toISOString() });
 
   const rows = await listRecordings('rep-1');
-  const sendable = rows.filter(isSendable).map((r) => r.clientId);
+  const sendable = rows.filter((r) => isSendable(r)).map((r) => r.clientId);
 
   // Sorted: which of the two comes back first is the store's business, not this rule's, and
   // asserting it would make this test fail for a reason it is not about.
@@ -338,40 +372,35 @@ test('what isSendable counts is exactly what a sweep attempts', async () => {
   assert.equal(result.attempted, expected);
 });
 
-test('giving up is exactly the inverse of being retried, for an unsent call', async () => {
-  // The screen says "no longer being retried" from one of these and the sender
-  // decides from the other. If they disagree, the app either nags about a
-  // recording it is still handling or goes quiet about one it has abandoned.
+test('the slowed note and the hourly retry agree: a slowed call is sendable exactly when its hour is up', async () => {
+  // The screen says "keeps trying once an hour" from one of these and the sender decides from the
+  // other. If they disagree, the app either promises a retry that never comes or retries silently.
+  const now = Date.UTC(2026, 11, 8, 12, 0, 0);
   await add('fresh');
   await add('tired');
-  await updateRecording('rep-1', 'tired', { attempts: MAX_AUTO_ATTEMPTS });
-
-  const rows = await listRecordings('rep-1');
-  for (const rec of rows) {
-    if (rec.label?.trim()) {
-      assert.equal(
-        isSendable(rec),
-        !autoSendGaveUp(rec),
-        `${rec.clientId}: sendable and gave-up must be opposites`,
-      );
-    }
-  }
+  await add('due');
+  await updateRecording('rep-1', 'tired', { attempts: MAX_AUTO_ATTEMPTS, lastAttemptAt: new Date(now - 60_000).toISOString() });
+  await updateRecording('rep-1', 'due', { attempts: MAX_AUTO_ATTEMPTS, lastAttemptAt: new Date(now - SLOW_RETRY_MS).toISOString() });
+  const by = Object.fromEntries((await listRecordings('rep-1')).map((r) => [r.clientId, r]));
+  assert.deepEqual([autoSendSlowed(by.fresh), isSendable(by.fresh, now)], [false, true]);
+  assert.deepEqual([autoSendSlowed(by.tired), isSendable(by.tired, now)], [true, false]);
+  assert.deepEqual([autoSendSlowed(by.due), isSendable(by.due, now)], [true, true]);
 });
 
-test('a sent recording is never described as given up on', async () => {
-  // It is finished, not abandoned — and telling a rep otherwise would send them
+test('a sent recording is never described as slowed', async () => {
+  // It is finished, not struggling — and telling a rep otherwise would send them
   // looking for a problem that does not exist.
   await add('done');
   await updateRecording('rep-1', 'done', { status: 'uploaded', attempts: 9 });
   const [row] = await listRecordings('rep-1');
-  assert.equal(autoSendGaveUp(row), false);
+  assert.equal(autoSendSlowed(row), false);
 });
 
-test('one attempt short of the cap is still being retried', async () => {
+test('one attempt short of the cap is still on the quick tries', async () => {
   await add('nearly');
   await updateRecording('rep-1', 'nearly', { attempts: MAX_AUTO_ATTEMPTS - 1 });
   const [row] = await listRecordings('rep-1');
-  assert.equal(autoSendGaveUp(row), false);
+  assert.equal(autoSendSlowed(row), false);
   assert.equal(isSendable(row), true);
 });
 
@@ -406,6 +435,46 @@ test('a second sweep while one is uploading does NOTHING', async () => {
   assert.equal(second !== null && (second as AutoSendResult).skipped, true);
   assert.equal(second !== null && (second as AutoSendResult).reason, 'already-running');
   assert.equal(first.sent, 2, 'the real sweep did not finish its queue');
+});
+
+test('a recording saved while a sweep is running is sent when that sweep ends, not 90 s later', async () => {
+  // Founder relay 2026-12-08: "Send the recordings immediately". record.tsx forces a send after every
+  // save; if a sweep is already running it read its queue before this recording existed.
+  await add('a');
+  const sent: string[] = [];
+  let saved = false;
+  const send: Sender = async (_userId, rec) => {
+    sent.push(rec.clientId);
+    if (!saved) {
+      saved = true;
+      await add('late');
+      const r = await runAutoSend('rep-1', { force: true, send });
+      assert.equal(r.reason, 'already-running');
+    }
+    await updateRecording('rep-1', rec.clientId, { status: 'uploaded' });
+    return { ok: true, sessionId: 's' };
+  };
+  await runAutoSend('rep-1', { send });
+  for (let i = 0; i < 50 && !sent.includes('late'); i++) await new Promise((r) => setImmediate(r));
+  assert.deepEqual(sent, ['a', 'late']);
+});
+
+test('an UNFORCED sweep that finds one running does not queue another', async () => {
+  // Only a save asks for the follow-up; the 90 s timer and app-foreground sweeps must not chain.
+  await add('a');
+  let calls = 0;
+  const send: Sender = async (_userId, rec) => {
+    calls++;
+    if (calls === 1) {
+      await add('b');
+      await runAutoSend('rep-1', { send });
+    }
+    await updateRecording('rep-1', rec.clientId, { status: 'uploaded' });
+    return { ok: true, sessionId: 's' };
+  };
+  await runAutoSend('rep-1', { send });
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(calls, 1, 'an unforced overlap queued a follow-up sweep');
 });
 
 test('the upload lock is released after a sweep, and after a throw', async () => {
@@ -492,4 +561,10 @@ test('a plain failure DOES stop the sweep, unlike not-ready', async () => {
   await runAutoSend('rep-1', { send });
 
   assert.deepEqual(calls, ['a'], 'the sweep carried on past a transient failure');
+});
+
+test('the retry interval is the one the Recordings screen promises: once an hour', () => {
+  // recordings.tsx says "It keeps trying once an hour on its own". The tests above measure relative to
+  // SLOW_RETRY_MS, so only this pins the promise itself.
+  assert.equal(SLOW_RETRY_MS, 60 * 60 * 1000);
 });

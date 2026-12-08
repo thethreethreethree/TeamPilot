@@ -82,8 +82,8 @@ function tabLabels(): string[] {
 
 test('every label the bar shows has been measured, not counted', () => {
   const labels = tabLabels();
-  // Six: three macro (Home, Metrics, Role Play) and three standard (Analytics, Sessions, Team
-  // Chat), Home being shared. `kpi`, `account` and `pitches` are routes with `href: null`
+  // Six: Home and Sessions in both modes (Sessions joined the macro bar 2026-12-08), Metrics and
+  // Role Play in macro, Analytics and Team Chat in standard. `kpi`, `account` and `pitches` are routes with `href: null`
   // (Pitch Performance stopped being a tab on 2026-10-01: tests/pitches-not-a-tab.test.ts).
   assert.equal(labels.length, 6, `expected every shown tab to be found, got ${labels.length}`);
   for (const l of labels) {

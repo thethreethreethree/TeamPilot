@@ -274,13 +274,17 @@ export function pendingNote(pending: number): string | null {
  * to fill the space.
  */
 export function goalBasisLine(
-  basis: 'manager' | 'own-sales' | 'own-activity' | 'starter' | null,
+  basis: 'manager' | 'rep' | 'own-sales' | 'own-activity' | 'starter' | null,
   goal: number,
 ): string | null {
   const sales = goal === 1 ? '1 sale' : `${goal} sales`;
   switch (basis) {
     case 'manager':
       return `Your manager set this to ${sales} a day.`;
+    // The rep's own choice lasts one day (founder picker "Rep sets today only"), and saying so is what stops a rep
+    // from expecting tomorrow to start where today ended.
+    case 'rep':
+      return `You set today's goal to ${sales}. Tomorrow your usual goal comes back.`;
     case 'own-sales':
       return `Set to ${sales} a day from what you have actually been closing.`;
     case 'own-activity':

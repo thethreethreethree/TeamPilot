@@ -18,7 +18,6 @@ const row = (i: number) => ({
   media_url: null,
   media_type: null,
   reply_to_id: null,
-  ai_assisted: false,
   created_at: "2026-01-01T00:00:00Z",
   edited_at: null,
 });
@@ -37,6 +36,7 @@ vi.mock("@/lib/supabase/client", () => {
   });
   // pins + author-name reads are awaited directly (no .range) → empty.
   (b as { then: unknown }).then = (resolve: (v: unknown) => void) => resolve({ data: [], error: null });
+  b.rpc = async () => ({ data: [], error: null });
   return { supabaseEnabled: true, createClient: () => b };
 });
 

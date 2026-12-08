@@ -34,6 +34,9 @@ function mockDb(opts: {
     builder.neq = (col: string, val: unknown) => { if (col === "outcome" && val === "no_answer") spokenTo = true; return builder; };
     builder.gte = chain;
     builder.lte = chain;
+    // 0455's latest-choice read (.order().limit().maybeSingle()); no table branch, so it resolves to "no choice".
+    builder.order = chain;
+    builder.limit = chain;
     builder.maybeSingle = async () => {
       if (opts.failTable === table) return { data: null, error: { code: "XX000", message: `${table} read failed` } };
       if (table === "rep_day_target") return { data: opts.frozen ?? null, error: null };

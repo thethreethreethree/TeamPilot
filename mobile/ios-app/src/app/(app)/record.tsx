@@ -48,7 +48,8 @@ import {
 import { countPending, pendingBytes } from '@/lib/audio/recording-store';
 import { markRecordingStarted, clearRecordingStarted } from '@/lib/audio/in-flight';
 import { cachedDetailBytes, clearAllCachedDetails } from '@/lib/sync/session-detail-cache';
-import { autoSendStopped } from '@/lib/audio/auto-send';
+import { autoSendStopped, runAutoSend } from '@/lib/audio/auto-send';
+import { pendingLine } from '@/lib/audio/pending-line';
 import { C } from '@/lib/theme';
 import { humanError } from '@/lib/error-message';
 
@@ -206,6 +207,23 @@ function Recorder() {
     setPendingSize(await pendingBytes(userId));
     setCacheSize(cachedDetailBytes(userId));
   }, [userId]);
+
+  /**
+   * Send what was just saved, now (2026-12-08: "send the recordings immediately so they don't have
+   * to click 'waiting to be sent'"). Forced past the sweep cooldown — saving IS the moment — but not
+   * past a server refusal. Not awaited: the rep is told it is saved; the send runs behind that and
+   * the waiting count refreshes when it ends.
+   */
+  const sendNow = useCallback(() => {
+    if (!userId) return;
+    runAutoSend(userId, { force: true })
+      .catch(() => {
+        /* the recording keeps its own error */
+      })
+      .finally(() => {
+        void refreshPending();
+      });
+  }, [userId, refreshPending]);
 
   // useFocusEffect, not useEffect: this is what every other loading screen in
   // the app uses, and setState inside a bare mount effect triggers the
@@ -539,6 +557,7 @@ function Recorder() {
       // next launch picks the call up.
       await clearRecordingStarted();
       await refreshPending();
+      sendNow();
 
       // Said with an alert rather than a toast because it is the one moment the
       // rep needs certainty: the call is on the phone and will not be lost.
@@ -579,7 +598,7 @@ function Recorder() {
     } finally {
       setSaving(false);
     }
-  }, [recorder, state.isRecording, state.canRecord, userId, refreshPending, router, isPitch]);
+  }, [recorder, state.isRecording, state.canRecord, userId, refreshPending, router, isPitch, sendNow]);
 
   // Assigned in an effect, not during render. Writing to a ref while rendering
   // is an impure render: React may render a component twice (it does, in
@@ -612,6 +631,7 @@ function Recorder() {
           pitch: { outcome, localDate: localDate() },
         });
         await refreshPending();
+        sendNow();
         setPendingPitch(null);
         Alert.alert(
           'Pitch saved',
@@ -626,7 +646,7 @@ function Recorder() {
         setSavingPitch(false);
       }
     },
-    [pendingPitch, savingPitch, userId, refreshPending, router],
+    [pendingPitch, savingPitch, userId, refreshPending, router, sendNow],
   );
 
   const elapsed = state.durationMillis ? state.durationMillis / 1000 : 0;
@@ -864,11 +884,13 @@ function Recorder() {
           <Pressable
             onPress={() => router.push('/(app)/recordings')}
             accessibilityRole="button"
-            accessibilityLabel={`${pending} ${pending === 1 ? 'recording' : 'recordings'} waiting to be sent`}
+            accessibilityLabel={`${pendingLine(pending, autoSendStopped())}. Open the list.`}
             className="mb-3 min-h-7 justify-center rounded-md border border-border-control px-4 py-3 active:opacity-70"
           >
+            {/* Says what is happening, not what to do (2026-12-08): sending is automatic, so the old
+                "waiting to be sent" read as an instruction to tap. Tapping still opens the list. */}
             <Text className="font-emphasis text-base text-foreground">
-              {pending} {pending === 1 ? 'recording' : 'recordings'} waiting to be sent
+              {pendingLine(pending, autoSendStopped())}
             </Text>
           </Pressable>
         ) : null}

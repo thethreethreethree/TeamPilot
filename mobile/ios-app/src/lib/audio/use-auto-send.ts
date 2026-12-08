@@ -10,10 +10,15 @@
  *      to act on.
  *   3. ONCE ON MOUNT. Covers a cold launch with signal already present.
  *
- * NO POLLING TIMER. A background interval on a phone that spends the day in a
- * pocket is a battery cost paid every day for a case that these three triggers
- * already cover. `runAutoSend` holds its own cooldown, so firing all three at
- * once does one sweep, not three.
+ * AND, SINCE 2026-12-08, A TIMER WHILE THE APP IS OPEN AND ONLINE. The note here
+ * said "no polling timer" because the three triggers covered every case. They do
+ * not: a rep who records with the app open and signal present gets no event at
+ * all - the connection never changed and the app never left the foreground - so
+ * the recording sat until the next launch. A tester's phone showed 35 waiting.
+ * The timer runs only in the foreground (iOS suspends JS timers in a pocket), only
+ * online, and a sweep with nothing to send is one storage read. Saving a
+ * recording also sweeps at once (record.tsx). `runAutoSend` holds its own
+ * cooldown, so triggers that coincide still do one sweep.
  *
  * This hook renders nothing and returns nothing. It is mounted once, high in the
  * tree, because sending should not stop just because the rep navigated away from
@@ -25,6 +30,9 @@ import { AppState } from 'react-native';
 
 import { useOnline, isOffline } from '@/lib/use-online';
 import { runAutoSend } from './auto-send';
+
+/** How often an open, online app looks for anything left to send. Above runAutoSend's cooldown. */
+export const FOREGROUND_SWEEP_MS = 90_000;
 
 export function useAutoSend(userId: string | null): void {
   const online = useOnline();
@@ -59,6 +67,14 @@ export function useAutoSend(userId: string | null): void {
   }, [offline, userId]);
 
   // 2: returning to the foreground.
+  useEffect(() => {
+    if (offline) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') sweep();
+    }, FOREGROUND_SWEEP_MS);
+    return () => clearInterval(timer);
+  }, [offline]);
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'active') sweep();

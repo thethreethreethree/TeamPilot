@@ -442,8 +442,9 @@ export default function SessionsScreen() {
         body:
           `${one ? 'It has' : 'They have'} not reached the server yet. ` +
           (sendingHalted
-            ? `The server has been turning sends down, so ${one ? 'it is' : 'they are'} being held safely here.`
-            : `Name ${one ? 'it' : 'them'} and ${one ? 'it sends' : 'they send'} automatically.`),
+            ? `The server turned the last send down, so ${one ? 'it is' : 'they are'} held safely here and sending resumes on its own.`
+            : // Was "Name it and it sends automatically" - untrue since a name stopped gating the send.
+              `${one ? 'It is' : 'They are'} sending on ${one ? 'its' : 'their'} own; nothing to tap.`),
         short: `${pendingRecordings} ${one ? 'recording' : 'recordings'} not sent`,
         spoken: `${pendingRecordings} ${one ? 'recording' : 'recordings'} still on this phone. Open them.`,
         onPress: () => router.push('/(app)/recordings'),

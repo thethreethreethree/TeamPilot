@@ -505,6 +505,8 @@ const ALLOWLIST = new Map([
   ["rep_daily_sales_goal.delete", "0247 goals are manager-set/updated, never deleted — no delete workflow; a stale goal is overwritten."],
   ["rep_day_target.update", "0247 the day target is FROZEN by design (a target that moves during the day rewards stopping) — insert-only, never updated."],
   ["rep_day_target.delete", "0247 the frozen day target is a per-day record read by the rep + manager; no user delete workflow (a new day writes a new row)."],
+  ["rep_day_goal_choices.update", "0455 append-only (§3.1): a rep's change of mind is a new row and the latest for the day wins; a no-update rule backs it (sql-harness claim 9)."],
+  ["rep_day_goal_choices.delete", "0455 append-only (§3.1): every goal a rep chose stays on the record for managers; a no-delete rule backs it (sql-harness claim 9)."],
 
   // 0214 founder-monitoring audit trail — written ONLY by the service-role monitoring API (bypasses RLS);
   // append-only. Each absence is the control: a client that could write here could forge or erase a

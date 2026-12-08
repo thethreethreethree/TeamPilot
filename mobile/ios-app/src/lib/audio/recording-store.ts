@@ -136,6 +136,11 @@ export type PendingRecording = {
   /** The last failure, kept so the screen can say what went wrong. */
   lastError: string | null;
   attempts: number;
+  /**
+   * When the last upload try started (ISO). Optional: recordings saved before 2026-12-08 have none.
+   * It paces the slow retry of a recording that has used up its quick tries (auto-send.ts).
+   */
+  lastAttemptAt?: string | null;
 };
 
 /**

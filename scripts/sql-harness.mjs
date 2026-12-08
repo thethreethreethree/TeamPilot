@@ -556,6 +556,152 @@ async function run() {
     })
   );
 
+  // ── CLAIM 8 — the coach's-help mark on a chat message is private (0454) ────────────────────────────────────────
+  //
+  // The mark is for its author and for leaders (a live topic admin, a company admin who isn't removed), never a peer.
+  // 0454 reads it through chat_ai_marks(), a security-definer function that restates every read rule on chat_messages;
+  // new chat events stop carrying it; the events written before keep it (append-only) behind a restrictive read rule.
+  results.push(
+    await claim(c, "0454: the AI mark reaches only its author and leaders, in messages and in events", async () => {
+      const id = (n) => `f8000000-0000-4000-8000-0000000000${n}`;
+      const [C, AUTHOR, PEER, TADMIN, CEO, OUTSIDER, GONE, LEFT, T, M1, M2, E1, E2] =
+        ["c1", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "d1", "e1", "e2", "f1", "f2"].map(id);
+
+      // Drift guard (§2.2): chat_ai_marks restates the table's read rules. If one is added or removed, restate it there.
+      const readRules = (await c.query(
+        `select policyname from pg_policies where schemaname = 'public' and tablename = 'chat_messages' and cmd in ('SELECT', 'ALL') order by 1`
+      )).rows.map((r) => r.policyname);
+      must(JSON.stringify(readRules) === JSON.stringify(["chat_messages - select", "mfa_required"]),
+        `chat_messages' read rules changed (${readRules.join(", ")}): restate them in chat_ai_marks (0454)`);
+
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim8 Co')`);
+      await c.query(`insert into auth.users (id) values ('${AUTHOR}'),('${PEER}'),('${TADMIN}'),('${CEO}'),('${OUTSIDER}'),('${GONE}'),('${LEFT}')`);
+      await c.query(
+        `insert into profiles (id, company_id, role, status) values
+         ('${AUTHOR}','${C}','Member','active'), ('${PEER}','${C}','Member','active'), ('${TADMIN}','${C}','Member','active'),
+         ('${CEO}','${C}','CEO','active'), ('${OUTSIDER}','${C}','CFO','active'), ('${GONE}','${C}','COO','removed'),
+         ('${LEFT}','${C}','Member','active')`
+      );
+      await c.query(`insert into chat_topics (id, company_id, title) values ('${T}','${C}','Harness topic')`);
+      await c.query(
+        `insert into chat_participants (topic_id, user_id, role, left_at) values
+         ('${T}','${AUTHOR}','member',null), ('${T}','${PEER}','member',null), ('${T}','${TADMIN}','admin',null),
+         ('${T}','${CEO}','member',null), ('${T}','${GONE}','member',null), ('${T}','${LEFT}','admin',now())`
+      );
+      await c.query(
+        `insert into chat_messages (id, topic_id, company_id, author_id, kind, body, ai_assisted) values
+         ('${M1}','${T}','${C}','${AUTHOR}','message','Drafted with help', true),
+         ('${M2}','${T}','${C}','${PEER}','message','My own words', false)`
+      );
+      // Two events as 0012 wrote them, one with the flag set and one without.
+      await c.query(
+        `insert into events (id, company_id, kind, subject, actor, payload) values
+         ('${E1}','${C}','chat.message_posted','chat_message:${M1}','${AUTHOR}', jsonb_build_object('topic_id','${T}','message_id','${M1}','ai_assisted',true,'kind','message')),
+         ('${E2}','${C}','chat.message_posted','chat_message:${M2}','${PEER}', jsonb_build_object('topic_id','${T}','message_id','${M2}','ai_assisted',false,'kind','message'))`
+      );
+      await c.query(`set local session_replication_role = origin`);
+
+      // A new message's event carries no flag (0454 replaced 0012's trigger function).
+      await c.query(`insert into chat_messages (topic_id, company_id, author_id, kind, body, ai_assisted) values ('${T}','${C}','${AUTHOR}','message','New, with help', true)`);
+      const fresh = (await c.query(`select payload from events where kind = 'chat.message_posted' and actor = '${AUTHOR}' and id <> '${E1}' order by created_at desc limit 1`)).rows[0];
+      must(fresh, "a new chat message wrote no event");
+      must(!("ai_assisted" in fresh.payload), `a new chat event still carries the mark: ${JSON.stringify(fresh.payload)}`);
+
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      const as = async (u, extra = {}) => {
+        await c.query(`select set_config('request.jwt.claim.sub', $1, true)`, [u]);
+        await c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: u, role: "authenticated", ...extra })]);
+      };
+      const marks = async () => (await c.query(`select chat_ai_marks('${T}') id`)).rows.map((r) => r.id).filter((x) => x === M1);
+      const seesOldEvent = async () => Number((await c.query(`select count(*) n from events where id = '${E1}'`)).rows[0].n) === 1;
+
+      const expect = { [AUTHOR]: true, [TADMIN]: true, [CEO]: true, [PEER]: false, [OUTSIDER]: false, [GONE]: false, [LEFT]: false };
+      const names = { [AUTHOR]: "the author", [TADMIN]: "a topic admin", [CEO]: "a company admin in the topic", [PEER]: "a peer",
+        [OUTSIDER]: "a company admin outside the topic", [GONE]: "a removed company admin", [LEFT]: "a topic admin who left" };
+      for (const [u, sees] of Object.entries(expect)) {
+        await as(u);
+        must((await marks()).length === (sees ? 1 : 0), `chat_ai_marks: ${names[u]} ${sees ? "did not see" : "saw"} the mark`);
+      }
+      // The old flagged event: the author and leaders read it; a peer does not. A company admin outside the topic is
+      // still a leader for the company's event log (the mark is theirs to see; the message body never was in it).
+      for (const [u, sees] of [[AUTHOR, true], [TADMIN, true], [CEO, true], [OUTSIDER, true], [PEER, false], [GONE, false], [LEFT, false]]) {
+        await as(u);
+        must((await seesOldEvent()) === sees, `events: ${names[u]} ${sees ? "could not read" : "read"} the flagged event`);
+      }
+      // An event without the flag is untouched: a peer still reads it.
+      await as(PEER);
+      must(Number((await c.query(`select count(*) n from events where id = '${E2}'`)).rows[0].n) === 1, "an unflagged chat event was hidden");
+
+      // mfa_required, restated in the function: a session that still owes a code sees no mark, even the author.
+      await as(AUTHOR, { app_metadata: { mfa: "true" }, aal: "aal1" });
+      must((await marks()).length === 0, "chat_ai_marks ignored the sign-in-code rule");
+      await c.query(`reset role`);
+    })
+  );
+
+  // ── CLAIM 9 — a rep's own goal for today (0455) ─────────────────────────────────────────────────────────────────
+  //
+  // Founder picker 2026-12-08, "Rep sets today only": a rep records a goal for today, for themselves; each choice is a
+  // row (append-only); a same-company admin reads it, a peer does not.
+  results.push(
+    await claim(c, "0455: a rep sets only their own goal, only near today; peers can't read it; it can't be edited", async () => {
+      const id = (n) => `f9000000-0000-4000-8000-0000000000${n}`;
+      const [C, REP, PEER, CEO] = ["c1", "a1", "a2", "a3"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim9 Co')`);
+      await c.query(`insert into auth.users (id) values ('${REP}'),('${PEER}'),('${CEO}')`);
+      await c.query(
+        `insert into profiles (id, company_id, role, sales_coach_role, status, manager_id) values
+         ('${CEO}','${C}','CEO',null,'active',null), ('${REP}','${C}','Member','staff','active','${CEO}'),
+         ('${PEER}','${C}','Member','staff','active','${CEO}')`
+      );
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      const as = (u) => c.query(`set local "request.jwt.claim.sub" = '${u}'`);
+      const refused = async (sql) => {
+        await c.query("savepoint o");
+        try {
+          await c.query(sql);
+          await c.query("release savepoint o");
+          return false;
+        } catch {
+          await c.query("rollback to savepoint o");
+          return true;
+        }
+      };
+      const today = "(now() at time zone 'utc')::date";
+      const n = async () => Number((await c.query(`select count(*) n from rep_day_goal_choices where rep_id = '${REP}'`)).rows[0].n);
+
+      await as(REP);
+      must(!(await refused(`insert into rep_day_goal_choices (rep_id, company_id, local_date, sales_goal) values ('${REP}','${C}',${today},3)`)), "a rep could not set their own goal for today");
+      must(!(await refused(`insert into rep_day_goal_choices (rep_id, company_id, local_date, sales_goal) values ('${REP}','${C}',${today},5)`)), "a rep could not change their mind (a second row)");
+      must(await refused(`insert into rep_day_goal_choices (rep_id, company_id, local_date, sales_goal) values ('${PEER}','${C}',${today},9)`), "a rep set another rep's goal");
+      must(await refused(`insert into rep_day_goal_choices (rep_id, company_id, local_date, sales_goal) values ('${REP}','${C}',${today} + 7,3)`), "a rep set a goal for next week");
+      must(await refused(`insert into rep_day_goal_choices (rep_id, company_id, local_date, sales_goal) values ('${REP}','${C}',${today},0)`), "a zero goal was accepted");
+      must((await n()) === 2, "the rep does not see their own two choices");
+      await c.query(`update rep_day_goal_choices set sales_goal = 99 where rep_id = '${REP}'`);
+      await c.query(`delete from rep_day_goal_choices where rep_id = '${REP}'`);
+      must((await n()) === 2, "a choice was edited or deleted");
+      must(Number((await c.query(`select count(*) n from rep_day_goal_choices where rep_id = '${REP}' and sales_goal = 99`)).rows[0].n) === 0, "a choice was rewritten");
+
+      await as(PEER);
+      must((await n()) === 0, "a peer read another rep's goal");
+      await as(CEO);
+      must((await n()) === 2, "the company admin can't read the rep's goal");
+      await c.query(`reset role`);
+      // As the table's owner (RLS skipped, as the service role is): only the no-update / no-delete rules stand here.
+      await c.query(`update rep_day_goal_choices set sales_goal = 99 where rep_id = '${REP}'`);
+      await c.query(`delete from rep_day_goal_choices where rep_id = '${REP}'`);
+      must((await n()) === 2, "the owner deleted a choice: the no-delete rule is gone");
+      must(Number((await c.query(`select count(*) n from rep_day_goal_choices where rep_id = '${REP}' and sales_goal = 99`)).rows[0].n) === 0, "the owner rewrote a choice: the no-update rule is gone");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

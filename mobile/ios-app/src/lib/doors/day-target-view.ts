@@ -30,10 +30,13 @@
  */
 import type { AuthFailure } from '@/lib/auth-failure';
 
-/** The reasons a goal can have. 'manager' means a person set it deliberately. */
-export type GoalBasis = 'manager' | 'own-sales' | 'own-activity' | 'starter';
+/**
+ * The reasons a goal can have. 'manager' means a person set it deliberately; 'rep' means the rep set it for TODAY
+ * (0455, 2026-12-08 — a tester: "let them click it and set the goal").
+ */
+export type GoalBasis = 'manager' | 'rep' | 'own-sales' | 'own-activity' | 'starter';
 
-const BASES: GoalBasis[] = ['manager', 'own-sales', 'own-activity', 'starter'];
+const BASES: GoalBasis[] = ['manager', 'rep', 'own-sales', 'own-activity', 'starter'];
 
 /** Only a basis this app knows the words for. Anything else reads as no reason. */
 function readBasis(value: unknown): GoalBasis | null {

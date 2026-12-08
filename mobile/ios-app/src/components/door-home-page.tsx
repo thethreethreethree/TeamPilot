@@ -22,7 +22,15 @@
  * per sale has been set.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 
 import { DoorDial } from '@/components/door-dial';
@@ -32,7 +40,8 @@ import { readMyProfile } from '@/lib/profile';
 import { countByOutcome, listKnocks, localDate } from '@/lib/doors/knock-store';
 import { C } from '@/lib/theme';
 import { cashBox, dialFill, money, salesToGoalText, targetSentence } from '@/lib/doors/day-target';
-import { fetchDayTarget } from '@/lib/doors/day-target-api';
+import { fetchDayTarget, setTodayGoal } from '@/lib/doors/day-target-api';
+import { readGoalInput, SET_GOAL_HINT } from '@/lib/doors/goal-input';
 import type { DayTargetView } from '@/lib/doors/day-target-view';
 import { deviceTimeZone } from '@/lib/doors/day-target-view';
 import {
@@ -185,7 +194,12 @@ export function DoorHomePage() {
       {state === 'no-goal' ? <Panel title={NO_GOAL_TITLE} body={NO_GOAL_BODY} /> : null}
 
       {state === 'ready' && view ? (
-        <ReadyState view={view} onLog={() => router.push('/(app)/doors')} pending={pending} />
+        <ReadyState
+          view={view}
+          onLog={() => router.push('/(app)/doors')}
+          pending={pending}
+          onGoalSaved={load}
+        />
       ) : null}
 
       {/* REV 1 (founder, confirmed 2026-09-29): "Start Knocking" at the bottom of the page a rep LANDS
@@ -212,11 +226,48 @@ function ReadyState({
   view,
   onLog,
   pending,
+  onGoalSaved,
 }: {
   view: DayTargetView;
   onLog: () => void;
   pending: number;
+  /** Reload the day target after the rep saves a goal, so every number on the screen follows it. */
+  onGoalSaved: () => Promise<void>;
 }) {
+  // THE GOAL IS THE REP'S TO SET, FOR TODAY (0455, 2026-12-08). A tester on the app: "Make sure they can edit their
+  // goal for the day. Let them click it and set the goal." So the card that shows the goal IS the control: tap it,
+  // type a number, save. Tomorrow the manager's (or the derived) goal comes back on its own.
+  const [editing, setEditing] = useState(false);
+  const [goalText, setGoalText] = useState('');
+  const [goalError, setGoalError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const startEditing = () => {
+    setGoalText(String(view.salesGoal ?? view.soldTarget));
+    setGoalError(null);
+    setEditing(true);
+  };
+  const saveGoal = async () => {
+    const input = readGoalInput(goalText);
+    if (!input.ok) {
+      setGoalError(input.message);
+      return;
+    }
+    setSaving(true);
+    const result = await setTodayGoal(input.goal, deviceTimeZone());
+    if (!result.ok) {
+      setSaving(false);
+      setGoalError(
+        result.reason === 'unavailable'
+          ? "Setting your own goal isn't switched on for your team yet."
+          : (result.message ?? 'Could not save your goal. Check your signal and try again.'),
+      );
+      return;
+    }
+    // Reload BEFORE closing the editor, so the card never shows the old goal for a moment after Save.
+    await onGoalSaved();
+    setSaving(false);
+    setEditing(false);
+  };
   const box = cashBox(view.today.sold, view.soldTarget, view.saleValueCents);
   // The dials are the SERVER's counts. When the phone is holding knocks it has
   // not managed to send, the dials are a floor and the rep is told so — see
@@ -295,39 +346,107 @@ function ReadyState({
         </Text>
       ) : null}
 
-      {/* The cash box. Money only when a manager has set a value per sale. */}
-      <View className="mt-6 rounded-xl border border-border-control px-4 py-4">
-        {box.kind === 'money' ? (
-          <View className="flex-row flex-wrap items-end justify-between gap-3">
-            <View>
-              {/* The label is small, dim and letter-spaced; the FIGURE is the
+      {/* The cash box. Money only when a manager has set a value per sale. Tapping it sets today's goal. */}
+      {editing ? (
+        <View className="mt-6 rounded-xl border border-primary px-4 py-4">
+          <Text className="font-emphasis text-xs uppercase tracking-widest text-primary">
+            Your sales goal for today
+          </Text>
+          <TextInput
+            value={goalText}
+            onChangeText={(t) => {
+              setGoalText(t);
+              setGoalError(null);
+            }}
+            editable={!saving}
+            autoFocus
+            keyboardType="number-pad"
+            maxLength={3}
+            returnKeyType="done"
+            onSubmitEditing={() => void saveGoal()}
+            accessibilityLabel="Sales goal for today"
+            placeholderTextColor={C['muted-foreground']}
+            className="mt-2 rounded-lg border border-border-control px-3 py-2 font-heading text-3xl tabular-nums text-foreground"
+          />
+          {goalError ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              className="mt-2 font-body text-sm text-destructive"
+            >
+              {goalError}
+            </Text>
+          ) : null}
+          <Text className="mt-2 font-body text-xs leading-relaxed text-muted-foreground">
+            Just for today. Tomorrow your usual goal comes back.
+          </Text>
+          <View className="mt-3 flex-row gap-2">
+            <Pressable
+              onPress={() => setEditing(false)}
+              disabled={saving}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel"
+              className="min-h-11 flex-1 items-center justify-center rounded-lg border border-border-control active:bg-surface"
+            >
+              <Text className="font-strong text-base text-foreground">Cancel</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => void saveGoal()}
+              disabled={saving}
+              accessibilityRole="button"
+              accessibilityLabel="Save today's goal"
+              accessibilityState={{ busy: saving, disabled: saving }}
+              className="min-h-11 flex-1 items-center justify-center rounded-lg bg-primary active:bg-primary-pressed"
+            >
+              {saving ? (
+                <ActivityIndicator color={C['primary-foreground']} />
+              ) : (
+                <Text className="font-strong text-base text-primary-foreground">Save</Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      ) : (
+        <Pressable
+          onPress={startEditing}
+          accessibilityRole="button"
+          accessibilityHint={SET_GOAL_HINT}
+          className="mt-6 rounded-xl border border-border-control px-4 py-4 active:bg-surface"
+        >
+          {box.kind === 'money' ? (
+            <View className="flex-row flex-wrap items-end justify-between gap-3">
+              <View>
+                {/* The label is small, dim and letter-spaced; the FIGURE is the
                   loudest thing on the screen. That order is the mockup's whole
                   point - the money is the reason to keep knocking. */}
-              <Text className="font-emphasis text-xs uppercase tracking-widest text-muted-foreground">
-                Earned today
-              </Text>
-              <Text className="mt-1 font-heading text-5xl tabular-nums text-primary">
-                {money(box.earnedCents)}
-              </Text>
+                <Text className="font-emphasis text-xs uppercase tracking-widest text-muted-foreground">
+                  Earned today
+                </Text>
+                <Text className="mt-1 font-heading text-5xl tabular-nums text-primary">
+                  {money(box.earnedCents)}
+                </Text>
+              </View>
+              <View className="items-end">
+                <Text className="font-body text-xs tabular-nums text-muted-foreground">
+                  {money(box.perSaleCents)} per sale
+                </Text>
+                <Text className="mt-1 font-body text-xs tabular-nums text-muted-foreground">
+                  {box.goalMet ? 'goal met' : `${money(box.toGoalCents)} to goal`}
+                </Text>
+              </View>
             </View>
-            <View className="items-end">
-              <Text className="font-body text-xs tabular-nums text-muted-foreground">
-                {money(box.perSaleCents)} per sale
+          ) : (
+            <>
+              <Text className="font-body text-sm text-muted-foreground">Sales to goal</Text>
+              <Text className="mt-1 font-heading text-2xl text-foreground">
+                {salesToGoalText(box.remaining, box.goalMet)}
               </Text>
-              <Text className="mt-1 font-body text-xs tabular-nums text-muted-foreground">
-                {box.goalMet ? 'goal met' : `${money(box.toGoalCents)} to goal`}
-              </Text>
-            </View>
-          </View>
-        ) : (
-          <>
-            <Text className="font-body text-sm text-muted-foreground">Sales to goal</Text>
-            <Text className="mt-1 font-heading text-2xl text-foreground">
-              {salesToGoalText(box.remaining, box.goalMet)}
-            </Text>
-          </>
-        )}
-      </View>
+            </>
+          )}
+          <Text className="mt-2 font-emphasis text-xs uppercase tracking-widest text-primary">
+            {SET_GOAL_HINT}
+          </Text>
+        </Pressable>
+      )}
 
       {/* The mockup's full-width control at the foot of the screen. It does not reset anything
           - see FIX_TODAY_LABEL for why - it opens the Door Log.

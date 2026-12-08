@@ -715,7 +715,6 @@ type ChatMessageRow = {
   media_url: string | null;
   media_type: string | null;
   reply_to_id: string | null;
-  ai_assisted: boolean | null;
   created_at: string;
   edited_at: string | null;
 };
@@ -733,14 +732,12 @@ export async function fetchMessages(topicId: string): Promise<ChatMessage[]> {
   // skip/duplicate a row when two messages share a created_at at a page boundary. fetchAllPaged THROWS on a read
   // error (its contract) — an empty thread on a transient error is error-as-no-data (INV22 / §3.4), which would
   // look like a wiped conversation, so the throw surfaces an honest error instead.
-  const [data, pinRes] = await Promise.all([
+  const [data, pinRes, marksRes] = await Promise.all([
     fetchAllPaged<ChatMessageRow>(
       (from, to) =>
         supabase
           .from("chat_messages")
-          .select(
-            "id, topic_id, author_id, kind, body, media_url, media_type, reply_to_id, ai_assisted, created_at, edited_at"
-          )
+          .select("id, topic_id, author_id, kind, body, media_url, media_type, reply_to_id, created_at, edited_at")
           .eq("topic_id", topicId)
           .order("created_at", { ascending: true })
           .order("id", { ascending: true })
@@ -751,8 +748,21 @@ export async function fetchMessages(topicId: string): Promise<ChatMessage[]> {
     // unpinned even when the row exists in chat_pins. §1.7 audit
     // caught this when the optimistic pin UI exposed the bug.
     supabase.from("chat_pins").select("message_id").eq("topic_id", topicId),
+    // The coach's-help mark, ONLY for messages this viewer may see it on (0454): the author and leaders, never a peer.
+    // Read through the database's verdict, not the column, so a peer's browser never receives it (§2.2).
+    supabase.rpc("chat_ai_marks", { p_topic_id: topicId }),
   ]);
   if (data.length === 0) return [];
+  // A failed read hides the marks (fail closed: showing one to the wrong person can't be undone) and never blanks the
+  // thread — the mark is a footnote, the conversation is the point.
+  if (marksRes.error) console.error("chat_ai_marks failed; marks hidden", marksRes.error.message);
+  // A set of uuids comes back as bare strings or as { chat_ai_marks: id } rows depending on PostgREST's version; read
+  // both, and never String() an object (that would be "[object Object]" and hide every mark).
+  const markedIds = new Set(
+    (marksRes.error ? [] : ((marksRes.data ?? []) as unknown[]))
+      .map((x) => (typeof x === "string" ? x : (x as { chat_ai_marks?: unknown } | null)?.chat_ai_marks))
+      .filter((x): x is string => typeof x === "string"),
+  );
 
   const nameById = await resolveAuthorNames(
     supabase,
@@ -779,7 +789,7 @@ export async function fetchMessages(topicId: string): Promise<ChatMessage[]> {
       mediaUrl: m.media_url,
       mediaType: m.media_type,
       replyToId: m.reply_to_id,
-      aiAssisted: m.ai_assisted ?? false,
+      aiAssisted: markedIds.has(m.id),
       createdAt: m.created_at,
       editedAt: (m.edited_at as string | null) ?? null,
       pinned: pinnedIds.has(m.id),
@@ -1168,6 +1178,7 @@ export async function postMessage(args: {
   // can only post into topics that share their auth_company_id() (enforced
   // by RLS), so the two are guaranteed equal in any path that reaches here.
   // Skipping the topic lookup eliminates one round trip per post.
+  const sentAiAssisted = args.aiAssisted ?? args.kind === "summary";
   const { data, error } = await supabase
     .from("chat_messages")
     .insert({
@@ -1176,14 +1187,14 @@ export async function postMessage(args: {
       author_id: ctx.userId,
       kind: args.kind ?? "message",
       body: args.body,
-      ai_assisted: args.aiAssisted ?? args.kind === "summary",
+      ai_assisted: sentAiAssisted,
       reply_to_id: args.replyToId ?? null,
       media_url: args.mediaUrl ?? null,
       media_type: args.mediaType ?? null,
     })
-    .select(
-      "id, topic_id, author_id, kind, body, media_url, media_type, reply_to_id, ai_assisted, created_at"
-    )
+    // Not ai_assisted: the poster is the author, who sees their own mark, so it is what they just sent (below). Reading
+    // it back would keep this path working only while signed-in readers can select the column (0454 phase B revokes it).
+    .select("id, topic_id, author_id, kind, body, media_url, media_type, reply_to_id, created_at")
     .single();
   if (error || !data) throw new Error(error?.message ?? "Post failed.");
 
@@ -1283,7 +1294,7 @@ export async function postMessage(args: {
     mediaUrl: data.media_url,
     mediaType: data.media_type,
     replyToId: data.reply_to_id,
-    aiAssisted: data.ai_assisted,
+    aiAssisted: sentAiAssisted,
     createdAt: data.created_at,
     pinned: false,
   };
