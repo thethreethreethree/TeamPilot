@@ -31,20 +31,22 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Couldn't work out adoption for this tracker." }, { status: 500 });
   };
 
-  const { data: tracker, error: tErr } = await db.from("keyword_trackers").select("id, name, created_at, starts_on, ends_on, channels").eq("id", id).maybeSingle();
+  const { data: tracker, error: tErr } = await db.from("keyword_trackers").select("id, name, created_at, starts_on, ends_on, channels, stages").eq("id", id).maybeSingle();
   if (tErr) return fail("tracker", tErr.message);
   if (!tracker) return NextResponse.json({ error: "Tracker not found." }, { status: 404 });
   const since = new Date(Math.max(Date.parse(String(tracker.created_at)), Date.now() - days * 86_400_000)).toISOString();
 
   // The shared reads (adoptionRead.ts): the same counting as the board of all trackers.
-  const inputs = await readAdoptionInputs(db, [id], since);
+  const stages = (tracker.stages as string[] | null) ?? null;
+  // A staged tracker (0420) counts only calls at its stages, so the calls carry their deal's stage (2026-12-08).
+  const inputs = await readAdoptionInputs(db, [id], since, stages && stages.length ? { companyId: ctx.companyId } : null);
   if (!inputs) return fail("reads");
   const calls = inputs.calls;
   const hits = inputs.hitsByTracker.get(id) ?? [];
   // Only the calls this tracker listens to (its dates and call types, 2026-11-26).
   // A tracker's dates are the company's calendar days (2026-12-06).
   const timeZone = tracker.starts_on || tracker.ends_on ? (await getScheduleSettings(createAdminClient(), ctx.companyId)).timezone : "UTC";
-  const scope = { starts_on: (tracker.starts_on as string | null) ?? null, ends_on: (tracker.ends_on as string | null) ?? null, channels: (tracker.channels as string[] | null) ?? null, timeZone };
+  const scope = { starts_on: (tracker.starts_on as string | null) ?? null, ends_on: (tracker.ends_on as string | null) ?? null, channels: (tracker.channels as string[] | null) ?? null, stages, timeZone };
   const result = computeAdoption(String(tracker.created_at), calls, hits, scope);
 
   // The goal (0318), if a manager set one. A missing table (0318 not applied) is no goal; any other failure is a 500.

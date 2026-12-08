@@ -98,3 +98,31 @@ describe("GET adoption board ?basis=deals (RSS Phase 17b/17c)", () => {
     expect(j.rows[0].byDeal).toBeUndefined();
   });
 });
+
+/**
+ * A tracker limited to deal stages (0420): its share is over the calls whose deal was at those stages when the call
+ * started (stagesAtCalls, the scan's read) — other calls were never listened to (2026-12-08).
+ */
+describe("GET adoption board — staged trackers", () => {
+  beforeEach(() => {
+    st.reads.keyword_trackers_live = { data: [{ id: "t-old", name: "Bundle", created_at: ago(60) }, { id: "t-st", name: "Pricing at demo", created_at: ago(60), stages: ["Demo"] }], error: null };
+    st.reads.tracker_hits = { data: [{ tracker_id: "t-old", session_id: "s1", transcript_version: 1, id: 1 }, { tracker_id: "t-st", session_id: "s1", transcript_version: 1, id: 2 }], error: null };
+    st.reads.remote_prospect_calls = { data: [{ session_id: "s1", prospect_id: "p1" }, { session_id: "s2", prospect_id: "p2" }], error: null };
+    st.reads.remote_prospect_events_now = { data: [{ id: 1, prospect_id: "p1", value: { label: "Demo" }, created_at: ago(30) }, { id: 2, prospect_id: "p2", value: { label: "Proposal" }, created_at: ago(30) }], error: null };
+  });
+  it("the staged tracker counts only the call at its stage; the other tracker still counts both", async () => {
+    const j = await (await GET(req())).json();
+    const by = Object.fromEntries(j.rows.map((r: { id: string }) => [r.id, r]));
+    expect(by["t-st"]).toMatchObject({ calls: 1, said: 1, rate: 1 });
+    expect(by["t-old"]).toMatchObject({ calls: 2, said: 1, rate: 0.5 });
+  });
+  it("a failed stage read is a 500, never every stage", async () => {
+    st.reads.remote_prospect_calls = { data: null, error: { message: "x" } };
+    expect((await GET(req())).status).toBe(500);
+  });
+  it("no staged tracker: the stages aren't read at all", async () => {
+    st.reads.keyword_trackers_live = { data: [{ id: "t-old", name: "Bundle", created_at: ago(60) }], error: null };
+    st.reads.remote_prospect_calls = { data: null, error: { message: "x" } };
+    expect((await GET(req())).status).toBe(200);
+  });
+});

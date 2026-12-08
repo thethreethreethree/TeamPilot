@@ -1,4 +1,4 @@
-import { trackerAppliesTo } from "./trackers";
+import { stageAllows, trackerAppliesTo } from "./trackers";
 /**
  * Message adoption (2026-11-23; ledger F18.1/F18.2 "Initiative board / adoption calculation", graded LACK). A keyword
  * tracker names a message the team should be saying ("the new bundle", "ask about the decision date"). Adoption is the
@@ -10,10 +10,17 @@ import { trackerAppliesTo } from "./trackers";
  * transcript version (the newest stats version — re-analysed after a trim or correction) has a hit, so a mention a
  * correction removed no longer counts.
  */
-export type AdoptionCall = { sessionId: string; repId: string; startedAt: string; version: number; channel?: string | null };
+/** `stageAtCall` (0420): the stage the call's deal was at when it started (stagesAtCalls); only read for staged trackers. */
+export type AdoptionCall = { sessionId: string; repId: string; startedAt: string; version: number; channel?: string | null; stageAtCall?: string | null };
 /** What a tracker listens to (0344 dates, 0361 call types): adoption counts only the calls it applies to. */
 /** `timeZone`: the company's (companies.timezone) — a tracker's dates are its calendar days (2026-12-06). */
-export type TrackerScope = { starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; timeZone?: string | null };
+/** `stages` (0420): a staged tracker hears only calls whose deal was at one of them, so only those calls are its denominator. */
+export type TrackerScope = { starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; timeZone?: string | null; stages?: string[] | null };
+
+/** Whether the tracker listens to this call at all: after it started, inside its dates, call types and deal stages. */
+function listensTo(since: number, scope: TrackerScope, c: AdoptionCall): boolean {
+  return Date.parse(c.startedAt) >= since && trackerAppliesTo(scope, c.startedAt, c.channel ?? null) && stageAllows(scope, c.stageAtCall);
+}
 export type AdoptionHit = { sessionId: string; version: number };
 export type RepAdoption = { repId: string; calls: number; said: number; rate: number | null };
 export type WeekAdoption = { weekStart: string; calls: number; said: number; rate: number | null };
@@ -30,8 +37,9 @@ export function weekOf(iso: string): string {
 export function computeAdoption(trackerCreatedAt: string, calls: AdoptionCall[], hits: AdoptionHit[], scope: TrackerScope = {}) {
   const since = Date.parse(trackerCreatedAt);
   // Only calls the tracker listens to (2026-11-26): a call outside its dates or call types could never be a hit, so
-  // counting it as "didn't say it" lowered the rate — a tracker that ended kept sinking with every later call.
-  const counted = calls.filter((c) => Date.parse(c.startedAt) >= since && trackerAppliesTo(scope, c.startedAt, c.channel ?? null));
+  // counting it as "didn't say it" lowered the rate — a tracker that ended kept sinking with every later call. The same
+  // for its deal stages (2026-12-08): a call at another stage is never heard, so it isn't a "didn't say it".
+  const counted = calls.filter((c) => listensTo(since, scope, c));
   const said = new Set(hits.map((h) => `${h.sessionId}|${h.version}`));
   const saidIt = (c: AdoptionCall) => said.has(`${c.sessionId}|${c.version}`);
 
@@ -104,7 +112,7 @@ export function dealAdoption(
   outcomes: { saidClosed: number; saidWon: number; notClosed: number; notWon: number; saidWinRate: number | null; notWinRate: number | null };
 } {
   const since = Date.parse(trackerCreatedAt);
-  const counted = calls.filter((c) => Date.parse(c.startedAt) >= since && trackerAppliesTo(scope, c.startedAt, c.channel ?? null));
+  const counted = calls.filter((c) => listensTo(since, scope, c));
   const heard = new Set(hits.map((h) => `${h.sessionId}|${h.version}`));
   const byDeal = new Map<string, boolean>();
   const beforeClose = new Map<string, boolean>(); // said on a call before the deal closed

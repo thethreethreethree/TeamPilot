@@ -76,3 +76,34 @@ describe("computeAdoption — a dated tracker on the company's calendar (2026-12
     expect(computeAdoption("2026-11-01T00:00:00Z", calls, hits, { ends_on: "2026-11-20" })).toMatchObject({ calls: 0, said: 0 });
   });
 });
+
+import { dealAdoption } from "../adoption";
+/**
+ * A tracker limited to deal stages (0420) only listens to calls whose deal was at one of them (trackerScan.ts), so a
+ * call at another stage, or on no deal, is not a "didn't say it" (2026-12-08). Same stage matching as the scan (stageKey).
+ */
+describe("adoption of a staged tracker", () => {
+  const created = "2026-11-02T00:00:00Z";
+  const at = "2026-11-03T10:00:00Z";
+  const calls = [
+    { sessionId: "demo", repId: "a", startedAt: at, version: 1, stageAtCall: "Demo" },
+    { sessionId: "demo2", repId: "a", startedAt: at, version: 1, stageAtCall: "  demo " },
+    { sessionId: "proposal", repId: "a", startedAt: at, version: 1, stageAtCall: "Proposal" },
+    { sessionId: "nodeal", repId: "b", startedAt: at, version: 1, stageAtCall: null },
+  ];
+  const hits = [{ sessionId: "demo", version: 1 }];
+  it("counts only the calls at its stages, matched the way the scan matches them", () => {
+    const r = computeAdoption(created, calls, hits, { stages: ["Demo"] });
+    expect(r).toMatchObject({ calls: 2, said: 1, rate: 0.5 });
+    expect(r.reps).toEqual([{ repId: "a", calls: 2, said: 1, rate: 0.5 }]);
+  });
+  it("a tracker with no stages still counts every call", () => {
+    expect(computeAdoption(created, calls, hits, { stages: null })).toMatchObject({ calls: 4, said: 1 });
+    expect(computeAdoption(created, calls, hits, { stages: [] })).toMatchObject({ calls: 4, said: 1 });
+  });
+  it("by deal too: a deal whose only call was at another stage isn't in the count", () => {
+    const dealOf = new Map([["demo", "d1"], ["proposal", "d2"]]);
+    const r = dealAdoption(created, calls, hits, { stages: ["Demo"] }, dealOf, new Map());
+    expect({ deals: r.deals, said: r.said }).toEqual({ deals: 1, said: 1 });
+  });
+});

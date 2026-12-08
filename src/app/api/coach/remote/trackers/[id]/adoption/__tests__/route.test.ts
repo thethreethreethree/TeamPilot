@@ -89,3 +89,20 @@ describe("tracker goals", () => {
     expect(adm.inserted).toEqual([]);
   });
 });
+
+/** A tracker limited to deal stages (0420) counts only calls whose deal was at them when the call started (2026-12-08). */
+describe("GET tracker adoption — staged tracker", () => {
+  beforeEach(() => {
+    st.reads.keyword_trackers = { data: { id: ID, name: "Pricing at demo", created_at: recent(20), stages: ["Demo"] }, error: null };
+    st.reads.remote_prospect_calls = { data: [{ session_id: "s1", prospect_id: "p1" }, { session_id: "s2", prospect_id: "p2" }], error: null };
+    st.reads.remote_prospect_events_now = { data: [{ id: 1, prospect_id: "p1", value: { label: "demo" }, created_at: recent(15) }, { id: 2, prospect_id: "p2", value: { label: "Proposal" }, created_at: recent(15) }], error: null };
+  });
+  it("the call at another stage is not in the share", async () => {
+    const j = await (await GET(req(), P)).json();
+    expect(j).toMatchObject({ calls: 1, said: 1, rate: 1 });
+  });
+  it("a failed stage read is a 500", async () => {
+    st.reads.remote_prospect_events_now = { data: null, error: { message: "x" } };
+    expect((await GET(req(), P)).status).toBe(500);
+  });
+});

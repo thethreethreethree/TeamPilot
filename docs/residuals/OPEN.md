@@ -895,6 +895,12 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       Gong's help pages don't define it (teardown F18.5, marketing only); building it would mean inventing a definition.
       value now: low — production had no stage list and 4 stage events on 2026-12-06 (0446's own count), so a stage
       filter would have almost nothing to filter. Build it when companies keep deal stages.
+      CORRECTION 2026-12-08 (docs/tbc/2026-12-08-adoption-stage-denominator): the update above is wrong — the stage
+      filter EXISTS since 0420 (keyword_trackers.stages; the scan, smart scan and preview honour it via stageAllows).
+      What was actually missing: adoption's denominator ignored it, so a staged tracker's share counted calls at other
+      stages (which it never listened to) as "didn't say it". Fixed: adoption.ts listensTo applies stageAllows, and
+      readAdoptionInputs reads each call's deal stage (stagesAtCalls) when a tracker is staged; a failed read is a 500.
+      Still open here: ramp time only (no rep start date recorded; no defined metric) — needs a founder definition.
 - [ ] 2026-12-01 · rss-p18 · "handled" is the model's reading of each objection; no human check of a sample yet.
 - [ ] 2026-12-01 · rss-p18 review · "Read recent calls" guards double reads per server; two servers could each read
       one call once (the unique indexes keep the stored rows single; the cost is one extra AI read).
