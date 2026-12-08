@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
 
   if (body.action === "enrol") {
-    const { data: deal } = await db.from("remote_prospects").select("id, rep_id, company_id").eq("id", body.prospectId).maybeSingle();
+    const { data: deal } = await db.from("remote_prospects_current").select("id, rep_id, company_id").eq("id", body.prospectId).maybeSingle(); // current rep (0457)
     if (!deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
     // E38: only someone on this deal now (the agent's rule, 0432; onDeal.ts).
     const on = await isOnDeal(createAdminClient(), ctx.companyId, body.prospectId, body.contactId);

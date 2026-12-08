@@ -9,6 +9,7 @@ import { DealBrief } from "./DealBrief";
 import { AskCalls } from "./AskCalls";
 import { fieldChanges, type HistoryEvent } from "@/lib/coach/remote/revenue/fieldHistory";
 import { DealSplit } from "./DealSplit";
+import { DealMove, DealMoves } from "./DealMove";
 import { ForecastBoard } from "./ForecastBoard";
 import { kindOf, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
@@ -525,6 +526,8 @@ type Detail = {
   splitFailed?: boolean;
   // 0395: a co-owner's read-only view of a deal they can't otherwise see.
   readOnly?: boolean;
+  // 0457: the deal's moves between reps, newest first.
+  moves?: Array<{ from: string; to: string; by: string; todosMoved: number; at: string }>;
 };
 
 /** The deal's field changes (revenue plan phase 8; Gong F23.11), newest first; the 8 newest, the rest behind "Show all". */
@@ -826,6 +829,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
 
       {d.readOnly && <p className="rounded-lg border border-default bg-base/40 px-2 py-1 text-[11px] text-secondary">You co-own this deal: you can read it; its rep and their manager make the changes.</p>}
       {!simple && <DealSplit readOnly={d.readOnly === true} repId={String((d.prospect as { rep_id?: string }).rep_id ?? listed?.repId ?? "")} split={d.splitFailed ? undefined : (d.split ?? null)} busy={busy} post={post} />}
+      {!simple && !d.readOnly && <DealMove repId={String((d.prospect as { rep_id?: string }).rep_id ?? listed?.repId ?? "")} busy={busy} post={post} />}
       {/* RSS Phase 14c (Gong F17.12): practise this deal's next call, built from the deal. */}
       {/* RSS Phase 16a (F12.1): search this deal's calls with every other filter. */}
       {!simple && (
@@ -865,6 +869,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
       )}
 
       {shown === "Activity" && <div>
+        <DealMoves moves={d.moves ?? []} actors={d.actors ?? {}} />
         <FieldHistory history={d.history ?? []} actors={d.actors ?? {}} accounts={d.accounts ?? {}} />
         <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">Calls</p>
         {d.calls.length === 0 ? (

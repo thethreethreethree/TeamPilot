@@ -30,7 +30,9 @@ export const maxDuration = 90;
  *                                          or found/made by name (rss_account_find_or_create, the key's one authority), or
  *                                          none; an 'account' EVENT
  *        { action: "contact", contactId, role } — a contact on the deal with a role, or role "removed" (0370 deal_contacts)
- *   GET also returns { account, contacts } (revenue Phase 1).
+ *        { action: "move", toRep }         — an admin moves the deal to another rep (0457, R13 "Move whole deal"): its open
+ *                                          to-dos and flow steps go with it; past calls stay with who made them
+ *   GET also returns { account, contacts } (revenue Phase 1) and { moves } (0457: who moved it, from whom, to whom).
  * All reads and writes go through the caller's client: a prospect the caller cannot see is a 404 for reads and a
  * refused insert for writes (0303's policies), never a confirmation that it exists.
  */
@@ -65,7 +67,8 @@ const Split = z.object({
   action: z.literal("split"),
   shares: z.array(z.object({ userId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i), pct: z.number().int().min(1).max(100) })).min(1).max(5),
 });
-const Body = z.discriminatedUnion("action", [Set_, Link, Todo, Account, Contact, Split]);
+const Move = z.object({ action: z.literal("move"), toRep: z.string().regex(UUID) });
+const Body = z.discriminatedUnion("action", [Set_, Link, Todo, Account, Contact, Split, Move]);
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ pid: string }> }) {
   const limited = rateLimit(req, { id: "remote-prospect-read", windowMs: 60_000, max: 120 });
@@ -102,7 +105,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     db = admin as unknown as typeof db;
     readOnly = true;
   }
-  const [ev, calls, links, cat, acts] = await Promise.all([
+  const [ev, calls, links, cat, acts, mv] = await Promise.all([
     db.from("remote_prospect_events_now").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(100),
     db.from("remote_prospect_calls").select("session_id, created_at").eq("prospect_id", pid),
     db.from("remote_prospect_tasks").select("task_id").eq("prospect_id", pid),
@@ -110,8 +113,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     db.from("remote_prospect_events").select("value, created_at").eq("prospect_id", pid).eq("kind", "forecast_category").order("id", { ascending: false }).limit(1),
     // 0438 (F4.7): logged by other tools through the API; pinned to the company too, for the co-owner (service-role) read.
     db.from("deal_activities").select("kind, occurred_at, source").eq("company_id", ctx.companyId).eq("prospect_id", pid).order("occurred_at", { ascending: false }).limit(100),
+    // 0457: the deal's moves between reps, newest first (append-only; ids only, names from actors below).
+    db.from("deal_rep_moves").select("from_rep, to_rep, moved_by, todos_moved, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(50),
   ]);
-  if (ev.error || calls.error || links.error || cat.error || acts.error) return NextResponse.json({ error: "Couldn't load this prospect." }, { status: 500 });
+  if (ev.error || calls.error || links.error || cat.error || acts.error || mv.error) return NextResponse.json({ error: "Couldn't load this prospect." }, { status: 500 });
   const forecastCategory = categoryValue((cat.data?.[0] as { value?: unknown } | undefined)?.value);
   let sessionIds = ((calls.data ?? []) as Array<{ session_id: string }>).map((c) => c.session_id);
   if (readOnly && sessionIds.length) {
@@ -165,7 +170,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   }
   // Revenue phase 8 (F23.11): who made each change, for the Activity tab's field history. Names only; a failed read
   // shows "A teammate" rather than hiding the history.
-  const actorIds = [...new Set(((ev.data ?? []) as Array<{ actor_id: string | null }>).map((e) => e.actor_id).filter((x): x is string => !!x))];
+  const moves = (mv.data ?? []) as Array<{ from_rep: string; to_rep: string; moved_by: string; todos_moved: number; created_at: string }>;
+  const actorIds = [...new Set([
+    ...((ev.data ?? []) as Array<{ actor_id: string | null }>).map((e) => e.actor_id),
+    ...moves.flatMap((m) => [m.from_rep, m.to_rep, m.moved_by]),
+  ].filter((x): x is string => !!x))];
   const actorsRead = actorIds.length ? await db.from("profiles").select("id, full_name").in("id", actorIds) : { data: [], error: null };
   if (actorsRead.error) console.error(`[prospect] actor names read failed id=${pid}: ${actorsRead.error.message}`);
   const actorRows = (actorsRead.data ?? []) as Array<{ id: string; full_name: string | null }>;
@@ -196,6 +205,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     todos: ((tasks.data ?? []) as Array<{ id: string; title: string; status: string | null; due_date: string | null }>)
       .map((t) => ({ id: String(t.id), title: t.title, due: t.due_date, status: t.status ?? "To Do", done: isTaskClosed(t.status) }))
       .sort((a, b) => Number(a.done) - Number(b.done) || (a.due ?? "9999").localeCompare(b.due ?? "9999")),
+    moves: moves.map((m) => ({ from: m.from_rep, to: m.to_rep, by: m.moved_by, todosMoved: m.todos_moved, at: m.created_at })),
     activities: ((acts.data ?? []) as Array<{ kind: string; occurred_at: string; source: string }>).map((a) => ({ kind: a.kind, at: a.occurred_at, source: a.source })),
   });
 }
@@ -210,7 +220,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   const { pid } = await params;
   if (!UUID.test(pid)) return NextResponse.json({ error: "Prospect not found." }, { status: 404 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data: p } = await db.from("remote_prospects").select("id, rep_id, company_id").eq("id", pid).maybeSingle();
+  // The deal's CURRENT rep (0457: a deal can be moved), so a new to-do goes to whoever has the deal now.
+  const { data: p } = await db.from("remote_prospects_current").select("id, rep_id, company_id").eq("id", pid).maybeSingle();
   if (!p) return NextResponse.json({ error: "Prospect not found." }, { status: 404 });
 
   if (body.action === "set") {
@@ -276,6 +287,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
       return NextResponse.json({ error: "Couldn't save the split." }, { status: 500 });
     }
     return NextResponse.json({ ok: true });
+  }
+  if (body.action === "move") {
+    // One authority (§2.2): rss_move_deal decides who may move (a company admin whose tree allows both reps, MFA) and
+    // does the whole move in one transaction, as the caller. The route only maps its verdict to a status.
+    const { data: n, error } = await db.rpc("rss_move_deal", { p_prospect: pid, p_to: body.toRep });
+    if (error) {
+      if (error.code === "42501") return NextResponse.json({ error: (error.message.match(/move deal: (.+)$/)?.[1] ?? "Only a company admin can move a deal").replace(/^./, (c) => c.toUpperCase()) + "." }, { status: 403 });
+      if (error.code === "23514") return NextResponse.json({ error: (error.message.match(/move deal: (.+)$/)?.[1] ?? "That move isn't possible").replace(/^./, (c) => c.toUpperCase()) + "." }, { status: 409 });
+      console.error(`[prospect] move failed id=${pid}: ${error.message}`);
+      return NextResponse.json({ error: "Couldn't move the deal." }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true, todosMoved: typeof n === "number" ? n : 0 });
   }
   if (body.action === "contact") {
     const { error } = await db.from("deal_contacts").insert({ prospect_id: pid, contact_id: body.contactId, company_id: p.company_id, role: body.role, actor_id: ctx.userId });

@@ -58,7 +58,7 @@ export async function listEngage(
   try {
     enrolments = await fetchAllPaged((from, to) => {
       let q = db.from("engage_enrolments").select("id, flow_id, prospect_id, contact_id, rep_id, created_at").order("created_at").order("id");
-      if (opts.repId) q = q.eq("rep_id", opts.repId);
+      // opts.repId is "whose steps": the deal's CURRENT rep (0457), so it's applied after the deals are read, below.
       if (opts.prospectId) q = q.eq("prospect_id", opts.prospectId);
       return q.range(from, to);
     }, { label: "enrolments", maxRows: 20_000 });
@@ -71,7 +71,7 @@ export async function listEngage(
   const dealIds = [...new Set(enrolments.map((e) => e.prospect_id))];
   const contactIds = [...new Set(enrolments.map((e) => e.contact_id))];
   const flows = new Map<string, { name: string; steps: Step[] }>();
-  const deals = new Map<string, { name: string | null; account: string | null; lastReply: string | null }>();
+  const deals = new Map<string, { name: string | null; account: string | null; lastReply: string | null; repId: string | null }>();
   const contacts = new Map<string, { name: string | null; title: string | null; accountId: string | null; email: string | null; phone: string | null }>();
   const acts = new Map<string, Activity[]>();
   for (const ids of chunk(flowIds)) {
@@ -80,9 +80,16 @@ export async function listEngage(
     for (const f of (data ?? []) as Array<{ id: string; name: string; steps: Step[] }>) flows.set(f.id, { name: f.name, steps: f.steps });
   }
   for (const ids of chunk(dealIds)) {
-    const { data, error } = await db.from("remote_prospects_current").select("id, name, account_id, last_reply_at").in("id", ids);
+    const { data, error } = await db.from("remote_prospects_current").select("id, name, account_id, last_reply_at, rep_id").in("id", ids);
     if (error) throw new EngageReadError(`deals: ${error.message}`);
-    for (const d of (data ?? []) as Array<{ id: string; name: string | null; account_id: string | null; last_reply_at?: string | null }>) deals.set(d.id, { name: d.name, account: d.account_id, lastReply: d.last_reply_at ?? null });
+    for (const d of (data ?? []) as Array<{ id: string; name: string | null; account_id: string | null; last_reply_at?: string | null; rep_id?: string | null }>) deals.set(d.id, { name: d.name, account: d.account_id, lastReply: d.last_reply_at ?? null, repId: d.rep_id ?? null });
+  }
+  // Who works a step: the deal's current rep (the view follows a move, 0457); enrolments.rep_id stays "enrolled under".
+  // A deal the caller can't read falls back to the enrolling rep, as before moves existed.
+  const worker = (e: (typeof enrolments)[number]) => deals.get(e.prospect_id)?.repId ?? e.rep_id;
+  if (opts.repId) {
+    enrolments = enrolments.filter((e) => worker(e) === opts.repId);
+    if (!enrolments.length) return [];
   }
   const accountName = new Map<string, string>();
   const accIds = [...new Set([...deals.values()].map((d) => d.account).filter((x): x is string => !!x))];
@@ -136,7 +143,7 @@ export async function listEngage(
       for (const p of (data ?? []) as Array<{ id: string; full_name: string | null; manager_id: string | null }>) people.set(String(p.id), { name: p.full_name, managerId: p.manager_id });
     }
   };
-  await readPeople([...new Set(enrolments.map((e) => e.rep_id))]);
+  await readPeople([...new Set(enrolments.map(worker))]);
   await readPeople([...new Set([...people.values()].map((p) => p.managerId).filter((x): x is string => !!x && !people.has(x)))]);
   // F24.3 preset recipients: only the managers a current email step copies are looked up (emails live in auth). Without
   // a lookup (callers that don't open email) the copy reads as failed, never as "no manager".
@@ -146,7 +153,7 @@ export async function listEngage(
     const step = (flows.get(e.flow_id)?.steps ?? [])[r.stepIndex];
     return step?.kind === "email" && step.copy && r.state !== "finished" && r.state !== "removed" ? step.copy : null;
   };
-  const copyMgrs = [...new Set(enrolments.filter((e) => copies(e)).map((e) => people.get(e.rep_id)?.managerId).filter((x): x is string => !!x))];
+  const copyMgrs = [...new Set(enrolments.filter((e) => copies(e)).map((e) => people.get(worker(e))?.managerId).filter((x): x is string => !!x))];
   const emails = copyMgrs.length ? (opts.managerEmails ? await opts.managerEmails(copyMgrs) : "failed") : new Map<string, string>();
   const now = Date.now();
   return enrolments.map((e) => {
@@ -157,7 +164,7 @@ export async function listEngage(
     const contact = contacts.get(e.contact_id);
     const company = (contact?.accountId && accountName.get(contact.accountId)) || (deal?.account && accountName.get(deal.account)) || null;
     const raw = steps[r.stepIndex];
-    const rep = people.get(e.rep_id);
+    const rep = people.get(worker(e));
     const vars = { name: contact?.name ?? null, company, deal: deal?.name ?? null, myName: rep?.name ?? null, myManager: (rep?.managerId && people.get(rep.managerId)?.name) || null };
     return {
       enrolmentId: e.id,
@@ -170,7 +177,7 @@ export async function listEngage(
       contactTitle: contact?.title ?? null,
       contactEmail: contact?.email ?? null,
       contactPhone: contact?.phone ?? null,
-      repId: e.rep_id,
+      repId: worker(e),
       state: r.state,
       stepIndex: r.stepIndex,
       stepCount: steps.length,

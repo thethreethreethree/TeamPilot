@@ -756,6 +756,89 @@ async function run() {
     })
   );
 
+  // ── CLAIM 11 — moving a deal to another rep (0457) ───────────────────────────────────────────────────────────────────
+  //
+  // Revenue R13 (founder picker 2026-12-08): a move is an append-only event and the deal's rep is derived from it. Who
+  // sees the deal, who may link calls to it, its open to-dos and its split follow the new rep; the opener stays on record.
+  results.push(
+    await claim(c, "0457: a moved deal follows its new rep; the old rep loses it; the move is append-only", async () => {
+      const id = (n) => `fb000000-0000-4000-8000-0000000000${n}`;
+      const [C, C2, CEO, MGR1, MGR2, REP, NEW, GONE, P, S3, S4, T1, T2, X1, X2, P2] = ["c1", "c2", "a0", "a1", "a2", "a3", "a4", "a5", "b1", "d3", "d4", "e1", "e2", "a7", "a8", "b2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim11 Co'),('${C2}','Claim11 Other')`);
+      await c.query(`insert into auth.users (id) values ('${CEO}'),('${MGR1}'),('${MGR2}'),('${REP}'),('${NEW}'),('${GONE}'),('${X1}'),('${X2}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status, manager_id, full_name) values
+        ('${CEO}','${C}','CEO',null,'active',null,'Ceo'), ('${MGR1}','${C}','Member','admin','active','${CEO}','Max'),
+        ('${MGR2}','${C}','Member','admin','active','${CEO}','Rae'), ('${REP}','${C}','Member','staff','active','${MGR1}','Old Rep'),
+        ('${NEW}','${C}','Member','staff','active','${MGR2}','New Rep'), ('${GONE}','${C}','Member','staff','removed','${MGR1}','Gone'),
+        ('${X1}','${C2}','Member','staff','active',null,'Xia'), ('${X2}','${C2}','Member','staff','active',null,'Xan')`);
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at) values
+        ('${S3}','${C}','${NEW}','phone','2026-12-01T10:00:00Z'), ('${S4}','${C}','${REP}','phone','2026-12-01T11:00:00Z')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${REP}','${REP}'),('${P2}','${C2}','${X1}','${X1}')`);
+      await c.query(`insert into tasks (id, company_id, title, status, assignee_user_id, assignee) values
+        ('${T1}','${C}','Send quote','To Do','${REP}','Old Rep'), ('${T2}','${C}','Intro call','Completed','${REP}','Old Rep')`);
+      await c.query(`insert into remote_prospect_tasks (prospect_id, task_id, company_id, created_by) values ('${P}','${T1}','${C}','${REP}'),('${P}','${T2}','${C}','${REP}')`);
+      await c.query(`insert into deal_splits (company_id, prospect_id, shares, set_by) values ('${C}','${P}','[{"user_id":"${REP}","pct":60},{"user_id":"${MGR1}","pct":40}]','${REP}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint m");
+        try { await c.query(sql); await c.query("release savepoint m"); return false; } catch { await c.query("rollback to savepoint m"); return true; }
+      };
+
+      // Signed in from here on: the move runs as the caller.
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      const as = (u) => c.query(`set local "request.jwt.claim.sub" = '${u}'`);
+
+      // Who may move: not the rep, not a manager outside the new rep's tree; an admin over both, yes.
+      await as(REP);
+      must(await refused(`select rss_move_deal('${P}','${NEW}')`), "a rep moved their own deal");
+      await as(MGR1);
+      must(await refused(`select rss_move_deal('${P}','${NEW}')`), "a manager moved a deal to a rep outside their tree");
+      // A company with no reporting tree (everyone passes the tree check): a rep is still refused — only admins move deals.
+      await as(X1);
+      must(await refused(`select rss_move_deal('${P2}','${X2}')`), "a rep in a company without a tree moved their deal");
+      await as(CEO);
+      must(await refused(`select rss_move_deal('${P}','${REP}')`), "a move to the deal's own rep was accepted");
+      must(await refused(`select rss_move_deal('${P}','${GONE}')`), "a move to a removed member was accepted");
+      const moved = Number((await c.query(`select rss_move_deal('${P}','${NEW}') n`)).rows[0].n);
+      must(moved === 1, `moved ${moved} to-dos, expected the 1 open one`);
+      await c.query(`reset role`);
+      const tasks = (await c.query(`select id, assignee_user_id, assignee from tasks where id in ('${T1}','${T2}')`)).rows;
+      must(tasks.find((t) => t.id === T1).assignee_user_id === NEW && tasks.find((t) => t.id === T1).assignee === "New Rep", "the open to-do didn't move");
+      must(tasks.find((t) => t.id === T2).assignee_user_id === REP, "a finished to-do moved");
+      const split = (await c.query(`select shares from deal_splits where prospect_id='${P}' order by id desc limit 1`)).rows[0].shares;
+      must(split.length === 2 && split.some((x) => x.user_id === NEW && x.pct === 60) && split.some((x) => x.user_id === MGR1 && x.pct === 40), `split not carried over: ${JSON.stringify(split)}`);
+      must((await c.query(`select rep_id from remote_prospects where id='${P}'`)).rows[0].rep_id === REP, "the opener was overwritten");
+      must((await c.query(`select rep_id from remote_prospects_current where id='${P}'`)).rows[0].rep_id === NEW, "the view doesn't show the new rep");
+      const mv = (await c.query(`select from_rep, to_rep, moved_by, todos_moved from deal_rep_moves where prospect_id='${P}'`)).rows;
+      must(mv.length === 1 && mv[0].from_rep === REP && mv[0].moved_by === CEO && mv[0].todos_moved === 1, `move not recorded as made: ${JSON.stringify(mv)}`);
+
+      // The record can't be edited or removed.
+      await c.query(`update deal_rep_moves set to_rep='${REP}' where prospect_id='${P}'`);
+      await c.query(`delete from deal_rep_moves where prospect_id='${P}'`);
+      must((await c.query(`select to_rep from deal_rep_moves where prospect_id='${P}'`)).rows.map((r) => r.to_rep).join() === NEW, "a move was edited or deleted");
+      await c.query(`set local role authenticated`);
+
+      // Who sees it now, and who may link calls.
+      const wrong = [];
+      for (const [who, u, want] of [["new rep", NEW, 1], ["new rep's manager", MGR2, 1], ["old rep", REP, 0], ["old rep's manager", MGR1, 0], ["CEO", CEO, 1]]) {
+        await as(u);
+        const n = (await c.query(`select 1 from remote_prospects_current where id='${P}'`)).rowCount;
+        if (n !== want) wrong.push(`${who} sees ${n}, expected ${want}`);
+      }
+      must(wrong.length === 0, wrong.join("; "));
+      await as(NEW);
+      must((await c.query(`select 1 from deal_rep_moves where prospect_id='${P}'`)).rowCount === 1, "the new rep can't read the move");
+      must(!(await refused(`insert into remote_prospect_calls (prospect_id, session_id, company_id, linked_by) values ('${P}','${S3}','${C}','${NEW}')`)), "the new rep couldn't link their own call");
+      must(await refused(`select rss_move_deal('${P}','${MGR1}')`), "the new rep (not an admin) moved the deal on");
+      await as(REP);
+      must(await refused(`insert into remote_prospect_calls (prospect_id, session_id, company_id, linked_by) values ('${P}','${S4}','${C}','${REP}')`), "the old rep linked a new call to a deal no longer theirs");
+      await c.query(`reset role`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

@@ -23,7 +23,7 @@ vi.mock("@/lib/coach/remote/engage/today", () => ({ listEngage: vi.fn(async () =
 const q = (table: string) => {
   const b: Record<string, unknown> = {};
   for (const m of ["select", "eq", "in", "order", "limit"]) b[m] = () => b;
-  b.maybeSingle = async () => table === "deal_contacts_current" ? (st.linkErr ? { data: null, error: { message: "x" } } : { data: st.link, error: null }) : ({ data: table === "remote_prospects" ? st.deal : table === "engage_enrolments" ? st.enrolment : table === "engage_flows" ? { steps: st.steps } : null, error: null });
+  b.maybeSingle = async () => table === "deal_contacts_current" ? (st.linkErr ? { data: null, error: { message: "x" } } : { data: st.link, error: null }) : ({ data: table === "remote_prospects_current" ? st.deal : table === "engage_enrolments" ? st.enrolment : table === "engage_flows" ? { steps: st.steps } : null, error: null });
   b.then = (r: (v: unknown) => unknown) => r(table === "engage_enrolments" ? { data: st.theirEnrolments, error: null } : table === "engage_activities" ? { data: st.acts, error: null, count: st.optOuts } : { data: [], error: null });
   b.insert = (row: Record<string, unknown>) => {
     st.inserts.push({ table, row });

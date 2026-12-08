@@ -16,6 +16,7 @@ The build doesn't make up an answer to any of these. Each one has a stand-in tod
 | R10 | Which playbooks ship | MEDDICC, BANT, SPICED and a custom one. These are public sales methods; each letter's wording is ours. | Low. Templates are data. |
 | R11 | Who may see an account | Whoever can see one of its deals or calls (RLS through the existing tree). Gong shows every account to everyone (F21.5, a weakness). | High after Phase 1 if loosened. Keep it tight. |
 | R12 | Forecast (Gong M22): which boards, period, due day | Phase 8 onward. Stand-in: one board per company, quarterly, submissions by managers. Targets: DECIDED 2026-11-27 (founder picker) — per person and per team, quarterly revenue only (phase 7). | Medium. Snapshots taken under one layout can't be re-cut. |
+| R13 | Moving a deal to another rep (Gong F26.3 admin reassign) | DECIDED 2026-12-08 (founder picker "Move whole deal"): an admin moves a deal to a new rep. Its open to-dos and flow steps go with it; past calls stay credited to the rep who made them; the move is recorded; the forecast and who can see the deal follow the new rep. Was: a deal's rep never changes, so a leaver's deals, steps and to-dos stayed with them. | High once built: every rule that reads a deal's rep follows the move. |
 
 ## R1 — Deal = prospect
 **Options.** (a) Extend `remote_prospects`. (b) A new `deals` table and a migration of prospects into it.

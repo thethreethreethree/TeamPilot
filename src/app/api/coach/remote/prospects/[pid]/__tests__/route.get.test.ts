@@ -40,6 +40,15 @@ beforeEach(() => {
 });
 
 describe("one prospect", () => {
+  it("0457: lists the deal's moves with names; a failed moves read is a 500, not 'never moved'", async () => {
+    answers.deal_rep_moves = { data: [{ from_rep: "u-old", to_rep: "u-new", moved_by: "u-adm", todos_moved: 3, created_at: "2026-12-08T10:00:00Z" }], error: null };
+    answers.profiles = { data: [{ id: "u-old", full_name: "Olive" }, { id: "u-new", full_name: "Nia" }, { id: "u-adm", full_name: "Ada" }], error: null };
+    const body = await (await call()).json();
+    expect(body.moves).toEqual([{ from: "u-old", to: "u-new", by: "u-adm", todosMoved: 3, at: "2026-12-08T10:00:00Z" }]);
+    expect(body.actors).toEqual({ "u-old": "Olive", "u-new": "Nia", "u-adm": "Ada" });
+    answers.deal_rep_moves = boom;
+    expect((await call()).status).toBe(500);
+  });
   it("loads its calls and to-dos", async () => {
     const res = await call();
     expect(res.status).toBe(200);

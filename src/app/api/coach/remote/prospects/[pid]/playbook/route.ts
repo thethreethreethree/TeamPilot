@@ -42,7 +42,7 @@ type Db = ReturnType<typeof createAdminClient>;
 type Playbook = { id: number; key: string; name: string; elements: Element[] };
 
 async function load(db: Db, pid: string): Promise<{ deal: { id: string; rep_id: string; company_id: string } | null; playbook: Playbook | null; events: NoteEvent[] } | "missing" | null> {
-  const { data: deal, error: dErr } = await db.from("remote_prospects").select("id, rep_id, company_id").eq("id", pid).maybeSingle();
+  const { data: deal, error: dErr } = await db.from("remote_prospects_current").select("id, rep_id, company_id").eq("id", pid).maybeSingle(); // current rep (0457)
   if (dErr) return null;
   if (!deal) return { deal: null, playbook: null, events: [] };
   const { data: pb, error: pErr } = await db.from("deal_playbook_current").select("id, key, name, elements").maybeSingle();

@@ -43,7 +43,7 @@ export async function writeFlows(req: Request, caller: ApiCaller): Promise<NextR
   if (body.action === "assign") {
     const [flow, deal, contact] = await Promise.all([
       admin.from("engage_flows").select("id").eq("company_id", co).eq("id", body.flowId).eq("is_company", true).is("retired_at", null).maybeSingle(),
-      admin.from("remote_prospects").select("id, rep_id").eq("company_id", co).eq("id", body.dealId).maybeSingle(),
+      admin.from("remote_prospects_current").select("id, rep_id").eq("company_id", co).eq("id", body.dealId).maybeSingle(), // current rep (0457)
       admin.from("contacts").select("id").eq("company_id", co).eq("id", body.contactId).maybeSingle(),
     ]);
     if (flow.error || deal.error || contact.error) return done({ error: "Couldn't read the flow, deal or contact." }, 500);
