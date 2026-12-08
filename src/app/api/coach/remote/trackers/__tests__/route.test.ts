@@ -27,6 +27,15 @@ const db = vi.hoisted(() => ({
   read: { kind: "keyword", draft: true, active: true } as Record<string, unknown>, // a plain read (0352 publish)
   insertError: null as null | { code: string; message: string }, // 0423: a duplicate ready-made tracker
   tz: "UTC", // companies.timezone (2026-12-06: tracker dates are the company's calendar days)
+  published: {} as Record<string, unknown>, // the row a Go-live update returns (2026-12-08: kind, stages)
+}));
+// Each call's deal stage at its start (0420), as the scan reads it; null = no deal. "failed" = the read failed.
+const stg = vi.hoisted(() => ({ at: {} as Record<string, string | null>, failed: false, asked: 0 }));
+vi.mock("@/lib/coach/remote/trackerContext", () => ({
+  stagesAtCalls: vi.fn(async (_db: unknown, _co: string, calls: Array<{ id: string }>) => {
+    stg.asked += 1;
+    return stg.failed ? "failed" : new Map(calls.map((c) => [c.id, stg.at[c.id] ?? null]));
+  }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -44,7 +53,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         if (table === "companies") return { data: { timezone: db.tz, workweek_start: 1, schedule_name: null }, error: null };
         if (patch) {
           db.updates.push({ patch, filters: [...filters] });
-          return { data: db.updateFound ? { id: "t1" } : null, error: null };
+          return { data: db.updateFound ? { id: "t1", ...db.published } : null, error: null };
         }
         if (db.insertError) return { data: null, error: db.insertError };
         return { data: { id: "t-new", ...db.read }, error: null };
@@ -344,5 +353,42 @@ describe("GET — today on the company's calendar (2026-12-06)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+/**
+ * A staged smart tracker (0420) reads back only calls at its stages — the scan would skip the others, so they'd waste
+ * the backfill's places and overstate "backfilling" (2026-12-08).
+ */
+describe("smart backfill of a staged tracker", () => {
+  beforeEach(() => {
+    mock(requireSalesCoachManager).mockResolvedValue(MGR);
+    stg.at = { d1: "Demo", p1: "Proposal", d2: " demo ", n1: null };
+    stg.failed = false;
+    stg.asked = 0;
+    db.published = {};
+    db.sessions = ["d1", "p1", "d2", "n1"].map((id) => ({ id, agent_id: "r1", session_kind: "sales" }));
+  });
+  it("on create: only the calls at its stages are queued", async () => {
+    const res = await POST(req({ name: "Price at demo", kind: "smart", phrases: ["What does it cost"], stages: ["Demo"] }));
+    expect((await res.json()).backfilling).toBe(2);
+    later.fns.forEach((f) => void f());
+    await Promise.resolve();
+    expect(vi.mocked(scanSmartTrackers).mock.calls.map((c) => c[0])).toEqual(["d1", "d2"]);
+  });
+  it("an unstaged smart tracker doesn't read stages and queues every call", async () => {
+    const res = await POST(req({ name: "Price", kind: "smart", phrases: ["What does it cost"] }));
+    expect((await res.json()).backfilling).toBe(4);
+    expect(stg.asked).toBe(0);
+  });
+  it("a failed stage read keeps the list (the scan still checks each call)", async () => {
+    stg.failed = true;
+    const res = await POST(req({ name: "Price at demo", kind: "smart", phrases: ["What does it cost"], stages: ["Demo"] }));
+    expect((await res.json()).backfilling).toBe(4);
+  });
+  it("on Go live: the draft's stages cut the list too", async () => {
+    db.published = { kind: "smart", stages: ["Proposal"] };
+    const res = await PATCH(req({ id: "11111111-1111-4111-8111-111111111111", action: "publish" }, "PATCH"));
+    expect((await res.json()).backfilling).toBe(1);
   });
 });

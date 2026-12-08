@@ -10,7 +10,8 @@ import { readBody } from "@/lib/api/validate";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterReps } from "@/lib/api/treeAccess";
-import { normalisePhrases, TrackerError, trackerAppliesTo } from "@/lib/coach/remote/trackers";
+import { normalisePhrases, stageAllows, TrackerError, trackerAppliesTo } from "@/lib/coach/remote/trackers";
+import { stagesAtCalls } from "@/lib/coach/remote/trackerContext";
 import { scanSessionTrackers } from "@/lib/coach/remote/trackerScan";
 import { cleanExamples, MAX_SMART_TRACKERS } from "@/lib/coach/remote/smartTrackers";
 import { scanSmartTrackers } from "@/lib/coach/remote/smartTrackerScan";
@@ -200,7 +201,7 @@ export async function POST(req: NextRequest) {
   }
   const id = String(data.id);
   if (!smart || body.draft) return NextResponse.json({ id, draft: body.draft === true }, { status: 201 });
-  const backfilling = await queueSmartBackfill(req, admin, manager.companyId, id, body.startsOn ?? null, body.endsOn ?? null, body.channels && new Set(body.channels).size === 1 ? [...new Set(body.channels)] : null);
+  const backfilling = await queueSmartBackfill(req, admin, manager.companyId, id, body.startsOn ?? null, body.endsOn ?? null, body.channels && new Set(body.channels).size === 1 ? [...new Set(body.channels)] : null, scopeColumns(body).stages ?? null);
   return NextResponse.json({ id, backfilling }, { status: 201 });
 }
 
@@ -216,6 +217,7 @@ async function queueSmartBackfill(
   startsOn: string | null,
   endsOn: string | null,
   channels: string[] | null = null,
+  stages: string[] | null = null,
 ): Promise<number> {
   // Backfill: the manager's most recent finished sales calls (their reporting tree, like "scan"), read for this
   // tracker alone after the response — the list is chosen now, while the request's auth is in hand.
@@ -240,7 +242,16 @@ async function queueSmartBackfill(
     (r) => isSalesCall(r.session_kind ?? "sales") && trackerAppliesTo({ starts_on: startsOn, ends_on: endsOn, timeZone }, r.started_at),
   );
   const visible = new Set(await treeFilterReps(req, [...new Set(rows.map((r) => String(r.agent_id)))]));
-  const calls = rows.filter((r) => visible.has(String(r.agent_id))).slice(0, SMART_BACKFILL_CALLS).map((r) => String(r.id));
+  let mine = rows.filter((r) => visible.has(String(r.agent_id)));
+  // A staged tracker (0420) is only read on calls at its stages (scanSmartTrackers skips the rest), so the list is cut to
+  // those first (2026-12-08): otherwise its places went to calls it would skip, and "backfilling" overstated the reads.
+  // The stage at each call is read as the scan reads it; if that read fails the list stays as is — the scan still checks.
+  if (stages && stages.length) {
+    const at = await stagesAtCalls(admin, companyId, mine.map((r) => ({ id: String(r.id), startedAt: r.started_at })));
+    if (at === "failed") console.error(`[remote/trackers] backfill stage read failed company=${companyId}`);
+    else mine = mine.filter((r) => stageAllows({ stages }, at.get(String(r.id)) ?? null));
+  }
+  const calls = mine.slice(0, SMART_BACKFILL_CALLS).map((r) => String(r.id));
   after(async () => {
     for (const sessionId of calls) await scanSmartTrackers(sessionId, admin, { onlyTrackerId: id });
   });
@@ -283,7 +294,7 @@ export async function PATCH(req: NextRequest) {
       .eq("company_id", manager.companyId)
       .eq("draft", true)
       .eq("active", true)
-      .select("id, kind, starts_on, ends_on, channels")
+      .select("id, kind, starts_on, ends_on, channels, stages")
       .maybeSingle();
     if (pErr) {
       console.error(`[remote/trackers] publish failed: ${pErr.message}`);
@@ -291,7 +302,7 @@ export async function PATCH(req: NextRequest) {
     }
     if (!t) return NextResponse.json({ error: "That draft wasn't found (it may already be live or switched off)." }, { status: 404 });
     const backfilling =
-      t.kind === "smart" ? await queueSmartBackfill(req, admin, manager.companyId, body.id, (t.starts_on as string | null) ?? null, (t.ends_on as string | null) ?? null, (t.channels as string[] | null) ?? null) : 0;
+      t.kind === "smart" ? await queueSmartBackfill(req, admin, manager.companyId, body.id, (t.starts_on as string | null) ?? null, (t.ends_on as string | null) ?? null, (t.channels as string[] | null) ?? null, (t.stages as string[] | null) ?? null) : 0;
     return NextResponse.json({ id: body.id, draft: false, backfilling });
   }
   const { data, error } = await admin
