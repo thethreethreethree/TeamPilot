@@ -174,6 +174,7 @@ export async function sweepDeviceCopies(userId: string | null): Promise<void> {
     { clearCachedMacroMode },
     { clearReadMarks },
     { clearCachedPreferences },
+    { clearAllKept },
   ] = await Promise.all([
     import('@/lib/sync/cache'),
     import('@/lib/sync/coach-answers'),
@@ -187,6 +188,7 @@ export async function sweepDeviceCopies(userId: string | null): Promise<void> {
     import('@/lib/doors/macro-mode-store'),
     import('@/lib/chat/read-marks'),
     import('@/lib/preferences-store'),
+    import('@/lib/audio/kept-recordings'),
   ]);
 
   await Promise.allSettled([
@@ -204,6 +206,9 @@ export async function sweepDeviceCopies(userId: string | null): Promise<void> {
     // The CACHE of their preferences. Their unsent CHANGE to one is left alone
     // — it is the only copy and it belongs to them, like an unsent knock.
     clearCachedPreferences(userId),
+    // The phone's copies of SENT recordings (kept-recordings.ts). Copies: the server holds every one, so unlike an
+    // unsent recording they go without a warning — the next person on this phone must not hear these conversations.
+    clearAllKept(userId),
   ]);
 
   // In memory rather than on disk, so it is not swept with the caches above and

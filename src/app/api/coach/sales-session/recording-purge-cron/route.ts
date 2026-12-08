@@ -13,6 +13,8 @@ import { DEFAULT_RETENTION_DAYS, loadRetention, outsideRetention, ruleFor, TRANS
  * History: a 2-day age rule (removed 2026-08-26 because a rep who paused for 2 days had nothing left for a manager to
  * pull from), then each rep's last 20. 90 days keeps a quarter of coaching material even for an occasional rep. The
  * decision is retention.ts's `outsideRetention` — one pure, tested function.
+ * REVISED 2026-12-08 (founder picker "Keep all; upgrade storage"): with no company setting NOTHING is removed by age —
+ * this cron now acts only for companies that chose "keep the last N" or "transcripts only".
  *
  * Deletes the AUDIO asset + nulls audio_asset_url for sessions outside the window (recording_saved = false).
  * Transcript + scores are KEPT — we drop the recording bytes, not the analytics that feed the skill profile. Saved

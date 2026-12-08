@@ -17,7 +17,7 @@ import { DEFAULT_KEEP_PER_REP, DEFAULT_RETENTION_DAYS, KEEP_MAX, KEEP_MIN, parse
  * Saved recordings are never purged, whatever the window.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_APPLIED = `The retention setting is waiting on database migration 0284. Until then recordings are kept for ${DEFAULT_RETENTION_DAYS} days.`;
+const NOT_APPLIED = `The retention setting is waiting on database migration 0284. Until then ${DEFAULT_RETENTION_DAYS === null ? "every recording is kept" : `recordings are kept for ${DEFAULT_RETENTION_DAYS} days`}.`;
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-retention-read", windowMs: 60_000, max: 60 });

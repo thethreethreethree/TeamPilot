@@ -64,9 +64,10 @@ function harness(overrides: Partial<UploadDeps> = {}) {
     remove: (async () => {
       order.push('remove');
     }) as UploadDeps['remove'],
-    deleteFile: () => {
-      order.push('deleteFile');
-    },
+    keepCopy: (async () => {
+      order.push('keepCopy');
+      return true;
+    }) as UploadDeps['keepCopy'],
     // Return real-shaped values, not void: the fakes must satisfy the same
     // contract the flow does, or the test proves less than it appears to.
     enqueue: (async () => {
@@ -88,9 +89,9 @@ test('the file is deleted ONLY AFTER the server confirms it holds the recording'
 
   assert.equal(result.ok, true, 'the happy path did not complete');
   const confirm = order.indexOf('post:upload-recording');
-  const del = order.indexOf('deleteFile');
+  const del = order.indexOf('keepCopy');
   assert.ok(confirm !== -1, 'the confirming request was never made');
-  assert.ok(del !== -1, 'the local file was never cleaned up');
+  assert.ok(del !== -1, 'the file was never handed to the kept copies');
   assert.ok(
     confirm < del,
     `the phone deleted the only copy BEFORE the server confirmed it. Order was: ${order.join(' -> ')}`,
@@ -117,7 +118,7 @@ test('a confirm that FAILS leaves the recording on the phone', async () => {
 
   assert.equal(result.ok, false, 'a failed confirm was reported as success');
   assert.ok(
-    !order.includes('deleteFile'),
+    !order.includes('keepCopy'),
     `the recording was deleted after a FAILED confirm. Order was: ${order.join(' -> ')}`,
   );
   assert.ok(!order.includes('remove'), 'the queue entry was dropped after a failed confirm');
@@ -134,7 +135,7 @@ test('a failure while sending the bytes also leaves the recording alone', async 
   const result = await runUpload('rep-1', REC, { clientLabel: 'Mrs Diaz' }, deps);
 
   assert.equal(result.ok, false);
-  assert.ok(!order.includes('deleteFile'), 'the only copy was deleted after a storage failure');
+  assert.ok(!order.includes('keepCopy'), 'the only copy was deleted after a storage failure');
 });
 
 test('a recording whose file has already gone never reaches the network', async () => {

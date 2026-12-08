@@ -26,6 +26,7 @@ import { versionLine } from '@/lib/crash-log';
 
 import { useAuth } from '@/lib/auth-context';
 import { pendingBytes, countPending } from '@/lib/audio/recording-store';
+import { keptBytes, KEEP_DAYS } from '@/lib/audio/kept-recordings';
 import { cachedDetailBytes } from '@/lib/sync/session-detail-cache';
 import { listOutbox } from '@/lib/sync/outbox';
 import { signOutMessage, strandedAtSignOut, sweepDeviceCopies } from '@/lib/sign-out-flow';
@@ -67,6 +68,8 @@ export default function AccountScreen() {
   const stacked = useLargeText();
 
   const [recordingBytes, setRecordingBytes] = useState<number | null>(null);
+  // Sent recordings the phone keeps too (kept-recordings.ts, founder 2026-12-08): a COPY, reclaimable.
+  const [keptRecordingBytes, setKeptRecordingBytes] = useState<number | null>(null);
   const [transcriptBytes, setTranscriptBytes] = useState<number | null>(null);
   const [recordings, setRecordings] = useState<number | null>(null);
   const [writes, setWrites] = useState<number | null>(null);
@@ -80,6 +83,7 @@ export default function AccountScreen() {
   const load = useCallback(async () => {
     if (!userId) return;
     setRecordingBytes(await pendingBytes(userId).catch(() => null));
+    setKeptRecordingBytes(await keptBytes(userId).catch(() => null));
     // Synchronous and file-backed; wrapped anyway so a filesystem that refuses
     // to answer costs a dash rather than the whole screen.
     try {
@@ -327,6 +331,14 @@ export default function AccountScreen() {
                 } the only copy — sending is the only way to keep ${
                   recordings === 1 ? 'it' : 'them'
                 }.`}
+        </Text>
+        <Row
+          stacked={stacked}
+          label="Sent recordings kept here"
+          value={keptRecordingBytes === null ? '—' : mb(keptRecordingBytes)}
+        />
+        <Text className="mt-1 font-body text-sm leading-relaxed text-muted-foreground">
+          {`Copies of calls the server already has, so you can listen without signal. Each is kept ${KEEP_DAYS} days, and all of them are removed when you sign out.`}
         </Text>
 
         {recordings !== null && recordings > 0 ? (

@@ -33,9 +33,9 @@ beforeEach(() => {
 });
 
 describe("retention route", () => {
-  it("GET with no row: the D14 default — 90 days, no count — marked as default", async () => {
+  it("GET with no row: the default (D14 revised 2026-12-08: keep everything), no count, marked as default", async () => {
     vi.mocked(resolveApiAuth).mockResolvedValue(REP as never);
-    expect(await (await GET(get())).json()).toMatchObject({ keepLastPerRep: null, defaultDays: 90, defaultKeep: 20, isDefault: true, canManage: false });
+    expect(await (await GET(get())).json()).toMatchObject({ keepLastPerRep: null, defaultDays: null, defaultKeep: 20, isDefault: true, canManage: false });
   });
   it("GET returns the latest setting", async () => {
     vi.mocked(resolveApiAuth).mockResolvedValue(ADMIN as never);
@@ -65,7 +65,7 @@ describe("retention route", () => {
     expect(recordAudit).not.toHaveBeenCalled();
   });
 
-  // 0308 (2026-11-23): back to the standard 90 days is a row with no count.
+  // 0308 (2026-11-23): back to the standard (keep everything since 2026-12-08) is a row with no count.
   it("PUT { transcriptOnly: true }: appends a transcripts-only row with no count, audited", async () => {
     vi.mocked(resolveApiAuth).mockResolvedValue(ADMIN as never);
     const res = await PUT(put({ transcriptOnly: true, keepLastPerRep: 5 }));
@@ -84,7 +84,7 @@ describe("retention route", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ keepLastPerRep: null, transcriptOnly: false, isDefault: true });
     expect(db.inserts).toEqual([{ company_id: "co1", keep_last_per_rep: null, set_by: "u-ceo" }]);
-    expect(recordAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ meta: { useDefault: true, defaultDays: 90 } }));
+    expect(recordAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ meta: { useDefault: true, defaultDays: null } }));
   });
   it("PUT: only an explicit useDefault returns to the standard — a null or missing number is refused", async () => {
     vi.mocked(resolveApiAuth).mockResolvedValue(ADMIN as never);
@@ -102,7 +102,7 @@ describe("retention route", () => {
   it("GET: a latest row with no count reads as the default", async () => {
     vi.mocked(resolveApiAuth).mockResolvedValue(ADMIN as never);
     db.read = { data: [{ keep_last_per_rep: null, set_by: "u-ceo", created_at: "2026-11-23T00:00:00Z" }], error: null };
-    expect(await (await GET(get())).json()).toMatchObject({ keepLastPerRep: null, isDefault: true, defaultDays: 90 });
+    expect(await (await GET(get())).json()).toMatchObject({ keepLastPerRep: null, isDefault: true, defaultDays: null });
   });
 });
 

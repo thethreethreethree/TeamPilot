@@ -11,18 +11,48 @@
  * each time. The recordings screen already says when something cannot be sent —
  * this gives it the true reason instead of a network error it would retry.
  */
-import { sendPitch } from './pitch-upload';
+import type { sendPitch as SendPitch } from './pitch-upload';
 import { isPitchOutcome } from './pitch-outcome';
 import { autoTitle } from '@/lib/audio/auto-title';
 import type { UploadOutcome } from '@/lib/audio/upload';
-import type { PendingRecording } from '@/lib/audio/recording-store';
+import { removeRecording, updateRecording, type PendingRecording } from '@/lib/audio/recording-store';
+import { keepSentRecording } from '@/lib/audio/kept-recordings';
 import { uploadBlockedMessage } from '@/lib/blocked-state';
 import { checkRecordingIntegrity, integrityMessage } from '@/lib/audio/recording-integrity';
+
+/**
+ * What happens on the phone once the door-log route has the pitch (2026-12-08).
+ *
+ * THE BUG THIS CLOSES. A sent pitch was never marked sent: nothing here or in the
+ * sweep touched the queue on success, so the entry stayed "pending" and every
+ * sweep uploaded the same audio again. The route de-duplicates the knock and the
+ * pitch, so each repeat left a new, unreferenced file in storage (swept nightly)
+ * and spent the rep's data — and the phone kept saying the pitch was waiting.
+ * Now it is settled exactly as a session upload is: marked sent, the file moved to
+ * the phone's kept copies (founder 2026-12-08: 90 days on the phone too), then
+ * taken off the queue.
+ */
+export type PitchSendDeps = {
+  send: typeof SendPitch;
+  update: typeof updateRecording;
+  keepCopy: typeof keepSentRecording;
+  remove: typeof removeRecording;
+};
 
 export async function sendPitchRecording(
   rec: PendingRecording,
   meta: { clientLabel: string },
+  userId: string,
+  deps?: Partial<PitchSendDeps>,
 ): Promise<UploadOutcome> {
+  const d: PitchSendDeps = {
+    // Loaded on use: pitch-upload reaches the native Supabase client, and keeping it out of this module's imports
+    // is what lets the settle step below run under the test runner.
+    send: deps?.send ?? (async (input) => (await import('./pitch-upload')).sendPitch(input)),
+    update: deps?.update ?? updateRecording,
+    keepCopy: deps?.keepCopy ?? keepSentRecording,
+    remove: deps?.remove ?? removeRecording,
+  };
   if (!isPitchOutcome(rec.pitchOutcome)) {
     return {
       ok: false,
@@ -57,7 +87,7 @@ export async function sendPitchRecording(
     return { ok: false, reason: 'not-ready', message: integrityMessage(integrity.reason) };
   }
 
-  const result = await sendPitch({
+  const result = await d.send({
     fileUri: rec.fileUri,
     mimeType: rec.mimeType,
     sizeBytes: rec.sizeBytes,
@@ -84,7 +114,12 @@ export async function sendPitchRecording(
   });
 
   // No session id: a pitch is not a coaching session.
-  if (result.ok) return { ok: true, sessionId: null };
+  if (result.ok) {
+    await d.update(userId, rec.clientId, { status: 'uploaded', lastError: null });
+    await d.keepCopy(userId, rec, null);
+    await d.remove(userId, rec.clientId);
+    return { ok: true, sessionId: null };
+  }
   if (result.reason === 'needs-shim') {
     // Not "needs a change on the website that has not gone live yet", which is what this said until the door-log
     // route was actually checked rather than assumed. It accepts a phone token, so that sentence was promising a

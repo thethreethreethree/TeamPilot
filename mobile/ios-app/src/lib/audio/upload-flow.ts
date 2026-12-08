@@ -14,7 +14,8 @@
  * THE GUARANTEE, and everything here exists to keep it:
  *
  *     await deps.post(.../upload-recording)   the server confirms it has the file
- *     deps.deleteFile(rec.fileUri)            and ONLY then does the phone let go
+ *     deps.keepCopy(userId, rec, sessionId)   and ONLY then does the file leave the queue
+ *                                             (kept on the phone 90 days, kept-recordings.ts)
  *
  * Every side effect arrives through `deps`, so the whole sequence runs in a test
  * with no device, no network and no filesystem. `upload.ts` supplies the real
@@ -299,9 +300,11 @@ export async function runUpload(
       );
     }
 
-    // Only now is the phone no longer the only place this call exists.
+    // Only now is the phone no longer the only place this call exists. Its file
+    // moves to the kept copies (kept-recordings.ts, founder 2026-12-08: keep 90
+    // days on the phone too) rather than being deleted; that step never fails the send.
     await deps.update(userId, rec.clientId, { status: 'uploaded', lastError: null });
-    deps.deleteFile(rec.fileUri);
+    await deps.keepCopy(userId, rec, sessionId);
     await deps.remove(userId, rec.clientId);
 
     return { ok: true, sessionId };

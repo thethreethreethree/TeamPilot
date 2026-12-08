@@ -37,6 +37,17 @@ describe("retention on the Protection screen", () => {
     expect(screen.getByText(/the standard setting/i)).toBeTruthy();
   });
 
+  it("D14 revised 2026-12-08: with no setting and the keep-all default, says every recording's audio is kept", async () => {
+    serve({ ...BASE, defaultDays: null, keepLastPerRep: 7 });
+    render(<ProtectionSettings />);
+    expect(await screen.findByRole("button", { name: "Use the standard: keep everything" })).toBeTruthy();
+    cleanup();
+    serve({ ...BASE, defaultDays: null, keepLastPerRep: null });
+    render(<ProtectionSettings />);
+    expect(await screen.findByText(/every recording's audio is kept/i)).toBeTruthy();
+    expect(screen.queryByText(/audio is kept for/i)).toBeNull();
+  });
+
   it("with a company setting, says the last N per rep", async () => {
     serve({ ...BASE, isDefault: false, keepLastPerRep: 40 });
     render(<ProtectionSettings />);

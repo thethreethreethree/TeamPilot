@@ -95,6 +95,21 @@ afterEach(() => {
   library = {};
 });
 
+const purgeFakeTop = (rows: unknown[], removed: string[], updated: string[]) => ({
+  from: () => ({
+    select: () => ({
+      not: () => ({ eq: () => ({ order: () => chainOrder(async (from: number) => ({ data: from === 0 ? rows : [], error: null })) }) }),
+    }),
+    update: () => ({ eq: async (_c: string, val: string) => { updated.push(val); return { error: null }; } }),
+  }),
+  storage: {
+    from: () => ({
+      remove: async (paths: string[]) => { removed.push(...paths); return { error: null }; },
+      list: async () => ({ data: [], error: null }),
+    }),
+  },
+});
+
 describe("GET /api/coach/sales-session/recording-purge-cron", () => {
   it("503 when CRON_SECRET is unset — purge stays disabled until configured", async () => {
     delete process.env.CRON_SECRET;
@@ -116,10 +131,21 @@ describe("GET /api/coach/sales-session/recording-purge-cron", () => {
     expect(JSON.stringify(await res.json())).not.toContain("internal pg detail");
   });
 
-  it("D14 default (no setting): purges only audio older than 90 days, with its chunks", async () => {
-    // D14 decided 2026-11-23: 90 days, however many calls. 21 recordings, the oldest (s21) 91 days old → only s21 goes,
-    // with its chunk cleanup; s1..s20 are untouched.
+  it("D14 revised 2026-12-08 — the default keeps everything: no setting, 2000-day-old audio stays", async () => {
     process.env.CRON_SECRET = "s3cret";
+    const removed: string[] = [];
+    const updated: string[] = [];
+    setAdmin(purgeFakeTop(repRows(21, { oldestDaysAgo: 2000 }), removed, updated));
+    const body = await (await GET(req("Bearer s3cret"))).json();
+    expect(body.purged).toBe(0);
+    expect(body.defaultRetentionDays).toBeNull();
+    expect(removed).toEqual([]);
+    expect(updated).toEqual([]);
+  });
+
+  it("a company's 'last 20' purges the 21st, with its chunks (the purge mechanics)", async () => {
+    process.env.CRON_SECRET = "s3cret";
+    retention = { rows: [{ id: 1, company_id: "co1", keep_last_per_rep: 20 }] };
     const removed: string[] = [];
     const listed: string[] = [];
     const updated: string[] = [];
@@ -143,8 +169,7 @@ describe("GET /api/coach/sales-session/recording-purge-cron", () => {
       },
     });
     const body = await (await GET(req("Bearer s3cret"))).json();
-    expect(body.purged).toBe(1); // exactly the one older than 90 days
-    expect(body.defaultRetentionDays).toBe(90);
+    expect(body.purged).toBe(1); // exactly the one beyond the company's 20
     expect(removed).toContain("co1/s21/recording.webm"); // the OLDEST recording, not the recent ones
     expect(listed).toContain("co1/s21/chunks"); // its chunks cleaned up
     expect(updated).toEqual(["s21"]); // ONLY s21 nulled — s1..s20 (the kept window) are untouched
@@ -212,14 +237,14 @@ describe("GET /api/coach/sales-session/recording-purge-cron", () => {
     expect(updated).toEqual([]);
   });
 
-  it("before 0284 is applied (no table) the D14 default of 90 days applies, and the response says so", async () => {
+  it("before 0284 is applied (no table) the default (keep everything) applies, and the response says so", async () => {
     process.env.CRON_SECRET = "s3cret";
     retention = { missing: true };
     const removed: string[] = [];
     const updated: string[] = [];
     setAdmin(purgeFake(repRows(21, { oldestDaysAgo: 120 }), removed, updated));
     const body = await (await GET(req("Bearer s3cret"))).json();
-    expect(body.purged).toBe(1);
+    expect(body.purged).toBe(0);
     expect(body.retentionTable).toBe("not_applied");
   });
 
@@ -229,7 +254,8 @@ describe("GET /api/coach/sales-session/recording-purge-cron", () => {
     // that would leave the audio PII alive forever while the run reports retention ran). No storage/update
     // mock is needed — a malformed row is skipped before either call.
     process.env.CRON_SECRET = "s3cret";
-    // 21 recordings; the OLDEST (s21, past the 90-day default) carries a full-URL pointer this cron can't verify.
+    retention = { rows: [{ id: 1, company_id: "co1", keep_last_per_rep: 20 }] };
+    // 21 recordings; the OLDEST (s21, past the company's 20) carries a full-URL pointer this cron can't verify.
     setAdmin(adminRead({ data: repRows(21, { malformedOldest: true, oldestDaysAgo: 100 }) }));
     const res = await GET(req("Bearer s3cret"));
     expect(res.status).toBe(200);
@@ -283,6 +309,7 @@ describe("GET /api/coach/sales-session/recording-purge-cron", () => {
 describe("library calls keep their recording", () => {
   const purgeOldest = async () => {
     process.env.CRON_SECRET = "s3cret";
+    retention = { rows: [{ id: 1, company_id: "co1", keep_last_per_rep: 20 }] };
     const updated: string[] = [];
     const rows = repRows(21, { oldestDaysAgo: 91 });
     setAdmin({

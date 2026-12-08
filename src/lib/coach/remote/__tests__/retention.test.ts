@@ -2,11 +2,11 @@ import { describe, it, expect } from "vitest";
 import { DEFAULT_KEEP_PER_REP, DEFAULT_RETENTION_DAYS, latestPerCompany, loadRetention, outsideRetention, parseKeep, ruleFor } from "../retention";
 
 describe("retention (0284, D14)", () => {
-  it("the default is 90 days (D14 decided 2026-11-23); 20 is only where the 'last N' box starts", () => {
-    expect(DEFAULT_RETENTION_DAYS).toBe(90);
+  it("the default keeps every recording (D14 revised 2026-12-08); 20 is only where the 'last N' box starts", () => {
+    expect(DEFAULT_RETENTION_DAYS).toBeNull();
     expect(DEFAULT_KEEP_PER_REP).toBe(20);
-    expect(ruleFor(new Map(), "co1")).toEqual({ kind: "days", days: 90 });
-    expect(ruleFor(new Map(), null)).toEqual({ kind: "days", days: 90 });
+    expect(ruleFor(new Map(), "co1")).toEqual({ kind: "all" });
+    expect(ruleFor(new Map(), null)).toEqual({ kind: "all" });
   });
   it("the latest row per company wins, in any order", () => {
     const m = latestPerCompany([
@@ -17,7 +17,7 @@ describe("retention (0284, D14)", () => {
     ]);
     expect(ruleFor(m, "a")).toEqual({ kind: "count", keepPerRep: 9 });
     expect(ruleFor(m, "b")).toEqual({ kind: "count", keepPerRep: 70 });
-    expect(ruleFor(m, "c")).toEqual({ kind: "days", days: 90 });
+    expect(ruleFor(m, "c")).toEqual({ kind: "all" });
   });
   it("accepts whole numbers 1-1000 only", () => {
     for (const ok of [1, 20, 1000, "35"]) expect(parseKeep(ok)).not.toBeNull();
@@ -51,13 +51,14 @@ describe("retention (0284, D14)", () => {
     const row = (id: string, company: string | null, agent: string | null, daysAgo: number) =>
       ({ id, company_id: company, agent_id: agent, created_at: ago(daysAgo) });
 
-    it("default: older than 90 days goes, however few calls the rep has; anything newer stays, however many", () => {
+    it("default: nothing goes, however old (founder 2026-12-08: keep all recordings online)", () => {
       const rows = [
-        ...Array.from({ length: 40 }, (_, i) => row(`new${i}`, "co1", "rep-1", i)), // 40 recent calls: all stay
+        ...Array.from({ length: 40 }, (_, i) => row(`new${i}`, "co1", "rep-1", i)),
         row("edge", "co1", "rep-2", 89.9),
-        row("old", "co1", "rep-2", 90.1), // rep-2's only old call: goes even though rep-2 has 2 calls
+        row("old", "co1", "rep-2", 90.1),
+        row("ancient", "co1", "rep-2", 2000),
       ];
-      expect(outsideRetention(rows, new Map(), NOW).map((r) => r.id)).toEqual(["old"]);
+      expect(outsideRetention(rows, new Map(), NOW)).toEqual([]);
     });
 
     it("a company's own 'last N' counts per rep, newest-first, and ignores age", () => {
@@ -69,14 +70,14 @@ describe("retention (0284, D14)", () => {
       expect(outsideRetention(rows, settings, NOW).map((r) => r.id)).toEqual(["b3", "a3"]);
     });
 
-    it("a latest row with NO count (0308, back to the standard) is the 90-day default again", () => {
+    it("a latest row with NO count (0308, back to the standard) is the keep-all default again", () => {
       const settings = latestPerCompany([
         { id: 1, company_id: "co3", keep_last_per_rep: 1 },
         { id: 2, company_id: "co3", keep_last_per_rep: null },
       ]);
-      expect(ruleFor(settings, "co3")).toEqual({ kind: "days", days: 90 });
+      expect(ruleFor(settings, "co3")).toEqual({ kind: "all" });
       const rows = [row("x1", "co3", "r", 1), row("x2", "co3", "r", 2), row("x3", "co3", "r", 95)];
-      expect(outsideRetention(rows, settings, NOW).map((r) => r.id)).toEqual(["x3"]);
+      expect(outsideRetention(rows, settings, NOW)).toEqual([]);
     });
 
     it("transcripts only (0314): a finished call goes 24h after it is KNOWN to be transcribed; unknown keeps the audio", () => {
@@ -97,13 +98,13 @@ describe("retention (0284, D14)", () => {
         { id: 1, company_id: "co1", keep_last_per_rep: null, transcript_only: true },
         { id: 2, company_id: "co1", keep_last_per_rep: null, transcript_only: false },
       ]);
-      expect(ruleFor(settings, "co1")).toEqual({ kind: "days", days: 90 });
+      expect(ruleFor(settings, "co1")).toEqual({ kind: "all" });
     });
 
     it("two companies, two rules, in one pass", () => {
       const settings = latestPerCompany([{ id: 1, company_id: "counted", keep_last_per_rep: 1 }]);
       const rows = [row("c1", "counted", "r1", 1), row("c2", "counted", "r1", 2), row("d1", "dflt", "r2", 200), row("d2", "dflt", "r2", 3)];
-      expect(outsideRetention(rows, settings, NOW).map((r) => r.id)).toEqual(["c2", "d1"]);
+      expect(outsideRetention(rows, settings, NOW).map((r) => r.id)).toEqual(["c2"]);
     });
   });
 });

@@ -64,7 +64,7 @@ export type Sender = (
 const defaultSender: Sender = async (userId, rec, meta) => {
   if (uploaderFor(rec) === 'door-log') {
     const { sendPitchRecording } = await import('@/lib/doors/pitch-send');
-    return sendPitchRecording(rec, meta);
+    return sendPitchRecording(rec, meta, userId);
   }
   const { uploadRecording } = await import('./upload');
   return uploadRecording(userId, rec, meta);

@@ -943,6 +943,16 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       measured 2026-12-08 (production, read-only, sizes only; ahead of the Blitz/expo): /api/health 53.6%; assets-v1 holds
       680 files, 549 MB, average 0.81 MB, 90th percentile 1.70 MB. About 475 MB is left: roughly 580 recordings at the
       average or 280 at the 90th percentile [INFERRED]. One event fits; sustained door volume still needs the decision.
+      DECIDED 2026-12-08 (founder picker "Keep all; upgrade storage"): every recording stays online — the purge cron's
+      default no longer removes audio by age (D14 revised; retention.ts DEFAULT_RETENTION_DAYS = null). That makes this
+      row MORE urgent: nothing frees space on its own now. Founder action: move the project to a paid storage tier, then
+      set SUPABASE_STORAGE_QUOTA_BYTES on Vercel so /api/health measures against the real limit.
+- [ ] 2026-12-08 · phone-copy · kept recordings on phones are outside a legal erasure (§3.1.1) until they leave the phone
+      why-unresolved: founder picker 2026-12-08 "Keep 90 days" — the phone keeps a sent recording 90 days; the server cannot reach a phone
+      bound: 90 days from recording, deleted at sign-out, the rep can remove it, and a live read of a session whose audio
+      the server no longer holds removes the phone copy (kept-recordings.ts forgetKeptForSession). A pitch has no session
+      to read, so an erased pitch's phone copy lives out its 90 days.
+      next-action: a phone-side erasure check for pitches (list erased ids on sign-in) if erasure requests for door pitches appear
 - [x] 2026-12-06 · F9.13 · RESOLVED 2026-12-07 (docs/tbc/2026-12-07-clip-download; founder picker: Vercel route + ffmpeg): GET /api/coach/remote/[id]/download?kind=clip cuts a marked clip to MP3 with the bundled ffmpeg; the call page has "Download clip" for managers. Original: clip download needs a server audio cutter: cutting in the browser would decode a whole call (about 230 MB for an hour [INFERRED]).
       why-unresolved: an infrastructure choice (a server-side cutter), not a code change
       next-action: pick where the cutter runs, then build the clip route on it

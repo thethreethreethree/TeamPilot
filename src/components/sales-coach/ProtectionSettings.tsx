@@ -24,7 +24,7 @@ import { VocabularySettings } from "@/components/remote-sales/VocabularySettings
  *     deal.stage_changed (pipeline deals, 0445) and the rest of WEBHOOK_EVENTS to the company's own https address,
  *     signed with that endpoint's secret.
  */
-type Retention = { keepLastPerRep: number | null; transcriptOnly?: boolean; graceHours?: number; isDefault: boolean; defaultKeep: number; defaultDays: number; min: number; max: number; canManage: boolean; notReady?: string };
+type Retention = { keepLastPerRep: number | null; transcriptOnly?: boolean; graceHours?: number; isDefault: boolean; defaultKeep: number; defaultDays: number | null; min: number; max: number; canManage: boolean; notReady?: string };
 type AuditRow = { id: number; at: string; action: string; actorName: string | null; objectType: string; objectId: string; meta: Record<string, unknown> };
 
 const ACTION_WORDS: Record<string, string> = {
@@ -61,7 +61,7 @@ function detail(r: AuditRow): string {
   switch (r.action) {
     case "retention.set":
       if (m.transcriptOnly) return "Keep transcripts only (audio removed after transcription)";
-      return m.useDefault ? `Back to the standard ${String(m.defaultDays ?? 90)} days` : `Keep the last ${String(m.keepLastPerRep)} per rep`;
+      return m.useDefault ? (m.defaultDays == null ? "Back to the standard: keep everything" : `Back to the standard ${String(m.defaultDays)} days`) : `Keep the last ${String(m.keepLastPerRep)} per rep`;
     case "vocabulary.set":
       return Number(m.count) ? `${String(m.count)} term${m.count === 1 ? "" : "s"}` : "Turned off";
     case "recording.trim":
@@ -186,7 +186,11 @@ export function ProtectionSettings() {
                 </>
               ) : ret.keepLastPerRep === null ? (
                 <>
-                  Now: audio is kept for <span className="font-semibold tabular-nums">{ret.defaultDays}</span> days
+                  {ret.defaultDays === null ? (
+                    <>Now: <span className="font-semibold">every recording&apos;s audio is kept</span></>
+                  ) : (
+                    <>Now: audio is kept for <span className="font-semibold tabular-nums">{ret.defaultDays}</span> days</>
+                  )}
                   <span className="text-muted"> (the standard setting)</span>
                 </>
               ) : (
@@ -216,7 +220,7 @@ export function ProtectionSettings() {
                 {(ret.keepLastPerRep !== null || ret.transcriptOnly) && (
                   <button type="button" disabled={saving} onClick={() => void save(true)}
                     className="rounded-lg border border-default px-3 py-1.5 text-xs text-primary hover:bg-base disabled:opacity-50">
-                    Use the standard {ret.defaultDays} days
+                    {ret.defaultDays === null ? "Use the standard: keep everything" : `Use the standard ${ret.defaultDays} days`}
                   </button>
                 )}
               </div>

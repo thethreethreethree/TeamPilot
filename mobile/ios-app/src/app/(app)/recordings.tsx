@@ -33,6 +33,7 @@ import { autoTitle, filedAs, isAutoTitled } from '@/lib/audio/auto-title';
 import { sendability } from '@/lib/audio/recording-budget';
 import { RECORDING_AVAILABLE } from '@/lib/audio/module';
 import { RecordingPlayer } from '@/components/recording-player';
+import { KEEP_DAYS, deleteKept, listKept, type KeptRecording } from '@/lib/audio/kept-recordings';
 import * as Sharing from 'expo-sharing';
 import { uploadRecording } from '@/lib/audio/upload';
 import {
@@ -77,6 +78,8 @@ export default function RecordingsScreen() {
   const userId = user?.id ?? null;
 
   const [rows, setRows] = useState<PendingRecording[] | null>(null);
+  // Sent recordings the phone keeps too (founder 2026-12-08: 90 days, kept-recordings.ts).
+  const [kept, setKept] = useState<KeptRecording[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [sendingAll, setSendingAll] = useState(false);
 
@@ -115,9 +118,12 @@ export default function RecordingsScreen() {
   const load = useCallback(async () => {
     if (!userId) {
       setRows([]);
+      setKept([]);
       return;
     }
-    setRows(await listRecordings(userId));
+    const [queued, sent] = await Promise.all([listRecordings(userId), listKept(userId)]);
+    setRows(queued);
+    setKept(sent);
   }, [userId]);
 
   useFocusEffect(
@@ -226,7 +232,7 @@ export default function RecordingsScreen() {
           uploaderFor(rec) === 'door-log'
             ? await (await import('@/lib/doors/pitch-send')).sendPitchRecording(rec, {
                 clientLabel: label,
-              })
+              }, userId)
             : await uploadRecording(userId, rec, { clientLabel: label });
         await load();
         if (result.ok) {
@@ -427,7 +433,7 @@ If you want to keep it, use "Save a copy" first.`,
             </Text>
             <Text className="font-body text-base leading-relaxed text-muted-foreground">
               Recordings appear here after you record a call, and stay until they
-              have reached the server.
+              have reached the server.{kept.length ? ' Sent ones are kept below.' : ''}
             </Text>
             <Pressable
               onPress={() => router.push('/(app)/record')}
@@ -438,6 +444,45 @@ If you want to keep it, use "Save a copy" first.`,
               <Text className="font-strong text-base text-primary-foreground">Record a call</Text>
             </Pressable>
           </View>
+        }
+        ListFooterComponent={
+          kept.length ? (
+            <View className="mt-8">
+              <Text accessibilityRole="header" className="font-heading text-lg text-foreground">
+                Sent, and saved on this phone
+              </Text>
+              <Text className="mt-1 font-body text-sm leading-relaxed text-muted-foreground">
+                {kept.length} {kept.length === 1 ? 'recording is' : 'recordings are'} on the server and on this phone,
+                using {megabytes(kept.reduce((s, k) => s + (k.sizeBytes || 0), 0))}. The phone keeps each one for{' '}
+                {KEEP_DAYS} days and removes them all when you sign out; the server keeps its copy.
+              </Text>
+              {kept.map((k) => (
+                <KeptRow
+                  key={k.clientId}
+                  rec={k}
+                  canPlay={focused}
+                  onDelete={() =>
+                    Alert.alert(
+                      'Remove it from this phone?',
+                      'The server keeps its copy. Only the copy on this phone goes.',
+                      [
+                        { text: 'Keep it', style: 'cancel' },
+                        {
+                          text: 'Remove',
+                          style: 'destructive',
+                          onPress: async () => {
+                            if (!userId) return;
+                            await deleteKept(userId, k.clientId);
+                            await load();
+                          },
+                        },
+                      ],
+                    )
+                  }
+                />
+              ))}
+            </View>
+          ) : null
         }
         renderItem={({ item }) => (
           <Row
@@ -457,6 +502,43 @@ If you want to keep it, use "Save a copy" first.`,
         )}
       />
     </SafeAreaView>
+  );
+}
+
+/** One sent recording the phone still holds: listen with no signal, or remove the phone's copy. */
+function KeptRow({ rec, canPlay, onDelete }: { rec: KeptRecording; canPlay: boolean; onDelete: () => void }) {
+  const [listening, setListening] = useState(false);
+  return (
+    <View className="mt-4 border-t border-border pt-4">
+      <Text className="font-emphasis text-base text-foreground">
+        {rec.label?.trim() || (rec.kind === 'pitch' ? 'Door pitch' : 'Call')} · {spokenLength(rec.durationMs)}
+      </Text>
+      <Text className="mt-1 font-body text-sm text-muted-foreground">
+        {shortDate(rec.recordedAt)} at {clockTime(rec.recordedAt)} · {megabytes(rec.sizeBytes)} · Sent
+      </Text>
+      {RECORDING_AVAILABLE ? (
+        listening && canPlay ? (
+          <RecordingPlayer fileUri={rec.fileUri} />
+        ) : (
+          <Pressable
+            onPress={() => setListening(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Listen to this recording from the phone"
+            className="mt-3 min-h-7 items-center justify-center rounded-md border border-border-control px-5 py-3 active:opacity-70"
+          >
+            <Text className="font-emphasis text-base text-foreground">Listen</Text>
+          </Pressable>
+        )
+      ) : null}
+      <Pressable
+        onPress={onDelete}
+        accessibilityRole="button"
+        accessibilityLabel="Remove this recording from the phone; the server keeps its copy"
+        className="mt-2 min-h-7 justify-center self-start px-1"
+      >
+        <Text className="font-body text-sm text-muted-foreground underline">Remove from this phone</Text>
+      </Pressable>
+    </View>
   );
 }
 

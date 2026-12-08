@@ -14,7 +14,13 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
  * the screen promises and what the cron deletes cannot drift. A setting is a row; the latest row per company is
  * current (§3.1: a change never overwrites).
  */
-export const DEFAULT_RETENTION_DAYS = 90;
+/**
+ * D14 REVISED 2026-12-08 (founder picker "Keep all; upgrade storage"): with no company setting, NO audio is removed by
+ * age — every recording stays online. null = keep all. The 90-day rule above is history: it removed audio the founder
+ * now wants kept, and a removal cannot be undone, so it stopped before the storage upgrade rather than after.
+ * Storage growth is watched by /api/health (fileStorage level) and the upgrade is a founder action (OPEN.md storage).
+ */
+export const DEFAULT_RETENTION_DAYS: number | null = null;
 /** The number a company's "keep the last N" box starts at when it has no setting. Not a rule by itself any more. */
 export const DEFAULT_KEEP_PER_REP = 20;
 export const KEEP_MIN = 1;
@@ -43,14 +49,15 @@ export function latestPerCompany(rows: Row[]): Map<string, Row> {
   return out;
 }
 
-export type RetentionRule = { kind: "count"; keepPerRep: number } | { kind: "days"; days: number } | { kind: "transcript_only"; graceHours: number };
+export type RetentionRule = { kind: "count"; keepPerRep: number } | { kind: "days"; days: number } | { kind: "transcript_only"; graceHours: number } | { kind: "all" };
 
 /** The rule for one company: "transcripts only" or its own "last N per rep" if it set one, else the 90-day default. Pure. */
 export function ruleFor(settings: Map<string, Row>, companyId: string | null): RetentionRule {
   const row = companyId ? settings.get(companyId) : undefined;
   if (row?.transcript_only === true) return { kind: "transcript_only", graceHours: TRANSCRIPT_ONLY_GRACE_HOURS };
   const keep = row?.keep_last_per_rep;
-  return keep != null ? { kind: "count", keepPerRep: keep } : { kind: "days", days: DEFAULT_RETENTION_DAYS };
+  if (keep != null) return { kind: "count", keepPerRep: keep };
+  return DEFAULT_RETENTION_DAYS === null ? { kind: "all" } : { kind: "days", days: DEFAULT_RETENTION_DAYS };
 }
 
 /**
@@ -66,6 +73,7 @@ export function outsideRetention<T extends { company_id: string | null; agent_id
   const out: T[] = [];
   for (const row of rows) {
     const rule = ruleFor(settings, row.company_id);
+    if (rule.kind === "all") continue; // the default since 2026-12-08: every recording stays online
     if (rule.kind === "transcript_only") {
       // Only a finished call whose transcript is KNOWN to exist (hasTranscript === true): an unknown answer keeps the
       // audio — removing it before transcription would lose the call entirely.

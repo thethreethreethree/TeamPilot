@@ -44,7 +44,8 @@ import { File } from 'expo-file-system';
 import { coachPost } from '@/lib/coach-api';
 import { runUpload } from './upload-flow';
 import { supabase } from '@/lib/supabase';
-import { deleteRecordingFile, recordingFileExists } from './capture';
+import { recordingFileExists } from './capture';
+import { keepSentRecording } from './kept-recordings';
 import {
   removeRecording,
   updateRecording,
@@ -116,7 +117,8 @@ export type CallContext = 'in_person' | 'video';
 export type UploadDeps = {
   post: typeof coachPost;
   fileExists: (uri: string) => boolean;
-  deleteFile: (uri: string) => void;
+  /** After the server confirmed: move the file to the phone's kept copies (never throws). */
+  keepCopy: (userId: string, rec: PendingRecording, sessionId: string | null) => Promise<boolean>;
   readBytes: (uri: string) => Promise<ArrayBuffer>;
   uploadToStorage: (
     bucket: string,
@@ -137,7 +139,7 @@ export type UploadDeps = {
 export const REAL_UPLOAD_DEPS: UploadDeps = {
   post: coachPost,
   fileExists: recordingFileExists,
-  deleteFile: deleteRecordingFile,
+  keepCopy: keepSentRecording,
   readBytes: (uri) => new File(uri).arrayBuffer(),
   uploadToStorage: (bucket, storagePath, token, bytes, contentType) =>
     supabase.storage.from(bucket).uploadToSignedUrl(storagePath, token, bytes, { contentType }),

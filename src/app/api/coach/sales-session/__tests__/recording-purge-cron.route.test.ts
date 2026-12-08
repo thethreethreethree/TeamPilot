@@ -57,7 +57,14 @@ function adminWith(rows: unknown[], opts: { removeError?: { message: string } } 
   none.order = () => none;
   none.range = () => Promise.resolve({ data: [], error: null });
   const admin = {
-    from: (table?: string) => (table === "library_items" || table === "library_item_removals" ? none : b),
+    // Since 2026-12-08 the default keeps every recording (D14 revised), so these mechanics run under a company that
+    // chose "keep the last 20": s21, the oldest, is the one beyond it.
+    from: (table?: string) =>
+      table === "library_items" || table === "library_item_removals"
+        ? none
+        : table === "company_recording_settings"
+          ? { select: () => ({ order: () => ({ range: (from: number) => Promise.resolve({ data: from === 0 ? [{ id: 1, company_id: "company", keep_last_per_rep: 20 }] : [], error: null }) }) }) }
+          : b,
     storage: {
       from: () => ({
         remove: (paths: string[]) => {
@@ -96,7 +103,7 @@ describe("recording-purge-cron — auth gate", () => {
 describe("recording-purge-cron — malformed-pointer guard (false-ok prevention)", () => {
   it("REFUSES to purge a row whose audio_asset_url isn't a recognized bucket path", async () => {
     process.env.CRON_SECRET = "s3cret";
-    // The OLDEST (s21, past the 90-day default) has an unrecognized pointer — the guard must refuse it.
+    // The OLDEST (s21, beyond the company's 20) has an unrecognized pointer — the guard must refuse it.
     const { admin, removeCalls } = adminWith(repRows(21, { malformedOldest: true }));
     vi.mocked(createAdminClient).mockReturnValue(admin as never);
     const json = await (await GET(reqWith("Bearer s3cret"))).json();
@@ -107,7 +114,7 @@ describe("recording-purge-cron — malformed-pointer guard (false-ok prevention)
 
   it("purges a well-formed bucket-relative pointer: removes the bytes, then nulls the pointer", async () => {
     process.env.CRON_SECRET = "s3cret";
-    // 21 recordings; s21 (oldest, past the 90-day default) is well-formed → its bytes removed, pointer nulled.
+    // 21 recordings; s21 (oldest, beyond the company's 20) is well-formed → its bytes removed, pointer nulled.
     const { admin, removeCalls } = adminWith(repRows(21));
     vi.mocked(createAdminClient).mockReturnValue(admin as never);
     const json = await (await GET(reqWith("Bearer s3cret"))).json();

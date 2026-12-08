@@ -69,6 +69,7 @@ import { CallComments } from '@/components/call-comments';
 import { CallBriefCard } from '@/components/call-brief-card';
 import { RECORDING_AVAILABLE } from '@/lib/audio/module';
 import { signedRecordingUrl } from '@/lib/sync/recording-url';
+import { forgetKeptForSession, keptCopyForSession } from '@/lib/audio/kept-recordings';
 import {
   clearPendingAttribution,
   readPendingAttribution,
@@ -116,7 +117,7 @@ type Row =
    * to HEAR the objection should not have to scroll a transcript to find the
    * control that plays it.
    */
-  | { kind: 'audio'; assetUrl: string; nowPlaying: NowPlaying }
+  | { kind: 'audio'; sessionId: string; assetUrl: string; nowPlaying: NowPlaying }
   /** The manager's comments on the call (Gong F30.7), under the recording they point into. */
   | { kind: 'comments'; sessionId: string }
   /** The call brief — highlights, next steps, next meeting (Gong F30.7 AI insights); read only, never generated here. */
@@ -359,6 +360,9 @@ export default function SessionScreen() {
       // No user id means no scope to cache under, and an unscoped copy is the
       // one thing this store must never write.
       if (userId) writeCachedDetail(userId, id, { session, segments, cues });
+      // The server no longer holds the audio (an erasure, §3.1.1): the phone's kept copy goes with it. Only on this
+      // live read — a cached copy says nothing about what the server holds now.
+      if (userId && !session.audio_asset_url && session.ended_at) void forgetKeptForSession(userId, id).catch(() => undefined);
       setError(null);
     } catch (e) {
       // Falling back to a copy the rep already has beats an error screen. It is
@@ -1289,7 +1293,7 @@ function RowView({
   // Says plainly that this is a saved copy and when it was taken. A rep deciding
   // whether the coach cued them needs to know they are looking at yesterday.
   if (row.kind === 'audio') {
-    return <SessionAudio assetUrl={row.assetUrl} nowPlaying={row.nowPlaying} />;
+    return <SessionAudio sessionId={row.sessionId} assetUrl={row.assetUrl} nowPlaying={row.nowPlaying} />;
   }
 
   if (row.kind === 'comments') {
@@ -1444,6 +1448,7 @@ function buildRows(
   if (session.audio_asset_url) {
     built.push({
       kind: 'audio',
+      sessionId: session.id,
       assetUrl: session.audio_asset_url,
       nowPlaying: nowPlayingFor({ clientLabel: session.client_label ?? null, startedAt: session.started_at ?? null }, shortDate),
     });
@@ -1584,11 +1589,22 @@ function buildRows(
  * says exactly that. A rep who reads "could not play" and concludes their
  * recording is gone has been told something false by omission.
  */
-function SessionAudio({ assetUrl, nowPlaying }: { assetUrl: string; nowPlaying: NowPlaying }) {
+function SessionAudio({ sessionId, assetUrl, nowPlaying }: { sessionId: string; assetUrl: string; nowPlaying: NowPlaying }) {
   // Its own reading: this is a separate component from the screen above.
   const online = useOnline();
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
   const [uri, setUri] = useState<string | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle');
+  // The phone's own copy (kept-recordings.ts, 90 days): plays with no signal and no link to sign.
+  const [local, setLocal] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (userId) void keptCopyForSession(userId, sessionId).then((u) => live && setLocal(u)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [userId, sessionId]);
 
   if (!RECORDING_AVAILABLE) return null;
 
@@ -1598,6 +1614,10 @@ function SessionAudio({ assetUrl, nowPlaying }: { assetUrl: string; nowPlaying: 
     <View className="mt-4">
       <Pressable
         onPress={async () => {
+          if (local) {
+            setUri(local);
+            return;
+          }
           setState('loading');
           const signed = await signedRecordingUrl(assetUrl);
           if (signed) {
@@ -1614,7 +1634,7 @@ function SessionAudio({ assetUrl, nowPlaying }: { assetUrl: string; nowPlaying: 
         className="min-h-7 items-center justify-center rounded-md border border-border-control px-5 py-3 disabled:opacity-50 active:opacity-70"
       >
         <Text className="font-emphasis text-base text-foreground">
-          {state === 'loading' ? 'Getting the recording…' : 'Listen to this call'}
+          {state === 'loading' ? 'Getting the recording…' : local ? 'Listen to this call (saved on this phone)' : 'Listen to this call'}
         </Text>
       </Pressable>
 
