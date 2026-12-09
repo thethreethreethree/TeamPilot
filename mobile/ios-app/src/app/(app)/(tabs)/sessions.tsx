@@ -17,6 +17,7 @@
  * content count as dozens per rep, so a flat scroll is the wrong shape — a rep
  * looking for "the one from Tuesday" is looking for a day, not an index.
  */
+import { takeSessionsStale } from '@/lib/sessions-stale';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -246,7 +247,8 @@ export default function SessionsScreen() {
   useFocusEffect(
     useCallback(() => {
       countWaiting();
-      if (Date.now() - lastLoad.current >= REFETCH_AFTER_MS) void load();
+      // A call changed on its own screen is re-read at once, whatever the floor says (sessions-stale.ts).
+      if (takeSessionsStale() || Date.now() - lastLoad.current >= REFETCH_AFTER_MS) void load();
     }, [countWaiting, load]),
   );
 

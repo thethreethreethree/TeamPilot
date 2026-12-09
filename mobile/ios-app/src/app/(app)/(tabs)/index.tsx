@@ -82,7 +82,10 @@ export default function HomeScreen() {
     const knocks = await listKnocks(userId).catch(() => []);
     const counts = countByOutcome(knocks, today);
     setDoorsWaiting({
-      total: Object.values(counts).reduce((a, b) => a + b, 0),
+      // EVERY day's unsent doors, not only today's (2026-12-10): the sentence below is the only warning a rep gets
+      // that doors are stuck on the phone, and yesterday's stuck doors are exactly the ones that need it. Undone doors
+      // are not doors (same rule as countByOutcome). sold/goBack stay today's — they are today's figures.
+      total: knocks.filter((k) => !k.undone).length,
       sold: counts.sold,
       goBack: counts.go_back,
     });

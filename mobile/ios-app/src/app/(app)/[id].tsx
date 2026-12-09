@@ -9,6 +9,7 @@
  * Transcript and cues are APPEND-ONLY on the server. This screen reads; it never
  * assumes it can edit history.
  */
+import { markSessionsStale } from '@/lib/sessions-stale';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -171,7 +172,8 @@ type Row =
    */
   | { kind: 'segment'; segment: TranscriptSegment; startsTurn: boolean }
   | { kind: 'cue'; cue: CoachingCue }
-  | { kind: 'note'; text: string };
+  /** `pendingTranscript`: the "still being turned into a transcript" note, which must not outlive the wait. */
+  | { kind: 'note'; text: string; pendingTranscript?: boolean };
 
 export default function SessionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -511,6 +513,7 @@ export default function SessionScreen() {
       }
       try {
         await coachPatch(`/api/coach/sales-session/${id}`, { clientLabel });
+        markSessionsStale();
         await resumeSendingAfterManualWrite();
         lastLoad.current = 0;
         await load();
@@ -545,6 +548,7 @@ export default function SessionScreen() {
           outcome,
           ...(dealValue !== undefined ? { dealValue } : {}),
         });
+        markSessionsStale();
         await resumeSendingAfterManualWrite();
         lastLoad.current = 0;
         await load();
@@ -1108,7 +1112,16 @@ export default function SessionScreen() {
               // the sweep sets when the server is refusing these outright, which
               // is the point: a button that pretends to retry an impossible
               // request teaches a rep to keep pressing it.
-              await runOutbox(userId, { force: true });
+              const r = await runOutbox(userId, { force: true });
+              // Said, not silent (2026-12-10): a press that did nothing read as a broken button.
+              if (r.skipped && r.reason === 'stopped') {
+                setNotice('The server turned the last send down, so these are held here. The app tries again on its own within ten minutes.');
+              } else if (r.skipped && r.reason === 'already-running') {
+                setNotice('Already sending. This updates when it finishes.');
+              } else if (!r.skipped && r.attempted > 0 && r.sent === 0) {
+                setNotice('That did not send, so it is still held on this phone.');
+              }
+              if (r.sent > 0) markSessionsStale();
               await refreshQueued();
               lastLoad.current = 0;
               await load();
@@ -1187,7 +1200,10 @@ export default function SessionScreen() {
         initialNumToRender={20}
         maxToRenderPerBatch={20}
         windowSize={11}
-        renderItem={({ item }) => <RowView row={item} onSetOutcome={setOutcome} onRename={rename} />}
+        renderItem={({ item }) => (
+          <RowView row={item} onSetOutcome={setOutcome} onRename={rename} transcriptOverdue={pollingGaveUp} />
+        )}
+        extraData={pollingGaveUp}
         /*
          * The PDF export sits AFTER the transcript rather than in the header or
          * beside the primary action, and both of those were the alternatives.
@@ -1273,10 +1289,13 @@ function RowView({
   row,
   onSetOutcome,
   onRename,
+  transcriptOverdue = false,
 }: {
   row: Row;
   onSetOutcome: (outcome: SessionOutcome, dealValue?: number | null) => Promise<void>;
   onRename: (next: string) => Promise<void>;
+  /** The screen has stopped waiting for the transcript and says why in the banner at the top. */
+  transcriptOverdue?: boolean;
 }) {
   if (row.kind === 'meta') return <Meta session={row.session} />;
 
@@ -1368,7 +1387,10 @@ function RowView({
   if (row.kind === 'note') {
     return (
       <Text className="mt-3 font-body text-base leading-relaxed text-muted-foreground">
-        {row.text}
+        {/* Once the screen has stopped waiting, "a few minutes" contradicts the banner above it (2026-12-10). */}
+        {row.pendingTranscript && transcriptOverdue
+          ? 'The recording is on the server, but its transcript has not come through. The note at the top says what happened and what to do.'
+          : row.text}
       </Text>
     );
   }
@@ -1519,6 +1541,7 @@ function buildRows(
       text: session.audio_asset_url
         ? 'The recording is on the server and is still being turned into a transcript. It usually takes a few minutes for a call of this length. Pull down to check again.'
         : 'No recording was sent for this call, so there is no transcript. You can still set how it ended.',
+      pendingTranscript: Boolean(session.audio_asset_url),
     });
     built.push({ kind: 'heading', text: 'Coach cues', count: cues.length });
     if (cues.length === 0) {
@@ -1780,15 +1803,37 @@ function OutcomeRow({
     So the commit is now an explicit, visible action with a 44pt target, and the blur is
     kept as well: whichever the rep reaches first, the number is saved.
   */
+  /*
+    WHAT THIS SCREEN HAS ALREADY HANDED OFF, not only what the server last said (2026-12-10). Offline, a save goes to the
+    outbox and `session` does not change, so comparing against the server's value alone kept the amount "unsaved" after
+    it was queued — and the close-time save below then queued "sold" again, REPLACING an outcome the rep had changed in
+    between (Sold, type an amount, pick Go back, swipe back → the server recorded Sold). And the amount field appeared
+    only once the SERVER said sold, so a rep offline could not enter one at all.
+  */
+  const [localOutcome, setLocalOutcome] = useState<SessionOutcome | null>(null);
+  const outcome = localOutcome ?? session.outcome ?? null;
+  // A Postgres numeric can arrive as text ("2000"). Compared raw, 2000 !== "2000" kept every amount "unsaved", so
+  // the close-time save re-sent Sold each time the screen closed.
+  const storedRaw = session.deal_value == null ? null : Number(session.deal_value);
+  const stored = storedRaw != null && Number.isFinite(storedRaw) ? storedRaw : null;
+  const [handedOff, setHandedOff] = useState<number | null>(stored);
+  // A fresh read from the server is the new baseline for both. Adjusted during render when the server's values change
+  // (React's "storing information from previous renders"), not in an effect, which would render twice.
+  const [baseline, setBaseline] = useState({ stored, outcome: session.outcome ?? null });
+  if (baseline.stored !== stored || baseline.outcome !== (session.outcome ?? null)) {
+    setBaseline({ stored, outcome: session.outcome ?? null });
+    setHandedOff(stored);
+    setLocalOutcome(null);
+  }
   const parsed = parseMoney(value);
-  const stored = session.deal_value ?? null;
-  const unsaved = parsed !== stored;
+  const unsaved = parsed !== handedOff;
 
   const commit = useCallback(async () => {
     if (!unsaved) return;
     setSaving(true);
     try {
       await onSet('sold', parsed);
+      setHandedOff(parsed);
       setSaved(true);
     } finally {
       setSaving(false);
@@ -1813,16 +1858,17 @@ function OutcomeRow({
     dependencies mean this cleanup runs once, on unmount, and reads the latest values when it does.
     Nothing sets state here - the component is already gone.
   */
-  const pendingRef = useRef({ unsaved, parsed });
+  const pendingRef = useRef({ unsaved, parsed, outcome });
   const onSetRef = useRef(onSet);
   useEffect(() => {
-    pendingRef.current = { unsaved, parsed };
+    pendingRef.current = { unsaved, parsed, outcome };
     onSetRef.current = onSet;
-  }, [unsaved, parsed, onSet]);
+  }, [unsaved, parsed, outcome, onSet]);
   useEffect(
     () => () => {
-      const { unsaved: stillUnsaved, parsed: amount } = pendingRef.current;
-      if (!stillUnsaved) return;
+      const { unsaved: stillUnsaved, parsed: amount, outcome: last } = pendingRef.current;
+      // Only a sale has an amount: never let a leftover amount turn a changed outcome back into Sold.
+      if (!stillUnsaved || last !== 'sold') return;
       void onSetRef.current('sold', amount);
     },
     [],
@@ -1831,19 +1877,20 @@ function OutcomeRow({
   return (
     <View className="mt-6 border-t border-border pt-2">
       <OutcomePicker
-        value={session.outcome}
+        value={outcome}
         disabled={saving}
-        label={session.outcome ? 'How it ended' : 'How did it end?'}
+        label={outcome ? 'How it ended' : 'How did it end?'}
         hint={
-          session.outcome
+          outcome
             ? undefined
             : 'Until this is set, the call is not counted in your numbers.'
         }
         onChange={async (next) => {
-          if (next === session.outcome) return;
+          if (next === outcome) return;
           setSaving(true);
           try {
             await onSet(next);
+            setLocalOutcome(next);
           } finally {
             setSaving(false);
           }
@@ -1852,7 +1899,7 @@ function OutcomeRow({
 
       {/* Asked only for a sale, because it is the only outcome it means anything
           for — and revenue and average deal size are computed from it. */}
-      {session.outcome === 'sold' ? (
+      {outcome === 'sold' ? (
         <View className="mt-4">
           <Text className="font-emphasis text-sm text-muted-foreground">What was it worth?</Text>
           <Text className="mt-1 font-body text-xs text-muted-foreground">
@@ -1908,7 +1955,7 @@ function OutcomeRow({
               accessibilityRole="text"
               className="mt-2 font-emphasis text-sm text-muted-foreground"
             >
-              {stored == null ? 'Saved — left blank.' : `Saved — ${money(stored)}.`}
+              {handedOff == null ? 'Saved — left blank.' : `Saved — ${money(handedOff)}.`}
             </Text>
           ) : null}
         </View>
