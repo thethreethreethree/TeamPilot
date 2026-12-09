@@ -348,3 +348,25 @@ describe("the period toggle", () => {
     expect(urls.some((u) => u.includes("period=month"))).toBe(true);
   });
 });
+
+// 2026-12-10: Day/Week count the viewer's local day, like the rep's own screen.
+describe("the period carries the viewer's day", () => {
+  it("sends today's local date with the period", async () => {
+    respond(wire());
+    andNotes();
+    render(<CoachAssessmentBoard />);
+    await screen.findAllByText("77");
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(urls.some((u) => /period=\w+&today=\d{4}-\d{2}-\d{2}/.test(u))).toBe(true);
+  });
+});
+
+// 2026-12-10: a rep with no counted pitch was drawn at zero with a red delta on every section.
+describe("a rep with no counted pitches", () => {
+  it("says so and draws no red deltas", async () => {
+    respond(wire({ detail: { r1: { aggregate: AGG({ counted: 0 }), kpis: KPIS() } } }));
+    andNotes();
+    render(<CoachAssessmentBoard />);
+    expect(await screen.findByText(/No counted pitches for this period yet/)).toBeTruthy();
+  });
+});

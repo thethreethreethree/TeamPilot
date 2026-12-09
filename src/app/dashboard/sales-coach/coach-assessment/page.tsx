@@ -41,6 +41,9 @@ import { CoachAssessmentBoard } from "@/components/sales-coach/CoachAssessmentBo
  */
 export default function CoachAssessmentPage() {
   const [rubricOpen, setRubricOpen] = useState(false);
+  // Bumped when "Score them all" finishes, so the board re-reads (2026-12-10). It said "Done — 40 scored" above a
+  // board still reading "No rep has scored a pitch" until a reload. Remote Sales already does this.
+  const [boardKey, setBoardKey] = useState(0);
 
   return (
     <>
@@ -66,12 +69,12 @@ export default function CoachAssessmentPage() {
           broken" and "this product is waiting on one click".
         */}
         <div className="px-4 md:px-8 pt-4">
-          <UnscoredBacklog />
+          <UnscoredBacklog onDone={() => setBoardKey((k) => k + 1)} />
         </div>
         <div className="px-4 md:px-8 pt-4">
           <DisputeQueue />
         </div>
-        <CoachAssessmentBoard />
+        <CoachAssessmentBoard key={boardKey} />
       </div>
     </>
   );

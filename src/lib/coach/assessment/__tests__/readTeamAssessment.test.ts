@@ -48,19 +48,32 @@ const pitch = (over: Partial<Pitch> & { id: string }): Pitch => ({
 });
 
 /** Doubles the two reads: `pitch_scores` (via readPitchPeriod) and the `rep_kpi_daily` view. */
-function db(opts: { pitches?: Pitch[]; daily?: Array<Record<string, unknown>>; failPitches?: boolean; failDaily?: boolean }) {
+function db(opts: { pitches?: Pitch[]; daily?: Array<Record<string, unknown>>; failPitches?: boolean; failDaily?: boolean; gteSeen?: Array<[string, string, unknown]> }) {
   const make = (table: string) => {
+    let bounds: [number, number] | null = null;
     const chain: Record<string, unknown> = {
+      range: (a: number, b: number) => {
+        bounds = [a, b];
+        return chain;
+      },
       select: () => chain,
       eq: () => chain,
-      gte: () => chain,
+      gte: (col: string, val: unknown) => {
+        opts.gteSeen?.push([table, col, val]);
+        return chain;
+      },
       lte: () => chain,
       order: () => chain,
       limit: () => chain,
       in: () => chain,
     };
     (chain as { then: unknown }).then = (res: (v: unknown) => void) => {
-      if (table === "rep_kpi_daily") return res(opts.failDaily ? { data: null, error: { message: "boom" } } : { data: opts.daily ?? [], error: null });
+      if (table === "rep_kpi_daily") {
+        if (opts.failDaily) return res({ data: null, error: { message: "boom" } });
+        const all = opts.daily ?? [];
+        // Like PostgREST: a range returns that slice; no range would return the whole set (the cap is not modelled).
+        return res({ data: bounds ? all.slice(bounds[0], bounds[1] + 1) : all, error: null });
+      }
       if (opts.failPitches) return res({ data: null, error: { message: "boom" } });
       return res({
         data: (opts.pitches ?? []).map((p) => ({
@@ -291,5 +304,42 @@ describe("the six bars and the priority cards come out of the same aggregate", (
       db({ pitches: [pitch({ id: "a" })], daily: [] })
     );
     expect(r!.priorities).toEqual([]);
+  });
+});
+
+// 2026-12-10: rep_kpi_daily was one read, which the database caps at 1,000 rows without an error. "All time" for a
+// real team (15 reps × 70 days) undercounted every door total. Paged now: every row counts.
+describe("door totals past the 1,000-row cap", () => {
+  it("counts all 2,500 daily rows, not the first 1,000", async () => {
+    const rows = Array.from({ length: 2500 }, (_, i) => daily(`rep-${i % 15}`, 2, 1));
+    const r = await readTeamAssessment({ companyId: "co", themes: [] }, db({ pitches: [], daily: rows }));
+    expect(r!.team.kpis.doorsKnocked).toBe(5000);
+    expect(r!.team.kpis.sold).toBe(2500);
+  });
+  it("a failure on a later page is a failed read, never a partial total", async () => {
+    // failDaily fails every page, the first included; the board shows "could not load".
+    const r = await readTeamAssessment({ companyId: "co", themes: [] }, db({ pitches: [], daily: [], failDaily: true }));
+    expect(r).toBeNull();
+  });
+});
+
+
+// 2026-12-10: the board's Day/Week cut a rolling UTC instant to a date; the doors now use the viewer's local day.
+describe("the door window", () => {
+  it("uses doorsFrom (the viewer's local day) when given", async () => {
+    const gteSeen: Array<[string, string, unknown]> = [];
+    await readTeamAssessment(
+      { companyId: "co", themes: [], from: "2026-12-09T20:00:00.000Z", doorsFrom: "2026-12-10" },
+      db({ pitches: [], daily: [], gteSeen }),
+    );
+    expect(gteSeen.filter(([t]) => t === "rep_kpi_daily")).toEqual([["rep_kpi_daily", "local_date", "2026-12-10"]]);
+  });
+  it("falls back to the date of `from` without it", async () => {
+    const gteSeen: Array<[string, string, unknown]> = [];
+    await readTeamAssessment(
+      { companyId: "co", themes: [], from: "2026-12-09T20:00:00.000Z" },
+      db({ pitches: [], daily: [], gteSeen }),
+    );
+    expect(gteSeen.filter(([t]) => t === "rep_kpi_daily")).toEqual([["rep_kpi_daily", "local_date", "2026-12-09"]]);
   });
 });

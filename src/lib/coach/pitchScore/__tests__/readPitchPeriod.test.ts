@@ -85,10 +85,19 @@ const mockDb = (opts: {
         return chain;
       }
       const rows = table === "pitch_score_elements" ? (opts.elements ?? []) : (opts.events ?? []);
+      // Chunked by pitch id and paged in id order (2026-12-10): in() narrows, order() is a no-op here, range() answers.
+      let ids: string[] = [];
       const chain: Record<string, unknown> = {};
       chain.select = () => chain;
-      chain.in = async () => ({
-        data: opts.childError ? null : rows,
+      chain.in = (_col: string, list: string[]) => {
+        ids = list;
+        return chain;
+      };
+      chain.order = () => chain;
+      chain.range = async (a: number, b: number) => ({
+        data: opts.childError
+          ? null
+          : rows.filter((r) => ids.includes(String((r as { pitch_id?: unknown }).pitch_id))).slice(a, b + 1),
         error: opts.childError ?? null,
       });
       return chain;
@@ -321,5 +330,23 @@ describe("the read reports its own bound", () => {
     expect(read!.skippedPreVerdict).toBe(2);
     expect(read!.pitches).toHaveLength(3);
     expect(read!.capped).toBe(true);
+  });
+});
+
+// 2026-12-10: one .in() of every id, capped at 1,000 rows, silently cut per-element rates short past ~40 pitches.
+describe("child reads past one chunk and one page", () => {
+  it("attaches every element for 250 pitches with 20 elements each (5,000 rows)", async () => {
+    const pitches = Array.from({ length: 250 }, (_, i) => pitchRow({ id: `p${i}` }));
+    const elements = pitches.flatMap((_, i) =>
+      Array.from({ length: 20 }, (_, j) => ({ pitch_id: `p${i}`, element_id: `el.${j}`, grade: "hit" })),
+    );
+    mockDb({ pitches, elements });
+    const r = await readPitchPeriod({});
+    expect(r!.pitches).toHaveLength(250);
+    expect(r!.pitches.every((p) => p.elements.length === 20)).toBe(true);
+  });
+  it("a failed chunk fails the read rather than leaving rates partial", async () => {
+    mockDb({ pitches: [pitchRow({ id: "p1" })], childError: { message: "boom" } });
+    expect(await readPitchPeriod({})).toBeNull();
   });
 });

@@ -96,10 +96,19 @@ const num = (v: unknown): number => (typeof v === "number" ? v : Number(v ?? 0) 
  * harmless and honest; a manager gets the company. There is no second access check here to drift
  * from the first (§2.2).
  */
+/** Rows per read of rep_kpi_daily: the database's own cap, so a full page means there may be more. */
+const DAILY_PAGE = 1000;
+
 export async function readTeamAssessment(
   args: {
     companyId: string;
     from?: string;
+    /**
+     * The first LOCAL date whose doors count (YYYY-MM-DD), when the caller knows the viewer's day (2026-12-10). Cutting
+     * `from` (a rolling UTC instant) to a date counted yesterday's doors in "Day" and eight days in "Week" during US
+     * working hours, so the board disagreed with the rep's own Today's Metrics (periodStartLocal). Absent → as before.
+     */
+    doorsFrom?: string;
     to?: string;
     /** The brief's themes, already loaded by the caller — this module does not generate them. */
     themes?: readonly BriefTheme[];
@@ -126,19 +135,31 @@ export async function readTeamAssessment(
   );
   if (read === null) return null;
 
-  // Doors and sold, from the view. One read for the whole company and period.
-  let dailyQ = supabase
-    .from("rep_kpi_daily")
-    .select("rep_id, doors_knocked, sold, no_answer")
-    .eq("company_id", args.companyId);
-  if (args.from) dailyQ = dailyQ.gte("local_date", args.from.slice(0, 10));
-  if (args.to) dailyQ = dailyQ.lte("local_date", args.to.slice(0, 10));
-  const { data: dailyData, error: dailyError } = await dailyQ;
-  // Not "nobody knocked a door" (2026-11-23): a failed read would show every rep at 0 doors and 0 sold, and drop the
-  // reps who only knocked. The page's "could not load" (null) is the honest answer.
-  if (dailyError) {
-    console.error(`[readTeamAssessment] rep_kpi_daily read failed company=${args.companyId}: ${dailyError.message}`);
-    return null;
+  // Doors and sold, from the view: one row per rep per day, read in pages (2026-12-10). A single read stops at the
+  // database's 1,000-row cap (supabase/config.toml max_rows) with no error, so "All time" for 15 reps over 70 days
+  // silently undercounted Doors, Sold and Close %. Ordered, so the pages neither skip nor repeat a row.
+  const dailyData: DailyKpiRow[] = [];
+  for (let offset = 0; ; offset += DAILY_PAGE) {
+    let dailyQ = supabase
+      .from("rep_kpi_daily")
+      .select("rep_id, doors_knocked, sold, no_answer, local_date")
+      .eq("company_id", args.companyId);
+    const doorsFrom = args.doorsFrom ?? args.from?.slice(0, 10);
+    if (doorsFrom) dailyQ = dailyQ.gte("local_date", doorsFrom);
+    if (args.to) dailyQ = dailyQ.lte("local_date", args.to.slice(0, 10));
+    const { data: page, error: dailyError } = await dailyQ
+      .order("local_date", { ascending: true })
+      .order("rep_id", { ascending: true })
+      .range(offset, offset + DAILY_PAGE - 1);
+    // Not "nobody knocked a door" (2026-11-23): a failed read would show every rep at 0 doors and 0 sold, and drop the
+    // reps who only knocked. The page's "could not load" (null) is the honest answer.
+    if (dailyError) {
+      console.error(`[readTeamAssessment] rep_kpi_daily read failed company=${args.companyId}: ${dailyError.message}`);
+      return null;
+    }
+    const rows = (page ?? []) as DailyKpiRow[];
+    dailyData.push(...rows);
+    if (rows.length < DAILY_PAGE) break;
   }
 
   const activityByRep = new Map<string, { doors: number; sold: number; noAnswer: number }>();

@@ -9,6 +9,7 @@ import { readTeamAssessment } from "@/lib/coach/assessment/readTeamAssessment";
 import type { BriefTheme } from "@/lib/coach/assessment/teamAssessment";
 import { readReviewFlags } from "@/lib/coach/assessment/reviewFlags";
 import { treeFilterReps } from "@/lib/api/treeAccess";
+import { periodStartLocal } from "@/lib/coach/doorlog/period";
 
 /**
  * GET /api/coach/sales-session/coach-assessment/dashboard?period=day|week|month|all
@@ -43,6 +44,20 @@ export async function GET(req: NextRequest) {
     : "week";
 
   const from = periodStart(period, new Date());
+  /*
+    THE DOORS USE THE VIEWER'S DAY (2026-12-10). The board sends its local date; the door window is then the same one
+    the rep's Today's Metrics uses (periodStartLocal: today, 6 or 29 days back). A missing or implausible date (more
+    than a day from the server's) keeps the old rolling cut rather than trusting it.
+  */
+  const today = req.nextUrl.searchParams.get("today");
+  const plausibleToday =
+    today && /^\d{4}-\d{2}-\d{2}$/.test(today) && Math.abs(Date.parse(`${today}T12:00:00Z`) - Date.now()) < 36 * 3_600_000
+      ? today
+      : null;
+  const doorsFrom =
+    plausibleToday && period !== "all"
+      ? periodStartLocal(period === "month" ? "month" : period === "week" ? "week" : "day", plausibleToday) ?? undefined
+      : undefined;
 
   // Names and the existing coaching grade, for the reps table. Scoped to this company and read
   // with the service role because a manager must see reps who have not scored a pitch yet —
@@ -84,6 +99,7 @@ export async function GET(req: NextRequest) {
     {
       companyId: manager.companyId,
       ...(from ? { from } : {}),
+      ...(doorsFrom ? { doorsFrom } : {}),
       themes,
       focusByName,
       nameByRep,

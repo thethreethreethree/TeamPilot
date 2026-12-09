@@ -159,7 +159,8 @@ export function CoachAssessmentBoard() {
     setState({ kind: "loading" });
     try {
       const res = await fetch(
-        `/api/coach/sales-session/coach-assessment/dashboard?period=${period}`
+        // The viewer's local date, so Day/Week count the same doors as the rep's own screen (route note, 2026-12-10).
+        `/api/coach/sales-session/coach-assessment/dashboard?period=${period}&today=${new Date().toLocaleDateString("en-CA")}`
       );
       if (res.status === 403) {
         setState({ kind: "forbidden" });
@@ -643,19 +644,27 @@ export function CoachAssessmentBoard() {
                   <Card label="Close rate" value={pct(repDetail.kpis.closeRate)} />
                 </div>
 
+                {/* A rep with no counted pitch has no averages (2026-12-10). They were drawn as zeros, so a rep who
+                    only logged doors looked far below the team on every section, in red. Said instead, and dashed. */}
+                {repDetail.aggregate.counted === 0 ? (
+                  <p className="mt-3 text-xs text-muted">
+                    No counted pitches for this period yet, so there are no pitch scores to compare. They appear
+                    once one of this rep&apos;s pitches is scored and counts.
+                  </p>
+                ) : null}
                 <div className="mt-3 grid grid-cols-2 lg:grid-cols-5 gap-3">
-                  <Card label="Avg Pitch Score" value={String(repDetail.aggregate.avgPitchScore)} />
-                  <Card label="Total points" value={String(repDetail.aggregate.totalPoints)} />
-                  <Card label="Avg base" value={`${repDetail.aggregate.avgBase}`} sub="of 100" />
+                  <Card label="Avg Pitch Score" value={repDetail.aggregate.counted === 0 ? "—" : String(repDetail.aggregate.avgPitchScore)} />
+                  <Card label="Total points" value={repDetail.aggregate.counted === 0 ? "—" : String(repDetail.aggregate.totalPoints)} />
+                  <Card label="Avg base" value={repDetail.aggregate.counted === 0 ? "—" : `${repDetail.aggregate.avgBase}`} sub="of 100" />
                   <Card
                     label="Avg bonus"
-                    value={signed(repDetail.aggregate.avgBonus)}
+                    value={repDetail.aggregate.counted === 0 ? "—" : signed(repDetail.aggregate.avgBonus)}
                     sub="of 30 cap"
                     tone="text-emerald-700 dark:text-emerald-400"
                   />
                   <Card
                     label="Avg violations"
-                    value={`−${repDetail.aggregate.avgViolations}`}
+                    value={repDetail.aggregate.counted === 0 ? "—" : `−${repDetail.aggregate.avgViolations}`}
                     sub="per pitch"
                     tone="text-red-600 dark:text-red-400"
                   />
@@ -672,7 +681,8 @@ export function CoachAssessmentBoard() {
                   </div>
                   <div className="mt-2 space-y-2">
                     {wire.bars.map((b) => {
-                      const mine = repDetail.aggregate.sectionAverages?.[b.id] ?? 0;
+                      const none = repDetail.aggregate.counted === 0;
+                      const mine = none ? 0 : (repDetail.aggregate.sectionAverages?.[b.id] ?? 0);
                       const delta = Math.round((mine - b.avg) * 10) / 10;
                       return (
                         <div key={b.id} className="flex items-center gap-3">
@@ -689,11 +699,13 @@ export function CoachAssessmentBoard() {
                             />
                           </div>
                           <p className="w-24 shrink-0 text-right text-xs tabular-nums">
-                            <span className="text-primary">{Math.round(mine * 10) / 10}</span>
+                            <span className="text-primary">{none ? "—" : Math.round(mine * 10) / 10}</span>
                             <span className="text-muted"> / {b.max} </span>
-                            <span className={delta < 0 ? "text-red-600 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}>
-                              {delta === 0 ? "±0.0" : signed(delta)}
-                            </span>
+                            {none ? null : (
+                              <span className={delta < 0 ? "text-red-600 dark:text-red-400" : "text-emerald-700 dark:text-emerald-400"}>
+                                {delta === 0 ? "±0.0" : signed(delta)}
+                              </span>
+                            )}
                           </p>
                         </div>
                       );

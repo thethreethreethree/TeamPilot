@@ -3,6 +3,10 @@ import { createClient as createServerClient } from "@/lib/supabase/server";
 import { BONUSES_BY_ID, SECTIONS, VIOLATIONS_BY_ID, type ElementGrade, type SectionId } from "./rubric";
 import type { AggregablePitch } from "./aggregate";
 import { contextsOf, type CallModule } from "@/lib/coach/sessionContext";
+import { fetchAllPaged } from "@/lib/supabase/paginate";
+
+/** Pitch ids per child read: short enough for a URL, as hidePhrases.ts and dealSentiment.ts chunk. */
+const CHILD_CHUNK = 100;
 
 /**
  * Load a period of scored pitches in the shape the aggregator wants.
@@ -127,19 +131,46 @@ export async function readPitchPeriod(
 
   const ids = rows.map((r) => r.id as string);
 
-  const [{ data: elementRows, error: elError }, { data: eventRows, error: evError }] =
-    await Promise.all([
-      sb.from("pitch_score_elements").select("pitch_id, element_id, grade").in("pitch_id", ids),
-      sb.from("pitch_score_events").select("pitch_id, type, item_id, points").in("pitch_id", ids),
+  /*
+    CHUNKED AND PAGED (2026-12-10). One `.in()` of up to 900 ids is a ~33 KB URL — past what the codebase elsewhere
+    found too long to send (hidePhrases.ts, dealSentiment.ts chunk at 100-150) — and each read stopped at the 1,000-row
+    cap with no error: at ~15-30 graded elements a pitch, about 40 pitches already cut the per-element rates short on
+    the Breakdown and rubric screens, silently. Now: 100 ids a request, each paged in id order until a short page.
+  */
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += CHILD_CHUNK) chunks.push(ids.slice(i, i + CHILD_CHUNK));
+  let elementRows: Array<Record<string, unknown>> = [];
+  let eventRows: Array<Record<string, unknown>> = [];
+  try {
+    const [els, evs] = await Promise.all([
+      Promise.all(
+        chunks.map((chunk) =>
+          fetchAllPaged<Record<string, unknown>>(
+            (from, to) =>
+              sb.from("pitch_score_elements").select("pitch_id, element_id, grade").in("pitch_id", chunk).order("id").range(from, to),
+            { label: "pitch_score_elements" },
+          ),
+        ),
+      ),
+      Promise.all(
+        chunks.map((chunk) =>
+          fetchAllPaged<Record<string, unknown>>(
+            (from, to) =>
+              sb.from("pitch_score_events").select("pitch_id, type, item_id, points").in("pitch_id", chunk).order("id").range(from, to),
+            { label: "pitch_score_events" },
+          ),
+        ),
+      ),
     ]);
-
-  if (elError || evError) {
+    elementRows = els.flat();
+    eventRows = evs.flat();
+  } catch (e) {
     // Also fatal. Continuing without grades produces an aggregate with real section averages and
     // EMPTY per-element rates — a board that looks fully populated while its most actionable half
     // is missing, which is worse than an error because nothing about it looks wrong.
     // eslint-disable-next-line no-console
     console.error(
-      `[readPitchPeriod] child read failed rep=${args.repId ?? "all"}: ${(elError ?? evError)!.message}`
+      `[readPitchPeriod] child read failed rep=${args.repId ?? "all"}: ${e instanceof Error ? e.message : String(e)}`
     );
     return null;
   }
