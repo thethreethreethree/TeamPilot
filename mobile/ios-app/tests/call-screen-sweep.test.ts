@@ -47,3 +47,10 @@ test('the home warning counts every unsent door, not only today\'s', () => {
 test('the sessions list re-reads when a recording finishes sending while it is open', () => {
   assert.match(sessions, /onRecordingsSent\(\(\) => \{\s*void countWaiting\(\);\s*lastLoad\.current = 0;\s*void load\(\);/);
 });
+
+test('call rows keep their identity when the cached copy is replaced (no position keys for header rows)', () => {
+  assert.match(call, /keyExtractor=\{rowKey\}/);
+  assert.doesNotMatch(call, /`\$\{row\.kind\}-\$\{i\}`/);
+  assert.match(call, /if \(row\.kind === 'heading'\) return `h-\$\{row\.text\}`;/);
+  assert.match(call, /return row\.kind;\n\}/);
+});

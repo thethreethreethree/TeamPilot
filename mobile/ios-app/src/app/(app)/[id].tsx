@@ -1174,13 +1174,7 @@ export default function SessionScreen() {
             tintColor={C['muted-foreground']}
           />
         }
-        keyExtractor={(row, i) =>
-          row.kind === 'segment'
-            ? `s-${row.segment.id}`
-            : row.kind === 'cue'
-              ? `c-${row.cue.id}`
-              : `${row.kind}-${i}`
-        }
+        keyExtractor={rowKey}
         contentContainerClassName="px-5 pb-8"
         /*
          * Virtualization for a list that can now run to thousands of rows. A
@@ -1449,6 +1443,21 @@ function RowView({
  * The rows this screen renders, built once so the network path and the cache
  * path can never show the same session two different ways.
  */
+
+/**
+ * A row's identity. NOT its position (2026-12-10): when fresh data replaced the cached copy the 'stale' row
+ * vanished, every header row moved up one, and position-based keys remounted the audio player (playback
+ * stopped) and the outcome row (an unsaved amount was lost). Each header kind appears once; a heading is
+ * named by its text; only notes, which have no identity, fall back to position.
+ */
+function rowKey(row: Row, i: number): string {
+  if (row.kind === 'segment') return `s-${row.segment.id}`;
+  if (row.kind === 'cue') return `c-${row.cue.id}`;
+  if (row.kind === 'heading') return `h-${row.text}`;
+  if (row.kind === 'note') return `note-${i}`;
+  return row.kind;
+}
+
 function buildRows(
   session: CoachingSession,
   segments: TranscriptSegment[],
