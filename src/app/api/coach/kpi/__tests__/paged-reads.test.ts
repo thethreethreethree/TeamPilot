@@ -17,9 +17,10 @@ const TEAM = readFileSync(join(ROOT, "src", "app", "api", "coach", "kpi", "team"
 
 /** A read is "paged" when its table name appears inside a fetchAllPaged(...) call that also ranges. If any of
  *  these reads is reverted to a bare unbounded `.select().in()`, its table no longer sits inside a
- *  fetchAllPaged(...).range(...) window and this returns false — that IS the regression guard. */
+ *  fetchAllPaged(...).range(...) window and this returns false — that IS the regression guard. fetchAllPagedIn (the
+ *  same paging, 100 ids a request, 2026-12-10) counts as paged. */
 const pagedRead = (src: string, table: string) =>
-  new RegExp(`fetchAllPaged\\([\\s\\S]{0,400}\\.from\\("${table}"\\)[\\s\\S]{0,300}\\.range\\(`).test(src);
+  new RegExp(`fetchAllPaged(?:In)?\\([\\s\\S]{0,400}\\.from\\("${table}"\\)[\\s\\S]{0,300}\\.range\\(`).test(src);
 
 describe("KPI routes page their usage-growth reads (no 1000-row truncation)", () => {
   it("/me pages after_pitch_summaries, coaching_cues, coaching_cue_outcomes, and coaching_transcript_segments_current", () => {
@@ -43,5 +44,14 @@ describe("KPI routes page their usage-growth reads (no 1000-row truncation)", ()
     // fetchAllPaged's range paging needs a unique, stable sort key; all four tables have a uuid `id` PK.
     expect(/coaching_transcript_segments_current"\)[\s\S]{0,120}\.order\("id"\)/.test(ME)).toBe(true);
     expect(/coaching_transcript_segments_current"\)[\s\S]{0,120}\.order\("id"\)/.test(TEAM)).toBe(true);
+  });
+});
+
+// 2026-12-10: every session id in one `.in()` outgrew the URL limit at a few hundred sessions, and the reads'
+// `.catch(() => null)` turned that into zero cues and no coached sessions. They go 100 ids a request now.
+describe("KPI routes never send the whole session-id list in one request", () => {
+  it.each([["me", ME], ["team", TEAM]])("%s chunks its session-id reads", (_n, src) => {
+    expect(src).not.toMatch(/\.in\("session_id", sessionIds\)/);
+    expect(src).toMatch(/fetchAllPagedIn\(\s*sessionIds,/);
   });
 });

@@ -67,3 +67,42 @@ export async function fetchAllPagedResult<T>(
     return { data: null, error: error instanceof Error ? error : new Error(String(error)) };
   }
 }
+
+/** Ids per `.in()` request in fetchAllPagedIn: about 3.7 KB of URL, the size hidePhrases/dealSentiment settled on. */
+export const IN_CHUNK = 100;
+
+/**
+ * fetchAllPaged over a long id list: the ids are split into IN_CHUNK groups, and each group's read is paged to its end.
+ *
+ * WHY (2026-12-10): the KPI routes passed EVERY session id a rep or team ever recorded into one `.in()`. Each uuid is
+ * ~37 URL bytes, so a few hundred sessions make a URL the gateway refuses, and those reads end in `.catch(() => null)`,
+ * so the reliance and cue figures went silently to zero exactly as a customer's history grew. The caller's `makePage`
+ * receives the chunk; rows are concatenated in chunk order. Each row must belong to ONE id (a child row keyed by its
+ * parent), or it would be counted once per chunk it matches. Fails honestly like fetchAllPaged.
+ */
+export async function fetchAllPagedIn<T>(
+  ids: readonly string[],
+  makePage: (
+    chunk: string[],
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  opts: { pageSize?: number; label?: string; maxRows?: number; chunkSize?: number; concurrency?: number } = {},
+): Promise<T[]> {
+  const size = opts.chunkSize ?? IN_CHUNK;
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += size) chunks.push(ids.slice(i, i + size));
+  const out: T[][] = new Array(chunks.length);
+  const lanes = Math.max(1, opts.concurrency ?? 4);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(lanes, chunks.length) }, async () => {
+      while (next < chunks.length) {
+        const i = next++;
+        const chunk = chunks[i] as string[];
+        out[i] = await fetchAllPaged<T>((from, to) => makePage(chunk, from, to), opts);
+      }
+    }),
+  );
+  return out.flat();
+}

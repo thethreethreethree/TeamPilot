@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fetchAllPaged, fetchAllPagedResult } from "../paginate";
+import { fetchAllPaged, fetchAllPagedResult, fetchAllPagedIn } from "../paginate";
 
 /**
  * Guards the 1000-row-truncation fix (Coach KPI): an unbounded read is capped at 1000 by
@@ -63,5 +63,38 @@ describe("fetchAllPagedResult (throw → {data,error} adapter for Promise.all / 
     expect(res.data).toBeNull();
     expect(res.error).toBeInstanceOf(Error);
     expect(res.error?.message).toMatch(/readout events failed: boom/);
+  });
+});
+
+// 2026-12-10: the KPI routes sent every session id in one `.in()`; past a few hundred the URL is refused.
+describe("fetchAllPagedIn", () => {
+  const ids = Array.from({ length: 250 }, (_, i) => `id-${i}`);
+  it("sends at most 100 ids a request and pages each group to its end, returning every row once", async () => {
+    const sizes: number[] = [];
+    const rows = await fetchAllPagedIn<{ id: string }>(
+      ids,
+      async (chunk, from, to) => {
+        sizes.push(chunk.length);
+        // Two rows per id, served in pages of 50.
+        const all = chunk.flatMap((id) => [{ id }, { id }]);
+        return { data: all.slice(from, to + 1), error: null };
+      },
+      { pageSize: 50 },
+    );
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(100);
+    expect(rows).toHaveLength(500);
+    expect(new Set(rows.map((r) => r.id)).size).toBe(250);
+  });
+  it("throws rather than returning a partial set when any group fails", async () => {
+    await expect(
+      fetchAllPagedIn(ids, async (chunk) =>
+        chunk[0] === "id-100" ? { data: null, error: { message: "URI too long" } } : { data: [], error: null },
+      ),
+    ).rejects.toThrow(/URI too long/);
+  });
+  it("makes no request for no ids", async () => {
+    let calls = 0;
+    expect(await fetchAllPagedIn([], async () => { calls++; return { data: [], error: null }; })).toEqual([]);
+    expect(calls).toBe(0);
   });
 });

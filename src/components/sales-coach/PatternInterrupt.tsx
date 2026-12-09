@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Repeat, Info, Users } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import type { PatternRow } from "@/lib/coach/patterns/readPatterns";
@@ -137,7 +137,11 @@ export function PatternInterrupt() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [repFilter, setRepFilter] = useState<string | null>(null);
 
+  // The role arrives after the first render, so a manager's board reads once as a rep and then as the team.
+  // Only the latest read may land: a slow rep-scoped answer must not overwrite the team view (2026-12-10).
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++latest.current;
     setState({ kind: "loading" });
     try {
       // A manager asks for the team; a rep asks for nothing and gets themselves. The scope is a
@@ -146,15 +150,17 @@ export function PatternInterrupt() {
       const res = await fetch(
         `/api/coach/sales-session/patterns${isManager ? "?scope=team" : ""}`
       );
+      if (mine !== latest.current) return;
       if (!res.ok) {
         setState({ kind: "failed" });
         return;
       }
       const wire = (await res.json()) as Wire;
+      if (mine !== latest.current) return;
       setState({ kind: "ready", wire });
       setSelectedId((prev) => prev ?? wire.patterns[0]?.id ?? null);
     } catch {
-      setState({ kind: "failed" });
+      if (mine === latest.current) setState({ kind: "failed" });
     }
   }, [isManager]);
 

@@ -3,7 +3,7 @@ import { inPeriod, parsePeriod } from "@/lib/coach/kpi/period";
 import { createClient } from "@/lib/supabase/server";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import {
   conversionRate,
   closeRate,
@@ -252,22 +252,25 @@ export async function GET(req: Request) {
     // cueAcceptanceRate. transcript_segments is the highest-volume table (~dozens per session), so the 1000-cap
     // was crossed at ~25-30 coached sessions — most active reps — silently dropping sessions from
     // `coachedSessions` and computing reliance over the wrong set. Ordered by each table's uuid `id` PK.
-    // (Residual: a rep past ~1000 SESSIONS makes `sessionIds` itself a >1000-value .in() list — a separate,
-    // rarer concern flagged in fetchAllPaged's own doc; the real fix there is a server-side aggregate RPC.)
+    // The id list is sent 100 at a time (fetchAllPagedIn, 2026-12-10): one `.in()` of every session a rep ever
+    // recorded outgrew the URL limit at a few hundred sessions, and the `.catch(() => null)` zeroed the figures.
     const [cueRows, outcomeRows, segRows] = await Promise.all([
-      fetchAllPaged(
-        (from, to) =>
-          sb.from("coaching_cues").select("id, session_id").in("session_id", sessionIds).order("id").range(from, to),
+      fetchAllPagedIn(
+        sessionIds,
+        (chunk, from, to) =>
+          sb.from("coaching_cues").select("id, session_id").in("session_id", chunk).order("id").range(from, to),
         { label: "my KPI cues" },
       ).catch(() => null),
-      fetchAllPaged(
-        (from, to) =>
-          sb.from("coaching_cue_outcomes").select("cue_id, determination").in("session_id", sessionIds).order("id").range(from, to),
+      fetchAllPagedIn(
+        sessionIds,
+        (chunk, from, to) =>
+          sb.from("coaching_cue_outcomes").select("cue_id, determination").in("session_id", chunk).order("id").range(from, to),
         { label: "my KPI cue outcomes" },
       ).catch(() => null),
-      fetchAllPaged(
-        (from, to) =>
-          sb.from("coaching_transcript_segments_current").select("session_id").in("session_id", sessionIds).order("id").range(from, to),
+      fetchAllPagedIn(
+        sessionIds,
+        (chunk, from, to) =>
+          sb.from("coaching_transcript_segments_current").select("session_id").in("session_id", chunk).order("id").range(from, to),
         { label: "my KPI segments" },
       ).catch(() => null),
     ]);

@@ -323,3 +323,24 @@ describe("the manager's rep chips", () => {
     expect(container.textContent).not.toMatch(/'s patterns/);
   });
 });
+
+// 2026-12-10: the role arrives after the first render, so a manager's board reads twice (rep, then team). A slow
+// first answer must not overwrite the team view.
+describe("only the latest read lands", () => {
+  it("a rep-scoped answer that arrives after the team answer is dropped", async () => {
+    let releaseFirst: (v: unknown) => void = () => {};
+    fetchMock.mockImplementationOnce(
+      () => new Promise((r) => { releaseFirst = r; }),
+    );
+    const view = render(<PatternInterrupt />);
+    isManagerMock.mockReturnValue(true);
+    respond(wire({ patterns: [pattern({ label: "Team-scoped pattern" })] }));
+    view.rerender(<PatternInterrupt />);
+    await screen.findAllByText(/Team-scoped pattern/);
+    releaseFirst({ ok: true, json: async () => wire({ patterns: [pattern({ label: "Rep-scoped pattern" })] }) });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.queryAllByText(/Rep-scoped pattern/)).toHaveLength(0);
+    expect(screen.getAllByText(/Team-scoped pattern/).length).toBeGreaterThan(0);
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toMatch(/scope=team/);
+  });
+});

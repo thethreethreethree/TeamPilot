@@ -7,7 +7,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { byOrgRank } from "@/lib/roles";
 import {
   conversionRate,
@@ -149,9 +149,10 @@ export async function GET(req: Request) {
   if (sessionIds.length > 0) {
     // Paged (was unbounded, capped at 1000) — cue rows across the team's sessions feed per-session reliance;
     // a cap silently zeroed cues for sessions past the first 1000 rows. Ordered by the uuid `id` PK.
-    const cueRows = await fetchAllPaged(
-      (from, to) =>
-        sb.from("coaching_cues").select("id, session_id").in("session_id", sessionIds).order("id").range(from, to),
+    const cueRows = await fetchAllPagedIn(
+      sessionIds,
+      (chunk, from, to) =>
+        sb.from("coaching_cues").select("id, session_id").in("session_id", chunk).order("id").range(from, to),
       { label: "team KPI cues" },
     ).catch(() => null);
     for (const c of cueRows ?? []) {
@@ -169,9 +170,10 @@ export async function GET(req: Request) {
     // Paged (was unbounded, capped at 1000) — this is the SAME reliance-critical read as /me: transcript_segments
     // is the highest-volume table, so the cap dropped whole sessions from `coachedSessions`, breaking the
     // rep-vs-manager reliance consistency this block's own comment calls the whole honesty thesis. Order by `id`.
-    const segRows = await fetchAllPaged(
-      (from, to) =>
-        sb.from("coaching_transcript_segments_current").select("id, session_id").in("session_id", sessionIds).order("id").range(from, to),
+    const segRows = await fetchAllPagedIn(
+      sessionIds,
+      (chunk, from, to) =>
+        sb.from("coaching_transcript_segments_current").select("id, session_id").in("session_id", chunk).order("id").range(from, to),
       { label: "team KPI segments" },
     ).catch(() => null);
     for (const s of segRows ?? []) coachedSessions.add(s.session_id as string);
