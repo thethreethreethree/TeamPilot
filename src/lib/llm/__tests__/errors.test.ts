@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  isProviderKeyUnusable,
+  isProviderUnavailable,
   classifyStatus,
   classifyStatusWithBody,
   isModelUnavailableBody,
@@ -195,5 +197,22 @@ describe("classifyStatusWithBody", () => {
     expect(classifyStatusWithBody(402, "no balance")).toBe("quota");
     expect(classifyStatusWithBody(429, "slow down")).toBe("rate_limit");
     expect(classifyStatusWithBody(500, "server model error")).toBe("server");
+  });
+});
+
+// 2026-12-10: a missing or refused key is the account's state, never the item's, so it is "unavailable" too.
+describe("isProviderKeyUnusable / isProviderUnavailable", () => {
+  const e = (kind: LlmErrorKind) =>
+    new LlmError({ kind, provider: "deepseek", message: kind });
+  it("an auth error (unset, 401, 403) is a key verdict and counts as unavailable", () => {
+    for (const s of [401, 403]) expect(isProviderKeyUnusable(e(classifyStatus(s)))).toBe(true);
+    expect(isProviderUnavailable(e("auth"))).toBe(true);
+  });
+  it("a request-level error is neither", () => {
+    for (const k of ["invalid_request", "rate_limit", "unknown"] as const) {
+      expect(isProviderKeyUnusable(e(k))).toBe(false);
+      expect(isProviderUnavailable(e(k))).toBe(false);
+    }
+    expect(isProviderKeyUnusable(new Error("auth"))).toBe(false);
   });
 });

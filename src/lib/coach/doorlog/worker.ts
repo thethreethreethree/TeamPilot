@@ -18,7 +18,7 @@ import { backoffMs, isTerminalFailure, isPermanentFailure, MAX_PITCH_ATTEMPTS } 
 import { stitchPitchAudio, recordingIdFromAudioPath } from "./pitchAudioChunks";
 import { describeAudioBytes, truncateAtSecondInitSegment, startsWithNewRecordingHeader } from "@/lib/coach/v5/stitchSessionAudio";
 import { rollupRep } from "./rollupWorker";
-import { isProviderOutage } from "@/lib/llm/errors";
+import { isProviderKeyUnusable, isProviderOutage } from "@/lib/llm/errors";
 import { transcriptTextForStorage } from "@/lib/coach/remote/redact";
 import { healthRedactionForStorage } from "@/lib/coach/remote/redactionSettings";
 
@@ -328,7 +328,10 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
     const quota = (err as { kind?: unknown } | null)?.kind === "quota";
     // Speech-to-text down or the ElevenLabs account lapsed (2026-12-10): the same deferral, bounded by the same grace.
     const sttDown = err instanceof SttUnavailableError && withinOutageGrace(pitch.created_at);
-    const outage = !quota && (sttDown || (isProviderOutage(err) && withinOutageGrace(pitch.created_at)));
+    // The AI key missing or refused (2026-12-10): the account, not the pitch; it waits for the key, bounded the same way.
+    const keyDown = isProviderKeyUnusable(err);
+    const outage =
+      !quota && (sttDown || ((isProviderOutage(err) || keyDown) && withinOutageGrace(pitch.created_at)));
     if (quota || outage) {
       const waitMs = quota ? QUOTA_RETRY_MS : OUTAGE_RETRY_MS;
       await recordFailureStatus({
@@ -339,7 +342,7 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
       });
       // eslint-disable-next-line no-console
       console.error(
-        `[doorlog/worker] ${sttDown ? `speech-to-text unavailable (${(err as SttUnavailableError).status ?? "no response"})` : `AI provider ${quota ? "out of credit" : "not answering"}`} — pitch ${pitch.id} deferred ${waitMs / 60_000} min; attempt NOT spent.`
+        `[doorlog/worker] ${sttDown ? `speech-to-text unavailable (${(err as SttUnavailableError).status ?? "no response"})` : `AI provider ${quota ? "out of credit" : keyDown ? "key missing or refused" : "not answering"}`} — pitch ${pitch.id} deferred ${waitMs / 60_000} min; attempt NOT spent.`
       );
       return;
     }

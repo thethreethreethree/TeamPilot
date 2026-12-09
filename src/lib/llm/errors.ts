@@ -142,5 +142,16 @@ export function isProviderOutage(err: unknown): boolean {
  * outage). The pitch worker keeps the two apart because it waits a different time for each.
  */
 export function isProviderUnavailable(err: unknown): boolean {
-  return isProviderOutage(err) || (err instanceof LlmError && err.kind === "quota");
+  return isProviderOutage(err) || (err instanceof LlmError && err.kind === "quota") || isProviderKeyUnusable(err);
+}
+
+/**
+ * The AI key is missing or the provider refused it (LlmError kind "auth": an unset DEEPSEEK_API_KEY throws it
+ * before any request, a revoked or mistyped key comes back 401/403). Like quota, a state of the ACCOUNT, never
+ * of the item being processed. Added 2026-12-10 (demo-readiness audit): with the key absent, every door pitch
+ * spent its attempts and failed for good, and every sales dissect wrote its 14-day backoff marker, so fixing
+ * the key did not bring them back. Consumers defer instead, bounded the same way as an outage.
+ */
+export function isProviderKeyUnusable(err: unknown): boolean {
+  return err instanceof LlmError && err.kind === "auth";
 }

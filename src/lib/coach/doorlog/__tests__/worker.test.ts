@@ -416,6 +416,26 @@ describe("processPitch — an AI provider outage never kills a recent pitch", ()
     expect(due).toBeLessThan(QUOTA_RETRY_MS); // shorter than the billing wait
   });
 
+  // 2026-12-10: the AI key missing (DEEPSEEK_API_KEY unset throws kind "auth" before any request) or refused (401/403).
+  it.each([
+    ["the key unset", () => new LlmError({ kind: "auth", provider: "deepseek", message: "DEEPSEEK_API_KEY not set." })],
+    ["a 401", () => http(401)],
+    ["a 403", () => http(403)],
+  ])("%s on the final attempt defers it and gives the attempt back", async (_n, make) => {
+    vi.mocked(analyzePitch).mockRejectedValueOnce(make());
+    await processPitch(lastAttempt);
+    expect(failedWith(/./)).toBe(false);
+    const last = vi.mocked(setPitchStatus).mock.calls.at(-1)?.[0];
+    expect(last?.attempts).toBe(MAX_PITCH_ATTEMPTS - 1);
+  });
+
+  it("BOUND: a refused key on a pitch older than the grace spends its attempt as before", async () => {
+    const old = new Date(Date.now() - OUTAGE_GRACE_MS - 60_000).toISOString();
+    vi.mocked(analyzePitch).mockRejectedValueOnce(http(401));
+    await processPitch({ ...lastAttempt, created_at: old });
+    expect(failedWith(/Processing failed after/)).toBe(true);
+  });
+
   it("the breaker's own fail-fast error defers it too (one verdict for both)", async () => {
     for (let i = 0; i < OPEN_AFTER; i++) recordProviderResult("deepseek", timeout());
     let skipped: unknown;
