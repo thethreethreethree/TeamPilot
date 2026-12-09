@@ -28,6 +28,7 @@ import {
   clearOutbox,
   runOutbox,
   outboxStopped,
+  OUTBOX_STOP_PAUSE_MS,
   clearOutboxStop,
   stalled,
   expired,
@@ -415,4 +416,18 @@ test('a 404 is permanent for ITS OWN entry and stops nothing else', () => {
     'needs-shim',
     'a 404 halts the whole outbox again',
   );
+});
+
+// 2026-12-10: the stop was "until restart"; a rep who signed back in had writes held until they force-quit.
+test('a 401-class stop is a pause that lifts by itself', async () => {
+  const { send, seen } = stubSend(() => ({ ok: false, reason: 'needs-shim' }));
+  await enqueue(REP, { sessionId: 's1', kind: 'outcome', outcome: 'sold' });
+  const t0 = Date.now();
+  await runOutbox(REP, { force: true, send, now: t0 });
+  assert.equal(outboxStopped(t0 + 1000), true);
+  const held = await runOutbox(REP, { force: true, send, now: t0 + 60_000 });
+  assert.equal(held.reason, 'stopped');
+  assert.equal(outboxStopped(t0 + OUTBOX_STOP_PAUSE_MS + 1), false);
+  await runOutbox(REP, { force: true, send, now: t0 + OUTBOX_STOP_PAUSE_MS + 1 });
+  assert.equal(seen.length, 2, 'tried again after the pause, with no restart');
 });

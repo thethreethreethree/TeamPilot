@@ -27,7 +27,10 @@ test('a door still on the phone is MARKED, not deleted — the sweep decides', (
 
 test('a door already confirmed is taken back on the server, and the total is re-read', () => {
   assert.match(src, /const r = await sendUndo\(u\.id\);/);
-  assert.match(src, /fetchDayTotals\(today\)\.then\(\(t\) => setTotals\(t\)\)/);
+  // Since 2026-12-10 both halves are re-read together (resync): the local list as well as the server total.
+  const undo = src.slice(src.indexOf('const r = await sendUndo(u.id);'));
+  assert.match(undo.slice(0, undo.indexOf('}, [undoable')), /void resync\(\);/);
+  assert.match(src, /fetchDayTotals\(today\)\]\);/);
 });
 
 test('a failed or late undo says the door is still counted', () => {

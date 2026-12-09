@@ -30,8 +30,16 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), captureMessage: vi
 const sttWords = vi.hoisted(() => ({ next: [] as Array<{ text: string; start: number | null; end: number | null; type: string }> }));
 vi.mock("@/lib/care/voice/elevenlabs", () => {
   const transcribeSpeech = vi.fn(async (_a: unknown) => "fresh transcript");
+  class SttUnavailableError extends Error {
+    readonly status: number | null;
+    constructor(message: string, status: number | null) {
+      super(message);
+      this.status = status;
+    }
+  }
   return {
     transcribeSpeech,
+    SttUnavailableError,
     transcribeSpeechTimed: vi.fn(async (a: unknown) => {
       const text = await transcribeSpeech(a);
       const words = sttWords.next;
@@ -61,7 +69,7 @@ vi.mock("@/lib/data/doorlog", () => ({
 vi.mock("next/server", () => ({ after: (fn: () => unknown) => fn() }));
 vi.mock("../rollupWorker", () => ({ rollupRep: vi.fn(async () => {}) }));
 
-import { transcribeSpeech } from "@/lib/care/voice/elevenlabs";
+import { transcribeSpeech, SttUnavailableError } from "@/lib/care/voice/elevenlabs";
 import { downloadAssetBytes } from "@/lib/storage/assets";
 import { writePitchAnalysis, writePitchTranscript, setPitchStatus, claimPitchForProcessing } from "@/lib/data/doorlog";
 import { analyzePitch } from "@/lib/coach/doorlog/analyze";
@@ -482,5 +490,44 @@ describe("processPitch — an analysis records the model that wrote it", () => {
     await processPitch({ ...PITCH });
     expect(vi.mocked(writePitchAnalysis).mock.calls[0]?.[0]).toMatchObject({ model: "deepseek-v4-flash" });
     expect(vi.mocked(writePitchAnalysis).mock.calls[0]?.[0]?.model).not.toBe("brain");
+  });
+});
+
+
+/**
+ * 2026-12-10: an ElevenLabs outage or a lapsed balance failed every pitch recorded during it within ~3.5 minutes, and
+ * restoring the account brought none back. Speech-to-text being unavailable now defers like an AI outage.
+ */
+describe("processPitch — speech-to-text being unavailable never kills a recent pitch", () => {
+  const recent = () => new Date(Date.now() - 60_000).toISOString();
+  const lastAttempt = { ...PITCH, attempts: MAX_PITCH_ATTEMPTS - 1, created_at: recent() };
+
+  it.each([
+    ["a missing/refused key", () => new SttUnavailableError("Voice isn't available right now.", 401)],
+    ["out of credit", () => new SttUnavailableError("ElevenLabs STT failed: 402 quota", 402)],
+    ["a 503", () => new SttUnavailableError("ElevenLabs STT failed: 503", 503)],
+    ["unreachable", () => new SttUnavailableError("ElevenLabs STT unreachable: fetch failed", null)],
+  ])("%s on the final attempt defers it, gives the attempt back, and skips the salvage retry", async (_n, make) => {
+    vi.mocked(transcribeSpeech).mockRejectedValueOnce(make());
+    const before = Date.now();
+    await processPitch(lastAttempt);
+    expect(failedWith(/./)).toBe(false);
+    expect(vi.mocked(transcribeSpeech)).toHaveBeenCalledTimes(1);
+    const last = vi.mocked(setPitchStatus).mock.calls.at(-1)?.[0];
+    expect(last?.status).toBe(lastAttempt.status);
+    expect(last?.attempts).toBe(MAX_PITCH_ATTEMPTS - 1);
+    expect((last?.runAfter?.getTime() ?? 0) - before).toBeGreaterThanOrEqual(OUTAGE_RETRY_MS - 1000);
+  });
+
+  it("past the outage grace the attempt is spent as before", async () => {
+    vi.mocked(transcribeSpeech).mockRejectedValueOnce(new SttUnavailableError("ElevenLabs STT failed: 503", 503));
+    await processPitch({ ...lastAttempt, created_at: new Date(Date.now() - OUTAGE_GRACE_MS - 60_000).toISOString() });
+    expect(failedWith(/503/)).toBe(true);
+  });
+
+  it("a bad-audio 400 is still this pitch's failure, not an outage", async () => {
+    vi.mocked(transcribeSpeech).mockRejectedValueOnce(new Error("ElevenLabs STT failed: 400 invalid_audio"));
+    await processPitch(lastAttempt);
+    expect(failedWith(/invalid_audio/)).toBe(true);
   });
 });

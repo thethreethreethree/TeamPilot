@@ -75,7 +75,10 @@ export default function DoorsScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const userId = user?.id ?? null;
-  const { flush } = useKnockSender(userId);
+  // Read through a ref: `resync` is declared below, and the sender only needs whichever one is current.
+  const resyncRef = useRef<() => void>(() => {});
+  const onSent = useCallback(() => resyncRef.current(), []);
+  const { flush } = useKnockSender(userId, onSent);
 
   const [queue, setQueue] = useState<Knock[]>([]);
   const [totals, setTotals] = useState<DoorTotals | null>(null);
@@ -105,6 +108,22 @@ export default function DoorsScreen() {
     setQueue(await listKnocks(userId).catch(() => []));
   }, [userId]);
 
+  /**
+   * The doors still on the phone AND the server's total, read together and set together (2026-12-10). The tile adds
+   * the two, so reading one without the other counted a door twice (sent, but still in the stale local list) or not
+   * at all. Run on focus — coming back from a recorded pitch changes the server's total and not the local list —
+   * after every background send, and after an undo.
+   */
+  const resync = useCallback(async () => {
+    if (!userId) return;
+    const [q, t] = await Promise.all([listKnocks(userId).catch(() => [] as Knock[]), fetchDayTotals(today)]);
+    setQueue(q);
+    setTotals(t);
+  }, [userId, today]);
+  useEffect(() => {
+    resyncRef.current = () => void resync();
+  }, [resync]);
+
   const offerUndo = useCallback((id: string, label: string) => {
     if (undoTimer.current) clearTimeout(undoTimer.current);
     setUndoable({ id, label });
@@ -116,8 +135,8 @@ export default function DoorsScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      refresh();
-    }, [refresh]),
+      void resync();
+    }, [resync]),
   );
 
   // The server's own total for today, best-effort. Its absence is not an error
@@ -203,9 +222,9 @@ export default function DoorsScreen() {
     else if (r.reason === 'too-late') setNotice(`Too late to undo that ${u.label}. It stays counted.`);
     else if (r.reason === 'not-yet') setNotice(`Undo isn't available yet, so that ${u.label} is still counted.`);
     else setNotice(`Couldn't undo that ${u.label}. It is still counted.`);
-    // The queue did not change, so the effect that re-reads the server's total will not fire on its own.
-    fetchDayTotals(today).then((t) => setTotals(t));
-  }, [undoable, userId, refresh, flush, today]);
+    // Both halves: the knock may have left the local list while the undo was on its way.
+    void resync();
+  }, [undoable, userId, refresh, flush, resync]);
 
   /*
     THE `undo` CALLBACK WENT WITH ITS BUTTON (REV 1, 2026-09-11).

@@ -62,6 +62,12 @@ export type InFlightMarker = {
   /** The name the rep had already typed, if they typed one before starting. */
   label: string | null;
   /**
+   * A door pitch (2026-12-10). Recovery still saves it as a call — the outcome was never chosen, and a pitch cannot be
+   * sent without one (founder picker 2026-12-10, "Recover it as a call") — but the rep is told it was their pitch and
+   * that it will not count as a door. Absent on older markers, which read as a call.
+   */
+  pitch?: boolean;
+  /**
    * ISO time a launch first saw this file reporting zero bytes.
    *
    * WHY A ZERO NEEDS REMEMBERING. `File.size` is documented as returning 0 both
@@ -126,7 +132,7 @@ export type Recovery =
   /** Nothing was interrupted. The ordinary case, and it says nothing to anyone. */
   | { kind: 'none' }
   /** A call was interrupted and its audio was saved. */
-  | { kind: 'recovered'; recording: PendingRecording; startedAt: string }
+  | { kind: 'recovered'; recording: PendingRecording; startedAt: string; pitch: boolean }
   /**
    * A call was interrupted and the audio is gone — the OS reclaimed the cache
    * before the app came back. Surfaced rather than swallowed: this is the one
@@ -226,7 +232,7 @@ export async function recoverInterruptedRecording(userId: string | null): Promis
       label: marker.label,
     });
     await clearRecordingStarted();
-    return { kind: 'recovered', recording, startedAt: marker.startedAt };
+    return { kind: 'recovered', recording, startedAt: marker.startedAt, pitch: marker.pitch === true };
   } catch {
     // persistRecording throws when the file cannot be secured. The audio may
     // still be sitting there, so the marker is NOT cleared — the next launch

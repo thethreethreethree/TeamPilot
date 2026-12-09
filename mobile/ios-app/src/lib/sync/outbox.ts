@@ -293,7 +293,9 @@ export async function clearOutbox(userId: string): Promise<void> {
 
 /** True when this entry will not be retried without the rep asking. */
 export function stalled(e: OutboxEntry): boolean {
-  return Boolean(e.blocked) || e.attempts >= MAX_OUTBOX_ATTEMPTS;
+  // 'needs-shim' is about the whole queue, not this entry, and the queue-wide pause (OUTBOX_STOP_PAUSE_MS) covers it.
+  // Entries saved with it before 2026-12-10 are therefore sendable again rather than held until the rep notices.
+  return (Boolean(e.blocked) && e.blocked !== 'needs-shim') || e.attempts >= MAX_OUTBOX_ATTEMPTS;
 }
 
 // ---------------------------------------------------------------- sending
@@ -314,9 +316,15 @@ const defaultSender: OutboxSender = async (entry) => {
 
 let lastRun = 0;
 let running = false;
-/** Set when the server has told us it does not accept these writes from the app
- *  at all. Cleared only by a restart, or by a manual send that actually works. */
-let stoppedUntilRestart = false;
+/**
+ * When the server last refused these writes from the app (401/403/404 class). A PAUSE of OUTBOX_STOP_PAUSE_MS, not
+ * "until restart" (2026-12-10): a refusal is usually a sign-in since renewed, and a stop only a restart (or a lucky
+ * manual send) lifted left queued writes looking saved on a phone that was never closed. A manual send that works
+ * still clears it at once.
+ */
+export const OUTBOX_STOP_PAUSE_MS = 10 * 60_000;
+let stoppedAt: number | null = null;
+const isStopped = (now: number) => stoppedAt !== null && now - stoppedAt < OUTBOX_STOP_PAUSE_MS;
 
 export type OutboxRunResult = {
   attempted: number;
@@ -348,7 +356,7 @@ export async function runOutbox(
   if (running) return { ...idle, reason: 'already-running' };
   // Deliberately before the force check and not overridable by it. `force` means
   // "skip the cooldown"; it never means "ignore that the server is refusing these".
-  if (stoppedUntilRestart) return { ...idle, reason: 'stopped' };
+  if (isStopped(now)) return { ...idle, reason: 'stopped' };
   if (!options.force && now - lastRun < COOLDOWN_MS) return { ...idle, reason: 'cooldown' };
 
   running = true;
@@ -407,14 +415,18 @@ export async function runOutbox(
         } else {
           live[at] = {
             ...cur,
-            attempts: cur.attempts + 1,
+            // A refusal of the app's sign-in is not this entry's fault: it costs no attempt and does not block it.
+            // The queue-wide pause holds every entry and lifts by itself (2026-12-10).
+            attempts: result.reason === 'needs-shim' ? cur.attempts : cur.attempts + 1,
             lastError: result.message,
             blocked:
-              result.reason === 'transient'
-                ? cur.attempts + 1 >= MAX_OUTBOX_ATTEMPTS
-                  ? 'attempts'
-                  : undefined
-                : result.reason,
+              result.reason === 'needs-shim'
+                ? undefined
+                : result.reason === 'transient'
+                  ? cur.attempts + 1 >= MAX_OUTBOX_ATTEMPTS
+                    ? 'attempts'
+                    : undefined
+                  : result.reason,
           };
         }
         await writeAll(userId, live);
@@ -447,7 +459,7 @@ export async function runOutbox(
       if (result.reason === 'needs-shim') {
         // Every other entry will hit the same wall. Stop rather than failing each
         // one in turn and counting an attempt against all of them.
-        stoppedUntilRestart = true;
+        stoppedAt = now;
         blocked++;
         break;
       }
@@ -470,17 +482,17 @@ export async function runOutbox(
 /** Called when a write goes through by hand — proof the server is accepting
  *  these again, so automatic sending can resume without a restart. */
 export function clearOutboxStop(): void {
-  stoppedUntilRestart = false;
+  stoppedAt = null;
 }
 
-/** True when the sweep has given up until the app restarts. */
-export function outboxStopped(): boolean {
-  return stoppedUntilRestart;
+/** True while the sweep is paused after a refusal. */
+export function outboxStopped(now: number = Date.now()): boolean {
+  return isStopped(now);
 }
 
 /** Test seam. Module-level state would otherwise leak between cases. */
 export function __resetOutbox(): void {
   lastRun = 0;
   running = false;
-  stoppedUntilRestart = false;
+  stoppedAt = null;
 }

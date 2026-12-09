@@ -25,7 +25,8 @@ test('the recorder starts once, through the same start() as its own button', () 
 // Leaving mid-recording must be asked through usePreventRemove: a 'beforeRemove' listener could not hold the native
 // stack, so iOS removed the screen first and "Keep recording" left the rep on a screen that was gone (2026-12-09).
 test('leaving while recording is guarded with usePreventRemove, not a beforeRemove listener', () => {
-  assert.match(record, /usePreventRemove\(state\.isRecording(,| \|\| pendingPitch !== null,)/);
+  assert.match(record, /usePreventRemove\(holding \|\| pendingPitch !== null,/);
+  assert.match(record, /const holding = state\.isRecording \|\| unsaved;/);
   assert.doesNotMatch(record, /addListener\('beforeRemove'/);
 });
 

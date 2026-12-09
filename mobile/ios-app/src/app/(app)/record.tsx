@@ -168,6 +168,14 @@ function Recorder() {
    */
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
+  /**
+   * Audio captured but not yet saved, with the recorder no longer running (2026-12-10): a phone call took the
+   * microphone, or Stop failed part-way. The screen used to fall back to "Start recording" — which began a NEW
+   * recording, overwrote the recovery marker and orphaned the captured audio — and the leave guard let go. While this
+   * is true the only action offered is Stop and save, and leaving is held, exactly as while recording.
+   */
+  const [unsaved, setUnsaved] = useState(false);
+  const holding = state.isRecording || unsaved;
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(0);
   const [pendingSize, setPendingSize] = useState(0);
@@ -294,6 +302,7 @@ function Recorder() {
         /* leave the current state alone */
       }
       if (startedAt.current !== null && !recorder.isRecording) {
+        setUnsaved(true);
         setError(
           'Recording stopped while the app was in the background — most likely a phone call took the microphone. What was captured up to that point is still here: press Stop and save to keep it.',
         );
@@ -330,8 +339,8 @@ function Recorder() {
   // (savePitch), so leaving the "How did it go?" screen — Back, or the swipe — dropped the pitch while the screen below
   // promises there is no way past it. The guard holds that screen too, and a pitch's "Stop and save" stays here for the
   // outcome instead of leaving.
-  usePreventRemove(state.isRecording || pendingPitch !== null, ({ data }) => {
-      if (!state.isRecording) {
+  usePreventRemove(holding || pendingPitch !== null, ({ data }) => {
+      if (!holding) {
         Alert.alert(
           'Choose how the door ended',
           'This pitch is saved when you pick one of the answers on this screen. Leaving now would lose it.',
@@ -469,6 +478,7 @@ function Recorder() {
           startedAt: new Date().toISOString(),
           userId,
           label: null,
+          pitch: isPitch,
         });
       }
     } catch (e) {
@@ -491,7 +501,7 @@ function Recorder() {
     // current one; and pending/pendingSize/cacheSize are quoted as real
     // megabytes in the out-of-space message, where a stale figure tells someone
     // that sending their recordings frees an amount that is not true.
-  }, [recorder, userId, pending, pendingSize, cacheSize]);
+  }, [recorder, userId, isPitch, pending, pendingSize, cacheSize]);
 
   /** The one way to begin (button and one-tap alike): says "Starting…" until the recorder runs, and runs once. */
   const start = useCallback(async () => {
@@ -602,14 +612,18 @@ function Recorder() {
   }, [startParam, state.isRecording, pendingPitch, saving, start, router]);
 
   const stop = useCallback(async () => {
-    if (!state.isRecording && !state.canRecord) return;
+    if (!state.isRecording && !state.canRecord && !unsaved) return;
     setSaving(true);
     setError(null);
     try {
-      await recorder.stop();
+      // Already stopped after an interruption or a failed save: stopping again may throw, and the file is still there.
+      try {
+        await recorder.stop();
+      } catch (e) {
+        if (!unsaved) throw e;
+      }
       const uri = recorder.uri;
       const durationMs = startedAt.current ? Date.now() - startedAt.current : 0;
-      startedAt.current = null;
 
       // Release the audio session so other apps (and the coach) behave normally.
       await audio!.setAudioModeAsync(RELEASED_AUDIO_MODE).catch(() => {});
@@ -626,10 +640,17 @@ function Recorder() {
         // a pitch saved now and asked about later, after forty more doors, gets
         // a worse answer than one asked about while they are still standing there.
         setPendingPitch({ uri, durationMs });
-        await clearRecordingStarted();
+        startedAt.current = null;
+        setUnsaved(false);
+        // The in-flight marker is KEPT until savePitch has persisted the audio (founder picker 2026-12-10, "Recover
+        // it as a call"). Until then the pitch exists only in this screen's state, so an app killed on "How did it
+        // go?" lost it; with the marker kept, the next launch recovers it the way it recovers a pitch killed
+        // mid-recording — as a call without a door outcome.
         return;
       }
       await persistRecording({ userId, sourceUri: uri, durationMs });
+      startedAt.current = null;
+      setUnsaved(false);
       // Only now: the call stopped cleanly and the file is in the store, so
       // there is nothing left to recover. Cleared AFTER the persist rather than
       // before, so a failure in between still leaves the marker behind and the
@@ -671,13 +692,15 @@ function Recorder() {
         ],
       );
     } catch (e) {
+      // The recorder has stopped, so without this the screen would offer Start — and starting would orphan the audio.
+      if (startedAt.current !== null) setUnsaved(true);
       setError(
-        humanError(e, 'The recording could not be saved. Do not close the app — try stopping again.'),
+        humanError(e, 'The recording could not be saved. Do not close the app — press Stop and save again.'),
       );
     } finally {
       setSaving(false);
     }
-  }, [recorder, state.isRecording, state.canRecord, userId, refreshPending, router, isPitch, sendNow]);
+  }, [recorder, state.isRecording, state.canRecord, unsaved, userId, refreshPending, router, isPitch, sendNow]);
 
   // Assigned in an effect, not during render. Writing to a ref while rendering
   // is an impure render: React may render a component twice (it does, in
@@ -698,6 +721,7 @@ function Recorder() {
       uri = recorder.uri ?? null;
     }
     startedAt.current = null;
+    setUnsaved(false);
     if (uri) {
       try {
         const f = new File(uri);
@@ -732,6 +756,8 @@ function Recorder() {
           durationMs: pendingPitch.durationMs,
           pitch: { outcome, localDate: localDate() },
         });
+        // Only now is the pitch in the durable store, so only now is there nothing for a relaunch to recover.
+        await clearRecordingStarted();
         await refreshPending();
         sendNow();
         setPendingPitch(null);
@@ -918,7 +944,7 @@ function Recorder() {
           </Text>
 
           <Text className="font-emphasis text-base text-muted-foreground">
-            {state.isRecording ? 'Recording' : starting ? 'Starting the microphone…' : 'Ready to record'}
+            {state.isRecording ? 'Recording' : unsaved ? 'Stopped — not saved yet' : starting ? 'Starting the microphone…' : 'Ready to record'}
           </Text>
 
           {splitNote ? (
@@ -999,7 +1025,7 @@ function Recorder() {
 
         {/* One primary action, and it changes what it says rather than sitting
             beside a second button the rep has to choose between mid-call. */}
-        {state.isRecording ? (
+        {holding ? (
           <Pressable
             onPress={stop}
             disabled={saving}

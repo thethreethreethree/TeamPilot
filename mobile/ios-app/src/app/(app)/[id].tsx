@@ -475,7 +475,7 @@ export default function SessionScreen() {
    * A write that went through by hand is proof the server is accepting these
    * again.
    *
-   * The sweep sets `stoppedUntilRestart` when a write comes back `needs-shim`,
+   * The sweep pauses (outbox.ts OUTBOX_STOP_PAUSE_MS) when a write comes back `needs-shim`,
    * so it does not spend an attempt on every queued entry hitting the same wall.
    * Nothing cleared it. That meant a rep whose writes were held — and who then
    * successfully saved one by hand, because the backend had since gone live —

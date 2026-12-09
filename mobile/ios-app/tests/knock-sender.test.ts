@@ -33,7 +33,14 @@ import assert from 'node:assert/strict';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { addKnock, listKnocks, __resetKnockSeq, type Knock } from '@/lib/doors/knock-store';
-import { runKnockSend, resetKnockSending, type KnockSender } from '@/lib/doors/knock-sweep';
+import {
+  runKnockSend,
+  resetKnockSending,
+  clearKnockStop,
+  knockSendingStopped,
+  KNOCK_STOP_PAUSE_MS,
+  type KnockSender,
+} from '@/lib/doors/knock-sweep';
 import type { KnockSend } from '@/lib/doors/door-log-api';
 
 const REP = 'rep-1';
@@ -191,4 +198,21 @@ test('the sweep lock is released afterwards, and after a throw', async () => {
   const { send } = stub(() => ({ ok: true }));
   const result = await runKnockSend(REP, { force: true, send });
   assert.equal(result.skipped, false, 'a thrown send left the sweep locked');
+});
+
+// 2026-12-10: the stop used to last until the app restarted, so a rep who signed back in kept every door on the phone.
+test('the stop is a pause: it lifts by itself, and a sign-in lifts it at once', async () => {
+  const { send, seen } = stub(() => ({ ok: false, reason: 'needs-shim', why: null }));
+  await addKnock(REP, 'sold');
+  const t0 = Date.now();
+  await runKnockSend(REP, { force: true, send, now: t0 });
+  await runKnockSend(REP, { force: true, send, now: t0 + 60_000 });
+  assert.equal(seen.length, 1, 'held inside the pause');
+  assert.equal(knockSendingStopped(t0 + KNOCK_STOP_PAUSE_MS + 1), false);
+  await runKnockSend(REP, { force: true, send, now: t0 + KNOCK_STOP_PAUSE_MS + 1 });
+  assert.equal(seen.length, 2, 'tried again after the pause');
+
+  clearKnockStop();
+  await runKnockSend(REP, { force: true, send, now: t0 + KNOCK_STOP_PAUSE_MS + 10_000 });
+  assert.equal(seen.length, 3, 'a sign-in clears the pause');
 });

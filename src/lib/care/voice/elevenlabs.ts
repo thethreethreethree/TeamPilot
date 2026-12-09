@@ -402,6 +402,23 @@ export async function transcribeSpeech(args: {
 }
 
 /** One entry of Scribe's words[]: a word, the spacing after it, or an audio event ("[laughs]"). Times in seconds. */
+/**
+ * Speech-to-text could not serve ANYONE: the key is missing or refused, the account is out of credit or rate-limited,
+ * ElevenLabs answered 5xx, or it could not be reached. A state of the provider or the account, never a property of the
+ * audio (a 400 invalid_audio stays a plain Error). The door-pitch worker defers on it instead of failing the pitch
+ * (2026-12-10): a pitch recorded during an ElevenLabs outage or a lapsed balance used to spend its five attempts in
+ * about 3.5 minutes and stay `failed`, so restoring the account brought none back — the 2026-09-25 DeepSeek lesson,
+ * which had been applied to the AI step only. The message is unchanged, so readers that match on it still work.
+ */
+export class SttUnavailableError extends Error {
+  readonly status: number | null;
+  constructor(message: string, status: number | null) {
+    super(message);
+    this.name = "SttUnavailableError";
+    this.status = status;
+  }
+}
+
 export type SttWord = { text: string; start: number | null; end: number | null; type: string; speaker?: string | null };
 
 /**
@@ -417,7 +434,12 @@ export async function transcribeSpeechTimed(args: {
    *  is carried from the source, never guessed by the reader. */
   diarize?: boolean;
 }): Promise<{ text: string; words: SttWord[] }> {
-  const apiKey = getApiKey();
+  let apiKey: string;
+  try {
+    apiKey = getApiKey();
+  } catch (e) {
+    throw new SttUnavailableError(e instanceof Error ? e.message : String(e), null);
+  }
 
   // ElevenLabs Scribe expects multipart/form-data with the
   // audio file under "file". Build it server-side.
@@ -431,14 +453,19 @@ export async function transcribeSpeechTimed(args: {
   form.append("language_code", STT_LANGUAGE_CODE); // force English (see STT_LANGUAGE_CODE) — no auto-detect misfires
   if (args.diarize) form.append("diarize", "true");
 
-  const response = await fetch(STT_ENDPOINT, {
-    method: "POST",
-    headers: {
-      "xi-api-key": apiKey,
-      Accept: "application/json",
-    },
-    body: form,
-  });
+  let response: Response;
+  try {
+    response = await fetch(STT_ENDPOINT, {
+      method: "POST",
+      headers: {
+        "xi-api-key": apiKey,
+        Accept: "application/json",
+      },
+      body: form,
+    });
+  } catch (e) {
+    throw new SttUnavailableError(`ElevenLabs STT unreachable: ${e instanceof Error ? e.message : String(e)}`, null);
+  }
 
   if (!response.ok) {
     const err = await response.text().catch(() => "");
@@ -451,11 +478,15 @@ export async function transcribeSpeechTimed(args: {
       );
     }
     if (response.status === 401) {
-      throw new Error("Voice isn't available right now.");
+      throw new SttUnavailableError("Voice isn't available right now.", 401);
     }
-    throw new Error(
-      `ElevenLabs STT failed: ${response.status} ${err.slice(0, 300)}`
-    );
+    const message = `ElevenLabs STT failed: ${response.status} ${err.slice(0, 300)}`;
+    // 402/403 (credit, scope), 429 (rate) and 5xx are the account's or the provider's state; anything else (a 400 about
+    // the audio) is this recording's.
+    if (response.status === 402 || response.status === 403 || response.status === 429 || response.status >= 500) {
+      throw new SttUnavailableError(message, response.status);
+    }
+    throw new Error(message);
   }
   const result = (await response.json()) as { text?: string; words?: Array<{ text?: string; start?: number; end?: number; type?: string; speaker_id?: string }> };
   if (args.meter) {

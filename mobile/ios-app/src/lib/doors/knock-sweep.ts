@@ -92,17 +92,30 @@ export const MAX_KNOCK_ATTEMPTS = 8;
 
 let running = false;
 let lastRun = 0;
-let stoppedUntilRestart = false;
+/**
+ * When the server last refused the app's writes (401/403/404 class). A PAUSE, not "until restart" (2026-12-10): the
+ * usual cause is a sign-in that has since been renewed, and a stop only a restart lifted left a signed-back-in rep's
+ * doors on the phone — invisible to their manager — until they force-quit the app. Same rule and length as the
+ * recording sender (auto-send.ts STOP_PAUSE_MS); a sign-in clears it at once (use-knock-sender.ts).
+ */
+export const KNOCK_STOP_PAUSE_MS = 10 * 60_000;
+let stoppedAt: number | null = null;
+const isStopped = (now: number) => stoppedAt !== null && now - stoppedAt < KNOCK_STOP_PAUSE_MS;
 
-export function knockSendingStopped(): boolean {
-  return stoppedUntilRestart;
+export function knockSendingStopped(now: number = Date.now()): boolean {
+  return isStopped(now);
+}
+
+/** A new sign-in is a new token: whatever was refused before may be accepted now. */
+export function clearKnockStop(): void {
+  stoppedAt = null;
 }
 
 /** Test seam and the manual-retry path. */
 export function resetKnockSending(): void {
   running = false;
   lastRun = 0;
-  stoppedUntilRestart = false;
+  stoppedAt = null;
 }
 
 export async function runKnockSend(
@@ -113,7 +126,7 @@ export async function runKnockSend(
   const undo = options.undo ?? defaultUndo;
   const now = options.now ?? Date.now();
   if (running) return { sent: 0, skipped: true };
-  if (stoppedUntilRestart) return { sent: 0, skipped: true };
+  if (isStopped(now)) return { sent: 0, skipped: true };
   if (!options.force && now - lastRun < COOLDOWN_MS) return { sent: 0, skipped: true };
 
   running = true;
@@ -126,7 +139,7 @@ export async function runKnockSend(
         // Any earlier attempt might have reached the server before its answer was lost.
         const step = await settleUndone(userId, knock, knock.attempts > 0, undo);
         if (step === 'stop-all') {
-          stoppedUntilRestart = true;
+          stoppedAt = now;
           break;
         }
         if (step === 'stop') break;
@@ -139,7 +152,7 @@ export async function runKnockSend(
         if ((await removeKnockUnlessUndone(userId, knock.clientKnockId)) === 'undone') {
           const step = await settleUndone(userId, knock, true, undo);
           if (step === 'stop-all') {
-            stoppedUntilRestart = true;
+            stoppedAt = now;
             break;
           }
           if (step === 'stop') break;
@@ -151,7 +164,7 @@ export async function runKnockSend(
       if (result.reason === 'needs-shim') {
         // Every other knock hits the same wall. Stop rather than counting a
         // failed attempt against a whole day's doors.
-        stoppedUntilRestart = true;
+        stoppedAt = now;
         break;
       }
       if (result.reason === 'rejected') {

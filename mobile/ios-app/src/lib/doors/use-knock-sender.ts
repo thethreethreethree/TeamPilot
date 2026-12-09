@@ -24,6 +24,7 @@ import {
   runKnockSend,
   knockSendingStopped,
   resetKnockSending,
+  clearKnockStop,
   MAX_KNOCK_ATTEMPTS,
   type KnockSender,
 } from './knock-sweep';
@@ -37,20 +38,36 @@ export type { KnockSender };
  * Mounted by the door log screen. Returns a `flush` the screen calls straight
  * after a tap, so a knock made with signal is on the record almost at once.
  */
-export function useKnockSender(userId: string | null): { flush: () => void } {
+export function useKnockSender(userId: string | null, onSettled?: () => void): { flush: () => void } {
   const online = useOnline();
   const offline = isOffline(online);
   const userRef = useRef(userId);
   useEffect(() => {
     userRef.current = userId;
+    // Signing in (again) renews the token the server refused, so a held queue may go now.
+    if (userId) clearKnockStop();
   }, [userId]);
+
+  /*
+    The screen is told when a sweep has run (2026-12-10). Without it a door sent in the background stayed in the screen's
+    "still on this phone" list until the next tap or visit, so the sentence said it had not left and the tile could count
+    it alongside the server's total.
+  */
+  const settledRef = useRef(onSettled);
+  useEffect(() => {
+    settledRef.current = onSettled;
+  }, [onSettled]);
 
   const sweep = useCallback((force = false) => {
     const id = userRef.current;
     if (!id) return;
-    runKnockSend(id, { force }).catch(() => {
-      /* each knock keeps its own error; this is a background sweep */
-    });
+    runKnockSend(id, { force })
+      .then((r) => {
+        if (!r.skipped) settledRef.current?.();
+      })
+      .catch(() => {
+        /* each knock keeps its own error; this is a background sweep */
+      });
   }, []);
 
   useEffect(() => {

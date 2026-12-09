@@ -21,7 +21,7 @@
  * to wait for a deploy that had already happened, which is why this correction
  * is written down rather than quietly made.)
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -45,6 +45,9 @@ import {
 import { C } from '@/lib/theme';
 import { useLargeText } from '@/lib/use-large-text';
 
+
+const POLL_MS = 15_000;
+const MAX_POLLS = 40;
 
 /** Missing and broken are different answers. Only one of them is retryable. */
 type Phase = 'loading' | 'ready' | 'missing' | 'error';
@@ -96,6 +99,31 @@ export default function PitchDetailScreen() {
       void load();
     }, [load]),
   );
+
+  /*
+    WHILE IT IS BEING ANALYZED, THE PAGE LOOKS AGAIN BY ITSELF (2026-12-10). It said the scores "appear here when it is
+    done" and then never looked: a rep who opened the pitch straight after recording watched a page that could not
+    change. A quiet re-read every POLL_MS — no spinner, and a failed read keeps what is on screen — stopping once
+    the analysis is in, has failed, or after MAX_POLLS (about ten minutes; the server gives up well before that).
+  */
+  const polls = useRef(0);
+  const processing = phase === 'ready' && detail !== null && analysisState(detail).kind === 'processing';
+  useEffect(() => {
+    if (!processing || !pitchId || polls.current >= MAX_POLLS) return;
+    const t = setTimeout(async () => {
+      polls.current += 1;
+      try {
+        const data = await coachGet<PitchDetail>(
+          `/api/coach/sales-session/report-card/${encodeURIComponent(pitchId)}`,
+        );
+        setDetail(data);
+      } catch {
+        /* keep the page as it is; the next tick tries again */
+        setDetail((d) => (d ? { ...d } : d));
+      }
+    }, POLL_MS);
+    return () => clearTimeout(t);
+  }, [processing, pitchId, detail]);
 
   return (
     <SafeAreaView edges={['bottom']} className="flex-1 bg-background">
@@ -167,7 +195,7 @@ function Body({ detail }: { detail: PitchDetail }) {
         />
       ) : state.kind === 'processing' ? (
         <Text className="font-body text-base leading-relaxed text-muted-foreground">
-          Still being analyzed. The scores and summary appear here when it is done.
+          Still being analyzed — usually a few minutes. This page updates by itself when the scores are ready.
         </Text>
       ) : (
         <Analysis analysis={state.analysis} />

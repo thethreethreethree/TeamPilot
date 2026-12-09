@@ -2,7 +2,7 @@ import "server-only";
 import { after } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { transcribeSpeechTimed, type SttWord } from "@/lib/care/voice/elevenlabs";
+import { transcribeSpeechTimed, SttUnavailableError, type SttWord } from "@/lib/care/voice/elevenlabs";
 import { linesFromWords, redactLines, sentenceLines, fieldStats, type PitchLine } from "./pitchLines";
 import { downloadAssetBytes } from "@/lib/storage/assets";
 import { analyzePitch, ANALYSIS_PROMPT_VERSION } from "./analyze";
@@ -179,6 +179,8 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
       try {
         ({ text, words } = await transcribeSpeechTimed({ audio: dl.bytes, mimeType: dl.contentType ?? "audio/webm", meter: { engine: "stt_doorlog", companyId: pitch.company_id }, diarize: true }));
       } catch (sttErr) {
+        // The provider or the account, not the audio: no salvage retry, and the type must reach the deferral below.
+        if (sttErr instanceof SttUnavailableError) throw sttErr;
         const sig = describeAudioBytes(dl.bytes, dl.contentType);
         const msg = sttErr instanceof Error ? sttErr.message : String(sttErr);
         console.error(`[pitch worker] STT rejected audio for pitch ${pitch.id} — ${sig}`);
@@ -324,7 +326,9 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
      * the bound is a backstop: after OUTAGE_GRACE_MS from creation the attempt is spent as before.
      */
     const quota = (err as { kind?: unknown } | null)?.kind === "quota";
-    const outage = !quota && isProviderOutage(err) && withinOutageGrace(pitch.created_at);
+    // Speech-to-text down or the ElevenLabs account lapsed (2026-12-10): the same deferral, bounded by the same grace.
+    const sttDown = err instanceof SttUnavailableError && withinOutageGrace(pitch.created_at);
+    const outage = !quota && (sttDown || (isProviderOutage(err) && withinOutageGrace(pitch.created_at)));
     if (quota || outage) {
       const waitMs = quota ? QUOTA_RETRY_MS : OUTAGE_RETRY_MS;
       await recordFailureStatus({
@@ -335,7 +339,7 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
       });
       // eslint-disable-next-line no-console
       console.error(
-        `[doorlog/worker] AI provider ${quota ? "out of credit" : "not answering"} — pitch ${pitch.id} deferred ${waitMs / 60_000} min; attempt NOT spent.`
+        `[doorlog/worker] ${sttDown ? `speech-to-text unavailable (${(err as SttUnavailableError).status ?? "no response"})` : `AI provider ${quota ? "out of credit" : "not answering"}`} — pitch ${pitch.id} deferred ${waitMs / 60_000} min; attempt NOT spent.`
       );
       return;
     }

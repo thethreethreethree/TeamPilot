@@ -84,6 +84,13 @@ export default function AppLayout() {
     (async () => {
       const result = await recoverInterruptedRecording(userId);
       if (result.kind === 'none') return;
+      if (result.kind === 'recovered' && result.pitch) {
+        Alert.alert(
+          'A door pitch was recovered',
+          'The app closed before this pitch was saved with how the door ended. The audio is safe on the "Waiting to send" screen and will be coached as a call, but it does not count as a door or appear under Pitch Performance.',
+        );
+        return;
+      }
       if (result.kind === 'recovered') {
         Alert.alert(
           'A call was recovered',

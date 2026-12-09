@@ -87,3 +87,27 @@ describe("GET /api/health — email", () => {
     expect(await email()).toBe(true);
   });
 });
+
+
+// 2026-12-10: the pitch pipeline's two hard requirements are reported, mirroring their guards.
+describe("health reports transcription and scheduled jobs", () => {
+  const caps = async () =>
+    ((await (await GET()).json()) as { capabilities: { transcription: boolean; scheduledJobs: boolean } }).capabilities;
+  const saved = { el: process.env.ELEVENLABS_API_KEY, cron: process.env.CRON_SECRET };
+  afterEach(() => {
+    if (saved.el === undefined) delete process.env.ELEVENLABS_API_KEY;
+    else process.env.ELEVENLABS_API_KEY = saved.el;
+    if (saved.cron === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = saved.cron;
+  });
+  it("on when both are set", async () => {
+    process.env.ELEVENLABS_API_KEY = "k";
+    process.env.CRON_SECRET = "s";
+    expect(await caps()).toMatchObject({ transcription: true, scheduledJobs: true });
+  });
+  it("off when unset, and a blank key counts as unset (getApiKey trims)", async () => {
+    process.env.ELEVENLABS_API_KEY = "  ";
+    delete process.env.CRON_SECRET;
+    expect(await caps()).toMatchObject({ transcription: false, scheduledJobs: false });
+  });
+});
