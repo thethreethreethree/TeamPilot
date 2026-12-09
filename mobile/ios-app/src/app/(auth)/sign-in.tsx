@@ -25,12 +25,14 @@ import { router } from 'expo-router';
 
 import { ENV } from '@/lib/env';
 import { signInMessage } from '@/lib/sign-in-message';
+import { useOnline } from '@/lib/use-online';
 import { C } from '@/lib/theme';
 import { webPrivacyUrl } from '@/lib/web-links';
 import { WebsiteLink } from '@/components/website-link';
 
 export default function SignInScreen() {
   const { signIn, endedUnexpectedly, acknowledgeEnded } = useAuth();
+  const online = useOnline();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -86,8 +88,8 @@ export default function SignInScreen() {
       // control that will never come back.
       setError(
         e instanceof Error && e.message
-          ? signInMessage(e.message)
-          : signInMessage(null),
+          ? signInMessage(e.message, online)
+          : signInMessage(null, online),
       );
     } finally {
       // In the finally, not after the call: whatever happens above, the button

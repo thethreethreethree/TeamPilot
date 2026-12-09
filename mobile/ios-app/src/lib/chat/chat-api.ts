@@ -626,7 +626,7 @@ export async function setPinned(input: {
     if ((error as { code?: string }).code === '23505') return null;
     return 'That could not be pinned. You may not be a member of this topic.';
   } catch {
-    return 'That did not save. Check your signal and try again.';
+    return 'That did not save — the request did not reach the server. Try again.';
   }
 }
 
@@ -656,7 +656,7 @@ export async function closeTopic(topicId: string, summary: string): Promise<stri
     // through beats a generic failure, because they say what to do next.
     return error.message || 'This topic could not be closed. Try again.';
   } catch {
-    return 'This topic could not be closed. Check your connection and try again.';
+    return 'This topic could not be closed — the request did not reach the server. Try again.';
   }
 }
 

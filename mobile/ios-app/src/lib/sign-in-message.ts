@@ -26,7 +26,11 @@
 /** Every credential failure, worded identically. See the note above. */
 export const CREDENTIALS_MESSAGE = "That email and password don't match an Elostate account.";
 
-export function signInMessage(raw: string | null | undefined): string {
+/**
+ * `online` is the screen's useOnline() reading (null = not known yet, treated as online — reach-failure.ts's rule).
+ * Only a phone that says it is offline is told the connection is the cause.
+ */
+export function signInMessage(raw: string | null | undefined, online: boolean | null = null): string {
   const text = (raw ?? '').toLowerCase();
 
   // Wrong password, no such account, malformed login — one answer for all of
@@ -70,5 +74,8 @@ export function signInMessage(raw: string | null | undefined): string {
 
   // Unrecognised. Says what is known, gives something to try, and does not
   // pretend to be a diagnosis.
-  return 'Could not sign you in. Check your connection and try again — if it keeps happening, tell your manager rather than changing your password.';
+  if (online === false) {
+    return 'Could not sign you in — this phone has no connection. Try again when you have signal.';
+  }
+  return 'Could not sign you in. Try again — if it keeps happening, tell your manager rather than changing your password.';
 }
