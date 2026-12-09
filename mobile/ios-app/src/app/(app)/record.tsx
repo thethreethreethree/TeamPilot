@@ -48,6 +48,7 @@ import {
 } from '@/lib/audio/capture';
 import { countPending, pendingBytes } from '@/lib/audio/recording-store';
 import { markRecordingStarted, clearRecordingStarted } from '@/lib/audio/in-flight';
+import { File } from 'expo-file-system';
 import { cachedDetailBytes, clearAllCachedDetails } from '@/lib/sync/session-detail-cache';
 import { autoSendStopped, runAutoSend } from '@/lib/audio/auto-send';
 import { pendingLine } from '@/lib/audio/pending-line';
@@ -158,6 +159,14 @@ function Recorder() {
 
   const [permission, setPermission] = useState<Permission>('unknown');
   const [saving, setSaving] = useState(false);
+  /**
+   * From the tap until the recorder is actually running. Preparing the microphone took 15 s in the simulator on
+   * 2026-12-09 (prepareToRecordAsync; about 1 s on another run), and for all of it the screen said "Ready to record"
+   * with a Start button — so a rep could start talking to a recorder that was not running yet, or tap Start again.
+   * Shown as "Starting…", and a second start() while one is under way is ignored.
+   */
+  const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(0);
   const [pendingSize, setPendingSize] = useState(0);
@@ -183,6 +192,14 @@ function Recorder() {
   /** `stop` is defined below this listener; a ref keeps the listener honest
    *  without shuffling the file to satisfy declaration order. */
   const stopRef = useRef<() => Promise<void>>(async () => {});
+  /**
+   * "Throw it away" must leave NOTHING to recover (2026-12-09). It used to only leave the screen, so the in-flight
+   * marker written at Start survived; the next launch read it as a call the app was killed during, recovered the
+   * file and sent it — a recording the rep had chosen to throw away reached the server (seen: an 18 s test
+   * recording uploaded as a session 7 s after relaunch). So: clear the marker FIRST (a failure after that can only
+   * leave a stray file, never a resurrected call), then stop the recorder and delete its file.
+   */
+  const discardRef = useRef<() => Promise<void>>(async () => {});
 
   /**
    * Hand the audio session back when this screen goes away.
@@ -303,6 +320,11 @@ function Recorder() {
    * hold the screen while recording, which is the supported way to ask before leaving.
    */
   const navigation = useNavigation();
+  // The header says what this is. A door pitch opened from "Record this pitch" was titled "Record a call" — the
+  // screen the team found confusing (2026-12-09) should not also be named for something else.
+  useEffect(() => {
+    if (isPitch) navigation.setOptions({ title: 'Record this pitch' });
+  }, [navigation, isPitch]);
   usePreventRemove(state.isRecording, ({ data }) => {
       Alert.alert(
         'Still recording',
@@ -319,13 +341,16 @@ function Recorder() {
           {
             text: 'Throw it away',
             style: 'destructive',
-            onPress: () => navigation.dispatch(data.action),
+            onPress: async () => {
+              await discardRef.current();
+              navigation.dispatch(data.action);
+            },
           },
         ],
       );
   });
 
-  const start = useCallback(async () => {
+  const startInner = useCallback(async () => {
     setError(null);
 
     // Checked BEFORE the conversation, because it is the only moment anything
@@ -453,6 +478,19 @@ function Recorder() {
     // megabytes in the out-of-space message, where a stale figure tells someone
     // that sending their recordings frees an amount that is not true.
   }, [recorder, userId, pending, pendingSize, cacheSize]);
+
+  /** The one way to begin (button and one-tap alike): says "Starting…" until the recorder runs, and runs once. */
+  const start = useCallback(async () => {
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setStarting(true);
+    try {
+      await startInner();
+    } finally {
+      startingRef.current = false;
+      setStarting(false);
+    }
+  }, [startInner]);
 
   /**
    * Close the current part and carry straight on in the next one.
@@ -635,6 +673,29 @@ function Recorder() {
   useEffect(() => {
     stopRef.current = stop;
   }, [stop]);
+
+  const discard = useCallback(async () => {
+    await clearRecordingStarted();
+    let uri: string | null = null;
+    try {
+      await recorder.stop();
+      uri = recorder.uri;
+    } catch {
+      uri = recorder.uri ?? null;
+    }
+    startedAt.current = null;
+    if (uri) {
+      try {
+        const f = new File(uri);
+        if (f.exists) f.delete();
+      } catch {
+        /* a stray file in the recorder's cache, never sent: no marker or store entry points at it */
+      }
+    }
+  }, [recorder]);
+  useEffect(() => {
+    discardRef.current = discard;
+  }, [discard]);
 
   /**
    * Save the pitch with the outcome the rep just chose.
@@ -843,7 +904,7 @@ function Recorder() {
           </Text>
 
           <Text className="font-emphasis text-base text-muted-foreground">
-            {state.isRecording ? 'Recording' : 'Ready to record'}
+            {state.isRecording ? 'Recording' : starting ? 'Starting the microphone…' : 'Ready to record'}
           </Text>
 
           {splitNote ? (
@@ -943,13 +1004,16 @@ function Recorder() {
         ) : (
           <Pressable
             onPress={start}
-            disabled={saving}
+            disabled={saving || starting}
             accessibilityRole="button"
-            accessibilityLabel="Start recording this call"
-            accessibilityState={{ disabled: saving }}
-            className="min-h-7 items-center justify-center rounded-md bg-primary px-5 py-4 active:bg-primary-pressed disabled:opacity-50"
+            accessibilityLabel={
+              starting ? 'Starting the microphone' : isPitch ? 'Start recording this pitch' : 'Start recording this call'
+            }
+            accessibilityState={{ disabled: saving || starting, busy: starting }}
+            className="min-h-7 flex-row items-center justify-center gap-2 rounded-md bg-primary px-5 py-4 active:bg-primary-pressed disabled:opacity-50"
           >
-            <Text className="font-strong text-base text-primary-foreground">Start recording</Text>
+            {starting ? <ActivityIndicator color={C['primary-foreground']} /> : null}
+            <Text className="font-strong text-base text-primary-foreground">{starting ? 'Starting…' : 'Start recording'}</Text>
           </Pressable>
         )}
 

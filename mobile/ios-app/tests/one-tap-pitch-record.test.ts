@@ -28,3 +28,18 @@ test('leaving while recording is guarded with usePreventRemove, not a beforeRemo
   assert.match(record, /usePreventRemove\(state\.isRecording,/);
   assert.doesNotMatch(record, /addListener\('beforeRemove'/);
 });
+
+test('a pitch recorder is titled as a pitch, not a call', () => {
+  assert.match(record, /if \(isPitch\) navigation\.setOptions\(\{ title: 'Record this pitch' \}\)/);
+  assert.match(record, /isPitch \? 'Start recording this pitch' : 'Start recording this call'/);
+});
+
+// Preparing the microphone took 15 s in the simulator (2026-12-09) while the screen said "Ready to record".
+test('starting is shown and runs once', () => {
+  const start = record.slice(record.indexOf('const start = useCallback(async () => {'));
+  const body = start.slice(0, start.indexOf('}, [startInner]);'));
+  assert.ok(body.indexOf('if (startingRef.current) return;') < body.indexOf('await startInner()'), 'a second start is ignored');
+  assert.match(body, /finally \{\s*startingRef\.current = false;\s*setStarting\(false\);/);
+  assert.match(record, /starting \? 'Starting the microphone…' : 'Ready to record'/);
+  assert.match(record, /disabled=\{saving \|\| starting\}/);
+});
