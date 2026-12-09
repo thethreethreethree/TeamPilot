@@ -373,13 +373,11 @@ export default function SessionScreen() {
         setError(null);
         return;
       }
-      setError(
-        e instanceof Error && e.message
-          ? e.message
-          : 'Check your connection and try again.',
-      );
+      // The shared rule (reach-failure.ts): a server's own sentence, else the cause the phone actually knows —
+      // never the raw native exception, and never blaming the signal on a phone that says it is online.
+      setError(reachError(e, online, 'this call'));
     }
-  }, [id, userId, present]);
+  }, [id, userId, present, online]);
 
   /**
    * Read the saved recording a second time, to recover words that were never written down.

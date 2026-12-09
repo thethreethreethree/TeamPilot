@@ -53,6 +53,8 @@ import { DateField } from '@/components/date-field';
 import { localDate } from '@/lib/doors/knock-store';
 import { C } from '@/lib/theme';
 import { authFailureMessage } from '@/lib/auth-failure';
+import { failureCause, reachFallback } from '@/lib/reach-failure';
+import { useOnline } from '@/lib/use-online';
 import { blockedState } from '@/lib/blocked-state';
 import { useLargeText } from '@/lib/use-large-text';
 import { FOCUS_HEADING, FOCUS_HINT, FOCUS_PENDING } from '@/lib/doors/door-screen-view';
@@ -81,6 +83,7 @@ export function DoorMetricsPage() {
   const [phase, setPhase] = useState<Phase>('loading');
   const [message, setMessage] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const online = useOnline();
 
   const load = useCallback(async (p: MetricsPeriod | DateRange) => {
     const result = await fetchMetrics(p);
@@ -308,7 +311,7 @@ export function DoorMetricsPage() {
               Could not load your metrics
             </Text>
             <Text className="mt-2 font-body text-base leading-relaxed text-muted-foreground">
-              {message ?? 'Check your connection and pull down to try again.'}
+              {message ?? reachFallback('your numbers', failureCause(null, online))}
             </Text>
           </View>
         ) : null}

@@ -241,6 +241,7 @@ function ReadyState({
   const [goalText, setGoalText] = useState('');
   const [goalError, setGoalError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const online = useOnline();
   const startEditing = () => {
     setGoalText(String(view.salesGoal ?? view.soldTarget));
     setGoalError(null);
@@ -259,7 +260,7 @@ function ReadyState({
       setGoalError(
         result.reason === 'unavailable'
           ? "Setting your own goal isn't switched on for your team yet."
-          : (result.message ?? 'Could not save your goal. Check your signal and try again.'),
+          : (result.message ?? `Your goal did not save. ${reachError(null, online, 'the server')}`),
       );
       return;
     }
