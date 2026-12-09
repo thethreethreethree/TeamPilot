@@ -83,6 +83,7 @@ const STATUS_FOR: Record<ScoreRefusal, number> = {
   provider_out_of_credit: 503,
   // The provider is not answering: unavailable to us for now, and a retry later is the right move.
   provider_down: 503,
+  provider_key: 503,
 };
 
 // LLM route: a full grading is ~30 elements plus events, so it needs more than Vercel's default.

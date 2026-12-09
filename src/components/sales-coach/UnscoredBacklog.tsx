@@ -59,6 +59,7 @@ export const REFUSAL_LABEL: Record<ScoreRefusal, string> = {
   errored: "failed unexpectedly (a fault on our side)",
   provider_out_of_credit: "could not be scored — the AI provider account is out of credit",
   provider_down: "could not be scored — the AI service was not answering",
+  provider_key: "could not be scored — the AI service is not set up, or its key was refused",
 };
 
 export function UnscoredBacklog({

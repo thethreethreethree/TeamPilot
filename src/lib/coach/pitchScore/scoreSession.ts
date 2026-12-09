@@ -15,10 +15,11 @@ const FAILURE_FOR_REFUSAL: Partial<Record<ScoreRefusal, SessionFailureCode>> = {
   too_little_rep_speech: "BELOW_SCORING_FLOOR",
   provider_out_of_credit: "AI_QUOTA",
   provider_down: "AI_UNAVAILABLE",
+  provider_key: "AI_UNAVAILABLE",
 };
 import { createAdminClient } from "@/lib/supabase/admin";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
-import { isProviderOutage } from "@/lib/llm/errors";
+import { isProviderKeyUnusable, isProviderOutage } from "@/lib/llm/errors";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { rubricForChannel } from "./rubricRegistry";
@@ -139,7 +140,12 @@ export type ScoreRefusal =
    * each, the sentence the out-of-credit split removed. The provider, not the recording, so a drain halts on
    * it; not permanent, so the next press after DeepSeek returns works.
    */
-  | "provider_down";
+  | "provider_down"
+  /**
+   * The AI key is missing or the provider refused it (isProviderKeyUnusable, 2026-12-10). The account, not the
+   * recording, so a drain halts on it; fixed by setting the key, after which the next press works.
+   */
+  | "provider_key";
 
 /**
  * A refusal that re-running will never change, so a drain must not keep paying for it.
@@ -176,6 +182,9 @@ export const REFUSAL_MESSAGE: Record<ScoreRefusal, string> = {
   provider_down:
     "The AI service is not answering right now, so nothing can be scored at the moment. " +
     "Try again in a few minutes. This is the AI provider, not your pitch.",
+  provider_key:
+    "The AI service is not set up for this account, or its key was refused, so nothing can be scored until it is. " +
+    "This is an account setting, not your pitch.",
 };
 
 export async function scoreSession(args: {
@@ -224,6 +233,7 @@ export async function scoreSession(args: {
     if ((err as { kind?: unknown } | null)?.kind === "quota") return refuse("provider_out_of_credit");
     // The provider down is the same verdict the breaker and the pitch worker use (§2.2), not a re-match.
     if (isProviderOutage(err)) return refuse("provider_down");
+    if (isProviderKeyUnusable(err)) return refuse("provider_key");
     return refuse("errored");
   }
 }

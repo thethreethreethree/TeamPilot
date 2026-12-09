@@ -351,6 +351,11 @@ export async function POST(req: NextRequest) {
       haltedBy = "provider_down";
       break;
     }
+    /** And when the AI key is missing or refused (2026-12-10): the account, not the recording. */
+    if (outcome.reason === "provider_key") {
+      haltedBy = "provider_key";
+      break;
+    }
     /**
      * And on TWO database refusals in a row (2026-09-30). A store failure comes AFTER the grading, so
      * each one is a paid LLM call thrown away. On 2026-09-26..28 production logged 164 of them, every

@@ -240,6 +240,28 @@ describe("an AI provider that is not answering", () => {
   });
 });
 
+/** 2026-12-10: the AI key missing or refused read "failed unexpectedly" for every recording. */
+describe("an AI key that is missing or refused", () => {
+  it.each([
+    ["unset", undefined],
+    ["a 401", 401],
+    ["a 403", 403],
+  ] as const)("%s is named as an account setting, not an unexpected failure", async (_n, status) => {
+    asMock(generatePitchScore).mockRejectedValue(new LlmError({ kind: "auth", status, provider: "deepseek", message: "raw provider text" }));
+    const out = await scoreSession(llmArgs);
+    expect(out.ok).toBe(false);
+    if (!out.ok) {
+      expect(out.reason).toBe("provider_key");
+      expect(out.humanMessage).toMatch(/account setting/i);
+      expect(out.humanMessage).not.toMatch(/raw provider text/);
+    }
+  });
+
+  it("is not permanent: setting the key lets the next press work", () => {
+    expect(PERMANENT_REFUSALS.has("provider_key")).toBe(false);
+  });
+});
+
 /**
  * 2026-11-23. Pattern Interrupt is Sales Coach, which is in-person only (decision of 2026-11-22). A phone or
  * video call is scored on its own rubric and must not open Sales Coach patterns.

@@ -403,6 +403,22 @@ describe("database refusals in a row stop the run and say so", () => {
   });
 });
 
+/** 2026-12-10: a missing or refused AI key stops the run too, rather than walking every recording. */
+describe("a missing or refused AI key stops the run and says so", () => {
+  it("stops at the first one and names the setting", async () => {
+    serve([], ["s1", "s2", "s3", "s4"]);
+    asMock(scoreSession).mockResolvedValue({
+      ok: false,
+      reason: "provider_key",
+      humanMessage: "The AI service is not set up for this account, or its key was refused.",
+    });
+    const body = (await (await POST(req())).json()) as { more: boolean; note: string | null };
+    expect(asMock(scoreSession).mock.calls).toHaveLength(1);
+    expect(body.more).toBe(false);
+    expect(body.note).toMatch(/not set up/i);
+  });
+});
+
 /** 2026-10-02: an AI provider that is not answering stops the run the same way an empty balance does. */
 describe("an AI provider that is not answering stops the run and says so", () => {
   const down = {
