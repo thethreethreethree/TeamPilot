@@ -64,6 +64,36 @@ const TIER_STYLE: Record<
   },
 };
 
+/**
+ * ONE READ PER REP PER MINUTE, shared by every badge (2026-12-10). The Coach Assessment board remounts a badge per rep
+ * on each period toggle; with 15 reps, four toggles in a minute passed /elo's 60-a-minute limit, and a refused read
+ * drew nothing — the grade column went blank with no message. A grade does not change between toggles, so the read is
+ * shared for ELO_TTL_MS. A failed read is never kept: the next badge asks again.
+ */
+const ELO_TTL_MS = 60_000;
+const eloReads = new Map<string, { at: number; read: Promise<AgentElo | null> }>();
+function readElo(agentId: string | undefined): Promise<AgentElo | null> {
+  const key = agentId ?? "self";
+  const hit = eloReads.get(key);
+  if (hit && Date.now() - hit.at < ELO_TTL_MS) return hit.read;
+  const qs = agentId ? `?agentId=${encodeURIComponent(agentId)}` : "";
+  const read = fetch(`/api/coach/sales-session/elo${qs}`).then(async (res) => {
+    if (!res.ok) throw new Error(`elo ${res.status}`);
+    const d = await res.json();
+    return (d.elo as AgentElo | undefined) ?? null;
+  });
+  eloReads.set(key, { at: Date.now(), read });
+  read.catch(() => {
+    if (eloReads.get(key)?.read === read) eloReads.delete(key);
+  });
+  return read;
+}
+
+/** Test seam: module state would otherwise carry between cases. */
+export function __resetEloReads(): void {
+  eloReads.clear();
+}
+
 export function AgentGradeBadge({
   agentId,
   self = false,
@@ -79,18 +109,11 @@ export function AgentGradeBadge({
 
   useEffect(() => {
     let cancelled = false;
-    const qs = agentId ? `?agentId=${encodeURIComponent(agentId)}` : "";
-    void fetch(`/api/coach/sales-session/elo${qs}`)
-      .then(async (res) => {
+    void readElo(agentId)
+      .then((e) => {
         if (cancelled) return;
-        if (!res.ok) {
-          setState("error");
-          return;
-        }
-        const d = await res.json();
-        const e = d.elo as AgentElo | undefined;
         if (!e || e.gamesPlayed === 0) {
-          setElo(e ?? null);
+          setElo(e);
           setState("empty");
           return;
         }
