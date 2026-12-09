@@ -953,6 +953,11 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       the server no longer holds removes the phone copy (kept-recordings.ts forgetKeptForSession). A pitch has no session
       to read, so an erased pitch's phone copy lives out its 90 days.
       next-action: a phone-side erasure check for pitches (list erased ids on sign-in) if erasure requests for door pitches appear
+- [ ] 2026-12-09 · testflight-key · BLOCKING SETUP: App Store Connect rejected the API key EAS uses to upload builds (submission 2e3d32b2, 02:15 UTC: "rejected the API authentication credentials"); it worked for build 33 on 2026-10-24
+      why-unresolved: the key lives in the founder's Apple account; the repo cannot hold or renew it (§1.5.3)
+      state: build 34 (EAS 64dcb399, from cdbea44: one-tap pitch recording, goal editing, immediate upload, failure sentences) is FINISHED on EAS and NOT on TestFlight; testers run build 33 (2026-10-24)
+      next-action: founder picker 2026-12-09 "New API key" — founder creates an App Manager team key and downloads the .p8, sends Key ID + Issuer ID; agent submits build 34 with `eas submit -p ios --id 64dcb399-c099-4dc0-a0b8-fd194f616c18` using the key from its own location (never committed); verify with `eas submit:list -p ios` = FINISHED
+      also: chat-ai-mark phase B (below) waits for this build to be installed
 - [x] 2026-12-06 · F9.13 · RESOLVED 2026-12-07 (docs/tbc/2026-12-07-clip-download; founder picker: Vercel route + ffmpeg): GET /api/coach/remote/[id]/download?kind=clip cuts a marked clip to MP3 with the bundled ffmpeg; the call page has "Download clip" for managers. Original: clip download needs a server audio cutter: cutting in the browser would decode a whole call (about 230 MB for an hour [INFERRED]).
       why-unresolved: an infrastructure choice (a server-side cutter), not a code change
       next-action: pick where the cutter runs, then build the clip route on it
