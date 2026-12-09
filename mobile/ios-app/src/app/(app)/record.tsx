@@ -23,6 +23,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { usePreventRemove } from 'expo-router/react-navigation';
 
 import { useMacroMode } from '@/lib/doors/macro-context';
 import { PITCH_OUTCOMES, type PitchOutcome } from '@/lib/doors/pitch-outcome';
@@ -136,8 +137,10 @@ function Recorder() {
    * toward doors knocked and appears in Pitch Performance), a session becomes a
    * coaching session. Everything about the RECORDING is identical.
    */
-  const { pitch: pitchParam } = useLocalSearchParams<{ pitch?: string }>();
+  const { pitch: pitchParam, start: startParam } = useLocalSearchParams<{ pitch?: string; start?: string }>();
   const isPitch = pitchParam === '1';
+  /** Set once the one-tap start below has fired, so it can never start a second recording. */
+  const autoStarted = useRef(false);
   /** Set once a pitch has stopped and is waiting for its outcome. */
   const [pendingPitch, setPendingPitch] = useState<{ uri: string; durationMs: number } | null>(
     null,
@@ -292,12 +295,15 @@ function Recorder() {
    * So leaving is intercepted while recording, and the choice is stated in terms
    * of what is actually lost. "Stop and save" is offered first because it is
    * almost always what they meant.
+   *
+   * usePreventRemove, NOT a 'beforeRemove' listener (2026-12-09). On the native stack the listener could not stop
+   * the header's Back button or the swipe: iOS removed the screen first and React Navigation logged "The screen
+   * 'record' was removed natively but didn't get removed from JS state" (seen in the simulator) — so "Keep
+   * recording" could leave a rep on a screen that was already gone. usePreventRemove also tells the native stack to
+   * hold the screen while recording, which is the supported way to ask before leaving.
    */
   const navigation = useNavigation();
-  useEffect(() => {
-    if (!state.isRecording) return;
-    const sub = navigation.addListener('beforeRemove', (event: { preventDefault: () => void }) => {
-      event.preventDefault();
+  usePreventRemove(state.isRecording, ({ data }) => {
       Alert.alert(
         'Still recording',
         'Leaving now throws away this recording. It has not been saved yet.',
@@ -306,21 +312,18 @@ function Recorder() {
             text: 'Stop and save',
             onPress: async () => {
               await stopRef.current();
-              navigation.dispatch((event as unknown as { data: { action: never } }).data.action);
+              navigation.dispatch(data.action);
             },
           },
           { text: 'Keep recording', style: 'cancel' },
           {
             text: 'Throw it away',
             style: 'destructive',
-            onPress: () =>
-              navigation.dispatch((event as unknown as { data: { action: never } }).data.action),
+            onPress: () => navigation.dispatch(data.action),
           },
         ],
       );
-    });
-    return sub;
-  }, [navigation, state.isRecording]);
+  });
 
   const start = useCallback(async () => {
     setError(null);
@@ -521,6 +524,30 @@ function Recorder() {
       splitting.current = false;
     }
   }, [recorder, userId, refreshPending]);
+
+  /**
+   * ONE TAP STARTS THE RECORDING (team feedback 2026-12-09, Moses: "they click it once thinking it's recording, then
+   * they don't see the second button … so recordings aren't being recorded sometimes"). A button that says "Record
+   * this pitch" opens this screen with `start=1`, and the recording starts as the screen opens — through the same
+   * start() the "Start recording" button calls, so the disk-space warning and the microphone permission still come
+   * first (the first time, the permission prompt IS the second tap, and it is iOS's own).
+   *
+   * Fires ONCE per screen: the ref, and the parameter cleared from the route, mean coming back to this screen, a
+   * re-render, or a stopped recording never starts another one.
+   */
+  useEffect(() => {
+    if (startParam !== '1' || autoStarted.current) return;
+    if (state.isRecording || pendingPitch || saving) return;
+    // Started from a timer, not the effect body: start() sets screen state, and the recorder hook needs a render
+    // between mounting and record(). The guard is set inside the timer, so a re-run that clears it re-schedules.
+    const t = setTimeout(() => {
+      if (autoStarted.current) return;
+      autoStarted.current = true;
+      router.setParams({ start: undefined });
+      void start();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [startParam, state.isRecording, pendingPitch, saving, start, router]);
 
   const stop = useCallback(async () => {
     if (!state.isRecording && !state.canRecord) return;

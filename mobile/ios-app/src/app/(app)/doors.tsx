@@ -353,9 +353,13 @@ export default function DoorsScreen() {
           * It pointed at the session recorder for a day (3–4 September). That
           * was my mistake: a rep would have recorded a pitch and never found it
           * where they looked. Corrected on the owner's decision.
+          *
+          * `start=1`: ONE TAP RECORDS (team feedback 2026-12-09). Reps tapped this, believed they were recording,
+          * and never saw the second "Start recording" button — so pitches went unrecorded. The recorder now
+          * starts on arrival; see the one-tap effect in record.tsx.
           */}
         <Pressable
-          onPress={() => router.push({ pathname: '/(app)/record', params: { pitch: '1' } })}
+          onPress={() => router.push({ pathname: '/(app)/record', params: { pitch: '1', start: '1' } })}
           accessibilityRole="button"
           accessibilityLabel="Record this pitch"
           className="mt-5 min-h-9 items-center justify-center rounded-lg bg-primary px-5 py-4 active:bg-primary-pressed"
