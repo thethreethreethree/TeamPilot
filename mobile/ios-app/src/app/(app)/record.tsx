@@ -325,7 +325,19 @@ function Recorder() {
   useEffect(() => {
     if (isPitch) navigation.setOptions({ title: 'Record this pitch' });
   }, [navigation, isPitch]);
-  usePreventRemove(state.isRecording, ({ data }) => {
+  // A STOPPED PITCH IS NOT SAVED YET (2026-12-09). Its audio is only queued once the rep picks how the door ended
+  // (savePitch), so leaving the "How did it go?" screen — Back, or the swipe — dropped the pitch while the screen below
+  // promises there is no way past it. The guard holds that screen too, and a pitch's "Stop and save" stays here for the
+  // outcome instead of leaving.
+  usePreventRemove(state.isRecording || pendingPitch !== null, ({ data }) => {
+      if (!state.isRecording) {
+        Alert.alert(
+          'Choose how the door ended',
+          'This pitch is saved when you pick one of the answers on this screen. Leaving now would lose it.',
+          [{ text: 'OK', style: 'cancel' }],
+        );
+        return;
+      }
       Alert.alert(
         'Still recording',
         'Leaving now throws away this recording. It has not been saved yet.',
@@ -334,7 +346,8 @@ function Recorder() {
             text: 'Stop and save',
             onPress: async () => {
               await stopRef.current();
-              navigation.dispatch(data.action);
+              // A pitch now waits on this screen for its outcome; leaving would lose it.
+              if (!isPitch) navigation.dispatch(data.action);
             },
           },
           { text: 'Keep recording', style: 'cancel' },
