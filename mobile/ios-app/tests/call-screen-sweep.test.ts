@@ -43,3 +43,7 @@ test('"Try now" says why when it could not send', () => {
 test('the home warning counts every unsent door, not only today\'s', () => {
   assert.match(home, /total: knocks\.filter\(\(k\) => !k\.undone\)\.length,/);
 });
+
+test('the sessions list re-reads when a recording finishes sending while it is open', () => {
+  assert.match(sessions, /onRecordingsSent\(\(\) => \{\s*void countWaiting\(\);\s*lastLoad\.current = 0;\s*void load\(\);/);
+});

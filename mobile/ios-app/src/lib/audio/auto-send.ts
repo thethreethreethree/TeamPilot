@@ -250,6 +250,7 @@ export async function runAutoSend(
       break;
     }
 
+    if (sent > 0) notifySent(sent);
     return { attempted, sent, skipped: false };
   } finally {
     running = false;
@@ -274,6 +275,29 @@ export function autoSendStopped(now: number = Date.now()): boolean {
 }
 
 /** Test seam. Module-level state would otherwise leak between cases. */
+/**
+ * Told when a sweep has sent at least one recording (2026-12-10). The sessions list re-read only on focus, so a
+ * recording that finished sending while the rep was looking at the list did not appear — and "1 recording still on
+ * this phone" stayed up — until they pulled to refresh. A listener's own failure never reaches the sender.
+ */
+type SentListener = (sent: number) => void;
+const sentListeners = new Set<SentListener>();
+export function onRecordingsSent(fn: SentListener): () => void {
+  sentListeners.add(fn);
+  return () => {
+    sentListeners.delete(fn);
+  };
+}
+function notifySent(sent: number): void {
+  for (const fn of sentListeners) {
+    try {
+      fn(sent);
+    } catch {
+      /* a screen's refresh is not the sender's concern */
+    }
+  }
+}
+
 export function __resetAutoSend(): void {
   lastRun = 0;
   running = false;

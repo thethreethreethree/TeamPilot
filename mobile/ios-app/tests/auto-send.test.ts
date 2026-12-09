@@ -40,6 +40,7 @@ import {
   MAX_AUTO_ATTEMPTS,
   SLOW_RETRY_MS,
   STOP_PAUSE_MS,
+  onRecordingsSent,
   type Sender,
 } from '@/lib/audio/auto-send';
 import type { UploadOutcome } from '@/lib/audio/upload';
@@ -568,4 +569,27 @@ test('the retry interval is the one the Recordings screen promises: once an hour
   // recordings.tsx says "It keeps trying once an hour on its own". The tests above measure relative to
   // SLOW_RETRY_MS, so only this pins the promise itself.
   assert.equal(SLOW_RETRY_MS, 60 * 60 * 1000);
+});
+
+
+// 2026-12-10: the sessions list is told when a sweep sent something, so a call that finishes sending while the list
+// is open appears without a pull; a sweep that sent nothing tells nobody, and a throwing listener cannot hurt the send.
+test('listeners hear about a sweep that sent, and only then', async () => {
+  const heard: number[] = [];
+  const off = onRecordingsSent((n) => heard.push(n));
+  const bad = onRecordingsSent(() => {
+    throw new Error('a screen failed');
+  });
+  try {
+    await add('a');
+    const { send } = stubUpload(() => ({ ok: true, sessionId: 'sess-1' }));
+    const r = await runAutoSend('rep-1', { send, force: true });
+    assert.equal(r.sent, 1);
+    assert.deepEqual(heard, [1]);
+    await runAutoSend('rep-1', { send, force: true });
+    assert.deepEqual(heard, [1], 'nothing left to send, nothing said');
+  } finally {
+    off();
+    bad();
+  }
 });

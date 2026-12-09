@@ -56,7 +56,7 @@ import { listOutbox, outboxStopped, type OutboxEntry } from '@/lib/sync/outbox';
 // would quietly fall behind whenever a new store was added.
 import { signOutMessage, strandedAtSignOut, sweepDeviceCopies } from '@/lib/sign-out-flow';
 import { countPending } from '@/lib/audio/recording-store';
-import { autoSendStopped } from '@/lib/audio/auto-send';
+import { autoSendStopped, onRecordingsSent } from '@/lib/audio/auto-send';
 import { useAuth } from '@/lib/auth-context';
 import { Attention, type AttentionItem } from '@/components/attention';
 import { SearchField } from '@/components/search-field';
@@ -244,6 +244,17 @@ export default function SessionsScreen() {
    * their own list until they think to pull down. The floor stops a query firing
    * every time they glance away and back.
    */
+  // A recording that finishes sending while the list is open appears without a pull (auto-send.ts onRecordingsSent).
+  useEffect(
+    () =>
+      onRecordingsSent(() => {
+        void countWaiting();
+        lastLoad.current = 0;
+        void load();
+      }),
+    [countWaiting, load],
+  );
+
   useFocusEffect(
     useCallback(() => {
       countWaiting();
