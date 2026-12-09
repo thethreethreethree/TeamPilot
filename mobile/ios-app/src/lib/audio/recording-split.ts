@@ -74,6 +74,18 @@ export function partLabel(part: number): string {
   return `Long call, part ${Math.max(1, Math.trunc(part))}`;
 }
 
+/**
+ * What leaving mid-recording costs, said truthfully (2026-12-09). "It has not been saved yet" was false once a long
+ * call had been split: the earlier parts are already saved and may have been sent, and leaving keeps them. Only the
+ * part being recorded now is at stake, so the sentence names it.
+ */
+export function leaveWhileRecordingText(currentPart: number): string {
+  const part = Math.max(1, Math.trunc(currentPart));
+  if (part === 1) return 'Leaving now throws away this recording. It has not been saved yet.';
+  const saved = part === 2 ? 'Part 1 is already saved and stays' : `Parts 1 to ${part - 1} are already saved and stay`;
+  return `${saved} saved. Leaving now throws away only part ${part}, which is recording now.`;
+}
+
 /** What the rep reads a few minutes before the first split. */
 export function splitWarningText(): string {
   return `This call is close to the longest single recording the server accepts. In a few minutes the app will save what it has and keep recording in a new part, so nothing is lost.`;

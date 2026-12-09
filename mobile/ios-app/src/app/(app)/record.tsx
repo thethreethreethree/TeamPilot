@@ -34,6 +34,7 @@ import { useAuth } from '@/lib/auth-context';
 import { CALL_RECORDING_OPTIONS } from '@/lib/audio/recording-options';
 import { CALL_AUDIO_MODE, RELEASED_AUDIO_MODE } from '@/lib/audio/audio-modes';
 import {
+  leaveWhileRecordingText,
   partLabel,
   pitchCeilingText,
   shouldSplit,
@@ -340,7 +341,7 @@ function Recorder() {
       }
       Alert.alert(
         'Still recording',
-        'Leaving now throws away this recording. It has not been saved yet.',
+        leaveWhileRecordingText(part.current),
         [
           {
             text: 'Stop and save',

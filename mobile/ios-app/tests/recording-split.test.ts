@@ -93,3 +93,10 @@ test('a door pitch is stopped, not split', () => {
   assert.match(text, /how it went/i);
   assert.ok(!/part/i.test(text), 'a pitch must not be described as being split');
 });
+
+test('leaving mid-recording names only what is lost', async () => {
+  const { leaveWhileRecordingText } = await import('@/lib/audio/recording-split');
+  assert.equal(leaveWhileRecordingText(1), 'Leaving now throws away this recording. It has not been saved yet.');
+  assert.match(leaveWhileRecordingText(2), /^Part 1 is already saved and stays saved\. .*only part 2/);
+  assert.match(leaveWhileRecordingText(4), /^Parts 1 to 3 are already saved and stay saved\./);
+});
