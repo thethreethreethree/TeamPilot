@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getCueRelianceSeries } from "@/lib/data/salesCoach";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, IN_CHUNK } from "@/lib/supabase/paginate";
 import { contextsOf } from "@/lib/coach/sessionContext";
 
 /**
@@ -54,11 +54,15 @@ export async function GET() {
   let cuesTotal = 0;
   const ids = sessions.map((s) => s.id as string);
   if (ids.length > 0) {
-    const { count } = await supabase
-      .from("coaching_cues")
-      .select("id", { count: "exact", head: true })
-      .in("session_id", ids);
-    cuesTotal = count ?? 0;
+    // 100 ids a request (2026-12-10): every session the rep ever recorded in one `.in()` outgrew the URL limit at a
+    // few hundred sessions, and the refused count read as 0 cues. Each chunk's exact count is summed.
+    for (let i = 0; i < ids.length; i += IN_CHUNK) {
+      const { count } = await supabase
+        .from("coaching_cues")
+        .select("id", { count: "exact", head: true })
+        .in("session_id", ids.slice(i, i + IN_CHUNK));
+      cuesTotal += count ?? 0;
+    }
   }
 
   // Reviews are identified by the DURABLE coach.sales_review_generated EVENT (subject = sales_session:<id>),

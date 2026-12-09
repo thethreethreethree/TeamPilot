@@ -20,6 +20,8 @@ function fakeSb(o: {
   sessions?: Array<{ id: string; status: string; started_at: string }> | null;
   sessionsErr?: unknown;
   cuesCount?: number;
+  /** Cues per session id: the count each request returns is ids * this (2026-12-10 chunking test). */
+  cuesPerId?: number;
   reviews?: unknown[];
   reviewsErr?: unknown;
 }) {
@@ -48,7 +50,14 @@ function fakeSb(o: {
         };
       }
       if (t === "coaching_cues") {
-        return { select: () => ({ in: async () => ({ count: o.cuesCount ?? 0 }) }) };
+        return {
+          select: () => ({
+            in: async (_col: string, ids: string[]) => {
+              cueBatches.push(ids.length);
+              return { count: o.cuesPerId !== undefined ? ids.length * o.cuesPerId : (o.cuesCount ?? 0) };
+            },
+          }),
+        };
       }
       if (t === "events") {
         // Reviews are now PAGED (fetchAllPaged): actor=agent, kind=review, .order("id").range().
@@ -76,7 +85,11 @@ function fakeSb(o: {
 const mock = (sb: unknown) =>
   (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(sb);
 
-beforeEach(() => vi.clearAllMocks());
+const cueBatches: number[] = [];
+beforeEach(() => {
+  vi.clearAllMocks();
+  cueBatches.length = 0;
+});
 
 describe("GET /api/coach/sales-session/dashboard", () => {
   it("401 when unauthenticated", async () => {
@@ -153,5 +166,14 @@ describe("GET /api/coach/sales-session/dashboard", () => {
       })
     );
     expect((await GET()).status).toBe(500);
+  });
+
+  // 2026-12-10: every session id in one request outgrew the URL limit at a few hundred sessions and read as 0 cues.
+  it("counts cues 100 session ids a request and sums them", async () => {
+    const sessions = Array.from({ length: 250 }, (_, i) => ({ id: `s${i}`, status: "ended", started_at: new Date().toISOString() }));
+    mock(fakeSb({ sessions, cuesPerId: 2 }));
+    const body = await (await GET()).json();
+    expect(Math.max(...cueBatches)).toBeLessThanOrEqual(100);
+    expect(body.stats.cuesTotal).toBe(500);
   });
 });

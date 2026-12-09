@@ -1,3 +1,4 @@
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import type { SalesContext } from "@/lib/coach/sessionContext";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -985,13 +986,17 @@ export async function getCueRelianceSeries(
   limit = 30
 ): Promise<Array<{ sessionId: string; startedAt: string; cueCount: number }>> {
   const sb = await createServerClient();
-  const { data: sessions, error: eSessions } = await sb
+  // The LATEST `limit` sessions, then put oldest → newest (2026-12-10). Ascending + limit took the rep's FIRST 30
+  // calls, so after a rep's 30th call the progress chart never moved again.
+  const { data: newestFirst, error: eSessions } = await sb
     .from("coaching_sessions")
     .select("id, started_at")
     .eq("agent_id", agentId)
     .in("status", ["ended", "reviewed"])
-    .order("started_at", { ascending: true })
+    .order("started_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(limit);
+  const sessions = newestFirst ? [...newestFirst].reverse() : newestFirst;
   if (eSessions) {
     // §3.4 observability (audit 2026-07-09): this read is swallowed (returns []
     // below on error, rendering the cue-reliance chart's soft "not enough
@@ -1008,26 +1013,21 @@ export async function getCueRelianceSeries(
   // session in a loop. Now ONE query for all cues across these sessions, counted
   // in memory. Behavior-preserving; bounded row fetch (session_id only).
   const sessionIds = sessions.map((s) => s.id as string);
-  // A3 fix (audit 2026-07-09): an unqualified .in() is capped at PostgREST's default
-  // 1000 rows. Across ≤30 cue-heavy sessions the cue rows can exceed that, silently
-  // truncating the tail → some sessions undercounted → the reliance trend bends down
-  // falsely. Set an explicit bound well above the realistic max and flag if it's hit.
-  const CUE_ROW_CAP = 5000;
-  const { data: cueRows, error: eCueRows } = await sb
-    .from("coaching_cues")
-    .select("session_id")
-    .in("session_id", sessionIds)
-    .limit(CUE_ROW_CAP);
-  if (eCueRows) {
-    // eslint-disable-next-line no-console
-    console.error(
-      `[salesCoach.getCueRelianceSeries] cue rows read failed for agent=${agentId} — reliance counts render as zero. ${eCueRows.message}`
+  // A3 fix (audit 2026-07-09): an unqualified .in() is capped at PostgREST's 1000 rows. The first fix asked for
+  // a 5,000-row limit, but max_rows (1000, supabase/config.toml) caps a request whatever its limit, so past 1000 cues the
+  // tail was still cut and the "hit the cap" log (length === 5000) could never fire (2026-12-10). Paged now, in id
+  // order, until a short page.
+  let cueRows: Array<{ session_id: string }> | null = null;
+  try {
+    cueRows = await fetchAllPagedIn<{ session_id: string }>(
+      sessionIds,
+      (chunk, from, to) => sb.from("coaching_cues").select("id, session_id").in("session_id", chunk).order("id").range(from, to),
+      { label: "cue reliance rows" },
     );
-  }
-  if (cueRows && cueRows.length === CUE_ROW_CAP) {
+  } catch (eCueRows) {
     // eslint-disable-next-line no-console
     console.error(
-      `[salesCoach.getCueRelianceSeries] cue rows hit the ${CUE_ROW_CAP} cap for agent=${agentId} — counts may be undercounted; consider a SQL aggregate.`
+      `[salesCoach.getCueRelianceSeries] cue rows read failed for agent=${agentId} — reliance counts render as zero. ${eCueRows instanceof Error ? eCueRows.message : String(eCueRows)}`
     );
   }
   const countBySession = new Map<string, number>();

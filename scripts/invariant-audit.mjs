@@ -1060,15 +1060,26 @@ const FALSE_LIMIT_ALLOWLIST = new Map([
   // exactly that. Only care.ts remains (the founder KEEP/REVERT), so it is the sole genuine exception left.
 ]);
 const FALSE_LIMIT_RE = /\.limit\(\s*(\d+)\s*\)/g;
+// The same bound behind a file-level constant (added 2026-12-10): salesCoach.ts's `const CUE_ROW_CAP = 5000` +
+// `.limit(CUE_ROW_CAP)` cut a rep's cue rows at 1000 for months while this rule, matching digits only, passed it.
+const NAMED_LIMIT_RE = /\.limit\(\s*([A-Z][A-Z0-9_]*)\s*\)/g;
+const falseLimitValues = (sql) => {
+  const out = [...sql.matchAll(FALSE_LIMIT_RE)].map((m) => [m[1], Number(m[1])]);
+  for (const m of sql.matchAll(NAMED_LIMIT_RE)) {
+    const def = sql.match(new RegExp(`const\\s+${m[1]}\\s*(?::\\s*number\\s*)?=\\s*([\\d_]+)\\b`));
+    if (def) out.push([m[1], Number(def[1].replace(/_/g, ""))]);
+  }
+  return out.filter(([, n]) => n > 1000);
+};
 for (const f of FILES) {
   if (FALSE_LIMIT_ALLOWLIST.has(f.path)) continue;
-  for (const m of f.sql.matchAll(FALSE_LIMIT_RE)) {
-    if (Number(m[1]) > 1000) {
+  for (const m of falseLimitValues(f.sql)) {
+    {
       findings.push({
         rule: ".limit(N) with N > 1000 is a false bound (PostgREST caps at max_rows=1000)",
         file: f.path,
         why:
-          `\`.limit(${m[1]})\` silently returns <=1000 rows — max_rows=1000 (supabase/config.toml) caps it\n` +
+          `\`.limit(${m[0]})\` (${m[1]}) silently returns <=1000 rows — max_rows=1000 (supabase/config.toml) caps it\n` +
           "      regardless of the client limit. Use .range() pagination or a server-side aggregate; if this is\n" +
           "      an intentional cap, set it to <=1000. Allowlist with a reason if it's a known/tracked exception.\n" +
           "      → docs/pre-merge-checklists/LARGE-READS.md — the correct pattern per read shape (aggregate /\n" +
@@ -1087,8 +1098,7 @@ for (const f of FILES) {
 // such an entry so the allowlist stays a LIVE ledger of real exceptions, not a graveyard. (Raw-text scan: a file
 // whose only `.limit(N>1000)` is inside a comment reads as "live" here — the same documented property as the main
 // check; keep fix-history comments off the literal pattern.)
-const hasLiveFalseLimit = (sql) =>
-  [...sql.matchAll(FALSE_LIMIT_RE)].some((m) => Number(m[1]) > 1000);
+const hasLiveFalseLimit = (sql) => falseLimitValues(sql).length > 0;
 const FILE_BY_PATH = new Map(FILES.map((f) => [f.path, f]));
 for (const [path] of FALSE_LIMIT_ALLOWLIST) {
   const f = FILE_BY_PATH.get(path);
@@ -1740,6 +1750,10 @@ st("INV12 excludes a proposed status", "ratified" !== ("- **Status:** **PROPOSED
 st("INV21 stale-check sees a live .limit(5000) as live", hasLiveFalseLimit("await q.select('x').limit(5000)"));
 st("INV21 stale-check sees a fetchAllPaged'd file (no >1000 limit) as stale", !hasLiveFalseLimit("await q.select('x').range(from, to) // was .limit(5,000)"));
 st("INV21 stale-check treats .limit(300) as no false bound", !hasLiveFalseLimit("await q.select('x').limit(300)"));
+st("INV21 sees a false bound behind a constant", hasLiveFalseLimit("const CUE_ROW_CAP = 5000;\nawait q.select('x').limit(CUE_ROW_CAP)"));
+st("INV21 sees a false bound behind a 5_000 constant", hasLiveFalseLimit("const CAP = 5_000;\nawait q.limit(CAP)"));
+st("INV21 passes a constant at or under max_rows", !hasLiveFalseLimit("const FILE_SCAN_CAP = 1000;\nawait q.limit(FILE_SCAN_CAP)"));
+st("INV21 ignores an unresolved name", !hasLiveFalseLimit("await q.limit(PAGE)"));
 st("INV21 every current FALSE_LIMIT_ALLOWLIST entry still has a live false bound", [...FALSE_LIMIT_ALLOWLIST.keys()].every((p) => { const f = FILE_BY_PATH.get(p); return f && hasLiveFalseLimit(f.sql); }));
 // INV13 raw ilike .or() injection: must flag an interpolated raw ilike filter, must ignore parameterized .ilike().
 st("INV13 flags an interpolated raw ilike filter", RAW_ILIKE_FILTER_RE.test("q.or(`title.ilike.%${t}%,description.ilike.%${t}%`)"));
