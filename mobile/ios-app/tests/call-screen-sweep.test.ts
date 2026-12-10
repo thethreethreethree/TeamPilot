@@ -54,3 +54,12 @@ test('call rows keep their identity when the cached copy is replaced (no positio
   assert.match(call, /if \(row\.kind === 'heading'\) return `h-\$\{row\.text\}`;/);
   assert.match(call, /return row\.kind;\n\}/);
 });
+
+test('the pitches list re-reads quietly while a pitch is still being analyzed, capped', () => {
+  const pitches = read('../src/app/(app)/(tabs)/pitches.tsx');
+  assert.match(pitches, /const POLL_MS = 15_000;\nconst MAX_POLLS = 40;/);
+  assert.match(pitches, /pitches\.some\(\(p\) => pitchStillProcessing\(p\.status, Boolean\(p\.summary\)\)\)/);
+  assert.match(pitches, /if \(!anyProcessing \|\| polls >= MAX_POLLS\) return;/);
+  assert.match(pitches, /setPolls\(\(n\) => n \+ 1\);/);
+  assert.match(pitches, /return \(\) => clearTimeout\(t\);\n    \}, \[anyProcessing, polls\]\),/);
+});

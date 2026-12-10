@@ -60,6 +60,10 @@ type Pitch = {
  *  drift away from the number the route actually uses. */
 const SERVER_LIMIT = 200;
 
+/** Quiet re-read while a pitch is processing: the pitch page's cadence (15 s, about ten minutes at most). */
+const POLL_MS = 15_000;
+const MAX_POLLS = 40;
+
 
 type Phase = 'loading' | 'ready' | 'needs-shim' | 'error';
 
@@ -74,8 +78,11 @@ export default function PitchesScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState('');
+  /** Quiet re-reads since the tab last loaded (see the processing poll below). */
+  const [polls, setPolls] = useState(0);
 
   const load = useCallback(async () => {
+    setPolls(0);
     try {
       const data = await coachGet<{ pitches: Pitch[] }>(
         '/api/coach/sales-session/report-card',
@@ -112,6 +119,30 @@ export default function PitchesScreen() {
     useCallback(() => {
       load();
     }, [load]),
+  );
+
+  /*
+    A pitch still being analyzed did not change on this list until the rep left and came back (2026-12-10); the
+    pitch's own page already re-read itself. Same rule here: while this tab is in view and any pitch is processing,
+    a quiet re-read every POLL_MS (no spinner; a failed read keeps what is on screen), at most MAX_POLLS times.
+  */
+  const anyProcessing =
+    phase === 'ready' && pitches.some((p) => pitchStillProcessing(p.status, Boolean(p.summary)));
+  useFocusEffect(
+    useCallback(() => {
+      if (!anyProcessing || polls >= MAX_POLLS) return;
+      const t = setTimeout(async () => {
+        try {
+          const data = await coachGet<{ pitches: Pitch[] }>('/api/coach/sales-session/report-card');
+          setPitches(data.pitches ?? []);
+        } catch {
+          /* quiet: keep the list on screen; pull-to-refresh still reports a failure */
+        }
+        // Counting re-arms this effect for the next read; the count is the cap.
+        setPolls((n) => n + 1);
+      }, POLL_MS);
+      return () => clearTimeout(t);
+    }, [anyProcessing, polls]),
   );
 
   if (phase === 'loading') {
