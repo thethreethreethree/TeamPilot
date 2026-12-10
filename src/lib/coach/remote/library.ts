@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { shareState, type ShareEvent, type ShareState } from "@/lib/coach/recordings/shareState";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 
 /**
  * RSS Phase 5 — snippets and the library (Gong F9.13, F12.5, F12.6). Ported from the scaffold's snippets.ts.
@@ -34,28 +35,36 @@ export async function shareBySession(
   const none = shareState([]);
   for (const id of sessionIds) out.set(id, { pitchId: null, share: none });
   if (sessionIds.length === 0) return out;
-  const { data: pitches, error } = await admin
-    .from("pitch_scores")
-    .select("id, session_id")
-    .eq("company_id", companyId)
-    .in("session_id", [...sessionIds]);
-  if (error) {
-    console.error(`[library] pitch read failed: ${error.message}`);
+  // Both reads paged by id and IN_CHUNK ids a request (2026-12-10). Unpaged, the share-event read stopped at
+  // PostgREST's 1000 rows in no order, and could drop a call's LATEST answer — a withdrawn consent could read as the
+  // earlier "granted". A failed read still fails closed: no consent known → peers hear nothing.
+  let pitches: Array<{ id: string; session_id: string }>;
+  try {
+    pitches = await fetchAllPagedIn<{ id: string; session_id: string }>(
+      [...sessionIds],
+      (chunk, from, to) => admin.from("pitch_scores").select("id, session_id").eq("company_id", companyId).in("session_id", chunk).order("id").range(from, to),
+      { label: "library pitches" },
+    );
+  } catch (e) {
+    console.error(`[library] pitch read failed: ${e instanceof Error ? e.message : String(e)}`);
     return out; // fails closed: no consent known → peers hear nothing
   }
-  const sessionByPitch = new Map(((pitches ?? []) as Array<{ id: string; session_id: string }>).map((p) => [String(p.id), String(p.session_id)]));
+  const sessionByPitch = new Map(pitches.map((p) => [String(p.id), String(p.session_id)]));
   if (sessionByPitch.size === 0) return out;
-  const { data: events, error: eErr } = await admin
-    .from("recording_share_events")
-    .select("pitch_id, kind, actor_id, note, created_at")
-    .eq("company_id", companyId)
-    .in("pitch_id", [...sessionByPitch.keys()]);
-  if (eErr) {
-    console.error(`[library] share read failed: ${eErr.message}`);
+  let events: Array<{ pitch_id: string; kind: ShareEvent["kind"]; actor_id: string; note: string | null; created_at: string }>;
+  try {
+    events = await fetchAllPagedIn(
+      [...sessionByPitch.keys()],
+      (chunk, from, to) =>
+        admin.from("recording_share_events").select("id, pitch_id, kind, actor_id, note, created_at").eq("company_id", companyId).in("pitch_id", chunk).order("id").range(from, to),
+      { label: "library share events" },
+    );
+  } catch (e) {
+    console.error(`[library] share read failed: ${e instanceof Error ? e.message : String(e)}`);
     return out;
   }
   const bySession = new Map<string, ShareEvent[]>();
-  for (const e of (events ?? []) as Array<{ pitch_id: string; kind: ShareEvent["kind"]; actor_id: string; note: string | null; created_at: string }>) {
+  for (const e of events) {
     const s = sessionByPitch.get(String(e.pitch_id));
     if (!s) continue;
     bySession.set(s, [...(bySession.get(s) ?? []), { kind: e.kind, actorId: String(e.actor_id), note: e.note, createdAt: e.created_at }]);

@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { generateRepPatternRollup, ROLLUP_PROMPT_VERSION, type PitchSignal } from "./rollup";
 import { upsertRepPatternSummary } from "@/lib/data/doorlog";
 
@@ -178,12 +179,23 @@ export async function rollupDueReps(todayIso: string, limit = 20): Promise<numbe
   // their newest summary. The cron fires every minute; without this, every rep active in the last 24h re-ran the
   // rollup engine (4 LLM calls — day/week/month/all_time) EVERY minute even with no new pitch — pure spend on an
   // unchanged summary. A rep with no summary yet has no row here, so they always roll up (first time).
-  const { data: sums } = await sb
-    .from("rep_pattern_summaries")
-    .select("rep_id, generated_at")
-    .in("rep_id", [...candidates.keys()]);
+  // Every summary row of these reps, paged by id and IN_CHUNK reps a request (2026-12-10). Each rollup appends 4
+  // rows per rep, so an unpaged read passed PostgREST's 1000-row cap as history grew and could drop a rep's newest
+  // summary — that rep then re-ran 4 LLM calls every minute. A failed read rolls nobody up this minute: an unknown
+  // "latest summary" must not read as "never summarised" (which would re-run every candidate).
+  let sums: Array<{ rep_id: string; generated_at: string }>;
+  try {
+    sums = await fetchAllPagedIn<{ rep_id: string; generated_at: string }>(
+      [...candidates.keys()],
+      (chunk, from, to) => sb.from("rep_pattern_summaries").select("id, rep_id, generated_at").in("rep_id", chunk).order("id").range(from, to),
+      { label: "rollup summaries" },
+    );
+  } catch (e) {
+    console.error(`[doorlog/rollup] summaries read failed — no rollups this pass: ${e instanceof Error ? e.message : String(e)}`);
+    return 0;
+  }
   const latestSummary = new Map<string, string>();
-  for (const s of sums ?? []) {
+  for (const s of sums) {
     const repId = s.rep_id as string;
     const ts = s.generated_at as string;
     const prev = latestSummary.get(repId);

@@ -28,7 +28,7 @@ describe("shareBySession — shareState's verdict per call", () => {
     ({
       from: (t: string) => {
         const b: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "in"]) b[m] = () => b;
+        for (const m of ["select", "eq", "in", "order", "range"]) b[m] = () => b;
         b.then = (res: (v: unknown) => unknown) => res({ data: t === "pitch_scores" ? pitches : events, error: null });
         return b;
       },
@@ -49,6 +49,33 @@ describe("shareBySession — shareState's verdict per call", () => {
     expect(m.get("s1")?.share.shareable).toBe(false);
     expect(m.get("s2")?.share.shareable).toBe(true);
     expect(m.get("s3")).toMatchObject({ pitchId: null, share: { shareable: false } });
+  });
+});
+
+describe("shareBySession — many share events (2026-12-10)", () => {
+  it("a revoke past the first 1000 events still wins: the call is not playable", async () => {
+    const events = [
+      { pitch_id: "p1", kind: "granted", actor_id: "r", note: null, created_at: "2026-10-01T00:00:00Z" },
+      ...Array.from({ length: 1100 }, (_, i) => ({ pitch_id: "p1", kind: "requested", actor_id: "m", note: null, created_at: new Date(Date.UTC(2026, 9, 2) + i * 1000).toISOString() })),
+      { pitch_id: "p1", kind: "revoked", actor_id: "r", note: null, created_at: "2026-11-02T00:00:00Z" },
+    ];
+    const admin = {
+      from: (t: string) => {
+        let from = 0;
+        const b: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "in", "order"]) b[m] = () => b;
+        b.range = (f: number) => {
+          from = f;
+          return b;
+        };
+        // The database answers at most 1000 rows a request, like PostgREST.
+        b.then = (res: (v: unknown) => unknown) =>
+          res({ data: t === "pitch_scores" ? [{ id: "p1", session_id: "s1" }] : events.slice(from, from + 1000), error: null });
+        return b;
+      },
+    } as never;
+    const m = await shareBySession(admin, "co1", ["s1"]);
+    expect(m.get("s1")?.share.shareable).toBe(false);
   });
 });
 
