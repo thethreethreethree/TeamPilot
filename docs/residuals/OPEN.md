@@ -1023,3 +1023,16 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       next-action (founder): Supabase dashboard → Authentication → Emails → SMTP Settings: is custom SMTP on? If not,
       enable it (Postmark's SMTP server works and pairs with POSTMARK_SERVER_TOKEN, also open). Verify: request a
       reset for an address that is NOT a Supabase team member and confirm it arrives with an elostate.com link.
+
+- [ ] 2026-12-10 · url-limit · reads that send one id list past ~390 ids still fail at a larger size
+      why-unresolved: measured on production (docs/tbc/2026-12-10-url-limit-measured): a request fails past ~15.4 KB
+      of URL — 396 bare uuids pass, 400 fail; ~290 "sales_session:<uuid>" subjects. Reads over that line at today's
+      size are fixed (dissect backfill, capture health, rep rating, call search, sessions list, coaching inbox).
+      These still send one list that can pass it, and fail (or go silently empty) once a company is that size:
+      accounts list and account page (revenue/accounts.ts:74, :160, >390 accounts or calls on one account);
+      care leadership readouts (data/care.ts :1910 :2083 :2200 :2662 throw; :2311 :2455 :2637 errors ignored,
+      >390 resolved conversations in 60 days); team usage (coach/remote/usage :70, >390 Ask Coach chats);
+      assignments team view (remote/assignments :66-70, >390 assignments, errors ignored); pattern board
+      (patterns/readPatterns.ts:228, >390 patterns); auto-close-stale cron (BATCH 500 update, >390 stale calls).
+      Production today: 376 ended sales calls in all; the tables above are far smaller or empty.
+      next-action: move each to fetchAllPagedIn / IN_CHUNK, worst-first, with a test that fails on the old code.

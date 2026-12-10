@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, IN_CHUNK } from "@/lib/supabase/paginate";
 import type { ScoreCategory } from "./summaryTypes";
 import type { SalesOutcome } from "@/lib/data/salesCoach";
 import { contextsOf } from "@/lib/coach/sessionContext";
@@ -309,12 +309,14 @@ export async function getAgentEloGames(agentId: string): Promise<EloGame[]> {
   type SessRow = { id: string; outcome: string | null; ended_at: string | null; started_at: string | null };
   const idList = [...sessionIds];
   const sessions: SessRow[] = [];
-  for (let i = 0; i < idList.length; i += 1000) {
+  // IN_CHUNK, not 1000 (2026-12-10): measured on production, a request URL fails past ~390 uuids, so a rep with more
+  // sessions than that lost every outcome in the chunk — the swallow above, by URL length instead of row count.
+  for (let i = 0; i < idList.length; i += IN_CHUNK) {
     const { data, error } = await admin
       .from("coaching_sessions")
       .select("id, outcome, ended_at, started_at")
       .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
-      .in("id", idList.slice(i, i + 1000));
+      .in("id", idList.slice(i, i + IN_CHUNK));
     if (error) {
       // eslint-disable-next-line no-console
       console.error(

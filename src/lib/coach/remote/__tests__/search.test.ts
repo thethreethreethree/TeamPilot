@@ -364,3 +364,46 @@ describe("runCallSearch — topic share reaches the search (F11.12)", () => {
     expect(calls[0]).toEqual(["s1"]); // s2 (2%) never reaches the call read
   });
 });
+
+describe("runCallSearch — a word that matches many calls (2026-12-10)", () => {
+  it("450 matching calls: no request over 100 ids, newest first, each call once", async () => {
+    const n = 450;
+    const sessions = Array.from({ length: n }, (_, i) => ({
+      id: `s${String(i).padStart(3, "0")}`, agent_id: "r1", context: "phone", client_label: null,
+      started_at: new Date(Date.UTC(2026, 10, 1) + i * 60_000).toISOString(), outcome: null,
+    }));
+    const inSizes: number[] = [];
+    const db = {
+      from: (t: string) => {
+        let asked: Set<string> | null = null;
+        const b: Record<string, unknown> = {};
+        for (const m of ["select", "textSearch", "order", "limit", "not", "eq", "gte", "lte", "range"]) b[m] = () => b;
+        b.in = (col: string, v: string[]) => {
+          if (col === "id" || col === "session_id") {
+            asked = new Set(v);
+            inSizes.push(v.length);
+          }
+          return b;
+        };
+        b.then = (res: (v: unknown) => unknown) => {
+          const rows: unknown[] =
+            t === "coaching_transcript_segments_current"
+              ? sessions.map((s) => ({ session_id: s.id, seq: 1, speaker: "rep", text: "price", spoken_at: null }))
+              : t === "coaching_sessions"
+                ? sessions.filter((s) => !asked || asked.has(s.id))
+                : [];
+          return res({ data: rows, error: null });
+        };
+        return b;
+      },
+    };
+    const r = await runCallSearch(db as never, { q: "price" });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(Math.max(...inSizes)).toBeLessThanOrEqual(201); // the per-page score/name reads: one page (MAX_ROWS + 1)
+    const sessionReads = inSizes.slice(0, 5);
+    expect(Math.max(...sessionReads)).toBeLessThanOrEqual(100);
+    expect(r.rows[0]!.sessionId).toBe("s449");
+    expect(new Set(r.rows.map((x) => x.sessionId)).size).toBe(r.rows.length);
+  });
+});

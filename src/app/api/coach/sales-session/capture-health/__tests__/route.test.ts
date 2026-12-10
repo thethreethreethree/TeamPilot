@@ -24,6 +24,8 @@ type Tables = {
   userId?: string | null;
 };
 
+const segmentInSizes: number[] = [];
+
 function setClient(t: Tables) {
   (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: t.userId === null ? null : { id: t.userId ?? "mgr" } } }) },
@@ -34,7 +36,10 @@ function setClient(t: Tables) {
         return chain;
       };
       chain.eq = () => chain;
-      chain.in = () => chain;
+      chain.in = (_c: string, v: unknown[]) => {
+        if (table === "coaching_transcript_segments_current") segmentInSizes.push(v.length);
+        return chain;
+      };
       chain.order = () => chain;
       chain.maybeSingle = async () => ({ data: t.profile ?? { role: "admin", sales_coach_role: null }, error: null });
       // paged reads end on .range(from,to): page 0 returns the rows, page 1+ returns [] (short page → end).
@@ -138,5 +143,17 @@ describe("GET /capture-health", () => {
     // Names resolved for the affected reps (find WHO). A (no no-feedback) isn't looked up → null.
     expect((B as unknown as { agentName: string | null }).agentName).toBe("Bianca Reyes");
     expect((A as unknown as { agentName: string | null }).agentName).toBeNull();
+  });
+});
+
+describe("capture-health reads segments IN_CHUNK calls a request (2026-12-10)", () => {
+  it("450 ended calls: no request over IN_CHUNK ids (~390 is past production's URL limit)", async () => {
+    const { IN_CHUNK } = await import("@/lib/supabase/paginate");
+    segmentInSizes.length = 0;
+    setClient({ ended: Array.from({ length: 450 }, (_, i) => ({ id: `s${i}`, audio_asset_url: null, agent_id: "a1" })), total: 450 });
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect(segmentInSizes.length).toBeGreaterThan(1);
+    expect(Math.max(...segmentInSizes)).toBeLessThanOrEqual(IN_CHUNK);
   });
 });

@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   dissect: vi.fn(), // stands in for the whole artifact generation; resolves { dissect: { hasSignal } }
   afterPitch: vi.fn(), // generateAndStoreAfterPitch spy — asserts the de-dup guard skips existing summaries
   sandboxes: [] as Array<{ id: string }>, // 0397: companies flagged is_sandbox
+  eventInSizes: [] as number[], // ids per events request (2026-12-10: the URL limit)
 }));
 
 vi.mock("@/lib/supabase/admin", () => {
@@ -25,7 +26,14 @@ vi.mock("@/lib/supabase/admin", () => {
   // resolve to different rows, and supports the `.gte(occurred_at)` the backoff query adds.
   const q = (table: string) => {
     const b: Record<string, unknown> = { _kind: null };
-    for (const m of ["select", "in", "order", "limit", "gte", "range"]) b[m] = () => b;
+    for (const m of ["select", "order", "limit", "gte", "range"]) b[m] = () => b;
+    b.in = (_col: string, v: string[]) => {
+      if (table === "events") {
+        (b as { _asked?: Set<string> })._asked = new Set(v);
+        state.eventInSizes.push(v.length);
+      }
+      return b;
+    };
     b.eq = (col: string, val: string) => {
       if (col === "kind") (b as { _kind: string | null })._kind = val;
       return b;
@@ -40,6 +48,8 @@ vi.mock("@/lib/supabase/admin", () => {
       else if (table === "after_pitch_summaries") data = state.afterPitchExisting; // drives the de-dup guard
       else if ((b as { _kind: string | null })._kind === "coach.dissect_attempted") data = state.attemptEvents;
       else data = state.dissectEvents;
+      const asked = (b as { _asked?: Set<string> })._asked;
+      if (table === "events" && asked) data = (data as Array<{ subject: string }>).filter((e) => asked.has(e.subject));
       resolve({ data, error: null });
     };
     return b;
@@ -77,6 +87,7 @@ beforeEach(() => {
   state.afterPitchExisting = [];
   state.emptySessionIds = new Set();
   state.sandboxes = [];
+  state.eventInSizes = [];
   state.dissect.mockReset();
   state.dissect.mockResolvedValue({ hasSignal: true });
   state.afterPitch.mockReset();
@@ -193,6 +204,17 @@ describe("runDissectBackfill", () => {
     state.dissect.mockClear();
     state.sessions = [{ ...session("sample"), company_id: "sb" }];
     await runDissectBackfill({ companyId: "sb", cap: 6 });
+    expect(state.dissect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("runDissectBackfill — the events reads go 100 calls a request (2026-12-10)", () => {
+  it("376 calls (production's count), one undissected: no request over 100, and only that call is processed", async () => {
+    state.sessions = Array.from({ length: 376 }, (_, i) => session(`s${i}`));
+    state.dissectEvents = state.sessions.filter((s) => s.id !== "s300").map((s) => ({ subject: `sales_session:${s.id}` }));
+    const r = await runDissectBackfill({ companyId: null, cap: 6 });
+    expect(Math.max(...state.eventInSizes)).toBeLessThanOrEqual(100);
+    expect(r).toMatchObject({ missingTotal: 1, processed: 1 });
     expect(state.dissect).toHaveBeenCalledTimes(1);
   });
 });

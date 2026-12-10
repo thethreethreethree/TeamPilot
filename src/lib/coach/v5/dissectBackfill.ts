@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getSessionTranscriptAdmin } from "@/lib/data/salesCoach";
 import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifacts";
 import { generateAndStoreAfterPitch } from "@/lib/coach/v5/generateAndStoreAfterPitch";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import type { SalesContext } from "@/lib/coach/sessionContext";
 
 /**
@@ -109,14 +109,19 @@ export async function runDissectBackfill(args: {
   const subjects = sessions.map((s) => `sales_session:${s.id}`);
 
   // Which of these already have a dissect event.
-  const { data: dissectEvents, error: eErr } = await admin
-    .from("events")
-    .select("subject")
-    .eq("kind", "coach.dissect_generated")
-    .in("subject", subjects);
-  if (eErr) throw new Error(`events: ${eErr.message}`);
+  // 2026-12-10: 100 subjects a request (fetchAllPagedIn). Measured on production: a request URL fails past ~15.4 KB,
+  // i.e. ~290 "sales_session:<uuid>" subjects, and production had 376 ended sales calls — the one-request read failed
+  // and this cron threw on every run. Paged by id to the end: several events per call can pass the 1000-row cap.
+  const dissectEvents = await fetchAllPagedIn<{ subject: string | null }>(
+    subjects,
+    (chunk, from, to) =>
+      admin.from("events").select("id, subject").eq("kind", "coach.dissect_generated").in("subject", chunk).order("id", { ascending: true }).range(from, to),
+    { label: "backfill dissect events" },
+  ).catch((e: unknown) => {
+    throw new Error(`events: ${e instanceof Error ? e.message : String(e)}`);
+  });
   const dissected = new Set(
-    (dissectEvents ?? []).map((e) =>
+    dissectEvents.map((e) =>
       String(e.subject ?? "").replace("sales_session:", "")
     )
   );
@@ -127,15 +132,23 @@ export async function runDissectBackfill(args: {
   const attemptCutoff = new Date(
     Date.now() - ATTEMPT_BACKOFF_DAYS * 86_400_000
   ).toISOString();
-  const { data: attemptEvents, error: aErr } = await admin
-    .from("events")
-    .select("subject")
-    .eq("kind", "coach.dissect_attempted")
-    .in("subject", subjects)
-    .gte("occurred_at", attemptCutoff);
-  if (aErr) throw new Error(`attempt events: ${aErr.message}`);
+  const attemptEvents = await fetchAllPagedIn<{ subject: string | null }>(
+    subjects,
+    (chunk, from, to) =>
+      admin
+        .from("events")
+        .select("id, subject")
+        .eq("kind", "coach.dissect_attempted")
+        .in("subject", chunk)
+        .gte("occurred_at", attemptCutoff)
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "backfill attempt events" },
+  ).catch((e: unknown) => {
+    throw new Error(`attempt events: ${e instanceof Error ? e.message : String(e)}`);
+  });
   const recentlyAttempted = new Set(
-    (attemptEvents ?? []).map((e) =>
+    attemptEvents.map((e) =>
       String(e.subject ?? "").replace("sales_session:", "")
     )
   );
@@ -152,12 +165,13 @@ export async function runDissectBackfill(args: {
   // and never block the batch. The check is live each run, so a later re-transcription auto-recovers a session.
   const missingIds = missingAll.map((s) => s.id as string);
   const contentRows = missingIds.length
-    ? await fetchAllPaged<{ session_id: string }>(
-        (from, to) =>
+    ? await fetchAllPagedIn<{ session_id: string }>(
+        missingIds,
+        (chunk, from, to) =>
           admin
             .from("coaching_transcript_segments_current")
             .select("session_id")
-            .in("session_id", missingIds)
+            .in("session_id", chunk)
             .order("id", { ascending: true }).range(from, to),
         { label: "backfill-content-check" },
       )

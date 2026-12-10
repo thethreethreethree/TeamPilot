@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, IN_CHUNK } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/coach/sales-session/capture-health — manager-only "cost of the capture incident" count.
@@ -20,7 +20,9 @@ import { fetchAllPaged } from "@/lib/supabase/paginate";
  */
 export const dynamic = "force-dynamic";
 
-const CHUNK = 1000;
+// Ids per `.in()` request. Was 1000; measured on production 2026-12-10, a request URL fails past ~15.4 KB (about 390
+// uuids), so 1000 failed the read — and with it the whole panel — once a company had ~390 ended calls.
+const CHUNK = IN_CHUNK;
 
 export async function GET() {
   const sb = await createClient();

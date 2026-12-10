@@ -125,4 +125,15 @@ describe("getAgentEloGames (DB-mock)", () => {
     });
     expect(await getAgentEloGames("agent-9")).toEqual([]);
   });
+
+  it("reads a rep's sessions at most IN_CHUNK ids a request (2026-12-10: ~390 ids is past the URL limit)", async () => {
+    const { IN_CHUNK } = await import("@/lib/supabase/paginate");
+    mockTables({
+      events: Array.from({ length: 450 }, (_, i) => ({ subject: `sales_session:S${i}`, payload: { strengths: [], growth_areas: [] }, created_at: "2026-07-05T10:00:00Z" })),
+    });
+    await getAgentEloGames("agent-9");
+    const idReads = calls.filter(([m, a]) => m === "in" && a[0] === "id").map(([, a]) => (a[1] as unknown[]).length);
+    expect(idReads.length).toBeGreaterThan(1);
+    expect(Math.max(...idReads)).toBeLessThanOrEqual(IN_CHUNK);
+  });
 });

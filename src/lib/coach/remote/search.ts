@@ -8,6 +8,7 @@ import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { cleanTag, pitchesWithTag } from "./commentTags";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 
 /**
  * RSS Phase 5 — find calls (Gong F12.1, F12.2; docs/rss/docs/06-UI-SPEC.md "Find").
@@ -328,14 +329,20 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
     }
     if ((els ?? []).length >= READ_CAP) narrower = true;
     const pitchIds = [...new Set(((els ?? []) as Array<{ pitch_id: string }>).map((r) => String(r.pitch_id)))];
-    const { data: ps, error: pErr } = pitchIds.length
-      ? await db.from("pitch_scores").select("session_id").in("id", pitchIds)
-      : { data: [], error: null };
-    if (pErr) {
-      console.error(`[callSearch] pitch read failed: ${pErr.message}`);
+    // 100 ids a request (2026-12-10): up to 1000 pitch ids in one request is past the ~390-id URL limit measured on
+    // production, and the filter failed.
+    let ps: Array<{ session_id: string | null }>;
+    try {
+      ps = await fetchAllPagedIn<{ session_id: string | null }>(
+        pitchIds,
+        (chunk, from, to) => db.from("pitch_scores").select("id, session_id").in("id", chunk).order("id").range(from, to),
+        { label: "search pitch scores" },
+      );
+    } catch (e) {
+      console.error(`[callSearch] pitch read failed: ${e instanceof Error ? e.message : String(e)}`);
       return { ok: false, status: 500, error: "The rubric filter failed." };
     }
-    restrictTo = narrow(restrictTo, new Set(((ps ?? []) as Array<{ session_id: string | null }>).filter((r) => r.session_id).map((r) => String(r.session_id))));
+    restrictTo = narrow(restrictTo, new Set(ps.filter((r) => r.session_id).map((r) => String(r.session_id))));
     if (restrictTo.size === 0) return { ok: true, rows: [], truncated: false };
   }
 
@@ -503,15 +510,8 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
   const PAGE = MAX_ROWS + 1;
   const pages = afterRead ? SCAN_PAGES : 1;
   if (restrictTo && restrictTo.size > READ_CAP) narrower = true;
-  const sessionsPage = (offset: number) => {
-    let query = db
-      .from("coaching_sessions")
-      .select("id, agent_id, context, client_label, started_at, audio_started_at, outcome, audio_duration_seconds, ended_at")
-      .not("session_kind", "in", `(${NON_SALES_KINDS.join(",")})`)
-      .order("started_at", { ascending: false })
-      .order("id") // a stable order across pages
-      .range(offset, offset + PAGE - 1);
-    if (restrictTo) query = query.in("id", [...restrictTo].slice(0, READ_CAP));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the PostgREST builder's generic type is unwieldy here
+  const filtered = (query: any) => {
     if (f.channel) query = query.eq("context", f.channel);
     else if (f.remoteOnly) query = query.in("context", [...REMOTE_CONTEXTS]);
     if (f.repId) query = query.eq("agent_id", f.repId);
@@ -521,7 +521,31 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
     if (f.endedAfter) query = query.gte("ended_at", f.endedAfter);
     return query;
   };
+  const SESSION_COLS = "id, agent_id, context, client_label, started_at, audio_started_at, outcome, audio_duration_seconds, ended_at";
+  const baseSessions = () => db.from("coaching_sessions").select(SESSION_COLS).not("session_kind", "in", `(${NON_SALES_KINDS.join(",")})`);
   type S = { id: string; agent_id: string; context: string; client_label: string | null; started_at: string; audio_started_at: string | null; outcome: string | null; audio_duration_seconds: number | null; ended_at: string | null };
+  // Words / tracker / category / rubric gave a set of calls (at most READ_CAP). They are read 100 ids a request
+  // (2026-12-10: up to 1000 ids in one request is past the ~390-id URL limit measured on production — a common word
+  // failed the whole search) and put in the same order the unrestricted read uses: newest first, then id.
+  let restricted: S[] | null = null;
+  if (restrictTo) {
+    try {
+      restricted = (
+        await fetchAllPagedIn<S>(
+          [...restrictTo].slice(0, READ_CAP),
+          (chunk, from, to) => filtered(baseSessions().in("id", chunk)).order("id").range(from, to),
+          { label: "search calls" },
+        )
+      ).sort((a, b) => (a.started_at === b.started_at ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.started_at < b.started_at ? 1 : -1));
+    } catch (e) {
+      console.error(`[callSearch] session read failed: ${e instanceof Error ? e.message : String(e)}`);
+      return { ok: false, status: 500, error: "The search failed." };
+    }
+  }
+  const sessionsPage = async (offset: number): Promise<{ data: S[] | null; error: { message: string } | null }> =>
+    restricted
+      ? { data: restricted.slice(offset, offset + PAGE), error: null }
+      : await filtered(baseSessions().order("started_at", { ascending: false }).order("id")).range(offset, offset + PAGE - 1);
 
   // 4. Scores and names for one page of calls, then the filters read from them.
   const matchPage = async (rows: S[]) => {
