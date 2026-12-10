@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { validateStrongPassword } from "@/lib/auth/passwordPolicy";
+import { callerScopedDb } from "@/lib/api/callerScopedDb";
 
 /**
  * Forced first-login password change (Add-agent upgrade, 2026-08-21). A user the admin created with a shared team
@@ -21,8 +22,17 @@ export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "team-set-password", windowMs: 60_000, max: 10 });
   if (limited) return limited;
 
-  const ctx = await getCurrentAuthContext();
-  if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  // The phone sends a Bearer token (2026-12-09): a rep added with the shared team password who only ever used the
+  // app was never asked to change it, so the shared password stayed live on their account. The web keeps its cookie.
+  const scoped = callerScopedDb(req);
+  let userId: string | null = null;
+  if (scoped) {
+    const { data: auth } = await scoped.auth.getUser();
+    userId = auth?.user?.id ?? null;
+  } else {
+    userId = (await getCurrentAuthContext())?.userId ?? null;
+  }
+  if (!userId) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
 
   const body = await readBody(req, Body);
   if (body instanceof NextResponse) return body;
@@ -32,7 +42,7 @@ export async function POST(req: NextRequest) {
 
   const sb = createAdminClient();
   // Set the caller's OWN password (id from the session, never the body).
-  const { error: pwErr } = await sb.auth.admin.updateUserById(ctx.userId, { password: body.password });
+  const { error: pwErr } = await sb.auth.admin.updateUserById(userId, { password: body.password });
   if (pwErr) {
     console.error("[team/set-password] updateUser failed:", pwErr.message);
     return NextResponse.json({ error: "Couldn't set your password. Please try again." }, { status: 500 });
@@ -41,7 +51,7 @@ export async function POST(req: NextRequest) {
   const { error: flagErr } = await sb
     .from("profiles")
     .update({ must_change_password: false })
-    .eq("id", ctx.userId);
+    .eq("id", userId);
   if (flagErr) {
     // The password DID change; the flag will just keep them on this page until a retry clears it. Report so it
     // isn't a silent stuck-state, but the password change itself succeeded.

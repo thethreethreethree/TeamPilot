@@ -36,6 +36,7 @@ import { useOutbox } from '@/lib/sync/use-outbox';
 import { claimUnclaimedRecordings } from '@/lib/audio/recording-store';
 import { recoverInterruptedRecording } from '@/lib/audio/in-flight';
 import { MacroProvider, useMacroMode } from '@/lib/doors/macro-context';
+import { PasswordGate } from '@/components/password-gate';
 
 export default function AppLayout() {
   const reduceMotion = useReduceMotion();
@@ -124,6 +125,8 @@ export default function AppLayout() {
   return (
     <MacroProvider>
     <MacroGate>
+    {/* A shared team password must be replaced before the app is used (2026-12-09, lib/password-gate.ts). */}
+    <PasswordGate userId={userId}>
     <Stack
       screenOptions={{
         animation: reduceMotion ? 'none' : 'default',
@@ -166,6 +169,7 @@ export default function AppLayout() {
       <Stack.Screen name="recordings" options={{ title: 'Waiting to send' }} />
       <Stack.Screen name="report-problem" options={{ title: 'Report a problem' }} />
     </Stack>
+    </PasswordGate>
     </MacroGate>
     </MacroProvider>
   );
