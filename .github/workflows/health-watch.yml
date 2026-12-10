@@ -1,0 +1,28 @@
+# Every 30 minutes, read https://elostate.com/api/health and fail if production is not healthy: the site or database
+# unreachable, the AI provider or transcription off, scheduled jobs off, or a storage/database quota past "ok".
+#
+# Why (2026-12-09): error reporting and email are off in production, and the post-deploy smoke only runs when a deploy
+# happens. A failed scheduled run emails the repository owner, so a lapsed key or a filling quota (the 2026-11-11
+# suspension) is seen by us before a client sees it. GET only; nothing on production is written.
+
+name: Health watch
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Read production health
+        run: node scripts/smoke/health-watch.mjs

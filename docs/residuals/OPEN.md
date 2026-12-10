@@ -65,9 +65,22 @@ See `docs/SUPABASE-QUOTA-OUTAGE-2026-11-11.md`.
 - [ ] 2026-11-11 · health-backend-probe · a person is alerted when `/api/health` is 503 or "degraded"
       why-unresolved: production has Sentry and email off; no monitor watches health. The endpoint is honest but unwatched.
       next-action: founder sets up an uptime monitor (non-200 + keyword "degraded") and/or adds NEXT_PUBLIC_SENTRY_DSN.
+      2026-12-09: .github/workflows/health-watch.yml now reads /api/health every 30 minutes and fails on a non-200,
+      status not "ok", database unreachable, AI/transcription/scheduled jobs off, or a quota past "ok"
+      (scripts/smoke/health-watch.mjs). A failed scheduled run emails the repo owner. Still open: Sentry for errors
+      inside requests, which health cannot see. [ASSUMED] the owner's GitHub notification settings email on failed
+      Actions runs (Settings → Notifications → Actions); worth confirming once.
 - [ ] 2026-11-11 · health-backend-probe · recording retention is bounded by the storage quota, not only by a per-rep count
       why-unresolved: KEEP_PER_REP=20 × up to 250 MB/file (0241) × reps has no relation to the plan's quota; saved recordings are never purged. A product decision (what to keep) for the founder.
       next-action: measure actual bucket sizes once restored; propose a quota-aware rule (e.g. refuse new uploads at critical, or shorten retention) as a founder picker.
+      2026-12-09 21:27 UTC measured (read-only probe, sizes only): assets-v1 = 699 files, 566.8 MB; +27.3 MB in 30 days,
+      +23.9 MB in the last 7. /api/health fileStorage 55.4% of the ASSUMED free-plan 1 GB (quotaSource default-free-plan).
+      At the last week's rate ~4 months to full; client demos add recordings faster than that. Founder picker raised.
+      2026-12-09 DECIDED (founder picker): "Upgrade Supabase plan". No retention or upload-block code is built.
+      Founder steps: (1) Supabase dashboard → the production project → Billing → move to Pro; (2) read the plan's
+      included storage and database sizes there; (3) in Vercel production env set SUPABASE_STORAGE_QUOTA_BYTES and
+      SUPABASE_DB_QUOTA_BYTES to those sizes in bytes ([ASSUMED] Pro today: 100 GB = 107374182400 and 8 GB =
+      8589934592 — confirm on the billing page) and redeploy. Verify: /api/health shows quotaSource "env" for both.
 - [ ] 2026-11-11 · health-backend-probe · the TBC build directory for this change exists before it is committed
       why-unresolved: verify-freshness requires docs/tbc/<date>-<slug>/ for src/migrations changes; not created because the change is uncommitted and unverified.
       next-action: create docs/tbc/2026-11-11-health-backend-probe/ (think/build/check) at commit time.
