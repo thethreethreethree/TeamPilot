@@ -9,6 +9,7 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { fetchLanding } from "@/lib/nav/landing";
 import { signInViaServer } from "@/lib/auth/signInViaServer";
+import { INVITE_STATUS_MESSAGE } from "@/lib/team/inviteStatus";
 
 /**
  * /invite/[code] — accept-invitation surface.
@@ -40,6 +41,27 @@ export default function InviteAcceptPage() {
       return;
     }
     (async () => {
+      // Check the link before asking anyone to sign up (2026-12-10): a used, cancelled or expired invite used to
+      // surface only after an account was created, leaving that account in no company.
+      try {
+        const res = await fetch(`/api/team/accept?code=${encodeURIComponent(code)}`);
+        const j = (await res.json().catch(() => ({}))) as { status?: string; email?: string; error?: string };
+        if (!res.ok) {
+          setPhase("error");
+          setError(j.error ?? "Couldn't check this invitation. Try the link again in a minute.");
+          return;
+        }
+        if (j.status !== "valid") {
+          setPhase("error");
+          setError(INVITE_STATUS_MESSAGE[(j.status ?? "not_found") as keyof typeof INVITE_STATUS_MESSAGE] ?? INVITE_STATUS_MESSAGE.not_found);
+          return;
+        }
+        if (j.email) setEmail(j.email);
+      } catch {
+        setPhase("error");
+        setError("Couldn't reach the server. Check your connection and open the link again.");
+        return;
+      }
       const supabase = createClient();
       const { data } = await supabase.auth.getUser();
       if (data.user) {
@@ -48,7 +70,7 @@ export default function InviteAcceptPage() {
         setPhase("needs-auth");
       }
     })();
-  }, []);
+  }, [code]);
 
   const handleAuthAndAccept = async (e: React.FormEvent) => {
     e.preventDefault();

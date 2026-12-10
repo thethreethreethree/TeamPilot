@@ -2001,6 +2001,7 @@ st("INV26 reachability is TRANSITIVE, not one hop", (() => {
 // a tenant filter carried by a variable whose name does not contain "company". Those need a human; this
 // catches the common direct shape, which is the one both of today's defects had.
 const SERVICE_ROLE_TENANT_ALLOWLIST = new Map([
+  ["src/app/api/team/accept/route.ts::team_invitations::code", "the invite page's pre-sign-up status check (2026-12-10): the caller holds no company yet; the lookup is by the unguessable 32-char invite code (0008), rate-limited, and returns only the link's status and, for a usable link, the invited email the code was sent to — never another row's data."],
   ["src/app/api/coach/sales-session/recording-purge-cron/route.ts::library_items::session_id", "the retention cron is cross-company by design (CRON_SECRET, no caller); it reads library items only by the session ids of its own purge candidates, to EXEMPT them (F33.2) — nothing is returned to anyone."],
   ["src/app/api/coach/sales-session/recording-purge-cron/route.ts::library_item_removals::item_id", "same cron: removals only by the item ids just read, to tell an active library item from a removed one."],
   ["src/app/api/coach/remote/settings/vocabulary/reapply/route.ts::coaching_transcript_segments_current::session_id", "the session ids come from the coaching_sessions read just above it, pinned to the admin's company (.eq(\"company_id\", ctx.companyId)); the view has no company column."],
