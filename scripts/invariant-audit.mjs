@@ -309,11 +309,22 @@ for (const f of migs) {
 }
 
 // A later migration may revoke it. Last statement wins, so this is collected across the whole history.
+//
+// LEARNED 2026-12-10 (0460): a revoke counts ONLY if PUBLIC is among the grantees. Postgres grants EXECUTE on
+// every new function to PUBLIC, and anon/authenticated inherit it — so `revoke ... from authenticated, anon`
+// removes nothing. This gate accepted exactly that statement (and its own fix text recommended it), so 0122's
+// nine tenant-param helpers stayed callable with the public anon key until 0460. Also recognised: the
+// `foreach f in array[...] loop execute format('revoke execute on function public.%s from public, ...')` form.
 const revoked = new Set();
 for (const f of migs) {
   const sql = readFileSync(join(MIG_DIR, f), "utf8");
-  for (const m of sql.matchAll(/revoke\s+execute\s+on\s+function\s+(\w+)/gi)) {
-    revoked.add(m[1].toLowerCase());
+  for (const m of sql.matchAll(/revoke\s+execute\s+on\s+function\s+(?:public\.)?(\w+)[^;]*?\bfrom\s+([^;]+);/gi)) {
+    if (/\bpublic\b/i.test(m[2])) revoked.add(m[1].toLowerCase());
+  }
+  if (/revoke\s+execute\s+on\s+function\s+public\.%s\s+from\s+public\b/i.test(sql)) {
+    for (const arr of sql.matchAll(/array\s*\[([\s\S]*?)\]\s*loop/gi)) {
+      for (const n of arr[1].matchAll(/'(\w+)\s*\(/g)) revoked.add(n[1].toLowerCase());
+    }
   }
 }
 
@@ -327,7 +338,7 @@ for (const [name, info] of definerFns) {
       `${name}() is SECURITY DEFINER, takes the company as a PARAMETER, and never checks it against ` +
       "auth_company_id(). PostgREST exposes it as an RPC endpoint, so any authenticated user can call it " +
       "with ANOTHER TENANT'S company id — and a DEFINER function bypasses RLS by design. " +
-      "Fix: `revoke execute on function ...(sig) from authenticated, anon;` — preferred, because it " +
+      "Fix: `revoke execute on function ...(sig) from public, anon, authenticated;` (PUBLIC included — anon and authenticated inherit it) — preferred, because it " +
       "removes the attack surface rather than defending it. Or guard p_company against auth_company_id().",
   });
 }
