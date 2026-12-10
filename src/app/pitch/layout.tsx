@@ -18,12 +18,15 @@ export const metadata: Metadata = {
     description:
       "The operating discipline for teams that refuse to perform productivity.",
     type: "website",
+    // A page's openGraph replaces the layout's whole block, so the brand card is named here too.
+    images: [{ url: "/og-home.png", width: 1200, height: 630, alt: "ELOSTATE" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "ELOSTATE Pitch",
     description:
       "The operating discipline for teams that refuse to perform productivity.",
+    images: ["/og-home.png"],
   },
 };
 

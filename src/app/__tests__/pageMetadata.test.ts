@@ -28,6 +28,20 @@ describe("public page metadata", () => {
     expect(read("page.tsx")).toMatch(/alternates:\s*\{\s*canonical:\s*"\/"\s*\}/);
   });
 
+  it("the root layout gives every page a share image (og and twitter)", () => {
+    const src = read("layout.tsx");
+    expect(src).toMatch(/openGraph:\s*\{[\s\S]*?images:\s*\[\{\s*url:\s*"\/og-home\.png"/);
+    expect(src).toMatch(/twitter:\s*\{[\s\S]*?images:\s*\["\/og-home\.png"\]/);
+  });
+
+  it("a page that sets its own openGraph also names an image (its block replaces the layout's)", () => {
+    const missing = metadataFiles(APP).filter((f) => {
+      const src = readFileSync(f, "utf8");
+      return /openGraph:\s*\{/.test(src) && !/images:/.test(src);
+    });
+    expect(missing.map((f) => f.slice(APP.length + 1))).toEqual([]);
+  });
+
   it("the root title template appends the brand", () => {
     expect(read("layout.tsx")).toContain('template: "%s · ELOSTATE"');
   });

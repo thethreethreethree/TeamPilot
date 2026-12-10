@@ -66,11 +66,15 @@ export const metadata: Metadata = {
     description: DESCRIPTION,
     siteName: "ELOSTATE",
     locale: "en_US",
+    // The brand card (logo, headline, elostate.com) for every page that sets no image of its own (2026-12-10: a
+    // shared /login or /privacy link had no preview image while the twitter card asked for a large one).
+    images: [{ url: "/og-home.png", width: 1200, height: 630, alt: "ELOSTATE" }],
   },
   twitter: {
     card: "summary_large_image",
     title: TITLE,
     description: DESCRIPTION,
+    images: ["/og-home.png"],
   },
   robots: {
     index: true,
