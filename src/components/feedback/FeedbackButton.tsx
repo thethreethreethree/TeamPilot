@@ -3,9 +3,14 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { MessageSquarePlus } from "lucide-react";
-import { createClient, supabaseEnabled } from "@/lib/supabase/client";
+import { supabaseEnabled } from "@/lib/supabase/config";
 import { isEmbeddedWidgetRoute } from "@/lib/care/embeddedWidgetRoute";
-import { FeedbackPanel } from "./FeedbackPanel";
+import dynamic from "next/dynamic";
+
+// The panel (screenshot editor, coach panel, mention input, team fetch) opens only when a signed-in person
+// clicks. The button sits in the root layout, so a static import put that whole tree in the first download
+// of every public page.
+const FeedbackPanel = dynamic(() => import("./FeedbackPanel").then((m) => m.FeedbackPanel), { ssr: false });
 
 /**
  * FeedbackButton — floating action button visible on every page.
@@ -36,17 +41,24 @@ export function FeedbackButton() {
       setAuthed(false);
       return;
     }
-    const supabase = createClient();
+    // The Supabase browser client is ~230 KB. This button sits in the root layout, so a static import put it in
+    // the first download of every public page; loading it after mount keeps it off the visitor's critical path.
     let cancelled = false;
-    supabase.auth.getUser().then(({ data }) => {
-      if (!cancelled) setAuthed(!!data.user);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
-      if (!cancelled) setAuthed(!!session?.user);
+    let unsubscribe: (() => void) | null = null;
+    void import("@/lib/supabase/client").then(({ createClient }) => {
+      if (cancelled) return;
+      const supabase = createClient();
+      supabase.auth.getUser().then(({ data }) => {
+        if (!cancelled) setAuthed(!!data.user);
+      });
+      const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
+        if (!cancelled) setAuthed(!!session?.user);
+      });
+      unsubscribe = () => sub.subscription.unsubscribe();
     });
     return () => {
       cancelled = true;
-      sub.subscription.unsubscribe();
+      unsubscribe?.();
     };
   }, []);
 

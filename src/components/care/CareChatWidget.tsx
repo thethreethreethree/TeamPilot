@@ -15,7 +15,6 @@ import { useVoiceMode } from "./voice/useVoiceMode";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { HandoffCard, type HandoffCardPayload } from "./HandoffCard";
 import { DEFAULT_BUSINESS_TYPE, type BusinessType } from "@/lib/care/handoverTopics";
-import { createClient } from "@/lib/supabase/client";
 
 /**
  * Route prefixes where the customer-facing Care widget MUST NOT
@@ -1066,6 +1065,8 @@ function CustomerUploadButton({
       const { bucket, storagePath, token } = await signRes.json();
       // 2. Upload the bytes DIRECT to Storage via the signed token (anon client is
       //    fine — the token authorizes this one object, no visitor session needed).
+      //    Loaded on demand: the widget is in the root layout, and only an upload needs the ~230 KB client.
+      const { createClient } = await import("@/lib/supabase/client");
       const supabase = createClient();
       const { error: upErr } = await supabase.storage
         .from(bucket)
