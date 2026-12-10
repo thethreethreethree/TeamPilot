@@ -24,7 +24,7 @@
 
 export type TopicLineInput = {
   participants: number;
-  /** Null when the rep is not a participant — NOT zero. */
+  /** Null when the rep is not a participant, or the read failed — NOT zero. */
   messages: number | null;
   lastMessageAt: string | null;
   joined: boolean;
@@ -39,6 +39,9 @@ export function topicLine(
   // Checked FIRST and on `joined`, never on the message count. A rep who is not
   // in a topic gets the roster and an honest statement, whatever the counts say.
   if (!t.joined) return `${who} · you are not in this one`;
+
+  // In it, but the messages could not be read (2026-12-10): say nothing about them rather than "nothing said yet".
+  if (t.messages === null) return who;
 
   if (!t.messages || !t.lastMessageAt) return `${who} · nothing said yet`;
 

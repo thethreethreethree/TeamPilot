@@ -17,6 +17,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { topicLine, type TopicLineInput } from '@/lib/chat/topic-line';
 
@@ -74,4 +76,19 @@ test('singulars read as English', () => {
 
 test('a topic with nobody in it does not crash or read oddly', () => {
   assert.match(topicLine(topic({ participants: 0, joined: false }), fmt), /0 people/);
+});
+
+// 2026-12-10: a failed message read on a topic the rep is in is unknown, not "nothing said yet".
+test('in the topic but the messages could not be read: the roster only, no claim about messages', () => {
+  const line = topicLine({ participants: 3, messages: null, lastMessageAt: null, joined: true }, { date: (d) => d, time: (d) => d });
+  assert.equal(line, '3 people');
+});
+
+test('the topic list reads message activity paged by id to the end, and a failed read is null', () => {
+  const code = readFileSync(join(process.cwd(), 'src/lib/chat/chat-api.ts'), 'utf8');
+  const fn = code.slice(code.indexOf('async function readTopicActivity'), code.indexOf('export async function listTopics'));
+  assert.match(fn, /\.order\('id', \{ ascending: true \}\)/);
+  assert.match(fn, /\.range\(from, from \+ ACTIVITY_PAGE - 1\)/);
+  assert.match(fn, /if \(error\) return null;/);
+  assert.match(code, /joined\.has\(t\.id\) && activity !== null \? \(counts\.get\(t\.id\) \?\? 0\) : null/);
 });

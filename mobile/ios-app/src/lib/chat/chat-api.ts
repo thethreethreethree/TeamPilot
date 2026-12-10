@@ -159,6 +159,33 @@ export const TOPIC_LIMIT = 200;
 /** How many messages to fetch per topic. Newest last, as a thread reads. */
 export const MESSAGE_LIMIT = 200;
 
+/**
+ * Every message row (topic, time) of these topics — for the counts and last activity — PAGED BY ID to the end.
+ *
+ * WHY (2026-12-10): one unpaged read stopped at the server's 1000 rows in no order, so once a company's topics held
+ * more than 1000 messages the counts were short and "last message" could be days stale, re-ordering the list wrongly.
+ * Null on a failed read: the caller shows "unknown", not 0.
+ */
+export const ACTIVITY_PAGE = 1000;
+export const ACTIVITY_MAX_PAGES = 50;
+async function readTopicActivity(ids: string[]): Promise<{ topic_id: unknown; created_at: unknown }[] | null> {
+  const rows: { topic_id: unknown; created_at: unknown }[] = [];
+  for (let page = 0; page < ACTIVITY_MAX_PAGES; page++) {
+    const from = page * ACTIVITY_PAGE;
+    const { data, error } = await supabase
+      .from('chat_messages')
+      .select('id, topic_id, created_at')
+      .in('topic_id', ids)
+      .order('id', { ascending: true })
+      .range(from, from + ACTIVITY_PAGE - 1);
+    if (error) return null;
+    const batch = data ?? [];
+    rows.push(...batch);
+    if (batch.length < ACTIVITY_PAGE) return rows;
+  }
+  return rows;
+}
+
 export async function listTopics(userId: string): Promise<ChatTopic[]> {
   const { data, error } = await supabase
     .from('chat_topics')
@@ -204,7 +231,7 @@ export async function listTopics(userId: string): Promise<ChatTopic[]> {
       .is('left_at', null),
     // Only rows the messages policy admits come back at all, which is exactly
     // the asymmetry the type documents.
-    supabase.from('chat_messages').select('topic_id, created_at').in('topic_id', ids),
+    readTopicActivity(ids),
   ]);
 
   const participants = new Map<string, number>();
@@ -217,7 +244,7 @@ export async function listTopics(userId: string): Promise<ChatTopic[]> {
 
   const counts = new Map<string, number>();
   const latest = new Map<string, string>();
-  for (const m of activity.data ?? []) {
+  for (const m of activity ?? []) {
     const id = m.topic_id as string;
     counts.set(id, (counts.get(id) ?? 0) + 1);
     const at = m.created_at as string;
@@ -241,8 +268,9 @@ export async function listTopics(userId: string): Promise<ChatTopic[]> {
       ...t,
       participants: participants.get(t.id) ?? 0,
       // Null, not zero, when the rep cannot see inside — see the type.
-      messages: joined.has(t.id) ? (counts.get(t.id) ?? 0) : null,
-      lastMessageAt: joined.has(t.id) ? (latest.get(t.id) ?? null) : null,
+      // A failed activity read (null) is "unknown", never 0 — topicLine then claims nothing about messages.
+      messages: joined.has(t.id) && activity !== null ? (counts.get(t.id) ?? 0) : null,
+      lastMessageAt: joined.has(t.id) && activity !== null ? (latest.get(t.id) ?? null) : null,
       joined: joined.has(t.id),
     })),
   );
