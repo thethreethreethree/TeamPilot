@@ -1049,3 +1049,13 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       recommendation: suppress the AI reply when the count fails (record ai_suppressed_flood with the reason), since
       the guard exists to bound AI spend and abuse; a real customer still gets a human reply.
       next-action (founder): choose suppress-on-failure (recommended) or keep replying; one line in the route.
+
+- [ ] 2026-12-10 · care-handoff-waiting · 4 customers are waiting after an AI handoff that reached no one
+      why-unresolved: until a3269fe14 an AI handoff on an unassigned conversation alerted nobody (founder pick
+      2026-12-10 "Alert managers": managers are now pushed, docs/tbc/2026-12-10-care-handoff-alerts-managers). The push
+      covers new handoffs only. Production 2026-12-10: 4 unassigned, handed-off widget chats with the customer's message
+      last (the latest 2026-12-07), plus 5 assigned chats last touched in June (likely early testing).
+      Delivery also needs the VAPID_* keys in production (sendPushToUsers logs "SKIPPED ... VAPID not configured"
+      otherwise); [ASSUMED] set, because Team Chat push uses the same sender.
+      next-action (founder): open Care > Conversations, answer or close the waiting chats; confirm a manager device has
+      notifications enabled (Settings > notifications) so the next handoff push lands.
