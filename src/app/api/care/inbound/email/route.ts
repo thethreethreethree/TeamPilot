@@ -22,6 +22,7 @@ import { HANDOFF_NOTICE } from "@/lib/care/handoverNotice";
 import { resolveEmailReplyBody } from "@/lib/care/emailReplyDelivery";
 import { LlmError } from "@/lib/llm/errors";
 import { constantTimeEqual } from "@/lib/api/constantTime";
+import { countSenderAiReplies } from "@/lib/care/senderAiReplies";
 
 /**
  * POST /api/care/inbound/email
@@ -612,46 +613,35 @@ export async function runAiFirstResponder(args: {
     // inbox — we suppress the AI, not the intake (§A16 composes with the loop
     // breaker; §3.4 — don't burn LLM spend pretending a flood is a customer).
     if (args.customerId) {
-      const { data: senderConvos } = await admin
-        .from("support_conversations")
-        .select("id")
-        .eq("customer_id", args.customerId);
-      const senderConvoIds = (senderConvos ?? []).map((c) => c.id);
-      if (senderConvoIds.length > 0) {
-        const senderSince = new Date(
-          Date.now() - AI_SENDER_WINDOW_MS
-        ).toISOString();
-        const { count: senderAiReplies } = await admin
-          .from("support_messages")
-          .select("id", { count: "exact", head: true })
-          .in("conversation_id", senderConvoIds)
-          .eq("author_type", "ai")
-          .gte("created_at", senderSince);
-        if ((senderAiReplies ?? 0) >= AI_SENDER_MAX) {
-          // Always log (§3.6) — a flood is a cost/abuse event operators need
-          // visible in prod. Unlike the loop breaker this doesn't flip a flag
-          // (it's cross-conversation), so it can recur as the window slides;
-          // that intermittence IS the signal of an ongoing flood. Sampling is
-          // the follow-up if a sustained flood ever makes this noisy.
-          console.warn(
-            `[care] email AI sender-flood guard tripped customer=${args.customerId} senderAiReplies=${senderAiReplies}`
-          );
-          // §3.1 record on the current thread. Each suppression is a real
-          // event; append-only means the flood leaves an honest trail an
-          // agent (and any later analysis) can read.
-          await admin.from("support_conversation_events").insert({
-            conversation_id: args.conversationId,
-            actor_id: null,
-            actor_type: "system",
-            event_type: "ai_suppressed_flood",
-            metadata: {
-              sender_ai_replies: senderAiReplies ?? 0,
-              window_ms: AI_SENDER_WINDOW_MS,
-              customer_id: args.customerId,
-            },
-          });
-          return;
-        }
+      // Paged and counted 100 conversations a request (countSenderAiReplies, 2026-12-10): one request with every
+      // thread id failed past ~390 threads and the guard read 0. A failed count (null) still lets the AI reply, as
+      // before — the message always reaches the agent inbox; whether a failed count should suppress is filed.
+      const senderSince = new Date(Date.now() - AI_SENDER_WINDOW_MS).toISOString();
+      const senderAiReplies = await countSenderAiReplies(admin, args.companyId, args.customerId, senderSince, AI_SENDER_MAX);
+      if ((senderAiReplies ?? 0) >= AI_SENDER_MAX) {
+        // Always log (§3.6) — a flood is a cost/abuse event operators need
+        // visible in prod. Unlike the loop breaker this doesn't flip a flag
+        // (it's cross-conversation), so it can recur as the window slides;
+        // that intermittence IS the signal of an ongoing flood. Sampling is
+        // the follow-up if a sustained flood ever makes this noisy.
+        console.warn(
+          `[care] email AI sender-flood guard tripped customer=${args.customerId} senderAiReplies=${senderAiReplies}`
+        );
+        // §3.1 record on the current thread. Each suppression is a real
+        // event; append-only means the flood leaves an honest trail an
+        // agent (and any later analysis) can read.
+        await admin.from("support_conversation_events").insert({
+          conversation_id: args.conversationId,
+          actor_id: null,
+          actor_type: "system",
+          event_type: "ai_suppressed_flood",
+          metadata: {
+            sender_ai_replies: senderAiReplies ?? 0,
+            window_ms: AI_SENDER_WINDOW_MS,
+            customer_id: args.customerId,
+          },
+        });
+        return;
       }
     }
 

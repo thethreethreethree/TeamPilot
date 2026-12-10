@@ -1036,3 +1036,12 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       next-action: move each to fetchAllPagedIn / IN_CHUNK, worst-first, with a test that fails on the old code.
       closed 2026-12-10 (docs/tbc/2026-12-10-url-limit-batch-3): care readouts chunked and fail loud; auto-close
       batch 300. Every read the sweep found over the line now goes at most 100 ids a request (the cron: 300).
+
+- [ ] 2026-12-10 · care-flood-guard · a failed sender count lets the AI keep replying (founder decision)
+      why-unresolved: the per-sender email flood guard (src/lib/care/senderAiReplies.ts, care inbound email route) now
+      counts correctly for a sender with hundreds of threads (docs/tbc/2026-12-10-sender-flood-guard). When its count
+      read FAILS it still lets the AI reply, as before: the guard is open exactly while the database is struggling.
+      The customer's message always reaches the agent inbox either way; only the AI auto-reply is at stake.
+      recommendation: suppress the AI reply when the count fails (record ai_suppressed_flood with the reason), since
+      the guard exists to bound AI spend and abuse; a real customer still gets a human reply.
+      next-action (founder): choose suppress-on-failure (recommended) or keep replying; one line in the route.

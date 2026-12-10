@@ -2072,7 +2072,6 @@ const SERVICE_ROLE_TENANT_ALLOWLIST = new Map([
   ...[
     "support_messages::external_message_id", "support_conversations::id", "support_messages::write",
     "support_conversation_events::write", "support_messages::conversation_id",
-    "support_conversations::customer_id",
   ].map((k) => [
     `src/app/api/care/inbound/email/route.ts::${k}`,
     "Provider-authenticated (constantTimeEqual, 401). Tenant resolved from the delivered-to address via " +
