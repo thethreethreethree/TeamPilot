@@ -19,12 +19,13 @@
  *    app pre-scale)
  */
 
-import * as Sentry from "@sentry/nextjs";
-
+// Loaded only when a DSN is configured. NEXT_PUBLIC_SENTRY_DSN is inlined at build time, so with no DSN this
+// whole branch is dead code and the SDK (the largest chunk on the public pages, 2026-12-10) is not shipped at all;
+// a static import shipped it to every visitor even when it could never send anything.
 const DSN = process.env.NEXT_PUBLIC_SENTRY_DSN;
 
 if (DSN) {
-  Sentry.init({
+  void import("@sentry/nextjs").then((Sentry) => Sentry.init({
     dsn: DSN,
     // Sample rate for tracing transactions. 0.1 = 10% of requests
     // get a performance trace. Plenty at pilot volume; cut to 0.01
@@ -45,5 +46,5 @@ if (DSN) {
       if (event.request?.cookies) delete event.request.cookies;
       return event;
     },
-  });
+  }));
 }

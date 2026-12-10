@@ -28,4 +28,10 @@ describe("root-layout widgets", () => {
       expect(src).not.toMatch(/^import[^;]*from\s+["']@\/lib\/supabase\/client["']/m);
     });
   }
+
+  it("instrumentation-client loads the Sentry SDK only when a DSN is set (it ran on every page with none set)", () => {
+    const src = readFileSync("instrumentation-client.ts", "utf8");
+    expect(src).not.toMatch(/^import[^;]*from\s+["']@sentry\/nextjs["']/m);
+    expect(src).toMatch(/if \(DSN\) \{\s*void import\(["']@sentry\/nextjs["']\)/);
+  });
 });
