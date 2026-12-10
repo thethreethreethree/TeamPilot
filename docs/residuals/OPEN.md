@@ -70,6 +70,10 @@ See `docs/SUPABASE-QUOTA-OUTAGE-2026-11-11.md`.
       (scripts/smoke/health-watch.mjs). A failed scheduled run emails the repo owner. Still open: Sentry for errors
       inside requests, which health cannot see. [ASSUMED] the owner's GitHub notification settings email on failed
       Actions runs (Settings → Notifications → Actions); worth confirming once.
+      2026-12-10 03:06 UTC: the schedule has NOT fired — 0 runs 2h37m after the push (other workflows run normally;
+      the YAML and action versions check out). [ASSUMED] GitHub delays a new schedule; a first manual run usually
+      registers it. next-action (founder, 1 minute): GitHub → Actions → Health watch → "Run workflow" on main; it should
+      finish green. Then confirm a scheduled run appears within the hour.
 - [ ] 2026-11-11 · health-backend-probe · recording retention is bounded by the storage quota, not only by a per-rep count
       why-unresolved: KEEP_PER_REP=20 × up to 250 MB/file (0241) × reps has no relation to the plan's quota; saved recordings are never purged. A product decision (what to keep) for the founder.
       next-action: measure actual bucket sizes once restored; propose a quota-aware rule (e.g. refuse new uploads at critical, or shorten retention) as a founder picker.

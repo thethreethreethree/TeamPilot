@@ -68,7 +68,14 @@ export async function fetchAllPagedResult<T>(
   }
 }
 
-/** Ids per `.in()` request in fetchAllPagedIn: about 3.7 KB of URL, the size hidePhrases/dealSentiment settled on. */
+/**
+ * Ids per `.in()` request in fetchAllPagedIn: about 3.7 KB of URL, the size hidePhrases/dealSentiment settled on.
+ *
+ * THE REAL LIMIT, measured on production 2026-12-10 (docs/tbc/2026-12-10-url-limit-measured): a request fails once its
+ * URL passes ~15.4 KB — 396 bare uuids pass, 400 fail; ~290 "sales_session:<uuid>" subjects. Past it the gateway answers
+ * Bad Request / 414, and a caller that ignores the error reads "no rows". Any `.in()` whose list can grow with a
+ * customer's data goes through this helper (or slices at this size); never chunks of 500 or 1000.
+ */
 export const IN_CHUNK = 100;
 
 /**
