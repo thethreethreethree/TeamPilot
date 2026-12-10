@@ -97,10 +97,28 @@ export async function sendPushToUsers(args: {
   }
 
   const supabase = createAdminClient();
+
+  // A removed member gets nothing (2026-12-10): a push carries content (a chat preview, a customer's name), and the
+  // chat fan-out picks recipients from past authors, removed or not. Fail closed: if who is removed can't be read,
+  // send nothing rather than risk a removed person's device.
+  const { data: removed, error: removedErr } = await supabase
+    .from("profiles")
+    .select("id")
+    .in("id", userIds)
+    .eq("status", "removed");
+  if (removedErr) {
+    // eslint-disable-next-line no-console
+    console.warn(`[push-sender] SKIPPED ${userIds.length} recipient(s): couldn't read who is removed (${removedErr.message})`);
+    return { sent: 0, failed: 0, skipped: userIds.length };
+  }
+  const gone = new Set((removed ?? []).map((r) => r.id as string));
+  const activeIds = userIds.filter((id) => !gone.has(id));
+  if (activeIds.length === 0) return { sent: 0, failed: 0, skipped: userIds.length };
+
   const { data: subs, error } = await supabase
     .from("notification_subscriptions")
     .select("id, endpoint, p256dh, auth")
-    .in("user_id", userIds)
+    .in("user_id", activeIds)
     .eq("enabled", true);
 
   if (error || !subs || subs.length === 0) {
