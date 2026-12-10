@@ -24,5 +24,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "yearly",
       priority: 0.4,
     },
+    // The other public pages linked from the home page and footer. The install pages are left out: they are
+    // app-download steps a customer reaches from an invite, not pages anyone searches for.
+    ...(["/pitch", "/help", "/security", "/status", "/privacy", "/terms"] as const).map((path) => ({
+      url: `${base}${path}`,
+      lastModified,
+      changeFrequency: "yearly" as const,
+      priority: path === "/pitch" ? 0.8 : 0.3,
+    })),
   ];
 }
