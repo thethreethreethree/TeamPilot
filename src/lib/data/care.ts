@@ -5,7 +5,7 @@ import { createAdminClient as createServiceRoleClient } from "@/lib/supabase/adm
 import { careQualityScore } from "@/lib/care/careQualityGrade";
 import { strictMutate } from "@/lib/supabase/strictUpdate";
 import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
-import { notifyAssignedAgentOfCustomerMessage } from "@/lib/notifications/careNotify";
+import { notifyAssignedAgentOfCustomerMessage, notifyManagersOfHandoff } from "@/lib/notifications/careNotify";
 import { sanitizeOrIlikeTerm } from "@/lib/data/searchTerm";
 import {
   isMissingColumnError,
@@ -570,7 +570,11 @@ export async function markConversationHandedOff(
     console.error(
       `[care.markConversationHandedOff] flip failed conversationId=${conversationId} error=${error.message} — AI may keep replying after a handoff was promised`
     );
+    return;
   }
+  // The customer was just told a teammate is coming: tell the managers when no agent is assigned
+  // (founder 2026-12-10). after() keeps the instance alive past the response, as for the reply push.
+  after(() => notifyManagersOfHandoff({ conversationId }));
 }
 
 // ─── Agent-side (authenticated; RLS-scoped) ──────────────────

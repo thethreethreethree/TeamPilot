@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { routeNewConversation, listCareMessagesForCustomer } from "@/lib/data/care";
-import { notifyAssignedAgentOfCustomerMessage } from "@/lib/notifications/careNotify";
+import { notifyAssignedAgentOfCustomerMessage, notifyManagersOfHandoff } from "@/lib/notifications/careNotify";
 import {
   getProductContextForTenant,
   getCareTenantConfigByCompanyId,
@@ -529,10 +529,12 @@ export async function runAiFirstResponder(args: {
     // Honest hand-off detection — if the customer asked for a
     // human, don't AI-reply. The agent inbox surfaces it.
     if (detectHandoffSignal(args.customerMessage)) {
-      await admin
+      const { error: flipErr } = await admin
         .from("support_conversations")
         .update({ ai_responding: false })
         .eq("id", args.conversationId);
+      // Already inside the route's after(): awaited here. Managers hear of an unassigned handoff (founder 2026-12-10).
+      if (!flipErr) await notifyManagersOfHandoff({ conversationId: args.conversationId });
       return;
     }
 
@@ -729,10 +731,11 @@ export async function runAiFirstResponder(args: {
     // §3.3 — when the AI says it's bringing in a human, it must actually cede the thread so the next
     // inbound email routes to the agent inbox, not another AI reply. (Same flip the pre-check uses.)
     if (aiHandsOff) {
-      await admin
+      const { error: flipErr } = await admin
         .from("support_conversations")
         .update({ ai_responding: false })
         .eq("id", args.conversationId);
+      if (!flipErr) await notifyManagersOfHandoff({ conversationId: args.conversationId });
     }
 
     // DELIVER the AI reply to the customer's inbox. On the EMAIL channel, STORING the message is not

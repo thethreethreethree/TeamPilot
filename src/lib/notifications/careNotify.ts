@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendPushToUsers } from "./sender";
+import { ADMIN_ROLES } from "@/lib/roles";
 
 /**
  * C.A.R.E push (queue #2): notify the ASSIGNED agent when a customer
@@ -84,6 +85,65 @@ export async function notifyAssignedAgentOfCustomerMessage(args: {
     // eslint-disable-next-line no-console
     console.warn(
       `[careNotify] push notify failed conversationId=${args.conversationId}: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+}
+
+/**
+ * Push the company's managers when the AI hands a conversation to a human and no agent is assigned
+ * (founder decision 2026-12-10: "Alert managers"). The customer has just been told a teammate will reply;
+ * before this, an unassigned handoff reached no one until someone happened to open the inbox
+ * (4 such widget chats were waiting in production on 2026-12-10, the latest from 2026-12-07).
+ *
+ * Managers = active members with an ADMIN_ROLES role (the isAdminRole set). The existing per-user switch
+ * `care_notify_customer_reply` turns this off too: only an explicit false opts out, as above.
+ * Assigned conversations are skipped: the assigned agent owns them. Never throws (same contract as above);
+ * call it inside after() so the instance stays alive until it settles.
+ */
+export async function notifyManagersOfHandoff(args: { conversationId: string }): Promise<void> {
+  try {
+    const admin = createAdminClient();
+    const { data: conv, error: convErr } = await admin
+      .from("support_conversations")
+      .select("company_id, assigned_agent_id, customer_id")
+      .eq("id", args.conversationId)
+      .maybeSingle();
+    if (convErr) throw new Error(`conversation read: ${convErr.message}`);
+    if (!conv?.company_id || conv.assigned_agent_id) return;
+
+    const { data: managers, error: mErr } = await admin
+      .from("profiles")
+      .select("id, care_notify_customer_reply")
+      .eq("company_id", conv.company_id as string)
+      .eq("status", "active")
+      .in("role", [...ADMIN_ROLES])
+      .order("id", { ascending: true });
+    if (mErr) throw new Error(`managers read: ${mErr.message}`);
+    const userIds = (managers ?? [])
+      .filter((m) => (m.care_notify_customer_reply as boolean | null) !== false)
+      .map((m) => m.id as string);
+    if (userIds.length === 0) return;
+
+    let customerName = "A customer";
+    const customerId = conv.customer_id as string | null | undefined;
+    if (customerId) {
+      const { data: cust } = await admin.from("support_customers").select("name").eq("id", customerId).maybeSingle();
+      const n = (cust?.name as string | null | undefined)?.trim();
+      if (n) customerName = n;
+    }
+
+    await sendPushToUsers({
+      userIds,
+      payload: {
+        title: `${customerName} is waiting for a teammate`,
+        body: "The AI handed this conversation to your team. No one is assigned yet.",
+        url: `/dashboard/care/conversations/${args.conversationId}`,
+        tag: `care-conversation:${args.conversationId}`,
+      },
+    });
+  } catch (err) {
+    console.warn(
+      `[careNotify] handoff notify failed conversationId=${args.conversationId}: ${err instanceof Error ? err.message : String(err)}`
     );
   }
 }
