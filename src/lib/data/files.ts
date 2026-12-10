@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { sanitizeOrIlikeTerm } from "@/lib/data/searchTerm";
 
 /**
@@ -180,22 +181,37 @@ async function fetchJoinRows(
   const byFileTag = new Map<string, string[]>();
   if (fileIds.length === 0) return { byFileDept, byFileTask, byFileTag };
   const sb = await createClient();
-  const [deps, tasks, tags] = await Promise.all([
-    sb.from("file_departments").select("*").in("file_id", fileIds),
-    sb.from("file_tasks").select("*").in("file_id", fileIds),
-    sb.from("file_tags").select("*").in("file_id", fileIds),
+  // Paged (2026-12-10): 200 files' tags/links can pass PostgREST's 1000-row cap, and a failed read was ignored —
+  // files silently showed no departments, tasks or tags. Ordered by each table's primary key so pages are stable; a
+  // failed read throws (listFiles turns it into its "couldn't load" null).
+  const [depRows, taskRows, tagRows] = await Promise.all([
+    fetchAllPagedIn<{ file_id: string; department_id: string }>(
+      fileIds,
+      (chunk, from, to) => sb.from("file_departments").select("file_id, department_id").in("file_id", chunk).order("file_id").order("department_id").range(from, to),
+      { label: "file departments" },
+    ),
+    fetchAllPagedIn<{ file_id: string; task_id: string }>(
+      fileIds,
+      (chunk, from, to) => sb.from("file_tasks").select("file_id, task_id").in("file_id", chunk).order("file_id").order("task_id").range(from, to),
+      { label: "file tasks" },
+    ),
+    fetchAllPagedIn<{ file_id: string; tag: string }>(
+      fileIds,
+      (chunk, from, to) => sb.from("file_tags").select("file_id, tag").in("file_id", chunk).order("file_id").order("tag").range(from, to),
+      { label: "file tags" },
+    ),
   ]);
-  for (const r of (deps.data ?? []) as Array<{ file_id: string; department_id: string }>) {
+  for (const r of depRows) {
     const arr = byFileDept.get(r.file_id) ?? [];
     arr.push(r.department_id);
     byFileDept.set(r.file_id, arr);
   }
-  for (const r of (tasks.data ?? []) as Array<{ file_id: string; task_id: string }>) {
+  for (const r of taskRows) {
     const arr = byFileTask.get(r.file_id) ?? [];
     arr.push(r.task_id);
     byFileTask.set(r.file_id, arr);
   }
-  for (const r of (tags.data ?? []) as Array<{ file_id: string; tag: string }>) {
+  for (const r of tagRows) {
     const arr = byFileTag.get(r.file_id) ?? [];
     arr.push(r.tag);
     byFileTag.set(r.file_id, arr);
@@ -235,10 +251,12 @@ async function fetchUploaderNames(
   );
   if (ids.length === 0) return out;
   const sb = await createClient();
-  const { data } = await sb
+  const { data, error } = await sb
     .from("profiles")
     .select("id, full_name")
     .in("id", ids);
+  // Names are a label, not a decision: a failed read leaves them blank, but says so in the log (it was silent).
+  if (error) console.error(`[files] uploader names read failed: ${error.message}`);
   for (const p of (data ?? []) as Array<{
     id: string;
     full_name: string | null;
@@ -250,7 +268,12 @@ async function fetchUploaderNames(
 
 async function hydrate(row: DbRow): Promise<FileRecord | null> {
   const base = mapBase(row);
-  const { byFileDept, byFileTask, byFileTag } = await fetchJoinRows([row.id]);
+  // One file, often right after it was created: a failed tag/link read must not turn a successful upload into an
+  // error. It shows the file without them, and says so in the log (the list path fails loud instead).
+  const { byFileDept, byFileTask, byFileTag } = await fetchJoinRows([row.id]).catch((e: unknown) => {
+    console.error(`[files] join read failed for file ${row.id}: ${e instanceof Error ? e.message : String(e)}`);
+    return { byFileDept: new Map<string, string[]>(), byFileTask: new Map<string, string[]>(), byFileTag: new Map<string, string[]>() };
+  });
   const rec = attachJoins(base, byFileDept, byFileTask, byFileTag);
   const names = await fetchUploaderNames([row]);
   rec.uploaderName = row.uploader_id ? names.get(row.uploader_id) ?? null : null;
@@ -367,7 +390,14 @@ export async function listFiles(opts: ListFilesOpts = {}): Promise<FileRecord[] 
   // that includes its own error shape, and a direct cast is rejected.
   const rows = data as unknown as DbRow[];
   const ids = rows.map((r) => r.id);
-  const { byFileDept, byFileTask, byFileTag } = await fetchJoinRows(ids);
+  let joins: Awaited<ReturnType<typeof fetchJoinRows>>;
+  try {
+    joins = await fetchJoinRows(ids);
+  } catch (e) {
+    console.error(`[files] listFiles join read failed: ${e instanceof Error ? e.message : String(e)}`);
+    return null; // the route's "Couldn't load your files", never files with their tags silently missing
+  }
+  const { byFileDept, byFileTask, byFileTag } = joins;
   const names = await fetchUploaderNames(rows);
   // No post-filtering. The m2m filters were applied above, in the query, which is the fix — the
   // JS chain that used to live here ran after `.limit(200)` and therefore answered a different

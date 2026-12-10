@@ -7,6 +7,7 @@ import { STRONG_SESSION_THRESHOLD, bandFor, BAND_LABEL, type PointsBand } from "
 import { isAdminRole } from "@/lib/roles";
 import { competitionRanks } from "./competitionRank";
 import { contextsOf } from "@/lib/coach/sessionContext";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 
 /**
  * Weekly manager digest (founder 2026-09-04) — a once-a-week email to each manager summarizing their team's last
@@ -366,14 +367,23 @@ export async function runWeeklyRepDigest(deps?: {
     emailConfigured: emailConfigured(),
   };
 
-  const { data: weekRows } = await admin
-    .from("agent_point_ledger_by_channel")
-    .select("agent_id, points, session_id")
-    .in("channel", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
-    .eq("reason", "session_score")
-    .gte("created_at", sinceIso);
+  // Paged by id, and a failed read throws to the cron's 500 (2026-12-10): this reads a week across EVERY company, so an
+  // unpaged read stopped at 1000 rows (reps missing from the digest or under-counted), and a failed read sent nobody
+  // a digest with the run reported as fine.
+  const weekRows = await fetchAllPaged<{ agent_id: string; points: number; session_id: string | null }>(
+    (from, to) =>
+      admin
+        .from("agent_point_ledger_by_channel")
+        .select("id, agent_id, points, session_id")
+        .in("channel", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
+        .eq("reason", "session_score")
+        .gte("created_at", sinceIso)
+        .order("id")
+        .range(from, to),
+    { label: "digest week ledger" },
+  );
   const byAgent = new Map<string, { points: number; session_id: string | null }[]>();
-  for (const r of weekRows ?? []) {
+  for (const r of weekRows) {
     const id = String((r as { agent_id: string }).agent_id);
     if (!byAgent.has(id)) byAgent.set(id, []);
     byAgent.get(id)!.push({ points: Number((r as { points: number }).points), session_id: (r as { session_id: string | null }).session_id });
@@ -382,14 +392,20 @@ export async function runWeeklyRepDigest(deps?: {
   // Deals this week, per agent (service-role; grouped in JS).
   // The outcome and week filters once sat INSIDE the trailing comment of the line above them (a 2026-11-22 edit), so
   // every in-person session ever, of any outcome, counted as a deal this week. Found 2026-11-23, before it shipped.
-  const { data: sold } = await admin
-    .from("coaching_sessions")
-    .select("agent_id")
-    .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
-    .eq("outcome", "sold")
-    .gte("created_at", sinceIso);
+  const sold = await fetchAllPaged<{ agent_id: string }>(
+    (from, to) =>
+      admin
+        .from("coaching_sessions")
+        .select("id, agent_id")
+        .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
+        .eq("outcome", "sold")
+        .gte("created_at", sinceIso)
+        .order("id")
+        .range(from, to),
+    { label: "digest week deals" },
+  );
   const dealsByAgent = new Map<string, number>();
-  for (const s of sold ?? []) {
+  for (const s of sold) {
     const id = String((s as { agent_id: string }).agent_id);
     dealsByAgent.set(id, (dealsByAgent.get(id) ?? 0) + 1);
   }
@@ -397,8 +413,12 @@ export async function runWeeklyRepDigest(deps?: {
   for (const id of dealsByAgent.keys()) if (!byAgent.has(id)) byAgent.set(id, []);
 
   const agentIds = [...byAgent.keys()];
-  const { data: profs } = await admin.from("profiles").select("id, full_name").in("id", agentIds);
-  const nameById = new Map((profs ?? []).map((p) => [String((p as { id: string }).id), (p as { full_name: string | null }).full_name]));
+  const profs = await fetchAllPagedIn<{ id: string; full_name: string | null }>(
+    agentIds,
+    (chunk, from, to) => admin.from("profiles").select("id, full_name").in("id", chunk).order("id").range(from, to),
+    { label: "digest names" },
+  );
+  const nameById = new Map(profs.map((p) => [String((p as { id: string }).id), (p as { full_name: string | null }).full_name]));
 
   for (const [agentId, rows] of byAgent) {
     const summary = summarizeRepWeek(rows, dealsByAgent.get(agentId) ?? 0);

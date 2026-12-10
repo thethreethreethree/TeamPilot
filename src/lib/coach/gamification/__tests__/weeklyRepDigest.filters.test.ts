@@ -23,6 +23,9 @@ function tableDb(tables: Record<string, Row[]>) {
       in: (col: string, vals: unknown[]) => ((rows = rows.filter((r) => vals.includes(r[col]))), q),
       eq: (col: string, val: unknown) => ((rows = rows.filter((r) => r[col] === val)), q),
       gte: (col: string, val: string) => ((rows = rows.filter((r) => String(r[col]) >= val)), q),
+      order: () => q,
+      // Paged reads (2026-12-10): one page of everything, then empty.
+      range: (from: number) => ((rows = from > 0 ? [] : rows), q),
       then: (res: (v: unknown) => unknown) => res({ data: rows, error: null }),
     };
     return q;
@@ -63,6 +66,19 @@ describe("the reps' weekly email counts deals from this week's sold in-person ca
     });
     expect(result.repsEmailed).toBe(1);
     expect(sent[0]!.textBody).toContain("Deals: 1");
+  });
+
+  it("a failed ledger read fails the run (the cron's 500), never 'nobody had activity' (2026-12-10)", async () => {
+    const admin = {
+      from: () => {
+        const q: Record<string, unknown> = {};
+        for (const m of ["select", "in", "eq", "gte", "order", "range"]) q[m] = () => q;
+        q.then = (res: (v: unknown) => unknown) => res({ data: null, error: { message: "boom" } });
+        return q;
+      },
+      auth: { admin: { getUserById: async () => ({ data: { user: null } }) } },
+    } as never;
+    await expect(runWeeklyRepDigest({ admin, now: NOW, send: vi.fn() as never })).rejects.toThrow();
   });
 
   it("a rep whose only in-person sessions are old or unsold gets no email", async () => {

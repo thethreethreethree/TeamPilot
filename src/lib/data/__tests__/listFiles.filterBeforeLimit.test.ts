@@ -140,4 +140,9 @@ describe("a failed read is not an empty library", () => {
     mock({ files: { data: [], error: null } }, []);
     expect(await listFiles({ taskId: "t-with-nothing" })).toEqual([]);
   });
+
+  it("returns null when a tag/department/task read fails — never files with their tags silently missing (2026-12-10)", async () => {
+    mock({ files: { data: [fileRow("f1")], error: null }, file_tags: { data: null, error: { message: "boom" } } }, []);
+    expect(await listFiles({})).toBeNull();
+  });
 });

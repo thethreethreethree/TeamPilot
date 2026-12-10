@@ -1144,6 +1144,11 @@ for (const [path] of FALSE_LIMIT_ALLOWLIST) {
 // scope rather than assuming this gate saw it.
 const DATA_SWALLOW_ALLOWLIST = new Map([
   [
+    "src/lib/data/files.ts::listFiles",
+    "2026-12-10: listFiles returns null ONLY on a failed read, and null is its documented 'read failed' value — the\n" +
+      "files route maps it to a 500 ('Couldn't load your files'); [] is reserved for a successful read of nothing.",
+  ],
+  [
     "src/lib/data/salesCoach.ts::companyOfSession",
     "0404: an unknown company is not \"no data\" here — healthRedactionForStorage treats a null company as REDACT, so a\n" +
       "failed lookup removes health details from the line rather than keeping them (fail-closed). Rethrowing would lose\n" +
@@ -2834,6 +2839,9 @@ const RAW_STORAGE_WRITERS = new Map([
 // Fixed in two commits (0349ef69 and this one). The rule: the LAST .order() of a statement that calls .range(from, to)
 // is "id", or the read is listed here with the key that is unique for it.
 const PAGING_UNIQUE_ALLOWLIST = new Map([
+  ["src/lib/data/files.ts::file_departments::file_id,department_id", "file_departments primary key (file_id, department_id): one row per pair (2026-12-10)."],
+  ["src/lib/data/files.ts::file_tasks::file_id,task_id", "file_tasks primary key (file_id, task_id): one row per pair (2026-12-10)."],
+  ["src/lib/data/files.ts::file_tags::file_id,tag", "file_tags primary key (file_id, tag) (0056): one row per pair (2026-12-10)."],
   ["src/lib/coach/assessment/readTeamAssessment.ts::rep_kpi_daily::local_date,rep_id", "the view groups by (company_id, rep_id, local_date) (0267) and the read is eq company_id: one row per (local_date, rep_id)."],
   ["src/app/api/coach/remote/themes/route.ts::coaching_transcript_segments_current::seq", "Phase 19b: one call (eq session_id); the current view has one line per seq."],
   ["src/app/api/coach/remote/ai-usage/route.ts::rss_ai_usage_by_month::", "the function groups by (month, engine) and orders by (month desc, calls desc, engine) itself (0403): one row per pair, so pages never repeat or skip."],
