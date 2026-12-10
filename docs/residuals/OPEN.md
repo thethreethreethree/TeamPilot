@@ -1059,3 +1059,12 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       otherwise); [ASSUMED] set, because Team Chat push uses the same sender.
       next-action (founder): open Care > Conversations, answer or close the waiting chats; confirm a manager device has
       notifications enabled (Settings > notifications) so the next handoff push lands.
+
+- [ ] 2026-12-10 · removed-member · a removed person can't start their own company, and isn't told they were removed
+      why-unresolved: 0458 (docs/tbc/2026-12-10-removed-member-no-company) makes a removed member belong to no company,
+      so they land where a never-invited account lands. But complete_company_onboarding and redeem_pilot_code still see
+      the old company_id on the profile and return it / refuse, so "create your company" can't start a new one for them;
+      and no screen says "you were removed from <company>". Production 2026-12-10: 0 removed profiles, so no one is here.
+      Security is not affected: every policy pairs these with auth_company_id(), which now returns null for them.
+      next-action (founder): decide whether a removed person may start their own company (then both functions treat a
+      removed profile as having none) and whether sign-in shows a "removed from <company>" notice.
