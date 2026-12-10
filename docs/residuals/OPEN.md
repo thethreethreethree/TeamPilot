@@ -1010,3 +1010,16 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       still open — phase B: revoke signed-in readers' select on chat_messages.ai_assisted. It waits for the next phone
       store build, because phones on the current build still select the column and would lose chat. Founder decides
       when that build is out.
+
+## Filed by the demo-readiness review (2026-12-10)
+
+- [ ] 2026-12-10 · auth-email · password-reset email reaches a client's rep, not only the founder
+      why-unresolved: "Forgot password" (web /auth/forgot) sends through Supabase Auth's mailer. [ASSUMED from
+      Supabase's documented default] without custom SMTP the built-in mailer only delivers to the project's own
+      team-member addresses, and is rate-limited to a few per hour. docs/AUTH-REDIRECTS.md verified the link, by
+      opening an email that was received [INFERRED: at a team-member address]. Production probe (counts only):
+      4 accounts ever requested a reset, last 2026-09-11; all 4 signed in afterwards, which does not show the email
+      arrived. Adding a rep does NOT depend on email (team password, pre-confirmed login), so onboarding works.
+      next-action (founder): Supabase dashboard → Authentication → Emails → SMTP Settings: is custom SMTP on? If not,
+      enable it (Postmark's SMTP server works and pairs with POSTMARK_SERVER_TOKEN, also open). Verify: request a
+      reset for an address that is NOT a Supabase team member and confirm it arrives with an elostate.com link.
