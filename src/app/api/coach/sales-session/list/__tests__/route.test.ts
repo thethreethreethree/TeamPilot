@@ -129,6 +129,8 @@ function richAdmin(opts: {
 }) {
   const signalOrderCalls: Array<[string, unknown]> = [];
   const badgeOrderCalls: Array<[string, unknown]> = [];
+  /** How many subjects each events request carried (2026-12-10: at most 100). */
+  const subjectSizes: number[] = [];
   const from = (table: string) => {
     if (table === "coaching_sessions") {
       const chain: Record<string, unknown> = {};
@@ -148,10 +150,15 @@ function richAdmin(opts: {
       // dissect-attempt reason read (.eq("kind","coach.dissect_attempted")). Track the kind from BOTH .in and .eq.
       let kinds: unknown = null;
       let singleKind: string | null = null;
+      let subjectsAsked: string[] | null = null;
       const chain: Record<string, unknown> = {};
       chain.select = () => chain;
       chain.in = (col: string, vals: unknown) => {
         if (col === "kind") kinds = vals;
+        if (col === "subject") {
+          subjectsAsked = vals as string[];
+          subjectSizes.push(subjectsAsked.length);
+        }
         return chain;
       };
       chain.eq = (col: string, val: unknown) => {
@@ -172,7 +179,9 @@ function richAdmin(opts: {
         if (!signal && opts.badgeError) {
           return Promise.resolve({ data: null, error: { message: "boom" } });
         }
-        const rows = signal ? (opts.signalEvents ?? []) : (opts.badgeEvents ?? []);
+        const all = signal ? (opts.signalEvents ?? []) : (opts.badgeEvents ?? []);
+        // Only the events of the subjects this request asked for, as the database would answer.
+        const rows = subjectsAsked ? all.filter((r) => subjectsAsked!.includes(r.subject)) : all;
         // One short page (<1000) ends fetchAllPaged; page 1+ is empty.
         return Promise.resolve({ data: rangeFrom > 0 ? [] : rows, error: null });
       };
@@ -187,7 +196,7 @@ function richAdmin(opts: {
     }
     throw new Error(`unexpected table ${table}`);
   };
-  return { from, signalOrderCalls, badgeOrderCalls };
+  return { from, signalOrderCalls, badgeOrderCalls, subjectSizes };
 }
 
 const session = (over: Record<string, unknown> = {}) => ({
@@ -443,5 +452,24 @@ describe("GET /list — readIssue 'unfinished' (the coach failed, not the call)"
     );
     expect(row.hasDissect).toBe(true);
     expect(row.readIssue).toBeNull();
+  });
+});
+
+// 2026-12-10: up to 500 "sales_session:<uuid>" subjects in one .in() is ~25 KB of URL; the gateway refuses it and the
+// badges, flags and one-sided labels went missing on a long list. 100 a request now.
+describe("GET /list — event reads go 100 subjects a request", () => {
+  it("a 250-session page asks in groups of at most 100 and still finds a badge in the last group", async () => {
+    setCaller("rep1", REP);
+    const sessions = Array.from({ length: 250 }, (_, i) => session({ id: `s${i}` }));
+    const admin = richAdmin({
+      sessions,
+      badgeEvents: [{ kind: "coach.dissect_generated", subject: "sales_session:s240", id: "e1" }],
+    });
+    (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue(admin);
+    const body = await (await GET(req())).json();
+    expect(Math.max(...admin.subjectSizes)).toBeLessThanOrEqual(100);
+    expect(body.badgesAvailable).toBe(true);
+    const s240 = (body.sessions as Array<{ id: string; hasDissect: boolean }>).find((x) => x.id === "s240");
+    expect(s240?.hasDissect).toBe(true);
   });
 });

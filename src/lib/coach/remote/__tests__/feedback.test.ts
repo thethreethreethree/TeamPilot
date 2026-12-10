@@ -322,3 +322,30 @@ describe("lastListenedByRep (26b, F16.5 last listened)", () => {
     expect(out).toEqual({ r1: "2026-12-03T09:00:00.000Z", r2: "2026-11-30T09:00:00.000Z" });
   });
 });
+
+describe("loadCoachingEvents splits a long list of calls (2026-12-10)", () => {
+  it("500 calls go at most 150 ids a request, and every call's marks still come back", async () => {
+    const { loadCoachingEvents, COACHING_EVENTS_CHUNK } = await import("../feedback");
+    const ids = Array.from({ length: 500 }, (_, i) => `s${i}`);
+    const sizes: number[] = [];
+    const db = {
+      from: (t: string) => {
+        let asked: string[] = [];
+        const q: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "order", "range"]) q[m] = () => q;
+        q.in = (_c: string, v: string[]) => { asked = v; sizes.push(v.length); return q; };
+        (q as { then: unknown }).then = (res: (v: unknown) => unknown) =>
+          Promise.resolve(res({
+            data: t === "call_feedback_marks"
+              ? asked.map((s, i) => ({ id: i + Number(s.slice(1)) * 1000, session_id: s, rep_id: "r1", manager_id: "m1", withdrawn: false, created_at: "2026-11-20T10:00:00Z" }))
+              : [],
+            error: null,
+          }));
+        return q;
+      },
+    };
+    const events = await loadCoachingEvents(db as never, "c1", ids);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(COACHING_EVENTS_CHUNK);
+    expect(new Set(events.map((e) => ("sessionId" in e ? e.sessionId : null))).size).toBe(500);
+  });
+});

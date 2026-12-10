@@ -21,7 +21,7 @@ vi.mock("@/lib/coach/remote/hidePhrases", () => ({
     return new Set(ids.filter((i) => hide.ids.has(i)));
   }),
 }));
-const db = vi.hoisted(() => ({ eqs: [] as Array<[string, string, unknown]> }));
+const db = vi.hoisted(() => ({ eqs: [] as Array<[string, string, unknown]>, inSizes: [] as Array<[string, number]>, failTable: "" }));
 const recent = new Date(Date.now() - 3_600_000).toISOString();
 const DATA: Record<string, Array<Record<string, unknown>>> = {
   feedback_requests: [
@@ -43,14 +43,19 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "gte", "order", "limit", "in"]) b[m] = () => b;
+      for (const m of ["select", "gte", "order", "limit"]) b[m] = () => b;
+      b.in = (_c: string, v: unknown[]) => {
+        db.inSizes.push([table, v.length]);
+        return b;
+      };
       b.eq = (c: string, v: unknown) => {
         db.eqs.push([table, c, v]);
         return b;
       };
       b.then = (res: (v: unknown) => unknown) => res({ data: DATA[table] ?? [], error: null });
       // Paged reads (2026-11-26: the inbox reads every request, then filters): one page, then empty.
-      b.range = async (from: number) => ({ data: from > 0 ? [] : DATA[table] ?? [], error: null });
+      b.range = async (from: number) =>
+        db.failTable === table ? { data: null, error: { message: "boom" } } : { data: from > 0 ? [] : DATA[table] ?? [], error: null };
       return b;
     },
   }),
@@ -62,6 +67,8 @@ import { GET } from "../route";
 const mock = <T,>(f: T) => f as unknown as ReturnType<typeof vi.fn>;
 beforeEach(() => {
   db.eqs = [];
+  db.inSizes = [];
+  db.failTable = "";
   hide.ids = new Set();
   hide.fail = false;
 });
@@ -107,3 +114,26 @@ describe("GET coaching-inbox — other teams' requests can't push yours out (202
   });
 });
 
+
+describe("GET coaching-inbox — the per-call reads (2026-12-10)", () => {
+  it("a failed listen read is a 500, not 0 seconds listened on every row", async () => {
+    db.failTable = "listen_events";
+    expect((await GET(new Request("http://t/x") as never)).status).toBe(500);
+  });
+  it("a failed call-label read is a 500, not rows with blank calls", async () => {
+    db.failTable = "coaching_sessions";
+    expect((await GET(new Request("http://t/x") as never)).status).toBe(500);
+  });
+  it("250 requested calls go at most 100 ids a request", async () => {
+    const saved = DATA.feedback_requests ?? [];
+    DATA.feedback_requests = Array.from({ length: 250 }, (_, k) => ({ id: `r${k}`, session_id: `c${k}`, requester_id: "rep1", recipient_id: null, message: null, created_at: new Date(Date.now() - k * 1000).toISOString() }));
+    try {
+      expect((await GET(new Request("http://t/x") as never)).status).toBe(200);
+      const sizes = db.inSizes.filter(([t]) => t === "listen_events" || t === "coaching_sessions").map(([, n]) => n);
+      expect(sizes.length).toBeGreaterThan(2);
+      expect(Math.max(...sizes)).toBeLessThanOrEqual(100);
+    } finally {
+      DATA.feedback_requests = saved;
+    }
+  });
+});

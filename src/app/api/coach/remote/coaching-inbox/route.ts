@@ -1,4 +1,4 @@
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { NextRequest, NextResponse } from "next/server";
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
@@ -78,23 +78,37 @@ export async function GET(req: NextRequest) {
   // A failed coaching read throws (FeedbackReadError): every request would otherwise read as still OPEN.
   let loaded;
   try {
+    // Up to SHOWN calls: each read goes IN_CHUNK ids a request (a longer list makes a URL the gateway refuses) and is
+    // paged by its unique id to the end (a manager's listen ranges on 300 calls can pass the 1000-row cap, and
+    // "you listened" would undercount). A failed read throws to the 500 below instead of showing blanks or 0 s.
     loaded = await Promise.all([
-    admin.from("coaching_sessions").select("id, client_label, context, started_at").eq("company_id", mgr.companyId).in("id", sessionIds),
-    admin.from("profiles").select("id, full_name").eq("company_id", mgr.companyId).in("id", repIds),
-    loadCoachingEvents(admin, mgr.companyId, sessionIds),
-    admin.from("listen_events").select("session_id, from_ms, to_ms").eq("company_id", mgr.companyId).eq("listener_id", mgr.userId).in("session_id", sessionIds),
+      fetchAllPagedIn<{ id: string; client_label: string | null; context: string; started_at: string }>(
+        sessionIds,
+        (chunk, f, t) => admin.from("coaching_sessions").select("id, client_label, context, started_at").eq("company_id", mgr.companyId).in("id", chunk).order("id").range(f, t),
+        { label: "inbox calls" },
+      ),
+      fetchAllPagedIn<{ id: string; full_name: string | null }>(
+        repIds,
+        (chunk, f, t) => admin.from("profiles").select("id, full_name").eq("company_id", mgr.companyId).in("id", chunk).order("id").range(f, t),
+        { label: "inbox reps" },
+      ),
+      loadCoachingEvents(admin, mgr.companyId, sessionIds),
+      fetchAllPagedIn<{ session_id: string; from_ms: number; to_ms: number }>(
+        sessionIds,
+        (chunk, f, t) => admin.from("listen_events").select("id, session_id, from_ms, to_ms").eq("company_id", mgr.companyId).eq("listener_id", mgr.userId).in("session_id", chunk).order("id").range(f, t),
+        { label: "inbox listens" },
+      ),
     ]);
   } catch (e) {
     console.error(`[coaching-inbox] coaching read failed: ${e instanceof Error ? e.message : String(e)}`);
     return NextResponse.json({ error: "Couldn't load the coaching inbox." }, { status: 500 });
   }
-  const [{ data: sessions }, { data: reps }, events, { data: listens, error: lErr }] = loaded;
-  if (lErr && !MISSING.has(String(lErr.code))) console.error(`[coaching-inbox] listen read failed: ${lErr.message}`);
+  const [sessions, reps, events, listens] = loaded;
 
-  const sessionById = new Map(((sessions ?? []) as Array<{ id: string; client_label: string | null; context: string; started_at: string }>).map((s) => [String(s.id), s]));
-  const nameById = new Map(((reps ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [String(p.id), p.full_name]));
+  const sessionById = new Map(sessions.map((s) => [String(s.id), s]));
+  const nameById = new Map(reps.map((p) => [String(p.id), p.full_name]));
   const rangesBySession = new Map<string, [number, number][]>();
-  for (const l of (listens ?? []) as Array<{ session_id: string; from_ms: number; to_ms: number }>) {
+  for (const l of listens) {
     const k = String(l.session_id);
     rangesBySession.set(k, [...(rangesBySession.get(k) ?? []), [Number(l.from_ms), Number(l.to_ms)]]);
   }

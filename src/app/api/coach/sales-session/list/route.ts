@@ -5,7 +5,7 @@ import { hiddenInCompanyFrom } from "@/lib/coach/remote/hidePhrases";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { readIssueFor } from "@/lib/coach/v5/readIssue";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
 import {
   classifySession,
@@ -176,13 +176,18 @@ export async function GET(req: Request) {
   // render every session as un-dissected — flag it so the page says the
   // status is unavailable rather than asserting a false "nothing generated".
   let badgesAvailable = true;
+  // The three event reads below send the page's subjects 100 at a time (fetchAllPagedIn, 2026-12-10): up to 500
+  // "sales_session:<uuid>" values in one .in() is ~25 KB of URL, past what the gateway accepts, so on a long list the
+  // badges read as unavailable and the flags and one-sided labels went silently missing. Each event has one
+  // subject, so per-session latest-wins holds across chunks.
   if (subjects.length > 0) {
     // Paged (was unbounded, capped at 1000): with regeneration a session can have several badge events, so
     // ~300 sessions × 3 kinds could cross 1000 rows and silently drop badges for the sessions past the cap
     // (truncation-class fix, founder-authorized 2026-08-12). Order by the uuid `id` PK. On a read error →
     // badgesAvailable=false (the existing §3.4 honest-unavailable state), never a false "nothing generated".
-    const events = await fetchAllPaged<{ kind: string; subject: string }>(
-      (from, to) =>
+    const events = await fetchAllPagedIn<{ kind: string; subject: string }>(
+      subjects,
+      (chunk, from, to) =>
         admin
           .from("events")
           .select("kind, subject, id")
@@ -191,7 +196,7 @@ export async function GET(req: Request) {
             "coach.session_summary_generated",
             "coach.sales_review_generated",
           ])
-          .in("subject", subjects)
+          .in("subject", chunk)
           .order("id")
           .range(from, to),
       { label: "list badge events" },
@@ -216,13 +221,14 @@ export async function GET(req: Request) {
   // absence is meaningful - it is why an older decline stays silent instead of being guessed at.
   const attemptShapeBySession = new Map<string, string>();
   if (subjects.length > 0) {
-    const attempts = await fetchAllPaged<{ subject: string; payload: unknown; created_at: string }>(
-      (from, to) =>
+    const attempts = await fetchAllPagedIn<{ subject: string; payload: unknown; created_at: string }>(
+      subjects,
+      (chunk, from, to) =>
         admin
           .from("events")
           .select("subject, payload, created_at, id")
           .eq("kind", "coach.dissect_attempted")
-          .in("subject", subjects)
+          .in("subject", chunk)
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
           .range(from, to),
@@ -252,8 +258,9 @@ export async function GET(req: Request) {
     // Paged (was unbounded, capped at 1000). "Latest event per (session,kind) wins" needs the created_at-desc
     // order PRESERVED across pages, so page by (created_at desc, id desc) — id is the stable tiebreaker that
     // makes range paging deterministic when created_at ties. Order by `id` alone would break the latest-wins rule.
-    const sig = await fetchAllPaged<{ kind: string; subject: string; payload: unknown; created_at: string }>(
-      (from, to) =>
+    const sig = await fetchAllPagedIn<{ kind: string; subject: string; payload: unknown; created_at: string }>(
+      subjects,
+      (chunk, from, to) =>
         admin
           .from("events")
           .select("kind, subject, payload, created_at, id")
@@ -261,7 +268,7 @@ export async function GET(req: Request) {
             "coach.session_pivot_generated",
             "coach.session_moments_generated",
           ])
-          .in("subject", subjects)
+          .in("subject", chunk)
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
           .range(from, to),

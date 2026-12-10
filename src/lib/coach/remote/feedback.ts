@@ -188,12 +188,24 @@ export function inPersonEvents(rows: Array<{ id: number | string; session_id: st
     .map((r) => ({ kind: "feedback_in_person" as const, managerId: String(r.manager_id), repId: String(r.rep_id), at: new Date(r.created_at), sessionId: String(r.session_id) }));
 }
 
+/** Most session ids one loadCoachingEvents read sends (each event read is per session, so splitting is exact). */
+export const COACHING_EVENTS_CHUNK = 150;
+
 export async function loadCoachingEvents(
   admin: SupabaseClient,
   companyId: string,
   sessionIds: readonly string[],
 ): Promise<CoachingEvent[]> {
   if (sessionIds.length === 0) return [];
+  // Every read below sends these ids in one request; too many make the request URL too long and the read fails. A
+  // caller may pass any number (my-coaching sends up to 500), so the function splits the list itself.
+  if (sessionIds.length > COACHING_EVENTS_CHUNK) {
+    const out: CoachingEvent[] = [];
+    for (let i = 0; i < sessionIds.length; i += COACHING_EVENTS_CHUNK) {
+      out.push(...(await loadCoachingEvents(admin, companyId, sessionIds.slice(i, i + COACHING_EVENTS_CHUNK))));
+    }
+    return out;
+  }
   const out: CoachingEvent[] = [];
   const { data: pitches, error: pErr } = await admin
     .from("pitch_scores")
