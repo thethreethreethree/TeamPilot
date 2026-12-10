@@ -4,6 +4,8 @@ import { chooseProvider } from "@/lib/llm";
 import { LlmError } from "@/lib/llm/errors";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { supabaseEnabled } from "@/lib/supabase/config";
+import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 
 // The provider call has a 45s internal timeout (anthropic.ts / deepseek.ts). This
 // route awaits it, so it needs a serverless budget ABOVE 45s — otherwise Vercel's
@@ -33,6 +35,7 @@ export const maxDuration = 60;
  * Returns:
  *   200 { ok: true, provider, model, latencyMs, usage, reply }
  *   400 { ok: false, error } — no provider configured (key missing)
+ *   401 { ok: false, error } — not signed in
  *   429 { error } — rate-limited
  *   502 { ok: false, error, kind } — provider call failed; `kind` carries
  *        the structured LlmError taxonomy (auth, rate_limit, network,
@@ -46,6 +49,13 @@ export async function POST(req: NextRequest) {
     max: 6,
   });
   if (limited) return limited;
+
+  // Signed-in members only (2026-12-10 audit). The route was public: anyone on the internet could spend a provider call
+  // per request and read back which provider and model this deployment runs. The only caller is the Settings panel,
+  // which is behind sign-in. Demo mode (no Supabase) has no sign-in, so it stays open there.
+  if (supabaseEnabled && !(await getCurrentAuthContext())) {
+    return NextResponse.json({ ok: false, error: "Sign in to run the connection test." }, { status: 401 });
+  }
 
   let provider;
   try {
