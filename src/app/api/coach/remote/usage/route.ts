@@ -1,4 +1,4 @@
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { NextRequest, NextResponse } from "next/server";
 import { outcomeConnected } from "@/lib/coach/v5/outcomeLabels";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
@@ -67,9 +67,18 @@ export async function GET(req: NextRequest) {
   const ownerOf = new Map(((chats.data ?? []) as Array<{ id: string; owner_id: string }>).map((c) => [c.id, c.owner_id]));
   let turns: Array<{ chat_id: string; created_at: string }> = [];
   if (ownerOf.size) {
-    const t = await admin.from("ask_coach_turns").select("chat_id, created_at").eq("company_id", mgr.companyId).eq("role", "user").in("chat_id", [...ownerOf.keys()]).gte("created_at", since).limit(CAP);
-    if (t.error) return fail("questions", t.error.message);
-    turns = (t.data ?? []) as typeof turns;
+    // IN_CHUNK chats a request (2026-12-10): up to CAP chat ids in one request is past the ~390-id URL limit measured
+    // on production, and the whole usage page failed. Paged to the end: a month of questions can pass 1000.
+    try {
+      turns = await fetchAllPagedIn<{ chat_id: string; created_at: string }>(
+        [...ownerOf.keys()],
+        (chunk, from, to) =>
+          admin.from("ask_coach_turns").select("id, chat_id, created_at").eq("company_id", mgr.companyId).eq("role", "user").in("chat_id", chunk).gte("created_at", since).order("id").range(from, to),
+        { label: "usage questions" },
+      );
+    } catch (e) {
+      return fail("questions", e instanceof Error ? e.message : String(e));
+    }
   }
 
   // Sign-ins (0327): every method — auth.sessions (Google, Microsoft, the mobile app, the web) and login_attempts (the

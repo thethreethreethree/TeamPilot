@@ -1,3 +1,4 @@
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import type { Grade } from "../pitchScore/rubric";
@@ -222,19 +223,31 @@ export async function readPatterns(
   // One events read for every pattern, rather than one per pattern. The board shows up to a
   // dozen patterns across five reps and an N+1 here would be a dozen round trips to render a
   // page that already waits on the grades read.
-  const { data: eventData, error: eventError } = await supabase
-    .from("pattern_events")
-    .select("pattern_id, kind, created_at, actor_id, body")
-    .in("pattern_id", records.map((r) => r.id))
-    .order("created_at", { ascending: true });
-  // A failed events read is not "never coached": it would show every pattern as uncoached, drop AWAITING REP REVIEW
-  // and restart stalled clocks. Same rule as the grades read — say it could not load (2026-11-23).
-  if (eventError) {
-    console.error(`[readPatterns] pattern events read failed: ${eventError.message}`);
+  // IN_CHUNK patterns a request, paged to the end (2026-12-10): up to 500 pattern ids in one request is past the
+  // ~390-id URL limit measured on production, and the team board failed. Chunks are merged back into time order.
+  let events: EventRecord[];
+  try {
+    events = (
+      await fetchAllPagedIn<EventRecord & { id: string }>(
+        records.map((r) => r.id),
+        (chunk, from, to) =>
+          supabase
+            .from("pattern_events")
+            .select("id, pattern_id, kind, created_at, actor_id, body")
+            .in("pattern_id", chunk)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
+        { label: "pattern events" },
+      )
+    ).sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  } catch (e) {
+    // A failed events read is not "never coached": it would show every pattern as uncoached, drop AWAITING REP REVIEW
+    // and restart stalled clocks. Same rule as the grades read — say it could not load (2026-11-23).
+    console.error(`[readPatterns] pattern events read failed: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 
-  const events = (eventData ?? []) as EventRecord[];
   const coachedAt = new Map<string, string>();
   const reviewed = new Set<string>();
   const logByPattern = new Map<string, PatternRow["events"]>();

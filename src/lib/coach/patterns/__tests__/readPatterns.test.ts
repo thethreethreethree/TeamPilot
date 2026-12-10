@@ -41,13 +41,16 @@ function db(opts: {
 }) {
   const elementQueries: string[] = [];
   const channelQueries: string[][] = [];
+  const eventInSizes: number[] = [];
   const make = (table: string) => {
     const state: { rep?: string; channels?: string[] } = {};
     const chain: Record<string, unknown> = {
       select: () => chain,
       order: () => chain,
       limit: () => chain,
+      range: () => chain,
       in: (col: string, vals: string[]) => {
+        if (col === "pattern_id") eventInSizes.push(vals.length);
         if (col === "pitch_scores_by_channel.channel") {
           state.channels = vals;
           channelQueries.push(vals);
@@ -96,7 +99,7 @@ function db(opts: {
     }
     return chain;
   };
-  return { client: { from: make } as never, elementQueries, channelQueries };
+  return { client: { from: make } as never, elementQueries, channelQueries, eventInSizes };
 }
 
 const el = (element_id: string, grade: Grade, day: number) => ({
@@ -259,5 +262,17 @@ describe("a failed grades read is a failed read, not an empty history (2026-11-2
       eventsFail: true,
     });
     expect(await readPatterns({ repId: "rep-1" }, client)).toBeNull();
+  });
+});
+
+describe("pattern events for a large board (2026-12-10)", () => {
+  it("450 patterns: the events read goes at most 100 pattern ids a request", async () => {
+    const { client, eventInSizes } = db({
+      patterns: Array.from({ length: 450 }, (_, i) => record({ id: `p${i}` })),
+      elementsByRep: { "rep-1": [] },
+    });
+    expect(await readPatterns({ repId: "rep-1" }, client)).not.toBeNull();
+    expect(eventInSizes.length).toBeGreaterThan(1);
+    expect(Math.max(...eventInSizes)).toBeLessThanOrEqual(100);
   });
 });

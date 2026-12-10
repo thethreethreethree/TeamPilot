@@ -1,4 +1,4 @@
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -63,12 +63,39 @@ export async function GET(req: NextRequest) {
   if (rows.length === 0) return NextResponse.json({ available: true, assignments: [] });
 
   const ids = rows.map((r) => r.id);
-  const [{ data: scen }, { data: changes }, { data: attempts }, { data: people }] = await Promise.all([
-    admin.from("training_scenarios").select("id, title, persona, situation, focus, channel, difficulty, length_min, pass_score").eq("company_id", ctx.companyId).in("id", [...new Set(rows.map((r) => r.scenario_id))]),
-    admin.from("training_due_changes").select("assignment_id, due_at").eq("company_id", ctx.companyId).in("assignment_id", ids).order("id", { ascending: true }),
-    admin.from("training_attempts").select("assignment_id, score, applied, passed, created_at").eq("company_id", ctx.companyId).in("assignment_id", ids).order("created_at", { ascending: true }),
-    admin.from("profiles").select("id, full_name").eq("company_id", ctx.companyId).in("id", [...new Set(rows.flatMap((r) => [r.rep_id, r.assigned_by]))]),
-  ]);
+  // Up to SHOWN assignments: every read goes IN_CHUNK ids a request, paged to the end (2026-12-10: 500 ids in one
+  // request is past the ~390-id URL limit measured on production). A failed read was ignored, so due-date changes and
+  // attempts vanished — assignments looked unattempted or overdue; now it is a 500.
+  let scen: Array<Record<string, unknown>>, changes: Array<Record<string, unknown>>, attempts: Array<Record<string, unknown>>, people: Array<Record<string, unknown>>;
+  try {
+    [scen, changes, attempts, people] = await Promise.all([
+      fetchAllPagedIn<Record<string, unknown>>(
+        [...new Set(rows.map((r) => String(r.scenario_id)))],
+        (chunk, from, to) => admin.from("training_scenarios").select("id, title, persona, situation, focus, channel, difficulty, length_min, pass_score").eq("company_id", ctx.companyId).in("id", chunk).order("id").range(from, to),
+        { label: "assignment scenarios" },
+      ),
+      fetchAllPagedIn<Record<string, unknown>>(
+        ids.map(String),
+        (chunk, from, to) => admin.from("training_due_changes").select("id, assignment_id, due_at").eq("company_id", ctx.companyId).in("assignment_id", chunk).order("id", { ascending: true }).range(from, to),
+        { label: "assignment due changes" },
+      ),
+      fetchAllPagedIn<Record<string, unknown>>(
+        ids.map(String),
+        (chunk, from, to) => admin.from("training_attempts").select("id, assignment_id, score, applied, passed, created_at").eq("company_id", ctx.companyId).in("assignment_id", chunk).order("id", { ascending: true }).range(from, to),
+        { label: "assignment attempts" },
+      ),
+      fetchAllPagedIn<Record<string, unknown>>(
+        [...new Set(rows.flatMap((r) => [String(r.rep_id), String(r.assigned_by)]))],
+        (chunk, from, to) => admin.from("profiles").select("id, full_name").eq("company_id", ctx.companyId).in("id", chunk).order("id").range(from, to),
+        { label: "assignment people" },
+      ),
+    ]);
+  } catch (e) {
+    console.error(`[assignments] detail read failed: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't load assignments." }, { status: 500 });
+  }
+  // Attempts in time order, as the single read gave them (ids are in insert order; created_at decides).
+  attempts.sort((a, b) => (String(a.created_at) < String(b.created_at) ? -1 : String(a.created_at) > String(b.created_at) ? 1 : Number(a.id) - Number(b.id)));
   const scenById = new Map(((scen ?? []) as Array<{ id: string; pass_score: number | null } & Record<string, unknown>>).map((s) => [String(s.id), s]));
   const nameById = new Map(((people ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [String(p.id), p.full_name]));
   const changesBy = new Map<string, Array<{ due_at: string }>>();

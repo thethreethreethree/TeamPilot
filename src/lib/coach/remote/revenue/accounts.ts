@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isTaskClosed } from "@/lib/tasks/statusLabels";
 import { lastContactAt } from "../dealRisk";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { rankOf, type Rank } from "./rank";
 import { activityLevel, activityScore, type Level } from "./activity";
 
@@ -70,8 +70,11 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
     // Every contact counted, paged past the 1000-row cap; a failed page throws rather than undercount.
     let cs: Array<{ account_id: string }>;
     try {
-      cs = await fetchAllPaged<{ account_id: string }>(
-        (from, to) => db.from("contacts_current").select("id, account_id").in("account_id", ids).order("id").range(from, to),
+      // IN_CHUNK accounts a request (2026-12-10): up to CAP ids in one request is past the ~390-id URL limit measured on
+      // production, and the whole accounts list failed.
+      cs = await fetchAllPagedIn<{ account_id: string }>(
+        ids,
+        (chunk, from, to) => db.from("contacts_current").select("id, account_id").in("account_id", chunk).order("id").range(from, to),
         { label: "account contacts" },
       );
     } catch (e) {
@@ -156,12 +159,27 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
     const dealOfCall = new Map(callRows.map((c) => [c.session_id, c.prospect_id]));
     const sessionIds = callRows.map((c) => c.session_id);
     const taskRows = (links.data ?? []) as Array<{ prospect_id: string; task_id: string }>;
-    const [sess, tasks] = await Promise.all([
-      sessionIds.length ? db.from("coaching_sessions").select("id, client_label, context, started_at").in("id", sessionIds) : Promise.resolve({ data: [], error: null }),
-      taskRows.length ? db.from("tasks").select("id, title, status, created_at").in("id", taskRows.map((t) => t.task_id)).is("deleted_at", null) : Promise.resolve({ data: [], error: null }),
-    ]);
-    if (sess.error || tasks.error) throw new AccountReadError(`timeline detail: ${(sess.error ?? tasks.error)?.message}`);
-    for (const s of (sess.data ?? []) as Array<{ id: string; client_label: string | null; context: string | null; started_at: string }>) {
+    // Up to 1000 call ids and 1000 task ids: IN_CHUNK a request (2026-12-10: past ~390 ids the request fails —
+    // measured on production — and the account page failed for an account with that many calls).
+    let sessRows: Array<{ id: string; client_label: string | null; context: string | null; started_at: string }>;
+    let taskData: Array<Record<string, unknown>>;
+    try {
+      [sessRows, taskData] = await Promise.all([
+        fetchAllPagedIn<{ id: string; client_label: string | null; context: string | null; started_at: string }>(
+          sessionIds,
+          (chunk, from, to) => db.from("coaching_sessions").select("id, client_label, context, started_at").in("id", chunk).order("id").range(from, to),
+          { label: "account calls" },
+        ),
+        fetchAllPagedIn<Record<string, unknown>>(
+          taskRows.map((t) => t.task_id),
+          (chunk, from, to) => db.from("tasks").select("id, title, status, created_at").in("id", chunk).is("deleted_at", null).order("id").range(from, to),
+          { label: "account tasks" },
+        ),
+      ]);
+    } catch (e) {
+      throw new AccountReadError(`timeline detail: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    for (const s of sessRows) {
       timeline.push({ kind: "call", at: s.started_at, sessionId: s.id, label: s.client_label, channel: s.context, dealId: dealOfCall.get(s.id) ?? null });
     }
     for (const e of (evs.data ?? []) as Array<{ prospect_id: string; kind: string; value: unknown; created_at: string }>) {
@@ -171,7 +189,7 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
       timeline.push({ kind: "activity", at: a.occurred_at, dealId: a.prospect_id, what: a.kind, source: a.source });
     }
     const dealOfTask = new Map(taskRows.map((t) => [t.task_id, t.prospect_id]));
-    for (const t of (tasks.data ?? []) as Array<{ id: string; title: string; status: string | null; created_at: string }>) {
+    for (const t of taskData as Array<{ id: string; title: string; status: string | null; created_at: string }>) {
       timeline.push({ kind: "task", at: t.created_at, dealId: dealOfTask.get(t.id) ?? "", taskId: t.id, title: t.title, done: isTaskClosed(t.status) }); // the one verdict (§2.2); the old /done|closed|complete/ read a Cancelled to-do as open
     }
   }

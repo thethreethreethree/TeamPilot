@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /** GET /api/coach/remote/assignments — a manager's team view, narrowed to one manager's team with &of= (2026-12-06). */
-const st = vi.hoisted(() => ({ rows: [] as unknown[] }));
+const st = vi.hoisted(() => ({ rows: [] as unknown[], inSizes: [] as Array<[string, number]>, failTable: "" }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "mgr1", companyId: "co1" })) }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "mgr1", companyId: "co1" })) }));
@@ -10,13 +10,20 @@ vi.mock("@/lib/api/treeAccess", () => ({
   treeAllowsRepChecked: vi.fn(async () => true),
 }));
 vi.mock("@/lib/coach/remote/teamScope", () => ({ teamFromRequest: vi.fn() }));
-vi.mock("@/lib/supabase/paginate", () => ({ fetchAllPagedResult: vi.fn(async () => ({ data: st.rows, error: null })) }));
+vi.mock("@/lib/supabase/paginate", async (orig) => ({
+  ...(await orig<typeof import("@/lib/supabase/paginate")>()),
+  fetchAllPagedResult: vi.fn(async () => ({ data: st.rows, error: null })),
+}));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    from: () => {
+    from: (t: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in", "order", "range"]) b[m] = () => b;
-      b.then = (res: (v: unknown) => unknown) => res({ data: [], error: null });
+      for (const m of ["select", "eq", "order", "range"]) b[m] = () => b;
+      b.in = (_c: string, v: unknown[]) => {
+        st.inSizes.push([t, v.length]);
+        return b;
+      };
+      b.then = (res: (v: unknown) => unknown) => res(st.failTable === t ? { data: null, error: { message: "boom" } } : { data: [], error: null });
       return b;
     },
   }),
@@ -32,6 +39,8 @@ const row = (id: string, rep: string) => ({ id, scenario_id: "s1", rep_id: rep, 
 beforeEach(() => {
   vi.clearAllMocks();
   st.rows = [row("a1", "repA"), row("a2", "repB")];
+  st.inSizes = [];
+  st.failTable = "";
 });
 
 describe("assignments — one manager's team (&of=)", () => {
@@ -49,5 +58,19 @@ describe("assignments — one manager's team (&of=)", () => {
   it("a team the caller may not see is refused, never an empty list", async () => {
     vi.mocked(teamFromRequest).mockResolvedValue({ ok: false, status: 404, error: "Team not found." });
     expect((await get("team=1&of=x")).status).toBe(404);
+  });
+});
+
+describe("assignments — the detail reads (2026-12-10)", () => {
+  it("a failed attempts read is a 500, not assignments that look unattempted", async () => {
+    vi.mocked(teamFromRequest).mockResolvedValue({ ok: true, members: null });
+    st.failTable = "training_attempts";
+    expect((await get("team=1")).status).toBe(500);
+  });
+  it("450 assignments: no request over 100 ids", async () => {
+    vi.mocked(teamFromRequest).mockResolvedValue({ ok: true, members: null });
+    st.rows = Array.from({ length: 450 }, (_, i) => row(`a${i}`, "repA"));
+    expect((await get("team=1")).status).toBe(200);
+    expect(Math.max(...st.inSizes.map(([, n]) => n))).toBeLessThanOrEqual(100);
   });
 });

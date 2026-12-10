@@ -93,3 +93,13 @@ describe("GET /api/coach/remote/usage", () => {
     expect((await GET(req())).status).toBe(500);
   });
 });
+
+describe("GET usage — a team with many Ask Coach chats (2026-12-10)", () => {
+  it("450 chats: the questions read goes at most 100 chat ids a request", async () => {
+    st.reads.ask_coach_chats = { data: Array.from({ length: 450 }, (_, i) => ({ id: `ch${i}`, owner_id: "r1" })), error: null };
+    expect((await GET(req())).status).toBe(200);
+    const sizes = st.filters.filter(([t, c]) => t === "ask_coach_turns" && c === "chat_id").map(([, , v]) => (v as unknown[]).length);
+    expect(sizes.length).toBeGreaterThan(1);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(100);
+  });
+});

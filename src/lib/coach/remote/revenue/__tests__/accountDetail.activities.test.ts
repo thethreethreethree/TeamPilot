@@ -24,7 +24,7 @@ const fake = (opts: { actsFail?: boolean; acts?: unknown[]; tasks?: unknown[]; l
   };
   const from = (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "order", "limit", "is"]) q[m] = () => q;
+    for (const m of ["select", "eq", "order", "limit", "is", "range"]) q[m] = () => q;
     q.in = (c: string, v: unknown) => (ins.push([table, c, v]), q);
     q.maybeSingle = async () => ({ data: data[table], error: null });
     q.then = (r: (v: unknown) => unknown) => r(table === "deal_activities" && opts.actsFail ? { data: null, error: { message: "boom" } } : { data: data[table], error: null });
@@ -56,5 +56,45 @@ describe("account timeline · activities", () => {
     const r = await accountDetail(db, "a1");
     const done = Object.fromEntries(r!.timeline.filter((i) => i.kind === "task").map((i) => [(i as { title: string }).title, (i as { done: boolean }).done]));
     expect(done).toEqual({ a: true, b: true, c: false });
+  });
+});
+
+describe("account timeline · many calls (2026-12-10)", () => {
+  it("450 calls on one account: no request over 100 ids, and the timeline is the newest 300 (its own cap)", async () => {
+    const sizes: Array<[string, number]> = [];
+    const calls = Array.from({ length: 450 }, (_, i) => ({ prospect_id: "d1", session_id: `s${i}` }));
+    const sessions = calls.map((c, i) => ({ id: c.session_id, client_label: null, context: "phone", started_at: new Date(Date.UTC(2026, 10, 1) + i * 60_000).toISOString() }));
+    const data: Record<string, unknown> = {
+      accounts_current: { id: "a1", name: "Acme", created_at: "2026-11-01T00:00:00Z" },
+      remote_prospects_current: [{ id: "d1", rep_id: "r1" }],
+      contacts_current: [],
+      remote_prospect_calls: calls,
+      remote_prospect_events_now: [],
+      remote_prospect_tasks: [],
+      tasks: [],
+      deal_activities: [],
+    };
+    const from = (table: string) => {
+      let asked: Set<unknown> | null = null;
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "order", "limit", "is", "range"]) q[m] = () => q;
+      q.in = (c: string, v: unknown[]) => {
+        if (c === "id") {
+          asked = new Set(v);
+          sizes.push([table, v.length]);
+        }
+        return q;
+      };
+      q.maybeSingle = async () => ({ data: data[table], error: null });
+      q.then = (r: (v: unknown) => unknown) =>
+        r({ data: table === "coaching_sessions" ? sessions.filter((s) => !asked || asked.has(s.id)) : data[table], error: null });
+      return q;
+    };
+    const r = await accountDetail({ from } as never, "a1");
+    const sessionSizes = sizes.filter(([t]) => t === "coaching_sessions").map(([, n]) => n);
+    expect(Math.max(...sessionSizes)).toBeLessThanOrEqual(100);
+    const shown = r!.timeline.filter((i) => i.kind === "call");
+    expect(shown).toHaveLength(300);
+    expect(shown[0]).toMatchObject({ sessionId: "s449" });
   });
 });
