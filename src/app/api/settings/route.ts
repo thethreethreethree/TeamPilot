@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
-import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
+import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 
 // Per TT.md A21 audit (2026-06-18) HIGH finding — until this fix the
@@ -59,13 +59,14 @@ export async function GET() {
       { status: 400 }
     );
   }
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) {
+  const ctx = await getCurrentAuthContext();
+  if (!ctx) {
     return NextResponse.json(
       { error: "Not authenticated or no company." },
       { status: 401 }
     );
   }
+  const companyId = ctx.companyId;
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("companies")
@@ -111,6 +112,8 @@ export async function GET() {
 
   return NextResponse.json({
     company: data,
+    // The PATCH verdict, returned so the page shows the form read-only instead of failing at Save (§2.2).
+    canEdit: ctx.isAdmin,
     llm: {
       preference: data.llm_provider_preference,
       activeProvider,
@@ -126,13 +129,23 @@ export async function PATCH(req: NextRequest) {
       { status: 400 }
     );
   }
-  const companyId = await getCurrentCompanyId();
-  if (!companyId) {
+  const ctx = await getCurrentAuthContext();
+  if (!ctx) {
     return NextResponse.json(
       { error: "Not authenticated or no company." },
       { status: 401 }
     );
   }
+  // Company-wide settings (name, AI provider) are leadership's (2026-12-10 audit). The same rule as the schedule
+  // settings route and the 0111/0226 column guards: isAdminRole (CEO/COO/admin). Before this, any member could
+  // rename the company or switch its AI provider for everyone.
+  if (!ctx.isAdmin) {
+    return NextResponse.json(
+      { error: "Only a manager can change company settings." },
+      { status: 403 }
+    );
+  }
+  const companyId = ctx.companyId;
   const body = await readBody(req, SettingsPatchSchema);
   if (body instanceof NextResponse) return body;
   const patch: Record<string, unknown> = {};

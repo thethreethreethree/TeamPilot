@@ -45,6 +45,8 @@ interface Settings {
     ai_guidance_enabled_at: string | null;
     updated_at: string;
   };
+  /** False for a member who is not leadership: the server refuses their save (PATCH 403). */
+  canEdit: boolean;
   llm: {
     preference: "deepseek" | "anthropic" | null;
     activeProvider: string | null;
@@ -307,7 +309,12 @@ export default function SettingsPage() {
                 Used by the brain (AMD-003) as background context for every LLM call. Honest
                 values make the per-company memory more accurate over time.
               </p>
-              <div className="space-y-4">
+              {!settings.canEdit && (
+                <p className="text-xs text-secondary mb-4">
+                  Only a manager can change these settings. You can see them here.
+                </p>
+              )}
+              <fieldset disabled={!settings.canEdit} className="space-y-4 min-w-0 disabled:opacity-60">
                 <Field label="Company name">
                   <Input
                     value={draft.name}
@@ -349,7 +356,7 @@ export default function SettingsPage() {
                     />
                   </Field>
                 </div>
-              </div>
+              </fieldset>
             </div>
 
             {/* AI provider configuration */}
@@ -386,6 +393,7 @@ export default function SettingsPage() {
                 </p>
               </div>
 
+              <fieldset disabled={!settings.canEdit} className="min-w-0 disabled:opacity-60">
               <Field label="Preferred provider for this company">
                 <Select
                   value={draft.llm_provider_preference}
@@ -404,6 +412,7 @@ export default function SettingsPage() {
                   <option value="anthropic">Anthropic (alternate)</option>
                 </Select>
               </Field>
+              </fieldset>
               <p className="text-[10px] text-muted mt-2 leading-relaxed">
                 API keys live in <code className="text-brand">.env.local</code> or in
                 your deployment&apos;s environment — they are never stored in the database.
@@ -465,6 +474,7 @@ export default function SettingsPage() {
                   ? formatInTimeZone(settings.company.updated_at, settings.company.timezone)
                   : "—"}
               </p>
+              {settings.canEdit && (
               <button
                 type="button"
                 onClick={save}
@@ -480,6 +490,7 @@ export default function SettingsPage() {
                 )}
                 {saving ? "Saving…" : savedAt ? "Saved" : "Save changes"}
               </button>
+              )}
             </div>
           </>
         )}

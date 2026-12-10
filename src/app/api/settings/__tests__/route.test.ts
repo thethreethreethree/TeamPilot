@@ -7,15 +7,17 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * real implementations; only the company lookup + supabase client are faked.
  */
 vi.mock("@/lib/supabase/config", () => ({ supabaseEnabled: true }));
-vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: vi.fn() }));
+vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: vi.fn(), getCurrentAuthContext: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 
-import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
+import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
-import { PATCH } from "../route";
+import { GET, PATCH } from "../route";
 
-const setCompany = (v: unknown) =>
-  (getCurrentCompanyId as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(v);
+const setCompany = (v: string | null, isAdmin = true) =>
+  (getCurrentAuthContext as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(
+    v ? { userId: "u1", companyId: v, role: isAdmin ? "CEO" : "member", isAdmin } : null,
+  );
 
 const captured: { patch?: Record<string, unknown> } = {};
 const setDb = (updateError: unknown = null) =>
@@ -40,6 +42,14 @@ describe("PATCH /api/settings", () => {
     setCompany(null);
     setDb();
     expect((await PATCH(req({ name: "Acme" }))).status).toBe(401);
+  });
+
+  it("403 for a member who is not leadership — the company row is never written", async () => {
+    setCompany("co1", false);
+    setDb();
+    const res = await PATCH(req({ name: "Renamed", llm_provider_preference: "anthropic" }));
+    expect(res.status).toBe(403);
+    expect(captured.patch).toBeUndefined();
   });
 
   it("400 rejects an unknown field (strict schema — no company_id smuggling)", async () => {
@@ -77,5 +87,25 @@ describe("PATCH /api/settings", () => {
     const res = await PATCH(req({ name: "Acme" }));
     expect(res.status).toBe(500);
     expect(JSON.stringify(await res.json())).not.toContain("internal pg detail");
+  });
+});
+
+describe("GET /api/settings — canEdit is the PATCH verdict", () => {
+  const company = { id: "co1", name: "Acme", llm_provider_preference: null, timezone: "UTC" };
+  const setRead = () =>
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: company, error: null }) }) }) }),
+    });
+
+  it("true for leadership", async () => {
+    setCompany("co1", true);
+    setRead();
+    expect(await (await GET()).json()).toMatchObject({ canEdit: true, company: { id: "co1" } });
+  });
+
+  it("false for a member, so the page shows the form read-only", async () => {
+    setCompany("co1", false);
+    setRead();
+    expect(await (await GET()).json()).toMatchObject({ canEdit: false });
   });
 });
