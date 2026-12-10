@@ -8,7 +8,7 @@ import { SecurityReportForm } from "@/components/security/SecurityReportForm";
  * (safe-harbour wording is the founders' to decide — docs/residuals/OPEN.md).
  */
 export const metadata: Metadata = {
-  title: "Report a security issue · ELOSTATE",
+  title: "Report a security issue",
   description: "How to tell ELOSTATE about a security or privacy issue.",
 };
 

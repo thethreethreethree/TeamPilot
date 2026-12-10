@@ -20,7 +20,7 @@ import { LearningHint } from "@/components/learning/LearningHint";
  *   §A9  → "submission = moat"   → why we won't pretend
  */
 export const metadata: Metadata = {
-  title: "Terms — ELOSTATE",
+  title: "Terms",
   description: "How ELOSTATE works and what you agree to by using it.",
 };
 

@@ -29,6 +29,7 @@ const OG_DESC =
 export const metadata: Metadata = {
   title: HOME_TITLE,
   description: HOME_DESC,
+  alternates: { canonical: "/" },
   // Marketing-specific share preview (the root layout's OG is the generic app card). Inherits
   // metadataBase + robots from the layout; overrides the OG/Twitter copy + image for the homepage.
   openGraph: {

@@ -58,7 +58,8 @@ export const metadata: Metadata = {
   // metadataBase resolves relative URLs in OG/canonical tags. Prefer NEXT_PUBLIC_SITE_URL; the shared
   // siteUrl() fallback is production-safe (never localhost in prod — see siteUrl.ts / the 2026-08-02 fix).
   metadataBase: new URL(siteUrl()),
-  alternates: { canonical: "/" },
+  // No site-wide canonical (2026-12-10): a canonical here is inherited by every page, so /privacy, /terms, /help ...
+  // all named the homepage as their original and could drop out of search. The homepage sets its own (app/page.tsx).
   openGraph: {
     type: "website",
     title: TITLE,

@@ -10,7 +10,7 @@ import type { Metadata } from "next";
  * the route path. SEO-critical for a marketing surface.
  */
 export const metadata: Metadata = {
-  title: "ELOSTATE Pitch — Operating discipline for the AI era",
+  title: { absolute: "ELOSTATE Pitch — Operating discipline for the AI era" },
   description:
     "ELOSTATE is the operating discipline for teams that refuse to perform productivity. Reasoning over activity, consequence over agreement, durability over closure.",
   openGraph: {

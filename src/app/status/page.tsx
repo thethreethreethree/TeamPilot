@@ -7,7 +7,7 @@ import { StatusView } from "./StatusView";
  * parts a customer relies on are working right now, read from /api/health on open. Nothing internal is shown.
  */
 export const metadata: Metadata = {
-  title: "Status · ELOSTATE",
+  title: "Status",
   description: "Whether ELOSTATE is working right now.",
 };
 

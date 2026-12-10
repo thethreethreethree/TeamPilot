@@ -69,7 +69,7 @@ import { LearningHint } from "@/components/learning/LearningHint";
  *      not imply an outer bound the system does not enforce.
  */
 export const metadata: Metadata = {
-  title: "Privacy — ELOSTATE",
+  title: "Privacy",
   description:
     "What ELOSTATE collects, what we do with it, and how you can see everything we see about you.",
 };

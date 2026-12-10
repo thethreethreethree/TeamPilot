@@ -23,7 +23,7 @@ import { LearningHint } from "@/components/learning/LearningHint";
  * help page invites collaboration, not just "here's a form."
  */
 export const metadata: Metadata = {
-  title: "Help — ELOSTATE",
+  title: "Help",
   description:
     "How to get help with ELOSTATE, what to expect from pilot, and how to reach us.",
 };
