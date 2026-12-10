@@ -839,6 +839,32 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a removed member belongs to no company (0458) ────────────────────────────────────────
+  //
+  // auth_company_id() is the tenant key behind nearly every RLS policy. Before 0458 it ignored profiles.status, so a
+  // removed member kept their company's data. Run as an active member and a removed one of the same company.
+  results.push(
+    await claim(c, "a removed member reads nothing of their former company", async () => {
+      const C = "a0000000-0000-4000-8000-000000000458", ACT = "d0000000-0000-4000-8000-000000000458", GONE = "d0000000-0000-4000-8000-000000000459";
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into auth.users (id) values ('${ACT}'),('${GONE}')`);
+      await c.query(`insert into companies (id, name) values ('${C}','Harness Co 458')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${ACT}','${C}','Member','active'),('${GONE}','${C}','Member','removed')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      const as = (u) => c.query(`set local "request.jwt.claim.sub" = '${u}'`);
+      await as(ACT);
+      must((await c.query(`select auth_company_id() id`)).rows[0].id === C, "an active member has no company");
+      must((await c.query(`select 1 from companies where id='${C}'`)).rowCount === 1, "an active member can't read their company");
+      await as(GONE);
+      must((await c.query(`select auth_company_id() id`)).rows[0].id === null, "a removed member still resolves to their company");
+      must((await c.query(`select 1 from companies where id='${C}'`)).rowCount === 0, "a removed member can still read their former company");
+      await c.query(`reset role`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

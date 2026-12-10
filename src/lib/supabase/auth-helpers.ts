@@ -20,9 +20,11 @@ export async function getCurrentCompanyId(): Promise<string | null> {
     if (!auth?.user) return null;
     const { data: profile } = await supabase
       .from("profiles")
-      .select("company_id")
+      .select("company_id, status")
       .eq("id", auth.user.id)
       .maybeSingle();
+    // A removed member has no company (2026-12-10): same rule as resolveApiAuth's Bearer path and migration 0458.
+    if (profile?.status === "removed") return null;
     return profile?.company_id ?? null;
   } catch {
     return null;
@@ -58,10 +60,12 @@ export async function getCurrentAuthContext(): Promise<AuthContext | null> {
     if (!auth?.user) return null;
     const { data: profile } = await supabase
       .from("profiles")
-      .select("company_id, role")
+      .select("company_id, role, status")
       .eq("id", auth.user.id)
       .maybeSingle();
-    if (!profile?.company_id) return null;
+    // A removed member is not in the company (2026-12-10). The Bearer path (resolveApiAuth) already refused them;
+    // this cookie path did not, so a removed person kept every route that reads its company from here.
+    if (!profile?.company_id || profile.status === "removed") return null;
     const role = (profile.role as string | null) ?? null;
     const isAdmin = isAdminRole(role);
     return {
