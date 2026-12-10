@@ -19,7 +19,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
 
-  const { id, observedOutcome, durability } = await req.json();
+  const { id, observedOutcome, durability } = (await req.json().catch(() => null)) ?? {};
   if (typeof id !== "string") {
     return NextResponse.json({ error: "id is required" }, { status: 400 });
   }

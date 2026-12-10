@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
   // 100k-element array became one oversized insert) and requires each to be a
   // uuid up front, instead of letting the FK reject non-uuids only AFTER the
   // payload was assembled. Strings are length-capped too.
-  const parsed = ProblemCreateSchema.safeParse(await req.json());
+  const parsed = ProblemCreateSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message ?? "Invalid problem fields." },
@@ -96,7 +96,7 @@ export async function PATCH(req: NextRequest) {
   const ctx = await getCtx();
   if ("error" in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
 
-  const parsed = ProblemPatchSchema.safeParse(await req.json());
+  const parsed = ProblemPatchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message ?? "Invalid problem fields." },
@@ -159,7 +159,7 @@ export async function PUT(req: NextRequest) {
   const ctx = await getCtx();
   if ("error" in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
 
-  const parsed = ProblemLinkSchema.safeParse(await req.json());
+  const parsed = ProblemLinkSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message ?? "id and signalIds[] are required" },

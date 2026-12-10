@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
   // permanently un-transitionable — a jammed row the board can't move. The schema
   // strips unknown fields, so we keep the raw body for the spawn-linkage fields it
   // deliberately doesn't model (validated by shape + the DB xor constraint below).
-  const raw = await req.json();
+  const raw = await req.json().catch(() => null);
   const parsed = TaskCreateSchema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json(
@@ -160,7 +160,7 @@ export async function PATCH(req: NextRequest) {
   const ctx = await getCompanyId();
   if ("error" in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
 
-  const body = await req.json();
+  const body = (await req.json().catch(() => null)) ?? {};
   if (typeof body.id !== "string") {
     return NextResponse.json({ error: "id is required" }, { status: 400 });
   }
