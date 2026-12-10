@@ -4,7 +4,7 @@ import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createAdminClient as createServiceRoleClient } from "@/lib/supabase/admin";
 import { careQualityScore } from "@/lib/care/careQualityGrade";
 import { strictMutate } from "@/lib/supabase/strictUpdate";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { notifyAssignedAgentOfCustomerMessage } from "@/lib/notifications/careNotify";
 import { sanitizeOrIlikeTerm } from "@/lib/data/searchTerm";
 import {
@@ -1902,12 +1902,13 @@ export async function fetchCoachRubricReadout(args: {
     coach_counts: unknown | null;
     coach_grade: string | null;
   };
-  const msgRows = (await fetchAllPaged(
-    (from, to) =>
+  const msgRows = (await fetchAllPagedIn(
+    conversationIds,
+    (chunk, from, to) =>
       sb
         .from("support_messages")
         .select("conversation_id, coach_counts, coach_grade")
-        .in("conversation_id", conversationIds)
+        .in("conversation_id", chunk)
         .eq("author_type", "agent")
         .eq("is_internal_note", false)
         .order("id", { ascending: true })
@@ -2075,12 +2076,13 @@ export async function fetchVoiceValueReadout(args: {
   // misclassifying every conversation past the cap as voiceNotUsed. Stable `id` order → complete; fetchAllPaged
   // also fails loud on a read error (the previous read swallowed the error into an empty result — §3.4).
   type MsgRow = { conversation_id: string; medium: string | null };
-  const msgs = (await fetchAllPaged(
-    (from, to) =>
+  const msgs = (await fetchAllPagedIn(
+    conversationIds,
+    (chunk, from, to) =>
       sb
         .from("support_messages")
         .select("conversation_id, medium")
-        .in("conversation_id", conversationIds)
+        .in("conversation_id", chunk)
         .eq("author_type", "customer")
         .order("id", { ascending: true })
         .range(from, to),
@@ -2192,12 +2194,13 @@ export async function fetchCoPilotValueReadout(args: {
     conversation_id: string;
     co_pilot_invoked: boolean | null;
   };
-  const msgs = (await fetchAllPaged(
-    (from, to) =>
+  const msgs = (await fetchAllPagedIn(
+    conversationIds,
+    (chunk, from, to) =>
       sb
         .from("support_messages")
         .select("conversation_id, co_pilot_invoked")
-        .in("conversation_id", conversationIds)
+        .in("conversation_id", chunk)
         .eq("author_type", "agent")
         .eq("is_internal_note", false)
         .order("id", { ascending: true })
@@ -2305,10 +2308,14 @@ export async function fetchRoutingReadout(args: {
     new Set(checkRows.map((c) => c.conversation_id))
   );
 
-  const { data: convs } = await sb
-    .from("support_conversations")
-    .select("id, routing_method")
-    .in("id", conversationIds);
+  // IN_CHUNK ids a request, paged by id (2026-12-10): up to 5000 conversation ids in one request is past the ~390-id
+  // URL limit measured on production; the read failed and its error was ignored, so every conversation fell into
+  // the "no data" bucket. A failed read now throws, like the headline read above.
+  const convs = await fetchAllPagedIn<Record<string, unknown>>(
+    conversationIds,
+    (chunk, from, to) => sb.from("support_conversations").select("id, routing_method").in("id", chunk).order("id", { ascending: true }).range(from, to),
+    { label: "care conversations read" },
+  );
 
   type ConvRow = { id: string; routing_method: string | null };
   const methodByConv = new Map<string, string | null>();
@@ -2447,12 +2454,14 @@ export async function fetchSlaWithDurabilityReadout(args: {
     new Set(checkRows.map((c) => c.conversation_id))
   );
 
-  const { data: convs } = await sb
-    .from("support_conversations")
-    .select(
-      "id, first_message_at, first_response_at, sla_first_response_minutes"
-    )
-    .in("id", conversationIds);
+  // IN_CHUNK ids a request, paged by id (2026-12-10): up to 5000 conversation ids in one request is past the ~390-id
+  // URL limit measured on production; the read failed and its error was ignored, so every conversation fell into
+  // the "no data" bucket. A failed read now throws, like the headline read above.
+  const convs = await fetchAllPagedIn<Record<string, unknown>>(
+    conversationIds,
+    (chunk, from, to) => sb.from("support_conversations").select("id, first_message_at, first_response_at, sla_first_response_minutes").in("id", chunk).order("id", { ascending: true }).range(from, to),
+    { label: "care conversations read" },
+  );
 
   type ConvRow = {
     id: string;
@@ -2631,10 +2640,14 @@ export async function fetchPatternResolutionReadout(args: {
       )
     )
   );
-  const { data: convs } = await sb
-    .from("support_conversations")
-    .select("id, first_message_at, resolved_at")
-    .in("id", conversationIds);
+  // IN_CHUNK ids a request, paged by id (2026-12-10): up to 5000 conversation ids in one request is past the ~390-id
+  // URL limit measured on production; the read failed and its error was ignored, so every conversation fell into
+  // the "no data" bucket. A failed read now throws, like the headline read above.
+  const convs = await fetchAllPagedIn<Record<string, unknown>>(
+    conversationIds,
+    (chunk, from, to) => sb.from("support_conversations").select("id, first_message_at, resolved_at").in("id", chunk).order("id", { ascending: true }).range(from, to),
+    { label: "care conversations read" },
+  );
 
   type ConvRow = {
     id: string;
@@ -2654,12 +2667,13 @@ export async function fetchPatternResolutionReadout(args: {
     conversation_id: string;
     outcome: "held" | "reopened" | "inconclusive";
   };
-  const durs = (await fetchAllPaged(
-    (from, to) =>
+  const durs = (await fetchAllPagedIn(
+    conversationIds,
+    (chunk, from, to) =>
       sb
         .from("support_durability_checks")
         .select("conversation_id, outcome")
-        .in("conversation_id", conversationIds)
+        .in("conversation_id", chunk)
         .not("outcome", "is", null)
         .order("id", { ascending: true })
         .range(from, to),

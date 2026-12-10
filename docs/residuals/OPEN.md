@@ -1024,7 +1024,7 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       enable it (Postmark's SMTP server works and pairs with POSTMARK_SERVER_TOKEN, also open). Verify: request a
       reset for an address that is NOT a Supabase team member and confirm it arrives with an elostate.com link.
 
-- [ ] 2026-12-10 · url-limit · reads that send one id list past ~390 ids still fail at a larger size
+- [x] 2026-12-10 · url-limit · reads that send one id list past ~390 ids still fail at a larger size
       why-unresolved: measured on production (docs/tbc/2026-12-10-url-limit-measured): a request fails past ~15.4 KB
       of URL — 396 bare uuids pass, 400 fail; ~290 "sales_session:<uuid>" subjects. Reads over that line at today's
       size are fixed (dissect backfill, capture health, rep rating, call search, sessions list, coaching inbox).
@@ -1034,3 +1034,5 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       conversations in 60 days); auto-close-stale cron (BATCH 500 update, >390 stale calls at once).
       Production today: 376 ended sales calls in all; the care tables are far smaller.
       next-action: move each to fetchAllPagedIn / IN_CHUNK, worst-first, with a test that fails on the old code.
+      closed 2026-12-10 (docs/tbc/2026-12-10-url-limit-batch-3): care readouts chunked and fail loud; auto-close
+      batch 300. Every read the sweep found over the line now goes at most 100 ids a request (the cron: 300).

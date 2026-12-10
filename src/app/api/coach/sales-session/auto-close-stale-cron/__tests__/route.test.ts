@@ -77,3 +77,14 @@ describe("GET /api/coach/sales-session/auto-close-stale-cron", () => {
     expect(recordSessionFailure).not.toHaveBeenCalled();
   });
 });
+
+describe("auto-close batch size (2026-12-10)", () => {
+  it("reads at most 300 stale calls a run: their ids go in ONE update request, which fails past ~390 uuids", async () => {
+    vi.stubEnv("CRON_SECRET", "s3cret");
+    selectChain.limit.mockResolvedValue({ data: [], error: null });
+    await GET(req("Bearer s3cret"));
+    const n = selectChain.limit.mock.calls[0]?.[0] as number;
+    expect(n).toBeGreaterThan(0);
+    expect(n).toBeLessThanOrEqual(300);
+  });
+});

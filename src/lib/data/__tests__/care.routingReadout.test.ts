@@ -87,3 +87,36 @@ describe("fetchRoutingReadout (DB-mock)", () => {
     expect(out.cohorts.autoRouted.durabilityHeldRate).toBeNull();
   });
 });
+
+describe("fetchRoutingReadout — the conversations read (2026-12-10)", () => {
+  it("a failed conversations read throws, never a readout with every conversation 'unrouted'", async () => {
+    const calls: Array<[string, unknown[]]> = [];
+    vi.mocked(createClient).mockResolvedValue(
+      makeSupabaseClient(
+        {
+          support_durability_checks: { data: [{ conversation_id: "A", outcome: "held" }] },
+          support_conversations: { data: null, error: { message: "boom" } },
+        },
+        calls,
+      ) as never,
+    );
+    await expect(fetchRoutingReadout({ companyId: "co1" })).rejects.toThrow();
+  });
+  it("450 checked conversations: no request over 100 ids", async () => {
+    const calls: Array<[string, unknown[]]> = [];
+    const ids = Array.from({ length: 450 }, (_, i) => `c${i}`);
+    vi.mocked(createClient).mockResolvedValue(
+      makeSupabaseClient(
+        {
+          support_durability_checks: { data: ids.map((id) => ({ conversation_id: id, outcome: "held" })) },
+          support_conversations: { data: [] },
+        },
+        calls,
+      ) as never,
+    );
+    await fetchRoutingReadout({ companyId: "co1" });
+    const idLists = calls.filter(([m, a]) => m === "in" && a[0] === "id").map(([, a]) => (a[1] as unknown[]).length);
+    expect(idLists.length).toBeGreaterThan(1);
+    expect(Math.max(...idLists)).toBeLessThanOrEqual(100);
+  });
+});

@@ -20,7 +20,9 @@ import { recordSessionFailure } from "@/lib/coach/remote/session/failures";
  */
 
 const STALE_HOURS = 6;
-const BATCH = 500;
+// 300, not 500 (2026-12-10): the batch's ids go into ONE update request, and a request URL fails past ~390 uuids
+// (measured on production) — a backlog of 500 would fail every run and never drain. A larger backlog drains over runs.
+const BATCH = 300;
 // Stitch the incrementally-uploaded audio chunks for the sessions we close (the never-Stopped population, where
 // the on-Stop persist never ran) — capped so the extra download+concat+upload work stays inside maxDuration.
 // Steady-state closures/run are few (only sessions crossing the 6h line that hour), so the cap rarely binds.
