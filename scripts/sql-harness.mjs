@@ -869,6 +869,31 @@ async function run() {
     })
   );
 
+  // ── CLAIM — internal DEFINER helpers aren't client-callable (0460) ───────────────────────────────
+  //
+  // Revoking "from authenticated, anon" leaves PUBLIC's EXECUTE in place, which both roles inherit (0122/0183 did
+  // exactly that). has_function_privilege follows inheritance, so it sees what a PostgREST call would.
+  results.push(
+    await claim(c, "internal DEFINER helpers are not executable by anon or authenticated (0460)", async () => {
+      const fns = [
+        "fin_get_rate(uuid, character, character, date)", "fin_account_by_code(uuid, text)", "fin_approval_limit_for(uuid, uuid)",
+        "fin_mileage_rate_for(uuid, date, text)", "fin_per_diem_rate_for(uuid, date, text)", "fin_obe_account(uuid)",
+        "fin_inventory_accounts(uuid)", "fin_post_system_entry(uuid, date, uuid, text, text, jsonb)", "run_task_overrun_sweep(integer)",
+        "emit_task_overran_event(uuid)", "fin_record_report_delivery(uuid, text, text, integer)",
+        "count_user_casual_uploads_today(uuid)", "recompute_file_classification(uuid)",
+      ];
+      const open = [];
+      for (const f of fns) {
+        const r = (await c.query(`select to_regprocedure('public.' || $1) p`, [f])).rows[0].p;
+        if (!r) continue;
+        const g = (await c.query(`select has_function_privilege('anon', $1::regprocedure, 'execute') a, has_function_privilege('authenticated', $1::regprocedure, 'execute') u, has_function_privilege('service_role', $1::regprocedure, 'execute') s`, [`public.${f}`])).rows[0];
+        if (g.a || g.u) open.push(`${f}${g.a ? " anon" : ""}${g.u ? " authenticated" : ""}`);
+        if (!g.s) open.push(`${f} lost service_role`);
+      }
+      must(open.length === 0, `still client-callable (or service role lost): ${open.join("; ")}`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
