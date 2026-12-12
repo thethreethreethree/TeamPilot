@@ -13,7 +13,7 @@ import { recommendedContacts, type Suggested } from "@/lib/coach/remote/revenue/
 import { splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { runAgentsForStage, runAgentsForCallLinked, stageChanged } from "@/lib/coach/remote/engage/agents";
-import { CATEGORY_REASONS, DEAL_CATEGORIES, categoryValue } from "@/lib/coach/remote/revenue/dealCategory";
+import { CATEGORY_REASONS, DEAL_CATEGORIES, LABEL_ID, categoryValue, parseCategoryList } from "@/lib/coach/remote/revenue/dealCategory";
 
 
 // Linking a call runs call-added agents after the reply, which may read the playbook (an AI call): the playbook
@@ -45,7 +45,8 @@ const Set_ = z.object({
     z.null(),
     z.object({ status: z.enum(["open", "won", "lost"]), label: z.string().max(60).optional() }),
     // Revenue Phase 13b (0412; Gong F22.6): where the deal stands in the forecast, and why (a fixed list, never text).
-    z.object({ category: z.enum(DEAL_CATEGORIES), reason: z.enum(CATEGORY_REASONS) }).strict(),
+    // 0462: `label` is the company entry picked (deal_category_list_current); it must be on the list and map to `category`.
+    z.object({ category: z.enum(DEAL_CATEGORIES), reason: z.enum(CATEGORY_REASONS), label: z.string().regex(LABEL_ID).optional() }).strict(),
   ]),
 });
 const Link = z.object({ action: z.literal("link"), sessionId: z.string().uuid() });
@@ -227,6 +228,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (body.action === "set") {
     const value = eventValue(body.kind, body.value);
     if (!value) return NextResponse.json({ error: "That value doesn't fit this field." }, { status: 400 });
+    // 0462: a picked entry must be on the company's list now and map to the category sent — a stale form (the list
+    // changed while it was open) is refused in words, never stored as a label that means something else.
+    if (body.kind === "forecast_category" && typeof (value as { label?: unknown }).label === "string") {
+      const { data: cl, error: clErr } = await db.from("deal_category_list_current").select("categories").maybeSingle();
+      if (clErr) return NextResponse.json({ error: "Couldn't save that change." }, { status: 500 });
+      const list = parseCategoryList(cl?.categories) ?? [];
+      const v = value as { category: string; label: string };
+      if (!list.some((c) => c.id === v.label && c.maps_to === v.category)) return NextResponse.json({ error: "That forecast category has changed. Refresh and pick again." }, { status: 409 });
+    }
     // The stage before this save, so agents fire only when the stage actually changes (saving the same stage again,
     // or editing it to itself, isn't "reaching" it).
     const before = body.kind === "stage" ? await db.from("remote_prospects_current").select("status, stage_label").eq("id", pid).maybeSingle() : null;

@@ -1,5 +1,5 @@
 import { dealRisk, DEFAULT_RISK_LIMITS, type RiskLevel, type RiskLimits } from "../dealRisk";
-import type { DealCategory } from "./dealCategory";
+import { shownCategory, type CategoryDef, type DealCategory } from "./dealCategory";
 
 /**
  * The deal board (revenue Phase 2; Gong F20.1: filters segment, tabs group with roll-ups, columns show fields, activity,
@@ -32,6 +32,8 @@ export type BoardDeal = {
   playbook?: Array<{ letter: string; name: string; state: "empty" | "ai_found" | "noted" | "validated" }>;
   /** 0412 (gap C-DEAL-10): the deal's latest forecast category, as listProspects read it; null = never set. */
   forecastCategory?: DealCategory | null;
+  /** 0462: the company entry picked with it. */
+  forecastLabel?: string | null;
 };
 
 export type ClosePeriod = "overdue" | "this_month" | "next_month" | "this_quarter" | "next_quarter" | "none";
@@ -56,8 +58,11 @@ export type BoardFilters = {
   close?: ClosePeriod;
   accountId?: string;
   risk?: RiskLevel | "flagged"; // "flagged" = at_risk or watch
-  /** 0412 (gap C-DEAL-10): the deal's forecast category, or "(none)" for deals never given one. */
-  category?: DealCategory | "(none)";
+  /**
+   * 0412 (gap C-DEAL-10) / 0462: a company category entry's id, or "(none)" for deals never given one. A base id
+   * (commit / best_case / pipeline / omitted) matches every deal in that base, whatever entry it was given.
+   */
+  category?: string;
   /** Amount bounds, inclusive (Revenue line 15). With either set, a deal with no amount is left out: unknown isn't in range. */
   minAmount?: number;
   maxAmount?: number;
@@ -89,7 +94,7 @@ export function closeMatches(closeDate: string | null | undefined, period: Close
   return monthsOf(period, today).includes(closeDate.slice(0, 7));
 }
 
-export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS): T[] {
+export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS, categories: CategoryDef[] = []): T[] {
   const q = f.q?.trim().toLowerCase() ?? "";
   return deals.filter((d) => {
     if (f.status && d.status !== f.status) return false;
@@ -99,7 +104,10 @@ export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, to
     }
     if (f.close && !closeMatches(d.closeDate, f.close, today)) return false;
     if (f.accountId && d.accountId !== f.accountId) return false;
-    if (f.category && (f.category === "(none)" ? !!d.forecastCategory : d.forecastCategory !== f.category)) return false;
+    if (f.category) {
+      const shown = shownCategory(categories, d.forecastCategory ? { category: d.forecastCategory, label: d.forecastLabel } : null);
+      if (f.category === "(none)" ? !!shown : !shown || (shown.id !== f.category && shown.base !== f.category)) return false;
+    }
     if (f.minAmount !== undefined || f.maxAmount !== undefined) {
       if (d.amount === null) return false;
       if (f.minAmount !== undefined && d.amount < f.minAmount) return false;

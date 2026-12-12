@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { BOARD_COLUMNS, withStageNow } from "@/lib/coach/remote/revenue/dealBoard";
-import { DEAL_CATEGORIES } from "@/lib/coach/remote/revenue/dealCategory";
+import { LABEL_ID } from "@/lib/coach/remote/revenue/dealCategory";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -22,7 +22,8 @@ const Filters = z.object({
   accountId: z.string().uuid().optional(),
   risk: z.enum(["at_risk", "watch", "ok", "flagged"]).optional(),
   // 0412 (C-DEAL-10): a forecast category, or "(none)" for deals never given one.
-  category: z.enum([...DEAL_CATEGORIES, "(none)"]).optional(),
+  // 0462: a company entry's id (LABEL_ID's shape, which includes the four bases).
+  category: z.union([z.string().regex(LABEL_ID), z.literal("(none)")]).optional(),
   minAmount: z.number().nonnegative().max(1e12).optional(),
   maxAmount: z.number().nonnegative().max(1e12).optional(),
   q: z.string().max(80).optional(),

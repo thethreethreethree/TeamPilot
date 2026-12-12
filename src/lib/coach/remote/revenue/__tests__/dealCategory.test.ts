@@ -46,3 +46,37 @@ describe("deal forecast categories", () => {
     expect(categoryTotal(deals, { d1: "commit", d2: "commit", d3: "best_case" }, "2026-Q4", "r1", "commit")).toEqual({ amount: 100, count: 1 });
   });
 });
+
+import { categoryValue as cv, parseCategoryList, shownCategory, DEFAULT_CATEGORY_LIST } from "../dealCategory";
+describe("company category lists (0462, C-FCST-06)", () => {
+  const list = [
+    { id: "commit", name: "Commit", maps_to: "commit" },
+    { id: "must_win", name: "Must win", maps_to: "commit" },
+    { id: "most_likely", name: "Most likely", maps_to: "best_case" },
+    { id: "pipeline", name: "Upside", maps_to: "pipeline" },
+  ];
+  it("a valid list parses; the database's rules refuse the same lists (ids and names once, base ids keep their base)", () => {
+    expect(parseCategoryList(list)).toHaveLength(4);
+    expect(parseCategoryList([])).toBeNull();
+    expect(parseCategoryList([{ id: "commit", name: "Commit", maps_to: "best_case" }])).toBeNull();
+    expect(parseCategoryList([{ id: "a", name: "X", maps_to: "commit" }, { id: "b", name: "x ", maps_to: "pipeline" }])).toBeNull();
+    expect(parseCategoryList([{ id: "a", name: "X", maps_to: "commit" }, { id: "a", name: "Y", maps_to: "commit" }])).toBeNull();
+    expect(parseCategoryList([{ id: "Bad Id", name: "X", maps_to: "commit" }])).toBeNull();
+    expect(parseCategoryList([{ id: "a", name: "X", maps_to: "commit", extra: 1 }])).toBeNull();
+    expect(parseCategoryList(Array.from({ length: 13 }, (_, i) => ({ id: `c${i}`, name: `C${i}`, maps_to: "pipeline" })))).toBeNull();
+  });
+  it("a category event may carry a label in the id shape; anything else is refused", () => {
+    expect(cv({ category: "commit", reason: "other", label: "must_win" })).toEqual({ category: "commit", reason: "other", label: "must_win" });
+    expect(cv({ category: "commit", reason: "other", label: "Must Win" })).toBeNull();
+    expect(cv({ category: "commit", reason: "other" })).toEqual({ category: "commit", reason: "other" });
+  });
+  it("a deal shows its picked entry; a label gone from the list (or moved to another base) shows the base's entry; no list, the base", () => {
+    const l = parseCategoryList(list)!;
+    expect(shownCategory(l, { category: "commit", label: "must_win" })).toEqual({ id: "must_win", name: "Must win", base: "commit" });
+    expect(shownCategory(l, { category: "commit", label: "gone" })).toEqual({ id: "commit", name: "Commit", base: "commit" });
+    expect(shownCategory(l, { category: "best_case", label: "must_win" })!.name).toBe("Best case");
+    expect(shownCategory(l, { category: "pipeline" })!.name).toBe("Upside");
+    expect(shownCategory(DEFAULT_CATEGORY_LIST, { category: "omitted" })!.name).toBe("Omitted");
+    expect(shownCategory(l, null)).toBeNull();
+  });
+});

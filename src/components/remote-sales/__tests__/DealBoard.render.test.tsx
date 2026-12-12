@@ -67,6 +67,53 @@ describe("DealBoard", () => {
     expect(screen.getByText("Alpha")).toBeTruthy();
     expect(screen.queryByText("Delta")).toBeNull();
   });
+  it("a company's own categories (0462): names on the column and roll-up; an entry filters its deals, its base filters all of that base", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ views: [] }))));
+    const cats = [
+      { id: "commit", name: "Commit", maps_to: "commit" as const },
+      { id: "must_win", name: "Must win", maps_to: "commit" as const },
+      { id: "best_case", name: "Best case", maps_to: "best_case" as const },
+    ];
+    render(
+      <DealBoard
+        deals={[
+          deal({ id: "a", name: "Alpha", amount: 500, forecastCategory: "commit", forecastLabel: "must_win" }),
+          deal({ id: "b", name: "Beta", amount: 200, forecastCategory: "commit" }),
+          deal({ id: "c", name: "Gamma", amount: 300, forecastCategory: "commit", forecastLabel: "removed_one" }),
+        ]}
+        stages={null} categories={cats} canEditStages={false} onStagesSaved={() => {}} onOpen={() => {}} repName={null} today={T}
+      />,
+    );
+    expect(screen.getByLabelText("Open deals by forecast category").textContent).toBe("Commit 2 (500) · Must win 1 (500)");
+    fireEvent.change(screen.getByLabelText("Forecast category"), { target: { value: "must_win" } });
+    expect(screen.getByText("Alpha")).toBeTruthy();
+    expect(screen.queryByText("Beta")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Forecast category"), { target: { value: "commit" } });
+    expect(screen.getByText("Alpha")).toBeTruthy();
+    expect(screen.getByText("Beta")).toBeTruthy();
+    expect(screen.getByText("Gamma")).toBeTruthy();
+  });
+  it("a manager edits the categories: a new entry gets an id from its name, the bases keep theirs and can't change base", async () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (init?.method === "POST" && String(u).includes("deal-categories")) return (posts.push(JSON.parse(String(init.body))), new Response(JSON.stringify({ ok: true })));
+      return new Response(JSON.stringify({ views: [] }));
+    }));
+    render(<DealBoard deals={[deal({ id: "a" })]} stages={null} canEditStages onStagesSaved={() => {}} onOpen={() => {}} repName={null} today={T} />);
+    fireEvent.click(screen.getByRole("button", { name: "Forecast categories" }));
+    expect((screen.getByLabelText("Category 1 counts as") as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Category 3 name"), { target: { value: "Upside" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add a category" }));
+    fireEvent.change(screen.getByLabelText("Category 5 name"), { target: { value: "Must win!" } });
+    fireEvent.change(screen.getByLabelText("Category 5 counts as"), { target: { value: "commit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save categories" }));
+    await vi.waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]).toEqual({ categories: [
+      { id: "commit", name: "Commit", maps_to: "commit" }, { id: "best_case", name: "Best case", maps_to: "best_case" },
+      { id: "pipeline", name: "Upside", maps_to: "pipeline" }, { id: "omitted", name: "Omitted", maps_to: "omitted" },
+      { id: "must_win", name: "Must win!", maps_to: "commit" },
+    ] });
+  });
   it("the risk filter keeps only at-risk deals", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ views: [] }))));
     render(

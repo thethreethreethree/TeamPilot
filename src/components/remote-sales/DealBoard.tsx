@@ -8,7 +8,8 @@ import { BOARD_COLUMNS, BOARD_RECIPES, COLUMN_WORDS, sameFilters, byStage, filte
 import { dealRisk } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { WarningLimitsEditor } from "@/components/remote-sales/WarningLimitsEditor";
-import { CATEGORY_WORD, DEAL_CATEGORIES } from "@/lib/coach/remote/revenue/dealCategory";
+import { CATEGORIES_CHANGED } from "@/lib/hooks/useDealCategories";
+import { CATEGORY_WORD, DEAL_CATEGORIES, DEFAULT_CATEGORY_LIST, shownCategory, type CategoryDef } from "@/lib/coach/remote/revenue/dealCategory";
 
 /**
  * Pipeline → Board (revenue Phase 2, 0371; Gong F20.1 deal boards; F20.13 in part — personal saved views, no shipped recipe views). The deals in view, filtered by
@@ -39,6 +40,7 @@ export function DealBoard({
   status,
   statusNonce,
   onStatusChange,
+  categories = DEFAULT_CATEGORY_LIST,
 }: {
   deals: BoardDeal[];
   stages: Stage[] | null;
@@ -53,6 +55,8 @@ export function DealBoard({
   /** Changes on every tile click, so a click applies its status even when the tile already reads as chosen. */
   statusNonce?: number;
   onStatusChange?: (s: "open" | "won" | "lost" | undefined) => void;
+  /** 0462: the company's forecast categories (the four bases when it has set none). */
+  categories?: CategoryDef[];
 }) {
   const [f, setF] = useState<BoardFilters>({ status: status ?? "open" });
   // Layout effects, not passive ones (2026-12-06): a passive report queued when the board first renders could run AFTER
@@ -73,6 +77,7 @@ export function DealBoard({
   const [editStages, setEditStages] = useState(false);
   const [editPlaybook, setEditPlaybook] = useState(false);
   const [editLimits, setEditLimits] = useState(false);
+  const [editCategories, setEditCategories] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   const loadViews = async () => {
@@ -90,7 +95,8 @@ export function DealBoard({
   }, []);
 
   const risk0 = useRiskLimits();
-  const shown = useMemo(() => filterDeals(deals, f, today, risk0.limits), [deals, f, today, risk0.limits]);
+  const shown = useMemo(() => filterDeals(deals, f, today, risk0.limits, categories), [deals, f, today, risk0.limits, categories]);
+  const catOf = (d: BoardDeal) => shownCategory(categories, d.forecastCategory ? { category: d.forecastCategory, label: d.forecastLabel } : null);
   const withPlaybook = deals.some((d) => d.playbook?.length);
   const shownCols = visibleColumns(f.hide, withPlaybook);
   const on = (c: BoardColumn) => shownCols.includes(c);
@@ -184,7 +190,11 @@ export function DealBoard({
         {/* 0412 (gap C-DEAL-10): where each deal stands in the forecast. */}
         <select aria-label="Forecast category" value={f.category ?? ""} onChange={(e) => set("category", e.currentTarget.value)} className={field}>
           <option value="">Any forecast category</option>
-          {DEAL_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_WORD[c]}</option>)}
+          {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {/* A base the company's list doesn't name still filters (a saved view or ready-made view may use it). */}
+          {f.category && f.category !== "(none)" && !categories.some((c) => c.id === f.category) && (DEAL_CATEGORIES as readonly string[]).includes(f.category) && (
+            <option value={f.category}>{CATEGORY_WORD[f.category as (typeof DEAL_CATEGORIES)[number]]} (all)</option>
+          )}
           <option value="(none)">No category set</option>
         </select>
         {/* Revenue line 15: an amount range; a deal with no amount isn't in any range (the roll-up still counts them). */}
@@ -249,6 +259,9 @@ export function DealBoard({
             <button type="button" onClick={() => setEditStages((v) => !v)} className="inline-flex items-center gap-1 text-secondary hover:text-primary">
               <Settings2 className="h-3.5 w-3.5" aria-hidden /> Stages
             </button>
+            <button type="button" onClick={() => setEditCategories((v) => !v)} className="inline-flex items-center gap-1 text-secondary hover:text-primary">
+              <Settings2 className="h-3.5 w-3.5" aria-hidden /> Forecast categories
+            </button>
             <button type="button" onClick={() => setEditLimits((v) => !v)} className="inline-flex items-center gap-1 text-secondary hover:text-primary">
               <Settings2 className="h-3.5 w-3.5" aria-hidden /> Warning limits
             </button>
@@ -258,6 +271,7 @@ export function DealBoard({
       {msg && <p className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
       {editPlaybook && canEditStages && <PlaybookPicker onSaved={() => { setEditPlaybook(false); onStagesSaved(); }} />}
       {editLimits && canEditStages && <WarningLimitsEditor onSaved={() => { setEditLimits(false); window.location.reload(); }} />}
+      {editCategories && canEditStages && <CategoriesEditor categories={categories} onSaved={() => { setEditCategories(false); window.dispatchEvent(new Event(CATEGORIES_CHANGED)); }} />}
       {editStages && canEditStages && <StagesEditor stages={stages} onSaved={() => { setEditStages(false); onStagesSaved(); }} />}
 
       <p className="text-xs text-secondary">
@@ -269,13 +283,18 @@ export function DealBoard({
       {(() => {
         const open = shown.filter((d) => d.status === "open");
         if (!open.some((d) => d.forecastCategory)) return null;
-        const parts = [...DEAL_CATEGORIES, null].map((c) => ({ c, r: rollUp(open.filter((d) => (d.forecastCategory ?? null) === c)) })).filter((x) => x.r.count > 0);
+        // In the company's order; an entry shown for a deal but not on the list (a base it doesn't name) after it.
+        const ids = [...categories.map((c) => c.id), ...open.map((d) => catOf(d)?.id).filter((x): x is string => !!x && !categories.some((c) => c.id === x))];
+        const parts = [...new Set(ids), null].map((id) => {
+          const ds = open.filter((d) => (catOf(d)?.id ?? null) === id);
+          return { id, name: id === null ? "No category" : (ds[0] ? catOf(ds[0])!.name : ""), r: rollUp(ds) };
+        }).filter((x) => x.r.count > 0);
         return (
           <p className="text-[11px] text-secondary" aria-label="Open deals by forecast category">
-            {parts.map(({ c, r }, i) => (
-              <span key={c ?? "none"}>
+            {parts.map(({ id, name, r }, i) => (
+              <span key={id ?? "none"}>
                 {i > 0 ? " · " : ""}
-                {c ? CATEGORY_WORD[c] : "No category"} <span className="tabular-nums text-primary">{r.count}</span> ({money(r.amount)})
+                {name} <span className="tabular-nums text-primary">{r.count}</span> ({money(r.amount)})
               </span>
             ))}
           </p>
@@ -325,7 +344,7 @@ export function DealBoard({
                         </td>}
                         {on("amount") && <td className="px-3 py-2 text-right tabular-nums text-primary">{d.amount !== null ? money(d.amount) : "—"}</td>}
                         {on("close") && <td className={`px-3 py-2 ${overdueClose ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>{short(d.closeDate)}</td>}
-                        {on("category") && <td className={`px-3 py-2 ${d.forecastCategory === "commit" ? "font-medium text-primary" : "text-secondary"}`}>{d.forecastCategory ? CATEGORY_WORD[d.forecastCategory] : <span className="text-muted">—</span>}</td>}
+                        {on("category") && <td className={`px-3 py-2 ${d.forecastCategory === "commit" ? "font-medium text-primary" : "text-secondary"}`}>{catOf(d)?.name ?? <span className="text-muted">—</span>}</td>}
                         {on("lastCall") && <td className="px-3 py-2 text-secondary">{short(d.lastCallAt)}</td>}
                         {/* The booked time too (0325), now the Board stands in for the List (founder edits 2026-12-01). */}
                         {on("nextCall") && <td className="px-3 py-2 text-secondary">{short(d.nextCallDate)}{d.nextCallDate && (d as { nextCallTime?: string | null }).nextCallTime ? ` · ${clockOf((d as { nextCallTime?: string | null }).nextCallTime!)}` : ""}</td>}
@@ -357,6 +376,80 @@ export function DealBoard({
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * The company's forecast categories (0462; founder picker 2026-12-12): rename, add, order. Each counts as one of the four
+ * base categories in every forecast sum. A new entry gets an id from its name; the four bases keep their own ids, so a
+ * rename never moves deals. The database's check is the rule; its refusal comes back in words.
+ */
+function CategoriesEditor({ categories, onSaved }: { categories: CategoryDef[]; onSaved: () => void }) {
+  const [rows, setRows] = useState<Array<CategoryDef & { fresh?: boolean }>>(categories);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const idFor = (name: string, taken: Set<string>) => {
+    const base = name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 32) || "category";
+    let id = base;
+    for (let k = 2; taken.has(id) || (DEAL_CATEGORIES as readonly string[]).includes(id); k++) id = `${base}_${k}`;
+    return id;
+  };
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const taken = new Set(rows.filter((r) => !r.fresh).map((r) => r.id));
+      const out = rows.map((r) => {
+        if (!r.fresh) return { id: r.id, name: r.name.trim(), maps_to: r.maps_to };
+        const id = idFor(r.name, taken);
+        taken.add(id);
+        return { id, name: r.name.trim(), maps_to: r.maps_to };
+      });
+      const res = await fetch("/api/coach/remote/deal-categories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categories: out }) });
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(j.error ?? "Couldn't save the categories.");
+      onSaved();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't save the categories.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const move = (i: number, by: -1 | 1) => setRows((cur) => {
+    const next = [...cur];
+    const j = i + by;
+    if (j < 0 || j >= next.length) return cur;
+    [next[i], next[j]] = [next[j]!, next[i]!];
+    return next;
+  });
+  return (
+    <div className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
+      <p className="font-semibold text-primary">Your company&apos;s forecast categories</p>
+      <p className="text-secondary">Name them as your team says them, in the order you review them. Each one counts as Commit, Best case, Pipeline or Omitted in the forecast, so the numbers stay the same; a deal keeps its place if you rename its category.</p>
+      <ol className="space-y-1">
+        {rows.map((c, i) => (
+          <li key={`${c.id}-${i}`} className="flex flex-wrap items-center gap-2">
+            <span className="w-5 text-right tabular-nums text-muted">{i + 1}</span>
+            <input value={c.name} maxLength={40} aria-label={`Category ${i + 1} name`} onChange={(e) => { const v = e.currentTarget.value; setRows((cur) => cur.map((x, k) => (k === i ? { ...x, name: v } : x))); }} className={`${field} min-w-0 flex-1`} />
+            <label className="flex items-center gap-1 text-[11px] text-secondary">
+              counts as
+              <select value={c.maps_to} disabled={(DEAL_CATEGORIES as readonly string[]).includes(c.id) && !c.fresh} aria-label={`Category ${i + 1} counts as`} onChange={(e) => { const v = e.currentTarget.value as CategoryDef["maps_to"]; setRows((cur) => cur.map((x, k) => (k === i ? { ...x, maps_to: v } : x))); }} className={field}>
+                {DEAL_CATEGORIES.map((b) => <option key={b} value={b}>{CATEGORY_WORD[b]}</option>)}
+              </select>
+            </label>
+            <button type="button" onClick={() => move(i, -1)} aria-label={`Move category ${i + 1} up`} className="px-1 text-muted hover:text-primary">↑</button>
+            <button type="button" onClick={() => move(i, 1)} aria-label={`Move category ${i + 1} down`} className="px-1 text-muted hover:text-primary">↓</button>
+            <button type="button" disabled={rows.length <= 1} onClick={() => setRows((cur) => cur.filter((_, k) => k !== i))} aria-label={`Remove category ${i + 1}`} className="px-1 text-muted hover:text-primary disabled:opacity-40"><Trash2 className="h-3.5 w-3.5" aria-hidden /></button>
+          </li>
+        ))}
+      </ol>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={rows.length >= 12} onClick={() => setRows((cur) => [...cur, { id: "", name: "", maps_to: "best_case", fresh: true }])} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50"><Plus className="h-3.5 w-3.5" aria-hidden /> Add a category</button>
+        <button type="button" disabled={busy || rows.some((x) => !x.name.trim())} onClick={() => void save()} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save categories"}</button>
+      </div>
+      <p className="text-[11px] text-muted">A deal whose category you remove shows as the category it counts as.</p>
+      {err && <p className="text-amber-700 dark:text-amber-300">{err}</p>}
+    </div>
   );
 }
 

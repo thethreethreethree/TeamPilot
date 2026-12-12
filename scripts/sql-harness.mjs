@@ -931,6 +931,61 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a company's own forecast categories (0462) ───────────────────────────────────────────
+  //
+  // Founder picker 2026-12-12. A manager sets the list, a rep can't; the list keeps the four bases' meaning; a deal's
+  // category event may name an entry by id, in the id's shape only; the view shows the latest list, to the company only.
+  results.push(
+    await claim(c, "0462: managers set the forecast categories; bases keep their meaning; a deal names an entry by id", async () => {
+      const id = (n) => `fd000000-0000-4000-8000-0000000004${n}`;
+      const [C, C2, MGR, REP, X, P] = ["c1", "c2", "a1", "a2", "a3", "b1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0462 Co'),('${C2}','Claim 0462 Other')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'),('${REP}'),('${X}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status, manager_id) values
+        ('${MGR}','${C}','Member','admin','active',null), ('${REP}','${C}','Member','staff','active','${MGR}'), ('${X}','${C2}','Member','admin','active',null)`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${REP}','${REP}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      const as = (u) => c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      const list = (cats, u = MGR, co = C) => `insert into deal_category_lists (company_id, categories, actor_id) values ('${co}', '${JSON.stringify(cats)}', '${u}')`;
+      const good = [{ id: "commit", name: "Commit", maps_to: "commit" }, { id: "must_win", name: "Must win", maps_to: "commit" }, { id: "most_likely", name: "Most likely", maps_to: "best_case" }];
+
+      await as(REP);
+      must(await refused(list(good, REP)), "a rep set the company's categories");
+      await as(MGR);
+      must(await refused(list([{ id: "commit", name: "Commit", maps_to: "best_case" }])), "a base id was remapped to another base");
+      must(await refused(list([{ id: "a", name: "Same", maps_to: "commit" }, { id: "b", name: "same ", maps_to: "pipeline" }])), "two entries with one name were accepted");
+      must(await refused(list([{ id: "Bad Id", name: "X", maps_to: "commit" }])), "an id in the wrong shape was accepted");
+      must(await refused(list([{ id: "a", name: "X", maps_to: "commit", note: "x" }])), "an extra key was accepted");
+      must(await refused(list(good, MGR, C2)), "a manager set another company's categories");
+      must(!(await refused(list(good))), "a manager couldn't set a valid list");
+      const cur = (await c.query(`select categories from deal_category_list_current`)).rows;
+      must(cur.length === 1 && cur[0].categories.length === 3, `the view shows ${JSON.stringify(cur)}`);
+      await as(X);
+      must((await c.query(`select 1 from deal_category_list_current`)).rowCount === 0, "another company reads this company's categories");
+
+      // A deal's category event: a label in the id shape is kept; anything else is refused.
+      await as(REP);
+      const ev = (value) => `insert into remote_prospect_events (prospect_id, company_id, kind, value, actor_id) values ('${P}','${C}','forecast_category','${JSON.stringify(value)}','${REP}')`;
+      must(!(await refused(ev({ category: "commit", reason: "other", label: "must_win" }))), "a category with a label was refused");
+      must(!(await refused(ev({ category: "pipeline", reason: "other" }))), "a category without a label was refused");
+      must(await refused(ev({ category: "commit", reason: "other", label: "Must Win" })), "a label in the wrong shape was accepted");
+      must(await refused(ev({ category: "commit", reason: "other", note: "free text" })), "free text on a category event was accepted");
+      await c.query(`reset role`);
+      // Append-only: the list can't be edited or removed.
+      await c.query(`update deal_category_lists set categories = '[{"id":"x","name":"X","maps_to":"omitted"}]' where company_id = '${C}'`);
+      await c.query(`delete from deal_category_lists where company_id = '${C}'`);
+      must(Number((await c.query(`select count(*) n from deal_category_lists where company_id = '${C}' and categories @> '[{"id":"must_win"}]'`)).rows[0].n) === 1, "the list was edited or deleted");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

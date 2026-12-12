@@ -338,6 +338,8 @@ const ALLOWLIST = new Map([
   ["deal_element_notes.delete", "0373 §3.1 append-only except legal erasure (which blanks the text and keeps the row)."],
   ["deal_stage_lists.update", "0371 §3.1 append-only (DB rule): a change is a new list row; the latest is the list."],
   ["deal_stage_lists.delete", "0371 §3.1 append-only (DB rule); the history of stage lists stays."],
+  ["deal_category_lists.update", "0462 §3.1 append-only (DB rule): a change is a new list row; the latest is the list."],
+  ["deal_category_lists.delete", "0462 §3.1 append-only (DB rule); the history of category lists stays."],
   ["deal_board_views.update", "0371 §3.1 append-only (DB rule): the latest row per person and name wins; removed=true takes one off."],
   ["deal_board_views.delete", "0371 §3.1 append-only (DB rule)."],
   ["accounts.insert", "0370 no insert policy on purpose: accounts are made only by rss_account_find_or_create (service role, after the route's auth; company and actor pinned to the caller) so a key is never duplicated."],

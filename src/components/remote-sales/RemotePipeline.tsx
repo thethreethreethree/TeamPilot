@@ -29,7 +29,8 @@ import { PromptLibrary } from "./PromptLibrary";
 import { sourcesInUse } from "@/lib/coach/remote/leadSource";
 import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, RISK_FIX, withMovedDates } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
-import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
+import { useDealCategories } from "@/lib/hooks/useDealCategories";
+import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, shownCategory, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
 import { stageFunnel } from "@/lib/coach/remote/pipelineChanges";
 
 /**
@@ -119,6 +120,8 @@ export function RemotePipeline() {
   // The company's stage list (0371). A failed read leaves stage names as free text, and says so on the board.
   const [stages, setStages] = useState<Stage[] | null>(null);
   const [stagesFailed, setStagesFailed] = useState(false);
+  // 0462: the company's forecast categories, shared with the deal panel through the same hook.
+  const dealCats = useDealCategories();
   const loadStages = useCallback(async () => {
     try {
       const r = await fetch("/api/coach/remote/deal-stages", { cache: "no-store" });
@@ -311,7 +314,7 @@ export function RemotePipeline() {
               </section>
             )}
             {stagesFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s stage list; stages are grouped by name.</p>}
-            <DealBoard key={whose} deals={data.prospects} stages={stages} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={openFromBoard} repName={whose !== "mine" ? nameOf : null} today={today()} status={tab} statusNonce={tileNonce} onStatusChange={(st) => { setBoardStatus(st); if (st) setTab(st); }} />
+            <DealBoard key={whose} deals={data.prospects} stages={stages} categories={dealCats.categories} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={openFromBoard} repName={whose !== "mine" ? nameOf : null} today={today()} status={tab} statusNonce={tileNonce} onStatusChange={(st) => { setBoardStatus(st); if (st) setTab(st); }} />
             {/* 0395: deals you co-own, read only — on the Board now that the List is folded into it. */}
             {whose === "mine" && (data.coOwned?.length ?? 0) > 0 && (
               <section aria-label="Deals you co-own" className="rounded-xl border border-dashed border-default p-2">
@@ -519,7 +522,7 @@ type Detail = {
   activities?: Array<{ kind: string; at: string; source: string }>;
   // Revenue phase 8 (F23.11): the deal's own event log, newest first, and who made each change.
   history?: HistoryEvent[];
-  forecastCategory?: { category: DealCategory; reason: CategoryReason } | null;
+  forecastCategory?: { category: DealCategory; reason: CategoryReason; label?: string } | null;
   actors?: Record<string, string>;
   accounts?: Record<string, string>;
   // Revenue phase 9 (F26.6): null = couldn't be read.
@@ -538,26 +541,46 @@ type Detail = {
  * Where the deal stands in the forecast (revenue Phase 13b, 0412; Gong F22.6): a category and why, both from fixed lists
  * (a typed reason could quote the customer). Saved as an event, so each move shows in the Activity tab's history.
  */
-function CategoryPicker({ current, disabled, onSave }: { current: { category: DealCategory; reason: CategoryReason } | null; disabled: boolean; onSave: (v: { category: DealCategory; reason: CategoryReason }) => void }) {
-  const [cat, setCat] = useState<DealCategory | "">(current?.category ?? "");
+/**
+ * The deal's forecast category (0412) from the company's list (0462): each entry counts as one base category. Picking
+ * one sends the base it counts as and, for an entry that isn't a base itself, its id as `label` (the route checks it is
+ * still on the list).
+ */
+function CategoryPicker({ current, disabled, onSave }: { current: { category: DealCategory; reason: CategoryReason; label?: string } | null; disabled: boolean; onSave: (v: { category: DealCategory; reason: CategoryReason; label?: string }) => void }) {
+  const { categories, failed } = useDealCategories();
+  const now = shownCategory(categories, current);
+  const [pick, setPick] = useState<string>(now?.id ?? "");
+  useEffect(() => setPick(now?.id ?? ""), [now?.id]);
   const [reason, setReason] = useState<CategoryReason | "">("");
-  const changed = cat !== "" && cat !== (current?.category ?? "");
+  const entry = categories.find((c) => c.id === pick);
+  const changed = !!entry && pick !== (now?.id ?? "");
   return (
     <span className="flex flex-wrap items-center gap-2">
       <label className="flex items-center gap-2">
         Forecast
-        <select value={cat} disabled={disabled} aria-label="Forecast category" onChange={(e) => { setCat(e.currentTarget.value as DealCategory); setReason(""); }} className="rounded-lg border border-default bg-base px-1.5 py-1 text-xs text-primary">
+        <select value={pick} disabled={disabled} aria-label="Forecast category" onChange={(e) => { setPick(e.currentTarget.value); setReason(""); }} className="rounded-lg border border-default bg-base px-1.5 py-1 text-xs text-primary">
           <option value="">Not set</option>
-          {DEAL_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_WORD[c]}</option>)}
+          {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {/* The deal's own entry when the list no longer names it (shown as its base). */}
+          {now && !categories.some((c) => c.id === now.id) && <option value={now.id}>{now.name}</option>}
         </select>
       </label>
-      {changed && (
+      {failed && <span className="text-[11px] text-muted">Couldn&apos;t load your company&apos;s categories; showing the standard four.</span>}
+      {changed && entry && (
         <>
           <select value={reason} disabled={disabled} aria-label="Why" onChange={(e) => setReason(e.currentTarget.value as CategoryReason)} className="rounded-lg border border-default bg-base px-1.5 py-1 text-xs text-primary">
             <option value="">Why?</option>
             {CATEGORY_REASONS.map((r) => <option key={r} value={r}>{REASON_WORD[r]}</option>)}
           </select>
-          <button type="button" disabled={disabled || !reason} onClick={() => reason && cat && onSave({ category: cat, reason })} className="rounded-lg border border-default px-2 py-1 text-xs text-primary disabled:opacity-50">Save</button>
+          <button
+            type="button"
+            disabled={disabled || !reason}
+            onClick={() => reason && onSave({ category: entry.maps_to, reason, ...((DEAL_CATEGORIES as readonly string[]).includes(entry.id) ? {} : { label: entry.id }) })}
+            className="rounded-lg border border-default px-2 py-1 text-xs text-primary disabled:opacity-50"
+          >
+            Save
+          </button>
+          {entry.name !== CATEGORY_WORD[entry.maps_to] && <span className="text-[11px] text-muted">counts as {CATEGORY_WORD[entry.maps_to]}</span>}
         </>
       )}
       {!changed && current && <span className="text-[11px] text-muted">{REASON_WORD[current.reason]}</span>}

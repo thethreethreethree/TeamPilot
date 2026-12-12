@@ -55,6 +55,8 @@ export type ProspectRow = {
   playbook?: Array<{ letter: string; name: string; state: NoteState }>;
   /** Revenue Phase 13b (0412): the deal's latest forecast category, the latestCategories verdict; null = never set. */
   forecastCategory?: DealCategory | null;
+  /** 0462: the company entry picked with it, when one was (shownCategory resolves its name against the list). */
+  forecastLabel?: string | null;
 };
 
 type CurrentRow = {
@@ -289,5 +291,6 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
     playbook: playbookOf.get(String(r.id)),
     closedAt: closedAt.get(String(r.id)) ?? null,
     forecastCategory: categoryOf.get(String(r.id))?.category ?? null,
+    forecastLabel: categoryOf.get(String(r.id))?.label ?? null,
   }));
 }
