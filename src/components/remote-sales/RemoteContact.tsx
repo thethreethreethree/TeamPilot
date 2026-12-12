@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Building2, Loader2, Pencil, Phone, TrendingUp, User } from "lucide-react";
 import { SubjectNotes } from "./SubjectNotes";
+import { AskCalls } from "./AskCalls";
 
 /**
  * One contact (gap C-ACCT-13; Gong's contact page): name, title, email and phone (each editable, as an event), their
@@ -95,6 +96,7 @@ export function RemoteContact({ id }: { id: string }) {
 
   const c = d.contact;
   const shown = d.timeline.filter((i) => kind === "all" || i.kind === kind);
+  const calls = d.timeline.filter((i): i is Extract<Item, { kind: "call" }> => i.kind === "call").map((i) => ({ sessionId: i.sessionId, label: `${day(i.at)}${i.label ? ` · ${i.label}` : ""}` }));
   const fieldRow = (f: Field, current: string | null) => (
     <div key={f} className="flex flex-wrap items-center gap-2 text-xs">
       <span className="w-14 text-muted">{FIELD_WORD[f]}</span>
@@ -196,6 +198,18 @@ export function RemoteContact({ id }: { id: string }) {
             </ol>
           )}
         </section>
+
+        {/* C-AI-36: Ask about this person, over the calls they were on (the account and deal Ask's box, scoped to them).
+            The calls are the timeline's, so it reads only what this viewer can already open. */}
+        {calls.length > 0 && (
+          <div className="lg:col-span-2 lg:row-start-2">
+            <AskCalls
+              title={`Ask about ${c.name}`}
+              calls={calls}
+              starters={[`What does ${c.name} care about most?`, `What has ${c.name} objected to or worried about?`, `What did we promise ${c.name}, and did we do it?`]}
+            />
+          </div>
+        )}
 
         <div className="space-y-4">
           <section aria-label="Deals" className="rounded-xl border border-default bg-surface p-4">

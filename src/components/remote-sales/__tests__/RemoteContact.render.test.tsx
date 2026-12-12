@@ -81,4 +81,27 @@ describe("RemoteContact", () => {
     render(<RemoteContact id="k1" />);
     expect(await screen.findByText(/Couldn.t load this contact/)).toBeTruthy();
   });
+  it("C-AI-36: Ask about this person over the calls they were on; no box without calls", async () => {
+    const asks: Array<Record<string, unknown>> = [];
+    let data: unknown = DATA;
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (String(u).startsWith("/api/coach/remote/notes")) return new Response(JSON.stringify({ notes: [] }));
+      if (String(u).startsWith("/api/coach/remote/on-demand-agents")) return new Response(JSON.stringify({ agents: [] }));
+      if (String(u) === "/api/coach/remote/ask") {
+        asks.push(JSON.parse(String(init!.body)));
+        return new Response(JSON.stringify({ answer: "Dana cares about uptime.", citations: [], chatId: null }));
+      }
+      return new Response(JSON.stringify(data));
+    }));
+    render(<RemoteContact id="k1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "What does Dana care about most?" }));
+    await waitFor(() => expect(asks).toHaveLength(1));
+    expect(asks[0]).toMatchObject({ question: "What does Dana care about most?", sessionIds: ["s1"] });
+    expect(screen.getByText("Ask about Dana")).toBeTruthy();
+    cleanup();
+    data = { ...DATA, timeline: DATA.timeline.filter((i) => i.kind !== "call") };
+    render(<RemoteContact id="k1" />);
+    await screen.findByText("Timeline");
+    expect(screen.queryByText("Ask about Dana")).toBeNull();
+  });
 });
