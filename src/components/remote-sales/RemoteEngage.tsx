@@ -6,6 +6,7 @@ import { Check, Copy, ListChecks, Loader2, Mail, Pause, Phone, Play, Plus, SkipF
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { fillTemplate, type Outcome, type Step } from "@/lib/coach/remote/engage/flows";
 import { EngageTemplates, useTemplates, type Template } from "./EngageTemplates";
+import { EngageBriefAside } from "./EngageBriefAside";
 import { AGENT_TEMPLATES, type AgentTemplate } from "@/lib/coach/remote/engage/agentTemplates";
 import { QUIET_DAYS } from "@/lib/coach/remote/dealRisk";
 
@@ -138,6 +139,8 @@ function StepCard({ item, outcomes, onDone, templates = [] }: { item: Item; outc
   const [draft, setDraft] = useState<string | null>(null);
   const [drafting, setDrafting] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
+  // C-ENG-17: the deal brief beside the draft, opened on demand (a read, never a new AI call).
+  const [showBrief, setShowBrief] = useState(false);
   const s = item.step;
   const writeDraft = async () => {
     setDrafting(true);
@@ -191,6 +194,11 @@ function StepCard({ item, outcomes, onDone, templates = [] }: { item: Item; outc
     setDraft(`${(draft ?? bodyText).trimEnd()}\n\n${fillTemplate(t.body, vars)}`);
     setCopied(false);
   };
+  // A next step from the brief goes to the end of the email as the rep's own line, to reword.
+  const addLine = (text: string) => {
+    setDraft(`${(draft ?? bodyText).trimEnd()}\n\n${text}`);
+    setCopied(false);
+  };
   const copyWord = item.copy?.how === "bcc" ? "BCC" : "CC";
   return (
     <li className={`rounded-xl border bg-surface p-3 text-xs ${item.overdue && item.state === "active" ? "border-amber-500/50" : "border-default"}`}>
@@ -226,16 +234,19 @@ function StepCard({ item, outcomes, onDone, templates = [] }: { item: Item; outc
       {item.doNotContact === null && item.state === "active" && (
         <p className="mt-2 text-[11px] text-muted">Couldn&apos;t check whether {item.contactName ?? "this person"} asked not to be contacted. Check their contact page before reaching out.</p>
       )}
+      <div className={showBrief && s?.kind === "email" ? "grid items-start gap-x-2 md:grid-cols-[1fr_16rem]" : ""}>
       {draft !== null ? (
         <div className="mt-2 space-y-1">
           <p className="text-[11px] text-muted">Your version of this email — read it and change anything before sending.</p>
-          {subject !== null && <input value={subject} onChange={(e) => setSubject(e.currentTarget.value)} maxLength={200} aria-label="Email subject" className={`${field} w-full`} />}
+          <input value={subjectText} onChange={(e) => setSubject(e.currentTarget.value)} maxLength={200} aria-label="Email subject" className={`${field} w-full`} />
           <textarea value={draft} onChange={(e) => setDraft(e.currentTarget.value)} rows={7} maxLength={4000} aria-label="Email draft" className={`${field} w-full`} />
           <button type="button" onClick={() => { setDraft(null); setSubject(null); }} className="text-[11px] text-secondary hover:text-primary">Use the flow&apos;s text instead</button>
         </div>
       ) : (
         s?.text && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-base p-2 text-secondary">{s.text}</p>
       )}
+      {showBrief && s?.kind === "email" && <EngageBriefAside prospectId={item.prospectId} dealName={item.dealName} onUse={addLine} />}
+      </div>
       {item.state === "active" && s && item.doNotContact !== true && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {s.kind === "email" && (
@@ -260,6 +271,7 @@ function StepCard({ item, outcomes, onDone, templates = [] }: { item: Item; outc
                   {templates.filter((t) => t.kind === "snippet").map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
               )}
+              <button type="button" aria-pressed={showBrief} onClick={() => setShowBrief((v) => !v)} className="rounded-lg border border-default px-2 py-1 text-primary">{showBrief ? "Hide call brief" : "Call brief"}</button>
               {draftNote && <span className="w-full text-[11px] text-amber-700 dark:text-amber-300">{draftNote}</span>}
               {item.copy && (
                 <span className={`w-full text-[11px] ${item.copy.email ? "text-muted" : "text-amber-700 dark:text-amber-300"}`}>

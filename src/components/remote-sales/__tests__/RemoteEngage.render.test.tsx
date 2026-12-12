@@ -27,6 +27,7 @@ function serve(items: unknown[]) {
       return new Response(JSON.stringify({ ok: true }));
     }
     if (String(url).includes("/templates")) return new Response(JSON.stringify({ templates: serveTemplates }));
+    if (String(url).includes("/brief")) return new Response(JSON.stringify({ available: true, brief: { standing: "", happened: [], risks: [], next: [{ text: "Send the pricing sheet", cites: [] }] }, stale: false }));
     return new Response(JSON.stringify(String(url).includes("/enrolments") ? { items, outcomes, viewerId: "me" } : { flows: [] }));
   }));
   return posts;
@@ -153,5 +154,16 @@ describe("Engage → Today · templates (C-ENG-17/18)", () => {
     expect(href).toContain(`subject=${encodeURIComponent("Next steps for Acme")}`);
     expect(href).toContain(encodeURIComponent("Thanks, Ana"));
     serveTemplates = [];
+  });
+});
+
+describe("Engage → Today · call brief beside the draft (C-ENG-17)", () => {
+  it("opens the deal brief and adds a next step to the email", async () => {
+    serve([item({ vars: { name: "Dana Smith", company: "Acme", deal: "Acme renewal", myName: "Ana", myManager: null } })]);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Call brief" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add to the email: Send the pricing sheet" }));
+    expect((screen.getByLabelText("Email draft") as HTMLTextAreaElement).value).toMatch(/\n\nSend the pricing sheet$/);
+    expect(screen.getByLabelText("Email subject")).toBeTruthy();
   });
 });
