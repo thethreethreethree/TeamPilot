@@ -52,6 +52,71 @@ export function AccountBrief({ accountId }: { accountId: string }) {
   );
 }
 
+/**
+ * A contact's brief (C-AI-02; founder picker 2026-12-12 "Fresh each time"): written when asked, from the calls the
+ * contact was on, and never stored — so it lives only on this page until you leave, and says so.
+ */
+export function ContactBrief({ contactId, name }: { contactId: string; name: string }) {
+  const [brief, setBrief] = useState<DealBriefBody | null>(null);
+  const [at, setAt] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const write = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch(`/api/coach/remote/contacts/${contactId}/brief`, { method: "POST" });
+      const j = (await r.json().catch(() => ({}))) as { error?: string; brief?: DealBriefBody; writtenAt?: string };
+      if (!r.ok || !j.brief) throw new Error(j.error ?? "Couldn't write the brief.");
+      setBrief(j.brief);
+      setAt(j.writtenAt ?? null);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Couldn't write the brief.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const empty = brief && !brief.happened.length && !brief.risks.length && !brief.next.length;
+  const list = (title: string, ps: Point[]) =>
+    ps.length > 0 && (
+      <div>
+        <p className="text-[11px] font-semibold text-muted">{title}</p>
+        <ul className="mt-0.5 space-y-1">
+          {ps.map((p, i) => <li key={i} className="text-xs text-primary">{p.text}<Cites p={p} /></li>)}
+        </ul>
+      </div>
+    );
+  return (
+    <section aria-label="Contact brief" className="rounded-xl border border-default bg-surface p-4">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Brief</p>
+        <button type="button" disabled={busy} onClick={() => void write()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">
+          {busy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : brief ? <RefreshCw className="h-3 w-3" aria-hidden /> : <Sparkles className="h-3 w-3 text-brand" aria-hidden />}
+          {brief ? "Write it again" : "Write a brief"}
+        </button>
+      </div>
+      {!brief ? (
+        <p className="text-xs text-secondary">A brief reads the calls {name} was on: who they are to the deal, what they care about, their concerns and what to do next with them. It isn&apos;t saved.</p>
+      ) : (
+        <div className="space-y-2 rounded-lg border border-default p-2">
+          {empty ? (
+            <p className="text-xs text-secondary">The calls don&apos;t show enough yet to brief {name}.</p>
+          ) : (
+            <>
+              {brief.standing && <p className="text-xs font-medium text-primary">{brief.standing}</p>}
+              {list("What they care about", brief.happened)}
+              {list("Concerns", brief.risks)}
+              {list("Next with them", brief.next)}
+            </>
+          )}
+          {at && <p className="text-[10px] text-muted">Written {new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · not saved — it&apos;s gone when you leave this page</p>}
+        </div>
+      )}
+      {msg && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
+    </section>
+  );
+}
+
 type Words = { intro: string; stale: string; empty: string; failed: string; happened: string };
 
 const VERDICT: Record<HealthVerdict, { word: string; cls: string }> = {

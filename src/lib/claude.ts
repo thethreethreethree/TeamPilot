@@ -854,6 +854,20 @@ export async function dealBriefCoach(args: { companyId?: string; systemPrompt: s
 }
 
 /** Revenue Phase 12a (0409): the account brief over an account's calls. Day-1 (controlExempt), like the deal brief. */
+/** C-AI-02: a brief on one contact from their calls. Written on demand, never stored (founder picker 2026-12-12). */
+export async function contactBriefCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
+  return call({
+    companyId: args.companyId,
+    expectJson: true,
+    maxTokens: 1500,
+    systemPrompt: args.systemPrompt,
+    userContent: args.userMessage,
+    controlExempt: true,
+    engine: "rss_contact_brief",
+    sessionId: args.sessionId,
+  });
+}
+
 export async function accountBriefCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
   return call({
     companyId: args.companyId,

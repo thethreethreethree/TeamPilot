@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Building2, Loader2, Pencil, Phone, TrendingUp, User } from "lucide-react";
 import { SubjectNotes } from "./SubjectNotes";
 import { AskCalls } from "./AskCalls";
+import { ContactBrief } from "./DealBrief";
 
 /**
  * One contact (gap C-ACCT-13; Gong's contact page): name, title, email and phone (each editable, as an event), their
@@ -202,7 +203,9 @@ export function RemoteContact({ id }: { id: string }) {
         {/* C-AI-36: Ask about this person, over the calls they were on (the account and deal Ask's box, scoped to them).
             The calls are the timeline's, so it reads only what this viewer can already open. */}
         {calls.length > 0 && (
-          <div className="lg:col-span-2 lg:row-start-2">
+          <div className="space-y-4 lg:col-span-2 lg:row-start-2">
+            {/* C-AI-02: a brief on this person from the calls they were on — written when asked, never saved. */}
+            <ContactBrief contactId={c.id} name={c.name} />
             <AskCalls
               title={`Ask about ${c.name}`}
               calls={calls}

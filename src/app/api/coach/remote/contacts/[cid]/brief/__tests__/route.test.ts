@@ -1,0 +1,86 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+/**
+ * POST /api/coach/remote/contacts/:cid/brief (Gong gap C-AI-02; founder picker 2026-12-12 "Fresh each time"). Pinned: the
+ * contact is opened through the caller's client first (unknown → 404, no AI); the brief reads the contact's newest
+ * phone/video sales calls only; the person is named to the model; a point with no line is dropped; nothing is ever
+ * written; no calls / no transcripts / suppressed / unusable say so.
+ */
+const st = vi.hoisted(() => ({
+  contact: { id: "c1", name: "Dana Diaz", title: "CFO" } as unknown,
+  links: [{ session_id: "s1" }, { session_id: "s2" }, { session_id: "s3" }] as Array<{ session_id: string }>,
+  sessions: [
+    { id: "s1", started_at: "2026-11-20T10:00:00Z", context: "phone", session_kind: "sales" },
+    { id: "s2", started_at: "2026-12-01T10:00:00Z", context: "video", session_kind: "sales" },
+    { id: "s3", started_at: "2026-12-05T10:00:00Z", context: "in_person", session_kind: "sales" },
+  ] as unknown[],
+  calls: [{ sessionId: "s2", startedAt: "2026-12-01T10:00:00Z", version: 1, lines: [{ seq: 1, speaker: "customer", text: "I sign off on budget.", atMs: 1000 }] }] as unknown,
+  loaded: [] as string[][],
+  ai: { text: "" } as { text: string; suppressed?: boolean },
+  prompts: [] as string[],
+  writes: 0,
+}));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/coach/remote/revenue/dealCalls", () => ({ loadCallsByIds: vi.fn(async (_db: unknown, ids: string[]) => (st.loaded.push(ids), st.calls)) }));
+vi.mock("@/lib/claude", () => ({ contactBriefCoach: vi.fn(async (a: { userMessage: string }) => (st.prompts.push(a.userMessage), st.ai)) }));
+vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
+const q = (table: string) => {
+  const b: Record<string, unknown> = {};
+  for (const m of ["select", "eq", "order", "limit", "in"]) b[m] = () => b;
+  b.maybeSingle = async () => ({ data: table === "contacts_current" ? st.contact : null, error: null });
+  b.then = (res: (v: unknown) => unknown) => res({ data: table === "call_contacts_current" ? st.links : table === "coaching_sessions" ? st.sessions : [], error: null });
+  for (const m of ["insert", "update", "upsert", "delete"]) b[m] = () => { st.writes++; return b; };
+  return b;
+};
+vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({ from: q }) }));
+
+import { NextRequest } from "next/server";
+import { POST } from "../route";
+const P = { params: Promise.resolve({ cid: "11111111-1111-4111-8111-111111111111" }) };
+const run = () => POST(new NextRequest("http://x/api", { method: "POST" }), P);
+const good = JSON.stringify({ standing: "Signs off on budget.", happened: [{ text: "Owns the budget.", cites: [{ call: 1, seq: 1 }] }, { text: "Uncited.", cites: [] }], risks: [], next: [] });
+beforeEach(() => {
+  st.contact = { id: "c1", name: "Dana Diaz", title: "CFO" };
+  st.links = [{ session_id: "s1" }, { session_id: "s2" }, { session_id: "s3" }];
+  st.calls = [{ sessionId: "s2", startedAt: "2026-12-01T10:00:00Z", version: 1, lines: [{ seq: 1, speaker: "customer", text: "I sign off on budget.", atMs: 1000 }] }];
+  st.loaded = [];
+  st.ai = { text: good };
+  st.prompts = [];
+  st.writes = 0;
+});
+
+describe("the contact brief", () => {
+  it("allowed: reads the newest phone/video calls, names the person, keeps only cited points, stores nothing", async () => {
+    const r = await run();
+    expect(r.status).toBe(200);
+    const j = await r.json();
+    expect(j.brief.happened.map((p: { text: string }) => p.text)).toEqual(["Owns the budget."]);
+    expect(st.loaded).toEqual([["s2", "s1"]]); // newest first; the in-person call is left out
+    expect(st.prompts[0]).toMatch(/^The person: Dana Diaz, CFO/);
+    expect(st.writes).toBe(0);
+  });
+  it("refused: a contact the caller can't open is a 404, and no AI runs", async () => {
+    st.contact = null;
+    expect((await run()).status).toBe(404);
+    expect(st.prompts).toEqual([]);
+  });
+  it("no linked call, or no transcript, is a 409 that says so — no AI", async () => {
+    st.links = [];
+    expect((await run()).status).toBe(409);
+    st.links = [{ session_id: "s1" }];
+    st.calls = [];
+    const r = await run();
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toMatch(/no transcripts/);
+    expect(st.prompts).toEqual([]);
+  });
+  it("suppressed → 409; an unusable reply → 502; neither writes", async () => {
+    st.ai = { text: "", suppressed: true };
+    expect((await run()).status).toBe(409);
+    st.ai = { text: "not json" };
+    expect((await run()).status).toBe(502);
+    expect(st.writes).toBe(0);
+  });
+});
