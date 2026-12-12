@@ -845,7 +845,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
       {!simple && d.prospect.status === "open" && d.prospect.stage_label && <StagePractice key={d.prospect.stage_label} prospectId={id} />}
       </>)}
 
-      {shown === "Warnings" && <DealWarnings risk={risk} dealId={p.id} />}
+      {shown === "Warnings" && <DealWarnings risk={risk} dealId={p.id} competitors={listed?.signals?.competitors} />}
       {shown === "Contacts" && <DealAccountContacts dealId={p.id} account={d.account ?? null} contacts={d.contacts ?? []} suggested={d.suggested === undefined ? [] : d.suggested} busy={busy} post={post} reload={() => { void load(); onChanged(); }} />}
       {shown === "Playbook" && <DealPlaybook dealId={p.id} />}
       {shown === "Brief" && (
@@ -1106,7 +1106,7 @@ function StagePractice({ prospectId }: { prospectId: string }) {
 }
 
 /** The deal panel's Warnings tab: each warning in words, with what to do about it (RISK_FIX) and how long it has been on the nightly record (R17a). */
-function DealWarnings({ risk, dealId }: { risk: ReturnType<typeof dealRisk> | null; dealId: string }) {
+function DealWarnings({ risk, dealId, competitors }: { risk: ReturnType<typeof dealRisk> | null; dealId: string; competitors?: Array<{ name: string; at: string }> }) {
   const { words: RISK_WORDS } = useRiskLimits();
   const since = useWarningSince(risk && risk.reasons.length ? dealId : null, risk?.reasons ?? []);
   if (!risk) return <p className="text-xs text-secondary">Open this deal from the pipeline list to see its warnings.</p>;
@@ -1121,6 +1121,10 @@ function DealWarnings({ risk, dealId }: { risk: ReturnType<typeof dealRisk> | nu
         {risk.reasons.map((r) => (
           <li key={r} className="rounded-lg border border-default p-2 text-xs">
             <p className="font-semibold text-primary">{RISK_WORDS[r]}</p>
+            {/* 0461: which competitors, and the last call each came up on (newest first, as the database returns them). */}
+            {r === "competitor_mentioned" && competitors?.length ? (
+              <p className="text-secondary">Named: {competitors.slice(0, 5).map((c) => `${c.name} (${new Date(c.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })})`).join(", ")}</p>
+            ) : null}
             <p className="text-secondary">{RISK_FIX[r]}</p>
             <SinceLine since={since && since !== "failed" ? since[r] : undefined} />
           </li>

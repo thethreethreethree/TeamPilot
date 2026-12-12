@@ -13,6 +13,9 @@ export type RiskReason =
   // Revenue Phase 3a (0372; Gong F20.5): raised only when the fact behind it was read (rss_deal_signals) — an absent
   // fact never raises a warning.
   | "ghosted" | "few_contacts" | "no_power" | "no_pricing" | "stalled"
+  // 0461 (gap C-DEAL-21; Gong F20.5): a competitor named on one of the deal's calls lately; the close date set before
+  // the next booked call (the call would come after the deal was meant to close).
+  | "competitor_mentioned" | "close_before_next_call"
   | "no_amount";
 export type RiskLevel = "at_risk" | "watch" | "ok";
 
@@ -24,6 +27,8 @@ export const GHOSTED_DAYS = 7; // calls kept happening, but the customer hasn't 
 export const MIN_CONTACTS = 2; // fewer people than this on a deal ...
 export const FEW_CONTACTS_AFTER_DAYS = 14; // ... once it has been open this long
 export const CLOSE_WINDOW_DAYS = 30; // "no power" and "no pricing" look at deals closing within this many days
+/** 0461: a competitor named on a deal's call within this many days is a warning. Not yet a company setting. */
+export const COMPETITOR_DAYS = 30;
 
 /**
  * A company's warning limits (R4, 0407; Gong F20.5): each is a company setting, these constants the defaults when it
@@ -60,6 +65,8 @@ export function riskWords(l: RiskLimits = DEFAULT_RISK_LIMITS): Record<RiskReaso
     no_power: "No director, VP or C-level contact active near close",
     no_pricing: "Price hasn't come up and close is near",
     stalled: "Longer in this stage than its limit",
+    competitor_mentioned: `A competitor came up on a call in the last ${COMPETITOR_DAYS} days`,
+    close_before_next_call: "Close date is before the next booked call",
     no_amount: "No deal amount",
   };
 }
@@ -79,6 +86,8 @@ export const RISK_FIX: Record<RiskReason, string> = {
   no_power: "Ask who signs off, and get them on a call before the close date.",
   no_pricing: "Bring up price on the next call, so it doesn't surprise anyone at close.",
   stalled: "Agree the step that moves it to the next stage, with a date.",
+  competitor_mentioned: "Ask what they like about the other option, and show where you differ on what matters to them.",
+  close_before_next_call: "Move the close date to after the next call, or bring the call forward.",
   no_amount: "Add the amount so the forecast counts this deal.",
 };
 
@@ -108,6 +117,8 @@ type P = {
     pricingMentioned: boolean;
     stageEnteredAt: string | null;
     contacts: Array<{ rank: "c_level" | "vp" | "director" | "manager" | "individual" | "unknown"; lastOnCall: string | null }>;
+    /** 0461: competitors named on the deal's calls, each with the last call it was named on. Undefined = not read. */
+    competitors?: Array<{ name: string; at: string }>;
   };
   /** The company's limit for the deal's current stage (0372 stall_days), when it has one. */
   stallDays?: number | null;
@@ -142,6 +153,8 @@ export function dealRisk(p: P, today: string, limits: RiskLimits = DEFAULT_RISK_
   if (p.sentiment?.last === "cooling") reasons.push("cooled");
   // The rep's own expected close date passed with the deal still open (0320).
   if (p.closeDate && p.closeDate < today) reasons.push("past_close_date");
+  // 0461: the next booked call falls after the expected close date (a passed close date is past_close_date instead).
+  else if (p.closeDate && p.nextCallDate && p.nextCallDate > p.closeDate) reasons.push("close_before_next_call");
   // Revenue Phase 3a (Gong F20.5), from rss_deal_signals.
   const sig = p.signals;
   if (sig) {
@@ -161,6 +174,7 @@ export function dealRisk(p: P, today: string, limits: RiskLimits = DEFAULT_RISK_
       if (!sig.pricingMentioned) reasons.push("no_pricing");
     }
     if (p.stallDays && sig.stageEnteredAt && daysSince(sig.stageEnteredAt) > p.stallDays) reasons.push("stalled");
+    if (sig.competitors?.some((c) => daysSince(c.at) <= COMPETITOR_DAYS)) reasons.push("competitor_mentioned");
   }
   const serious = reasons.length;
   if (p.amount === null) reasons.push("no_amount");

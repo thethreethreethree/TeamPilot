@@ -33,6 +33,22 @@ describe("dealRisk", () => {
     // One that set 60 isn't told at 44.
     expect(dealRisk(p({ lastCallAt: null, createdAt: "2026-10-10T00:00:00Z" }), TODAY, { ...DEFAULT_RISK_LIMITS, quietDays: 60 }).reasons).not.toContain("gone_quiet");
   });
+  it("close date before the next booked call (0461): a warning; not once the close date has passed (that is past_close_date)", () => {
+    expect(dealRisk(p({ closeDate: "2026-11-24", nextCallDate: "2026-11-25" }), TODAY).reasons).toEqual(["close_before_next_call"]);
+    expect(dealRisk(p({ closeDate: "2026-11-25", nextCallDate: "2026-11-25" }), TODAY).reasons).toEqual([]);
+    expect(dealRisk(p({ closeDate: "2026-11-30", nextCallDate: "2026-11-25" }), TODAY).reasons).toEqual([]);
+    expect(dealRisk(p({ closeDate: "2026-11-20", nextCallDate: "2026-11-25" }), TODAY).reasons).toEqual(["past_close_date"]);
+    expect(dealRisk(p({ closeDate: null, nextCallDate: "2026-11-25" }), TODAY).reasons).toEqual([]);
+  });
+  it("competitor mentioned (0461, C-DEAL-21): named on a call within 30 days; older, none, or not read raises nothing", () => {
+    const sig = (competitors?: Array<{ name: string; at: string }>) => ({ signals: { lastTwoWayAt: "2026-11-20T15:00:00Z", pricingMentioned: true, stageEnteredAt: null, contacts: [{ rank: "vp" as const, lastOnCall: "2026-11-20T15:00:00Z" }, { rank: "manager" as const, lastOnCall: null }], ...(competitors ? { competitors } : {}) } });
+    expect(dealRisk(p(sig([{ name: "Acme Rival", at: "2026-11-10T10:00:00Z" }])), TODAY).reasons).toEqual(["competitor_mentioned"]);
+    expect(dealRisk(p(sig([{ name: "Acme Rival", at: "2026-10-01T10:00:00Z" }])), TODAY).reasons).toEqual([]);
+    expect(dealRisk(p(sig([])), TODAY).reasons).toEqual([]);
+    expect(dealRisk(p(sig()), TODAY).reasons).toEqual([]);
+    // It is a reason like the others: with one more, the deal is at risk.
+    expect(dealRisk(p({ ...sig([{ name: "X", at: "2026-11-22T10:00:00Z" }]), nextCallDate: null }), TODAY).level).toBe("at_risk");
+  });
   it("a missing amount is shown but never makes a deal at risk on its own", () => {
     expect(dealRisk(p({ amount: null }), TODAY)).toEqual({ level: "ok", reasons: ["no_amount"] });
   });
@@ -64,7 +80,7 @@ describe("forecast", () => {
 describe("expected close date (0320)", () => {
   it("a passed close date on an open deal is a reason; today or later is not; a closed deal never", () => {
     expect(dealRisk(p({ closeDate: "2026-11-22" }), TODAY).reasons).toEqual(["past_close_date"]);
-    expect(dealRisk(p({ closeDate: TODAY }), TODAY).reasons).toEqual([]);
+    expect(dealRisk(p({ closeDate: TODAY, nextCallDate: TODAY }), TODAY).reasons).toEqual([]);
     expect(dealRisk(p({ closeDate: "2026-11-01", status: "won" }), TODAY).reasons).toEqual([]);
     expect(dealRisk(p({ closeDate: "2026-11-01", nextCallDate: null }), TODAY).level).toBe("at_risk");
   });

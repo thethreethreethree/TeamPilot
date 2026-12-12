@@ -46,7 +46,7 @@ export type ProspectRow = {
   accountName?: string | null;
   contacts?: number;
   /** Revenue Phase 3a (0372 rss_deal_signals): the facts behind Gong's warnings, for dealRisk. Open deals only. */
-  signals?: { lastTwoWayAt: string | null; pricingMentioned: boolean; stageEnteredAt: string | null; contacts: Array<{ rank: Rank; lastOnCall: string | null }> };
+  signals?: { lastTwoWayAt: string | null; pricingMentioned: boolean; stageEnteredAt: string | null; contacts: Array<{ rank: Rank; lastOnCall: string | null }>; competitors?: Array<{ name: string; at: string }> };
   /** Revenue Phase 4 (0375): when the deal last became won or lost; null while open or if never set. */
   closedAt?: string | null;
   /** The company's limit for this deal's stage (0372 stall_days), when it has one. */
@@ -194,7 +194,7 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
   // Revenue Phase 3a (0372) / 4 (0375): the facts behind Gong's warnings (used for open deals) and win/loss (contacts'
   // ranks, when a deal closed — used for closed ones), as the caller (RLS applies), for every deal. A failed read fails
   // the list: a deal shown with no warnings because its facts didn't load would read as healthy.
-  type SignalRow = { prospect_id: string; last_two_way_at: string | null; pricing_mentioned: boolean; stage_entered_at: string | null; contacts: Array<{ title: string | null; last_on_call: string | null }> | null; closed_at?: string | null };
+  type SignalRow = { prospect_id: string; last_two_way_at: string | null; pricing_mentioned: boolean; stage_entered_at: string | null; contacts: Array<{ title: string | null; last_on_call: string | null }> | null; closed_at?: string | null; competitors?: Array<{ name: unknown; at: unknown }> | null };
   const signals = new Map<string, NonNullable<ProspectRow["signals"]>>();
   const closedAt = new Map<string, string | null>();
   const openIds = rows.map((r) => String(r.id));
@@ -210,6 +210,10 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
         pricingMentioned: !!x.pricing_mentioned,
         stageEnteredAt: x.stage_entered_at,
         contacts: (x.contacts ?? []).map((c) => ({ rank: rankOf(c.title), lastOnCall: c.last_on_call })),
+        // 0461: competitors named on the deal's calls. Absent before 0461 is applied: then not read, never "none named".
+        ...(Array.isArray(x.competitors)
+          ? { competitors: x.competitors.filter((c): c is { name: string; at: string } => typeof c?.name === "string" && typeof c?.at === "string") }
+          : {}),
       });
       closedAt.set(String(x.prospect_id), x.closed_at ?? null);
     }

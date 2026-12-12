@@ -894,6 +894,43 @@ async function run() {
     })
   );
 
+  // ── CLAIM — competitors on a deal's calls, and the two new warning kinds (0461) ───────────────────
+  //
+  // rss_deal_signals.competitors reads each call's LATEST intel event (as Market does): a competitor dropped by a newer
+  // intel run must not come back. Names are case-insensitive, newest first. The nightly snapshot accepts the two new
+  // warning kinds and still refuses an unknown one.
+  results.push(
+    await claim(c, "0461: deal competitors come from each call's latest intel; snapshots accept the new warnings", async () => {
+      const id = (n) => `fc000000-0000-4000-8000-0000000004${n}`;
+      const [C, REP, S1, S2, P] = ["c1", "a1", "d1", "d2", "b1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0461 Co')`);
+      await c.query(`insert into auth.users (id) values ('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${REP}','${C}','Member','staff','active')`);
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at) values
+        ('${S1}','${C}','${REP}','phone','2026-12-01T10:00:00Z'), ('${S2}','${C}','${REP}','phone','2026-12-05T10:00:00Z')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${REP}','${REP}')`);
+      await c.query(`insert into remote_prospect_calls (prospect_id, session_id, company_id, linked_by) values ('${P}','${S1}','${C}','${REP}'),('${P}','${S2}','${C}','${REP}')`);
+      // Call 1: an older intel run named "Dropped Co"; the newer run on the same call names "Rival" only.
+      // Call 2: names "rival" (same competitor, other case) and "Second".
+      await c.query(`insert into events (company_id, kind, subject, payload, created_at) values
+        ('${C}','coach.session_intel_generated','sales_session:${S1}','{"intel":{"competitors":["Dropped Co"]}}','2026-12-01T11:00:00Z'),
+        ('${C}','coach.session_intel_generated','sales_session:${S1}','{"intel":{"competitors":["Rival"]}}','2026-12-01T12:00:00Z'),
+        ('${C}','coach.session_intel_generated','sales_session:${S2}','{"intel":{"competitors":["rival","Second","  "]}}','2026-12-05T11:00:00Z')`);
+      const got = (await c.query(`select competitors from rss_deal_signals(array['${P}']::uuid[])`)).rows[0].competitors;
+      const names = got.map((x) => x.name.toLowerCase()).sort();
+      must(JSON.stringify(names) === JSON.stringify(["rival", "second"]), `competitors ${JSON.stringify(got)}`);
+      must(got.find((x) => x.name.toLowerCase() === "rival").at.startsWith("2026-12-05"), `Rival's last mention isn't the later call: ${JSON.stringify(got)}`);
+      const refused = async (sql) => {
+        await c.query("savepoint w");
+        try { await c.query(sql); await c.query("release savepoint w"); return false; } catch { await c.query("rollback to savepoint w"); return true; }
+      };
+      const snap = (reasons, day) => `insert into deal_warning_snapshots (company_id, day, prospect_id, rep_id, level, reasons) values ('${C}','${day}','${P}','${REP}','at_risk','{${reasons}}')`;
+      must(!(await refused(snap("competitor_mentioned,close_before_next_call", "2026-12-06"))), "a snapshot with the new warnings was refused");
+      must(await refused(snap("made_up_warning", "2026-12-07")), "a snapshot with an unknown warning was accepted");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
