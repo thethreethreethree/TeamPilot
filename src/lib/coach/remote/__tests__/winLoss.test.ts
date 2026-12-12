@@ -94,3 +94,22 @@ describe("each row opens its deals, and the math as CSV (F20.10, 2026-11-27)", (
     expect(lines[2]).toBe("By x,few,1,0,1,");
   });
 });
+
+import { byLabel } from "../winLoss";
+describe("byLabel (C-DASH-10: win rate by rep or source)", () => {
+  const d = (id: string, rep: string | null, status: "open" | "won" | "lost") => ({ id, rep, status, amount: 1, callCount: 1 });
+  const ps = [
+    d("1", "Ana", "won"), d("2", "Ana", "won"), d("3", "Ana", "lost"), d("4", "Ana", "won"), d("5", "Ana", "lost"),
+    d("6", "Bo", "lost"), d("7", "Bo", "open"), d("8", null, "won"), d("9", " ", "lost"),
+  ];
+  it("one row per label among closed deals, most closed first; unlabelled last; open deals never counted", () => {
+    const rows = byLabel(ps, (p) => p.rep, "No rep");
+    expect(rows.map((r) => [r.label, r.won, r.lost])).toEqual([["Ana", 3, 2], ["Bo", 0, 1], ["No rep", 1, 1]]);
+  });
+  it("a rate only from MIN_CLOSED closed deals in the row", () => {
+    const rows = byLabel(ps, (p) => p.rep, "No rep");
+    expect(rows[0]!.winRate).toBe(0.6);
+    expect(rows[1]!.winRate).toBeNull();
+    expect(rows[0]!.ids).toEqual(["1", "2", "3", "4", "5"]);
+  });
+});

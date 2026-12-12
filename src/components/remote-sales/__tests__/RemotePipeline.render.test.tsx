@@ -98,6 +98,22 @@ describe("the pipeline", () => {
     expect(table.textContent).toContain("Past due");
   });
 
+  it("win/loss is on Forecast for managers only (founder picker 2026-12-12)", async () => {
+    const closed = [P("p2", "Won Co", "won", 900), P("p8", "Lost Co", "lost", 300)];
+    respond({ "/api/coach/remote/prospects": { ...MINE, prospects: [...MINE.prospects, closed[1]!] } });
+    render(<RemotePipeline />);
+    await screen.findByText("Pat Prospect");
+    fireEvent.click(screen.getByRole("button", { name: "Forecast" }));
+    await screen.findByRole("region", { name: "By expected close month" });
+    expect(screen.queryByText(/Win and loss by how deals ran/)).toBeNull();
+    cleanup();
+    roles.manager = true;
+    render(<RemotePipeline />);
+    await screen.findByText("Pat Prospect");
+    fireEvent.click(screen.getByRole("button", { name: "Forecast" }));
+    expect(await screen.findByText(/Win and loss by how deals ran · 1 won, 1 lost/)).toBeTruthy();
+  });
+
   it("what-if: moving a deal's date changes the months on screen and sends nothing", async () => {
     const day = (offset: number) => {
       const d = new Date();

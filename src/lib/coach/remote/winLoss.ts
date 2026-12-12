@@ -153,3 +153,21 @@ export function powerOnDeal(contacts: Array<{ rank: string }> | undefined): bool
   if (!known.length) return null;
   return known.some((c) => c.rank === "c_level" || c.rank === "vp" || c.rank === "director");
 }
+
+/**
+ * By any label of the deal (gap C-DASH-10, Gong "win rate by rep / team"): one row per label among the closed deals in
+ * view, most closed deals first; deals with no label are one row named `none`, last. Same rate rule as every row
+ * (MIN_CLOSED). Pure — the caller names the groups (a rep's name, a lead source).
+ */
+export function byLabel<T extends P>(ps: T[], labelOf: (p: T) => string | null | undefined, none: string): Band[] {
+  const c = closedDeals(ps) as T[];
+  const groups = new Map<string, T[]>();
+  const unlabelled: T[] = [];
+  for (const p of c) {
+    const l = labelOf(p)?.trim();
+    if (!l) unlabelled.push(p);
+    else groups.set(l, [...(groups.get(l) ?? []), p]);
+  }
+  const rows = [...groups.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).map(([l, xs]) => band(l, xs));
+  return unlabelled.length ? [...rows, band(none, unlabelled)] : rows;
+}

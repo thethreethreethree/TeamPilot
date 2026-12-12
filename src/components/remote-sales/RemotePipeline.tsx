@@ -4,6 +4,7 @@ import { useWarningSince, SinceLine } from "./WarningSince";
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { DealAccountContacts, type DealContact, type SuggestedContact } from "./DealAccountContacts";
 import { DealBoard } from "./DealBoard";
+import { WinLossBreakdown } from "./WinLoss";
 import { DealPlaybook } from "./DealPlaybook";
 import { DealBrief } from "./DealBrief";
 import { AskCalls } from "./AskCalls";
@@ -350,6 +351,8 @@ export function RemotePipeline() {
           )}
           <ForecastView prospects={data?.prospects ?? null} failed={failed} onOpen={goTo} />
           {data && <PipelineChanges key={whose} whose={whose} onOpen={goTo} />}
+          {/* Founder picker 2026-12-12 (C-DEAL-45, C-DASH-10): win/loss back on screen, for managers, below the forecast. */}
+          {data && isManager && <WinLossBreakdown key={`wl-${whose}`} whose={whose} prospects={data.prospects} onOpen={goTo} nameOf={(id) => (id === data.viewerId ? "You" : nameOf(id))} />}
         </>
       ) : (
         <>
