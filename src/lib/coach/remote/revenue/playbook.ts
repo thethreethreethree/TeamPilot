@@ -87,6 +87,11 @@ export function allowed(state: NoteState, action: NoteAction): boolean {
   return NEXT[state][action] !== undefined;
 }
 
+/** The state `action` moves a note to from `state`, or null when it isn't allowed. AI fields (0470) use the same rules. */
+export function nextState(state: NoteState, action: NoteAction): NoteState | null {
+  return NEXT[state][action] ?? null;
+}
+
 export type NoteEvent = { element: number; action: NoteAction; note: string | null; ai: AiRead | null; actorId: string; at: string };
 export type NoteView = { element: number; state: NoteState; note: string | null; ai: AiRead | null; validatedBy: string | null; at: string | null };
 

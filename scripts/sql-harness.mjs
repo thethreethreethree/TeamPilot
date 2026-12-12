@@ -1359,6 +1359,88 @@ async function run() {
     })
   );
 
+  // ── CLAIM — AI fields on deals (0470) ───────────────────────────────────────────────────────────────────────
+  //
+  // C-AI-09: only a manager sets the company's fields, and only in shape; a person writes a value only for a field on
+  // the list now, in its type, on a deal they can see; the AI's answer is service-only; values are append-only; an
+  // erasure rename blanks text values and cites but keeps a yes/no; a person's look-alike rename blanks nothing.
+  results.push(
+    await claim(c, "0470: AI fields — manager-set list in shape; typed values on visible deals only; AI answers service-only; append-only; erasure blanks the words", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000009${n}`;
+      const [C, C2, MGR, REP, PEER, OUT, P, S] = ["c1", "c2", "a1", "a2", "a3", "a4", "d1", "b1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0470 Co'), ('${C2}','Claim 0470 Other')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'),('${REP}'),('${PEER}'),('${OUT}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status, manager_id) values
+        ('${MGR}','${C}','Member','admin','active',null), ('${REP}','${C}','Member','staff','active','${MGR}'),
+        ('${PEER}','${C}','Member','staff','active',null), ('${OUT}','${C2}','Member','staff','active',null)`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${REP}','${REP}')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const as = async (u) => {
+        await c.query(`set local role authenticated`);
+        await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      };
+      const FIELDS = [
+        { id: "budget", name: "Budget", question: "Has budget been confirmed?", type: "yes_no" },
+        { id: "size", name: "Size", question: "How big is the team?", type: "choice", options: ["Small", "Large"] },
+        { id: "pain", name: "Pain", question: "What hurts?", type: "text" },
+      ];
+      const set = (u, fields) => `insert into deal_ai_field_sets (company_id, fields, actor_id) values ('${C}', '${JSON.stringify(fields).replace(/'/g, "''")}'::jsonb, '${u}')`;
+      await as(REP);
+      must(await refused(set(REP, FIELDS)), "a rep set the company's AI fields");
+      await as(MGR);
+      for (const [bad, why] of [
+        [[...FIELDS, FIELDS[0]], "two fields with one id"],
+        [[{ ...FIELDS[1], options: undefined }], "a choice with no choices"],
+        [[{ ...FIELDS[0], options: ["a", "b"] }], "choices on a yes/no"],
+        [[{ ...FIELDS[1], options: ["A", "a"] }], "a choice listed twice"],
+        [[{ ...FIELDS[0], id: "Bad Id" }], "an id that isn't a slug"],
+        [[{ ...FIELDS[0], color: "red" }], "an unknown key"],
+        [[{ ...FIELDS[0], type: "money" }], "an unknown type"],
+        [Array.from({ length: 11 }, (_, i) => ({ ...FIELDS[0], id: `f${i}` })), "eleven fields"],
+      ]) must(await refused(set(MGR, bad)), `a field list with ${why} was accepted`);
+      must(!(await refused(set(MGR, FIELDS))), "a manager couldn't set the company's AI fields");
+      const put = (u, field, type, action, value) => `insert into deal_ai_field_values (company_id, prospect_id, field_id, field_type, action, value, actor_id) values ('${C}','${P}','${field}','${type}','${action}',${value === null ? "null" : `'${JSON.stringify(value)}'::jsonb`},'${u}')`;
+      await as(REP);
+      must(!(await refused(put(REP, "budget", "yes_no", "write", { yes: true }))), "the deal's rep couldn't set a value");
+      must(await refused(put(REP, "budget", "text", "write", { text: "yes" })), "a value of another type than the field has now was accepted");
+      must(await refused(put(REP, "gone", "text", "write", { text: "x" })), "a value for a field not on the list was accepted");
+      must(await refused(put(REP, "budget", "yes_no", "write", { yes: "maybe" })), "a yes/no that isn't a boolean was accepted");
+      must(await refused(put(REP, "size", "choice", "write", { choice: "Small", extra: 1 })), "a value with an extra key was accepted");
+      must(await refused(put(REP, "pain", "text", "ai_suggest", { text: "x" })), "a signed-in user wrote the AI's answer");
+      must(!(await refused(put(REP, "budget", "yes_no", "validate", null))), "the deal's rep couldn't validate");
+      await c.query(`update deal_ai_field_values set value = '{"yes": false}' where prospect_id = '${P}'`);
+      await c.query(`reset role`);
+      const kept = (await c.query(`select value from deal_ai_field_values where prospect_id = '${P}' and action = 'write'`)).rows[0];
+      must(kept?.value?.yes === true, "a value was updated in place");
+      const seen = async (u) => { await as(u); const n = (await c.query(`select count(*)::int n from deal_ai_field_values where prospect_id = '${P}'`)).rows[0].n; await c.query(`reset role`); return n; };
+      must((await seen(REP)) === 2 && (await seen(MGR)) === 2, "the rep or their manager can't read the deal's values");
+      must((await seen(PEER)) === 0 && (await seen(OUT)) === 0, "someone who can't see the deal read its values");
+      await as(PEER);
+      must(await refused(put(PEER, "budget", "yes_no", "write", { yes: false })), "someone who can't see the deal wrote a value");
+      await c.query(`reset role`);
+      // Erasure: the AI's text answer with cites, as the route writes it (service role).
+      await c.query(`insert into deal_ai_field_values (company_id, prospect_id, field_id, field_type, action, value, cites, actor_id) values
+        ('${C}','${P}','pain','text','ai_suggest','{"text":"Betty says the old tool loses orders"}','[{"sessionId":"${S}","seq":3}]','${REP}')`);
+      await c.query(`insert into remote_prospect_events (prospect_id, company_id, kind, value, actor_id) values ('${P}','${C}','name','{"text":"(erased on request)"}','${REP}')`);
+      const before = (await c.query(`select value, cites from deal_ai_field_values where field_id = 'pain' and prospect_id = '${P}'`)).rows[0];
+      must(before.value.text.startsWith("Betty") && before.cites.length === 1, "a person's look-alike rename blanked an answer");
+      await c.query(`select set_config('rss.erasure', 'on', true)`);
+      await c.query(`insert into remote_prospect_events (prospect_id, company_id, kind, value, actor_id) values ('${P}','${C}','name','{"text":"(erased on request)"}','${REP}')`);
+      await c.query(`select set_config('rss.erasure', '', true)`);
+      const after = (await c.query(`select value, cites from deal_ai_field_values where field_id = 'pain' and prospect_id = '${P}'`)).rows[0];
+      must(after.value.text === "[erased]" && after.cites.length === 0, `erasure didn't blank the text answer and its cites: ${JSON.stringify(after)}`);
+      const yes = (await c.query(`select value from deal_ai_field_values where field_id = 'budget' and action = 'write' and prospect_id = '${P}'`)).rows[0];
+      must(yes.value.yes === true, "erasure blanked a yes/no, which isn't the customer's words");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

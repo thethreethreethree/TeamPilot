@@ -97,6 +97,33 @@ describe("loadDealRecord", () => {
   });
 });
 
+describe("loadDealRecord — AI fields (0470)", () => {
+  const withFields = (): Record<string, Res> => ({
+    ...base(),
+    deal_ai_fields_current: { data: { fields: [{ id: "budget", name: "Budget", question: "?", type: "yes_no" }, { id: "pain", name: "Pain", question: "?", type: "text" }] }, error: null },
+    deal_ai_field_values: {
+      data: [
+        { field_id: "budget", field_type: "yes_no", action: "write", value: { yes: true }, actor_id: "u1", created_at: "x" },
+        { field_id: "budget", field_type: "yes_no", action: "validate", value: null, actor_id: "u1", created_at: "x" },
+        { field_id: "pain", field_type: "text", action: "ai_suggest", value: { text: "Orders get lost" }, actor_id: "u1", created_at: "x" },
+      ],
+      error: null,
+    },
+  });
+  it("allowed: a person's value is given, the AI's own answer is not", async () => {
+    const text = ((await loadDealRecord(fakeDb(withFields()) as never, "p1")) as { text: string }).text;
+    expect(text).toContain("- Budget (validated): Yes");
+    expect(text).not.toContain("Orders get lost");
+  });
+  it("refused: a failed read is failed; no list (or no table) leaves the section out", async () => {
+    for (const t of ["deal_ai_fields_current", "deal_ai_field_values"]) {
+      expect(await loadDealRecord(fakeDb({ ...withFields(), [t]: { data: null, error: { code: "XX000", message: "boom" } } }) as never, "p1"), t).toBe("failed");
+    }
+    const r = await loadDealRecord(fakeDb({ ...withFields(), deal_ai_fields_current: { data: null, error: { code: "42P01" } } }) as never, "p1");
+    expect((r as { text: string }).text).not.toContain("AI fields");
+  });
+});
+
 describe("accountRecordText (R25b)", () => {
   const deals = [
     { id: "d1", name: "Denver backup", status: "open", stage_label: "Proposal", amount: 18000, close_date: "2027-01-20", next_call_date: null },

@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fieldChanges, valueWord, type HistoryEvent } from "./fieldHistory";
 import { AccountReadError, accountDetail, type TimelineItem } from "./accounts";
 import { replayNotes, type Element, type NoteEvent } from "./playbook";
+import { replayFields, valueWord as fieldValueWord, type AiField, type FieldEvent } from "./aiFields";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
@@ -13,7 +14,8 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
  *     are stored, so none can be given);
  *   - its to-dos;
  *   - the notes people wrote on the deal's playbook (a person's note only; the AI's own earlier reads are left out, so
- *     the coach never cites itself as evidence).
+ *     the coach never cites itself as evidence);
+ *   - the deal's AI fields as people set them (0470; again a person's value only, never the AI's own answer).
  * Returns "hidden" when the asker's client can't see the deal (a split co-owner reads the deal panel through the
  * service-role fallback; Ask then answers from the calls and says the record wasn't included) and "failed" on any read
  * error — never a partial record presented as the whole.
@@ -27,6 +29,7 @@ export type RecordInput = {
   activities: Array<{ kind: string; occurred_at: string; source: string }>; // newest first
   todos: Array<{ title: string; status: string | null; due_date: string | null }>;
   notes: Array<{ element: string; note: string; validated: boolean }>;
+  fields?: Array<{ name: string; value: string; validated: boolean }>;
 };
 
 const day = (iso: string) => iso.slice(0, 10);
@@ -59,6 +62,11 @@ export function dealRecordText(r: RecordInput): string {
   out.push("", "Playbook notes written by the team (a teammate's note, not the customer's words):");
   if (!r.notes.length) out.push("- none");
   for (const x of r.notes) out.push(`- ${x.element}${x.validated ? " (validated)" : ""}: ${clip(x.note, 1000)}`);
+  if (r.fields) {
+    out.push("", "The team's AI fields as people set them (a teammate's value, not the customer's words):");
+    if (!r.fields.length) out.push("- none set");
+    for (const x of r.fields) out.push(`- ${x.name}${x.validated ? " (validated)" : ""}: ${clip(x.value, 500)}`);
+  }
   return out.join("\n");
 }
 
@@ -69,15 +77,17 @@ export async function loadDealRecord(db: Db, pid: string): Promise<{ text: strin
     const now = await db.from("remote_prospects_current").select("name, status, stage_label, amount, close_date, next_call_date").eq("id", pid).maybeSingle();
     if (now.error) return "failed";
     if (!now.data) return "hidden";
-    const [ev, acts, links, pb] = await Promise.all([
+    const [ev, acts, links, pb, fs] = await Promise.all([
       db.from("remote_prospect_events_now").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(RECORD_LIMITS.changes),
       db.from("deal_activities").select("kind, occurred_at, source").eq("prospect_id", pid).order("occurred_at", { ascending: false }).order("id", { ascending: false }).limit(RECORD_LIMITS.activities),
       db.from("remote_prospect_tasks").select("task_id").eq("prospect_id", pid).order("id", { ascending: false }).limit(RECORD_LIMITS.todos),
       db.from("deal_playbook_current").select("id, elements").maybeSingle(),
+      db.from("deal_ai_fields_current").select("fields").maybeSingle(),
     ]);
     if (ev.error || acts.error || links.error) return "failed";
     // No playbook chosen (or the table not there yet) is "no notes"; any other failure is a failure.
     if (pb.error && !["PGRST205", "42P01"].includes(String(pb.error.code))) return "failed";
+    if (fs.error && !["PGRST205", "42P01"].includes(String(fs.error.code))) return "failed";
     const taskIds = ((links.data ?? []) as Array<{ task_id: string }>).map((l) => l.task_id);
     const tasks = taskIds.length ? await db.from("tasks").select("title, status, due_date").in("id", taskIds).is("deleted_at", null) : { data: [], error: null };
     if (tasks.error) return "failed";
@@ -96,12 +106,27 @@ export async function loadDealRecord(db: Db, pid: string): Promise<{ text: strin
         .filter((v) => v.note)
         .map((v) => ({ element: elements[v.element]?.name ?? `Element ${v.element + 1}`, note: v.note!, validated: v.state === "validated" }));
     }
+    let fields: RecordInput["fields"];
+    if (fs.data) {
+      const list = ((fs.data as { fields: AiField[] }).fields ?? []) as AiField[];
+      const fe = await fetchAllPagedResult<{ field_id: string; field_type: FieldEvent["fieldType"]; action: FieldEvent["action"]; value: FieldEvent["value"]; actor_id: string; created_at: string }>(
+        (f, t) => db.from("deal_ai_field_values").select("field_id, field_type, action, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: true }).range(f, t),
+        { label: "deal AI field values", maxRows: 20_000 },
+      );
+      if (fe.error) return "failed";
+      const events: FieldEvent[] = (fe.data ?? []).map((e) => ({ fieldId: e.field_id, fieldType: e.field_type, action: e.action, value: e.value, cites: null, actorId: e.actor_id, at: e.created_at }));
+      fields = replayFields(events, list)
+        .map((v, i) => ({ v, f: list[i]! }))
+        .filter(({ v }) => v.value)
+        .map(({ v, f }) => ({ name: f.name, value: fieldValueWord(v.value), validated: v.state === "validated" }));
+    }
     const text = dealRecordText({
       now: now.data as DealNow,
       events: (ev.data ?? []) as HistoryEvent[],
       activities: (acts.data ?? []) as RecordInput["activities"],
       todos: (tasks.data ?? []) as RecordInput["todos"],
       notes,
+      fields,
     });
     return { text };
   } catch {

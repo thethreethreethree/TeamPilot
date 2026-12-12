@@ -1,0 +1,116 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+/**
+ * /api/coach/remote/prospects/:pid/ai-fields (0470; C-AI-09). Pinned: a person's value is stored in the field's type
+ * through the caller's client (a choice off the list or a value that doesn't fit is a 400); the replay decides what a
+ * value may do (validate needs a set value); a field off the list is a 400; the policy's refusal is a 403 in words;
+ * fill reads the deal's calls through the caller's client and maps every run result; an AI answer citing a call
+ * hidden from the reader is left out; a failed read is a 500, never an empty list.
+ */
+const st = vi.hoisted(() => ({
+  deal: { id: "d1", rep_id: "rep-1", company_id: "co1" } as unknown,
+  set: { fields: [{ id: "budget", name: "Budget", question: "q", type: "yes_no" }, { id: "size", name: "Size", question: "q", type: "choice", options: ["Small", "Large"] }] } as unknown,
+  setError: null as unknown,
+  events: [] as unknown[] | null,
+  hidden: new Set<string>(),
+  inserts: [] as unknown[],
+  insertError: null as { code?: string; message: string } | null,
+  dc: { linked: true, calls: [{ sessionId: "s1", startedAt: "x", lines: [] }] } as unknown,
+  fill: { found: 1, of: 2, calls: 1 } as unknown,
+  fillArgs: null as unknown,
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1", isAdmin: false })) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({ admin: true })) }));
+vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async () => st.hidden) }));
+vi.mock("@/lib/coach/remote/revenue/dealCalls", () => ({ loadDealCalls: vi.fn(async () => st.dc) }));
+vi.mock("@/lib/coach/remote/revenue/aiFieldsRun", () => ({
+  readFieldEvents: vi.fn(async () => st.events),
+  fillAiFields: vi.fn(async (_db: unknown, a: unknown) => ((st.fillArgs = a), st.fill)),
+}));
+vi.mock("@/lib/api/callerScopedDb", () => ({
+  callerScopedDb: () => ({
+    from: (table: string) => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "in", "order", "limit"]) q[m] = () => q;
+      q.maybeSingle = async () => (table === "remote_prospects_current" ? { data: st.deal, error: null } : table === "deal_ai_fields_current" ? { data: st.setError ? null : st.set, error: st.setError } : { data: null, error: null });
+      q.insert = async (row: unknown) => (st.inserts.push(row), { error: st.insertError });
+      return q;
+    },
+    rpc: async () => ({ data: false, error: null }),
+  }),
+}));
+import { GET, POST } from "../route";
+
+const PID = "11111111-1111-4111-8111-111111111111";
+const req = (method: string, body?: unknown) => new Request(`http://x/api/coach/remote/prospects/${PID}/ai-fields`, { method, ...(body ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {}) }) as never;
+const ctx = { params: Promise.resolve({ pid: PID }) };
+const post = (b: unknown) => POST(req("POST", b), ctx);
+const ev = (field_id: string, field_type: string, action: string, value: unknown = null, cites: unknown = null) => ({ fieldId: field_id, fieldType: field_type, action, value, cites, actorId: "rep-1", at: "x" });
+beforeEach(() => {
+  st.deal = { id: "d1", rep_id: "rep-1", company_id: "co1" };
+  st.set = { fields: [{ id: "budget", name: "Budget", question: "q", type: "yes_no" }, { id: "size", name: "Size", question: "q", type: "choice", options: ["Small", "Large"] }] };
+  st.setError = null;
+  st.events = [];
+  st.hidden = new Set();
+  st.inserts = [];
+  st.insertError = null;
+  st.dc = { linked: true, calls: [{ sessionId: "s1", startedAt: "x", lines: [] }] };
+  st.fill = { found: 1, of: 2, calls: 1 };
+  st.fillArgs = null;
+});
+
+describe("deal AI fields", () => {
+  it("GET: the fields, each value, and the validate button for the deal's rep; a hidden call's answer is left out", async () => {
+    st.events = [ev("budget", "yes_no", "ai_suggest", { yes: true }, [{ sessionId: "hid", seq: 1 }]), ev("size", "choice", "write", { choice: "Large" })];
+    st.hidden = new Set(["hid"]);
+    const j = await (await GET(req("GET"), ctx)).json();
+    expect(j.canValidate).toBe(true);
+    expect(j.values[0]).toMatchObject({ fieldId: "budget", state: "ai_found", ai: null });
+    expect(j.values[1]).toMatchObject({ fieldId: "size", state: "noted", value: { choice: "Large" } });
+  });
+  it("GET: a failed read is a 500; before 0470 it says unavailable", async () => {
+    st.events = null;
+    expect((await GET(req("GET"), ctx)).status).toBe(500);
+    st.events = [];
+    st.setError = { code: "42P01", message: "missing" };
+    expect(await (await GET(req("GET"), ctx)).json()).toEqual({ available: false });
+  });
+  it("write: stored in the field's type, through the caller's client", async () => {
+    expect((await post({ action: "write", fieldId: "size", value: "large" })).status).toBe(200);
+    expect(st.inserts).toEqual([{ company_id: "co1", prospect_id: PID, field_id: "size", field_type: "choice", action: "write", value: { choice: "Large" }, actor_id: "rep-1" }]);
+  });
+  it("write: a choice off the list or a value that doesn't fit is a 400; a field off the list is a 400", async () => {
+    expect((await post({ action: "write", fieldId: "size", value: "Medium" })).status).toBe(400);
+    expect((await post({ action: "write", fieldId: "budget", value: "perhaps" })).status).toBe(400);
+    expect((await post({ action: "write", fieldId: "gone", value: "x" })).status).toBe(400);
+    expect(st.inserts).toEqual([]);
+  });
+  it("validate needs a set value (409); the policy's refusal is a 403", async () => {
+    expect((await post({ action: "validate", fieldId: "budget" })).status).toBe(409);
+    st.events = [ev("budget", "yes_no", "write", { yes: true })];
+    st.insertError = { code: "42501", message: "rls" };
+    const r = await post({ action: "validate", fieldId: "budget" });
+    expect(r.status).toBe(403);
+    expect((await r.json()).error).toMatch(/rep or their manager/);
+  });
+  it("fill: runs on the calls the caller can open and maps every result", async () => {
+    expect(await (await post({ action: "fill" })).json()).toEqual({ ok: true, found: 1, of: 2, calls: 1 });
+    expect(st.fillArgs).toMatchObject({ companyId: "co1", prospectId: PID, actorId: "rep-1" });
+    for (const [res, code] of [["suppressed", 409], ["unusable", 502], ["no_fields", 409], ["failed", 500]] as const) {
+      st.fill = res;
+      expect((await post({ action: "fill" })).status).toBe(code);
+    }
+    st.dc = { linked: false, calls: [] };
+    expect((await post({ action: "fill" })).status).toBe(409);
+    st.dc = "failed";
+    expect((await post({ action: "fill" })).status).toBe(500);
+  });
+  it("no list yet: GET says so; a write is a 409", async () => {
+    st.set = null;
+    expect(await (await GET(req("GET"), ctx)).json()).toEqual({ available: true, fields: null, values: [] });
+    expect((await post({ action: "write", fieldId: "budget", value: true })).status).toBe(409);
+  });
+});

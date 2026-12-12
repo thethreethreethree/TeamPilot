@@ -795,6 +795,23 @@ export async function customBriefCoach(args: { companyId?: string; systemPrompt:
  * Revenue Phase 3b (0373; Gong F20.7 AI Deal Reviewer): evidence for each playbook element from a deal's calls, run on
  * click only like a brief (controlExempt, the brief's precedent). Every answer must cite lines (playbook.parseReview).
  */
+/**
+ * C-AI-09 (0470): the company's own AI fields, answered from a deal's calls, each answer resting on cited lines. Day-1
+ * (controlExempt) like the deal review it sits beside: a read of the calls, written as evidence for the rep to confirm.
+ */
+export async function aiFieldsCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
+  return call({
+    companyId: args.companyId,
+    expectJson: true,
+    maxTokens: 2000,
+    systemPrompt: args.systemPrompt,
+    userContent: args.userMessage,
+    controlExempt: true,
+    engine: "rss_deal_fields",
+    sessionId: args.sessionId,
+  });
+}
+
 export async function dealReviewCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
   return call({
     companyId: args.companyId,
@@ -853,7 +870,6 @@ export async function dealBriefCoach(args: { companyId?: string; systemPrompt: s
   });
 }
 
-/** Revenue Phase 12a (0409): the account brief over an account's calls. Day-1 (controlExempt), like the deal brief. */
 /** C-AI-02: a brief on one contact from their calls. Written on demand, never stored (founder picker 2026-12-12). */
 export async function contactBriefCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
   return call({
@@ -868,6 +884,7 @@ export async function contactBriefCoach(args: { companyId?: string; systemPrompt
   });
 }
 
+/** Revenue Phase 12a (0409): the account brief over an account's calls. Day-1 (controlExempt), like the deal brief. */
 export async function accountBriefCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
   return call({
     companyId: args.companyId,

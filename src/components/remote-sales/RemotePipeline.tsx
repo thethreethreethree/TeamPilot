@@ -6,6 +6,7 @@ import { DealAccountContacts, type DealContact, type SuggestedContact } from "./
 import { DealBoard } from "./DealBoard";
 import { WinLossBreakdown } from "./WinLoss";
 import { DealPlaybook } from "./DealPlaybook";
+import { DealAiFields } from "./DealAiFields";
 import { DealBrief } from "./DealBrief";
 import { AskCalls } from "./AskCalls";
 import { fieldChanges, type HistoryEvent } from "@/lib/coach/remote/revenue/fieldHistory";
@@ -904,7 +905,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
       {shown === "Contacts" && <DealAccountContacts dealId={p.id} account={d.account ?? null} contacts={d.contacts ?? []} suggested={d.suggested === undefined ? [] : d.suggested} busy={busy} post={post} reload={() => { void load(); onChanged(); }} />}
       {/* 0464 (C-DEAL-09): free-text notes on the deal, newest first. */}
       {shown === "Notes" && <SubjectNotes subject="deal" id={p.id} />}
-      {shown === "Playbook" && <DealPlaybook dealId={p.id} />}
+      {shown === "Playbook" && <div className="space-y-4"><DealPlaybook dealId={p.id} /><DealAiFields dealId={p.id} /></div>}
       {shown === "Brief" && (
         <>
           <DealBrief

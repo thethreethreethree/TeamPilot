@@ -2,7 +2,8 @@
 
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, BookOpen, Bookmark, Plus, Settings2, Trash2, X } from "lucide-react";
+import { AlertCircle, BookOpen, Bookmark, Plus, Settings2, Sparkles, Trash2, X } from "lucide-react";
+import { AiFieldsEditor } from "@/components/remote-sales/AiFieldsEditor";
 import { parseElements, type Element } from "@/lib/coach/remote/revenue/playbook";
 import { BOARD_COLUMNS, BOARD_RECIPES, BOARD_SORTS, COLUMN_WORDS, SORT_WORDS, sameFilters, byStage, filterDeals, rollUp, sortDeals, visibleColumns, type BoardColumn, type BoardDeal, type BoardFilters, type ClosePeriod, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
 import { dealRisk } from "@/lib/coach/remote/dealRisk";
@@ -76,6 +77,7 @@ export function DealBoard({
   const [viewName, setViewName] = useState("");
   const [editStages, setEditStages] = useState(false);
   const [editPlaybook, setEditPlaybook] = useState(false);
+  const [editAiFields, setEditAiFields] = useState(false);
   const [editLimits, setEditLimits] = useState(false);
   const [editCategories, setEditCategories] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -262,6 +264,9 @@ export function DealBoard({
             <button type="button" onClick={() => setEditPlaybook((v) => !v)} className="inline-flex items-center gap-1 text-secondary hover:text-primary">
               <BookOpen className="h-3.5 w-3.5" aria-hidden /> Playbook
             </button>
+            <button type="button" onClick={() => setEditAiFields((v) => !v)} className="inline-flex items-center gap-1 text-secondary hover:text-primary">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden /> AI fields
+            </button>
             <button type="button" onClick={() => setEditStages((v) => !v)} className="inline-flex items-center gap-1 text-secondary hover:text-primary">
               <Settings2 className="h-3.5 w-3.5" aria-hidden /> Stages
             </button>
@@ -276,6 +281,7 @@ export function DealBoard({
       </div>
       {msg && <p className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
       {editPlaybook && canEditStages && <PlaybookPicker onSaved={() => { setEditPlaybook(false); onStagesSaved(); }} />}
+      {editAiFields && canEditStages && <AiFieldsEditor onSaved={() => setEditAiFields(false)} />}
       {editLimits && canEditStages && <WarningLimitsEditor onSaved={() => { setEditLimits(false); window.location.reload(); }} />}
       {editCategories && canEditStages && <CategoriesEditor categories={categories} onSaved={() => { setEditCategories(false); window.dispatchEvent(new Event(CATEGORIES_CHANGED)); }} />}
       {editStages && canEditStages && <StagesEditor stages={stages} onSaved={() => { setEditStages(false); onStagesSaved(); }} />}
