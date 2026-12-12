@@ -14,6 +14,7 @@ const st = vi.hoisted(() => ({
   hidden: false as boolean | null,
   seeable: true as boolean | null,
   notified: [] as Array<Record<string, unknown>>,
+  callCompany: "co1",
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep1", companyId: "co1" })) }));
@@ -35,7 +36,12 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq"]) q[m] = () => q;
-      q.maybeSingle = async () => ({ data: table === "pitch_scores" ? { id: "p1", company_id: "co1", rep_id: "rep1", session_id: "s1" } : { full_name: "Robin Rep" }, error: null });
+      q.maybeSingle = async () => ({
+        data: table === "pitch_scores" ? { id: "p1", company_id: "co1", rep_id: "rep1", session_id: "s1" }
+          : table === "coaching_sessions" ? { id: "s1", company_id: st.callCompany, agent_id: "rep7" }
+          : { full_name: "Robin Rep" },
+        error: null,
+      });
       q.then = (r: (v: unknown) => unknown) => r({ data: st.mentions, error: null });
       return q;
     },
@@ -61,6 +67,27 @@ beforeEach(() => {
   st.hidden = false;
   st.seeable = true;
   st.notified = [];
+  st.callCompany = "co1";
+});
+
+describe("a reply on a call with no score (0468)", () => {
+  const CALL_ROOT = "33333333-3333-4333-8333-333333333333";
+  beforeEach(() => {
+    st.comments.set(CALL_ROOT, { id: CALL_ROOT, pitch_id: null, session_id: "s1", parent_id: null, author_id: "mgr1", visibility: "everyone", timestamp_s: 42 });
+  });
+  it("allowed: the reply is written, the starter told, about the call's owner, with no score id", async () => {
+    expect((await post({ commentId: CALL_ROOT, body: "On it" })).status).toBe(200);
+    expect(st.rpc[0]).toMatchObject({ p_parent: CALL_ROOT });
+    expect(st.notified[0]).toMatchObject({ recipientId: "mgr1", repId: "rep7", sessionId: "s1", payload: { pitch_id: null, reply: true } });
+  });
+  it("refused: a hidden call, or a call in another company, is a 404 and nothing is written", async () => {
+    st.hidden = true;
+    expect((await post({ commentId: CALL_ROOT, body: "x" })).status).toBe(404);
+    st.hidden = false;
+    st.callCompany = "co2";
+    expect((await post({ commentId: CALL_ROOT, body: "x" })).status).toBe(404);
+    expect(st.rpc).toEqual([]);
+  });
 });
 
 describe("comment reply", () => {

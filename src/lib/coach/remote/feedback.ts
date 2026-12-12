@@ -227,6 +227,28 @@ export async function loadCoachingEvents(
   );
   if (mErr) throw new FeedbackReadError(`feedback mark read failed: ${mErr.message}`);
   out.push(...inPersonEvents(marks ?? []));
+
+  // 0468 (C-CI-28): a comment on a call with no score names the call alone. Its rep is the call's owner. Counted like a
+  // scored call's comment below; a comment with a score is read there, never twice (pitch_id is null here).
+  const { data: callComments, error: ccErr } = await fetchAllPagedResult<{ id: string; pitch_id: string | null; session_id: string; author_id: string; sent_to_rep: boolean; created_at: string }>(
+    (f, t) => admin.from("recording_comments").select("id, pitch_id, session_id, author_id, sent_to_rep, created_at").eq("company_id", companyId).in("session_id", [...sessionIds]).is("pitch_id", null).order("id").range(f, t),
+    { label: "call comments" },
+  );
+  if (ccErr) throw new FeedbackReadError(`call comment read failed: ${ccErr.message}`);
+  const callRows = uniqueById(callComments).filter((c) => !c.pitch_id); // the query's own filter, held here too
+  if (callRows.length) {
+    const callIds = [...new Set(callRows.map((c) => String(c.session_id)))];
+    const { data: calls, error: sErr } = await admin.from("coaching_sessions").select("id, agent_id").eq("company_id", companyId).in("id", callIds);
+    if (sErr) throw new FeedbackReadError(`call read failed: ${sErr.message}`);
+    const owner = new Map(((calls ?? []) as Array<{ id: string; agent_id: string }>).map((s) => [String(s.id), String(s.agent_id)]));
+    const callRemoved = await removedComments(admin, companyId, callRows.map((c) => String(c.id)));
+    for (const c of callRows) {
+      if (callRemoved.has(String(c.id))) continue;
+      const repId = owner.get(String(c.session_id));
+      if (!repId) continue;
+      out.push(commentEvent({ managerId: String(c.author_id), repId, at: new Date(c.created_at), sessionId: String(c.session_id) }, c.sent_to_rep));
+    }
+  }
   if (pitchIds.length === 0) return out;
 
   // Paged by the unique id (Phase 14a review of the reads): 150 calls' comments can pass PostgREST's 1000.
@@ -238,35 +260,12 @@ export async function loadCoachingEvents(
   // A comment its author REMOVED (0333) no longer reaches the rep, so it is not feedback given and doesn't answer a
   // request (review 2026-11-25). Its latest revision decides; an edit still counts.
   const commentRows = uniqueById(comments);
-  const removed = new Set<string>();
-  if (commentRows.length) {
-    const revs: Array<{ id: number; comment_id: string; removed: boolean }> = [];
-    const cids = commentRows.map((c) => String(c.id));
-    for (let i = 0; i < cids.length; i += 150) {
-      const r = await fetchAllPagedResult<{ id: number; comment_id: string; removed: boolean }>(
-        (f, t) => admin.from("recording_comment_revisions").select("id, comment_id, removed").eq("company_id", companyId).in("comment_id", cids.slice(i, i + 150)).order("id").range(f, t),
-        { label: "comment revisions" },
-      );
-      if (r.error) throw new FeedbackReadError(`comment revision read failed: ${r.error.message}`);
-      revs.push(...(r.data ?? []));
-    }
-    const latest = new Map<string, { id: number; removed: boolean }>();
-    for (const r of (revs ?? []) as Array<{ id: number; comment_id: string; removed: boolean }>) {
-      const had = latest.get(String(r.comment_id));
-      if (!had || Number(r.id) > had.id) latest.set(String(r.comment_id), { id: Number(r.id), removed: r.removed === true });
-    }
-    for (const [id, l] of latest) if (l.removed) removed.add(id);
-  }
+  const removed = await removedComments(admin, companyId, commentRows.map((c) => String(c.id)));
   for (const c of commentRows) {
     if (removed.has(String(c.id))) continue;
     const p = bySession.get(String(c.pitch_id));
     if (!p) continue;
-    const base = { managerId: String(c.author_id), repId: p.repId, at: new Date(c.created_at), sessionId: p.sessionId };
-    out.push(
-      base.managerId === p.repId
-        ? { kind: "own_session_action", ...base }
-        : { kind: c.sent_to_rep ? "comment_sent_to_rep" : "comment_draft", ...base },
-    );
+    out.push(commentEvent({ managerId: String(c.author_id), repId: p.repId, at: new Date(c.created_at), sessionId: p.sessionId }, c.sent_to_rep));
   }
 
   const { data: overrides, error: oErr } = await fetchAllPagedResult<{ id: string; pitch_id: string; actor_id: string; created_at: string }>(
@@ -418,4 +417,34 @@ export function feedbackTotals(events: CoachingEvent[], fromIso: string, toIso: 
   }
   const sizes = (m: Record<string, Set<string>>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.size]));
   return { feedbackGiven, callsWithFeedback: sizes(feedbackCalls), callsWithComments: sizes(commentCalls), callsScoreChanged: sizes(scoreCalls), callsInPerson: sizes(inPersonCalls) };
+}
+
+/** The comments among `cids` whose latest revision removed them (0333). Paged; throws FeedbackReadError on a failed read. */
+async function removedComments(admin: SupabaseClient, companyId: string, cids: readonly string[]): Promise<Set<string>> {
+  const removed = new Set<string>();
+  if (cids.length) {
+    const revs: Array<{ id: number; comment_id: string; removed: boolean }> = [];
+    for (let i = 0; i < cids.length; i += 150) {
+      const r = await fetchAllPagedResult<{ id: number; comment_id: string; removed: boolean }>(
+        (f, t) => admin.from("recording_comment_revisions").select("id, comment_id, removed").eq("company_id", companyId).in("comment_id", cids.slice(i, i + 150)).order("id").range(f, t),
+        { label: "comment revisions" },
+      );
+      if (r.error) throw new FeedbackReadError(`comment revision read failed: ${r.error.message}`);
+      revs.push(...(r.data ?? []));
+    }
+    const latest = new Map<string, { id: number; removed: boolean }>();
+    for (const r of (revs ?? []) as Array<{ id: number; comment_id: string; removed: boolean }>) {
+      const had = latest.get(String(r.comment_id));
+      if (!had || Number(r.id) > had.id) latest.set(String(r.comment_id), { id: Number(r.id), removed: r.removed === true });
+    }
+    for (const [id, l] of latest) if (l.removed) removed.add(id);
+  }
+  return removed;
+}
+
+/** One comment as a coaching event: the rep's own comment is their own action, not feedback given to them. */
+function commentEvent(base: { managerId: string; repId: string; at: Date; sessionId: string }, sent: boolean): CoachingEvent {
+  return base.managerId === base.repId
+    ? { kind: "own_session_action", ...base }
+    : { kind: sent ? "comment_sent_to_rep" : "comment_draft", ...base };
 }

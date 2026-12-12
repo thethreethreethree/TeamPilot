@@ -6,6 +6,11 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { notifyCommentMention, notifyRecordingEvent } from "@/lib/coach/recordings/notifyRecording";
 import { treeAllowsRep } from "@/lib/api/treeAccess";
 import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
+import { callerScopedDb } from "@/lib/api/callerScopedDb";
+import { createClient } from "@/lib/supabase/server";
+import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
+import { readCallComments } from "@/lib/coach/recordings/readRecordings";
+import { keyMoments } from "@/lib/coach/recordings/keyMoments";
 
 /**
  * POST /api/coach/sales-session/pitch-recordings/comment — guide Step 4, item 6.
@@ -25,6 +30,48 @@ import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
  * must match the manager's. Skipping it would let a manager comment on any pitch id in the
  * database, which the policy would have prevented and the admin client will not.
  */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * GET ?sessionId=… — the comments on one call, for the call page (C-CI-28, 0468). Everything is read through the
+ * CALLER's client: the call (coaching_sessions' RLS, the hidden-call policy) and the score (pitch_scores' RLS, which
+ * carries 0401's scorecard visibility) decide whether they may open it, and recording_comments' RLS decides which
+ * comments they read — a rep only what was sent to them, a 'named' comment only its people. Nothing here re-derives
+ * those rules (§2.2). Answers which key a new comment takes: the score when the caller can see one, else the call.
+ */
+export async function GET(req: NextRequest) {
+  const limited = rateLimit(req, { id: "coach-pitch-recording-comment-read", windowMs: 60_000, max: 120 });
+  if (limited) return limited;
+  const ctx = await resolveApiAuth(req);
+  if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  const sessionId = req.nextUrl.searchParams.get("sessionId") ?? "";
+  if (!UUID.test(sessionId)) return NextResponse.json({ error: "Which call?" }, { status: 400 });
+
+  const db = callerScopedDb(req) ?? (await createClient());
+  const [callRes, pitchRes] = await Promise.all([
+    db.from("coaching_sessions").select("id, agent_id").eq("id", sessionId).maybeSingle(),
+    db.from("pitch_scores").select("id").eq("session_id", sessionId).order("recorded_at", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  if (callRes.error || pitchRes.error) {
+    console.error(`[recording-comment] call read failed call=${sessionId}: ${(callRes.error ?? pitchRes.error)!.message}`);
+    return NextResponse.json({ error: "Couldn't load the comments. Try again." }, { status: 500 });
+  }
+  if (!callRes.data) return NextResponse.json({ error: "Call not found." }, { status: 404 });
+  const pitchId = pitchRes.data ? String(pitchRes.data.id) : null;
+  try {
+    const comments = await readCallComments(db, { pitchId, sessionId });
+    return NextResponse.json({
+      moments: keyMoments({ elements: [], events: [], comments }),
+      viewerId: ctx.userId,
+      pitchId,
+      repId: String(callRes.data.agent_id),
+    });
+  } catch (e) {
+    console.error(`[recording-comment] ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't load the comments. Try again." }, { status: 500 });
+  }
+}
+
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "coach-pitch-recording-comment", windowMs: 60_000, max: 30 });
   if (limited) return limited;
@@ -32,14 +79,16 @@ export async function POST(req: NextRequest) {
   const manager = await requireSalesCoachManager(req);
   if (!manager) return NextResponse.json({ error: "Managers only." }, { status: 403 });
 
-  let body: { pitchId?: unknown; timestampS?: unknown; body?: unknown; sendToRep?: unknown; visibility?: unknown; mentions?: unknown };
+  let body: { pitchId?: unknown; sessionId?: unknown; timestampS?: unknown; body?: unknown; sendToRep?: unknown; visibility?: unknown; mentions?: unknown };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }
 
-  const pitchId = typeof body.pitchId === "string" ? body.pitchId : "";
+  let pitchId = typeof body.pitchId === "string" ? body.pitchId : "";
+  // C-CI-28 (0468): the call page may send the CALL instead — a call with no score yet still takes comments.
+  const callId = typeof body.sessionId === "string" && UUID.test(body.sessionId) ? body.sessionId : "";
   const text = typeof body.body === "string" ? body.body.trim() : "";
   const at = Number(body.timestampS);
   const sendToRep = body.sendToRep === true;
@@ -61,7 +110,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "A note for only you can't also be sent to the rep." }, { status: 400 });
   }
 
-  if (!pitchId) return NextResponse.json({ error: "Which recording?" }, { status: 400 });
+  if (!pitchId && !callId) return NextResponse.json({ error: "Which recording?" }, { status: 400 });
   if (!text) return NextResponse.json({ error: "A comment needs something in it." }, { status: 400 });
   if (text.length > 2000) {
     return NextResponse.json({ error: "Keep a comment under 2000 characters." }, { status: 400 });
@@ -73,34 +122,38 @@ export async function POST(req: NextRequest) {
   }
 
   const admin = createAdminClient();
-  const { data: pitch } = await admin
-    .from("pitch_scores")
-    .select("id, company_id, rep_id, session_id")
-    .eq("id", pitchId)
-    .maybeSingle();
-
-  if (!pitch || pitch.company_id !== manager.companyId) {
-    return NextResponse.json({ error: "Recording not found." }, { status: 404 });
+  // A scored call's comment stays on its score, where the Pitch detail and Coach Assessment read it; only a call with no
+  // score is commented on by the call alone (0468). Asked here, not trusted from the page: it may have been scored since.
+  if (!pitchId) {
+    const { data: sp, error: spErr } = await admin
+      .from("pitch_scores")
+      .select("id")
+      .eq("company_id", manager.companyId)
+      .eq("session_id", callId)
+      .order("recorded_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (spErr) return NextResponse.json({ error: "Couldn't check this call. Try again." }, { status: 500 });
+    if (sp) pitchId = String(sp.id);
   }
-  // Reporting tree (RSS Phase 0 step 8): service-role route, so it asks the RLS question explicitly.
-  if (!(await treeAllowsRep(req, String(pitch.rep_id)))) {
-    return NextResponse.json({ error: "Recording not found." }, { status: 404 });
-  }
-  // 0401 (Gong F15.12): a score this manager may not see (its scorecard set to admins only) can't be commented on or
-  // shared by them. The database's verdict; a failed check is a 500.
-  const seeable = await visiblePitchIds(admin, manager.userId, [String(pitch.id)]).then((v) => v.size > 0, () => null);
-  if (seeable === null) return NextResponse.json({ error: "Couldn't check this recording. Try again." }, { status: 500 });
-  if (!seeable) return NextResponse.json({ error: "Recording not found." }, { status: 404 });
-  // 0337: a call a company phrase hid from this manager can't be commented on, shared or corrected — they can't open
-  // it. The database's verdict (hiddenFrom); a failed check is a 500, never a write to a call it couldn't clear.
-  if (pitch.session_id) {
-    const sid = String(pitch.session_id);
-    const hid = await hiddenFrom(admin, [sid], manager.userId).then((h) => h.has(sid), () => null);
+  let target: { pitchId: string | null; sessionId: string | null; repId: string };
+  if (pitchId) {
+    const pitchCheck = await checkPitch(req, admin, manager, pitchId);
+    if (pitchCheck instanceof NextResponse) return pitchCheck;
+    target = pitchCheck;
+  } else {
+    const { data: call, error: cErr } = await admin.from("coaching_sessions").select("id, company_id, agent_id").eq("id", callId).maybeSingle();
+    if (cErr) return NextResponse.json({ error: "Couldn't check this call. Try again." }, { status: 500 });
+    if (!call || call.company_id !== manager.companyId) return NextResponse.json({ error: "Call not found." }, { status: 404 });
+    // The same two questions as a scored call: the reporting tree (the call's owner) and the call's hidden state.
+    if (!(await treeAllowsRep(req, String(call.agent_id)))) return NextResponse.json({ error: "Call not found." }, { status: 404 });
+    const hid = await hiddenFrom(admin, [callId], manager.userId).then((h) => h.has(callId), () => null);
     if (hid === null) return NextResponse.json({ error: "Couldn't check this call. Try again." }, { status: 500 });
-    if (hid) return NextResponse.json({ error: "Recording not found." }, { status: 404 });
+    if (hid) return NextResponse.json({ error: "Call not found." }, { status: 404 });
+    target = { pitchId: null, sessionId: callId, repId: String(call.agent_id) };
   }
 
-  if (sendToRep && visibility === "named" && !mentions.includes(String(pitch.rep_id))) {
+  if (sendToRep && visibility === "named" && !mentions.includes(target.repId)) {
     return NextResponse.json({ error: "To send it to the rep, name the rep too, or choose Everyone." }, { status: 400 });
   }
   // Everyone mentioned must be able to read this comment under the SAME rule the database uses
@@ -119,10 +172,13 @@ export async function POST(req: NextRequest) {
         cannot.push("someone not on your team");
         continue;
       }
-      const { data: ok, error: vErr } = await admin.rpc("rss_comment_base_visible", { viewer: id, p_pitch: pitchId, p_sent: sendToRep });
+      // The read rule for this comment's key: the score's (0293) or, with no score, the call's (0468) — one rule each.
+      const { data: ok, error: vErr } = target.pitchId
+        ? await admin.rpc("rss_comment_base_visible", { viewer: id, p_pitch: target.pitchId, p_sent: sendToRep })
+        : await admin.rpc("rss_comment_call_visible", { viewer: id, p_session: target.sessionId, p_sent: sendToRep });
       if (vErr) {
-        console.error(`[recording-comment] mention check failed pitch=${pitchId}: ${vErr.message}`);
-        return NextResponse.json({ error: "Mentions are waiting on database migration 0293." }, { status: 503 });
+        console.error(`[recording-comment] mention check failed pitch=${target.pitchId} call=${target.sessionId}: ${vErr.message}`);
+        return NextResponse.json({ error: "Mentions couldn't be checked. Try again." }, { status: 503 });
       }
       if (ok === true) mentioned.push({ id, name: byId.get(id) ?? null });
       else cannot.push(byId.get(id) ?? "a teammate");
@@ -140,7 +196,21 @@ export async function POST(req: NextRequest) {
   // author could open it. A plain comment keeps the original single insert (works before 0293/0296 are applied).
   let inserted: { id: string; timestamp_s: number; body: string; sent_to_rep: boolean; created_at: string } | null = null;
   let error: { message: string } | null = null;
-  if (visibility !== "everyone" || mentioned.length) {
+  if (!target.pitchId) {
+    // A call with no score (0468): always the one-transaction writer, which keys the row to the call alone.
+    const r = await admin.rpc("rss_insert_call_comment", {
+      p_company: manager.companyId,
+      p_session: target.sessionId,
+      p_author: manager.userId,
+      p_timestamp_s: Math.round(at),
+      p_body: text,
+      p_sent: sendToRep,
+      p_visibility: visibility,
+      p_mentions: mentioned.map((m) => m.id),
+    });
+    if (r.error) error = r.error;
+    else inserted = { id: String(r.data), timestamp_s: Math.round(at), body: text, sent_to_rep: sendToRep, created_at: new Date().toISOString() };
+  } else if (visibility !== "everyone" || mentioned.length) {
     const r = await admin.rpc("rss_insert_comment", {
       p_company: manager.companyId,
       p_pitch: pitchId,
@@ -174,7 +244,7 @@ export async function POST(req: NextRequest) {
     // Never the database's words. The message can carry a column name, a constraint name or a row
     // fragment, and this response goes to a browser (CWE-209).
     console.error(
-      `[recording-comment] insert failed pitch=${pitchId} manager=${manager.userId}: ${error?.message ?? "no row"}`
+      `[recording-comment] insert failed pitch=${target.pitchId} call=${target.sessionId} manager=${manager.userId}: ${error?.message ?? "no row"}`
     );
     return NextResponse.json({ error: "Could not save the comment." }, { status: 500 });
   }
@@ -185,10 +255,10 @@ export async function POST(req: NextRequest) {
   if (sendToRep) {
     notified = await notifyRecordingEvent({
       companyId: manager.companyId,
-      repId: String(pitch.rep_id),
-      sessionId: (pitch.session_id as string | null) ?? null,
+      repId: target.repId,
+      sessionId: target.sessionId,
       type: "recording_comment",
-      payload: { pitch_id: pitchId, timestamp_s: Math.round(at), excerpt: text.slice(0, 160) },
+      payload: { pitch_id: target.pitchId, timestamp_s: Math.round(at), excerpt: text.slice(0, 160) },
     });
   }
 
@@ -201,9 +271,9 @@ export async function POST(req: NextRequest) {
         const ok = await notifyCommentMention({
           companyId: manager.companyId,
           recipientId: m.id,
-          repId: String(pitch.rep_id),
-          sessionId: (pitch.session_id as string | null) ?? null,
-          payload: { pitch_id: pitchId, timestamp_s: Math.round(at), excerpt: text.slice(0, 160), author_name: (me?.full_name as string | null) ?? null },
+          repId: target.repId,
+          sessionId: target.sessionId,
+          payload: { pitch_id: target.pitchId, timestamp_s: Math.round(at), excerpt: text.slice(0, 160), author_name: (me?.full_name as string | null) ?? null },
         });
         if (ok) mentionedCount += 1;
       }
@@ -211,6 +281,46 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ comment: { ...inserted, visibility }, notified, mentioned: mentionedCount });
+}
+
+
+type Manager = { userId: string; companyId: string };
+
+/** A scored call: the score must be this company's, in the manager's tree, visible to them (0401) and not hidden (0337). */
+async function checkPitch(
+  req: NextRequest,
+  admin: ReturnType<typeof createAdminClient>,
+  manager: Manager,
+  pitchId: string,
+): Promise<NextResponse | { pitchId: string; sessionId: string | null; repId: string }> {
+  const { data: pitch } = await admin
+    .from("pitch_scores")
+    .select("id, company_id, rep_id, session_id")
+    .eq("id", pitchId)
+    .maybeSingle();
+
+  if (!pitch || pitch.company_id !== manager.companyId) {
+    return NextResponse.json({ error: "Recording not found." }, { status: 404 });
+  }
+  // Reporting tree (RSS Phase 0 step 8): service-role route, so it asks the RLS question explicitly.
+  if (!(await treeAllowsRep(req, String(pitch.rep_id)))) {
+    return NextResponse.json({ error: "Recording not found." }, { status: 404 });
+  }
+  // 0401 (Gong F15.12): a score this manager may not see (its scorecard set to admins only) can't be commented on or
+  // shared by them. The database's verdict; a failed check is a 500.
+  const seeable = await visiblePitchIds(admin, manager.userId, [String(pitch.id)]).then((v) => v.size > 0, () => null);
+  if (seeable === null) return NextResponse.json({ error: "Couldn't check this recording. Try again." }, { status: 500 });
+  if (!seeable) return NextResponse.json({ error: "Recording not found." }, { status: 404 });
+  // 0337: a call a company phrase hid from this manager can't be commented on, shared or corrected — they can't open
+  // it. The database's verdict (hiddenFrom); a failed check is a 500, never a write to a call it couldn't clear.
+  if (pitch.session_id) {
+    const sid = String(pitch.session_id);
+    const hid = await hiddenFrom(admin, [sid], manager.userId).then((h) => h.has(sid), () => null);
+    if (hid === null) return NextResponse.json({ error: "Couldn't check this call. Try again." }, { status: 500 });
+    if (hid) return NextResponse.json({ error: "Recording not found." }, { status: 404 });
+  }
+
+  return { pitchId: String(pitch.id), sessionId: (pitch.session_id as string | null) ?? null, repId: String(pitch.rep_id) };
 }
 
 /**

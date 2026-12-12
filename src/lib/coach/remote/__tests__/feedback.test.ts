@@ -98,7 +98,7 @@ describe("loadCoachingEvents fails loud (INV22)", () => {
     const failing = {
       from: () => {
         const q: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "in", "order", "range"]) q[m] = () => q;
+        for (const m of ["select", "eq", "in", "is", "order", "range"]) q[m] = () => q;
         (q as { then: unknown }).then = (res: (v: unknown) => unknown) => Promise.resolve(res({ data: null, error: { message: "boom" } }));
         return q;
       },
@@ -186,7 +186,7 @@ describe("loadCoachingEvents — a removed comment is not feedback (0333; review
     const db = {
       from: (t: string) => {
         const q: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "in", "order", "range"]) q[m] = () => q;
+        for (const m of ["select", "eq", "in", "is", "order", "range"]) q[m] = () => q;
         (q as { then: unknown }).then = (res: (v: unknown) => unknown) => Promise.resolve(res({ data: DATA[t] ?? [], error: null }));
         return q;
       },
@@ -194,6 +194,35 @@ describe("loadCoachingEvents — a removed comment is not feedback (0333; review
     const events = await loadCoachingEvents(db as never, "c1", ["s1"]);
     const comments = events.filter((e) => e.kind === "comment_sent_to_rep");
     expect(comments.map((e) => e.at.toISOString())).toEqual(["2026-11-21T10:00:00.000Z"]);
+  });
+});
+
+describe("loadCoachingEvents — a comment on a call with no score (0468, C-CI-28)", () => {
+  it("counts it as feedback to the call's owner; a draft stays a draft; the owner's own comment isn't feedback", async () => {
+    const { loadCoachingEvents } = await import("../feedback");
+    const DATA: Record<string, unknown[]> = {
+      pitch_scores: [],
+      recording_comments: [
+        { id: "k1", pitch_id: null, session_id: "s9", author_id: "m1", sent_to_rep: true, created_at: "2026-12-10T10:00:00Z" },
+        { id: "k2", pitch_id: null, session_id: "s9", author_id: "m1", sent_to_rep: false, created_at: "2026-12-10T11:00:00Z" },
+        { id: "k3", pitch_id: null, session_id: "s9", author_id: "rep9", sent_to_rep: true, created_at: "2026-12-10T12:00:00Z" },
+      ],
+      coaching_sessions: [{ id: "s9", agent_id: "rep9" }],
+    };
+    const db = {
+      from: (t: string) => {
+        const q: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "in", "is", "order", "range"]) q[m] = () => q;
+        (q as { then: unknown }).then = (res: (v: unknown) => unknown) => Promise.resolve(res({ data: DATA[t] ?? [], error: null }));
+        return q;
+      },
+    };
+    const events = await loadCoachingEvents(db as never, "c1", ["s9"]);
+    expect(events.map((e) => [e.kind, "repId" in e ? e.repId : null, "sessionId" in e ? e.sessionId : null])).toEqual([
+      ["comment_sent_to_rep", "rep9", "s9"],
+      ["comment_draft", "rep9", "s9"],
+      ["own_session_action", "rep9", "s9"],
+    ]);
   });
 });
 
@@ -263,7 +292,7 @@ describe("feedback given in person (0415; Phase 14a, Gong F16.3)", () => {
     const db = {
       from: (t: string) => {
         const q: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "in", "order", "range"]) q[m] = () => q;
+        for (const m of ["select", "eq", "in", "is", "order", "range"]) q[m] = () => q;
         (q as { then: unknown }).then = (res: (v: unknown) => unknown) => Promise.resolve(res({ data: DATA[t] ?? [], error: null }));
         return q;
       },
@@ -281,7 +310,7 @@ describe("loadCoachingEvents counts a row once, even if a page repeats it (Phase
     const db = {
       from: (t: string) => {
         const q: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "in", "order", "range"]) q[m] = () => q;
+        for (const m of ["select", "eq", "in", "is", "order", "range"]) q[m] = () => q;
         (q as { then: unknown }).then = (res: (v: unknown) => unknown) => Promise.resolve(res({ data: DATA[t] ?? [], error: null }));
         return q;
       },
@@ -332,7 +361,7 @@ describe("loadCoachingEvents splits a long list of calls (2026-12-10)", () => {
       from: (t: string) => {
         let asked: string[] = [];
         const q: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "order", "range"]) q[m] = () => q;
+        for (const m of ["select", "eq", "is", "order", "range"]) q[m] = () => q;
         q.in = (_c: string, v: string[]) => { asked = v; sizes.push(v.length); return q; };
         (q as { then: unknown }).then = (res: (v: unknown) => unknown) =>
           Promise.resolve(res({

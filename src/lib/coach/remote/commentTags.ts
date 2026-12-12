@@ -39,25 +39,32 @@ export function splitTags(text: string): Array<{ text: string; tag?: string }> {
 }
 
 /**
- * The pitches whose comments carry `tag` in their current words: each comment's latest revision decides (removed →
- * nothing); a comment with no revision keeps its first body.
+ * The comments that carry `tag` in their current words: each comment's latest revision decides (removed → nothing); a
+ * comment with no revision keeps its first body.
  */
-export function pitchesWithTag(
-  comments: Array<{ id: string; pitch_id: string; body: string | null }>,
+export function commentsWithTag<C extends { id: string; body: string | null }>(
+  comments: C[],
   revisions: Array<{ id: number; comment_id: string; body: string | null; removed: boolean }>,
   tag: string,
-): Set<string> {
+): C[] {
   const latest = new Map<string, { id: number; body: string | null; removed: boolean }>();
   for (const r of revisions) {
     const had = latest.get(String(r.comment_id));
     if (!had || Number(r.id) > had.id) latest.set(String(r.comment_id), { id: Number(r.id), body: r.body, removed: r.removed === true });
   }
-  const out = new Set<string>();
-  for (const c of comments) {
+  return comments.filter((c) => {
     const rev = latest.get(String(c.id));
-    if (rev?.removed) continue;
+    if (rev?.removed) return false;
     const words = rev ? rev.body : c.body;
-    if (words && tagsIn(words).includes(tag)) out.add(String(c.pitch_id));
-  }
-  return out;
+    return !!words && tagsIn(words).includes(tag);
+  });
+}
+
+/** The pitches whose comments carry `tag` (commentsWithTag, keyed by score). */
+export function pitchesWithTag(
+  comments: Array<{ id: string; pitch_id: string; body: string | null }>,
+  revisions: Array<{ id: number; comment_id: string; body: string | null; removed: boolean }>,
+  tag: string,
+): Set<string> {
+  return new Set(commentsWithTag(comments, revisions, tag).map((c) => String(c.pitch_id)));
 }

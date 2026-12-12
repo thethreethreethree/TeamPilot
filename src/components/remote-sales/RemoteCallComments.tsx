@@ -15,12 +15,12 @@ import type { KeyMoment } from "@/lib/coach/recordings/keyMoments";
  * request on a phone/video call lands in the Coaching inbox, which says the manager answers "on the call" — and the
  * call page had no comment box. A request could not be answered that way. This puts the same comment on the call.
  *
- * ONE WRITER, ONE READER, BOTH REUSED (§2.2): it posts to /api/coach/sales-session/pitch-recordings/comment (the
- * only writer; it stamps the author, checks the reporting tree and the mentions) and reads the comments back from
- * /api/coach/sales-session/pitch-recordings?pitchId=…, whose rows are what recording_comments' RLS lets this viewer
- * see (a rep sees only sent comments on their own call). No second copy of "who may read this".
- * A comment is keyed to the call's SCORE row, so a call that is not scored yet says so instead of offering a box
- * that would fail.
+ * ONE WRITER, ONE READER (§2.2): it posts to /api/coach/sales-session/pitch-recordings/comment (the only writer; it
+ * stamps the author, checks the reporting tree and the mentions) and reads back from GET …/comment?sessionId=…, whose
+ * rows are what recording_comments' RLS lets this viewer see (a rep sees only sent comments on their own call). No
+ * second copy of "who may read this".
+ * A comment goes on the call's score when this viewer can see one, and on the call itself when there is none (0468,
+ * C-CI-28) — most calls are not scored, and before 0468 they could take no comment at all.
  */
 type Person = { id: string; name: string };
 
@@ -38,21 +38,18 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
   const scManager = useIsSalesCoachManager();
   const role = useCurrentUserRole();
   const isManager = scManager || isCompanyAdminRole(role);
-  const [pitch, setPitch] = useState<{ id: string; repId: string } | null | undefined>(undefined);
+  // undefined while loading; pitchId null = the call has no score this viewer can see, so a comment names the call.
+  const [call, setCall] = useState<{ pitchId: string | null; repId: string } | undefined>(undefined);
   const [comments, setComments] = useState<KeyMoment[] | null>(null);
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch(`/api/coach/sales-session/pitch-score?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" });
-      if (!r.ok) throw new Error(String(r.status));
-      const p = ((await r.json()) as { pitch?: { id: string; repId: string } | null }).pitch ?? null;
-      setPitch(p);
-      if (!p) return;
-      const d = await fetch(`/api/coach/sales-session/pitch-recordings?pitchId=${encodeURIComponent(p.id)}`, { cache: "no-store" });
+      const d = await fetch(`/api/coach/sales-session/pitch-recordings/comment?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" });
       if (!d.ok) throw new Error(String(d.status));
-      const j = (await d.json()) as { moments?: KeyMoment[]; viewerId?: string };
+      const j = (await d.json()) as { moments?: KeyMoment[]; viewerId?: string; pitchId?: string | null; repId?: string };
+      setCall({ pitchId: j.pitchId ?? null, repId: j.repId ?? "" });
       setComments((j.moments ?? []).filter((m) => m.kind === "comment"));
       setViewerId(j.viewerId ?? null);
     } catch {
@@ -75,10 +72,8 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
       </h3>
       {failed ? (
         <p className="text-xs text-muted">Couldn&apos;t load the comments on this call. Refresh to try again.</p>
-      ) : pitch === undefined ? (
+      ) : call === undefined ? (
         <p className="text-xs text-muted">Loading…</p>
-      ) : pitch === null ? (
-        <p className="text-xs text-secondary">Comments open once this call is scored.</p>
       ) : (
         <>
           {comments && comments.length > 0 ? (
@@ -100,14 +95,14 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
           ) : (
             <p className="text-xs text-secondary">No comments on this call yet.</p>
           )}
-          {isManager && <Composer pitchId={pitch.id} repId={pitch.repId} viewerId={viewerId} onSaved={() => void load()} />}
+          {isManager && <Composer pitchId={call.pitchId} sessionId={sessionId} repId={call.repId} viewerId={viewerId} onSaved={() => void load()} />}
         </>
       )}
     </section>
   );
 }
 
-function Composer({ pitchId, repId, viewerId, onSaved }: { pitchId: string; repId: string; viewerId: string | null; onSaved: () => void }) {
+function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: string | null; sessionId: string; repId: string; viewerId: string | null; onSaved: () => void }) {
   const [text, setText] = useState("");
   const [at, setAt] = useState("0:00");
   const [visibility, setVisibility] = useState<"everyone" | "named" | "only_me">("everyone");
@@ -139,7 +134,7 @@ function Composer({ pitchId, repId, viewerId, onSaved }: { pitchId: string; repI
       const res = await fetch("/api/coach/sales-session/pitch-recordings/comment", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pitchId, timestampS: atS, body: text.trim(), sendToRep, visibility, mentions: visibility === "only_me" ? [] : mentions }),
+        body: JSON.stringify({ ...(pitchId ? { pitchId } : { sessionId }), timestampS: atS, body: text.trim(), sendToRep, visibility, mentions: visibility === "only_me" ? [] : mentions }),
       });
       const d = (await res.json().catch(() => ({}))) as { error?: string; notified?: boolean; mentioned?: number };
       if (!res.ok) {

@@ -18,8 +18,7 @@ function stub() {
       patches.push(JSON.parse(init.body!));
       return json({ ok: true, changed: true });
     }
-    if (url.startsWith("/api/coach/sales-session/pitch-score?")) return json({ pitch: { id: "p1", repId: "rep1" } });
-    if (url.startsWith("/api/coach/sales-session/pitch-recordings?")) return json({ moments: MOMENTS, viewerId: "mgr" });
+    if (url.startsWith("/api/coach/sales-session/pitch-recordings/comment?sessionId=")) return json({ moments: MOMENTS, viewerId: "mgr", pitchId: "p1", repId: "rep1" });
     if (url === "/api/team") return json({ members: [] });
     return json({}, false);
   }));

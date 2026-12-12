@@ -52,7 +52,7 @@ beforeEach(() => {
     if (url.includes("/followup")) return json({ drafts: [] });
     if (url.includes("pitch-score")) return json({ pitch: { id: "p1", repId: "rep1", base: 82.4, bonus: 5, total: 87.4 } });
     if (url.includes("/review?")) return json({ review: null });
-    if (url.includes("pitch-recordings?")) return json({ moments: [{ id: "c1", kind: "comment", atSeconds: 5, label: "Max", detail: "Great opener", points: null }], viewerId: "rep1" });
+    if (url.includes("pitch-recordings/comment?sessionId=")) return json({ moments: [{ id: "c1", kind: "comment", atSeconds: 5, label: "Max", detail: "Great opener", points: null }], viewerId: "rep1", pitchId: "p1", repId: "rep1" });
     return json({}, false);
   });
   vi.stubGlobal("fetch", fetchMock);

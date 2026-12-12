@@ -22,10 +22,14 @@ import { RemoteCallComments, parseClock } from "../RemoteCallComments";
 const fetchMock = vi.fn();
 const json = (body: unknown, ok = true) => Promise.resolve({ ok, status: ok ? 200 : 500, json: () => Promise.resolve(body) });
 
-function route(pitch: unknown, moments: unknown[] = []) {
-  fetchMock.mockImplementation((url: string) => {
-    if (url.startsWith("/api/coach/sales-session/pitch-score?")) return json({ pitch });
-    if (url.startsWith("/api/coach/sales-session/pitch-recordings?")) return json({ moments, viewerId: "mgr" });
+const READ = "/api/coach/sales-session/pitch-recordings/comment?sessionId=";
+function route(pitch: { id: string; repId: string } | null, moments: unknown[] = [], posts: unknown[] = []) {
+  fetchMock.mockImplementation((url: string, init?: { method?: string; body?: string }) => {
+    if (url.startsWith(READ)) return json({ moments, viewerId: "mgr", pitchId: pitch?.id ?? null, repId: pitch?.repId ?? "rep1" });
+    if (url === "/api/coach/sales-session/pitch-recordings/comment" && init?.method === "POST") {
+      posts.push(JSON.parse(init.body!));
+      return json({ comment: {}, notified: true, mentioned: 0 });
+    }
     if (url === "/api/team") return json({ members: [{ id: "rep1", full_name: "Rae" }, { id: "mgr", full_name: "Max" }] });
     return json({}, false);
   });
@@ -52,11 +56,31 @@ describe("parseClock", () => {
 });
 
 describe("RemoteCallComments", () => {
-  it("a manager on an unscored call is told comments open once it is scored — not shown a box that would fail", async () => {
-    route(null);
+  it("a manager on an unscored call can still comment: the comment names the call, not a score (0468, C-CI-28)", async () => {
+    const posts: unknown[] = [];
+    route(null, [], posts);
     render(<RemoteCallComments sessionId="s1" />);
-    expect(await screen.findByText("Comments open once this call is scored.")).toBeTruthy();
-    expect(screen.queryByPlaceholderText("What should the rep hear here?")).toBeNull();
+    const box = await screen.findByPlaceholderText("What should the rep hear here?");
+    expect(screen.queryByText(/open once this call is scored/)).toBeNull();
+    const { fireEvent } = await import("@testing-library/react");
+    fireEvent.change(box, { target: { value: "Ask about budget" } });
+    fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ sessionId: "s1", body: "Ask about budget", sendToRep: true });
+    expect(posts[0]).not.toHaveProperty("pitchId");
+  });
+
+  it("a scored call's comment still goes on its score", async () => {
+    const posts: unknown[] = [];
+    route({ id: "p1", repId: "rep1" }, [], posts);
+    render(<RemoteCallComments sessionId="s1" />);
+    const box = await screen.findByPlaceholderText("What should the rep hear here?");
+    const { fireEvent } = await import("@testing-library/react");
+    fireEvent.change(box, { target: { value: "Nice" } });
+    fireEvent.click(screen.getByRole("button", { name: /send to rep/i }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ pitchId: "p1" });
+    expect(posts[0]).not.toHaveProperty("sessionId");
   });
 
   it("a manager on a scored call sees the comments and a box to write one, with the rep marked among mentions", async () => {
@@ -76,7 +100,7 @@ describe("RemoteCallComments", () => {
     manager = false;
     route({ id: "p1", repId: "rep1" }, []);
     const { container } = render(<RemoteCallComments sessionId="s1" />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(container.innerHTML).toBe("");
   });
 
@@ -109,8 +133,7 @@ describe("RemoteCallComments — replies (0467, C-CI-28)", () => {
     manager = false;
     const posts: unknown[] = [];
     fetchMock.mockImplementation((url: string, init?: { method?: string; body?: string }) => {
-      if (url.startsWith("/api/coach/sales-session/pitch-score?")) return json({ pitch: PITCH });
-      if (url.startsWith("/api/coach/sales-session/pitch-recordings?")) return json({ moments: [M("k1", "Nice open"), M("r1", "Thanks!", "k1", "rep1"), M("r9", "Orphan reply", "gone")], viewerId: "rep1" });
+      if (url.startsWith(READ)) return json({ moments: [M("k1", "Nice open"), M("r1", "Thanks!", "k1", "rep1"), M("r9", "Orphan reply", "gone")], viewerId: "rep1", pitchId: PITCH.id, repId: PITCH.repId });
       if (url === "/api/coach/sales-session/pitch-recordings/reply") {
         posts.push(JSON.parse(init!.body!));
         return json({ ok: true });

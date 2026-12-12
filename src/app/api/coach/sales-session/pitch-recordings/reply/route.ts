@@ -41,14 +41,14 @@ export async function POST(req: NextRequest) {
 
   const db = callerScopedDb(req) ?? (await createClient());
   const read = async (id: string) =>
-    db.from("recording_comments").select("id, pitch_id, parent_id, author_id, visibility, timestamp_s").eq("id", id).maybeSingle();
+    db.from("recording_comments").select("id, pitch_id, session_id, parent_id, author_id, visibility, timestamp_s").eq("id", id).maybeSingle();
   const first = await read(commentId);
   if (first.error) {
     console.error(`[comment-reply] read failed user=${ctx.userId}: ${first.error.message}`);
     return NextResponse.json({ error: "Couldn't check that comment. Try again." }, { status: 500 });
   }
   if (!first.data) return NextResponse.json({ error: "Comment not found." }, { status: 404 });
-  let root = first.data as { id: string; pitch_id: string; parent_id: string | null; author_id: string; visibility: string; timestamp_s: number };
+  let root = first.data as { id: string; pitch_id: string | null; session_id: string | null; parent_id: string | null; author_id: string; visibility: string; timestamp_s: number };
   if (root.parent_id) {
     const r = await read(String(root.parent_id));
     if (r.error) return NextResponse.json({ error: "Couldn't check that comment. Try again." }, { status: 500 });
@@ -57,14 +57,24 @@ export async function POST(req: NextRequest) {
   }
 
   const admin = createAdminClient();
-  const { data: pitch, error: pErr } = await admin.from("pitch_scores").select("id, company_id, rep_id, session_id").eq("id", root.pitch_id).maybeSingle();
-  if (pErr) return NextResponse.json({ error: "Couldn't check this call. Try again." }, { status: 500 });
-  if (!pitch || pitch.company_id !== ctx.companyId) return NextResponse.json({ error: "Comment not found." }, { status: 404 });
-  const seeable = await visiblePitchIds(admin, ctx.userId, [String(pitch.id)]).then((v) => v.size > 0, () => null);
-  if (seeable === null) return NextResponse.json({ error: "Couldn't check this call. Try again." }, { status: 500 });
-  if (!seeable) return NextResponse.json({ error: "Comment not found." }, { status: 404 });
-  if (pitch.session_id) {
-    const sid = String(pitch.session_id);
+  // The thread's call: its score's when it has one, the call alone when it doesn't (0468).
+  let call: { pitchId: string | null; sessionId: string | null; repId: string };
+  if (root.pitch_id) {
+    const { data: pitch, error: pErr } = await admin.from("pitch_scores").select("id, company_id, rep_id, session_id").eq("id", root.pitch_id).maybeSingle();
+    if (pErr) return NextResponse.json({ error: "Couldn't check this call. Try again." }, { status: 500 });
+    if (!pitch || pitch.company_id !== ctx.companyId) return NextResponse.json({ error: "Comment not found." }, { status: 404 });
+    const seeable = await visiblePitchIds(admin, ctx.userId, [String(pitch.id)]).then((v) => v.size > 0, () => null);
+    if (seeable === null) return NextResponse.json({ error: "Couldn't check this call. Try again." }, { status: 500 });
+    if (!seeable) return NextResponse.json({ error: "Comment not found." }, { status: 404 });
+    call = { pitchId: String(pitch.id), sessionId: (pitch.session_id as string | null) ?? null, repId: String(pitch.rep_id) };
+  } else {
+    const { data: sess, error: sErr } = await admin.from("coaching_sessions").select("id, company_id, agent_id").eq("id", String(root.session_id)).maybeSingle();
+    if (sErr) return NextResponse.json({ error: "Couldn't check this call. Try again." }, { status: 500 });
+    if (!sess || sess.company_id !== ctx.companyId) return NextResponse.json({ error: "Comment not found." }, { status: 404 });
+    call = { pitchId: null, sessionId: String(sess.id), repId: String(sess.agent_id) };
+  }
+  if (call.sessionId) {
+    const sid = call.sessionId;
     const hid = await hiddenFrom(admin, [sid], ctx.userId).then((h) => h.has(sid), () => null);
     if (hid === null) return NextResponse.json({ error: "Couldn't check this call. Try again." }, { status: 500 });
     if (hid) return NextResponse.json({ error: "Comment not found." }, { status: 404 });
@@ -90,9 +100,9 @@ export async function POST(req: NextRequest) {
     await notifyCommentMention({
       companyId: ctx.companyId,
       recipientId: String(root.author_id),
-      repId: String(pitch.rep_id),
-      sessionId: (pitch.session_id as string | null) ?? null,
-      payload: { pitch_id: String(pitch.id), timestamp_s: Number(root.timestamp_s), excerpt: text.slice(0, 160), author_name: (me as { full_name?: string | null } | null)?.full_name ?? null, reply: true },
+      repId: call.repId,
+      sessionId: call.sessionId,
+      payload: { pitch_id: call.pitchId, timestamp_s: Number(root.timestamp_s), excerpt: text.slice(0, 160), author_name: (me as { full_name?: string | null } | null)?.full_name ?? null, reply: true },
     });
   }
   return NextResponse.json({ ok: true, id: String(ins.data), parentId: root.id });

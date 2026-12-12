@@ -17,7 +17,7 @@ function fakeDb(answers: Record<string, Answer>) {
   const chainFor = (table: string) => {
     const answer = answers[table] ?? { data: [], error: null };
     const chain: Record<string, unknown> = {};
-    for (const m of ["select", "in", "eq", "is", "order", "limit"]) chain[m] = () => chain;
+    for (const m of ["select", "in", "eq", "is", "or", "order", "limit"]) chain[m] = () => chain;
     chain.maybeSingle = async () => answer;
     chain.then = (res: (v: Answer) => unknown) => res(answer);
     return chain;
@@ -49,7 +49,7 @@ describe("one recording", () => {
   for (const table of ["pitch_score_elements", "pitch_score_events", "recording_comments", "patterns"]) {
     it(`throws — not 'not found', not 'no misses' — when ${table} fails to read`, async () => {
       const db = fakeDb({ pitch_scores_by_channel: { data: PITCH, error: null }, [table]: boom });
-      await expect(readPitchRecordingDetail({ pitchId: "p1" }, db)).rejects.toThrow(/recording detail read failed/);
+      await expect(readPitchRecordingDetail({ pitchId: "p1" }, db)).rejects.toThrow(table === "recording_comments" ? /call comments read failed/ : /recording detail read failed/);
     });
   }
 

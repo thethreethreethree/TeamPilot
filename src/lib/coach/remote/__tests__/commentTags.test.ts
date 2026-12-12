@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cleanTag, pitchesWithTag, splitTags, tagsIn } from "../commentTags";
+import { cleanTag, commentsWithTag, pitchesWithTag, splitTags, tagsIn } from "../commentTags";
 import { parseCallSearch } from "../search";
 
 /**
@@ -45,5 +45,18 @@ describe("search takes ?tag=", () => {
   it("cleaned; refused when it isn't a tag", () => {
     expect(parseCallSearch(new URLSearchParams("tag=%23Pricing"))).toMatchObject({ filters: { tag: "pricing" } });
     expect(parseCallSearch(new URLSearchParams("tag=two%20words"))).toEqual({ error: expect.stringMatching(/tag/i) });
+  });
+});
+
+describe("commentsWithTag (0468: a comment may name a call and no score)", () => {
+  it("keeps the whole comment, so a call-alone comment's call is known; a removed one never matches", () => {
+    const comments = [
+      { id: "k1", pitch_id: null, session_id: "s9", body: "#pricing came up" },
+      { id: "k2", pitch_id: "p1", session_id: null, body: "#pricing" },
+      { id: "k3", pitch_id: null, session_id: "s8", body: "#pricing" },
+      { id: "k4", pitch_id: null, session_id: "s7", body: "nothing" },
+    ];
+    const out = commentsWithTag(comments, [{ id: 1, comment_id: "k3", body: null, removed: true }], "pricing");
+    expect(out.map((c) => [c.id, c.session_id])).toEqual([["k1", "s9"], ["k2", null]]);
   });
 });

@@ -5,7 +5,7 @@ import { toCsv } from "@/lib/export/toCsv";
 import { REMOTE_CONTEXTS, SALES_CONTEXTS, isRemoteContext } from "@/lib/coach/sessionContext";
 import { elementInAnyRubric } from "@/lib/coach/pitchScore/rubricRegistry";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
-import { cleanTag, pitchesWithTag } from "./commentTags";
+import { cleanTag, commentsWithTag } from "./commentTags";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
 import { fetchAllPagedIn } from "@/lib/supabase/paginate";
@@ -396,12 +396,12 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
     }
     if ((byBody.data ?? []).length >= READ_CAP || (byRev.data ?? []).length >= READ_CAP) narrower = true;
     const ids = [...new Set([...((byBody.data ?? []) as Array<{ id: string }>).map((r) => String(r.id)), ...((byRev.data ?? []) as Array<{ comment_id: string }>).map((r) => String(r.comment_id))])];
-    const comments: Array<{ id: string; pitch_id: string; body: string | null }> = [];
+    const comments: Array<{ id: string; pitch_id: string | null; session_id: string | null; body: string | null }> = [];
     const revisions: Array<{ id: number; comment_id: string; body: string | null; removed: boolean }> = [];
     for (let i = 0; i < ids.length; i += 150) {
       const chunk = ids.slice(i, i + 150);
       const [cs, rs] = await Promise.all([
-        db.from("recording_comments").select("id, pitch_id, body").in("id", chunk),
+        db.from("recording_comments").select("id, pitch_id, session_id, body").in("id", chunk),
         db.from("recording_comment_revisions").select("id, comment_id, body, removed").in("comment_id", chunk).order("id").limit(READ_CAP),
       ]);
       if (cs.error || rs.error) {
@@ -412,8 +412,11 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
       comments.push(...((cs.data ?? []) as typeof comments));
       revisions.push(...((rs.data ?? []) as typeof revisions));
     }
-    const pitchIds = [...pitchesWithTag(comments, revisions, f.tag)];
-    const sessions = new Set<string>();
+    // A comment names its call (every comment since 0468, and a call with no score has nothing else); one written
+    // before 0468 names only its score, whose call is asked below.
+    const tagged = commentsWithTag(comments, revisions, f.tag);
+    const sessions = new Set<string>(tagged.filter((c) => c.session_id).map((c) => String(c.session_id)));
+    const pitchIds = [...new Set(tagged.filter((c) => !c.session_id && c.pitch_id).map((c) => String(c.pitch_id)))];
     for (let i = 0; i < pitchIds.length; i += 150) {
       const { data: ps, error: pErr } = await db.from("pitch_scores").select("session_id").in("id", pitchIds.slice(i, i + 150));
       if (pErr) {
@@ -458,7 +461,7 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
   // to the rep. Through the caller's client, so only comments they may read count.
   if (f.comments) {
     // Newest first by time (review 2026-12-01: ids are uuids, so ordering by id kept an arbitrary 1000).
-    let cq = db.from("recording_comments").select("id, pitch_id").order("created_at", { ascending: false }).order("id").limit(READ_CAP);
+    let cq = db.from("recording_comments").select("id, pitch_id, session_id").order("created_at", { ascending: false }).order("id").limit(READ_CAP);
     if (f.comments === "sent") cq = cq.eq("sent_to_rep", true);
     const { data: cs, error } = await cq;
     if (error) {
@@ -466,7 +469,7 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
       return { ok: false, status: 500, error: "The comments filter failed." };
     }
     if ((cs ?? []).length >= READ_CAP) narrower = true;
-    const rows = (cs ?? []) as Array<{ id: string; pitch_id: string }>;
+    const rows = (cs ?? []) as Array<{ id: string; pitch_id: string | null; session_id: string | null }>;
     const removed = new Set<string>();
     for (let i = 0; i < rows.length; i += 150) {
       // Newest revisions first (review 2026-12-01): the newest says whether a comment was removed, so a cap must drop the
@@ -484,8 +487,10 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
       }
       for (const [cid, l] of latest) if (l.removed) removed.add(cid);
     }
-    const pitchIds = [...new Set(rows.filter((r) => !removed.has(String(r.id))).map((r) => String(r.pitch_id)))];
-    const sessionsWith = new Set<string>();
+    // As the tag filter: the comment's own call when it names one (0468), else its score's call.
+    const standing = rows.filter((r) => !removed.has(String(r.id)));
+    const sessionsWith = new Set<string>(standing.filter((r) => r.session_id).map((r) => String(r.session_id)));
+    const pitchIds = [...new Set(standing.filter((r) => !r.session_id && r.pitch_id).map((r) => String(r.pitch_id)))];
     for (let i = 0; i < pitchIds.length; i += 150) {
       const { data: ps, error: pErr } = await db.from("pitch_scores").select("session_id").in("id", pitchIds.slice(i, i + 150));
       if (pErr) {

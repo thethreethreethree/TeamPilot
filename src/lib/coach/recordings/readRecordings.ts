@@ -206,44 +206,15 @@ export async function readPitchRecordingDetail(
       .from("pitch_score_events")
       .select("id, type, item_id, points, timestamp_s, evidence")
       .eq("pitch_id", pitch.id),
-    supabase
-      .from("recording_comments")
-      .select("id, timestamp_s, body, created_at, author_id, parent_id")
-      .eq("pitch_id", pitch.id)
-      .order("timestamp_s", { ascending: true }),
+    readCallComments(supabase, { pitchId: String(pitch.id), sessionId: pitch.session_id ? String(pitch.session_id) : null }),
     supabase.from("patterns").select("item_id").eq("rep_id", pitch.rep_id).is("fixed_at", null),
   ]);
   // THROWN, not null (2026-11-23): null means "not found" to the route, and a failed grades read rendered as a recording
   // with no misses — a clean-looking pitch — with no error anywhere. The route answers "could not load" (500).
-  const failed = [elementsRes, eventsRes, commentsRes, patternsRes].find((r) => r.error);
+  const failed = [elementsRes, eventsRes, patternsRes].find((r) => r.error);
   if (failed) throw new Error(`recording detail read failed for pitch=${pitch.id}: ${failed.error!.message}`);
 
-  // Edits and removals (0333): read under the caller's RLS (a revision is visible exactly when its comment is), then
-  // the latest revision decides what is shown. A failed read throws like the others — never the unedited text.
-  const commentRows = ((commentsRes.data ?? []) as Array<Record<string, unknown>>).map((c) => ({
-    id: String(c.id),
-    timestampS: num(c.timestamp_s),
-    body: String(c.body),
-    createdAt: String(c.created_at),
-    authorId: String(c.author_id ?? ""),
-    // 0467: a reply names the thread's first comment.
-    parentId: c.parent_id ? String(c.parent_id) : null,
-  }));
-  let revisionRows: RevisionRow[] = [];
-  if (commentRows.length) {
-    const rv = await supabase
-      .from("recording_comment_revisions")
-      .select("id, comment_id, body, removed")
-      .in("comment_id", commentRows.map((c) => c.id));
-    if (rv.error) throw new Error(`recording comment revisions read failed for pitch=${pitch.id}: ${rv.error.message}`);
-    revisionRows = ((rv.data ?? []) as Array<Record<string, unknown>>).map((r) => ({
-      id: Number(r.id),
-      commentId: String(r.comment_id),
-      body: (r.body as string | null) ?? null,
-      removed: r.removed === true,
-    }));
-  }
-  const shownComments = applyCommentRevisions(commentRows, revisionRows);
+  const shownComments = commentsRes;
 
   const moments = keyMoments({
     elements: ((elementsRes.data ?? []) as Array<Record<string, unknown>>).map((e) => ({
@@ -283,15 +254,7 @@ export async function readPitchRecordingDetail(
       }];
     }),
     patternItemIds: ((patternsRes.data ?? []) as Array<{ item_id: string }>).map((p) => p.item_id),
-    comments: shownComments.map((c) => ({
-      id: c.id,
-      timestampS: c.timestampS,
-      body: c.body,
-      authorLabel: `Comment · ${new Date(c.createdAt).toLocaleDateString()}`,
-      authorId: c.authorId,
-      edited: c.edited,
-      parentId: c.parentId ?? null,
-    })),
+    comments: shownComments,
   });
 
   // Exact lines when the session's segments exist; flat text otherwise.
@@ -343,4 +306,69 @@ export async function readPitchRecordingDetail(
     lines,
     linesApproximate: approximate,
   };
+}
+
+/** One comment as the marker set takes it (keyMoments' `comments`). */
+export type CallCommentInput = {
+  id: string;
+  timestampS: number;
+  body: string;
+  authorLabel: string;
+  authorId: string;
+  edited?: boolean;
+  parentId: string | null;
+};
+
+/**
+ * A call's comments, as they show now (latest revision, removed left out — 0333), read through the CALLER's client so
+ * recording_comments' RLS decides who reads what (§2.2). A comment is keyed to the call's score, to the call alone when
+ * it had no score when written (0468), or both; with a score this asks for either, so a comment written before the call
+ * was scored still shows once it is. With no score it asks only for the call-alone comments — a score the caller can't
+ * see (0401) does not leak its comments through the call. Throws on a failed read — never an empty list that looks like "no comments".
+ */
+export async function readCallComments(
+  supabase: SupabaseClient,
+  key: { pitchId: string | null; sessionId: string | null },
+): Promise<CallCommentInput[]> {
+  if (!key.pitchId && !key.sessionId) return [];
+  let q = supabase.from("recording_comments").select("id, timestamp_s, body, created_at, author_id, parent_id");
+  q = key.pitchId && key.sessionId
+    ? q.or(`pitch_id.eq.${key.pitchId},session_id.eq.${key.sessionId}`)
+    : key.pitchId
+      ? q.eq("pitch_id", key.pitchId)
+      : q.eq("session_id", key.sessionId as string).is("pitch_id", null);
+  const { data, error } = await q.order("timestamp_s", { ascending: true });
+  if (error) throw new Error(`call comments read failed pitch=${key.pitchId} call=${key.sessionId}: ${error.message}`);
+  const commentRows = ((data ?? []) as Array<Record<string, unknown>>).map((c) => ({
+    id: String(c.id),
+    timestampS: num(c.timestamp_s),
+    body: String(c.body),
+    createdAt: String(c.created_at),
+    authorId: String(c.author_id ?? ""),
+    // 0467: a reply names the thread's first comment.
+    parentId: c.parent_id ? String(c.parent_id) : null,
+  }));
+  let revisionRows: RevisionRow[] = [];
+  if (commentRows.length) {
+    const rv = await supabase
+      .from("recording_comment_revisions")
+      .select("id, comment_id, body, removed")
+      .in("comment_id", commentRows.map((c) => c.id));
+    if (rv.error) throw new Error(`recording comment revisions read failed pitch=${key.pitchId} call=${key.sessionId}: ${rv.error.message}`);
+    revisionRows = ((rv.data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+      id: Number(r.id),
+      commentId: String(r.comment_id),
+      body: (r.body as string | null) ?? null,
+      removed: r.removed === true,
+    }));
+  }
+  return applyCommentRevisions(commentRows, revisionRows).map((c) => ({
+    id: c.id,
+    timestampS: c.timestampS,
+    body: c.body,
+    authorLabel: `Comment · ${new Date(c.createdAt).toLocaleDateString()}`,
+    authorId: c.authorId,
+    edited: c.edited,
+    parentId: c.parentId ?? null,
+  }));
 }

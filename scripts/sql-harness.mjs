@@ -1243,6 +1243,64 @@ async function run() {
     })
   );
 
+  // ── CLAIM — comments on a call with no score (0468) ────────────────────────────────────────────────────────
+  //
+  // C-CI-28: a comment can name the call alone; the call's owner reads it once sent, a manager the tree allows reads it,
+  // another rep doesn't; a scored comment is stamped with its score's call; a call that isn't the score's or the
+  // company's is refused; a reply copies the call; the writer is service-role only.
+  results.push(
+    await claim(c, "0468: a call with no score takes comments; read by the call's readers; keys can't disagree; writer is service-only", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000008${n}`;
+      const [C, C2, MGR, REP, PEER, OUT, S, S2, SX, P2] = ["c1", "c2", "a1", "a2", "a3", "a4", "b1", "b2", "b3", "d1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0468 Co'), ('${C2}','Claim 0468 Other')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'),('${REP}'),('${PEER}'),('${OUT}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status, manager_id) values
+        ('${MGR}','${C}','Member','admin','active',null), ('${REP}','${C}','Member','staff','active',null),
+        ('${PEER}','${C}','Member','staff','active',null), ('${OUT}','${C2}','Member','staff','active',null)`);
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context) values
+        ('${S}','${C}','${REP}','video'), ('${S2}','${C}','${REP}','video'), ('${SX}','${C2}','${OUT}','video')`);
+      await c.query(`insert into pitch_scores (id, company_id, rep_id, session_id, recorded_at, rubric_version, qualifying, not_qualifying_reason) values ('${P2}','${C}','${REP}','${S2}', now(), 'v1', true, null)`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const sent = (await c.query(`select rss_insert_call_comment('${C}','${S}','${MGR}',42,'Good discovery','t','everyone','{}'::uuid[]) id`)).rows[0].id;
+      const draft = (await c.query(`select rss_insert_call_comment('${C}','${S}','${MGR}',50,'Draft note','f','everyone','{}'::uuid[]) id`)).rows[0].id;
+      const k = (await c.query(`select pitch_id, session_id from recording_comments where id = '${sent}'`)).rows[0];
+      must(k.pitch_id === null && k.session_id === S, "a call comment wasn't keyed to the call alone");
+      // A scored comment is stamped with its score's call.
+      const scored = (await c.query(`insert into recording_comments (company_id, pitch_id, author_id, timestamp_s, body, sent_to_rep) values ('${C}','${P2}','${MGR}',5,'Scored','t') returning session_id`)).rows[0];
+      must(scored.session_id === S2, "a scored comment wasn't stamped with its score's call");
+      must(await refused(`insert into recording_comments (company_id, author_id, timestamp_s, body) values ('${C}','${MGR}',1,'nowhere')`), "a comment with neither a score nor a call was accepted");
+      must(await refused(`insert into recording_comments (company_id, pitch_id, session_id, author_id, timestamp_s, body) values ('${C}','${P2}','${S}','${MGR}',1,'two calls')`), "a comment whose call isn't its score's call was accepted");
+      must(await refused(`insert into recording_comments (company_id, session_id, author_id, timestamp_s, body) values ('${C}','${SX}','${MGR}',1,'other company')`), "a comment on another company's call was accepted");
+      const reply = (await c.query(`select rss_insert_reply('${sent}', '${REP}', 'Thanks', '{}'::uuid[]) id`)).rows[0].id;
+      const rr = (await c.query(`select pitch_id, session_id, parent_id from recording_comments where id = '${reply}'`)).rows[0];
+      must(rr.pitch_id === null && rr.session_id === S && rr.parent_id === sent, "a reply on a call comment didn't copy its call");
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      const as = async (u) => {
+        await c.query(`set local role authenticated`);
+        await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      };
+      const sees = async (u, cid) => {
+        await as(u);
+        const n = (await c.query(`select count(*)::int n from recording_comments where id = '${cid}'`)).rows[0].n;
+        await c.query(`reset role`);
+        return n === 1;
+      };
+      must(await sees(REP, sent) && await sees(REP, reply), "the call's owner can't read a sent comment or its reply");
+      must(!(await sees(REP, draft)), "the call's owner read an unsent comment");
+      must(await sees(MGR, sent) && await sees(MGR, draft), "the manager can't read comments on the call");
+      must(!(await sees(PEER, sent)) && !(await sees(OUT, sent)), "someone who can't open the call read its comment");
+      await as(REP);
+      must(await refused(`select rss_insert_call_comment('${C}','${S}','${REP}',1,'direct','t','everyone','{}'::uuid[])`), "a signed-in user ran the service-only call-comment writer");
+      await c.query(`reset role`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
