@@ -204,3 +204,22 @@ describe("DealBoard", () => {
     expect(JSON.parse(save!.body!)).toEqual({ stages: [{ name: "Qualify", kind: "open", id: "name:discovery" }, { name: "Demo", kind: "open" }] });
   });
 });
+
+describe("DealBoard sort (C-DEAL-03)", () => {
+  it("orders deals inside each stage by the chosen sort; List order puts them back", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ views: [] }))));
+    render(
+      <DealBoard
+        deals={[deal({ id: "a", name: "Alpha", stageLabel: "Demo", amount: 100 }), deal({ id: "b", name: "Beta", stageLabel: "Demo", amount: null }), deal({ id: "c", name: "Gamma", stageLabel: "Demo", amount: 900 })]}
+        stages={[{ name: "Demo", kind: "open" }]}
+        canEditStages={false} onStagesSaved={() => {}} onOpen={() => {}} repName={null} today={T}
+      />,
+    );
+    const order = () => screen.getAllByRole("button").map((b) => b.textContent ?? "").filter((t) => /^(Alpha|Beta|Gamma)/.test(t)).map((t) => t.slice(0, 5));
+    expect(order()).toEqual(["Alpha", "Beta", "Gamma"]);
+    fireEvent.change(screen.getByLabelText("Sort deals"), { target: { value: "amount" } });
+    expect(order()).toEqual(["Gamma", "Alpha", "Beta"]);
+    fireEvent.change(screen.getByLabelText("Sort deals"), { target: { value: "" } });
+    expect(order()).toEqual(["Alpha", "Beta", "Gamma"]);
+  });
+});

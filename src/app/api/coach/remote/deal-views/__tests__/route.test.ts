@@ -44,6 +44,10 @@ describe("saved deal views", () => {
     expect(st.rows.at(-1)).toMatchObject({ filters: { hide: ["contacts", "todo"] } });
     expect((await post({ name: "X", filters: { hide: ["deal"] } })).status).toBe(400);
     expect((await post({ name: "X", filters: { hide: "todo" } })).status).toBe(400);
+    // C-DEAL-03: a view keeps its sort; an unknown one is refused.
+    expect((await post({ name: "Big first", filters: { sort: "amount" } })).status).toBe(200);
+    expect(st.rows.at(-1)).toMatchObject({ filters: { sort: "amount" } });
+    expect((await post({ name: "X", filters: { sort: "random" } })).status).toBe(400);
   });
   it("removing is a new row", async () => {
     await post({ name: "Old", removed: true });

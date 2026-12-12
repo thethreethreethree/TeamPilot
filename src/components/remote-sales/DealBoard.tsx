@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, BookOpen, Bookmark, Plus, Settings2, Trash2, X } from "lucide-react";
 import { parseElements, type Element } from "@/lib/coach/remote/revenue/playbook";
-import { BOARD_COLUMNS, BOARD_RECIPES, COLUMN_WORDS, sameFilters, byStage, filterDeals, rollUp, visibleColumns, type BoardColumn, type BoardDeal, type BoardFilters, type ClosePeriod, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
+import { BOARD_COLUMNS, BOARD_RECIPES, BOARD_SORTS, COLUMN_WORDS, SORT_WORDS, sameFilters, byStage, filterDeals, rollUp, sortDeals, visibleColumns, type BoardColumn, type BoardDeal, type BoardFilters, type ClosePeriod, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
 import { dealRisk } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { WarningLimitsEditor } from "@/components/remote-sales/WarningLimitsEditor";
@@ -95,7 +95,8 @@ export function DealBoard({
   }, []);
 
   const risk0 = useRiskLimits();
-  const shown = useMemo(() => filterDeals(deals, f, today, risk0.limits, categories), [deals, f, today, risk0.limits, categories]);
+  // C-DEAL-03: sorted once here; grouping keeps this order inside each stage.
+  const shown = useMemo(() => sortDeals(filterDeals(deals, f, today, risk0.limits, categories), f.sort), [deals, f, today, risk0.limits, categories]);
   const catOf = (d: BoardDeal) => shownCategory(categories, d.forecastCategory ? { category: d.forecastCategory, label: d.forecastLabel } : null);
   const withPlaybook = deals.some((d) => d.playbook?.length);
   const shownCols = visibleColumns(f.hide, withPlaybook);
@@ -201,7 +202,12 @@ export function DealBoard({
         <input aria-label="Amount at least" inputMode="numeric" value={f.minAmount ?? ""} onChange={(e) => setAmount("minAmount", e.currentTarget.value)} placeholder="Amount from" className={`${field} w-24`} />
         <input aria-label="Amount at most" inputMode="numeric" value={f.maxAmount ?? ""} onChange={(e) => setAmount("maxAmount", e.currentTarget.value)} placeholder="to" className={`${field} w-20`} />
         <input aria-label="Search deals" value={f.q ?? ""} onChange={(e) => set("q", e.currentTarget.value)} placeholder="Search deals or accounts" className={`${field} min-w-0 flex-1`} />
-        <button type="button" onClick={() => setF((cur) => ({ status: "open", hide: cur.hide }))} className="px-1 text-[11px] text-muted hover:text-primary">Clear</button>
+        {/* C-DEAL-03: the order inside each stage. */}
+        <select aria-label="Sort deals" value={f.sort ?? ""} onChange={(e) => set("sort", e.currentTarget.value)} className={field}>
+          <option value="">List order</option>
+          {BOARD_SORTS.map((k) => <option key={k} value={k}>{SORT_WORDS[k]}</option>)}
+        </select>
+        <button type="button" onClick={() => setF((cur) => ({ status: "open", hide: cur.hide, sort: cur.sort }))} className="px-1 text-[11px] text-muted hover:text-primary">Clear</button>
         <button type="button" aria-expanded={pickCols} onClick={() => setPickCols((v) => !v)} className="px-1 text-[11px] text-secondary hover:text-primary">
           Columns{f.hide?.length ? ` (${f.hide.length} hidden)` : ""}
         </button>

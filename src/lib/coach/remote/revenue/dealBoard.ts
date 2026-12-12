@@ -1,4 +1,4 @@
-import { dealRisk, DEFAULT_RISK_LIMITS, type RiskLevel, type RiskLimits } from "../dealRisk";
+import { dealRisk, DEFAULT_RISK_LIMITS, lastContactAt, type RiskLevel, type RiskLimits } from "../dealRisk";
 import { shownCategory, type CategoryDef, type DealCategory } from "./dealCategory";
 
 /**
@@ -69,7 +69,39 @@ export type BoardFilters = {
   q?: string;
   /** R15b: the columns this tab hides (not a filter: no deal is left out because of it). */
   hide?: BoardColumn[];
+  /** C-DEAL-03: the order of deals inside each group (not a filter); unset = the list's own order. */
+  sort?: BoardSort;
 };
+
+/**
+ * Gap C-DEAL-03 (Gong's board sort: amount, close date, engagement, to-dos). "Last contact" is EloState's engagement
+ * signal — the latest call or customer reply (dealRisk's lastContactAt, consumed) — and is named as what it is.
+ */
+export const BOARD_SORTS = ["amount", "close", "lastContact", "todo"] as const;
+export type BoardSort = (typeof BOARD_SORTS)[number];
+export const SORT_WORDS: Record<BoardSort, string> = { amount: "Biggest amount", close: "Closing soonest", lastContact: "Most recent contact", todo: "Next to-do due" };
+
+/**
+ * The deals in the chosen order; a copy, the input untouched. A deal without the value sorts last (unknown is never read
+ * as zero or as "now"); ties keep the list's order. Pure.
+ */
+export function sortDeals<T extends BoardDeal>(deals: T[], sort: BoardSort | undefined): T[] {
+  if (!sort) return deals;
+  const key = (d: T): number | string | null =>
+    sort === "amount" ? d.amount
+    : sort === "close" ? d.closeDate ?? null
+    : sort === "lastContact" ? (() => { const at = lastContactAt(d); return at ? Date.parse(at) : null; })()
+    : d.nextTodo ? d.nextTodo.due ?? "9999-12-31" : null;
+  const desc = sort === "amount" || sort === "lastContact";
+  return deals
+    .map((d, i) => ({ d, i, k: key(d) }))
+    .sort((a, b) => {
+      if (a.k === null || b.k === null) return a.k === b.k ? a.i - b.i : a.k === null ? 1 : -1;
+      const c = typeof a.k === "number" && typeof b.k === "number" ? a.k - b.k : String(a.k).localeCompare(String(b.k));
+      return (desc ? -c : c) || a.i - b.i;
+    })
+    .map((x) => x.d);
+}
 
 /** The months a period covers, as YYYY-MM, from `today` (YYYY-MM-DD). */
 function monthsOf(period: ClosePeriod, today: string): string[] {

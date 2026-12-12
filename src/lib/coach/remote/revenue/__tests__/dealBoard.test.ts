@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { byStage, closeMatches, filterDeals, kindOf, rollUp, type BoardDeal } from "../dealBoard";
+import { byStage, closeMatches, filterDeals, kindOf, rollUp, sortDeals, type BoardDeal } from "../dealBoard";
 
 /** The deal board's filters, roll-ups and stage grouping (revenue Phase 2): matching and refused pairs. */
 const T = "2026-11-27";
@@ -89,5 +89,25 @@ describe("R15b: board columns", () => {
     expect(visibleColumns(["deal", "bogus"], false).length).toBe(9);
     expect(same15b({ status: "open", hide: ["todo"] }, { status: "open" })).toBe(true);
     expect(same15b({ status: "open", hide: ["todo"] }, { status: "won" })).toBe(false);
+  });
+});
+
+describe("sortDeals (C-DEAL-03)", () => {
+  const d = (id: string, o: Record<string, unknown>) => ({ id, repId: "r", name: id, status: "open" as const, stageLabel: null, amount: null, closeDate: null, nextCallDate: null, lastCallAt: null, createdAt: "2026-11-01T00:00:00Z", nextTodo: null, ...o });
+  const ids = (xs: Array<{ id: string }>) => xs.map((x) => x.id);
+  const deals = [
+    d("a", { amount: 100, closeDate: "2026-12-20", lastCallAt: "2026-12-01T10:00:00Z", nextTodo: { due: "2026-12-15" } }),
+    d("b", {}),
+    d("c", { amount: 900, closeDate: "2026-12-05", lastCallAt: "2026-11-01T10:00:00Z", lastReplyAt: "2026-12-10T08:00:00Z", nextTodo: { due: null } }),
+    d("e", { amount: 100, closeDate: "2026-12-05", nextTodo: { due: "2026-12-01" } }),
+  ];
+  it("biggest amount first, ties keep list order, no amount last", () => expect(ids(sortDeals(deals, "amount"))).toEqual(["c", "a", "e", "b"]));
+  it("closing soonest first; no close date last", () => expect(ids(sortDeals(deals, "close"))).toEqual(["c", "e", "a", "b"]));
+  it("most recent contact first, a reply counting as contact; never contacted last, in list order", () => expect(ids(sortDeals(deals, "lastContact"))).toEqual(["c", "a", "b", "e"]));
+  it("next to-do due first; a to-do with no date after dated ones; no to-do last", () => expect(ids(sortDeals(deals, "todo"))).toEqual(["e", "a", "c", "b"]));
+  it("no sort is the list order, and the input is never reordered", () => {
+    expect(sortDeals(deals, undefined)).toBe(deals);
+    sortDeals(deals, "amount");
+    expect(ids(deals)).toEqual(["a", "b", "c", "e"]);
   });
 });

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { BOARD_COLUMNS, withStageNow } from "@/lib/coach/remote/revenue/dealBoard";
+import { BOARD_COLUMNS, BOARD_SORTS, withStageNow } from "@/lib/coach/remote/revenue/dealBoard";
 import { LABEL_ID } from "@/lib/coach/remote/revenue/dealCategory";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -29,6 +29,8 @@ const Filters = z.object({
   q: z.string().max(80).optional(),
   // R15b: the columns the tab hides (dealBoard.BOARD_COLUMNS); unknown names are refused, not stored.
   hide: z.array(z.enum(BOARD_COLUMNS)).max(BOARD_COLUMNS.length).optional(),
+  // C-DEAL-03: the order inside each group.
+  sort: z.enum(BOARD_SORTS).optional(),
 }).strict();
 const Body = z.union([
   z.object({ name: z.string().trim().min(1).max(40), filters: Filters }),
