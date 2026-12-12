@@ -399,3 +399,7 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ENG-18 email templates and snippets with merge fields (0466) | PARTIAL | BUILT | 74bb16915 |
 | C-ENG-17 call brief and next steps beside the step email | PARTIAL | BUILT (Gong's "Inspiration" not built) | 536ba1d77 |
 | C-ENG-09 suggested to-dos that expire (rule-based) | PARTIAL | BUILT | 4995755b5 |
+| C-CI-27 quick-start questions on a call's Ask (a collapsed prompt library already existed; the audit row overstated the gap) | PARTIAL | BUILT | b004d2e5e |
+| C-AI-34 Ask across the Accounts list | PARTIAL | BUILT | 009f51b8a |
+| C-AI-36 Ask about a contact (over their calls; email capture still external) | PARTIAL | PARTIAL (contacts done; emails need capture) | 478779360 |
+| C-AI-28 Assistant tab: pipeline or accounts, Mine/Team, saved call questions (pipeline/account chats unsaved by the 2026-11-23 decision) | PARTIAL | BUILT | cfe827cea |
