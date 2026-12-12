@@ -10,7 +10,7 @@ export type Category = "commit" | "best_case";
 /** Forecast due day names (0391), indexed 0 Sunday … 6 Saturday as companies.forecast_due_weekday. */
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 export type Submission = { userId: string; period: string; category: Category; amount: number; createdAt: string; deals?: Array<{ id: string; amount: number | null }>; /** 0434 (F22.3): the quarter's three months, in order; null = not split. */ months?: number[] | null };
-export type FDeal = { id?: string; name?: string | null; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; split?: Share[] | null };
+export type FDeal = { id?: string; name?: string | null; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; split?: Share[] | null; region?: string | null; productLine?: string | null };
 
 /** The quarter a date falls in, 'YYYY-Qn' (UTC calendar quarters). */
 export function periodOf(isoDate: string): string {

@@ -11,7 +11,7 @@ export type Fmt = { money: (n: number) => string; date: (iso: string) => string;
 
 const FIELD: Record<string, string> = {
   stage: "Stage", amount: "Amount", close_date: "Close date", next_call: "Next call", source: "Source", account: "Account", name: "Name", organization: "Organization",
-  forecast_category: "Forecast category",
+  forecast_category: "Forecast category", region: "Region", product_line: "Product line",
 };
 
 export function valueWord(kind: string, v: Record<string, unknown> | null, fmt: Fmt): string {

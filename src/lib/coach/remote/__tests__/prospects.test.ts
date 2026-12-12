@@ -66,15 +66,21 @@ describe("listProspects", () => {
     const { client, seen } = db({
       prospects: [P, p2], links: [], tasks: [],
       events: [
-        { id: 1, prospect_id: "p1", value: { category: "pipeline", reason: "other" }, created_at: "2026-11-01T00:00:00Z" },
-        { id: 2, prospect_id: "p1", value: { category: "commit", reason: "budget_approved" }, created_at: "2026-11-05T00:00:00Z" },
-        { id: 3, prospect_id: "p2", value: { category: "nonsense", reason: "other" }, created_at: "2026-11-05T00:00:00Z" },
+        { id: 1, prospect_id: "p1", kind: "forecast_category", value: { category: "pipeline", reason: "other" }, created_at: "2026-11-01T00:00:00Z" },
+        { id: 2, prospect_id: "p1", kind: "forecast_category", value: { category: "commit", reason: "budget_approved" }, created_at: "2026-11-05T00:00:00Z" },
+        { id: 3, prospect_id: "p2", kind: "forecast_category", value: { category: "nonsense", reason: "other" }, created_at: "2026-11-05T00:00:00Z" },
+        // 0463 (C-FCST-05): region and product line ride the same read; a region text is never read as a category.
+        { id: 4, prospect_id: "p2", kind: "region", value: { text: "EMEA" }, created_at: "2026-11-01T00:00:00Z" },
+        { id: 5, prospect_id: "p2", kind: "region", value: { text: "North America" }, created_at: "2026-11-06T00:00:00Z" },
+        { id: 6, prospect_id: "p1", kind: "product_line", value: { text: "Fiber 1G" }, created_at: "2026-11-06T00:00:00Z" },
       ],
     });
     const rows = (await listProspects(client))!;
-    expect(seen.remote_prospect_events).toContainEqual(["eq", "kind", "forecast_category"]);
+    expect(seen.remote_prospect_events).toContainEqual(["in", "kind", ["forecast_category", "region", "product_line"]]);
     expect(rows.find((r) => r.id === "p1")!.forecastCategory).toBe("commit");
     expect(rows.find((r) => r.id === "p2")!.forecastCategory).toBeNull();
+    expect(rows.find((r) => r.id === "p1")).toMatchObject({ region: null, productLine: "Fiber 1G" });
+    expect(rows.find((r) => r.id === "p2")).toMatchObject({ region: "North America", productLine: null });
     expect(await listProspects(db({ prospects: [P], links: [], tasks: [], fail: "remote_prospect_events" }).client)).toBeNull();
   });
 

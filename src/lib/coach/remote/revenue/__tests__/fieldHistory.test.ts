@@ -40,3 +40,10 @@ describe("a deal's field history (F23.11)", () => {
     expect(fieldChanges([ev("account", { account_id: "x2" }, "t2"), ev("account", { account_id: "x1" }, "t1")], names, fmt).map((c) => c.at)).toEqual(["t2", "t1"]);
   });
 });
+
+describe("region and product line in the history (0463)", () => {
+  it("are named and read as their text", () => {
+    const out = fieldChanges([ev("region", { text: "APAC" }, "t2"), ev("region", { text: "EMEA" }, "t1"), ev("product_line", { text: "Fiber" }, "t0")], names, fmt);
+    expect(out.map((c) => [c.field, c.from, c.to])).toEqual([["Region", "EMEA", "APAC"], ["Region", null, "EMEA"], ["Product line", null, "Fiber"]]);
+  });
+});

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { accuracyBand, accuracyOverQuarter, attainment, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, rollUp, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
 import { toCsv } from "@/lib/export/toCsv";
+import { GROUP_WORD, NOT_SET, groupRollUp, type GroupKind } from "@/lib/coach/remote/revenue/dealGroups";
 import { dealRisk } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 
@@ -28,6 +29,9 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
   // C-FCST-19: the same warning verdict as the deal board (dealRisk at the company's limits), consumed here (§2.2).
   const risk0 = useRiskLimits();
   const [period, setPeriod] = useState(periodOf(today));
+  // C-FCST-05 (Gong F22 "roll up by team, region, product line"): the board by person (the default), or by the deals'
+  // region or product line.
+  const [by, setBy] = useState<"person" | GroupKind>("person");
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
   // "team_target" (0386, revenue phase 7): the viewer's own team's quarterly revenue target.
@@ -185,6 +189,17 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
           })}
         </div>
       </div>
+      <div role="group" aria-label="Roll up by" className="flex flex-wrap items-center gap-1 text-[11px] text-secondary">
+        Roll up by
+        {(["person", "region", "product_line"] as const).map((k) => (
+          <button key={k} type="button" aria-pressed={by === k} onClick={() => setBy(k)} className={`rounded-md border border-default px-2 py-0.5 ${by === k ? "bg-brand/15 font-semibold text-primary" : "hover:text-primary"}`}>
+            {k === "person" ? "Person" : GROUP_WORD[k]}
+          </button>
+        ))}
+      </div>
+      {by !== "person" ? (
+        <GroupTable kind={by} rows={groupRollUp(deals, data.categories ?? {}, period, by, rows.length === 1 ? rows[0] : undefined)} share={rows.length === 1} />
+      ) : (<>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[40rem] text-left text-xs">
           <thead className="text-[10px] uppercase tracking-wide text-muted">
@@ -286,6 +301,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
         </table>
         {outsideWon > 0 && <p className="mt-1 text-[10px] text-muted">{money(outsideWon)} of Closed won here is credited by deal splits to people not on this board.</p>}
       </div>
+      </>)}
       <div className="flex justify-end">
         <button
           type="button"
@@ -422,6 +438,60 @@ function SubmissionDetail({ own, sub, moved, m, target, dealName }: {
 }
 
 /** 'YYYY-MM' → "Oct" (UTC, so the month never shifts with the viewer's time zone). */
+/**
+ * The board by region or product line (C-FCST-05): the quarter's closed won and open closing per group, and what the
+ * deals marked Commit and Best case add up to — the deals' own categories; people's submitted numbers aren't split by
+ * group, so they aren't shown here. Deals with no value set form a "Not set" row, so the rows add up to the board.
+ */
+function GroupTable({ kind, rows, share }: { kind: GroupKind; rows: ReturnType<typeof groupRollUp>; share: boolean }) {
+  const word = GROUP_WORD[kind];
+  if (rows.length === 0) return <p className="text-xs text-secondary">No deal closed or is expected to close in this quarter.</p>;
+  const total = rows.reduce((t, r) => ({ won: t.won + r.closedWon, open: t.open + r.openClosing, commit: t.commit + r.commit, best: t.best + r.bestCase }), { won: 0, open: 0, commit: 0, best: 0 });
+  const onlyNotSet = rows.length === 1 && rows[0]!.group === NOT_SET;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[36rem] text-left text-xs">
+        <thead className="text-[10px] uppercase tracking-wide text-muted">
+          <tr>
+            <th className="px-2 py-1.5 font-medium">{word}</th>
+            <th className="px-2 py-1.5 text-right font-medium" title="Won deals that closed in this quarter">Closed won</th>
+            <th className="px-2 py-1.5 text-right font-medium" title="Open deals expected to close in this quarter">Open closing</th>
+            <th className="px-2 py-1.5 text-right font-medium" title="Open deals closing this quarter marked Commit">Marked Commit</th>
+            <th className="px-2 py-1.5 text-right font-medium" title="Open deals closing this quarter marked Best case">Marked Best case</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.group} className="border-t border-default">
+              <td className={`px-2 py-1.5 ${r.group === NOT_SET ? "italic text-secondary" : "text-primary"}`}>{r.group}</td>
+              <td className="px-2 py-1.5 text-right tabular-nums text-primary">{money(r.closedWon)}<span className="block text-[10px] text-muted">{r.wonCount} deal{r.wonCount === 1 ? "" : "s"}</span></td>
+              <td className="px-2 py-1.5 text-right tabular-nums text-secondary">
+                {money(r.openClosing)}
+                <span className="block text-[10px] text-muted">{r.openCount} deal{r.openCount === 1 ? "" : "s"}{r.unpriced ? ` · ${r.unpriced} unpriced` : ""}</span>
+              </td>
+              <td className="px-2 py-1.5 text-right tabular-nums text-secondary">{money(r.commit)}</td>
+              <td className="px-2 py-1.5 text-right tabular-nums text-secondary">{money(r.bestCase)}</td>
+            </tr>
+          ))}
+          {rows.length > 1 && (
+            <tr className="border-t-2 border-default font-semibold">
+              <td className="px-2 py-1.5 text-primary">All</td>
+              <td className="px-2 py-1.5 text-right tabular-nums text-primary">{money(total.won)}</td>
+              <td className="px-2 py-1.5 text-right tabular-nums text-secondary">{money(total.open)}</td>
+              <td className="px-2 py-1.5 text-right tabular-nums text-secondary">{money(total.commit)}</td>
+              <td className="px-2 py-1.5 text-right tabular-nums text-secondary">{money(total.best)}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <p className="mt-1 text-[10px] text-muted">
+        {onlyNotSet ? `No deal here has a ${word.toLowerCase()} yet: open a deal and set it, beside Source. ` : ""}
+        {share ? "Your share of each deal. " : ""}Submitted Commit and Best case numbers are per person, so they show under Person.
+      </p>
+    </div>
+  );
+}
+
 function monthName(ym: string): string {
   return new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1)).toLocaleString("en-US", { month: "short", timeZone: "UTC" });
 }

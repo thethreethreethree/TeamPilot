@@ -27,6 +27,7 @@ import { addDays, weekStart } from "@/lib/coach/remote/calendar";
 import { RemoteCalendar } from "./RemoteCalendar";
 import { PromptLibrary } from "./PromptLibrary";
 import { sourcesInUse } from "@/lib/coach/remote/leadSource";
+import { valuesInUse } from "@/lib/coach/remote/revenue/dealGroups";
 import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, RISK_FIX, withMovedDates } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { useDealCategories } from "@/lib/hooks/useDealCategories";
@@ -73,6 +74,9 @@ type Prospect = {
   contacts?: number;
   signals?: NonNullable<Parameters<typeof dealRisk>[0]["signals"]>;
   closedAt?: string | null;
+  /** 0463 (C-FCST-05): the deal's region and product line, for the forecast roll-up; null = not set. */
+  region?: string | null;
+  productLine?: string | null;
 };
 type Totals = Record<"open" | "won" | "lost", { count: number; amount: number }>;
 
@@ -294,6 +298,9 @@ export function RemotePipeline() {
 
       {/* One datalist of the sources already used in this pipeline, for every source box on the page. */}
       <datalist id="lead-sources">{sourcesInUse(data?.prospects ?? []).map((s) => <option key={s} value={s} />)}</datalist>
+      {/* 0463 (C-FCST-05): regions and product lines already used, so the forecast roll-up groups one spelling. */}
+      <datalist id="deal-regions">{valuesInUse(data?.prospects ?? [], "region").map((s) => <option key={s} value={s} />)}</datalist>
+      <datalist id="deal-product-lines">{valuesInUse(data?.prospects ?? [], "product_line").map((s) => <option key={s} value={s} />)}</datalist>
       {/* Stage names already used in this pipeline (2026-11-23): picking one keeps spellings the same, so a practice
           scenario tagged "Demo" reaches every prospect at "Demo" (stage tags match on the normalised name). */}
       <datalist id="stage-names-in-use">{stagesInUse((data?.prospects ?? []).map((p) => p.stageLabel)).map((s) => <option key={s} value={s} />)}</datalist>
@@ -523,6 +530,9 @@ type Detail = {
   // Revenue phase 8 (F23.11): the deal's own event log, newest first, and who made each change.
   history?: HistoryEvent[];
   forecastCategory?: { category: DealCategory; reason: CategoryReason; label?: string } | null;
+  // 0463 (C-FCST-05): the deal's region and product line; null = not set.
+  region?: string | null;
+  productLine?: string | null;
   actors?: Record<string, string>;
   accounts?: Record<string, string>;
   // Revenue phase 9 (F26.6): null = couldn't be read.
@@ -798,6 +808,24 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
             className={`${field} w-36`}
           />
         </label>}
+        {/* 0463 (C-FCST-05): where the deal is and what it sells, the company's own words; the forecast rolls up by each. */}
+        {!simple && ([["region", "Region", "deal-regions", "e.g. EMEA", d.region], ["product_line", "Product line", "deal-product-lines", "e.g. Fiber 1G", d.productLine]] as const).map(([kind, word, list, hint, cur]) => (
+          <label key={kind} className="flex items-center gap-2">
+            {word}
+            <input
+              defaultValue={cur ?? ""}
+              list={list}
+              maxLength={60}
+              placeholder={hint}
+              aria-label={word}
+              onBlur={(e) => {
+                const v = e.currentTarget.value.trim();
+                if (v && v !== (cur ?? "")) void post({ action: "set", kind, value: v });
+              }}
+              className={`${field} w-36`}
+            />
+          </label>
+        ))}
       </div>
 
       {(p.next_call_date || d.todos.some((t) => !t.done && t.due)) && (

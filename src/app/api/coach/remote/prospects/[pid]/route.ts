@@ -36,9 +36,11 @@ export const maxDuration = 90;
  * All reads and writes go through the caller's client: a prospect the caller cannot see is a 404 for reads and a
  * refused insert for writes (0303's policies), never a confirmation that it exists.
  */
+/** The kinds read latest-first on their own (the history window is 100 events): index 0 is the forecast category. */
+const LATEST = ["forecast_category", "region", "product_line"] as const;
 const Set_ = z.object({
   action: z.literal("set"),
-  kind: z.enum(["name", "organization", "stage", "amount", "next_call", "source", "close_date", "forecast_category"]),
+  kind: z.enum(["name", "organization", "stage", "amount", "next_call", "source", "close_date", "forecast_category", "region", "product_line"]),
   value: z.union([
     z.string().max(120),
     z.number().min(0).max(1e10),
@@ -110,15 +112,20 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     db.from("remote_prospect_events_now").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(100),
     db.from("remote_prospect_calls").select("session_id, created_at").eq("prospect_id", pid),
     db.from("remote_prospect_tasks").select("task_id").eq("prospect_id", pid),
-    // Revenue Phase 13b (0412): the deal's current forecast category, read on its own (the history window is 100 events).
-    db.from("remote_prospect_events").select("value, created_at").eq("prospect_id", pid).eq("kind", "forecast_category").order("id", { ascending: false }).limit(1),
+    // Revenue Phase 13b (0412): the deal's current forecast category, read on its own (the history window is 100 events);
+    // 0463 (C-FCST-05): its region and product line the same way. Never a stage (stageEventReaders guard).
+    Promise.all(LATEST.map((k) => db.from("remote_prospect_events").select("value, created_at").eq("prospect_id", pid).eq("kind", k).order("id", { ascending: false }).limit(1))),
     // 0438 (F4.7): logged by other tools through the API; pinned to the company too, for the co-owner (service-role) read.
     db.from("deal_activities").select("kind, occurred_at, source").eq("company_id", ctx.companyId).eq("prospect_id", pid).order("occurred_at", { ascending: false }).limit(100),
     // 0457: the deal's moves between reps, newest first (append-only; ids only, names from actors below).
     db.from("deal_rep_moves").select("from_rep, to_rep, moved_by, todos_moved, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(50),
   ]);
-  if (ev.error || calls.error || links.error || cat.error || acts.error || mv.error) return NextResponse.json({ error: "Couldn't load this prospect." }, { status: 500 });
-  const forecastCategory = categoryValue((cat.data?.[0] as { value?: unknown } | undefined)?.value);
+  if (ev.error || calls.error || links.error || cat.some((c) => c.error) || acts.error || mv.error) return NextResponse.json({ error: "Couldn't load this prospect." }, { status: 500 });
+  const latestValue = (i: number) => (cat[i]!.data?.[0] as { value?: unknown } | undefined)?.value;
+  const forecastCategory = categoryValue(latestValue(0));
+  const textOf = (v: unknown) => (v && typeof v === "object" && typeof (v as { text?: unknown }).text === "string" ? ((v as { text: string }).text) : null);
+  const region = textOf(latestValue(1));
+  const productLine = textOf(latestValue(2));
   let sessionIds = ((calls.data ?? []) as Array<{ session_id: string }>).map((c) => c.session_id);
   if (readOnly && sessionIds.length) {
     // The service role sees every call: leave out the ones hidden from this co-owner (0337's rule, the verdict consumed).
@@ -190,6 +197,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     contacts,
     history: ev.data ?? [],
     forecastCategory,
+    region,
+    productLine,
     suggested,
     readOnly,
     // Revenue phase 10 (0394): the current split (null = the rep's whole deal); a failed read is said (splitFailed),

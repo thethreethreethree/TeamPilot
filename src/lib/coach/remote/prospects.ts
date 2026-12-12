@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isTaskClosed } from "@/lib/tasks/statusLabels";
 import { rankOf, type Rank } from "./revenue/rank";
 import { replayNotes, type Element, type NoteEvent, type NoteState } from "./revenue/playbook";
+import { latestText } from "@/lib/coach/remote/revenue/dealGroups";
 import { latestCategories, type DealCategory } from "./revenue/dealCategory";
 
 /**
@@ -57,6 +58,9 @@ export type ProspectRow = {
   forecastCategory?: DealCategory | null;
   /** 0462: the company entry picked with it, when one was (shownCategory resolves its name against the list). */
   forecastLabel?: string | null;
+  /** 0463 (C-FCST-05): the deal's region and product line, the company's own words; null = not set. */
+  region?: string | null;
+  productLine?: string | null;
 };
 
 type CurrentRow = {
@@ -264,10 +268,11 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
   // Forecast category (0412; gap C-DEAL-10: a deal-board column and filter). The latest event per deal decides
   // (latestCategories, consumed — §2.2). A failed read fails the list: a deal shown with no category would read as
   // never categorised.
-  const catEvents: Array<{ id: number; prospect_id: string; value: unknown; created_at: string }> = [];
+  // 0463 (C-FCST-05): the same read carries each deal's region and product line (latestText), for the forecast roll-up.
+  const catEvents: Array<{ id: number; prospect_id: string; kind: string; value: unknown; created_at: string }> = [];
   for (let i = 0; i < ids.length; i += 150) {
-    const { data: ce, error: cErr } = await fetchAllPagedResult<{ id: number; prospect_id: string; value: unknown; created_at: string }>(
-      (from, to) => pin(db.from("remote_prospect_events").select("id, prospect_id, value, created_at")).eq("kind", "forecast_category").in("prospect_id", ids.slice(i, i + 150)).order("id").range(from, to),
+    const { data: ce, error: cErr } = await fetchAllPagedResult<{ id: number; prospect_id: string; kind: string; value: unknown; created_at: string }>(
+      (from, to) => pin(db.from("remote_prospect_events").select("id, prospect_id, kind, value, created_at")).in("kind", ["forecast_category", "region", "product_line"]).in("prospect_id", ids.slice(i, i + 150)).order("id").range(from, to),
       { label: "deal categories", maxRows: 200_000 },
     );
     if (cErr) {
@@ -276,7 +281,10 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
     }
     catEvents.push(...(ce ?? []));
   }
-  const categoryOf = latestCategories(catEvents.map((e) => ({ ...e, prospect_id: String(e.prospect_id) })));
+  const keyed = catEvents.map((e) => ({ ...e, prospect_id: String(e.prospect_id) }));
+  const categoryOf = latestCategories(keyed.filter((e) => e.kind === "forecast_category"));
+  const regionOf = latestText(keyed, "region");
+  const productOf = latestText(keyed, "product_line");
   // OFFSET paging can hand back a row twice when a deal changes mid-read; each deal appears once.
   const seen = new Set<string>();
   const unique = rows.filter((r) => (seen.has(String(r.id)) ? false : (seen.add(String(r.id)), true)));
@@ -292,5 +300,7 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
     closedAt: closedAt.get(String(r.id)) ?? null,
     forecastCategory: categoryOf.get(String(r.id))?.category ?? null,
     forecastLabel: categoryOf.get(String(r.id))?.label ?? null,
+    region: regionOf.get(String(r.id)) ?? null,
+    productLine: productOf.get(String(r.id)) ?? null,
   }));
 }

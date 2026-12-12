@@ -135,3 +135,25 @@ describe("ForecastBoard", () => {
     expect(await screen.findByText(/of Closed won here is credited by deal splits to people not on this board/)).toBeTruthy();
   });
 });
+
+describe("ForecastBoard roll-up by region and product line (0463, C-FCST-05)", () => {
+  it("switches from people to regions, with a Not set row and an All row; product line says when none is set", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ period: "2026-Q4", viewerId: "me", submissions: [], targets: [], categories: { d2: "commit" } }))));
+    const rd = [
+      { id: "d1", repId: "me", status: "won" as const, amount: 1000, closedAt: "2026-11-02T10:00:00Z", region: "EMEA" },
+      { id: "d2", repId: "r2", status: "open" as const, amount: 400, closeDate: "2026-12-10", region: "emea" },
+      { id: "d3", repId: "r2", status: "open" as const, amount: 250, closeDate: "2026-12-10" },
+    ];
+    render(<ForecastBoard deals={rd} people={["me", "r2"]} isManager nameOf={() => "Sam"} today="2026-11-27" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Region" }));
+    expect(screen.queryByText("Team")).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "Region" })).toBeTruthy();
+    expect(screen.getByText("EMEA")).toBeTruthy();
+    expect(screen.getByText("Not set")).toBeTruthy();
+    expect(screen.getByText("All")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Product line" }));
+    expect(screen.getByText(/No deal here has a product line yet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Person" }));
+    expect(await screen.findByText("Team")).toBeTruthy();
+  });
+});

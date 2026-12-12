@@ -49,6 +49,13 @@ describe("one prospect", () => {
     answers.deal_rep_moves = boom;
     expect((await call()).status).toBe(500);
   });
+  it("0463: carries the deal's latest region and product line; a failed read is a 500, never 'not set'", async () => {
+    answers.remote_prospect_events = { data: [{ value: { text: "EMEA" }, created_at: "2026-12-01" }], error: null };
+    const body = await (await call()).json();
+    expect(body).toMatchObject({ region: "EMEA", productLine: "EMEA", forecastCategory: null });
+    answers.remote_prospect_events = boom;
+    expect((await call()).status).toBe(500);
+  });
   it("loads its calls and to-dos", async () => {
     const res = await call();
     expect(res.status).toBe(200);

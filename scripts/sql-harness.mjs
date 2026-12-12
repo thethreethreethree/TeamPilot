@@ -986,6 +986,35 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a deal's region and product line (0463) ──────────────────────────────────────────────
+  //
+  // C-FCST-05: two more facts on the deal's append-only log, { text } of 1–60 characters and nothing else.
+  results.push(
+    await claim(c, "0463: a deal takes a region and a product line as short text only", async () => {
+      const id = (n) => `fd000000-0000-4000-8000-0000000004${n}`;
+      const [C, REP, P] = ["c3", "a4", "b2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0463 Co')`);
+      await c.query(`insert into auth.users (id) values ('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${REP}','${C}','Member','staff','active')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${REP}','${REP}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const ev = (kind, value) => `insert into remote_prospect_events (prospect_id, company_id, kind, value, actor_id) values ('${P}','${C}','${kind}','${JSON.stringify(value)}','${REP}')`;
+      for (const kind of ["region", "product_line"]) {
+        must(!(await refused(ev(kind, { text: "EMEA" }))), `${kind}: a short text was refused`);
+        must(await refused(ev(kind, { text: "   " })), `${kind}: blank text was accepted`);
+        must(await refused(ev(kind, { text: "x".repeat(61) })), `${kind}: 61 characters were accepted`);
+        must(await refused(ev(kind, { text: "EMEA", note: "x" })), `${kind}: an extra key was accepted`);
+        must(await refused(ev(kind, { text: 5 })), `${kind}: a number was accepted`);
+      }
+      must(await refused(ev("territory", { text: "EMEA" })), "an unknown kind was accepted");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
