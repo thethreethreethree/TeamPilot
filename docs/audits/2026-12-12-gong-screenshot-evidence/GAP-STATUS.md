@@ -379,3 +379,23 @@ Every status is [OBSERVED] from reading code. Importance (CORE/HIGH/MEDIUM/LOW) 
   Gong evidence: 004_about.png, 1059_press__gong-hires-chief-information-security-officer-amidst-massive-growth.png, 1170_press__unlocking-the-trust-barrier-new-gong-research.png · EloState code: —
 - **C-SEC-30** [LOW] Data residency / processing locations (USA, Europe, Israel) — MISSING. Missing: No choice of data region; single Supabase project.  
   Gong evidence: 975_legal__privacy-policy.png, 073_blog__ai-prompt-templates-financial-services-sales-teams.png · EloState code: —
+
+## Closed since this audit (appended 2026-12-12; the status rows above are the audit as taken)
+
+Each item below was built, checked (`npm run check`, exit 0) and deployed after the audit. [OBSERVED] from the commits; the rows above are left as they were, so the audit can be compared against later ones.
+
+| Item | Was | Now | Commit |
+|---|---|---|---|
+| C-DEAL-10 deal board forecast category · C-FCST-16 pipeline coverage | PARTIAL · MISSING | BUILT | 19586d7ea |
+| C-DEAL-21 competitor and close-before-next-call warnings | PARTIAL | BUILT (champion left, no reply after proposal, missing contract still need data that isn't captured) | 13ab82d5d |
+| C-FCST-19 at-risk deals closing this quarter on the forecast board | PARTIAL | BUILT | 9d6a557d4 |
+| C-DEAL-45 · C-DASH-10 win/loss on the Forecast tab | PARTIAL | BUILT | 2d8ef4814 |
+| C-FCST-06 company-named forecast categories | PARTIAL | BUILT | 99f2c6d1a |
+| C-FCST-05 roll-up by region and product line (0463) | PARTIAL | BUILT | e7b55c78e |
+| C-DEAL-09 · C-ACCT-18 notes on deals and contacts (0464) | MISSING | BUILT | f7c0ad5a5 |
+| C-ACCT-13 contact page | PARTIAL | BUILT | c13060c00 |
+| C-DEAL-03 deal board sort | PARTIAL | BUILT | 6f769dfd2 |
+| C-ENG-23 do-not-contact flag on the contact (0465) | PARTIAL | BUILT | 1ef6ca23e |
+| C-ENG-18 email templates and snippets with merge fields (0466) | PARTIAL | BUILT | 74bb16915 |
+| C-ENG-17 call brief and next steps beside the step email | PARTIAL | BUILT (Gong's "Inspiration" not built) | 536ba1d77 |
+| C-ENG-09 suggested to-dos that expire (rule-based) | PARTIAL | BUILT | 4995755b5 |
