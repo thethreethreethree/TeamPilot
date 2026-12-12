@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ListPlus, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import type { DealBriefBody, Point } from "@/lib/coach/remote/revenue/dealBrief";
+import { accountHealth, type AccountBriefBody, type HealthVerdict, type Signal } from "@/lib/coach/remote/revenue/accountBrief";
 import { RECENT_DAYS, stepSource, type StepState } from "@/lib/coach/remote/revenue/dealSteps";
 
 /**
@@ -45,12 +46,58 @@ export function AccountBrief({ accountId }: { accountId: string }) {
   return (
     <BriefPanel
       url={`/api/coach/remote/accounts/${accountId}/brief`}
-      words={{ intro: "A brief reads this account's latest calls across its deals: where it stands, what it cares about, the risks and the next steps.", stale: "The account's calls changed since this brief was written.", empty: "The calls don't show enough yet to brief this account.", failed: "Couldn't load this account's brief.", happened: "What it cares about" }}
+      words={{ intro: "A brief reads this account's latest calls across its deals: where it stands, what it cares about, the risks, its health and the next steps.", stale: "The account's calls changed since this brief was written, or it was written before health was assessed.", empty: "The calls don't show enough yet to brief this account.", failed: "Couldn't load this account's brief.", happened: "What it cares about" }}
+      extra={(b) => <AccountHealth brief={b as AccountBriefBody} />}
     />
   );
 }
 
 type Words = { intro: string; stale: string; empty: string; failed: string; happened: string };
+
+const VERDICT: Record<HealthVerdict, { word: string; cls: string }> = {
+  at_risk: { word: "At risk", cls: "border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-300" },
+  watch: { word: "Watch", cls: "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300" },
+  healthy: { word: "Healthy", cls: "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" },
+  unknown: { word: "Not enough to tell", cls: "border-default bg-surface text-secondary" },
+};
+const KIND_WORD: Record<Signal["kind"], string> = { sentiment: "Sentiment", competitor: "Competitor", budget: "Budget", timing: "Timing", champion: "Champion", engagement: "Engagement" };
+
+/**
+ * Account health (C-ACCT-06): the verdict accountHealth() derives from the brief's cited signals, the rule in one line,
+ * and every signal with the lines it rests on. A brief written before health existed says so instead of guessing.
+ */
+function AccountHealth({ brief }: { brief: AccountBriefBody }) {
+  const h = accountHealth(brief);
+  if (!h) return <p className="text-[11px] text-muted">Health isn&apos;t assessed on this brief — write a fresh one to see it.</p>;
+  const v = VERDICT[h.verdict];
+  const signals = brief.signals ?? [];
+  return (
+    <div aria-label="Account health">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-[11px] font-semibold text-muted">Health</p>
+        <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${v.cls}`}>{v.word}</span>
+        <span className="text-[10px] text-muted">
+          {h.verdict === "unknown"
+            ? "No health signal in the calls yet."
+            : `${h.riskKinds.length ? `Risks in ${h.riskKinds.map((k) => KIND_WORD[k].toLowerCase()).join(", ")}` : "No risks"}${h.positives ? ` · ${h.positives} positive` : ""} — two or more kinds of risk is "At risk", one is "Watch".`}
+        </span>
+      </div>
+      {signals.length > 0 && (
+        <ul className="mt-1 space-y-1">
+          {signals.map((s, i) => (
+            <li key={i} className="text-xs text-primary">
+              <span className={`mr-1 text-[10px] font-semibold uppercase ${s.direction === "risk" ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-300"}`}>
+                {s.direction === "risk" ? "▼" : "▲"} {KIND_WORD[s.kind]}
+              </span>
+              {s.text}
+              <Cites p={s} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 type Steps = Record<number, StepState> | null;
 
@@ -68,7 +115,7 @@ function StepSource({ p, callDates }: { p: Point; callDates?: Record<string, str
   );
 }
 
-function BriefPanel({ url, addTodo, stepsUrl, words }: { url: string; addTodo?: (title: string) => Promise<string | null>; stepsUrl?: string; words: Words }) {
+function BriefPanel({ url, addTodo, stepsUrl, words, extra }: { url: string; addTodo?: (title: string) => Promise<string | null>; stepsUrl?: string; words: Words; extra?: (b: DealBriefBody) => React.ReactNode }) {
   const [data, setData] = useState<{ available: boolean; brief: DealBriefBody | null; briefId?: number; steps?: Steps; callDates?: Record<string, string>; stale?: boolean; createdAt?: string } | null>(null);
   const [stepBusy, setStepBusy] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -160,7 +207,7 @@ function BriefPanel({ url, addTodo, stepsUrl, words }: { url: string; addTodo?: 
   if (!data) return <p className="text-xs text-muted">Loading the brief…</p>;
   if (!data.available) return null;
   const b = data.brief;
-  const empty = b && !b.happened.length && !b.risks.length && !b.next.length;
+  const empty = b && !b.happened.length && !b.risks.length && !b.next.length && !(b as AccountBriefBody).signals?.length;
   const link = "inline-flex items-center gap-0.5 text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline disabled:no-underline disabled:opacity-60";
   const decided = (at: string | null) => (at ? new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
   const stepControls = (i: number, p: Point) => {
@@ -223,6 +270,7 @@ function BriefPanel({ url, addTodo, stepsUrl, words }: { url: string; addTodo?: 
           ) : (
             <>
               {b.standing && <p className="text-xs font-medium text-primary">{b.standing}</p>}
+              {extra?.(b)}
               {section(words.happened, b.happened)}
               {section("Risks", b.risks)}
               {section("Next steps", b.next, true)}

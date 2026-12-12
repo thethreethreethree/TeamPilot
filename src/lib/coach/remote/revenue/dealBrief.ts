@@ -28,7 +28,8 @@ where P is {"text": "...", "cites": [{"call": <call number>, "seq": <line number
 
 const MAX = { happened: 5, risks: 4, next: 4 } as const;
 
-function points(raw: unknown, calls: CallLines[], max: number): Point[] {
+/** Cited points from the model's list: a point with no real line is dropped. Shared with the account brief's signals. */
+export function points(raw: unknown, calls: CallLines[], max: number): Point[] {
   const lineAt = calls.map((c) => new Map(c.lines.map((l) => [l.seq, l.atMs])));
   const out: Point[] = [];
   for (const x of Array.isArray(raw) ? raw : []) {
@@ -72,7 +73,8 @@ export function parseDealBrief(raw: string, calls: CallLines[]): DealBriefBody |
 /** The identity of the calls a brief was read from: which calls, at which transcript version. A change makes it stale. */
 /** The calls a stored basis names (basisKey's "session:version" list). Pure. */
 export function basisSessions(basis: string): string[] {
-  return [...new Set(basis.split(",").map((x) => x.split(":")[0]!.trim()).filter(Boolean))];
+  // An entry starting "#" is a marker, not a call (the account brief's prompt version, accountBrief.ts).
+  return [...new Set(basis.split(",").map((x) => x.split(":")[0]!.trim()).filter((x) => x && !x.startsWith("#")))];
 }
 
 export function basisKey(calls: Array<{ sessionId: string; version: number }>): string {

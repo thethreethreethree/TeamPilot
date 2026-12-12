@@ -4,7 +4,7 @@ import { accountBriefCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { numberedTranscript } from "../followThrough";
 import { callsBlock, type CallLines } from "./playbook";
-import { ACCOUNT_BRIEF_SYSTEM, basisKey, parseAccountBrief, type AccountBriefBody } from "./accountBrief";
+import { ACCOUNT_BRIEF_SYSTEM, accountBasisKey, parseAccountBrief, type AccountBriefBody } from "./accountBrief";
 
 /**
  * Write (or return the stored) account brief for these calls (revenue Phase 12a, 0409) — the one place it is written.
@@ -14,7 +14,7 @@ import { ACCOUNT_BRIEF_SYSTEM, basisKey, parseAccountBrief, type AccountBriefBod
 export type AccountBriefRun = { brief: AccountBriefBody; createdAt: string; stored: boolean } | "suppressed" | "unusable" | "failed";
 
 export async function writeAccountBrief(admin: SupabaseClient, args: { companyId: string; accountId: string; actorId: string; aiCompanyId: string; calls: Array<CallLines & { version: number }> }): Promise<AccountBriefRun> {
-  const basis = basisKey(args.calls);
+  const basis = accountBasisKey(args.calls);
   const stored = async () => {
     const { data, error } = await admin.from("account_briefs").select("brief, created_at").eq("company_id", args.companyId).eq("account_id", args.accountId).eq("basis", basis).maybeSingle();
     return error ? null : data ? { brief: data.brief as AccountBriefBody, createdAt: String(data.created_at) } : undefined;

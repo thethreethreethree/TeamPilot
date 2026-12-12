@@ -10,7 +10,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { loadCallsByIds } from "@/lib/coach/remote/revenue/dealCalls";
-import { ACCOUNT_CALLS, ACCOUNT_LINES, basisKey, basisSessions, type AccountBriefBody } from "@/lib/coach/remote/revenue/accountBrief";
+import { ACCOUNT_CALLS, ACCOUNT_LINES, accountBasisKey, basisSessions, type AccountBriefBody } from "@/lib/coach/remote/revenue/accountBrief";
 import { writeAccountBrief } from "@/lib/coach/remote/revenue/accountBriefRun";
 import { briefVerdicts } from "@/lib/coach/remote/revenue/briefAccess";
 
@@ -98,7 +98,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ aid:
     return NextResponse.json({ error: "Couldn't read this account's calls." }, { status: 500 });
   }
   if (!ac || ac.calls === "failed") return NextResponse.json({ error: "Couldn't read this account's calls." }, { status: 500 });
-  return NextResponse.json({ available: true, brief: data.brief as AccountBriefBody, createdAt: data.created_at, stale: basisKey(ac.calls) !== data.basis });
+  return NextResponse.json({ available: true, brief: data.brief as AccountBriefBody, createdAt: data.created_at, stale: accountBasisKey(ac.calls) !== data.basis });
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ aid: string }> }) {
