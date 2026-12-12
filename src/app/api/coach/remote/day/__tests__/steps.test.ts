@@ -21,6 +21,7 @@ vi.mock("@/lib/coach/remote/prospects", () => ({
   listProspects: vi.fn(async () => [
     { id: "d1", name: "Acme", status: "open", nextCallDate: "2026-12-02", nextTodo: null },
     { id: "d2", name: "Beta", status: "open", nextCallDate: "2026-12-05", nextTodo: null },
+    { id: "d3", name: "Gamma", status: "open", nextCallDate: null, nextTodo: null, lastCallAt: "2026-11-29T10:00:00Z", lastReplyAt: null, openTodos: 0 },
   ]),
 }));
 const st = vi.hoisted(() => ({ elError: false, briefError: false }));
@@ -71,6 +72,8 @@ describe("Today's flow steps", () => {
     ];
     const j = await get();
     expect(j.today.stepsFailed).toBe(false);
+    // C-ENG-09: suggestions read by rule from the same deals — Gamma had a call yesterday and nothing booked.
+    expect(j.today.suggestions.map((x: { key: string }) => x.key)).toEqual(["follow_up:d3:2026-11-29", "book_meeting:d3:2026-11-29"]);
     expect(j.today.steps.map((s: { enrolmentId: string }) => s.enrolmentId)).toEqual(["overdue", "today"]);
     expect(j.today.steps[1]).toEqual({ enrolmentId: "today", prospectId: "d1", contactName: "Sam Lee", dealName: "Acme", kind: "call", subject: "Call Sam", dueAt: "2026-11-30T15:00:00.000Z", overdue: false });
   });

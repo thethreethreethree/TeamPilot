@@ -5,6 +5,8 @@ import Link from "next/link";
 import { AlertCircle, CalendarClock, ListChecks, Loader2, Mail, Phone, Target } from "lucide-react";
 import { outcomeLabel } from "@/lib/coach/v5/outcomeLabels";
 import { RepRoutine } from "./RepRoutine";
+import { SuggestedTodos } from "./SuggestedTodos";
+import type { Suggestion } from "@/lib/coach/remote/revenue/suggestedTodos";
 import { StartSessionPanel } from "@/components/sales-coach/StartSessionPanel";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { markTodaySeen } from "@/lib/coach/remote/todayShown";
@@ -28,7 +30,9 @@ type DayRes = {
   today: { calls: Array<{ id: string; name: string | null }>; todos: Array<{ prospectId: string; name: string | null; title: string; due: string | null; overdue: boolean }>; pipelineFailed?: boolean;
     /** Phase 20a: flow steps due by the end of the day. Absent = an older server; stepsFailed = couldn't be read (said so). */
     steps?: Array<{ enrolmentId: string; prospectId: string; contactName: string | null; dealName: string | null; kind: string; subject: string; dueAt: string; overdue: boolean }>;
-    stepsFailed?: boolean };
+    stepsFailed?: boolean;
+    /** C-ENG-09: rule-based suggestions that expire. Null when the pipeline couldn't be read; absent = an older server. */
+    suggestions?: Suggestion[] | null };
   /** Founder edits 2026-11-30 (E6): null = couldn't be read (said so); absent = an older server. */
   yesterdayMetrics?: { scored: number; skills: Array<{ key: string; label: string; score: number | null; calls: number }> } | null;
   nextMeeting?: { prospectId: string; name: string | null; date: string; agenda: string[]; bringUp: string[] } | null | "failed";
@@ -234,6 +238,7 @@ export function RemoteToday() {
               </ul>
             )}
             {d.today.stepsFailed && <p className="mt-2 text-xs text-muted">Couldn&apos;t read your flow steps right now — they&apos;re on <Link href="/dashboard/remote-sales/engage" className="underline">Engage</Link>.</p>}
+            {d.today.suggestions && d.today.suggestions.length > 0 && <SuggestedTodos suggestions={d.today.suggestions} today={day} onAdded={() => void load()} />}
           </section>
 
           {/* Founder edits 2026-11-30 (E6): "Label it Yesterday's Metrics." Team feedback 2026-12-01 (video, V2): the separate

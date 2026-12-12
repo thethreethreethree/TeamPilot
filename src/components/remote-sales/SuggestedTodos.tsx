@@ -1,0 +1,79 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Lightbulb } from "lucide-react";
+import type { Suggestion } from "@/lib/coach/remote/revenue/suggestedTodos";
+
+/**
+ * C-ENG-09: suggested to-dos on Today — Gong's "No next meeting" / "Follow up" cards. Each says why it is there and when
+ * it expires. "Add as to-do" makes an ordinary deal to-do (the deal route's "todo" action, due today), then Today
+ * reloads and the suggestion goes because its facts changed. "Not now" hides it in this browser until it expires — a
+ * suggestion is advice, so hiding it changes nothing on the deal.
+ */
+const HIDDEN = "rss.suggestedTodos.hidden";
+type Hidden = Record<string, string>; // key → expires (YYYY-MM-DD)
+
+function readHidden(today: string): Hidden {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(HIDDEN) ?? "{}") as unknown;
+    if (!raw || typeof raw !== "object") return {};
+    return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([, v]) => typeof v === "string" && v >= today)) as Hidden;
+  } catch {
+    return {};
+  }
+}
+
+const shortDay = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: Suggestion[]; today: string; onAdded: () => void }) {
+  const [hidden, setHidden] = useState<Hidden>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => setHidden(readHidden(today)), [today]);
+  const shown = suggestions.filter((s) => !hidden[s.key]);
+  if (!shown.length) return null;
+  const hide = (s: Suggestion) => {
+    const next = { ...readHidden(today), [s.key]: s.expires };
+    try {
+      window.localStorage.setItem(HIDDEN, JSON.stringify(next));
+    } catch {
+      /* private mode: hidden for this visit only */
+    }
+    setHidden(next);
+  };
+  const add = async (s: Suggestion) => {
+    setBusy(s.key);
+    setErr(null);
+    try {
+      const r = await fetch(`/api/coach/remote/prospects/${encodeURIComponent(s.prospectId)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "todo", title: s.title, due: today }) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      if (!r.ok) throw new Error(j.error ?? "Couldn't add that to-do — try again.");
+      onAdded();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Couldn't add that to-do — try again.");
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="mt-3 border-t border-default pt-3">
+      <h4 className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-secondary"><Lightbulb className="h-3.5 w-3.5 text-brand" aria-hidden /> Suggested to-dos</h4>
+      <ul className="space-y-2">
+        {shown.map((s) => (
+          <li key={s.key} className="rounded-lg border border-dashed border-default p-2 text-xs">
+            <p className="font-medium text-primary">{s.title}</p>
+            <p className="text-[11px] text-muted">
+              {s.why} · <Link href={`/dashboard/remote-sales/pipeline?p=${s.prospectId}`} className="hover:underline">{s.dealName ?? "the deal"}</Link> · expires {shortDay(s.expires)}
+            </p>
+            <div className="mt-1.5 flex gap-2">
+              <button type="button" disabled={busy !== null} onClick={() => void add(s)} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">{busy === s.key ? "Adding…" : "Add as to-do"}</button>
+              <button type="button" disabled={busy !== null} onClick={() => hide(s)} className="rounded-lg border border-default px-2 py-1 text-secondary disabled:opacity-50">Not now</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {err && <p role="alert" className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
+    </div>
+  );
+}

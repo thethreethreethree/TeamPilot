@@ -9,6 +9,7 @@ import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { dayPlanCoach } from "@/lib/claude";
 import { clampOffset, DAY_PLAN_SYSTEM, dayBounds, parseDayPlan, prevDay, summariseYesterday } from "@/lib/coach/remote/macroMode";
 import { listProspects } from "@/lib/coach/remote/prospects";
+import { suggestTodos } from "@/lib/coach/remote/revenue/suggestedTodos";
 import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
 import { meetingFocus, nextBookedCall, skillScores, YESTERDAY_SKILLS } from "@/lib/coach/remote/yesterdayMetrics";
 
@@ -16,7 +17,7 @@ export const maxDuration = 60;
 
 /**
  * /api/coach/remote/day?day=YYYY-MM-DD — Macro Mode's daily brain dump (MACRO-MODE-SPEC, 0303).
- *   GET  → { plan: null | { dump, items, needleMovers, createdAt }, yesterday, today: { calls, todos, steps } }
+ *   GET  → { plan: null | { dump, items, needleMovers, createdAt }, yesterday, today: { calls, todos, steps, suggestions } }
  *          `steps` (RSS Phase 20a; Gong F26.3 one to-do list): the rep's own Engage flow steps due by the end of their
  *          day, so Today is one list — calls, deal to-dos and flow steps. A failed read is `stepsFailed`, never "none".
  *   POST { day, dump } → organize what the rep wrote into a plan (their items only; two needle movers) and keep it.
@@ -66,6 +67,10 @@ export async function GET(req: NextRequest) {
   const todos = (prospects ?? [])
     .filter((p) => p.nextTodo && (p.nextTodo.due === null || p.nextTodo.due <= day.data))
     .map((p) => ({ prospectId: p.id, name: p.name, title: p.nextTodo!.title, due: p.nextTodo!.due, overdue: !!p.nextTodo!.due && p.nextTodo!.due < day.data }));
+
+  // C-ENG-09: suggested to-dos that expire, read by rule from the same deals (no AI call). Null when the pipeline read
+  // failed — the screen already says so; never "no suggestions".
+  const suggestions = prospects ? suggestTodos(prospects, day.data) : null;
 
   // Phase 20a: the rep's own flow steps due by the end of their day (listEngage replays each enrolment; read through
   // the rep's own client, so only their enrolments). Paused and ended enrolments have no due step.
@@ -132,7 +137,7 @@ export async function GET(req: NextRequest) {
     available: !pErr,
     plan,
     yesterday: summariseYesterday((calls.data ?? []) as Array<{ outcome: string | null }>, (scores.data ?? []) as Array<{ total: number | null }>),
-    today: { calls: todayCalls, todos, steps, stepsFailed, pipelineFailed: prospects === null },
+    today: { calls: todayCalls, todos, steps, stepsFailed, pipelineFailed: prospects === null, suggestions },
     yesterdayMetrics: metrics,
     nextMeeting,
   });
