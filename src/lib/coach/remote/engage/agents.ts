@@ -8,6 +8,7 @@ import { REVIEW_CALLS, REVIEW_LINES } from "../revenue/playbook";
 import { hiddenFrom } from "../hidePhrases";
 import { webhooksConfigured } from "../webhooks";
 import { optedOutContacts } from "./optOut";
+import { CATEGORY_WORD, REASON_WORD, categoryValue, type CategoryReason, type DealCategory } from "../revenue/dealCategory";
 
 /**
  * Agents (Engage plan E5, 0379; Gong M27 F27.3–F27.6). One trigger — a deal reaching a stage (by status, by stage name,
@@ -25,9 +26,35 @@ export type Trigger =
   // 0390 (E11): an open deal's next call is booked for the company's tomorrow (nightly, once per deal and date).
   | { kind: "next_call_tomorrow" }
   // 0392 (E12): a call is added to a deal (right after the link; once per agent, deal and call).
-  | { kind: "call_linked" };
+  | { kind: "call_linked" }
+  // 0469 (C-AI-19): a contact joins a deal, optionally only with one role (once per agent, deal and contact).
+  | { kind: "contact_added"; role?: ContactRole }
+  // 0469 (C-AI-19): the deal's amount or close date changes (each change).
+  | { kind: "field_changed"; field: "amount" | "close_date" };
+/**
+ * 0469 (C-AI-18): conditions any trigger may carry — the deal must meet them when the trigger fires, or the agent does
+ * nothing (and uses up no once-only fire, so a later fire can still act).
+ */
+export type When = { min_amount?: number; reps?: string[] };
+export type TriggerWithWhen = Trigger & { when?: When };
 // "playbook" (0392, E12; Gong F27.10): run the AI Deal Reviewer over the deal's calls the owner may hear.
-export type Action = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole };
+export type Action = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole }
+  // 0469 (C-AI-20): put the deal in a forecast category, with a reason from the fixed list (dealCategory.ts).
+  | { kind: "set_category"; category: DealCategory; reason: CategoryReason };
+
+/**
+ * Whether a deal meets an agent's conditions (0469). Pure. No conditions → met. min_amount: the deal's amount is at least
+ * this (a deal with no amount doesn't meet it — an unknown amount isn't "at least"). reps: the deal's rep is one of them.
+ * Returns the first condition not met, in words, for a test run to show.
+ */
+export function unmetCondition(when: When | undefined, deal: { amount: number | null; rep_id: string }): string | null {
+  if (!when) return null;
+  if (when.min_amount !== undefined && (deal.amount === null || !(deal.amount >= when.min_amount))) {
+    return deal.amount === null ? `the deal has no amount (needs at least ${when.min_amount})` : `the deal's amount is under ${when.min_amount}`;
+  }
+  if (when.reps?.length && !when.reps.includes(deal.rep_id)) return "the deal's rep isn't one the agent is limited to";
+  return null;
+}
 export type ContactRole = "decision_maker" | "champion" | "user";
 export const ROLE_WORD: Record<ContactRole, string> = { decision_maker: "decision maker", champion: "champion", user: "user" };
 /**
@@ -62,7 +89,7 @@ export function stageChanged(before: { status: string; stage_label: string | nul
   return before.status !== next.status || norm(before.stage_label) !== norm(next.label);
 }
 
-export type AgentRow = { id: string; company_id: string; owner_id: string; name: string; trigger: Trigger; actions: Action[] };
+export type AgentRow = { id: string; company_id: string; owner_id: string; name: string; trigger: TriggerWithWhen; actions: Action[] };
 type ActionResult = { kind: Action["kind"]; ok: boolean; detail: string };
 
 /** Run every enabled agent whose trigger this stage change fires. Never throws: a failure is recorded on the run. */
@@ -228,6 +255,76 @@ export async function fireCallLinkedOnTranscript(client: SupabaseClient | null, 
   }
 }
 
+/** The once-per-link fire key of a contact-added run (0469): the deal and the contact. */
+export const contactAddedFireKey = (prospectId: string, contactId: string) => `contact:${prospectId}:${contactId}`;
+
+/** Whether a contact joining with `role` fires the trigger (0469). Pure. A removal is never a joining. */
+export function contactTriggerMatches(t: Trigger, role: string): boolean {
+  return t.kind === "contact_added" && role !== "removed" && (!t.role || t.role === role);
+}
+
+/**
+ * 0469 (C-AI-19): a contact was just put on a deal — run the agents whose trigger is "a contact joins a deal" (with that
+ * role, when the trigger names one). Once per agent, deal and contact: the claim (agent_fires, 0383) is taken right before
+ * acting, so a role change or a re-add never fires again. Never throws: the contact has already been saved.
+ */
+export async function runAgentsForContactAdded(admin: SupabaseClient, e: { companyId: string; prospectId: string; contactId: string; role: string }): Promise<void> {
+  try {
+    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    if (error) {
+      console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
+      return;
+    }
+    for (const a of (agents ?? []) as AgentRow[]) {
+      if (!contactTriggerMatches(a.trigger, e.role)) continue;
+      const fireKey = contactAddedFireKey(e.prospectId, e.contactId);
+      const claim = async () => {
+        const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: fireKey, company_id: e.companyId });
+        if (!cErr) return true;
+        if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
+        return false;
+      };
+      await runAgent(admin, a, e.prospectId, false, { fireKey, claim });
+    }
+  } catch (err) {
+    console.error(`[agents] contact-added trigger failed deal=${e.prospectId}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/**
+ * 0469 (C-AI-19): the deal's amount or close date just changed (the route compares before and after; saving the same
+ * value isn't a change). Every change fires; each run is recorded. Never throws: the change has already been saved.
+ */
+/**
+ * 0469: whether a save really changed the amount or close date — the value the deal had (the view's column: numeric for
+ * amount, which can arrive as a string; the date text for close_date) against the one just saved. A first value counts.
+ */
+export function fieldChanged(field: "amount" | "close_date", was: unknown, now: unknown): boolean {
+  if (field === "amount") {
+    const w = was === null || was === undefined || was === "" ? null : Number(was);
+    const n = now === null || now === undefined ? null : Number(now);
+    return w !== n;
+  }
+  const w = was === null || was === undefined ? null : String(was).slice(0, 10);
+  const n = now === null || now === undefined ? null : String(now).slice(0, 10);
+  return w !== n;
+}
+export async function runAgentsForFieldChanged(admin: SupabaseClient, e: { companyId: string; prospectId: string; field: "amount" | "close_date" }): Promise<void> {
+  try {
+    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    if (error) {
+      console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
+      return;
+    }
+    for (const a of (agents ?? []) as AgentRow[]) {
+      if (a.trigger.kind !== "field_changed" || a.trigger.field !== e.field) continue;
+      await runAgent(admin, a, e.prospectId, false);
+    }
+  } catch (err) {
+    console.error(`[agents] field-changed trigger failed deal=${e.prospectId}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 /** Run one agent on one deal (test = say what would happen, without doing it). Returns the recorded result. */
 /**
  * `on.claim` (0383, the nightly job's date triggers): called once the deal is read and the owner may see it, right before
@@ -241,12 +338,16 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
     if (error) console.error(`[agents] run not recorded agent=${a.id}: ${error.message}`);
     return { ok, skipped, results, acted: claimed };
   };
-  const { data: deal, error: dErr } = await admin.from("remote_prospects_current").select("id, name, rep_id, status, stage_label").eq("company_id", a.company_id).eq("id", prospectId).maybeSingle();
+  const { data: deal, error: dErr } = await admin.from("remote_prospects_current").select("id, name, rep_id, status, stage_label, amount").eq("company_id", a.company_id).eq("id", prospectId).maybeSingle();
   if (dErr) return record(false, "Couldn't read the deal.", []);
   if (!deal) return record(false, "The deal isn't in this company.", []);
   const { data: canSee, error: sErr } = await admin.rpc("rss_agent_can_see", { p_owner: a.owner_id, p_rep: deal.rep_id });
   if (sErr) return record(false, "Couldn't check who the agent acts for.", []);
   if (canSee !== true) return record(false, "The agent's owner can't see this deal, so it didn't act.", []);
+  // 0469: the agent's conditions, BEFORE any claim — an unmet condition uses up no once-only fire. A real run that
+  // doesn't meet them records nothing (a nightly trigger would otherwise log the same "not met" every night); a test says why.
+  const unmet = unmetCondition(a.trigger.when, { amount: deal.amount === null || deal.amount === undefined ? null : Number(deal.amount), rep_id: String(deal.rep_id) });
+  if (unmet) return test ? record(true, `Conditions not met: ${unmet}.`, []) : { ok: true, skipped: `Conditions not met: ${unmet}.`, results: [], acted: false };
   if (on?.claim && !test) {
     // A claim that fails (not "already taken") is recorded on this agent and stops only it (review 2026-11-28).
     let won: boolean;
@@ -262,7 +363,7 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   const results: ActionResult[] = [];
   for (const act of a.actions) {
     if (test) {
-      results.push({ kind: act.kind, ok: true, detail: act.kind === "brief" ? "Would write the deal brief." : act.kind === "notify" ? `Would notify the ${act.to === "rep" ? "deal's rep" : "agent's owner"}.` : act.kind === "todo" ? `Would add the to-do “${act.title}”.` : act.kind === "playbook" ? "Would read the playbook from the deal's calls." : act.kind === "add_to_flow" ? `Would add the deal's ${act.role ? `${ROLE_WORD[act.role]} ` : ""}contacts to the flow.` : "Would send an agent.ran webhook." });
+      results.push({ kind: act.kind, ok: true, detail: act.kind === "brief" ? "Would write the deal brief." : act.kind === "notify" ? `Would notify the ${act.to === "rep" ? "deal's rep" : "agent's owner"}.` : act.kind === "todo" ? `Would add the to-do “${act.title}”.` : act.kind === "playbook" ? "Would read the playbook from the deal's calls." : act.kind === "add_to_flow" ? `Would add the deal's ${act.role ? `${ROLE_WORD[act.role]} ` : ""}contacts to the flow.` : act.kind === "set_category" ? `Would put the deal in ${CATEGORY_WORD[act.category]} (${REASON_WORD[act.reason].toLowerCase()}).` : "Would send an agent.ran webhook." });
       continue;
     }
     try {
@@ -276,6 +377,15 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
 }
 
 async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; name: string | null; rep_id: string; status: string; stage_label: string | null }, act: Action): Promise<ActionResult> {
+  if (act.kind === "set_category") {
+    // An event on the deal's own log (§3.1), by the agent's owner — the deal panel's write, with the same fixed lists.
+    // The deal's category now is its newest category event (categories are events, not a column on the deal).
+    const { data: last, error: lErr } = await admin.from("remote_prospect_events").select("value").eq("company_id", a.company_id).eq("prospect_id", deal.id).eq("kind", "forecast_category").order("id", { ascending: false }).limit(1).maybeSingle();
+    if (lErr) return { kind: "set_category", ok: false, detail: "Couldn't read the deal's forecast category." };
+    if (categoryValue(last?.value)?.category === act.category) return { kind: "set_category", ok: true, detail: `The deal was already in ${CATEGORY_WORD[act.category]}.` };
+    const { error } = await admin.from("remote_prospect_events").insert({ prospect_id: deal.id, company_id: a.company_id, kind: "forecast_category", value: { category: act.category, reason: act.reason }, actor_id: a.owner_id });
+    return error ? { kind: "set_category", ok: false, detail: "Couldn't change the deal's forecast category." } : { kind: "set_category", ok: true, detail: `Put the deal in ${CATEGORY_WORD[act.category]} (${REASON_WORD[act.reason].toLowerCase()}).` };
+  }
   if (act.kind === "brief") {
     // Only the calls the owner may hear (a hide exempts the call's people and admins, 0337), dropped BEFORE the newest
     // are picked, so hidden calls don't take the places of ones the owner can hear (review 2026-11-28).

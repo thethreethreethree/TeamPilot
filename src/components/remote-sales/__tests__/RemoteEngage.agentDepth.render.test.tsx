@@ -1,0 +1,81 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+
+/**
+ * Engage → Agents, depth (0469; C-AI-18/19/20). Pinned: the list says a contact/field trigger, the set-category action
+ * and the conditions in words (reps by name); the editor saves a contact trigger with a role, conditions (amount and a
+ * ticked rep) and a set-category action with its reason; a bad amount keeps Save off; no conditions sends no "when".
+ */
+vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => true }));
+import { RemoteEngage } from "../RemoteEngage";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const REP = "11111111-1111-4111-8111-111111111111";
+const stub = (agents: unknown[], posts: Array<Record<string, unknown>>) =>
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      posts.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ id: "a1" }));
+    }
+    const u = String(url);
+    if (u.includes("/api/team")) return new Response(JSON.stringify({ members: [{ id: REP, full_name: "Dana Rep" }] }));
+    if (u.includes("/on-demand-agents")) return new Response(JSON.stringify({ agents: [] }));
+    if (u.includes("/agents")) return new Response(JSON.stringify({ agents, runs: [] }));
+    if (u.includes("/trackers")) return new Response(JSON.stringify({ trackers: [] }));
+    if (u.includes("/prospects")) return new Response(JSON.stringify({ prospects: [] }));
+    return new Response(JSON.stringify({ items: [], outcomes: [], flows: [], viewerId: "me" }));
+  }));
+
+describe("Engage → Agents depth", () => {
+  it("lists the new triggers, the category action and the conditions in words", async () => {
+    stub([
+      { id: "a1", name: "Champion", trigger: { kind: "contact_added", role: "champion", when: { min_amount: 5000, reps: [REP] } }, actions: [{ kind: "set_category", category: "commit", reason: "decision_maker_engaged" }], enabled: true },
+      { id: "a2", name: "Slip", trigger: { kind: "field_changed", field: "close_date" }, actions: [{ kind: "notify", to: "owner" }], enabled: true },
+    ], []);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/When a contact joins a deal as its champion \(once per deal and contact\): put the deal in “Commit”/)).toBeTruthy();
+    expect(await screen.findByText(/Only when the deal's amount is at least 5,000 and the deal's rep is Dana Rep\./)).toBeTruthy();
+    expect(screen.getByText(/When a deal.s close date changes: notify me\./)).toBeTruthy();
+  });
+
+  it("saves a contact trigger with conditions and a set-category action", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    stub([], posts);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
+    fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "Champion found" } });
+    fireEvent.click(screen.getByRole("button", { name: "A contact joins a deal" }));
+    fireEvent.change(screen.getByLabelText("Contact role"), { target: { value: "champion" } });
+    fireEvent.change(screen.getByLabelText("Minimum deal amount"), { target: { value: "-3" } });
+    expect((screen.getByRole("button", { name: "Save agent" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Minimum deal amount"), { target: { value: "5000" } });
+    fireEvent.click(await screen.findByLabelText("Dana Rep"));
+    fireEvent.change(screen.getByLabelText("Forecast category"), { target: { value: "best_case" } });
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "decision_maker_engaged" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
+    await waitFor(() => expect(posts.at(-1)).toEqual({
+      name: "Champion found",
+      trigger: { kind: "contact_added", role: "champion", when: { min_amount: 5000, reps: [REP] } },
+      actions: [{ kind: "brief" }, { kind: "notify", to: "rep" }, { kind: "set_category", category: "best_case", reason: "decision_maker_engaged" }],
+    }));
+  });
+
+  it("a field trigger with no conditions sends no when", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    stub([], posts);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
+    fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "Amount moved" } });
+    fireEvent.click(screen.getByRole("button", { name: "A deal's amount or close date changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
+    await waitFor(() => expect(posts.at(-1)).toEqual({ name: "Amount moved", trigger: { kind: "field_changed", field: "amount" }, actions: [{ kind: "brief" }, { kind: "notify", to: "rep" }] }));
+  });
+});

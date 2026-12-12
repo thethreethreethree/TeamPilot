@@ -13,7 +13,7 @@ import { AccountReadError, contactsOfDeal, DEAL_ROLES } from "@/lib/coach/remote
 import { recommendedContacts, type Suggested } from "@/lib/coach/remote/revenue/recommendedContacts";
 import { splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
-import { runAgentsForStage, runAgentsForCallLinked, stageChanged } from "@/lib/coach/remote/engage/agents";
+import { runAgentsForStage, runAgentsForCallLinked, runAgentsForContactAdded, runAgentsForFieldChanged, fieldChanged, stageChanged } from "@/lib/coach/remote/engage/agents";
 import { CATEGORY_REASONS, DEAL_CATEGORIES, LABEL_ID, categoryValue, parseCategoryList } from "@/lib/coach/remote/revenue/dealCategory";
 
 
@@ -253,6 +253,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     // The stage before this save, so agents fire only when the stage actually changes (saving the same stage again,
     // or editing it to itself, isn't "reaching" it).
     const before = body.kind === "stage" ? await db.from("remote_prospects_current").select("status, stage_label").eq("id", pid).maybeSingle() : null;
+    // 0469 (C-AI-19): the amount or close date before this save, so "the field changed" fires only on a real change.
+    const watchedField = body.kind === "amount" || body.kind === "close_date" ? body.kind : null;
+    const fieldBefore = watchedField ? await db.from("remote_prospects_current").select(watchedField).eq("id", pid).maybeSingle() : null;
     const { error } = await db.from("remote_prospect_events").insert({ prospect_id: pid, company_id: p.company_id, kind: body.kind, value, actor_id: ctx.userId });
     if (error) {
       console.error(`[prospect] event failed id=${pid}: ${error.message}`);
@@ -262,6 +265,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     if (body.kind === "stage" && before && !before.error) {
       const v = value as { status?: string; label?: string };
       if (stageChanged(before.data as { status: string; stage_label: string | null } | null, { status: String(v.status ?? "open"), label: v.label ?? null })) after(() => runAgentsForStage(createAdminClient(), { companyId: String(p.company_id), prospectId: pid, status: String(v.status ?? "open"), label: v.label ?? null }));
+    }
+    if (watchedField && fieldBefore && !fieldBefore.error) {
+      const was = (fieldBefore.data as Record<string, unknown> | null)?.[watchedField] ?? null;
+      const now = watchedField === "amount" ? (value as { amount: number }).amount : (value as { date?: string }).date ?? null;
+      if (fieldChanged(watchedField, was, now)) after(() => runAgentsForFieldChanged(createAdminClient(), { companyId: String(p.company_id), prospectId: pid, field: watchedField }));
     }
     return NextResponse.json({ ok: true });
   }
@@ -329,6 +337,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
       console.error(`[prospect] contact link failed id=${pid}: ${error.message}`);
       return NextResponse.json({ error: "Couldn't save that contact on this deal." }, { status: 500 });
     }
+    // 0469 (C-AI-19): agents whose trigger is "a contact joins a deal", after the reply (a removal never fires).
+    if (body.role !== "removed") after(() => runAgentsForContactAdded(createAdminClient(), { companyId: String(p.company_id), prospectId: pid, contactId: body.contactId, role: body.role }));
     return NextResponse.json({ ok: true });
   }
 

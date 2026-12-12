@@ -1,4 +1,4 @@
-import type { Action, Trigger } from "./agents";
+import type { Action, TriggerWithWhen } from "./agents";
 import { QUIET_DAYS, RISK_FIX } from "../dealRisk";
 
 /**
@@ -7,7 +7,7 @@ import { QUIET_DAYS, RISK_FIX } from "../dealRisk";
  * template is a suggestion, not a company's setting. Every trigger and action here must pass the same checks as one the
  * manager writes (the agents route and rss_valid_agent, 0389); the test holds them to it.
  */
-export type AgentTemplate = { key: string; name: string; why: string; trigger: Trigger; actions: Action[] };
+export type AgentTemplate = { key: string; name: string; why: string; trigger: TriggerWithWhen; actions: Action[] };
 
 export const AGENT_TEMPLATES: AgentTemplate[] = [
   {

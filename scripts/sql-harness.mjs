@@ -1301,6 +1301,64 @@ async function run() {
     })
   );
 
+  // ── CLAIM — agent conditions, triggers and the category action (0469) ───────────────────────────────────────
+  //
+  // C-AI-18/19/20: the agents table's CHECK (rss_valid_agent) still takes every shape it took before, now also takes
+  // conditions on any trigger, the contact and field triggers and the set-category action — and refuses a bad
+  // condition, role, field, category or reason, and extra keys.
+  results.push(
+    await claim(c, "0469: agents take conditions, contact/field triggers and set-category; old shapes stay valid; bad shapes are refused", async () => {
+      const C = "fe000000-0000-4000-8000-000000000901";
+      const O = "fe000000-0000-4000-8000-000000000902";
+      const R = "fe000000-0000-4000-8000-000000000903";
+      // Replica: the company and owner needn't exist (foreign keys off); the CHECK still runs.
+      await c.query(`set local session_replication_role = replica`);
+      let n = 0;
+      const put = async (trigger, actions) => {
+        n += 1;
+        await c.query("savepoint k");
+        try {
+          await c.query(`insert into agents (company_id, owner_id, name, trigger, actions) values ($1, $2, $3, $4::jsonb, $5::jsonb)`, [C, O, `Agent ${n}`, JSON.stringify(trigger), JSON.stringify(actions)]);
+          await c.query("release savepoint k");
+          return true;
+        } catch {
+          await c.query("rollback to savepoint k");
+          return false;
+        }
+      };
+      const brief = [{ kind: "brief" }];
+      for (const t of [{ kind: "deal_stage", label: "Proposal" }, { kind: "deal_stage", status: "won" }, { kind: "close_date_near", days: 7 }, { kind: "deal_gone_quiet" }, { kind: "next_call_tomorrow" }, { kind: "call_linked" }]) {
+        must(await put(t, brief), `an agent shape valid before 0469 was refused: ${JSON.stringify(t)}`);
+      }
+      must(await put({ kind: "deal_gone_quiet", when: { min_amount: 5000 } }, brief), "a condition on an exact-shape trigger was refused");
+      must(await put({ kind: "deal_stage", status: "open", when: { reps: [R], min_amount: 0 } }, brief), "a reps + amount condition was refused");
+      must(await put({ kind: "contact_added" }, brief) && await put({ kind: "contact_added", role: "champion" }, brief), "the contact trigger was refused");
+      must(await put({ kind: "field_changed", field: "amount" }, brief) && await put({ kind: "field_changed", field: "close_date" }, brief), "the field trigger was refused");
+      must(await put({ kind: "call_linked" }, [{ kind: "set_category", category: "commit", reason: "budget_approved" }]), "the set-category action was refused");
+      for (const [t, why] of [
+        [{ kind: "call_linked", when: {} }, "an empty condition"],
+        [{ kind: "call_linked", when: { min_amount: -1 } }, "a negative minimum amount"],
+        [{ kind: "call_linked", when: { min_amount: "5" } }, "a minimum amount as text"],
+        [{ kind: "call_linked", when: 5 }, "a condition that isn't an object"],
+        [{ kind: "call_linked", when: { reps: [] } }, "an empty rep list"],
+        [{ kind: "call_linked", when: { reps: ["nope"] } }, "a rep that isn't an id"],
+        [{ kind: "call_linked", when: { min_amount: 1, region: "EU" } }, "an unknown condition"],
+        [{ kind: "deal_gone_quiet", days: 3 }, "an extra key on an exact-shape trigger"],
+        [{ kind: "contact_added", role: "removed" }, "a contact role that isn't a role"],
+        [{ kind: "contact_added", x: 1 }, "an extra key on the contact trigger"],
+        [{ kind: "field_changed", field: "stage" }, "a field that isn't watched"],
+        [{ kind: "field_changed" }, "a field trigger naming no field"],
+      ]) must(!(await put(t, brief)), `${why} was accepted`);
+      for (const [a, why] of [
+        [{ kind: "set_category", category: "upside", reason: "other" }, "a category off the list"],
+        [{ kind: "set_category", category: "commit", reason: "gut_feel" }, "a reason off the list"],
+        [{ kind: "set_category", category: "commit", reason: "other", label: "x" }, "an extra key on set-category"],
+        [{ kind: "set_category", category: "commit" }, "set-category with no reason"],
+      ]) must(!(await put({ kind: "call_linked" }, [a])), `${why} was accepted`);
+      await c.query(`set local session_replication_role = origin`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

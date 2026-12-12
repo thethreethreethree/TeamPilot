@@ -1,0 +1,90 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+/**
+ * POST /api/coach/remote/prospects/:pid → agent triggers (0469; C-AI-19). Pinned: putting a contact on a deal runs the
+ * contact agents (a removal doesn't); saving the amount or close date runs the field agents only when the value really
+ * changed; a failed "before" read runs nothing.
+ */
+const st = vi.hoisted(() => ({
+  before: { amount: 5000, close_date: "2026-12-31" } as Record<string, unknown> | null,
+  beforeErr: false,
+  afters: [] as Array<() => unknown>,
+}));
+const agents = vi.hoisted(() => ({ contact: vi.fn(async () => {}), field: vi.fn(async () => {}) }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (f: () => unknown) => st.afters.push(f) }));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1" })) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
+vi.mock("@/lib/coach/remote/engage/agents", async (orig) => ({ ...(await orig<typeof import("@/lib/coach/remote/engage/agents")>()), runAgentsForContactAdded: agents.contact, runAgentsForFieldChanged: agents.field }));
+vi.mock("@/lib/api/callerScopedDb", () => ({
+  callerScopedDb: () => ({
+    from: (table: string) => {
+      const q: Record<string, unknown> = {};
+      let cols = "";
+      q.select = (c: string) => ((cols = c), q);
+      for (const m of ["eq", "in", "is", "neq", "order", "limit"]) q[m] = () => q;
+      q.maybeSingle = async () => {
+        if (table !== "remote_prospects_current") return { data: null, error: null };
+        if (cols.startsWith("id, rep_id")) return { data: { id: "d1", rep_id: "rep-1", company_id: "co1" }, error: null };
+        return st.beforeErr ? { data: null, error: { message: "boom" } } : { data: st.before, error: null };
+      };
+      q.then = (res: (v: unknown) => unknown) => res({ data: [], error: null });
+      q.insert = async () => ({ error: null });
+      return q;
+    },
+  }),
+}));
+import { POST } from "../route";
+
+const PID = "11111111-1111-4111-8111-111111111111";
+const CID = "22222222-2222-4222-8222-222222222222";
+const post = (b: unknown) => POST(new Request(`http://x/api/coach/remote/prospects/${PID}`, { method: "POST", body: JSON.stringify(b), headers: { "content-type": "application/json" } }) as never, { params: Promise.resolve({ pid: PID }) });
+const runAfters = async () => { for (const f of st.afters.splice(0)) await f(); };
+beforeEach(() => {
+  st.before = { amount: 5000, close_date: "2026-12-31" };
+  st.beforeErr = false;
+  st.afters = [];
+  agents.contact.mockClear();
+  agents.field.mockClear();
+});
+
+describe("deal writes run agent triggers", () => {
+  it("a contact put on the deal runs the contact agents with its role; a removal doesn't", async () => {
+    expect((await post({ action: "contact", contactId: CID, role: "champion" })).status).toBe(200);
+    await runAfters();
+    expect(agents.contact).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", prospectId: PID, contactId: CID, role: "champion" });
+    agents.contact.mockClear();
+    expect((await post({ action: "contact", contactId: CID, role: "removed" })).status).toBe(200);
+    await runAfters();
+    expect(agents.contact).not.toHaveBeenCalled();
+  });
+  it("a changed amount runs the field agents; the same amount (numeric text) doesn't", async () => {
+    await post({ action: "set", kind: "amount", value: 6000 });
+    await runAfters();
+    expect(agents.field).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", prospectId: PID, field: "amount" });
+    agents.field.mockClear();
+    st.before = { amount: "6000" };
+    await post({ action: "set", kind: "amount", value: 6000 });
+    await runAfters();
+    expect(agents.field).not.toHaveBeenCalled();
+  });
+  it("a changed close date runs them; the same date doesn't; a failed before-read runs nothing", async () => {
+    await post({ action: "set", kind: "close_date", value: "2027-01-15" });
+    await runAfters();
+    expect(agents.field).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", prospectId: PID, field: "close_date" });
+    agents.field.mockClear();
+    await post({ action: "set", kind: "close_date", value: "2026-12-31" });
+    await runAfters();
+    expect(agents.field).not.toHaveBeenCalled();
+    st.beforeErr = true;
+    await post({ action: "set", kind: "close_date", value: "2027-02-01" });
+    await runAfters();
+    expect(agents.field).not.toHaveBeenCalled();
+  });
+  it("other fields run no field agents", async () => {
+    await post({ action: "set", kind: "source", value: "Referral" });
+    await runAfters();
+    expect(agents.field).not.toHaveBeenCalled();
+  });
+});

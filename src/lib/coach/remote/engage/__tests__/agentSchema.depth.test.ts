@@ -1,0 +1,41 @@
+import { describe, it, expect } from "vitest";
+import { ActionZ, TriggerZ } from "../agentSchema";
+
+/**
+ * 0469: the route's zod mirror of rss_valid_agent. Pinned: "when" survives on every trigger (zod drops undeclared keys,
+ * which would save an agent without its conditions), bad conditions are refused, and the new trigger/action shapes.
+ */
+const R = "11111111-1111-4111-8111-111111111111";
+describe("agent schema depth", () => {
+  it.each(["deal_gone_quiet", "next_call_tomorrow", "call_linked", "contact_added"])("%s keeps its conditions", (kind) => {
+    const r = TriggerZ.safeParse({ kind, when: { min_amount: 10, reps: [R] } });
+    expect(r.success && r.data).toEqual({ kind, when: { min_amount: 10, reps: [R] } });
+  });
+  it("keeps conditions on the triggers with fields too", () => {
+    expect(TriggerZ.parse({ kind: "close_date_near", days: 7, when: { reps: [R] } })).toEqual({ kind: "close_date_near", days: 7, when: { reps: [R] } });
+    expect(TriggerZ.parse({ kind: "field_changed", field: "close_date", when: { min_amount: 0 } })).toEqual({ kind: "field_changed", field: "close_date", when: { min_amount: 0 } });
+  });
+  it.each([
+    [{}, "empty"],
+    [{ min_amount: -1 }, "negative"],
+    [{ min_amount: "5" }, "text"],
+    [{ reps: [] }, "no reps"],
+    [{ reps: ["nope"] }, "not an id"],
+    [{ min_amount: 1, region: "EU" }, "unknown key"],
+  ] as Array<[unknown, string]>)("refuses a bad condition (%j)", (when) => {
+    expect(TriggerZ.safeParse({ kind: "call_linked", when }).success).toBe(false);
+  });
+  it("contact and field triggers: valid and invalid", () => {
+    expect(TriggerZ.safeParse({ kind: "contact_added", role: "champion" }).success).toBe(true);
+    expect(TriggerZ.safeParse({ kind: "contact_added", role: "removed" }).success).toBe(false);
+    expect(TriggerZ.safeParse({ kind: "field_changed", field: "amount" }).success).toBe(true);
+    expect(TriggerZ.safeParse({ kind: "field_changed", field: "stage" }).success).toBe(false);
+    expect(TriggerZ.safeParse({ kind: "field_changed" }).success).toBe(false);
+  });
+  it("set_category: the fixed lists only", () => {
+    expect(ActionZ.safeParse({ kind: "set_category", category: "commit", reason: "budget_approved" }).success).toBe(true);
+    expect(ActionZ.safeParse({ kind: "set_category", category: "upside", reason: "other" }).success).toBe(false);
+    expect(ActionZ.safeParse({ kind: "set_category", category: "commit", reason: "gut_feel" }).success).toBe(false);
+    expect(ActionZ.safeParse({ kind: "set_category", category: "commit" }).success).toBe(false);
+  });
+});
