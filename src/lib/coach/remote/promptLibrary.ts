@@ -36,6 +36,12 @@ const PIPELINE: LibraryPrompt[] = [
 
 export const PROMPT_LIBRARY: Record<PromptScope, LibraryPrompt[]> = { call: CALL, pipeline: PIPELINE };
 
+/**
+ * C-CI-27 (Gong's quick-start prompts on a call's Ask): three of the call prompts shown as one-click chips while the box
+ * is empty — the ones a rep reaches for right after a call. The full library stays behind "Prompt library".
+ */
+export const CALL_QUICK_START: LibraryPrompt[] = ["c-coach", "c-commitments", "c-followup"].map((id) => CALL.find((p) => p.id === id)!);
+
 /** The library for one box, grouped in order of first appearance. */
 export function promptGroups(scope: PromptScope): Array<{ group: string; prompts: LibraryPrompt[] }> {
   const out: Array<{ group: string; prompts: LibraryPrompt[] }> = [];

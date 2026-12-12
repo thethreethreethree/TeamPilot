@@ -1,6 +1,7 @@
 "use client";
 
 import { PromptLibrary } from "@/components/remote-sales/PromptLibrary";
+import { CALL_QUICK_START } from "@/lib/coach/remote/promptLibrary";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   FileText,
@@ -531,8 +532,8 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
     };
   }, [sessionId]);
 
-  const ask = async () => {
-    const q = question.trim();
+  const ask = async (override?: string) => {
+    const q = (override ?? question).trim();
     if (q.length < 3) return;
     setLoading(true);
     setError(null);
@@ -597,6 +598,17 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
       >
         Ask
       </LoadingButton>
+      {/* C-CI-27: quick-start chips — one click asks it, as on a deal's Ask; the rest are in the library below. */}
+      {turns.length === 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {CALL_QUICK_START.map((p) => (
+            <button key={p.id} type="button" title={p.text} disabled={loading} onClick={() => { setQuestion(p.text); void ask(p.text); }}
+              className="rounded-full border border-default px-2 py-0.5 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
+              {p.title}
+            </button>
+          ))}
+        </div>
+      )}
       {!loading && turns.length === 0 && <PromptLibrary scope="call" onPick={setQuestion} />}
       {error && <p className="text-xs text-amber-300 mt-2">{error}</p>}
       {thread}
