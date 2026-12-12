@@ -7,10 +7,12 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { AccountReadError, listAccounts } from "@/lib/coach/remote/revenue/accounts";
+import { accountHealthFor } from "@/lib/coach/remote/revenue/accountHealthList";
 
 /**
  * /api/coach/remote/accounts — the accounts list (revenue Phase 1, 0370; Gong F21.1).
- *   GET ?scope=mine|team|<repId>&q= → { accounts, capped } through the CALLER's client (0370's RLS: an account is seen by
+ *   GET ?scope=mine|team|<repId>&q= → { accounts, capped, healthFailed } — each account with `health` (C-ACCT-06: the
+ *        verdict from its newest brief this reader may see, or null) — through the CALLER's client (0370's RLS: an account is seen by
  *        whoever made it or can see a deal on it; a manager's tree through prospects' own RLS).
  *   POST { name } → { id } — find or make the company's account with that name. The key and the lock live only in SQL
  *        (rss_account_find_or_create, §2.2); it runs with the service role because a matching account the caller can't see
@@ -29,7 +31,17 @@ export async function GET(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
   try {
     const r = await listAccounts(db, ctx.userId, scope, req.nextUrl.searchParams.get("q") ?? undefined);
-    return NextResponse.json(r);
+    // Health is extra: a failed read says so (healthFailed) and the list still loads — never every account shown as
+    // unassessed when the read failed.
+    let health = new Map<string, { verdict: string; at: string }>();
+    let healthFailed = false;
+    try {
+      health = await accountHealthFor(db, createAdminClient(), ctx.userId, r.accounts.map((a) => a.id));
+    } catch (e) {
+      healthFailed = true;
+      console.error(`[accounts] health read failed company=${ctx.companyId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return NextResponse.json({ ...r, accounts: r.accounts.map((a) => ({ ...a, health: health.get(a.id) ?? null })), healthFailed });
   } catch (e) {
     if (!(e instanceof AccountReadError)) throw e;
     console.error(`[accounts] list failed company=${ctx.companyId}: ${e.message}`);

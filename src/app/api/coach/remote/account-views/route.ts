@@ -15,6 +15,8 @@ import { readBody } from "@/lib/api/validate";
 const AccountFilters = z.object({
   scope: z.enum(["mine", "team"]).optional(),
   activity: z.enum(["high", "medium", "low", "inactive"]).optional(),
+  // C-ACCT-06: the health verdict from the account's newest brief; "none" = no brief that assessed health.
+  health: z.enum(["at_risk", "watch", "healthy", "unknown", "none"]).optional(),
   openOnly: z.boolean().optional(),
   quietDays: z.number().int().min(1).max(365).optional(),
 }).strict();

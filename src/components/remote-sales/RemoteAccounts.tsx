@@ -16,19 +16,28 @@ import { AskAccounts } from "./AskAccounts";
  * Revenue Phase 12b (0410; F21.1): filters (activity, open deals only, no call in N days) and saved tabs of them — your
  * own; the search box is never kept with a tab (0388).
  */
-type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; openOnly?: boolean; quietDays?: number };
+type HealthFilter = "at_risk" | "watch" | "healthy" | "unknown" | "none";
+type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; health?: HealthFilter; openOnly?: boolean; quietDays?: number };
 const DAY_MS = 86_400_000;
 /** The rows a tab's filters keep (pure; the list's own fields). */
-export function applyAccountFilters<T extends { openDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; activity?: { level: string } }>(rows: T[], f: Filters, now = Date.now()): T[] {
+export function applyAccountFilters<T extends { openDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; activity?: { level: string }; health?: { verdict: string } | null }>(rows: T[], f: Filters, now = Date.now()): T[] {
   // "No call or reply in N days" (E36): the deals' quiet rule (dealRisk lastContactAt) — a logged customer reply or
   // meeting counts as contact; never contacted counts as quiet.
   return rows.filter((a) => {
     const last = lastContactAt({ lastCallAt: a.lastCallAt, lastReplyAt: a.lastReplyAt ?? null });
-    return (!f.activity || a.activity?.level === f.activity) && (!f.openOnly || a.openDeals > 0) && (!f.quietDays || !last || now - Date.parse(last) > f.quietDays * DAY_MS);
+    const health = a.health?.verdict ?? "none";
+    return (!f.activity || a.activity?.level === f.activity) && (!f.health || health === f.health) && (!f.openOnly || a.openDeals > 0) && (!f.quietDays || !last || now - Date.parse(last) > f.quietDays * DAY_MS);
   });
 }
-type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number } };
+type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number }; health?: { verdict: "at_risk" | "watch" | "healthy" | "unknown"; at: string } | null };
 const LEVEL_WORD = { high: "High", medium: "Medium", low: "Low", inactive: "Inactive" } as const;
+const HEALTH_WORD = { at_risk: "At risk", watch: "Watch", healthy: "Healthy", unknown: "Not enough to tell" } as const;
+const HEALTH_CLS = {
+  at_risk: "border-red-300 text-red-800 dark:border-red-800 dark:text-red-300",
+  watch: "border-amber-300 text-amber-800 dark:border-amber-800 dark:text-amber-300",
+  healthy: "border-emerald-300 text-emerald-800 dark:border-emerald-800 dark:text-emerald-300",
+  unknown: "border-default text-secondary",
+} as const;
 
 const money = (n: number) => (n ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : "—");
 const day = (s: string | null) => (s ? new Date(s).toLocaleDateString(undefined, { dateStyle: "medium" }) : "—");
@@ -39,6 +48,7 @@ export function RemoteAccounts() {
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [capped, setCapped] = useState(false);
+  const [healthFailed, setHealthFailed] = useState(false);
   const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
   const [f, setF] = useState<Filters>({});
   const [views, setViews] = useState<Array<{ name: string; filters: Filters }> | null>(null);
@@ -65,7 +75,7 @@ export function RemoteAccounts() {
     await loadViews();
   };
   const applyView = (v: Filters) => {
-    setF({ activity: v.activity, openOnly: v.openOnly, quietDays: v.quietDays });
+    setF({ activity: v.activity, health: v.health, openOnly: v.openOnly, quietDays: v.quietDays });
     if (v.scope && (v.scope === "mine" || isManager)) setScope(v.scope);
   };
 
@@ -77,9 +87,10 @@ export function RemoteAccounts() {
         .then(async (r) => {
           if (!live) return;
           if (!r.ok) return setState("failed");
-          const j = (await r.json()) as { accounts: Row[]; capped: boolean };
+          const j = (await r.json()) as { accounts: Row[]; capped: boolean; healthFailed?: boolean };
           setRows(j.accounts);
           setCapped(j.capped);
+          setHealthFailed(!!j.healthFailed);
           setState("ok");
         })
         .catch(() => live && setState("failed"));
@@ -127,6 +138,14 @@ export function RemoteAccounts() {
           <option value="medium">Medium</option>
           <option value="low">Low</option>
           <option value="inactive">Inactive</option>
+        </select>
+        <select value={f.health ?? ""} onChange={(e) => setF({ ...f, health: (e.currentTarget.value || undefined) as Filters["health"] })} aria-label="Health" className="rounded-lg border border-default bg-base px-1.5 py-1 text-primary">
+          <option value="">Any health</option>
+          <option value="at_risk">At risk</option>
+          <option value="watch">Watch</option>
+          <option value="healthy">Healthy</option>
+          <option value="unknown">Not enough to tell</option>
+          <option value="none">Not assessed</option>
         </select>
         <select value={f.quietDays ?? ""} onChange={(e) => setF({ ...f, quietDays: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} aria-label="Last contact" className="rounded-lg border border-default bg-base px-1.5 py-1 text-primary">
           <option value="">Any last contact</option>
@@ -188,6 +207,7 @@ export function RemoteAccounts() {
                 <th className="px-3 py-2 font-semibold">Last call</th>
                 <th className="px-3 py-2 text-right font-semibold">Contacts</th>
                 <th className="px-3 py-2 font-semibold" title="Engagement over 90 days, from calls where the customer spoke">Activity</th>
+                <th className="px-3 py-2 font-semibold" title="From the newest account brief's cited signals: two or more kinds of risk is At risk, one is Watch">Health</th>
               </tr>
             </thead>
             <tbody>
@@ -206,10 +226,20 @@ export function RemoteAccounts() {
                       </span>
                     )}
                   </td>
+                  <td className="px-3 py-2">
+                    {a.health ? (
+                      <span title={`From the brief written ${day(a.health.at)}`} className={`rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${HEALTH_CLS[a.health.verdict]}`}>
+                        {HEALTH_WORD[a.health.verdict]}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-muted" title="No account brief that assessed health yet — open the account to write one">—</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {healthFailed && <p className="border-t border-default px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t read account health just now — the Health column is blank. Refresh to try again.</p>}
           {capped && <p className="border-t border-default px-3 py-2 text-[11px] text-muted">Showing the most recent 1,000. Search to find older accounts.</p>}
         </div>
         </>

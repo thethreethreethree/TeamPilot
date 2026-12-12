@@ -28,3 +28,29 @@ describe("RemoteAccounts", () => {
     expect(screen.queryByLabelText("Possible duplicates")).toBeNull();
   });
 });
+
+describe("RemoteAccounts — health (C-ACCT-06)", () => {
+  const withHealth = (id: string, name: string, health: unknown) => ({ ...row(id, name), health });
+  it("shows each account's verdict; an account with no assessed brief shows a dash; the filter narrows", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ accounts: [
+      withHealth("1", "Acme", { verdict: "at_risk", at: "2026-12-12T10:00:00Z" }),
+      withHealth("2", "Globex", { verdict: "healthy", at: "2026-12-11T10:00:00Z" }),
+      withHealth("3", "Initech", null),
+    ], capped: false }))));
+    render(<RemoteAccounts />);
+    await screen.findByText("Acme");
+    const table = screen.getByRole("table");
+    const { within } = await import("@testing-library/react");
+    expect(within(table).getByText("At risk")).toBeTruthy();
+    expect(within(table).getByText("Healthy")).toBeTruthy();
+    const { fireEvent } = await import("@testing-library/react");
+    fireEvent.change(screen.getByLabelText("Health"), { target: { value: "none" } });
+    expect(screen.queryByText("Acme")).toBeNull();
+    expect(screen.getByText("Initech")).toBeTruthy();
+  });
+  it("a failed health read says so instead of showing every account unassessed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ accounts: [withHealth("1", "Acme", null)], capped: false, healthFailed: true }))));
+    render(<RemoteAccounts />);
+    expect(await screen.findByText(/Couldn.t read account health just now/)).toBeTruthy();
+  });
+});
