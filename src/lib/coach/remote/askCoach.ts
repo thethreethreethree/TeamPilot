@@ -316,6 +316,38 @@ export async function listChats(companyId: string, userId: string, sessionId: st
   };
 }
 
+/**
+ * C-AI-28 (the Assistant page): the asker's most recent saved questions across all their calls — titles only, newest
+ * first — so earlier work is one place to find. The same rules as listChats: the asker's own chats in their company,
+ * and a chat that covers any call a company phrase hid from them is withheld (0337); a failed check shows none.
+ */
+export const RECENT_CHATS = 30;
+export async function listRecentChats(companyId: string, userId: string) {
+  const admin = createAdminClient();
+  const { data: chats, error } = await admin
+    .from("ask_coach_chats")
+    .select("id, title, session_ids, created_at")
+    .eq("company_id", companyId)
+    .eq("owner_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(RECENT_CHATS);
+  if (error) return { available: false as const };
+  const listed = (chats ?? []) as Array<{ id: string; title: string; session_ids: string[] | null; created_at: string }>;
+  let hidden: Set<string>;
+  try {
+    hidden = await hiddenFrom(admin, listed.flatMap((c) => c.session_ids ?? []), userId);
+  } catch (e) {
+    console.error(`[askCoach] hidden check failed: ${e instanceof Error ? e.message : String(e)}`);
+    return { available: false as const };
+  }
+  return {
+    available: true as const,
+    chats: listed
+      .filter((c) => !(c.session_ids ?? []).some((id) => hidden.has(String(id))))
+      .map((c) => ({ id: c.id, title: c.title, sessionIds: (c.session_ids ?? []).map(String), createdAt: c.created_at })),
+  };
+}
+
 // ── Deep Ask (Engage plan E18; Gong F13.12) ─────────────────────────────────────────────────────────────────────────
 /** Calls a deep question may read at most, and per batch: at most DEEP_MAX / DEEP_BATCH + 1 AI calls per question. */
 export const DEEP_MAX = 50;

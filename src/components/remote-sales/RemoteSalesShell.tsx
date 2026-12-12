@@ -20,6 +20,8 @@ const TABS: Array<{ href: string; label: string; who: "all" | "manager" | "admin
   { href: "/dashboard/remote-sales/recordings", label: "Recordings", who: "all" },
   { href: "/dashboard/remote-sales/pipeline", label: "Pipeline", who: "all" },
   { href: "/dashboard/remote-sales/accounts", label: "Accounts", who: "all" },
+  // C-AI-28: one place to ask across the pipeline or accounts, and the questions saved on calls.
+  { href: "/dashboard/remote-sales/assistant", label: "Assistant", who: "all" },
   { href: "/dashboard/remote-sales/engage", label: "Engage", who: "all" },
   { href: "/dashboard/remote-sales/scoreboard", label: "Scoreboard", who: "all" },
   { href: "/dashboard/remote-sales/coaching", label: "Coaching", who: "manager" },

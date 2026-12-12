@@ -972,7 +972,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
 type PipelineCitation = { ref: number; prospectId: string; name: string };
 const PIPELINE_STARTERS = ["Which deals are at risk of slipping?", "Which prospects have no next call booked?", "What should I do first this week?"];
 
-function AskPipeline({ scope, onOpen }: { scope: string; onOpen: (id: string) => void }) {
+export function AskPipeline({ scope, onOpen }: { scope: string; onOpen: (id: string) => void }) {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   // The conversation (founder picker 2026-11-23: "Follow-ups, not stored"): kept on this page only; the earlier turns go

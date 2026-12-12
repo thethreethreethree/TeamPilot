@@ -1,0 +1,104 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { MessageSquare, Sparkles } from "lucide-react";
+import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
+import { AskPipeline } from "./RemotePipeline";
+import { AskAccounts } from "./AskAccounts";
+
+/**
+ * Remote Sales → Assistant (C-AI-28; Gong Assistant as one place to ask). One entry for the questions that span more
+ * than a call: across your pipeline (askPipeline) or your accounts (askAccounts) — Mine, or for a manager their Team —
+ * and, below, the questions you saved on calls, each a link back to the call. Pipeline and account conversations are
+ * kept on this page only and never stored (founder picker 2026-11-23, "Follow-ups, not stored"); questions asked on a
+ * call are saved there, as before, and listed here.
+ */
+type SavedChat = { id: string; title: string; sessionIds: string[]; createdAt: string };
+type Over = "pipeline" | "accounts";
+
+export function RemoteAssistant() {
+  const router = useRouter();
+  const isManager = useIsSalesCoachManager();
+  const [over, setOver] = useState<Over>("pipeline");
+  const [whose, setWhose] = useState<"mine" | "team">("mine");
+  const [saved, setSaved] = useState<SavedChat[] | "failed" | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/coach/remote/ask?recent=1", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((j: { available?: boolean; chats?: SavedChat[] }) => live && setSaved(j.available ? (j.chats ?? []) : "failed"))
+      .catch(() => live && setSaved("failed"));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const scope = isManager ? whose : "mine";
+  const pill = (on: boolean) => `px-2.5 py-1 text-xs ${on ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`;
+
+  return (
+    <section aria-label="Assistant" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-primary">
+          <Sparkles className="h-4 w-4 text-brand" aria-hidden /> Assistant
+        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Ask about" className="inline-flex overflow-hidden rounded-lg border border-default">
+            {(["pipeline", "accounts"] as const).map((o) => (
+              <button key={o} type="button" aria-pressed={over === o} onClick={() => setOver(o)} className={pill(over === o)}>
+                {o === "pipeline" ? "Pipeline" : "Accounts"}
+              </button>
+            ))}
+          </div>
+          {isManager && (
+            <div role="group" aria-label="Whose" className="inline-flex overflow-hidden rounded-lg border border-default">
+              {(["mine", "team"] as const).map((w) => (
+                <button key={w} type="button" aria-pressed={whose === w} onClick={() => setWhose(w)} className={pill(whose === w)}>
+                  {w === "mine" ? "Mine" : "Team"}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <p className="text-xs text-secondary">
+        Ask across your {over === "pipeline" ? "deals" : "accounts"}{scope === "team" ? " and your team's" : ""}. To ask about one call, open it; about one deal or account, open its page.
+      </p>
+      {over === "pipeline" ? (
+        <AskPipeline key={`p-${scope}`} scope={scope} onOpen={(id) => router.push(`/dashboard/remote-sales/pipeline?p=${id}`)} />
+      ) : (
+        <AskAccounts key={`a-${scope}`} scope={scope} />
+      )}
+
+      <section aria-label="Your saved questions on calls" className="rounded-xl border border-default bg-surface p-3">
+        <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-secondary">
+          <MessageSquare className="h-3.5 w-3.5" aria-hidden /> Your saved questions on calls
+        </h3>
+        {saved === null ? (
+          <p className="text-xs text-muted">Loading…</p>
+        ) : saved === "failed" ? (
+          <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your saved questions. Refresh to try again.</p>
+        ) : saved.length === 0 ? (
+          <p className="text-xs text-secondary">None yet. Questions you ask on a call are saved and listed here.</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {saved.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                {c.sessionIds[0] ? (
+                  <Link href={`/dashboard/remote-sales/calls/${c.sessionIds[0]}`} className="min-w-0 truncate text-primary hover:underline">{c.title}</Link>
+                ) : (
+                  <span className="min-w-0 truncate text-primary">{c.title}</span>
+                )}
+                <span className="shrink-0 text-[11px] text-muted">
+                  {c.sessionIds.length > 1 ? `${c.sessionIds.length} calls · ` : ""}
+                  {new Date(c.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </section>
+  );
+}

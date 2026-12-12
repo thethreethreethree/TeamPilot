@@ -33,7 +33,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     },
   }),
 }));
-import { listChats } from "../askCoach";
+import { listChats, listRecentChats } from "../askCoach";
 
 beforeEach(() => {
   hide.ids = new Set();
@@ -51,5 +51,19 @@ describe("listChats and hidden calls (0337)", () => {
   it("a failed hide check: unavailable, nothing shown", async () => {
     hide.fail = true;
     expect(await listChats("co1", "mgr", "s1")).toEqual({ available: false });
+  });
+});
+
+describe("listRecentChats (C-AI-28)", () => {
+  it("lists the asker's chats, titles only, withholding any that cover a hidden call; a failed check shows none", async () => {
+    const all = await listRecentChats("co1", "mgr");
+    expect(all).toEqual({ available: true, chats: [
+      { id: "c1", title: "Just this call", sessionIds: ["s1"], createdAt: "2026-11-25T10:00:00Z" },
+      { id: "c2", title: "This and a hidden one", sessionIds: ["s1", "s9"], createdAt: "2026-11-24T10:00:00Z" },
+    ] });
+    hide.ids = new Set(["s9"]);
+    expect(((await listRecentChats("co1", "mgr")) as { chats: Array<{ id: string }> }).chats.map((c) => c.id)).toEqual(["c1"]);
+    hide.fail = true;
+    expect(await listRecentChats("co1", "mgr")).toEqual({ available: false });
   });
 });

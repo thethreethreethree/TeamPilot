@@ -1,0 +1,50 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+
+const role = vi.hoisted(() => ({ manager: false }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => role.manager }));
+vi.mock("../RemotePipeline", () => ({ AskPipeline: ({ scope }: { scope: string }) => <p>Pipeline ask: {scope}</p> }));
+vi.mock("../AskAccounts", () => ({ AskAccounts: ({ scope }: { scope: string }) => <p>Accounts ask: {scope}</p> }));
+import { RemoteAssistant } from "../RemoteAssistant";
+
+/** C-AI-28: one page to ask across pipeline or accounts (Mine / Team for managers) and the questions saved on calls. */
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  role.manager = false;
+});
+const serve = (status: number, body: unknown) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
+
+describe("RemoteAssistant", () => {
+  it("switches between pipeline and accounts; a rep asks about their own only", async () => {
+    serve(200, { available: true, chats: [] });
+    render(<RemoteAssistant />);
+    expect(screen.getByText("Pipeline ask: mine")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Whose" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Accounts" }));
+    expect(screen.getByText("Accounts ask: mine")).toBeTruthy();
+    expect(await screen.findByText(/None yet/)).toBeTruthy();
+  });
+  it("a manager can ask across the team", () => {
+    role.manager = true;
+    serve(200, { available: true, chats: [] });
+    render(<RemoteAssistant />);
+    fireEvent.click(screen.getByRole("button", { name: "Team" }));
+    expect(screen.getByText("Pipeline ask: team")).toBeTruthy();
+  });
+  it("lists saved call questions linking to the call; a failed read is said", async () => {
+    serve(200, { available: true, chats: [
+      { id: "c1", title: "How did I handle price?", sessionIds: ["s1"], createdAt: "2026-12-10T10:00:00Z" },
+      { id: "c2", title: "What do they want?", sessionIds: ["s2", "s3"], createdAt: "2026-12-09T10:00:00Z" },
+    ] });
+    render(<RemoteAssistant />);
+    expect((await screen.findByText("How did I handle price?")).closest("a")!.getAttribute("href")).toBe("/dashboard/remote-sales/calls/s1");
+    expect(screen.getByText(/2 calls/)).toBeTruthy();
+    cleanup();
+    serve(200, { available: false });
+    render(<RemoteAssistant />);
+    expect(await screen.findByText(/Couldn.t load your saved questions/)).toBeTruthy();
+  });
+});

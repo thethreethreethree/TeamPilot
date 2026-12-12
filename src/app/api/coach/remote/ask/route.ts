@@ -3,7 +3,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { askCoach, askCoachDeep, DEEP_BATCH, DEEP_MAX, listChats } from "@/lib/coach/remote/askCoach";
+import { askCoach, askCoachDeep, DEEP_BATCH, DEEP_MAX, listChats, listRecentChats } from "@/lib/coach/remote/askCoach";
 import { loadAccountRecord, loadDealRecord } from "@/lib/coach/remote/revenue/dealRecord";
 import type { RecordLabel } from "@/lib/coach/remote/askCoach";
 
@@ -26,6 +26,8 @@ export async function GET(req: NextRequest) {
   if (limited) return limited;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  // C-AI-28: ?recent=1 → the asker's latest saved questions across their calls (the Assistant page).
+  if (new URL(req.url).searchParams.get("recent") === "1") return NextResponse.json(await listRecentChats(ctx.companyId, ctx.userId));
   const sessionId = new URL(req.url).searchParams.get("sessionId") ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return NextResponse.json({ error: "Which call?" }, { status: 400 });
   return NextResponse.json(await listChats(ctx.companyId, ctx.userId, sessionId));
