@@ -1,0 +1,42 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+import { AskAccounts, ACCOUNT_STARTERS } from "../AskAccounts";
+
+/** C-AI-34: a starter asks at once; [A#] opens the account; follow-ups carry the thread; switched-off and errors are said. */
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  push.mockReset();
+});
+
+describe("AskAccounts", () => {
+  it("a starter asks; a cited account opens its page; a follow-up sends the thread back", async () => {
+    const f = vi.fn(async (_u: string, _i?: RequestInit) => new Response(JSON.stringify({ answer: "Acme has gone quiet [A1].", citations: [{ ref: 1, accountId: "a1", name: "Acme" }], accounts: 3, capped: false })));
+    vi.stubGlobal("fetch", f);
+    render(<AskAccounts scope="team" />);
+    fireEvent.click(screen.getByRole("button", { name: ACCOUNT_STARTERS[0] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Acme" }));
+    expect(push).toHaveBeenCalledWith("/dashboard/remote-sales/accounts/a1");
+    expect(JSON.parse(String(f.mock.calls[0]![1]!.body))).toEqual({ question: ACCOUNT_STARTERS[0], scope: "team", history: [] });
+    expect(screen.getByText(/Based on 3 accounts/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Question about these accounts"), { target: { value: "What should I say to them?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await screen.findAllByRole("button", { name: "Acme" });
+    expect(JSON.parse(String(f.mock.calls[1]![1]!.body)).history).toEqual([{ question: ACCOUNT_STARTERS[0], answer: "Acme has gone quiet [A1]." }]);
+  });
+  it("a switched-off coach and a failed request are said", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ answer: null, suppressed: true }))));
+    render(<AskAccounts scope="mine" />);
+    fireEvent.click(screen.getByRole("button", { name: ACCOUNT_STARTERS[1] }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/switched off/);
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Couldn't read the accounts — try again." }), { status: 500 })));
+    render(<AskAccounts scope="mine" />);
+    fireEvent.click(screen.getByRole("button", { name: ACCOUNT_STARTERS[1] }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't read the accounts/);
+  });
+});

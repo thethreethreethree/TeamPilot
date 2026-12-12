@@ -6,6 +6,7 @@ import { Building2, Loader2, Search } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { nearMatches } from "@/lib/coach/remote/revenue/accountMatch";
 import { lastContactAt } from "@/lib/coach/remote/dealRisk";
+import { AskAccounts } from "./AskAccounts";
 
 /**
  * Remote Sales → Accounts (revenue Phase 1, 0370; Gong F21.1 account boards). Every account the caller can see: their
@@ -138,6 +139,9 @@ export function RemoteAccounts() {
         <button type="button" disabled={!viewName.trim()} onClick={() => void saveView({ name: viewName.trim(), filters: { ...f, scope } })} title="Saves the filters and Mine/Team; the search box isn't kept (a search is often a customer's name)" className="rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">Save tab</button>
         {viewMsg && <span className="text-amber-700 dark:text-amber-300">{viewMsg}</span>}
       </div>
+
+      {/* C-AI-34: Ask across these accounts — shown once there are accounts to ask about. */}
+      {rows && rows.length > 0 && <AskAccounts scope={scope} />}
 
       {state === "loading" && !rows ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>

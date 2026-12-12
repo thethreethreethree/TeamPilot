@@ -1,0 +1,123 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { AlertCircle, Loader2, Sparkles } from "lucide-react";
+
+/**
+ * Ask across the Accounts list (C-AI-34; Gong's Assistant on Account Boards). One question over the accounts in view —
+ * the list's own facts and each account's open deals — answered with [A#] references that open the account. Keyed by
+ * scope (Mine / Team), so switching clears an answer about other accounts. Follow-ups are kept on this page only and
+ * sent back with each question; nothing is stored (the pipeline Ask's rule).
+ */
+type Citation = { ref: number; accountId: string; name: string };
+type Turn = { question: string; answer: string; citations: Citation[]; accounts: number; capped: boolean };
+export const ACCOUNT_STARTERS = ["Which accounts are going quiet?", "Where is the biggest open money, and what's next on it?", "Which accounts have only one contact?"];
+
+export function AskAccounts({ scope }: { scope: "mine" | "team" }) {
+  const router = useRouter();
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [thread, setThread] = useState<Turn[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    setThread([]);
+    setNote(null);
+  }, [scope]);
+
+  const ask = async (question: string) => {
+    const text = question.trim();
+    if (text.length < 3 || busy) return;
+    setQ(text);
+    setBusy(true);
+    setNote(null);
+    try {
+      const r = await fetch("/api/coach/remote/ask-accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: text, scope, history: thread.map((t) => ({ question: t.question, answer: t.answer })) }),
+      });
+      const j = (await r.json().catch(() => ({}))) as { answer?: string | null; suppressed?: boolean; citations?: Citation[]; accounts?: number; capped?: boolean; error?: string };
+      if (!r.ok) setNote(j.error ?? "Couldn't get an answer. Try again.");
+      else if (j.suppressed || !j.answer) setNote("Coaching answers are switched off for this account right now.");
+      else {
+        setThread((t) => [...t, { question: text, answer: j.answer!, citations: j.citations ?? [], accounts: j.accounts ?? 0, capped: !!j.capped }]);
+        setQ("");
+      }
+    } catch {
+      setNote("Couldn't reach the coach. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const parts = (t: Turn) => {
+    const byRef = new Map(t.citations.map((c) => [c.ref, c]));
+    return t.answer.split(/(\[A\d+\])/g).map((part, i) => {
+      const m = /^\[A(\d+)\]$/.exec(part);
+      const c = m ? byRef.get(Number(m[1])) : undefined;
+      return c ? (
+        <button key={i} type="button" onClick={() => router.push(`/dashboard/remote-sales/accounts/${c.accountId}`)} title={c.name} className="mx-0.5 rounded bg-brand/15 px-1 text-[11px] font-semibold text-brand hover:bg-brand/25">
+          {c.name}
+        </button>
+      ) : (
+        <span key={i}>{part}</span>
+      );
+    });
+  };
+  const last = thread[thread.length - 1];
+
+  return (
+    <section aria-label="Ask about these accounts" className="rounded-xl border border-default bg-surface p-3">
+      {thread.length > 0 && (
+        <ol className="mb-3 space-y-3" aria-label="This conversation">
+          {thread.map((t, i) => (
+            <li key={i} className="space-y-1">
+              <p className="text-xs font-semibold text-primary">{t.question}</p>
+              <p className="whitespace-pre-wrap text-xs leading-relaxed text-primary">{parts(t)}</p>
+            </li>
+          ))}
+        </ol>
+      )}
+      <form onSubmit={(e) => { e.preventDefault(); void ask(q); }} className="flex flex-wrap items-center gap-2">
+        <Sparkles className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+        <input
+          value={q}
+          onChange={(e) => setQ(e.currentTarget.value)}
+          maxLength={1000}
+          placeholder={thread.length ? "Ask a follow-up…" : "Ask about these accounts — e.g. which ones are going quiet?"}
+          aria-label="Question about these accounts"
+          className="min-w-0 flex-1 rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary"
+        />
+        <button type="submit" disabled={busy || q.trim().length < 3} className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null} Ask
+        </button>
+        {thread.length > 0 && !busy && (
+          <button type="button" onClick={() => { setThread([]); setQ(""); setNote(null); }} className="text-[11px] text-secondary hover:text-primary hover:underline">
+            New conversation
+          </button>
+        )}
+      </form>
+      {thread.length === 0 && !busy && !note && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {ACCOUNT_STARTERS.map((s) => (
+            <button key={s} type="button" onClick={() => void ask(s)} className="rounded-full border border-default px-2.5 py-1 text-[11px] text-secondary hover:border-brand/60">
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+      {busy && <p className="mt-2 text-xs text-muted">Reading the accounts…</p>}
+      {note && (
+        <p role="alert" className="mt-2 flex items-center gap-1.5 text-xs text-secondary">
+          <AlertCircle className="h-3.5 w-3.5" aria-hidden /> {note}
+        </p>
+      )}
+      {last && (
+        <p className="mt-2 text-[11px] text-muted">
+          Based on {last.capped ? `the ${last.accounts} accounts with the most recent contact` : `${last.accounts} ${last.accounts === 1 ? "account" : "accounts"}`} — their deals, contacts and activity, not call transcripts. This conversation isn&apos;t saved.
+        </p>
+      )}
+    </section>
+  );
+}

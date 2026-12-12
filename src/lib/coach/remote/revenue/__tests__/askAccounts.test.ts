@@ -1,0 +1,75 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/claude", () => ({ askCoachTurn: vi.fn() }));
+vi.mock("../accounts", async () => {
+  class AccountReadError extends Error {}
+  return { AccountReadError, listAccounts: vi.fn() };
+});
+
+import { askCoachTurn } from "@/lib/claude";
+import { AccountReadError, listAccounts, type AccountRow } from "../accounts";
+import { ACCOUNTS_CAP, askAccounts, buildAccountsContext, resolveAccountCitations } from "../askAccounts";
+
+/**
+ * C-AI-34: Ask across accounts. Pinned: the context carries the list's facts and each account's open deals; [A#]
+ * resolves only to real accounts; a failed read stops before the paid AI call; a suppressed coach says so; the list is
+ * capped and the answer says so; the scope goes to listAccounts unchanged (the caller's RLS decides what's in it).
+ */
+const mock = (f: unknown) => f as ReturnType<typeof vi.fn>;
+const acc = (id: string, over: Partial<AccountRow> = {}): AccountRow => ({
+  id, name: `Acct ${id}`, createdAt: "2026-11-01T00:00:00Z", openDeals: 1, openAmount: 5000, wonDeals: 2, lostDeals: 1,
+  lastCallAt: "2026-12-01T10:00:00Z", lastReplyAt: null, contacts: 1, reps: ["r1"], activity: { level: "low", score: 3, calls90: 1 }, ...over,
+});
+function db(deals: { data?: unknown[]; error?: unknown }) {
+  const q: Record<string, unknown> = {};
+  for (const m of ["select", "in", "eq", "order", "limit"]) q[m] = () => q;
+  q.then = (r: (v: unknown) => unknown) => r({ data: deals.data ?? [], error: deals.error ?? null });
+  return { from: vi.fn(() => q) } as never;
+}
+beforeEach(() => vi.clearAllMocks());
+
+describe("buildAccountsContext / resolveAccountCitations", () => {
+  it("numbers each account with its facts and open deals; more than five deals are counted, not listed", () => {
+    const deals = new Map([["a1", Array.from({ length: 7 }, (_, i) => ({ account_id: "a1", name: `Deal ${i}`, stage_label: "Demo", amount: "1200", close_date: null }))]]);
+    const { text, refs } = buildAccountsContext([acc("a1"), acc("a2", { openDeals: 0, lastReplyAt: "2026-12-05T00:00:00Z" })], deals);
+    expect(text).toContain("[A1] Acct a1 — open deals: 1 ($5000) · won: 2 · lost: 1 · contacts: 1");
+    expect(text).toContain('open deal: Deal 0, stage "Demo", $1200, close not set');
+    expect(text).not.toContain("Deal 5");
+    expect(text).toContain("(2 more open deals not listed)");
+    expect(text).toContain("[A2] Acct a2 — open deals: 0 · won");
+    expect(text).toContain("last customer reply or meeting (logged by another tool): 2026-12-05");
+    expect(resolveAccountCitations("Quiet [A2], big [A1], again [A2], fake [A9]", refs)).toEqual([
+      { ref: 2, accountId: "a2", name: "Acct a2" },
+      { ref: 1, accountId: "a1", name: "Acct a1" },
+    ]);
+  });
+});
+
+describe("askAccounts", () => {
+  it("answers over the caller's accounts with citations; the scope goes to listAccounts as asked", async () => {
+    mock(listAccounts).mockResolvedValue({ accounts: [acc("a1")], capped: false });
+    mock(askCoachTurn).mockResolvedValue({ text: "Acct a1 is the one [A1].", suppressed: false });
+    const r = await askAccounts({ db: db({ data: [] }), companyId: "co", me: "u1", scope: "team", question: "Which?" });
+    expect(mock(listAccounts).mock.calls[0]!.slice(1)).toEqual(["u1", "team"]);
+    expect(r).toEqual({ ok: true, suppressed: false, answer: "Acct a1 is the one [A1].", citations: [{ ref: 1, accountId: "a1", name: "Acct a1" }], accounts: 1, capped: false });
+  });
+  it("a failed accounts or deals read stops before the AI call", async () => {
+    mock(listAccounts).mockRejectedValue(new AccountReadError("x"));
+    expect(await askAccounts({ db: db({}), companyId: "co", me: "u1", scope: "mine", question: "Which?" })).toMatchObject({ ok: false, status: 500 });
+    mock(listAccounts).mockResolvedValue({ accounts: [acc("a1")], capped: false });
+    expect(await askAccounts({ db: db({ error: { message: "boom" } }), companyId: "co", me: "u1", scope: "mine", question: "Which?" })).toMatchObject({ ok: false, status: 500 });
+    expect(askCoachTurn).not.toHaveBeenCalled();
+  });
+  it("no accounts is a 400; a suppressed coach is said; more than the cap is capped", async () => {
+    mock(listAccounts).mockResolvedValue({ accounts: [], capped: false });
+    expect(await askAccounts({ db: db({}), companyId: "co", me: "u1", scope: "mine", question: "Which?" })).toMatchObject({ ok: false, status: 400 });
+    mock(listAccounts).mockResolvedValue({ accounts: Array.from({ length: ACCOUNTS_CAP + 5 }, (_, i) => acc(`a${i}`)), capped: false });
+    mock(askCoachTurn).mockResolvedValue({ text: "", suppressed: true });
+    expect(await askAccounts({ db: db({}), companyId: "co", me: "u1", scope: "mine", question: "Which?" })).toEqual({ ok: true, suppressed: true });
+    mock(askCoachTurn).mockResolvedValue({ text: "ok", suppressed: false });
+    const r = await askAccounts({ db: db({}), companyId: "co", me: "u1", scope: "mine", question: "Which?" });
+    expect(r).toMatchObject({ accounts: ACCOUNTS_CAP, capped: true });
+    expect(String(mock(askCoachTurn).mock.calls.at(-1)![0].userMessage)).toContain(`the ${ACCOUNTS_CAP} with the most recent contact`);
+  });
+});

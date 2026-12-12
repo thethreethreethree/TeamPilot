@@ -4,6 +4,7 @@ import { render, screen, cleanup } from "@testing-library/react";
 
 /** The accounts list: near-duplicate names are suggested to a person (never merged); no suggestion when none collide. */
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 import { RemoteAccounts } from "../RemoteAccounts";
 
 const row = (id: string, name: string) => ({ id, name, openDeals: 1, openAmount: 0, wonDeals: 0, lostDeals: 0, lastCallAt: null, contacts: 0 });

@@ -1,0 +1,36 @@
+import { NextRequest, NextResponse } from "next/server";
+import { callerScopedDb } from "@/lib/api/callerScopedDb";
+import { createClient } from "@/lib/supabase/server";
+import { rateLimit } from "@/lib/api/rateLimit";
+import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
+import { cleanHistory } from "@/lib/coach/remote/askPipeline";
+import { askAccounts } from "@/lib/coach/remote/revenue/askAccounts";
+
+export const maxDuration = 60;
+
+/**
+ * POST /api/coach/remote/ask-accounts { question, scope: "mine" | "team", history? } — Ask across the accounts list
+ * (C-AI-34; askAccounts.ts). Read through the caller's client: "team" is every account RLS lets the caller see.
+ * `history`: the thread's earlier turns, kept by the page and never stored (the pipeline Ask's rule; cleanHistory).
+ */
+export async function POST(req: NextRequest) {
+  const limited = rateLimit(req, { id: "remote-ask-accounts", windowMs: 60_000, max: 10 });
+  if (limited) return limited;
+  const ctx = await resolveApiAuth(req);
+  if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  let body: { question?: unknown; scope?: unknown; history?: unknown };
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
+  }
+  const question = typeof body.question === "string" ? body.question.trim() : "";
+  if (question.length < 3 || question.length > 1000) return NextResponse.json({ error: "Ask a question (3 to 1000 characters)." }, { status: 400 });
+  const scope = body.scope === "team" ? "team" : body.scope === undefined || body.scope === "mine" ? "mine" : null;
+  if (!scope) return NextResponse.json({ error: "Whose accounts?" }, { status: 400 });
+
+  const r = await askAccounts({ db: callerScopedDb(req) ?? (await createClient()), companyId: ctx.companyId, me: ctx.userId, scope, question, history: cleanHistory(body.history) });
+  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+  if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
+  return NextResponse.json({ answer: r.answer, citations: r.citations, accounts: r.accounts, capped: r.capped });
+}
