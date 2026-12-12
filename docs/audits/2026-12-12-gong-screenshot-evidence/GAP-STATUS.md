@@ -407,3 +407,5 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-CI-72 team average and top-quarter figures beside the rep's own on each call's stat strip (nobody named; hidden when the team is too small) | PARTIAL | BUILT | d410f24e9 |
 | C-CI-28 threaded replies on call comments (0467) | PARTIAL | PARTIAL (replies done; comments on unscored calls still need a call-keyed path; a rep can't yet edit their own reply) | 3d4f3885f |
 | C-CI-28 comments on calls with no score (0468) · a rep edits or removes their own reply | PARTIAL | BUILT | f134dd2b3 · 8f96a43eb |
+| C-ACCT-06 account health: cited signals (sentiment, competitor, budget, timing, champion, engagement) and a stated rule → At risk / Watch / Healthy / Not enough to tell, on the account brief and the Accounts list (live model check on synthetic data: 5 of 5 signals cited, verdict per rule) | PARTIAL | BUILT | a8f1f93ed · 80314b042 |
+| C-AI-02 contact briefs, written fresh on the contact page and never stored (founder picker 2026-12-12) | PARTIAL | PARTIAL (contact briefs done; briefs still read only calls, no web or CRM source) | 58d5fea99 |
