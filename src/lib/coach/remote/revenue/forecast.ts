@@ -189,3 +189,40 @@ export function categoryTotal(deals: FDeal[], categories: Record<string, string>
   return { amount, count };
 }
 
+
+/**
+ * Pipeline coverage (Gong F22 "coverage"; gap C-FCST-16): the open pipeline expected to close in the quarter ÷ what is
+ * still needed to reach the target (target − closed won). Deals marked Omitted are left out: their rep took them out
+ * of the forecast. A person's numbers are their share of each deal (as metrics()); with userId omitted, everyone's.
+ * Null without a target, or once the quarter is over (nothing left to cover). `reached` when closed won already meets
+ * the target. No benchmark is applied here: the ratio is said as it is. Pure.
+ */
+export function coverage(
+  deals: FDeal[],
+  categories: Record<string, string>,
+  period: string,
+  target: number | null,
+  today: string,
+  userId?: string,
+): { ratio: number | null; open: number; remaining: number; reached: boolean; unpriced: number; omitted: number } | null {
+  if (!target || !(target > 0)) return null;
+  const r = periodRange(period);
+  if (today > r.end) return null;
+  const share = (d: FDeal) => (userId ? shareOf(d, userId) : 1);
+  const won = metrics(deals, period, userId).closedWon;
+  let open = 0;
+  let unpriced = 0;
+  let omitted = 0;
+  for (const d of deals) {
+    if (d.status !== "open" || !inPeriod(d.closeDate, r) || !(share(d) > 0)) continue;
+    if (d.id && categories[d.id] === "omitted") {
+      omitted += 1;
+      continue;
+    }
+    if (d.amount === null) unpriced += 1;
+    else open += d.amount * share(d);
+  }
+  const remaining = target - won;
+  if (remaining <= 0) return { ratio: null, open, remaining: 0, reached: true, unpriced, omitted };
+  return { ratio: open / remaining, open, remaining, reached: false, unpriced, omitted };
+}

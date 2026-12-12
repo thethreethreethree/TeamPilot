@@ -65,6 +65,24 @@ describe("ForecastBoard", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(posts[0]).toEqual({ kind: "target", period: "2026-Q4", userId: "me", amount: 5000, team: true });
   });
+  it("pipeline coverage (C-FCST-16): open closing ÷ what's left to the target, per person and for the team; Omitted left out", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      period: "2026-Q4", viewerId: "me", submissions: [],
+      targets: [{ userId: "me", period: "2026-Q4", amount: 2000 }, { userId: "r2", period: "2026-Q4", amount: 1000 }],
+      categories: { om: "omitted" },
+    }))));
+    const ds = [
+      ...deals,
+      { id: "m1", repId: "me", status: "open" as const, amount: 2500, closeDate: "2026-12-20" },
+      { id: "om", repId: "r2", status: "open" as const, amount: 9000, closeDate: "2026-12-20" },
+    ];
+    render(<ForecastBoard deals={ds} people={["me", "r2"]} isManager nameOf={(id) => (id === "r2" ? "Sam" : null)} today="2026-11-27" />);
+    // Me: 2,500 open ÷ (2,000 − 1,000 won) = 2.5×. Sam: 400 ÷ 1,000 = 0.4× (the Omitted 9,000 isn't counted).
+    expect(await screen.findByText("2.5× coverage")).toBeTruthy();
+    expect(screen.getByText("0.4× coverage").getAttribute("title")).toMatch(/1 deal marked Omitted left out/);
+    // Team: 2,900 open ÷ (3,000 − 1,000) = 1.45 → shown rounded down, never flattered.
+    expect(screen.getByText("1.4× coverage")).toBeTruthy();
+  });
   it("with one rep picked (not the whole team), the team row shows no team target and offers none (review)", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ period: "2026-Q4", viewerId: "me", submissions: [], targets: [{ userId: "me", period: "2026-Q4", amount: 4000, team: true }] }))));
     render(<ForecastBoard deals={deals} people={["r2"]} isManager nameOf={(id) => (id === "r2" ? "Sam" : null)} today="2026-11-27" teamView={false} />);

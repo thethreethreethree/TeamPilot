@@ -11,6 +11,7 @@ const RAW_OK: Record<string, string> = {
   "src/app/api/coach/remote/forecast/route.ts": "forecast_category events only",
   "src/app/api/coach/remote/usage/route.ts": "who acted when; no values read",
   "src/app/api/coach/remote/prospects/[pid]/route.ts": "the raw read is the latest forecast_category; its history read uses _now",
+  "src/lib/coach/remote/prospects.ts": "forecast_category events only (the deal board's category column, C-DEAL-10)",
 };
 const walk = (d: string): string[] =>
   readdirSync(d).flatMap((f) => {
@@ -24,6 +25,12 @@ describe("stage event readers use the resolved log (0446)", () => {
       .filter((p) => /from\("remote_prospect_events"\)\s*\.select\(/.test(readFileSync(p, "utf8")))
       .map((p) => p.slice(process.cwd().length + 1));
     expect(raw.filter((p) => !(p in RAW_OK))).toEqual([]);
+  });
+  it("in the pipeline list the raw read is only the forecast category", () => {
+    const src = readFileSync(join(process.cwd(), "src/lib/coach/remote/prospects.ts"), "utf8");
+    const raws = [...src.matchAll(/from\("remote_prospect_events"\)\.select\([^\n]*/g)].map((m) => m[0]);
+    expect(raws.length).toBe(1);
+    expect(raws[0]).toContain('"forecast_category"');
   });
   it("in the deal route the raw read is only the forecast category", () => {
     const src = readFileSync(join(process.cwd(), "src/app/api/coach/remote/prospects/[pid]/route.ts"), "utf8");

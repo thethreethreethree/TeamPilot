@@ -8,6 +8,7 @@ import { BOARD_COLUMNS, BOARD_RECIPES, COLUMN_WORDS, sameFilters, byStage, filte
 import { dealRisk } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { WarningLimitsEditor } from "@/components/remote-sales/WarningLimitsEditor";
+import { CATEGORY_WORD, DEAL_CATEGORIES } from "@/lib/coach/remote/revenue/dealCategory";
 
 /**
  * Pipeline → Board (revenue Phase 2, 0371; Gong F20.1 deal boards; F20.13 in part — personal saved views, no shipped recipe views). The deals in view, filtered by
@@ -180,6 +181,12 @@ export function DealBoard({
           <option value="flagged">At risk or watch</option>
           <option value="ok">No flags</option>
         </select>
+        {/* 0412 (gap C-DEAL-10): where each deal stands in the forecast. */}
+        <select aria-label="Forecast category" value={f.category ?? ""} onChange={(e) => set("category", e.currentTarget.value)} className={field}>
+          <option value="">Any forecast category</option>
+          {DEAL_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_WORD[c]}</option>)}
+          <option value="(none)">No category set</option>
+        </select>
         {/* Revenue line 15: an amount range; a deal with no amount isn't in any range (the roll-up still counts them). */}
         <input aria-label="Amount at least" inputMode="numeric" value={f.minAmount ?? ""} onChange={(e) => setAmount("minAmount", e.currentTarget.value)} placeholder="Amount from" className={`${field} w-24`} />
         <input aria-label="Amount at most" inputMode="numeric" value={f.maxAmount ?? ""} onChange={(e) => setAmount("maxAmount", e.currentTarget.value)} placeholder="to" className={`${field} w-20`} />
@@ -258,6 +265,22 @@ export function DealBoard({
         <span className="font-semibold tabular-nums text-primary">{money(total.amount)}</span>
         {total.unpriced ? ` · ${total.unpriced} with no amount (not counted)` : ""}
       </p>
+      {/* 0412 (gap C-DEAL-10): the deals in view rolled up by forecast category (open deals only: a closed deal is out of the forecast). */}
+      {(() => {
+        const open = shown.filter((d) => d.status === "open");
+        if (!open.some((d) => d.forecastCategory)) return null;
+        const parts = [...DEAL_CATEGORIES, null].map((c) => ({ c, r: rollUp(open.filter((d) => (d.forecastCategory ?? null) === c)) })).filter((x) => x.r.count > 0);
+        return (
+          <p className="text-[11px] text-secondary" aria-label="Open deals by forecast category">
+            {parts.map(({ c, r }, i) => (
+              <span key={c ?? "none"}>
+                {i > 0 ? " · " : ""}
+                {c ? CATEGORY_WORD[c] : "No category"} <span className="tabular-nums text-primary">{r.count}</span> ({money(r.amount)})
+              </span>
+            ))}
+          </p>
+        );
+      })()}
 
       {shown.length === 0 ? (
         <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-secondary">
@@ -302,6 +325,7 @@ export function DealBoard({
                         </td>}
                         {on("amount") && <td className="px-3 py-2 text-right tabular-nums text-primary">{d.amount !== null ? money(d.amount) : "—"}</td>}
                         {on("close") && <td className={`px-3 py-2 ${overdueClose ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>{short(d.closeDate)}</td>}
+                        {on("category") && <td className={`px-3 py-2 ${d.forecastCategory === "commit" ? "font-medium text-primary" : "text-secondary"}`}>{d.forecastCategory ? CATEGORY_WORD[d.forecastCategory] : <span className="text-muted">—</span>}</td>}
                         {on("lastCall") && <td className="px-3 py-2 text-secondary">{short(d.lastCallAt)}</td>}
                         {/* The booked time too (0325), now the Board stands in for the List (founder edits 2026-12-01). */}
                         {on("nextCall") && <td className="px-3 py-2 text-secondary">{short(d.nextCallDate)}{d.nextCallDate && (d as { nextCallTime?: string | null }).nextCallTime ? ` · ${clockOf((d as { nextCallTime?: string | null }).nextCallTime!)}` : ""}</td>}

@@ -1,4 +1,5 @@
 import { dealRisk, DEFAULT_RISK_LIMITS, type RiskLevel, type RiskLimits } from "../dealRisk";
+import type { DealCategory } from "./dealCategory";
 
 /**
  * The deal board (revenue Phase 2; Gong F20.1: filters segment, tabs group with roll-ups, columns show fields, activity,
@@ -29,6 +30,8 @@ export type BoardDeal = {
   contacts?: number;
   sentiment?: { last: "warming" | "cooling" | "flat" } | null;
   playbook?: Array<{ letter: string; name: string; state: "empty" | "ai_found" | "noted" | "validated" }>;
+  /** 0412 (gap C-DEAL-10): the deal's latest forecast category, as listProspects read it; null = never set. */
+  forecastCategory?: DealCategory | null;
 };
 
 export type ClosePeriod = "overdue" | "this_month" | "next_month" | "this_quarter" | "next_quarter" | "none";
@@ -36,10 +39,10 @@ export type ClosePeriod = "overdue" | "this_month" | "next_month" | "this_quarte
  * Revenue line 15 (R15b, Gong F20.1 "columns"): the board's optional columns. The deal's own column is always shown.
  * A tab stores the columns it HIDES, so a tab saved before a column existed still shows that column.
  */
-export const BOARD_COLUMNS = ["account", "amount", "close", "lastCall", "nextCall", "contacts", "risk", "playbook", "todo"] as const;
+export const BOARD_COLUMNS = ["account", "amount", "close", "category", "lastCall", "nextCall", "contacts", "risk", "playbook", "todo"] as const;
 export type BoardColumn = (typeof BOARD_COLUMNS)[number];
 export const COLUMN_WORDS: Record<BoardColumn, string> = {
-  account: "Account", amount: "Amount", close: "Close", lastCall: "Last call", nextCall: "Next call", contacts: "Contacts", risk: "Risk", playbook: "Playbook", todo: "To do",
+  account: "Account", amount: "Amount", close: "Close", category: "Forecast", lastCall: "Last call", nextCall: "Next call", contacts: "Contacts", risk: "Risk", playbook: "Playbook", todo: "To do",
 };
 /** The columns shown, in board order: every column not hidden; the playbook column only when some deal has a playbook. Pure. */
 export function visibleColumns(hide: readonly string[] | undefined, withPlaybook: boolean): BoardColumn[] {
@@ -53,6 +56,8 @@ export type BoardFilters = {
   close?: ClosePeriod;
   accountId?: string;
   risk?: RiskLevel | "flagged"; // "flagged" = at_risk or watch
+  /** 0412 (gap C-DEAL-10): the deal's forecast category, or "(none)" for deals never given one. */
+  category?: DealCategory | "(none)";
   /** Amount bounds, inclusive (Revenue line 15). With either set, a deal with no amount is left out: unknown isn't in range. */
   minAmount?: number;
   maxAmount?: number;
@@ -94,6 +99,7 @@ export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, to
     }
     if (f.close && !closeMatches(d.closeDate, f.close, today)) return false;
     if (f.accountId && d.accountId !== f.accountId) return false;
+    if (f.category && (f.category === "(none)" ? !!d.forecastCategory : d.forecastCategory !== f.category)) return false;
     if (f.minAmount !== undefined || f.maxAmount !== undefined) {
       if (d.amount === null) return false;
       if (f.minAmount !== undefined && d.amount < f.minAmount) return false;
@@ -158,6 +164,7 @@ export const BOARD_RECIPES: ReadonlyArray<{ id: string; name: string; why: strin
   { id: "closing-this-month", name: "Closing this month", why: "Open deals expected to close this calendar month", filters: { status: "open", close: "this_month" } },
   { id: "close-date-passed", name: "Close date passed", why: "Open deals whose expected close date is already behind us", filters: { status: "open", close: "overdue" } },
   { id: "next-quarter", name: "Next quarter's pipeline", why: "Open deals expected to close next quarter", filters: { status: "open", close: "next_quarter" } },
+  { id: "commit-this-quarter", name: "Commit this quarter", why: "Open deals marked Commit and expected to close this quarter", filters: { status: "open", category: "commit", close: "this_quarter" } },
   { id: "flagged", name: "Any warning", why: "Open deals at risk or on watch", filters: { status: "open", risk: "flagged" } },
 ];
 

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { accuracyBand, accuracyOverQuarter, attainment, categoryTotal, latest, metrics, monthsOf, movement, pace, periodOf, rollUp, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
+import { accuracyBand, accuracyOverQuarter, attainment, categoryTotal, coverage, latest, metrics, monthsOf, movement, pace, periodOf, rollUp, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
 import { toCsv } from "@/lib/export/toCsv";
 
 /**
@@ -133,6 +133,15 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
   // 0394/0395: a split can credit part of a deal to someone not shown here; said, so the rows never seem to miss money.
   const shownWon = rows.reduce((s, u) => s + metrics(deals, period, u).closedWon, 0);
   const outsideWon = Math.max(0, Math.round(mAll.closedWon - shownWon));
+  // Pipeline coverage (gap C-FCST-16): open pipeline closing this quarter ÷ what is left to the target. Said as a ratio,
+  // never coloured against a benchmark; Omitted deals are left out and said.
+  const coverWords = (c: ReturnType<typeof coverage>) =>
+    !c ? null : c.reached ? "Target reached" : `${(Math.floor(c.ratio! * 10) / 10).toFixed(1)}× coverage`;
+  const coverTitle = (c: NonNullable<ReturnType<typeof coverage>>) =>
+    c.reached
+      ? "Closed won already meets the target"
+      : `${money(c.open)} open closing this quarter ÷ ${money(c.remaining)} still needed to reach the target${c.omitted ? ` · ${c.omitted} deal${c.omitted === 1 ? "" : "s"} marked Omitted left out` : ""}${c.unpriced ? ` · ${c.unpriced} with no amount not counted` : ""}`;
+  const teamCoverTarget = teamView && teamTarget !== null ? teamTarget : targetTeam || null;
 
   return (
     <section aria-label="Forecast board" className="space-y-2 rounded-xl border border-default bg-surface p-3">
@@ -203,7 +212,14 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                       ) : null;
                     })()}
                   </td>
-                  <td className="px-2 py-1.5 text-right tabular-nums text-secondary">{money(m.openClosing)}{m.openUnpriced ? <span className="block text-[10px] text-muted">{m.openUnpriced} unpriced</span> : null}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums text-secondary">
+                    {money(m.openClosing)}
+                    {m.openUnpriced ? <span className="block text-[10px] text-muted">{m.openUnpriced} unpriced</span> : null}
+                    {(() => {
+                      const c = coverage(deals, data.categories ?? {}, period, t, today, u);
+                      return c ? <span className="block text-[10px] text-muted" title={coverTitle(c)}>{coverWords(c)}</span> : null;
+                    })()}
+                  </td>
                   <td className="px-2 py-1.5 text-right">
                     {cell(u, "commit")}
                     {(() => {
@@ -224,7 +240,13 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
               <tr className="border-t-2 border-default font-semibold">
                 <td className="px-2 py-1.5 text-primary">Team</td>
                 <td className="px-2 py-1.5 text-right tabular-nums text-primary">{money(mAll.closedWon)}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums text-secondary">{money(mAll.openClosing)}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums text-secondary">
+                  {money(mAll.openClosing)}
+                  {(() => {
+                    const c = coverage(deals, data.categories ?? {}, period, teamCoverTarget, today);
+                    return c ? <span className="block text-[10px] font-normal text-muted" title={coverTitle(c)}>{coverWords(c)}</span> : null;
+                  })()}
+                </td>
                 <td className="px-2 py-1.5 text-right tabular-nums text-primary">{money(commitTeam.amount)}<span className="block text-[10px] font-normal text-muted">{commitTeam.submitted} of {commitTeam.of} submitted</span></td>
                 <td className="px-2 py-1.5 text-right tabular-nums text-primary">{money(bestTeam.amount)}<span className="block text-[10px] font-normal text-muted">{bestTeam.submitted} of {bestTeam.of} submitted</span></td>
                 <td className="px-2 py-1.5 text-right tabular-nums text-primary">
@@ -269,9 +291,13 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                   Target: t ?? "",
                   "% of target": t ? Math.round((m.closedWon / t) * 100) : "",
                   "Pace gap": pc && pc.dayOf < pc.days ? Math.round(pc.gap) : "",
+                  Coverage: (() => {
+                    const c = coverage(deals, data.categories ?? {}, period, t, today, u);
+                    return !c ? "" : c.reached ? "reached" : Math.round(c.ratio! * 100) / 100;
+                  })(),
                 };
               }),
-              ["Person", "Quarter", "Closed won", "Open closing", "Commit", "Best case", "Target", "% of target", "Pace gap"],
+              ["Person", "Quarter", "Closed won", "Open closing", "Commit", "Best case", "Target", "% of target", "Pace gap", "Coverage"],
             );
             const a = document.createElement("a");
             a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));

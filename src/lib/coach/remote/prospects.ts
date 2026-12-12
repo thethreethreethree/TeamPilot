@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isTaskClosed } from "@/lib/tasks/statusLabels";
 import { rankOf, type Rank } from "./revenue/rank";
 import { replayNotes, type Element, type NoteEvent, type NoteState } from "./revenue/playbook";
+import { latestCategories, type DealCategory } from "./revenue/dealCategory";
 
 /**
  * Remote Sales pipeline reads (0303). Every read goes through the CALLER's client, so remote_prospects' RLS decides
@@ -52,6 +53,8 @@ export type ProspectRow = {
   stallDays?: number | null;
   /** Revenue Phase 3b (0373): each playbook element's letter and its note's state on this deal. */
   playbook?: Array<{ letter: string; name: string; state: NoteState }>;
+  /** Revenue Phase 13b (0412): the deal's latest forecast category, the latestCategories verdict; null = never set. */
+  forecastCategory?: DealCategory | null;
 };
 
 type CurrentRow = {
@@ -252,6 +255,22 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
       }
     }
   }
+  // Forecast category (0412; gap C-DEAL-10: a deal-board column and filter). The latest event per deal decides
+  // (latestCategories, consumed — §2.2). A failed read fails the list: a deal shown with no category would read as
+  // never categorised.
+  const catEvents: Array<{ id: number; prospect_id: string; value: unknown; created_at: string }> = [];
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data: ce, error: cErr } = await fetchAllPagedResult<{ id: number; prospect_id: string; value: unknown; created_at: string }>(
+      (from, to) => pin(db.from("remote_prospect_events").select("id, prospect_id, value, created_at")).eq("kind", "forecast_category").in("prospect_id", ids.slice(i, i + 150)).order("id").range(from, to),
+      { label: "deal categories", maxRows: 200_000 },
+    );
+    if (cErr) {
+      console.error(`[prospects] deal categories failed: ${cErr.message}`);
+      return null;
+    }
+    catEvents.push(...(ce ?? []));
+  }
+  const categoryOf = latestCategories(catEvents.map((e) => ({ ...e, prospect_id: String(e.prospect_id) })));
   // OFFSET paging can hand back a row twice when a deal changes mid-read; each deal appears once.
   const seen = new Set<string>();
   const unique = rows.filter((r) => (seen.has(String(r.id)) ? false : (seen.add(String(r.id)), true)));
@@ -265,5 +284,6 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
     stallDays: r.stage_label ? stall.get(r.stage_label.trim().toLowerCase()) ?? null : null,
     playbook: playbookOf.get(String(r.id)),
     closedAt: closedAt.get(String(r.id)) ?? null,
+    forecastCategory: categoryOf.get(String(r.id))?.category ?? null,
   }));
 }

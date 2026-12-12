@@ -42,6 +42,31 @@ describe("DealBoard", () => {
     expect((screen.getByLabelText("Stage") as HTMLSelectElement).value).toBe("Ghost");
     expect(screen.queryByText("Alpha")).toBeNull();
   });
+  it("forecast category (C-DEAL-10): a column, a filter (incl. no category), a roll-up line and a ready-made view", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ views: [] }))));
+    render(
+      <DealBoard
+        deals={[
+          deal({ id: "a", name: "Alpha", amount: 500, forecastCategory: "commit", closeDate: "2026-12-10" }),
+          deal({ id: "b", name: "Beta", amount: 200, forecastCategory: "best_case" }),
+          deal({ id: "c", name: "Gamma", amount: 300 }),
+          deal({ id: "d", name: "Delta", amount: 900, forecastCategory: "commit", closeDate: "2027-02-01" }),
+        ]}
+        stages={null} canEditStages={false} onStagesSaved={() => {}} onOpen={() => {}} repName={null} today={T}
+      />,
+    );
+    expect(screen.getByRole("columnheader", { name: "Forecast" })).toBeTruthy();
+    expect(screen.getByLabelText("Open deals by forecast category").textContent).toBe("Commit 2 (1,400) · Best case 1 (200) · No category 1 (300)");
+    fireEvent.change(screen.getByLabelText("Forecast category"), { target: { value: "commit" } });
+    expect(screen.getByText("Alpha")).toBeTruthy();
+    expect(screen.queryByText("Beta")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Forecast category"), { target: { value: "(none)" } });
+    expect(screen.getByText("Gamma")).toBeTruthy();
+    expect(screen.queryByText("Alpha")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Commit this quarter" }));
+    expect(screen.getByText("Alpha")).toBeTruthy();
+    expect(screen.queryByText("Delta")).toBeNull();
+  });
   it("the risk filter keeps only at-risk deals", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ views: [] }))));
     render(
@@ -93,8 +118,8 @@ describe("DealBoard", () => {
     expect(screen.queryByText("Send pricing")).toBeNull();
     expect(screen.getByRole("button", { name: "Columns (1 hidden)" })).toBeTruthy();
     // The group header still spans every shown column.
-    // The group header spans the deal column plus the 7 still shown.
-    expect(screen.getAllByRole("columnheader").find((h) => h.getAttribute("colspan"))?.getAttribute("colspan")).toBe("8");
+    // The group header spans the deal column plus the 8 still shown.
+    expect(screen.getAllByRole("columnheader").find((h) => h.getAttribute("colspan"))?.getAttribute("colspan")).toBe("9");
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(heads()).not.toContain("To do");
     fireEvent.click(screen.getAllByRole("button", { pressed: false }).find((b) => b.closest("[aria-label='Ready-made views']"))!);

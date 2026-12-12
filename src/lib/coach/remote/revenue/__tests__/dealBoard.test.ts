@@ -82,11 +82,11 @@ describe("roll-ups and stages", () => {
 import { visibleColumns, sameFilters as same15b } from "../dealBoard";
 describe("R15b: board columns", () => {
   it("allowed: every column not hidden, in board order; the playbook column only when a deal has one", () => {
-    expect(visibleColumns(undefined, false)).toEqual(["account", "amount", "close", "lastCall", "nextCall", "contacts", "risk", "todo"]);
-    expect(visibleColumns(["contacts", "todo"], true)).toEqual(["account", "amount", "close", "lastCall", "nextCall", "risk", "playbook"]);
+    expect(visibleColumns(undefined, false)).toEqual(["account", "amount", "close", "category", "lastCall", "nextCall", "contacts", "risk", "todo"]);
+    expect(visibleColumns(["contacts", "todo"], true)).toEqual(["account", "amount", "close", "category", "lastCall", "nextCall", "risk", "playbook"]);
   });
   it("refused: an unknown name hides nothing; hidden columns aren't a filter for matching a view", () => {
-    expect(visibleColumns(["deal", "bogus"], false).length).toBe(8);
+    expect(visibleColumns(["deal", "bogus"], false).length).toBe(9);
     expect(same15b({ status: "open", hide: ["todo"] }, { status: "open" })).toBe(true);
     expect(same15b({ status: "open", hide: ["todo"] }, { status: "won" })).toBe(false);
   });

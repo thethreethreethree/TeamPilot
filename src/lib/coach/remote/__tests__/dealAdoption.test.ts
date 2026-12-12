@@ -40,7 +40,7 @@ describe("adoption by deal", () => {
 
 describe("ready-made deal-board views", () => {
   it("each is the board's own filters; picking one matches whatever the key order", () => {
-    for (const r of BOARD_RECIPES) expect(Object.keys(r.filters).every((k) => ["status", "stage", "close", "accountId", "risk", "q"].includes(k))).toBe(true);
+    for (const r of BOARD_RECIPES) expect(Object.keys(r.filters).every((k) => ["status", "stage", "close", "accountId", "risk", "category", "q"].includes(k))).toBe(true);
     expect(sameFilters({ risk: "at_risk", status: "open" }, { status: "open", risk: "at_risk", q: "" })).toBe(true);
     expect(sameFilters({ status: "open" }, { status: "won" })).toBe(false);
   });

@@ -7,7 +7,7 @@ import { listProspects } from "../prospects";
  * The pipeline list (0303). A to-do is a Task; Tasks are soft-deleted (deleted_at). A to-do deleted on the Tasks
  * board must not keep showing as the prospect's open "To do" — and a failed read is null, never an empty pipeline.
  */
-function db(opts: { prospects: unknown[]; links: unknown[]; tasks: unknown[]; accounts?: unknown[]; dealContacts?: unknown[]; signals?: unknown[]; stageList?: unknown; fail?: "prospects" | "tasks" | "accounts_current" | "deal_contacts_current" | "signals" }) {
+function db(opts: { prospects: unknown[]; links: unknown[]; tasks: unknown[]; accounts?: unknown[]; dealContacts?: unknown[]; signals?: unknown[]; stageList?: unknown; events?: unknown[]; fail?: "prospects" | "tasks" | "accounts_current" | "deal_contacts_current" | "signals" | "remote_prospect_events" }) {
   const seen: Record<string, Array<[string, ...unknown[]]>> = {};
   const from = (table: string) => {
     const calls: Array<[string, ...unknown[]]> = (seen[table] = []);
@@ -20,6 +20,7 @@ function db(opts: { prospects: unknown[]; links: unknown[]; tasks: unknown[]; ac
         : table === "remote_prospect_tasks" ? opts.links
         : table === "accounts_current" ? (opts.accounts ?? [])
         : table === "deal_contacts_current" ? (opts.dealContacts ?? [])
+        : table === "remote_prospect_events" ? (opts.events ?? [])
         : opts.tasks;
       return Promise.resolve(res({ data, error: null }));
     };
@@ -58,6 +59,23 @@ describe("listProspects", () => {
     expect(rows[0]!.openTodos).toBe(2);
     expect(rows[0]!.nextTodo).toEqual({ id: "t2", title: "Call back", due: "2026-11-24" });
     expect(rows[0]!.amount).toBe(1500);
+  });
+
+  it("carries each deal's latest forecast category (C-DEAL-10); the latest event wins; a failed read fails the list", async () => {
+    const p2 = { ...P, id: "p2" };
+    const { client, seen } = db({
+      prospects: [P, p2], links: [], tasks: [],
+      events: [
+        { id: 1, prospect_id: "p1", value: { category: "pipeline", reason: "other" }, created_at: "2026-11-01T00:00:00Z" },
+        { id: 2, prospect_id: "p1", value: { category: "commit", reason: "budget_approved" }, created_at: "2026-11-05T00:00:00Z" },
+        { id: 3, prospect_id: "p2", value: { category: "nonsense", reason: "other" }, created_at: "2026-11-05T00:00:00Z" },
+      ],
+    });
+    const rows = (await listProspects(client))!;
+    expect(seen.remote_prospect_events).toContainEqual(["eq", "kind", "forecast_category"]);
+    expect(rows.find((r) => r.id === "p1")!.forecastCategory).toBe("commit");
+    expect(rows.find((r) => r.id === "p2")!.forecastCategory).toBeNull();
+    expect(await listProspects(db({ prospects: [P], links: [], tasks: [], fail: "remote_prospect_events" }).client)).toBeNull();
   });
 
   it("carries each deal's account name and contact count (0370); a failed account or contact read fails the list", async () => {
