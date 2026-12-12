@@ -21,6 +21,32 @@ const DATA = {
 };
 
 describe("RemoteContact", () => {
+  it("0465: shows Do not contact from the verdict, says a flow opt-out, and turns the flag on or (managers) off", async () => {
+    const posts: unknown[] = [];
+    let dnc = { flag: null as null | { on: boolean; at: string }, optedOut: false as boolean | null };
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (String(u).startsWith("/api/coach/remote/notes")) return new Response(JSON.stringify({ notes: [] }));
+      if (init?.method === "POST") {
+        const b = JSON.parse(String(init.body)) as { value: boolean };
+        posts.push(b);
+        if (b.value === false) return new Response(JSON.stringify({ error: "Only a manager or admin can clear do-not-contact." }), { status: 403 });
+        dnc = { flag: { on: true, at: "2026-12-12T00:00:00Z" }, optedOut: true };
+        return new Response(JSON.stringify({ ok: true }));
+      }
+      return new Response(JSON.stringify({ ...DATA, doNotContact: dnc }));
+    }));
+    render(<RemoteContact id="k1" />);
+    expect(await screen.findByText("Can be contacted")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Mark do not contact" }));
+    expect(await screen.findByText("Do not contact")).toBeTruthy();
+    expect(posts[0]).toEqual({ kind: "do_not_contact", value: true });
+    fireEvent.click(screen.getByRole("button", { name: /Clear do-not-contact/ }));
+    expect(await screen.findByText(/Only a manager or admin/)).toBeTruthy();
+    cleanup();
+    dnc = { flag: null, optedOut: true };
+    render(<RemoteContact id="k1" />);
+    expect(await screen.findByText("They opted out in a flow.")).toBeTruthy();
+  });
   it("shows who they are, their deals, a linked timeline and the notes; an edit posts the field as an event", async () => {
     const posts: unknown[] = [];
     vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {

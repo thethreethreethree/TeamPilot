@@ -1093,6 +1093,47 @@ async function run() {
     })
   );
 
+  // ── CLAIM — do-not-contact on the contact (0465) ─────────────────────────────────────────────────────────────
+  //
+  // C-ENG-23: anyone who sees the contact turns the flag on; only a manager turns it off; the value is { on: bool } only.
+  results.push(
+    await claim(c, "0465: anyone marks do-not-contact; only a manager clears it; the flag is a yes/no only", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000005${n}`;
+      const [C, MGR, REP, K, P] = ["c1", "a1", "a2", "d1", "b1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0465 Co')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'),('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status, manager_id) values
+        ('${MGR}','${C}','Member','admin','active',null), ('${REP}','${C}','Member','staff','active','${MGR}')`);
+      await c.query(`insert into contacts (id, company_id, created_by) values ('${K}','${C}','${REP}')`);
+      // On the rep's deal, so the rep's manager sees the contact (contacts' RLS, through the deal).
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${REP}','${REP}')`);
+      await c.query(`insert into deal_contacts (prospect_id, contact_id, company_id, role, actor_id) values ('${P}','${K}','${C}','champion','${REP}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      const as = async (u) => {
+        await c.query(`set local role authenticated`);
+        await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      };
+      await as(MGR);
+      must((await c.query(`select 1 from contacts where id = '${K}'`)).rowCount === 1, "setup: the manager can't see the contact");
+      const flag = (value, u) => `insert into contact_events (contact_id, company_id, kind, value, actor_id) values ('${K}','${C}','do_not_contact','${JSON.stringify(value)}','${u}')`;
+      await as(REP);
+      must(!(await refused(flag({ on: true }, REP))), "the rep couldn't mark do-not-contact");
+      must(await refused(flag({ on: false }, REP)), "a rep cleared do-not-contact");
+      must(await refused(flag({ on: "yes" }, REP)), "a non-boolean flag was accepted");
+      must(await refused(flag({ on: true, why: "asked" }, REP)), "free text on the flag was accepted");
+      await as(MGR);
+      must(!(await refused(flag({ on: false }, MGR))), "a manager couldn't clear do-not-contact");
+      await c.query(`reset role`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

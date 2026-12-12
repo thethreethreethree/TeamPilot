@@ -115,3 +115,21 @@ describe("Engage → Analytics, step by step", () => {
     expect(await screen.findByText(/Couldn.t load this flow.s steps/)).toBeTruthy();
   });
 });
+
+describe("Engage → Today · do not contact (0465, C-ENG-23)", () => {
+  it("a person who asked not to be contacted: no send or call links, one button takes them out of the flow", async () => {
+    const posts = serve([item({ doNotContact: true })]);
+    render(<RemoteEngage />);
+    expect(await screen.findByText(/asked not to be contacted/)).toBeTruthy();
+    expect(screen.queryByText("Open in email")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mark sent" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Take them out of this flow" }));
+    await waitFor(() => expect(posts).toContainEqual({ action: "step", enrolmentId: "e1", kind: "remove" }));
+  });
+  it("couldn't be checked: says so and keeps the step", async () => {
+    serve([item({ doNotContact: null })]);
+    render(<RemoteEngage />);
+    expect(await screen.findByText(/Couldn.t check whether Dana Smith asked not to be contacted/)).toBeTruthy();
+    expect(screen.getByText("Open in email")).toBeTruthy();
+  });
+});

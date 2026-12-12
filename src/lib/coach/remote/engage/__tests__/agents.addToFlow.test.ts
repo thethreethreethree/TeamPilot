@@ -23,7 +23,7 @@ import { canUseFlow, runAgent } from "../agents";
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "neq", "in", "is", "limit", "contains"]) q[m] = () => q;
+    for (const m of ["select", "eq", "neq", "in", "is", "limit", "contains", "order"]) q[m] = () => q;
     const err = st.failOn === table ? { message: "boom" } : null;
     q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? { id: "d1", name: "Acme", rep_id: "rep-1", status: "open", stage_label: null } : table === "engage_flows" ? st.flow : null, error: err });
     q.then = (r: (v: unknown) => unknown) => r({ data: err ? null : table === "deal_contacts_current" ? st.links : table === "engage_enrolments" ? st.enrolments : table === "engage_activities" ? st.optedOut : [], error: err });

@@ -14,18 +14,20 @@ import { SubjectNotes } from "./SubjectNotes";
 type Item =
   | { kind: "call"; at: string; sessionId: string; label: string | null; channel: string | null }
   | { kind: "deal"; at: string; dealId: string; role: string }
-  | { kind: "change"; at: string; what: "name" | "title" | "account" | "email" | "phone" };
+  | { kind: "change"; at: string; what: "name" | "title" | "account" | "email" | "phone" | "do_not_contact" };
 type Data = {
   contact: { id: string; name: string; title: string | null; rank: string; email: string | null; phone: string | null };
   account: { id: string; name: string } | null;
   deals: Array<{ id: string; name: string | null; status: string; stage: string | null; amount: number | null; closeDate: string | null; role: string }>;
   dealNames: Record<string, string>;
   timeline: Item[];
+  /** 0465 (C-ENG-23): flag = the contact's own toggle; optedOut = the verdict (flag or a flow's opt-out), null = unchecked. */
+  doNotContact?: { flag: { on: boolean; at: string } | null; optedOut: boolean | null };
 };
 type Field = "name" | "title" | "email" | "phone";
 
 const RANK_WORD: Record<string, string> = { c_level: "C-level", vp: "VP", director: "Director", manager: "Manager", individual: "Individual" };
-const FIELD_WORD: Record<Field | "account", string> = { name: "Name", title: "Title", email: "Email", phone: "Phone", account: "Account" };
+const FIELD_WORD: Record<Field | "account" | "do_not_contact", string> = { name: "Name", title: "Title", email: "Email", phone: "Phone", account: "Account", do_not_contact: "Do-not-contact" };
 const STATUS: Record<string, string> = { open: "Open", won: "Won", lost: "Lost" };
 const day = (s: string | null) => (s ? new Date(s.length === 10 ? `${s}T12:00:00Z` : s).toLocaleDateString(undefined, { dateStyle: "medium" }) : "—");
 const money = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 0 });
@@ -68,6 +70,19 @@ export function RemoteContact({ id }: { id: string }) {
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) return setMsg(r.status === 400 ? `That ${FIELD_WORD[editing].toLowerCase()} doesn't look right.` : j.error ?? "Couldn't save that change.");
       setEditing(null);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setDnc = async (on: boolean) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch(`/api/coach/remote/contacts/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "do_not_contact", value: on }) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      if (!r.ok) return setMsg(j.error ?? "Couldn't save that change.");
       await load();
     } finally {
       setBusy(false);
@@ -117,6 +132,28 @@ export function RemoteContact({ id }: { id: string }) {
           {fieldRow("email", c.email)}
           {fieldRow("phone", c.phone)}
         </div>
+        {/* 0465 (C-ENG-23): the verdict is shown as it is; the toggle is only the contact's own flag. */}
+        {(() => {
+          const dnc = d.doNotContact;
+          const flagOn = dnc?.flag?.on === true;
+          return (
+            <div className="flex flex-wrap items-center gap-2 border-t border-default pt-2 text-xs">
+              {dnc?.optedOut === true ? (
+                <span className="rounded-full border border-amber-500/40 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300">Do not contact</span>
+              ) : dnc?.optedOut === null ? (
+                <span className="text-muted">Couldn&apos;t check whether {c.name} asked not to be contacted.</span>
+              ) : (
+                <span className="text-muted">Can be contacted</span>
+              )}
+              {dnc?.optedOut === true && !flagOn && <span className="text-muted">They opted out in a flow.</span>}
+              {flagOn ? (
+                <button type="button" disabled={busy} onClick={() => void setDnc(false)} className="text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline">Clear do-not-contact (managers)</button>
+              ) : (
+                <button type="button" disabled={busy} onClick={() => void setDnc(true)} className="text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline">Mark do not contact</button>
+              )}
+            </div>
+          );
+        })()}
         {msg && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
       </header>
 

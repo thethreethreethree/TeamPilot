@@ -15,7 +15,7 @@ import { activityWord } from "@/lib/coach/remote/dealActivities";
  * lives (the deal in Pipeline, the call page), so the account is a hub, not a dead end.
  */
 type Deal = { id: string; name: string | null; status: string; stage_label: string | null; amount: number | null; close_date: string | null; last_call_at: string | null; next_call_date: string | null };
-type Contact = { id: string; name: string; title: string | null; rank: string };
+type Contact = { id: string; name: string; title: string | null; rank: string; /** 0465: optOut.ts's verdict; null = unchecked. */ doNotContact?: boolean | null };
 type Item =
   | { kind: "call"; at: string; sessionId: string; label: string | null; channel: string | null; dealId: string | null }
   | { kind: "deal"; at: string; dealId: string; what: string; value: Record<string, unknown> }
@@ -194,6 +194,7 @@ export function RemoteAccount({ id }: { id: string }) {
                   <Link href={`/dashboard/remote-sales/contacts/${c.id}`} className="text-primary hover:underline">{c.name}</Link>
                   {c.title && <span className="text-muted">{c.title}</span>}
                   {RANK_WORD[c.rank] && <span className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[10px] text-primary">{RANK_WORD[c.rank]}</span>}
+                  {c.doNotContact === true && <span className="rounded-full border border-amber-500/40 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Do not contact</span>}
                 </li>
               ))}
             </ul>

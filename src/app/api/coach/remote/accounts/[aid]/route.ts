@@ -7,6 +7,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { AccountReadError, accountDetail } from "@/lib/coach/remote/revenue/accounts";
+import { optedOutContacts } from "@/lib/coach/remote/engage/optOut";
 
 /**
  * /api/coach/remote/accounts/:aid — one account (revenue Phase 1, 0370; Gong F21.2, F21.3).
@@ -28,7 +29,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ aid:
   try {
     const d = await accountDetail(db, aid);
     if (!d) return NextResponse.json({ error: "Account not found." }, { status: 404 });
-    return NextResponse.json(d);
+    // 0465 (C-ENG-23): who asked not to be contacted — optOut.ts's verdict, consumed; null when it couldn't be checked.
+    const out = d.contacts.length ? await optedOutContacts(createAdminClient(), ctx.companyId, d.contacts.map((c) => c.id)) : new Set<string>();
+    return NextResponse.json({ ...d, contacts: d.contacts.map((c) => ({ ...c, doNotContact: out === "failed" ? null : out.has(c.id) })) });
   } catch (e) {
     if (!(e instanceof AccountReadError)) throw e;
     console.error(`[account] read failed id=${aid}: ${e.message}`);

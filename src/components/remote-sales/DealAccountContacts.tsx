@@ -12,7 +12,9 @@ import { Building2, UserPlus, X } from "lucide-react";
  *   · Contacts: the people on the deal with a role; add an existing contact of the account or a new one; remove.
  * Every change is an event through /api/coach/remote/prospects/:id; the panel reloads from the server after each.
  */
-export type DealContact = { id: string; name: string; title: string | null; rank: string; role: string; email?: string | null; phone?: string | null };
+export type DealContact = { id: string; name: string; title: string | null; rank: string; role: string; email?: string | null; phone?: string | null;
+  /** 0465 (C-ENG-23): optOut.ts's verdict; null = couldn't be checked. */
+  doNotContact?: boolean | null };
 /** Revenue phase 9 (F26.6): someone on the account heard on its calls, not on this deal. */
 export type SuggestedContact = { id: string; name: string; title: string | null; rank: string; calls: number; lastCallAt: string | null };
 type Option = { id: string; name: string };
@@ -144,6 +146,8 @@ export function DealAccountContacts({
               <Link href={`/dashboard/remote-sales/contacts/${c.id}`} className="text-primary hover:underline">{c.name}</Link>
               {c.title && <span className="text-muted">{c.title}</span>}
               {RANK_WORD[c.rank] && <span className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[10px] text-primary">{RANK_WORD[c.rank]}</span>}
+              {c.doNotContact === true && <span className="rounded-full border border-amber-500/40 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Do not contact</span>}
+              {c.doNotContact === null && <span className="text-[10px] text-muted">couldn&apos;t check contact preference</span>}
               <select
                 value={c.role}
                 disabled={busy}

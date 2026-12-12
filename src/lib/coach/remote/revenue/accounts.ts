@@ -241,7 +241,8 @@ export const ROLE_LABEL: Record<DealRole, string> = { decision_maker: "Decision 
 export type ContactTimelineItem =
   | { kind: "call"; at: string; sessionId: string; label: string | null; channel: string | null }
   | { kind: "deal"; at: string; dealId: string; role: string }
-  | { kind: "change"; at: string; what: "name" | "title" | "account" | "email" | "phone" };
+  | { kind: "change"; at: string; what: ContactChange };
+type ContactChange = "name" | "title" | "account" | "email" | "phone" | "do_not_contact";
 
 /**
  * One contact (gap C-ACCT-13; Gong's contact page): who they are, their account, the deals they're on with their role,
@@ -258,7 +259,7 @@ export async function contactDetail(db: SupabaseClient, contactId: string) {
     // Every row (not only the current one per deal): joining, a role change and leaving are each a moment on the timeline.
     db.from("deal_contacts").select("prospect_id, role, created_at").eq("contact_id", contactId).order("id", { ascending: false }).limit(300),
     db.from("call_contacts_current").select("session_id").eq("contact_id", contactId).eq("linked", true).limit(500),
-    db.from("contact_events").select("kind, created_at").eq("contact_id", contactId).in("kind", ["name", "title", "account", "email", "phone"]).order("id", { ascending: false }).limit(200),
+    db.from("contact_events").select("kind, value, created_at").eq("contact_id", contactId).in("kind", ["name", "title", "account", "email", "phone", "do_not_contact"]).order("id", { ascending: false }).limit(200),
   ]);
   if (acc.error || dealLinks.error || callLinks.error || changes.error) throw new AccountReadError(`contact detail: ${(acc.error ?? dealLinks.error ?? callLinks.error ?? changes.error)?.message}`);
   const links = (dealLinks.data ?? []) as Array<{ prospect_id: string; role: string; created_at: string }>;
@@ -285,7 +286,7 @@ export async function contactDetail(db: SupabaseClient, contactId: string) {
   const timeline: ContactTimelineItem[] = [
     ...((ss.data ?? []) as Array<{ id: string; client_label: string | null; context: string | null; started_at: string }>).map((s) => ({ kind: "call" as const, at: s.started_at, sessionId: String(s.id), label: s.client_label, channel: s.context })),
     ...links.filter((l) => seenDeals.has(String(l.prospect_id))).map((l) => ({ kind: "deal" as const, at: l.created_at, dealId: String(l.prospect_id), role: l.role })),
-    ...((changes.data ?? []) as Array<{ kind: "name" | "title" | "account" | "email" | "phone"; created_at: string }>).map((e) => ({ kind: "change" as const, at: e.created_at, what: e.kind })),
+    ...((changes.data ?? []) as Array<{ kind: ContactChange; created_at: string }>).map((e) => ({ kind: "change" as const, at: e.created_at, what: e.kind })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   return {
     contact: { ...toContact(c as { id: string; name: string | null; title: string | null; account_id: string | null; email: string | null; phone: string | null }), createdAt: c.created_at as string },
@@ -293,5 +294,11 @@ export async function contactDetail(db: SupabaseClient, contactId: string) {
     deals,
     dealNames: Object.fromEntries(visible.map((d) => [d.id, d.name ?? "Unnamed deal"])),
     timeline: timeline.slice(0, 300),
+    // 0465: the contact's own do-not-contact flag, the latest event (newest first); null = never set. The page shows the
+    // verdict from optOut.ts beside it; this is only what the toggle stands at.
+    doNotContactFlag: (() => {
+      const f = ((changes.data ?? []) as Array<{ kind: string; value: { on?: unknown } | null; created_at: string }>).find((e) => e.kind === "do_not_contact");
+      return f ? { on: f.value?.on === true, at: f.created_at } : null;
+    })(),
   };
 }

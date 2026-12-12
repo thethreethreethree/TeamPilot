@@ -26,6 +26,8 @@ type Item = {
   replyLoggedAt?: string | null;
   /** E37: when the contact was taken off the deal while still in this flow; absent from an older server. */
   offDealAt?: string | null;
+  /** 0465 (C-ENG-23): the person asked not to be contacted (optOut.ts's verdict); null = couldn't be checked. */
+  doNotContact?: boolean | null;
 };
 type Flow = { id: string; name: string; isCompany: boolean; steps: Step[]; mine: boolean; ownerId?: string; sharedWith?: string[] };
 
@@ -191,6 +193,16 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
           {item.contactName ?? "This contact"} was taken off this deal {when(item.offDealAt)}. If you&apos;re no longer working them, take them out of this flow (×).
         </p>
       )}
+      {/* 0465 (C-ENG-23): nothing to send or dial to someone who asked not to be contacted. */}
+      {item.doNotContact === true && (item.state === "active" || item.state === "paused") && (
+        <p role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-300">
+          {item.contactName ?? "This person"} asked not to be contacted.
+          <button type="button" disabled={busy} onClick={() => void act("remove")} className="font-semibold underline-offset-2 hover:underline disabled:opacity-50">Take them out of this flow</button>
+        </p>
+      )}
+      {item.doNotContact === null && item.state === "active" && (
+        <p className="mt-2 text-[11px] text-muted">Couldn&apos;t check whether {item.contactName ?? "this person"} asked not to be contacted. Check their contact page before reaching out.</p>
+      )}
       {draft !== null ? (
         <div className="mt-2 space-y-1">
           <p className="text-[11px] text-muted">AI draft from the deal&apos;s last call — read it and change anything before sending.</p>
@@ -200,7 +212,7 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
       ) : (
         s?.text && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-base p-2 text-secondary">{s.text}</p>
       )}
-      {item.state === "active" && s && (
+      {item.state === "active" && s && item.doNotContact !== true && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {s.kind === "email" && (
             <>
@@ -248,7 +260,7 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
           <button type="button" disabled={busy} onClick={() => void act("remove")} title="Take them out of this flow" aria-label="Take them out of this flow" className="text-muted hover:text-primary"><X className="h-3.5 w-3.5" aria-hidden /></button>
         </div>
       )}
-      {item.state === "paused" && <button type="button" disabled={busy} onClick={() => void act("resume")} className="mt-2 inline-flex items-center gap-1 text-[11px] text-secondary hover:text-primary"><Play className="h-3.5 w-3.5" aria-hidden /> Resume</button>}
+      {item.state === "paused" && item.doNotContact !== true && <button type="button" disabled={busy} onClick={() => void act("resume")} className="mt-2 inline-flex items-center gap-1 text-[11px] text-secondary hover:text-primary"><Play className="h-3.5 w-3.5" aria-hidden /> Resume</button>}
       {err && <p className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
     </li>
   );

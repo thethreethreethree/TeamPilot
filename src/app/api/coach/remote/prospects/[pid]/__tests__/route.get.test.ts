@@ -8,6 +8,9 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+// 0465: the do-not-contact verdict (optOut.ts) is its own module's job; here it says c1 asked not to be contacted.
+const dnc = vi.hoisted(() => ({ out: new Set(["c1"]) as Set<string> | "failed" }));
+vi.mock("@/lib/coach/remote/engage/optOut", () => ({ optedOutContacts: vi.fn(async () => dnc.out) }));
 vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({
     from: (table: string) => {
@@ -64,7 +67,11 @@ describe("one prospect", () => {
     expect(body.todos.map((t: { id: string }) => t.id)).toEqual(["t1"]);
     // Revenue Phase 1 (0370): its account and contacts, each contact with its role and rank.
     expect(body.account).toEqual({ id: "a1", name: "Acme" });
-    expect(body.contacts).toEqual([{ id: "c1", name: "Dana", title: "VP Sales", rank: "vp", accountId: "a1", email: null, phone: null, role: "champion" }]);
+    expect(body.contacts).toEqual([{ id: "c1", name: "Dana", title: "VP Sales", rank: "vp", accountId: "a1", email: null, phone: null, role: "champion", doNotContact: true }]);
+    // A verdict that couldn't be read is null per contact, never "fine to contact".
+    dnc.out = "failed";
+    expect((await (await call()).json()).contacts[0].doNotContact).toBeNull();
+    dnc.out = new Set(["c1"]);
   });
 
   for (const table of ["accounts_current", "deal_contacts_current"]) {

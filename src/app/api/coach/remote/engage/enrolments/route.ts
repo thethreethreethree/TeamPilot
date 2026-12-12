@@ -45,7 +45,11 @@ export async function GET(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
   try {
     const items = await listEngage(db, { repId: prospectId ? undefined : scope === "team" ? undefined : scope === "mine" ? ctx.userId : scope, prospectId: prospectId ?? undefined, managerEmails: (ids) => managerEmails(ctx.companyId, ids) });
-    return NextResponse.json({ items, outcomes: DEFAULT_OUTCOMES, viewerId: ctx.userId });
+    // 0465 (C-ENG-23): a person flagged do-not-contact after they were enrolled — the verdict (optOut.ts), consumed. The
+    // screen holds back the send and call links; null = couldn't be checked, said on the step.
+    const ids = [...new Set(items.map((i) => i.contactId))];
+    const out = ids.length ? await optedOutContacts(createAdminClient(), ctx.companyId, ids) : new Set<string>();
+    return NextResponse.json({ items: items.map((i) => ({ ...i, doNotContact: out === "failed" ? null : out.has(i.contactId) })), outcomes: DEFAULT_OUTCOMES, viewerId: ctx.userId });
   } catch (e) {
     if (!(e instanceof EngageReadError)) throw e;
     console.error(`[engage] read failed company=${ctx.companyId}: ${e.message}`);

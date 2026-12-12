@@ -1,3 +1,4 @@
+import { optedOutContacts } from "@/lib/coach/remote/engage/optOut";
 import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
@@ -191,10 +192,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   const accountsRead = accountIds.length ? await db.from("accounts_current").select("id, name").in("id", accountIds) : { data: [], error: null };
   if (accountsRead.error) console.error(`[prospect] account names read failed id=${pid}: ${accountsRead.error.message}`);
   const accountRows = (accountsRead.data ?? []) as Array<{ id: string; name: string | null }>;
+  // 0465 (C-ENG-23): who on the deal asked not to be contacted — optOut.ts's verdict, consumed. Couldn't check → null
+  // per contact (the panel says so), never "fine to contact".
+  const dnc = contacts.length ? await optedOutContacts(createAdminClient(), ctx.companyId, contacts.map((c) => c.id)) : new Set<string>();
   return NextResponse.json({
     prospect: p,
     account,
-    contacts,
+    contacts: contacts.map((c) => ({ ...c, doNotContact: dnc === "failed" ? null : dnc.has(c.id) })),
     history: ev.data ?? [],
     forecastCategory,
     region,
