@@ -2600,6 +2600,8 @@ for (const f of FILES) {
 // append-only rules yield to it — are not a second door: the function stays single and only the erasure route calls it
 // (checked above). Each is named here WITH what it adds, so a new mention of the flag still fails until reviewed.
 const ERASURE_EXTENSIONS = new Map([
+  ["0464_subject_notes.sql",
+    "Notes on deals and contacts (C-DEAL-09, C-ACCT-18) are free text that can name the customer: subject_notes' append-only rules yield to erasure with 0285's exact pattern. Two steps, neither a new door: (1) a trigger on the '(erased on request)' name event that rss_erase_sessions, rss_erase_prospects and rss_erase_contacts already write blanks that deal's or contact's notes, and acts only while rss.erasure is on (inside those functions); (2) rss_erasure_brief_matches / rss_erase_brief_mentions are 0456's exact bodies plus notes whose text names the customer, blanked to '[erased]'. Same route, same request. Proven by the sql-harness 0464 claim (a plain rename blanks nothing)."],
   ["0456_erasure_brief_mentions.sql",
     "Deal and account briefs that name the customer without the customer's identifier being on a confirmed call (a brief also reads the deal's contacts): rss_erasure_brief_matches lists them in the find step and rss_erase_brief_mentions deletes them, with 0285's exact pattern (rss.erasure on for the delete, off after; the request must be this company's and not yet carried out), service role only. Called only by the same erasure route for the same request, before any step that can complete it (it completes the request itself only when nothing else was picked). Proven by sql-harness claim 10."],
   ["0442_erasure_current_call_contacts.sql",

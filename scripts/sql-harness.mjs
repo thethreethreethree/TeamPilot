@@ -137,13 +137,17 @@ async function buildDatabase(key) {
 /** The database, built if absent and rebuilt if the migration set moved. */
 async function ensureDatabase() {
   const key = migrationKey();
+  let c = null;
   try {
-    const c = await connect(DB);
+    c = await connect(DB);
     const { rows } = await c.query(`select key from _harness_meta limit 1`);
-    await c.end();
     if (rows[0]?.key === key) return { built: false, key };
   } catch {
     /* absent or unreadable — rebuild below */
+  } finally {
+    // Closed on every path (2026-12-12): a half-built database (no _harness_meta) used to leave this connection open,
+    // and the rebuild's DROP then failed "being accessed by other users", hiding the migration error that caused it.
+    await c?.end().catch(() => {});
   }
   await buildDatabase(key);
   return { built: true, key };
@@ -1012,6 +1016,80 @@ async function run() {
         must(await refused(ev(kind, { text: 5 })), `${kind}: a number was accepted`);
       }
       must(await refused(ev("territory", { text: "EMEA" })), "an unknown kind was accepted");
+    })
+  );
+
+  // ── CLAIM — notes on a deal and a contact (0464) ─────────────────────────────────────────────────────────────
+  //
+  // C-DEAL-09, C-ACCT-18. Whoever sees the deal or contact writes notes; another company, or someone who can't see it,
+  // can't; only the author removes one; nothing is edited. §3.1.1: erasure's rename of a deal or contact blanks its
+  // notes (trigger), and the mention step lists and blanks any note naming the customer.
+  results.push(
+    await claim(c, "0464: notes follow who sees the deal or contact; only the author removes; erasure blanks them", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000004${n}`;
+      const [C, C2, REP, PEER, X, P, P2, K, R1] = ["c1", "c2", "a1", "a2", "a3", "b1", "b2", "d1", "e1"].map(id);
+      const hash = "a".repeat(64);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0464 Co'),('${C2}','Claim 0464 Other')`);
+      await c.query(`insert into auth.users (id) values ('${REP}'),('${PEER}'),('${X}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values
+        ('${REP}','${C}','Member','staff','active'), ('${PEER}','${C}','Member','staff','active'), ('${X}','${C2}','Member','admin','active')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${REP}','${REP}'),('${P2}','${C}','${REP}','${REP}')`);
+      await c.query(`insert into contacts (id, company_id, created_by) values ('${K}','${C}','${REP}')`);
+      await c.query(`insert into erasure_requests (id, company_id, requested_by, match_kind, match_hash, match_hint) values ('${R1}','${C}','${REP}','client_label','${hash}','B…s')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      const as = async (u) => {
+        await c.query(`set local role authenticated`);
+        await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      };
+      const note = (subject, sid, body, u = REP, co = C) => `insert into subject_notes (company_id, subject, subject_id, action, body, actor_id) values ('${co}','${subject}','${sid}','write','${body}','${u}')`;
+
+      await as(REP);
+      must(!(await refused(note("deal", P, "Spoke with Betty Ross, budget in Q1"))), "the deal's rep couldn't write a note");
+      must(!(await refused(note("deal", P, "Second look next week"))), "a second note was refused");
+      must(!(await refused(note("contact", K, "Prefers mornings"))), "the contact's creator couldn't write a note");
+      must(await refused(note("deal", P, "   ")), "a blank note was accepted");
+      must(await refused(note("deal", P, "x", PEER)), "a note was written as someone else");
+      await as(PEER);
+      must(await refused(note("deal", P, "peer note", PEER)), "a teammate who can't see the deal wrote on it");
+      must((await c.query(`select 1 from subject_notes_current where subject_id = '${P}'`)).rowCount === 0, "a teammate who can't see the deal read its notes");
+      await as(X);
+      must(await refused(note("deal", P, "x", X, C2)), "another company wrote on the deal");
+      must((await c.query(`select 1 from subject_notes_current`)).rowCount === 0, "another company read the notes");
+
+      await as(REP);
+      const first = (await c.query(`select id from subject_notes_current where subject_id = '${P}' order by id limit 1`)).rows[0].id;
+      const rm = (nid, u = REP, sid = P) => `insert into subject_notes (company_id, subject, subject_id, action, note_id, actor_id) values ('${C}','deal','${sid}','remove',${nid},'${u}')`;
+      must(await refused(rm(first, REP, P2)), "a remove pointed at another deal's subject");
+      must(!(await refused(rm(first))), "the author couldn't remove their note");
+      must((await c.query(`select 1 from subject_notes_current where subject_id = '${P}'`)).rowCount === 1, "a removed note still shows");
+      await c.query(`update subject_notes set body = 'edited' where subject_id = '${P}'`);
+      await c.query(`delete from subject_notes where subject_id = '${P}'`);
+      await c.query(`reset role`);
+      must(Number((await c.query(`select count(*) n from subject_notes where subject_id = '${P}' and body like 'Spoke%'`)).rows[0].n) === 1, "a note was edited or deleted outside erasure");
+
+      // A name event "(erased on request)" outside erasure blanks nothing.
+      await c.query(`insert into contact_events (contact_id, company_id, kind, value, actor_id) values ('${K}','${C}','name','{"text":"(erased on request)"}','${REP}')`);
+      must(Number((await c.query(`select count(*) n from subject_notes where subject_id = '${K}' and body = '[erased]'`)).rows[0].n) === 0, "a plain rename blanked notes");
+      // Erasure's rename of the contact blanks its notes.
+      await c.query(`select set_config('rss.erasure', 'on', true)`);
+      await c.query(`insert into contact_events (contact_id, company_id, kind, value, actor_id) values ('${K}','${C}','name','{"text":"(erased on request)"}','${REP}')`);
+      await c.query(`select set_config('rss.erasure', '', true)`);
+      must(Number((await c.query(`select count(*) n from subject_notes where subject_id = '${K}' and action = 'write' and body = '[erased]'`)).rows[0].n) === 1, "erasure's rename left the contact's note");
+
+      // The mention step lists and blanks the deal note naming her (and the removed one too), and only those.
+      const found = (await c.query(`select entity, subject_id from rss_erasure_brief_matches('${C}','client_label','betty ross')`)).rows;
+      must(found.length === 1 && found[0].entity === "deal_note" && found[0].subject_id === P, `find listed ${JSON.stringify(found)}`);
+      const n = Number((await c.query(`select rss_erase_brief_mentions('${C}','${R1}','client_label','betty ross','${REP}', true) n`)).rows[0].n);
+      must(n === 1, `blanked ${n}, expected 1`);
+      must(Number((await c.query(`select count(*) n from subject_notes where subject_id = '${P}' and body = '[erased]'`)).rows[0].n) === 1, "the note naming her was kept");
+      must(Number((await c.query(`select count(*) n from subject_notes where subject_id = '${P}' and body = 'Second look next week'`)).rows[0].n) === 1, "a note not naming her was blanked");
     })
   );
 

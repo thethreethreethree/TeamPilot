@@ -12,6 +12,7 @@ import { fieldChanges, type HistoryEvent } from "@/lib/coach/remote/revenue/fiel
 import { DealSplit } from "./DealSplit";
 import { DealMove, DealMoves } from "./DealMove";
 import { ForecastBoard } from "./ForecastBoard";
+import { SubjectNotes } from "./SubjectNotes";
 import { kindOf, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import Link from "next/link";
@@ -619,9 +620,9 @@ function FieldHistory({ history, actors, accounts }: { history: HistoryEvent[]; 
 }
 
 /** The deal panel's tabs (revenue UI spec, Gong F20.3). Simple view keeps the working ones. */
-const PANEL_TABS = ["Overview", "Warnings", "Contacts", "Activity", "Playbook", "Brief"] as const;
+const PANEL_TABS = ["Overview", "Warnings", "Contacts", "Notes", "Activity", "Playbook", "Brief"] as const;
 type PanelTab = (typeof PANEL_TABS)[number];
-const SIMPLE_TABS: ReadonlySet<PanelTab> = new Set(["Overview", "Contacts", "Activity"]);
+const SIMPLE_TABS: ReadonlySet<PanelTab> = new Set(["Overview", "Contacts", "Notes", "Activity"]);
 /** A co-owner's read-only view (0395): what they may read; the AI tabs check access by the deal's own rules and refuse. */
 const READ_ONLY_TABS: ReadonlySet<PanelTab> = new Set(["Overview", "Contacts", "Activity"]);
 
@@ -901,6 +902,8 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
 
       {shown === "Warnings" && <DealWarnings risk={risk} dealId={p.id} competitors={listed?.signals?.competitors} />}
       {shown === "Contacts" && <DealAccountContacts dealId={p.id} account={d.account ?? null} contacts={d.contacts ?? []} suggested={d.suggested === undefined ? [] : d.suggested} busy={busy} post={post} reload={() => { void load(); onChanged(); }} />}
+      {/* 0464 (C-DEAL-09): free-text notes on the deal, newest first. */}
+      {shown === "Notes" && <SubjectNotes subject="deal" id={p.id} />}
       {shown === "Playbook" && <DealPlaybook dealId={p.id} />}
       {shown === "Brief" && (
         <>

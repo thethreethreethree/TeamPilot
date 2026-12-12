@@ -107,20 +107,23 @@ describe("erasure and AI briefs that name the customer (0456)", () => {
 
   it("a customer named only in briefs: the briefs are listed by deal or account, counted, and erasing is possible", async () => {
     mockFind(
-      { hint: "client B•••", capped: false, matches: [], briefs: [{ entity: "deal", name: "Ross renovation" }, { entity: "account", name: "Ross Plumbing" }] },
-      { erased: 0, briefsErased: 2, hint: "client B•••" },
+      { hint: "client B•••", capped: false, matches: [], briefs: [{ entity: "deal", name: "Ross renovation" }, { entity: "account", name: "Ross Plumbing" }, { entity: "deal_note", name: "Ross renovation" }, { entity: "contact_note", name: "Betty" }] },
+      { erased: 0, briefsErased: 4, hint: "client B•••" },
     );
     render(<ProtectionSettings />);
     fireEvent.change(await screen.findByPlaceholderText("(555) 010-0123"), { target: { value: "Betty Ross" } });
     fireEvent.click(screen.getByRole("button", { name: "Find calls" }));
-    expect(await screen.findByText(/2 AI briefs name client B/)).toBeTruthy();
+    expect(await screen.findByText(/4 AI briefs or notes name client B/)).toBeTruthy();
     expect(screen.getByText("Deal brief: Ross renovation")).toBeTruthy();
     expect(screen.getByText("Account brief: Ross Plumbing")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Erase 2 selected…" }));
-    expect(screen.getByText(/delete 2 AI briefs naming them/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Erase 2" }));
+    // 0464: notes that name the customer are listed beside the briefs, by what they're on.
+    expect(screen.getByText("Note on deal: Ross renovation")).toBeTruthy();
+    expect(screen.getByText("Note on contact: Betty")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Erase 4 selected…" }));
+    expect(screen.getByText(/remove 4 AI briefs or notes naming them/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Erase 4" }));
     await waitFor(() => expect(posts.at(-1)).toMatchObject({ action: "erase", sessionIds: [] }));
-    expect(await screen.findByText(/deleted 2 AI briefs that named them/)).toBeTruthy();
+    expect(await screen.findByText(/removed 4 AI briefs or notes that named them/)).toBeTruthy();
   });
 
   it("no briefs and nothing else: the empty answer names briefs too, and there is no Erase button", async () => {
@@ -128,7 +131,7 @@ describe("erasure and AI briefs that name the customer (0456)", () => {
     render(<ProtectionSettings />);
     fireEvent.change(await screen.findByPlaceholderText("(555) 010-0123"), { target: { value: "Betty Ross" } });
     fireEvent.click(screen.getByRole("button", { name: "Find calls" }));
-    expect(await screen.findByText(/No calls, day plans, pipeline prospects, contacts, accounts or AI briefs mention client B/)).toBeTruthy();
+    expect(await screen.findByText(/No calls, day plans, pipeline prospects, contacts, accounts, AI briefs or notes mention client B/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /selected…/ })).toBeNull();
   });
 });
