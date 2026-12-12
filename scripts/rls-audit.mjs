@@ -342,6 +342,8 @@ const ALLOWLIST = new Map([
   ["deal_category_lists.delete", "0462 §3.1 append-only (DB rule); the history of category lists stays."],
   ["subject_notes.update", "0464 §3.1 append-only (DB rule): a note is never edited; only erasure (rss.erasure) blanks its text."],
   ["subject_notes.delete", "0464 §3.1 append-only (DB rule): a note is taken off by a 'remove' row, never deleted."],
+  ["email_templates.update", "0466 §3.1 append-only (DB rule): a template is never edited in place; each change is a new version row."],
+  ["email_templates.delete", "0466 §3.1 append-only (DB rule): a template is taken off by a removed row, never deleted."],
   ["deal_board_views.update", "0371 §3.1 append-only (DB rule): the latest row per person and name wins; removed=true takes one off."],
   ["deal_board_views.delete", "0371 §3.1 append-only (DB rule)."],
   ["accounts.insert", "0370 no insert policy on purpose: accounts are made only by rss_account_find_or_create (service role, after the route's auth; company and actor pinned to the caller) so a key is never duplicated."],

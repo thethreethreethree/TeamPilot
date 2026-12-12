@@ -1134,6 +1134,59 @@ async function run() {
     })
   );
 
+  // ── CLAIM — email templates and snippets (0466) ─────────────────────────────────────────────────────────────
+  //
+  // C-ENG-18: a rep keeps personal templates nobody else sees; only a manager makes or changes a company one; a version
+  // can't move a template to another owner or kind; a removed row takes it off the current list; nothing is updated.
+  results.push(
+    await claim(c, "0466: personal templates stay private; only managers make company ones; versions keep owner and kind", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000006${n}`;
+      const [C, MGR, REP, REP2, T1, T2] = ["c1", "a1", "a2", "a3", "e1", "e2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0466 Co')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'),('${REP}'),('${REP2}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status, manager_id) values
+        ('${MGR}','${C}','Member','admin','active',null), ('${REP}','${C}','Member','staff','active','${MGR}'),
+        ('${REP2}','${C}','Member','staff','active','${MGR}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      const as = async (u) => {
+        await c.query(`set local role authenticated`);
+        await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      };
+      const row = (t, owner, actor, kind, co, body, removed = false) =>
+        `insert into email_templates (template_id, company_id, owner_id, actor_id, kind, is_company, name, subject, body, removed)
+         values ('${t}','${C}','${owner}','${actor}','${kind}',${co},'n',null,${body === null ? "null" : `'${body}'`},${removed})`;
+      await as(REP);
+      must(!(await refused(row(T1, REP, REP, "snippet", false, "Thanks"))), "a rep couldn't keep a personal snippet");
+      must(await refused(row(T2, REP, REP, "template", true, "Hi")), "a rep made a company template");
+      must(await refused(row(T1, REP, REP, "template", false, "Hi")), "a version changed the kind");
+      must(await refused(row(T1, REP, REP, "snippet", false, " ")), "an empty body was accepted");
+      await as(REP2);
+      must((await c.query(`select 1 from email_templates_current where template_id = '${T1}'`)).rowCount === 0, "another rep saw a personal snippet");
+      must(await refused(row(T1, REP, REP2, "snippet", false, "Mine now")), "another rep wrote a version of someone's snippet");
+      await as(MGR);
+      must(!(await refused(row(T2, MGR, MGR, "template", true, "Hi {first_name}"))), "a manager couldn't make a company template");
+      must(await refused(row(T1, REP, MGR, "snippet", false, "x")), "a manager edited a rep's personal snippet");
+      await as(REP2);
+      must((await c.query(`select 1 from email_templates_current where template_id = '${T2}'`)).rowCount === 1, "a rep can't see the company template");
+      must(await refused(row(T2, MGR, REP2, "template", true, "changed")), "a rep changed a company template");
+      await c.query(`update email_templates set body = 'x' where template_id = '${T2}'`);
+      await c.query(`delete from email_templates where template_id = '${T2}'`);
+      await as(MGR);
+      must(Number((await c.query(`select count(*) n from email_templates where template_id = '${T2}' and body = 'Hi {first_name}'`)).rows[0].n) === 1, "a template row was updated or deleted");
+      must(await refused(row(T2, REP, MGR, "template", true, "x")), "a version moved the template to another owner");
+      must(!(await refused(row(T2, MGR, MGR, "template", true, null, true))), "a manager couldn't remove a company template");
+      must((await c.query(`select 1 from email_templates_current where template_id = '${T2}'`)).rowCount === 0, "a removed template stayed on the list");
+      await c.query(`reset role`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

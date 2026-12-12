@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, ListChecks, Loader2, Mail, Pause, Phone, Play, Plus, SkipForward, Trash2, X } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
-import type { Outcome, Step } from "@/lib/coach/remote/engage/flows";
+import { fillTemplate, type Outcome, type Step } from "@/lib/coach/remote/engage/flows";
+import { EngageTemplates, useTemplates, type Template } from "./EngageTemplates";
 import { AGENT_TEMPLATES, type AgentTemplate } from "@/lib/coach/remote/engage/agentTemplates";
 import { QUIET_DAYS } from "@/lib/coach/remote/dealRisk";
 
@@ -26,6 +27,8 @@ type Item = {
   replyLoggedAt?: string | null;
   /** E37: when the contact was taken off the deal while still in this flow; absent from an older server. */
   offDealAt?: string | null;
+  /** C-ENG-17: the values the step was filled with (today.ts), for templates picked on screen. */
+  vars?: { name: string | null; company: string | null; deal: string | null; myName: string | null; myManager: string | null };
   /** 0465 (C-ENG-23): the person asked not to be contacted (optOut.ts's verdict); null = couldn't be checked. */
   doNotContact?: boolean | null;
 };
@@ -48,26 +51,29 @@ const field = "rounded-lg border border-default bg-base px-2 py-1 text-xs text-p
 
 export function RemoteEngage() {
   const isLead = useIsSalesCoachManager();
-  const [tab, setTab] = useState<"today" | "flows" | "analytics" | "agents">("today");
+  const [tab, setTab] = useState<"today" | "flows" | "templates" | "analytics" | "agents">("today");
   return (
     <section aria-label="Engage" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-primary"><ListChecks className="h-4 w-4 text-brand" aria-hidden /> Engage</h2>
         <div role="tablist" aria-label="Engage" className="inline-flex overflow-hidden rounded-lg border border-default">
-          {(isLead ? (["today", "flows", "analytics", "agents"] as const) : (["today", "flows", "analytics"] as const)).map((t) => (
+          {(isLead ? (["today", "flows", "templates", "analytics", "agents"] as const) : (["today", "flows", "templates", "analytics"] as const)).map((t) => (
             <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)} className={`px-2.5 py-1 text-xs ${tab === t ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>
-              {t === "today" ? "Today" : t === "flows" ? "Flows" : t === "agents" ? "Agents" : "Analytics"}
+              {t === "today" ? "Today" : t === "flows" ? "Flows" : t === "templates" ? "Templates" : t === "agents" ? "Agents" : "Analytics"}
             </button>
           ))}
         </div>
       </div>
-      {tab === "today" ? <Today /> : tab === "flows" ? <Flows /> : tab === "agents" ? <Agents /> : <Analytics />}
+      {tab === "today" ? <Today /> : tab === "flows" ? <Flows /> : tab === "templates" ? <EngageTemplates isManager={isLead} /> : tab === "agents" ? <Agents /> : <Analytics />}
     </section>
   );
 }
 
 function Today() {
   const isManager = useIsSalesCoachManager();
+  // C-ENG-17/18: the template library, for the email steps' pickers (read once for the whole list).
+  const { templates } = useTemplates();
+  const lib = Array.isArray(templates) ? templates : [];
   const [scope, setScope] = useState<"mine" | "team">("mine");
   const [data, setData] = useState<{ items: Item[]; outcomes: Outcome[] } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -106,11 +112,11 @@ function Today() {
       ) : (
         <>
           <p className="text-xs font-semibold text-primary">Due now and today ({due.length})</p>
-          <ul className="space-y-2">{due.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} />)}</ul>
+          <ul className="space-y-2">{due.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} templates={lib} />)}</ul>
           {later.length > 0 && (
             <>
               <p className="pt-2 text-xs font-semibold text-primary">Coming up and paused ({later.length})</p>
-              <ul className="space-y-2">{later.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} />)}</ul>
+              <ul className="space-y-2">{later.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} templates={lib} />)}</ul>
             </>
           )}
         </>
@@ -119,7 +125,9 @@ function Today() {
   );
 }
 
-function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[]; onDone: () => void }) {
+function StepCard({ item, outcomes, onDone, templates = [] }: { item: Item; outcomes: Outcome[]; onDone: () => void; templates?: Template[] }) {
+  // C-ENG-17: the subject as sent — the step's, or a picked template's (filled for this person).
+  const [subject, setSubject] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState("");
   const [note, setNote] = useState("");
@@ -167,7 +175,22 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
     }
   };
   const cc = item.copy?.email ? `${item.copy.how}=${encodeURIComponent(item.copy.email)}&` : "";
-  const mailto = s?.kind === "email" && item.contactEmail ? `mailto:${encodeURIComponent(item.contactEmail)}?${cc}subject=${encodeURIComponent(s.subject)}&body=${encodeURIComponent(bodyText)}` : null;
+  const subjectText = subject ?? s?.subject ?? "";
+  const mailto = s?.kind === "email" && item.contactEmail ? `mailto:${encodeURIComponent(item.contactEmail)}?${cc}subject=${encodeURIComponent(subjectText)}&body=${encodeURIComponent(bodyText)}` : null;
+  const vars = item.vars ?? { name: item.contactName, company: null, deal: item.dealName, myName: null, myManager: null };
+  const pickTemplate = (id: string) => {
+    const t = templates.find((x) => x.id === id);
+    if (!t) return;
+    setSubject(fillTemplate(t.subject ?? "", vars));
+    setDraft(fillTemplate(t.body, vars));
+    setCopied(false);
+  };
+  const addSnippet = (id: string) => {
+    const t = templates.find((x) => x.id === id);
+    if (!t) return;
+    setDraft(`${(draft ?? bodyText).trimEnd()}\n\n${fillTemplate(t.body, vars)}`);
+    setCopied(false);
+  };
   const copyWord = item.copy?.how === "bcc" ? "BCC" : "CC";
   return (
     <li className={`rounded-xl border bg-surface p-3 text-xs ${item.overdue && item.state === "active" ? "border-amber-500/50" : "border-default"}`}>
@@ -205,9 +228,10 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
       )}
       {draft !== null ? (
         <div className="mt-2 space-y-1">
-          <p className="text-[11px] text-muted">AI draft from the deal&apos;s last call — read it and change anything before sending.</p>
+          <p className="text-[11px] text-muted">Your version of this email — read it and change anything before sending.</p>
+          {subject !== null && <input value={subject} onChange={(e) => setSubject(e.currentTarget.value)} maxLength={200} aria-label="Email subject" className={`${field} w-full`} />}
           <textarea value={draft} onChange={(e) => setDraft(e.currentTarget.value)} rows={7} maxLength={4000} aria-label="Email draft" className={`${field} w-full`} />
-          <button type="button" onClick={() => setDraft(null)} className="text-[11px] text-secondary hover:text-primary">Use the flow&apos;s text instead</button>
+          <button type="button" onClick={() => { setDraft(null); setSubject(null); }} className="text-[11px] text-secondary hover:text-primary">Use the flow&apos;s text instead</button>
         </div>
       ) : (
         s?.text && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-base p-2 text-secondary">{s.text}</p>
@@ -217,10 +241,24 @@ function StepCard({ item, outcomes, onDone }: { item: Item; outcomes: Outcome[];
           {s.kind === "email" && (
             <>
               {mailto ? <a href={mailto} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary"><Mail className="h-3.5 w-3.5" aria-hidden /> Open in email</a> : <span className="text-[11px] text-muted">No email address on this contact — add one on the deal.</span>}
-              <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(`${s.subject}\n\n${bodyText}`); setCopied(true); } catch { setErr("Couldn't copy — select the text above instead."); } }} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary"><Copy className="h-3.5 w-3.5" aria-hidden /> {copied ? "Copied" : "Copy"}</button>
+              <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(`${subjectText}\n\n${bodyText}`); setCopied(true); } catch { setErr("Couldn't copy — select the text above instead."); } }} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary"><Copy className="h-3.5 w-3.5" aria-hidden /> {copied ? "Copied" : "Copy"}</button>
               <button type="button" disabled={busy} onClick={() => void act("complete_step")} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">Mark sent</button>
               {draft === null && (
                 <button type="button" disabled={drafting} onClick={() => void writeDraft()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">{drafting ? "Drafting…" : "Draft from the last call"}</button>
+              )}
+              {/* C-ENG-17/18: a template replaces this email's subject and text; a snippet adds to the end. Filled here
+                  for this person with the step's own values. */}
+              {templates.some((t) => t.kind === "template") && (
+                <select value="" onChange={(e) => pickTemplate(e.currentTarget.value)} aria-label="Use a template" className={field}>
+                  <option value="">Use a template…</option>
+                  {templates.filter((t) => t.kind === "template").map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              )}
+              {templates.some((t) => t.kind === "snippet") && (
+                <select value="" onChange={(e) => addSnippet(e.currentTarget.value)} aria-label="Add a snippet" className={field}>
+                  <option value="">Add a snippet…</option>
+                  {templates.filter((t) => t.kind === "snippet").map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
               )}
               {draftNote && <span className="w-full text-[11px] text-amber-700 dark:text-amber-300">{draftNote}</span>}
               {item.copy && (

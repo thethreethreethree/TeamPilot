@@ -27,6 +27,8 @@ export type TodayItem = {
   stepIndex: number;
   stepCount: number;
   step: (Step & { text: string; subject: string }) | null;
+  /** C-ENG-17: the values the step's text was filled with, so a template picked on screen fills the same way. */
+  vars: { name: string | null; company: string | null; deal: string | null; myName: string | null; myManager: string | null };
   dueAt: string | null;
   overdue: boolean;
   /** 0425: the step was put off until then (dueAt is that time); null when not snoozed. */
@@ -182,6 +184,7 @@ export async function listEngage(
       stepIndex: r.stepIndex,
       stepCount: steps.length,
       step: raw && r.state !== "finished" && r.state !== "removed" ? { ...raw, subject: fillTemplate(raw.title, vars), text: fillTemplate(raw.body ?? "", vars) } : null,
+      vars,
       dueAt: r.dueAt,
       overdue: !!r.dueAt && Date.parse(r.dueAt) < now,
       snoozedUntil: r.snoozedUntil,

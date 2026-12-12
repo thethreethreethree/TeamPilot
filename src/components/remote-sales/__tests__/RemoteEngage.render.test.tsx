@@ -18,6 +18,7 @@ const item = (o: Record<string, unknown>) => ({
   dueAt: past, overdue: true, ...o,
 });
 const outcomes = [{ key: "follow_up", label: "Follow up", connected: true, sentiment: "positive" }];
+let serveTemplates: unknown[] = [];
 function serve(items: unknown[]) {
   const posts: unknown[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -25,6 +26,7 @@ function serve(items: unknown[]) {
       posts.push(JSON.parse(String(init.body)));
       return new Response(JSON.stringify({ ok: true }));
     }
+    if (String(url).includes("/templates")) return new Response(JSON.stringify({ templates: serveTemplates }));
     return new Response(JSON.stringify(String(url).includes("/enrolments") ? { items, outcomes, viewerId: "me" } : { flows: [] }));
   }));
   return posts;
@@ -131,5 +133,25 @@ describe("Engage → Today · do not contact (0465, C-ENG-23)", () => {
     render(<RemoteEngage />);
     expect(await screen.findByText(/Couldn.t check whether Dana Smith asked not to be contacted/)).toBeTruthy();
     expect(screen.getByText("Open in email")).toBeTruthy();
+  });
+});
+
+describe("Engage → Today · templates (C-ENG-17/18)", () => {
+  it("a picked template fills subject and text for the person; a snippet adds to the end; the mail link carries both", async () => {
+    serveTemplates = [
+      { id: "t1", kind: "template", name: "After demo", subject: "Next steps for {company}", body: "Hi {first_name},\nas promised", isCompany: true, mine: false, updatedAt: "x" },
+      { id: "s1", kind: "snippet", name: "Sign-off", subject: null, body: "Thanks, {my_name}", isCompany: false, mine: true, updatedAt: "x" },
+    ];
+    serve([item({ vars: { name: "Dana Smith", company: "Acme", deal: "Acme renewal", myName: "Ana", myManager: null } })]);
+    render(<RemoteEngage />);
+    fireEvent.change(await screen.findByLabelText("Use a template"), { target: { value: "t1" } });
+    expect((screen.getByLabelText("Email subject") as HTMLInputElement).value).toBe("Next steps for Acme");
+    expect((screen.getByLabelText("Email draft") as HTMLTextAreaElement).value).toBe("Hi Dana,\nas promised");
+    fireEvent.change(screen.getByLabelText("Add a snippet"), { target: { value: "s1" } });
+    expect((screen.getByLabelText("Email draft") as HTMLTextAreaElement).value).toBe("Hi Dana,\nas promised\n\nThanks, Ana");
+    const href = screen.getByText("Open in email").closest("a")!.getAttribute("href")!;
+    expect(href).toContain(`subject=${encodeURIComponent("Next steps for Acme")}`);
+    expect(href).toContain(encodeURIComponent("Thanks, Ana"));
+    serveTemplates = [];
   });
 });
