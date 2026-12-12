@@ -328,12 +328,17 @@ async function checkPitch(
  * { commentId, remove: true } removes. Nothing is overwritten: a revision row is appended and readers show the latest
  * (applyCommentRevisions). Only the comment's author, in the same company, and only while the comment still shows (an
  * edit after a removal would bring back a comment its author took down).
+ *
+ * A rep (anyone who isn't a manager) may change only a REPLY they wrote (0467) — a rep writes no comments, only
+ * replies — and only one they can still read: that is asked through their own client, so the comment's RLS decides.
  */
 export async function PATCH(req: NextRequest) {
   const limited = rateLimit(req, { id: "coach-pitch-recording-comment", windowMs: 60_000, max: 30 });
   if (limited) return limited;
-  const manager = await requireSalesCoachManager(req);
-  if (!manager) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+  const isManager = await requireSalesCoachManager(req);
+  const ctx = isManager ?? (await resolveApiAuth(req));
+  if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  const manager = { userId: ctx.userId, companyId: ctx.companyId };
 
   let body: { commentId?: unknown; body?: unknown; remove?: unknown };
   try {
@@ -351,7 +356,7 @@ export async function PATCH(req: NextRequest) {
   const admin = createAdminClient();
   const { data: c, error: cErr } = await admin
     .from("recording_comments")
-    .select("id, company_id, author_id, body")
+    .select("id, company_id, author_id, body, parent_id")
     .eq("id", commentId)
     .eq("company_id", manager.companyId)
     .maybeSingle();
@@ -361,6 +366,13 @@ export async function PATCH(req: NextRequest) {
   }
   if (!c) return NextResponse.json({ error: "Comment not found." }, { status: 404 });
   if (String(c.author_id) !== manager.userId) return NextResponse.json({ error: "Only the person who wrote a comment can change it." }, { status: 403 });
+  if (!isManager) {
+    if (!c.parent_id) return NextResponse.json({ error: "Only the person who wrote a comment can change it." }, { status: 403 });
+    const db = callerScopedDb(req) ?? (await createClient());
+    const { data: seen, error: sErr } = await db.from("recording_comments").select("id").eq("id", commentId).maybeSingle();
+    if (sErr) return NextResponse.json({ error: "Could not save the change." }, { status: 500 });
+    if (!seen) return NextResponse.json({ error: "Comment not found." }, { status: 404 });
+  }
 
   const { data: last, error: lErr } = await admin
     .from("recording_comment_revisions")

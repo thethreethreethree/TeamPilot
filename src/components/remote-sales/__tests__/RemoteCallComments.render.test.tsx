@@ -145,8 +145,8 @@ describe("RemoteCallComments — replies (0467, C-CI-28)", () => {
     expect(replies.textContent).toContain("Thanks!");
     expect(replies.textContent).not.toContain("Orphan reply");
     expect(screen.getByText("Orphan reply")).toBeTruthy();
-    // A rep doesn't get Edit on their reply (the edit route is managers-only).
-    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    // A rep gets Edit on their own reply only (PATCH lets a rep change a reply they wrote), never on the manager's comment.
+    expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(1);
     const { fireEvent } = await import("@testing-library/react");
     fireEvent.click(screen.getAllByRole("button", { name: "Reply" })[0]!);
     fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Got it" } });

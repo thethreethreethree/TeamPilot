@@ -84,7 +84,7 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
                   {replies.length > 0 && (
                     <ul className="mt-2 space-y-1.5 border-l-2 border-default pl-3" aria-label="Replies">
                       {replies.map((r) => (
-                        <CommentItem key={r.id} c={r} mine={isManager && !!viewerId && r.authorId === viewerId} reply onChanged={() => void load()} />
+                        <CommentItem key={r.id} c={r} mine={!!viewerId && r.authorId === viewerId} reply onChanged={() => void load()} />
                       ))}
                     </ul>
                   )}
