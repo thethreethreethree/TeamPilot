@@ -5,8 +5,11 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
+import { AccountReadError, contactDetail } from "@/lib/coach/remote/revenue/accounts";
 
 /**
+ * GET /api/coach/remote/contacts/:cid → { contact, account, deals, dealNames, timeline } (gap C-ACCT-13, the contact
+ * page), through the CALLER's client: a contact they can't see is a 404; a failed read is a 500, never an empty page.
  * POST /api/coach/remote/contacts/:cid { kind: "name" | "title" | "account" | "email" | "phone", value } — one new fact about a contact, as
  * an EVENT (§3.1), through the CALLER's client: contact_events' insert policy (they can see the contact, and the account
  * for an account change) is the gate; 0370's trigger keeps the account inside the company.
@@ -20,6 +23,25 @@ const Body = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("email"), value: z.string().trim().max(254).email().nullable() }),
   z.object({ kind: z.literal("phone"), value: z.string().trim().regex(/^\+?[0-9 ().-]{6,30}$/).nullable() }),
 ]);
+
+export async function GET(req: NextRequest, { params }: { params: Promise<{ cid: string }> }) {
+  const limited = rateLimit(req, { id: "remote-contact-read", windowMs: 60_000, max: 120 });
+  if (limited) return limited;
+  const ctx = await resolveApiAuth(req);
+  if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  const { cid } = await params;
+  if (!UUID.test(cid)) return NextResponse.json({ error: "Contact not found." }, { status: 404 });
+  const db = callerScopedDb(req) ?? (await createClient());
+  try {
+    const d = await contactDetail(db, cid);
+    if (!d) return NextResponse.json({ error: "Contact not found." }, { status: 404 });
+    return NextResponse.json(d);
+  } catch (e) {
+    if (!(e instanceof AccountReadError)) throw e;
+    console.error(`[contact] read failed id=${cid}: ${e.message}`);
+    return NextResponse.json({ error: "Couldn't load this contact." }, { status: 500 });
+  }
+}
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ cid: string }> }) {
   const limited = rateLimit(req, { id: "remote-contact-write", windowMs: 60_000, max: 60 });

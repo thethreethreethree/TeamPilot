@@ -237,3 +237,61 @@ export async function contactsOfCall(db: SupabaseClient, sessionId: string): Pro
 export const DEAL_ROLES = ["decision_maker", "champion", "user", "other"] as const;
 export type DealRole = (typeof DEAL_ROLES)[number];
 export const ROLE_LABEL: Record<DealRole, string> = { decision_maker: "Decision maker", champion: "Champion", user: "User", other: "Other" };
+
+export type ContactTimelineItem =
+  | { kind: "call"; at: string; sessionId: string; label: string | null; channel: string | null }
+  | { kind: "deal"; at: string; dealId: string; role: string }
+  | { kind: "change"; at: string; what: "name" | "title" | "account" | "email" | "phone" };
+
+/**
+ * One contact (gap C-ACCT-13; Gong's contact page): who they are, their account, the deals they're on with their role,
+ * and one timeline — the calls they were on, when they joined or left a deal or changed role, and changes to their
+ * details — newest first. Everything through the caller's own client: a contact, deal or call they can't see isn't
+ * here. Null when the contact can't be seen; a failed read throws (AccountReadError), never an empty page.
+ */
+export async function contactDetail(db: SupabaseClient, contactId: string) {
+  const { data: c, error } = await db.from("contacts_current").select("id, name, title, account_id, email, phone, created_at").eq("id", contactId).maybeSingle();
+  if (error) throw new AccountReadError(`contact: ${error.message}`);
+  if (!c) return null;
+  const [acc, dealLinks, callLinks, changes] = await Promise.all([
+    c.account_id ? db.from("accounts_current").select("id, name").eq("id", c.account_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    // Every row (not only the current one per deal): joining, a role change and leaving are each a moment on the timeline.
+    db.from("deal_contacts").select("prospect_id, role, created_at").eq("contact_id", contactId).order("id", { ascending: false }).limit(300),
+    db.from("call_contacts_current").select("session_id").eq("contact_id", contactId).eq("linked", true).limit(500),
+    db.from("contact_events").select("kind, created_at").eq("contact_id", contactId).in("kind", ["name", "title", "account", "email", "phone"]).order("id", { ascending: false }).limit(200),
+  ]);
+  if (acc.error || dealLinks.error || callLinks.error || changes.error) throw new AccountReadError(`contact detail: ${(acc.error ?? dealLinks.error ?? callLinks.error ?? changes.error)?.message}`);
+  const links = (dealLinks.data ?? []) as Array<{ prospect_id: string; role: string; created_at: string }>;
+  // The current role per deal is the newest row (rows are newest first); "removed" means they're no longer on it.
+  const current = new Map<string, string>();
+  for (const l of links) if (!current.has(l.prospect_id)) current.set(l.prospect_id, l.role);
+  // Every deal they were ever on is read (the timeline names a deal they left); the list shows the ones they're on now.
+  const everDeals = [...current.keys()];
+  const sessionIds = ((callLinks.data ?? []) as Array<{ session_id: string }>).map((x) => x.session_id);
+  const [ds, ss] = await Promise.all([
+    everDeals.length
+      ? db.from("remote_prospects_current").select("id, name, status, stage_label, amount, close_date").in("id", everDeals.slice(0, 200))
+      : Promise.resolve({ data: [], error: null }),
+    sessionIds.length
+      ? db.from("coaching_sessions").select("id, client_label, context, started_at").in("id", sessionIds.slice(0, 300)).order("started_at", { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (ds.error || ss.error) throw new AccountReadError(`contact deals/calls: ${(ds.error ?? ss.error)?.message}`);
+  const visible = ((ds.data ?? []) as Array<{ id: string; name: string | null; status: string; stage_label: string | null; amount: number | string | null; close_date: string | null }>)
+    .map((d) => ({ id: String(d.id), name: d.name, status: d.status, stage: d.stage_label, amount: d.amount === null ? null : Number(d.amount), closeDate: d.close_date, role: current.get(String(d.id)) ?? "other" }));
+  const deals = visible.filter((d) => d.role !== "removed").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+  // A deal the caller can't see (another rep's) is left off the timeline too, not shown as an unnamed deal.
+  const seenDeals = new Set(visible.map((d) => d.id));
+  const timeline: ContactTimelineItem[] = [
+    ...((ss.data ?? []) as Array<{ id: string; client_label: string | null; context: string | null; started_at: string }>).map((s) => ({ kind: "call" as const, at: s.started_at, sessionId: String(s.id), label: s.client_label, channel: s.context })),
+    ...links.filter((l) => seenDeals.has(String(l.prospect_id))).map((l) => ({ kind: "deal" as const, at: l.created_at, dealId: String(l.prospect_id), role: l.role })),
+    ...((changes.data ?? []) as Array<{ kind: "name" | "title" | "account" | "email" | "phone"; created_at: string }>).map((e) => ({ kind: "change" as const, at: e.created_at, what: e.kind })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  return {
+    contact: { ...toContact(c as { id: string; name: string | null; title: string | null; account_id: string | null; email: string | null; phone: string | null }), createdAt: c.created_at as string },
+    account: acc.data ? { id: String((acc.data as { id: string }).id), name: ((acc.data as { name: string | null }).name) ?? "(no name)" } : null,
+    deals,
+    dealNames: Object.fromEntries(visible.map((d) => [d.id, d.name ?? "Unnamed deal"])),
+    timeline: timeline.slice(0, 300),
+  };
+}

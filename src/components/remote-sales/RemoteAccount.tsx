@@ -191,7 +191,7 @@ export function RemoteAccount({ id }: { id: string }) {
             <ul className="mt-2 space-y-1">
               {d.contacts.map((c) => (
                 <li key={c.id} className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="text-primary">{c.name}</span>
+                  <Link href={`/dashboard/remote-sales/contacts/${c.id}`} className="text-primary hover:underline">{c.name}</Link>
                   {c.title && <span className="text-muted">{c.title}</span>}
                   {RANK_WORD[c.rank] && <span className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[10px] text-primary">{RANK_WORD[c.rank]}</span>}
                 </li>
