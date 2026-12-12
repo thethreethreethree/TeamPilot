@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { accuracyBand, accuracyOverQuarter, attainment, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, rollUp, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
+import { accuracyBand, accuracyOverQuarter, attainment, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, pipelineCreated, rollUp, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
 import { toCsv } from "@/lib/export/toCsv";
 import { GROUP_WORD, NOT_SET, groupRollUp, type GroupKind } from "@/lib/coach/remote/revenue/dealGroups";
 import { dealRisk } from "@/lib/coach/remote/dealRisk";
@@ -143,6 +143,13 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
   const outsideWon = Math.max(0, Math.round(mAll.closedWon - shownWon));
   // Pipeline coverage (gap C-FCST-16): open pipeline closing this quarter ÷ what is left to the target. Said as a ratio,
   // never coloured against a benchmark; Omitted deals are left out and said.
+  // C-DASH-05: pipeline created this quarter — deals opened in it, whatever became of them.
+  const createdLine = (c: ReturnType<typeof pipelineCreated>, extra = "") =>
+    c.count ? (
+      <span className={`block text-[10px] text-muted${extra}`} title="Deals opened this quarter, whether still open, won or lost">
+        {money(c.amount)} created ({c.count} deal{c.count === 1 ? "" : "s"}{c.unpriced ? `, ${c.unpriced} unpriced` : ""})
+      </span>
+    ) : null;
   const coverWords = (c: ReturnType<typeof coverage>) =>
     !c ? null : c.reached ? "Target reached" : `${(Math.floor(c.ratio! * 10) / 10).toFixed(1)}× coverage`;
   const coverTitle = (c: NonNullable<ReturnType<typeof coverage>>) =>
@@ -247,6 +254,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                       return c ? <span className="block text-[10px] text-muted" title={coverTitle(c)}>{coverWords(c)}</span> : null;
                     })()}
                     {warnLine(warnedDeals(deals, period, judge, u))}
+                    {createdLine(pipelineCreated(deals, period, u))}
                   </td>
                   <td className="px-2 py-1.5 text-right">
                     {cell(u, "commit")}
@@ -275,6 +283,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                     return c ? <span className="block text-[10px] font-normal text-muted" title={coverTitle(c)}>{coverWords(c)}</span> : null;
                   })()}
                   {warnLine(warnedDeals(deals, period, judge), " font-normal")}
+                  {createdLine(pipelineCreated(deals, period), " font-normal")}
                 </td>
                 <td className="px-2 py-1.5 text-right tabular-nums text-primary">{money(commitTeam.amount)}<span className="block text-[10px] font-normal text-muted">{commitTeam.submitted} of {commitTeam.of} submitted</span></td>
                 <td className="px-2 py-1.5 text-right tabular-nums text-primary">{money(bestTeam.amount)}<span className="block text-[10px] font-normal text-muted">{bestTeam.submitted} of {bestTeam.of} submitted</span></td>

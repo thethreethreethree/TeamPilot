@@ -10,7 +10,7 @@ export type Category = "commit" | "best_case";
 /** Forecast due day names (0391), indexed 0 Sunday … 6 Saturday as companies.forecast_due_weekday. */
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 export type Submission = { userId: string; period: string; category: Category; amount: number; createdAt: string; deals?: Array<{ id: string; amount: number | null }>; /** 0434 (F22.3): the quarter's three months, in order; null = not split. */ months?: number[] | null };
-export type FDeal = { id?: string; name?: string | null; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; split?: Share[] | null; region?: string | null; productLine?: string | null };
+export type FDeal = { id?: string; name?: string | null; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; split?: Share[] | null; region?: string | null; productLine?: string | null; createdAt?: string | null };
 
 /** The quarter a date falls in, 'YYYY-Qn' (UTC calendar quarters). */
 export function periodOf(isoDate: string): string {
@@ -225,6 +225,26 @@ export function coverage(
   const remaining = target - won;
   if (remaining <= 0) return { ratio: null, open, remaining: 0, reached: true, unpriced, omitted };
   return { ratio: open / remaining, open, remaining, reached: false, unpriced, omitted };
+}
+
+/**
+ * Pipeline created (Gong deals dashboard "pipeline created"; gap C-DASH-05): the deals opened in the quarter — whatever
+ * became of them since (still open, won or lost) — and what they were worth. A person's amount is their share of each
+ * deal, as metrics(). A deal without an amount is counted, not valued (`unpriced`). Pure.
+ */
+export function pipelineCreated(deals: FDeal[], period: string, userId?: string): { amount: number; count: number; unpriced: number } {
+  const r = periodRange(period);
+  const share = (d: FDeal) => (userId ? shareOf(d, userId) : 1);
+  let amount = 0;
+  let count = 0;
+  let unpriced = 0;
+  for (const d of deals) {
+    if (!inPeriod(d.createdAt, r) || !(share(d) > 0)) continue;
+    count += 1;
+    if (d.amount === null) unpriced += 1;
+    else amount += d.amount * share(d);
+  }
+  return { amount, count, unpriced };
 }
 
 /**

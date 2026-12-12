@@ -83,6 +83,19 @@ describe("ForecastBoard", () => {
     // Team: 2,900 open ÷ (3,000 − 1,000) = 1.45 → shown rounded down, never flattered.
     expect(screen.getByText("1.4× coverage")).toBeTruthy();
   });
+  it("pipeline created (C-DASH-05): deals opened this quarter per person and for the team, whatever became of them", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ period: "2026-Q4", viewerId: "me", submissions: [], targets: [] }))));
+    const ds = [
+      { repId: "me", status: "won" as const, amount: 1000, closedAt: "2026-11-02T10:00:00Z", createdAt: "2026-10-05T00:00:00Z" },
+      { repId: "r2", status: "lost" as const, amount: 300, createdAt: "2026-11-05T00:00:00Z" },
+      { repId: "r2", status: "open" as const, amount: null, closeDate: "2027-02-01", createdAt: "2026-12-01T00:00:00Z" },
+      { repId: "r2", status: "open" as const, amount: 700, closeDate: "2026-12-10", createdAt: "2026-08-01T00:00:00Z" },
+    ];
+    render(<ForecastBoard deals={ds} people={["me", "r2"]} isManager nameOf={(id) => (id === "r2" ? "Sam" : null)} today="2026-11-27" />);
+    expect(await screen.findByText("$1,000 created (1 deal)")).toBeTruthy();
+    expect(screen.getByText("$300 created (2 deals, 1 unpriced)")).toBeTruthy();
+    expect(screen.getByText("$1,300 created (3 deals, 1 unpriced)")).toBeTruthy();
+  });
   it("deals with warnings closing this quarter are flagged per person and for the team (C-FCST-19)", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ period: "2026-Q4", viewerId: "me", submissions: [], targets: [] }))));
     const base = { status: "open" as const, amount: 100, closeDate: "2026-12-20", lastCallAt: "2026-11-25T10:00:00Z", createdAt: "2026-11-01T00:00:00Z", nextTodo: null };
