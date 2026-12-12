@@ -81,7 +81,7 @@ export async function notifyCommentMention(args: {
   recipientId: string;
   repId: string;
   sessionId: string | null;
-  payload: { pitch_id: string; timestamp_s: number; excerpt: string; author_name: string | null };
+  payload: { pitch_id: string; timestamp_s: number; excerpt: string; author_name: string | null; reply?: boolean };
 }): Promise<boolean> {
   try {
     const { error } = await createAdminClient().from("manager_notifications").upsert(

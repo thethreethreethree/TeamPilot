@@ -3,7 +3,7 @@
  * or a removal is a revision. The latest revision wins: an edit replaces the text shown (marked edited), a removal
  * leaves the comment out. Pure, so the rule is tested once and every reader uses it.
  */
-export type CommentRow = { id: string; timestampS: number; body: string; createdAt: string; authorId: string };
+export type CommentRow = { id: string; timestampS: number; body: string; createdAt: string; authorId: string; parentId?: string | null };
 export type RevisionRow = { commentId: string; id: number; body: string | null; removed: boolean };
 export type ShownComment = CommentRow & { edited: boolean };
 

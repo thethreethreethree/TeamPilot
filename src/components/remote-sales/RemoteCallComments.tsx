@@ -83,8 +83,18 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
         <>
           {comments && comments.length > 0 ? (
             <ul className="space-y-2">
-              {comments.map((c) => (
-                <CommentItem key={c.id} c={c} mine={!!viewerId && c.authorId === viewerId} onSeek={onSeek} onChanged={() => void load()} />
+              {threads(comments).map(({ c, replies }) => (
+                <CommentItem key={c.id} c={c} mine={isManager && !!viewerId && c.authorId === viewerId} onSeek={onSeek} onChanged={() => void load()}>
+                  {/* 0467 (C-CI-28): the thread — replies in order, then a reply box for anyone who can read it. */}
+                  {replies.length > 0 && (
+                    <ul className="mt-2 space-y-1.5 border-l-2 border-default pl-3" aria-label="Replies">
+                      {replies.map((r) => (
+                        <CommentItem key={r.id} c={r} mine={isManager && !!viewerId && r.authorId === viewerId} reply onChanged={() => void load()} />
+                      ))}
+                    </ul>
+                  )}
+                  <ReplyBox commentId={c.id} onSaved={() => void load()} />
+                </CommentItem>
               ))}
             </ul>
           ) : (
@@ -242,7 +252,67 @@ function Composer({ pitchId, repId, viewerId, onSaved }: { pitchId: string; repI
  * One comment. Its author can edit or remove it (0333): each change is a new revision, never an overwrite, and the
  * comment shows "edited". Removing asks first, since the rep may already have read it.
  */
-function CommentItem({ c, mine, onSeek, onChanged }: { c: KeyMoment; mine: boolean; onSeek?: (s: number) => void; onChanged: () => void }) {
+/**
+ * 0467: comments grouped into threads — each first comment with its replies (oldest first). A reply whose first
+ * comment was removed (or can't be read) stands on its own, so it is never lost from view. Pure.
+ */
+export function threads(comments: KeyMoment[]): Array<{ c: KeyMoment; replies: KeyMoment[] }> {
+  const ids = new Set(comments.map((c) => c.id));
+  const byParent = new Map<string, KeyMoment[]>();
+  const top: KeyMoment[] = [];
+  for (const c of comments) {
+    if (c.parentId && ids.has(c.parentId)) byParent.set(c.parentId, [...(byParent.get(c.parentId) ?? []), c]);
+    else top.push(c);
+  }
+  return top.map((c) => ({ c, replies: byParent.get(c.id) ?? [] }));
+}
+
+/** 0467: reply to a thread. The route decides who may (whoever can read the comment); this only sends the words. */
+function ReplyBox({ commentId, onSaved }: { commentId: string; onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-1.5 text-[11px] text-secondary hover:text-primary">
+        Reply
+      </button>
+    );
+  }
+  const send = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await fetch("/api/coach/sales-session/pitch-recordings/reply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ commentId, body: text.trim() }) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      if (!r.ok) return setErr(j.error ?? "Couldn't save the reply.");
+      setText("");
+      setOpen(false);
+      onSaved();
+    } catch {
+      setErr("Couldn't reach the server. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-2 space-y-1.5">
+      <textarea value={text} onChange={(e) => setText(e.currentTarget.value)} maxLength={2000} rows={2} aria-label="Reply" placeholder="Write a reply — everyone who can read this comment will see it." className="w-full rounded-lg border border-default bg-surface p-2 text-sm text-primary" />
+      <div className="flex gap-2 text-xs">
+        <button type="button" disabled={busy || !text.trim()} onClick={() => void send()} className="rounded-lg bg-brand px-2.5 py-1 font-semibold text-black disabled:opacity-50">
+          {busy ? "Sending…" : "Send reply"}
+        </button>
+        <button type="button" disabled={busy} onClick={() => { setOpen(false); setText(""); setErr(null); }} className="px-1 text-muted hover:text-primary">
+          Cancel
+        </button>
+      </div>
+      {err && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
+    </div>
+  );
+}
+
+function CommentItem({ c, mine, onSeek, onChanged, reply = false, children }: { c: KeyMoment; mine: boolean; onSeek?: (s: number) => void; onChanged: () => void; reply?: boolean; children?: React.ReactNode }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(c.detail ?? "");
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -269,9 +339,11 @@ function CommentItem({ c, mine, onSeek, onChanged }: { c: KeyMoment; mine: boole
     }
   };
   return (
-    <li className="rounded-lg border border-subtle bg-base/40 p-3">
+    <li className={reply ? "text-sm" : "rounded-lg border border-subtle bg-base/40 p-3"}>
       <p className="text-[11px] tabular-nums text-muted">
-        {c.atSeconds !== null ? (
+        {reply ? (
+          "Reply"
+        ) : c.atSeconds !== null ? (
           <button type="button" className="underline-offset-2 hover:underline" onClick={() => onSeek?.(c.atSeconds ?? 0)} disabled={!onSeek}>
             At {clock(c.atSeconds)}
           </button>
@@ -337,6 +409,7 @@ function CommentItem({ c, mine, onSeek, onChanged }: { c: KeyMoment; mine: boole
         </div>
       )}
       {err && <p role="status" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
+      {children}
     </li>
   );
 }

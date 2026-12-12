@@ -1187,6 +1187,62 @@ async function run() {
     })
   );
 
+  // ── CLAIM — replies on a call comment (0467) ───────────────────────────────────────────────────────────────
+  //
+  // C-CI-28: a reply copies its thread's call, point, sent flag and who-can-read, so exactly the thread's readers read
+  // it; one level only; a mismatched reply is refused; the writer is service-role only.
+  results.push(
+    await claim(c, "0467: a reply is read by exactly the thread's readers; one level; must match its parent; writer is service-only", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000007${n}`;
+      const [C, MGR, MGR2, MGR3, REP, PEER, P, K1, K2] = ["c1", "a1", "a2", "a3", "a4", "a5", "b1", "d1", "d2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0467 Co')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'),('${MGR2}'),('${MGR3}'),('${REP}'),('${PEER}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status, manager_id) values
+        ('${MGR}','${C}','Member','admin','active',null), ('${MGR2}','${C}','Member','admin','active',null), ('${MGR3}','${C}','Member','admin','active',null),
+        ('${REP}','${C}','Member','staff','active',null), ('${PEER}','${C}','Member','staff','active',null)`);
+      // No reporting lines: the tree is off, so every manager can open the call and only the named rule narrows it.
+      await c.query(`insert into pitch_scores (id, company_id, rep_id, recorded_at, rubric_version, qualifying, not_qualifying_reason) values ('${P}','${C}','${REP}', now(), 'v1', true, null)`);
+      await c.query(`insert into recording_comments (id, company_id, pitch_id, author_id, timestamp_s, body, sent_to_rep, visibility) values
+        ('${K1}','${C}','${P}','${MGR}',65,'Nice open',true,'everyone'), ('${K2}','${C}','${P}','${MGR}',90,'Between us',false,'named')`);
+      await c.query(`insert into recording_comment_mentions (company_id, comment_id, user_id) values ('${C}','${K2}','${MGR2}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      // The rep's reply (written by the service-role writer, as the route does): copies the thread.
+      const r1 = (await c.query(`select rss_insert_reply('${K1}', '${REP}', 'Thanks, will do', '{}'::uuid[]) id`)).rows[0].id;
+      const row = (await c.query(`select pitch_id, timestamp_s, sent_to_rep, visibility, parent_id from recording_comments where id = '${r1}'`)).rows[0];
+      must(row.pitch_id === P && row.timestamp_s === 65 && row.sent_to_rep === true && row.visibility === "everyone" && row.parent_id === K1, "the reply didn't copy its thread");
+      // A named thread: named to the same people plus whoever started it.
+      const r2 = (await c.query(`select rss_insert_reply('${K2}', '${MGR2}', 'Agreed', array['${MGR}']::uuid[]) id`)).rows[0].id;
+      must(await refused(`select rss_insert_reply('${r1}', '${MGR}', 'nested', '{}'::uuid[])`), "a reply to a reply was accepted");
+      must(await refused(`insert into recording_comments (company_id, pitch_id, author_id, timestamp_s, body, sent_to_rep, visibility, parent_id) values ('${C}','${P}','${MGR}',10,'moved','t','everyone','${K1}')`), "a reply at another point than its thread was accepted");
+      must(await refused(`insert into recording_comments (company_id, pitch_id, author_id, timestamp_s, body, sent_to_rep, visibility, parent_id) values ('${C}','${P}','${MGR}',65,'wider','t','everyone','${K2}')`), "a reply wider than its thread was accepted");
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      const as = async (u) => {
+        await c.query(`set local role authenticated`);
+        await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      };
+      const sees = async (u, cid) => {
+        await as(u);
+        const n = (await c.query(`select count(*)::int n from recording_comments where id = '${cid}'`)).rows[0].n;
+        await c.query(`reset role`);
+        return n === 1;
+      };
+      must(await sees(REP, r1) && await sees(MGR, r1), "the thread's readers can't read the reply");
+      must(!(await sees(PEER, r1)), "another rep read a reply on someone else's call");
+      must(await sees(MGR2, r2), "the reply's author can't read their reply on a named thread");
+      must(await sees(MGR, r2), "the thread's starter can't read a reply on their named thread");
+      must(!(await sees(MGR3, r2)) && !(await sees(REP, r2)), "someone not named read a reply on a named thread");
+      await as(REP);
+      must(await refused(`select rss_insert_reply('${K1}', '${REP}', 'direct', '{}'::uuid[])`), "a signed-in user ran the service-only reply writer");
+      await c.query(`reset role`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

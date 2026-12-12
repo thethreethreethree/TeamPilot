@@ -50,6 +50,8 @@ export type KeyMoment = {
   /** Comments only (0333): who wrote it — the author may edit or remove it — and whether it was edited. */
   authorId?: string;
   edited?: boolean;
+  /** Comments only (0467): set on a reply — the id of the thread's first comment. */
+  parentId?: string;
 };
 
 /**
@@ -105,6 +107,8 @@ export type MomentSource = {
     authorLabel: string;
     authorId?: string;
     edited?: boolean;
+    /** 0467: a reply's thread (its first comment). */
+    parentId?: string | null;
   }>;
 };
 
@@ -169,6 +173,7 @@ export function keyMoments(src: MomentSource): KeyMoment[] {
       points: null,
       ...(c.authorId ? { authorId: c.authorId } : {}),
       ...(c.edited ? { edited: true } : {}),
+      ...(c.parentId ? { parentId: c.parentId } : {}),
     });
   }
 

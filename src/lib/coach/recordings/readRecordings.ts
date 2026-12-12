@@ -208,7 +208,7 @@ export async function readPitchRecordingDetail(
       .eq("pitch_id", pitch.id),
     supabase
       .from("recording_comments")
-      .select("id, timestamp_s, body, created_at, author_id")
+      .select("id, timestamp_s, body, created_at, author_id, parent_id")
       .eq("pitch_id", pitch.id)
       .order("timestamp_s", { ascending: true }),
     supabase.from("patterns").select("item_id").eq("rep_id", pitch.rep_id).is("fixed_at", null),
@@ -226,6 +226,8 @@ export async function readPitchRecordingDetail(
     body: String(c.body),
     createdAt: String(c.created_at),
     authorId: String(c.author_id ?? ""),
+    // 0467: a reply names the thread's first comment.
+    parentId: c.parent_id ? String(c.parent_id) : null,
   }));
   let revisionRows: RevisionRow[] = [];
   if (commentRows.length) {
@@ -288,6 +290,7 @@ export async function readPitchRecordingDetail(
       authorLabel: `Comment · ${new Date(c.createdAt).toLocaleDateString()}`,
       authorId: c.authorId,
       edited: c.edited,
+      parentId: c.parentId ?? null,
     })),
   });
 

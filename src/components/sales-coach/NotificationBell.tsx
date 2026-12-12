@@ -90,6 +90,8 @@ type Notif = {
     scenario_title?: string;
     /** comment_mention: who wrote the comment. */
     author_name?: string | null;
+    /** comment_mention (0467): true when it is a reply on a thread, not a new mention. */
+    reply?: boolean;
     /** call_ready: the client name the rep gave the uploaded call, if any. */
     client_label?: string | null;
     /** call_access_granted (0336): who this notice is for, and who was given access. */
@@ -159,6 +161,8 @@ function text(n: Notif): string {
   // RSS F9.8 (0294): someone @mentioned this person on a recording comment.
   if (n.type === "comment_mention") {
     const by = typeof n.payload.author_name === "string" && n.payload.author_name ? n.payload.author_name : "A manager";
+    // 0467: a reply on a comment thread you started or are named in.
+    if (n.payload.reply === true) return `${by === "A manager" ? "Someone" : by} replied to a comment on a call`;
     return `${by} mentioned you on a call recording`;
   }
   // RSS 0289: the rep's own uploaded call has been read and is ready to open.

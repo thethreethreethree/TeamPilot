@@ -101,3 +101,33 @@ describe("the by-id recording read is not scoped to a channel", () => {
     expect(list).toMatch(/\.in\(\s*"channel",\s*\[\.\.\.contextsOf\("sales_coach"\)\]/);
   });
 });
+
+describe("RemoteCallComments — replies (0467, C-CI-28)", () => {
+  const PITCH = { id: "p1", repId: "rep1" };
+  const M = (id: string, detail: string, parentId?: string, authorId = "mgr") => ({ id, kind: "comment", atSeconds: 65, label: "Comment", detail, points: null, authorId, ...(parentId ? { parentId } : {}) });
+  it("nests replies under their comment; a reply whose comment is gone stands alone; a rep can reply", async () => {
+    manager = false;
+    const posts: unknown[] = [];
+    fetchMock.mockImplementation((url: string, init?: { method?: string; body?: string }) => {
+      if (url.startsWith("/api/coach/sales-session/pitch-score?")) return json({ pitch: PITCH });
+      if (url.startsWith("/api/coach/sales-session/pitch-recordings?")) return json({ moments: [M("k1", "Nice open"), M("r1", "Thanks!", "k1", "rep1"), M("r9", "Orphan reply", "gone")], viewerId: "rep1" });
+      if (url === "/api/coach/sales-session/pitch-recordings/reply") {
+        posts.push(JSON.parse(init!.body!));
+        return json({ ok: true });
+      }
+      return json({}, false);
+    });
+    render(<RemoteCallComments sessionId="s1" />);
+    const replies = await screen.findByRole("list", { name: "Replies" });
+    expect(replies.textContent).toContain("Thanks!");
+    expect(replies.textContent).not.toContain("Orphan reply");
+    expect(screen.getByText("Orphan reply")).toBeTruthy();
+    // A rep doesn't get Edit on their reply (the edit route is managers-only).
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    const { fireEvent } = await import("@testing-library/react");
+    fireEvent.click(screen.getAllByRole("button", { name: "Reply" })[0]!);
+    fireEvent.change(screen.getByLabelText("Reply"), { target: { value: "Got it" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
+    await waitFor(() => expect(posts).toEqual([{ commentId: "k1", body: "Got it" }]));
+  });
+});
