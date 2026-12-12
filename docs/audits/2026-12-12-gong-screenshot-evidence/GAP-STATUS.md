@@ -406,3 +406,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-DASH-05 pipeline created this quarter, per person and for the team, on the forecast board | PARTIAL | BUILT | 28769f8ca |
 | C-CI-72 team average and top-quarter figures beside the rep's own on each call's stat strip (nobody named; hidden when the team is too small) | PARTIAL | BUILT | d410f24e9 |
 | C-CI-28 threaded replies on call comments (0467) | PARTIAL | PARTIAL (replies done; comments on unscored calls still need a call-keyed path; a rep can't yet edit their own reply) | 3d4f3885f |
+| C-CI-28 comments on calls with no score (0468) · a rep edits or removes their own reply | PARTIAL | BUILT | f134dd2b3 · 8f96a43eb |
