@@ -403,3 +403,6 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-AI-34 Ask across the Accounts list | PARTIAL | BUILT | 009f51b8a |
 | C-AI-36 Ask about a contact (over their calls; email capture still external) | PARTIAL | PARTIAL (contacts done; emails need capture) | 478779360 |
 | C-AI-28 Assistant tab: pipeline or accounts, Mine/Team, saved call questions (pipeline/account chats unsaved by the 2026-11-23 decision) | PARTIAL | BUILT | cfe827cea |
+| C-DASH-05 pipeline created this quarter, per person and for the team, on the forecast board | PARTIAL | BUILT | 28769f8ca |
+| C-CI-72 team average and top-quarter figures beside the rep's own on each call's stat strip (nobody named; hidden when the team is too small) | PARTIAL | BUILT | d410f24e9 |
+| C-CI-28 threaded replies on call comments (0467) | PARTIAL | PARTIAL (replies done; comments on unscored calls still need a call-keyed path; a rep can't yet edit their own reply) | 3d4f3885f |
