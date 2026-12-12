@@ -83,6 +83,20 @@ describe("ForecastBoard", () => {
     // Team: 2,900 open ÷ (3,000 − 1,000) = 1.45 → shown rounded down, never flattered.
     expect(screen.getByText("1.4× coverage")).toBeTruthy();
   });
+  it("deals with warnings closing this quarter are flagged per person and for the team (C-FCST-19)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ period: "2026-Q4", viewerId: "me", submissions: [], targets: [] }))));
+    const base = { status: "open" as const, amount: 100, closeDate: "2026-12-20", lastCallAt: "2026-11-25T10:00:00Z", createdAt: "2026-11-01T00:00:00Z", nextTodo: null };
+    const ds = [
+      { ...base, id: "ok", name: "Fine", repId: "me", nextCallDate: "2026-12-01" },
+      { ...base, id: "w", name: "Slipping", repId: "me", nextCallDate: null },
+      { ...base, id: "r", name: "Sinking", repId: "r2", nextCallDate: null, nextTodo: { due: "2026-11-01" } },
+      { ...base, id: "later", name: "Next year", repId: "r2", nextCallDate: null, closeDate: "2027-02-01" },
+    ];
+    render(<ForecastBoard deals={ds} people={["me", "r2"]} isManager nameOf={(id) => (id === "r2" ? "Sam" : null)} today="2026-11-27" />);
+    expect((await screen.findByText("1 watch")).getAttribute("title")).toBe("Watch: Slipping");
+    expect(screen.getByText("1 at risk").getAttribute("title")).toBe("At risk: Sinking");
+    expect(screen.getByText("1 at risk · 1 watch")).toBeTruthy();
+  });
   it("with one rep picked (not the whole team), the team row shows no team target and offers none (review)", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ period: "2026-Q4", viewerId: "me", submissions: [], targets: [{ userId: "me", period: "2026-Q4", amount: 4000, team: true }] }))));
     render(<ForecastBoard deals={deals} people={["r2"]} isManager nameOf={(id) => (id === "r2" ? "Sam" : null)} today="2026-11-27" teamView={false} />);

@@ -226,3 +226,22 @@ export function coverage(
   if (remaining <= 0) return { ratio: null, open, remaining: 0, reached: true, unpriced, omitted };
   return { ratio: open / remaining, open, remaining, reached: false, unpriced, omitted };
 }
+
+/**
+ * Forecast inspection (gap C-FCST-19; Gong F22 "deals with warnings on the forecast board"): a person's open deals
+ * closing in the quarter (any share, as metrics()) that carry a warning, split at risk / watch. The level is the
+ * caller's `judge` — dealRisk's verdict, consumed, never re-derived here (§2.2). Pure.
+ */
+export function warnedDeals<T extends FDeal>(deals: T[], period: string, judge: (d: T) => "at_risk" | "watch" | "ok", userId?: string): { atRisk: T[]; watch: T[] } {
+  const r = periodRange(period);
+  const atRisk: T[] = [];
+  const watch: T[] = [];
+  for (const d of deals) {
+    if (d.status !== "open" || !inPeriod(d.closeDate, r)) continue;
+    if (userId && !(shareOf(d, userId) > 0)) continue;
+    const level = judge(d);
+    if (level === "at_risk") atRisk.push(d);
+    else if (level === "watch") watch.push(d);
+  }
+  return { atRisk, watch };
+}

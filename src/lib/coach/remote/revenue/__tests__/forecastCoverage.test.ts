@@ -43,3 +43,25 @@ describe("coverage", () => {
     expect(coverage(deals, cats, "2026-Q4", 100, "2027-01-02", "r1")).toBeNull();
   });
 });
+
+import { warnedDeals } from "../forecast";
+describe("warnedDeals (C-FCST-19)", () => {
+  const deals = [
+    { id: "a", repId: "r1", status: "open" as const, amount: 10, closeDate: "2026-11-30" },
+    { id: "b", repId: "r1", status: "open" as const, amount: 10, closeDate: "2026-12-30" },
+    { id: "c", repId: "r1", status: "open" as const, amount: 10, closeDate: "2027-01-30" },
+    { id: "d", repId: "r2", status: "open" as const, amount: 10, closeDate: "2026-12-01" },
+    { id: "e", repId: "r1", status: "won" as const, amount: 10, closeDate: "2026-12-01" },
+  ];
+  const judge = (d: { id?: string }) => (d.id === "b" ? "watch" : "at_risk") as "at_risk" | "watch" | "ok";
+  it("open deals closing in the quarter, per person, split by the verdict it is given", () => {
+    const w = warnedDeals(deals, "2026-Q4", judge, "r1");
+    expect(w.atRisk.map((d) => d.id)).toEqual(["a"]);
+    expect(w.watch.map((d) => d.id)).toEqual(["b"]);
+  });
+  it("everyone's, and a deal judged ok is in neither list", () => {
+    const w = warnedDeals(deals, "2026-Q4", (d) => (d.id === "d" ? "ok" : judge(d)));
+    expect(w.atRisk.map((d) => d.id)).toEqual(["a"]);
+    expect(w.watch.map((d) => d.id)).toEqual(["b"]);
+  });
+});

@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { accuracyBand, accuracyOverQuarter, attainment, categoryTotal, coverage, latest, metrics, monthsOf, movement, pace, periodOf, rollUp, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
+import { accuracyBand, accuracyOverQuarter, attainment, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, rollUp, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
 import { toCsv } from "@/lib/export/toCsv";
+import { dealRisk } from "@/lib/coach/remote/dealRisk";
+import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 
 /**
  * Pipeline → Forecast → the board (revenue Phase 6, 0376; Gong M22). One row per person in view — you, or your team —
@@ -23,6 +25,8 @@ const BAND_WORD = { green: "on target", pink: "close", red: "off" } as const;
 type Data = { period: string; viewerId: string; categories?: Record<string, string>; submissions: Submission[]; targets: Array<{ userId: string; period: string; amount: number; team?: boolean }>; dueWeekday?: number | null; canSetDue?: boolean };
 
 export function ForecastBoard({ deals, people, isManager, nameOf, today, teamView = true }: { deals: FDeal[]; people: string[]; isManager: boolean; nameOf: (id: string) => string | null; today: string; teamView?: boolean }) {
+  // C-FCST-19: the same warning verdict as the deal board (dealRisk at the company's limits), consumed here (§2.2).
+  const risk0 = useRiskLimits();
   const [period, setPeriod] = useState(periodOf(today));
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
@@ -141,6 +145,14 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
     c.reached
       ? "Closed won already meets the target"
       : `${money(c.open)} open closing this quarter ÷ ${money(c.remaining)} still needed to reach the target${c.omitted ? ` · ${c.omitted} deal${c.omitted === 1 ? "" : "s"} marked Omitted left out` : ""}${c.unpriced ? ` · ${c.unpriced} with no amount not counted` : ""}`;
+  // A deal row without the facts dealRisk needs (createdAt) can't be judged: it is shown as no warning, never guessed.
+  const judge = (d: FDeal) => ("createdAt" in d && typeof (d as { createdAt?: unknown }).createdAt === "string" ? dealRisk(d as unknown as Parameters<typeof dealRisk>[0], today, risk0.limits).level : "ok");
+  const warnLine = (w: { atRisk: FDeal[]; watch: FDeal[] }, extra = "") =>
+    w.atRisk.length + w.watch.length === 0 ? null : (
+      <span className={`block text-[10px] ${w.atRisk.length ? "text-amber-700 dark:text-amber-300" : "text-muted"}${extra}`} title={[...w.atRisk.map((d) => `At risk: ${d.name ?? "Unnamed deal"}`), ...w.watch.map((d) => `Watch: ${d.name ?? "Unnamed deal"}`)].join("\n")}>
+        {[w.atRisk.length ? `${w.atRisk.length} at risk` : "", w.watch.length ? `${w.watch.length} watch` : ""].filter(Boolean).join(" · ")}
+      </span>
+    );
   const teamCoverTarget = teamView && teamTarget !== null ? teamTarget : targetTeam || null;
 
   return (
@@ -219,6 +231,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                       const c = coverage(deals, data.categories ?? {}, period, t, today, u);
                       return c ? <span className="block text-[10px] text-muted" title={coverTitle(c)}>{coverWords(c)}</span> : null;
                     })()}
+                    {warnLine(warnedDeals(deals, period, judge, u))}
                   </td>
                   <td className="px-2 py-1.5 text-right">
                     {cell(u, "commit")}
@@ -246,6 +259,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                     const c = coverage(deals, data.categories ?? {}, period, teamCoverTarget, today);
                     return c ? <span className="block text-[10px] font-normal text-muted" title={coverTitle(c)}>{coverWords(c)}</span> : null;
                   })()}
+                  {warnLine(warnedDeals(deals, period, judge), " font-normal")}
                 </td>
                 <td className="px-2 py-1.5 text-right tabular-nums text-primary">{money(commitTeam.amount)}<span className="block text-[10px] font-normal text-muted">{commitTeam.submitted} of {commitTeam.of} submitted</span></td>
                 <td className="px-2 py-1.5 text-right tabular-nums text-primary">{money(bestTeam.amount)}<span className="block text-[10px] font-normal text-muted">{bestTeam.submitted} of {bestTeam.of} submitted</span></td>
