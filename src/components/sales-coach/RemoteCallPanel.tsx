@@ -85,6 +85,8 @@ export function RemoteCallPanel({
   simple?: boolean;
 }) {
   const [wire, setWire] = useState<Wire | null>(null);
+  // C-CI-72: the company's own norms beside the rep's — team and top performers, unnamed (team-norms route).
+  const [norms, setNorms] = useState<{ team: Partial<Record<string, number | null>> | null; top: Partial<Record<string, number | null>> | null } | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
   // Lock screen / car controls while the call plays (F30.8). A neutral title: a lock screen is visible to anyone nearby,
   // so the customer's name is never shown there.
@@ -173,6 +175,20 @@ export function RemoteCallPanel({
       live = false;
     };
   }, [sessionId]);
+
+  useEffect(() => {
+    if (simple) return;
+    let live = true;
+    fetch("/api/coach/remote/team-norms", { cache: "no-store" })
+      .then(async (r) => (r.ok ? ((await r.json()) as { team: Record<string, number | null> | null; top: Record<string, number | null> | null }) : null))
+      .then((j) => {
+        if (live && j) setNorms({ team: j.team, top: j.top });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [simple]);
 
   useEffect(() => {
     let live = true;
@@ -265,13 +281,21 @@ export function RemoteCallPanel({
     else el.pause();
   };
 
-  const tile = (label: string, value: string, avg: string | null, why?: string) => (
+  const tile = (label: string, value: string, avg: string | null, why?: string, norm?: string | null) => (
     <div className="rounded-lg border border-default p-2" title={why}>
       <span className="block text-[10px] text-muted">{label}</span>
       <span className="block text-base font-semibold tabular-nums text-primary">{value}</span>
       <span className="block text-[10px] text-muted">{avg === null ? "no average yet" : `your avg ${avg}`}</span>
+      {norm ? <span className="block text-[10px] text-muted">{norm}</span> : null}
     </div>
   );
+  // C-CI-72: "team X · top Y" from the team-norms route; each part only when the company has enough people for it.
+  const normLine = (key: string, fmt: (x: number) => string) => {
+    const t = norms?.team?.[key];
+    const p = norms?.top?.[key];
+    const parts = [t != null ? `team ${fmt(t)}` : null, p != null ? `top ${fmt(p)}` : null].filter(Boolean);
+    return parts.length ? parts.join(" · ") : null;
+  };
   const pct = (x: number | null | undefined) => (x == null ? "—" : `${Math.round(x * 100)}%`);
   const sec = (x: number | null | undefined) => (x == null ? "—" : `${(x / 1000).toFixed(1)} s`);
   const num = (x: number | null | undefined) => (x == null ? "—" : String(Math.round(x * 10) / 10));
@@ -575,12 +599,12 @@ export function RemoteCallPanel({
 
       {!simple && <>
       <div className="grid grid-cols-3 gap-2">
-        {tile("Talk ratio (time)", pct(stats.talkRatioTime), a ? pct(a.talkRatioTime) : null)}
-        {tile("Longest monologue", mmss(stats.longestRepMonologueMs), a?.longestRepMonologueMs != null ? mmss(a.longestRepMonologueMs) : null)}
-        {tile("Longest customer story", mmss(stats.longestCustomerStoryMs), a?.longestCustomerStoryMs != null ? mmss(a.longestCustomerStoryMs) : null)}
-        {tile("Patience", sec(stats.patienceMs), a ? sec(a.patienceMs) : null, stats.patienceMs == null ? "You never answered right after the customer on this call." : undefined)}
-        {tile("Questions / hour", num(stats.repQuestionsPerHour), a ? num(a.repQuestionsPerHour) : null)}
-        {tile("Interactivity /10", num(stats.interactivity), a ? num(a.interactivity) : null, stats.interactivity == null ? "Only one side spoke." : undefined)}
+        {tile("Talk ratio (time)", pct(stats.talkRatioTime), a ? pct(a.talkRatioTime) : null, undefined, normLine("talkRatioTime", pct))}
+        {tile("Longest monologue", mmss(stats.longestRepMonologueMs), a?.longestRepMonologueMs != null ? mmss(a.longestRepMonologueMs) : null, undefined, normLine("longestRepMonologueMs", mmss))}
+        {tile("Longest customer story", mmss(stats.longestCustomerStoryMs), a?.longestCustomerStoryMs != null ? mmss(a.longestCustomerStoryMs) : null, undefined, normLine("longestCustomerStoryMs", mmss))}
+        {tile("Patience", sec(stats.patienceMs), a ? sec(a.patienceMs) : null, stats.patienceMs == null ? "You never answered right after the customer on this call." : undefined, normLine("patienceMs", sec))}
+        {tile("Questions / hour", num(stats.repQuestionsPerHour), a ? num(a.repQuestionsPerHour) : null, undefined, normLine("repQuestionsPerHour", num))}
+        {tile("Interactivity /10", num(stats.interactivity), a ? num(a.interactivity) : null, stats.interactivity == null ? "Only one side spoke." : undefined, normLine("interactivity", num))}
       </div>
       {wire.questions && wire.questions.length > 0 && (
         <details className="rounded-lg border border-default bg-base p-2 text-xs">
@@ -627,6 +651,7 @@ export function RemoteCallPanel({
       )}
       <p className="text-[11px] text-muted">
         Measured from this call only; your averages are your own last 30 days, not a target.
+        {norms?.team || norms?.top ? " Team and top are your company's calls over the same 30 days — top is the people in the top quarter by call score — never anyone by name." : ""}
         {wire.estimated ? " Some lines' end times were estimated (until the next person spoke), so pauses count as talk." : ""}
         {wire.untimed ? ` ${wire.untimed} line${wire.untimed === 1 ? "" : "s"} had no time and are left out.` : ""}
       </p>

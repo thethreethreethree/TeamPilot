@@ -53,6 +53,23 @@ describe("RemoteCallPanel", () => {
   });
 });
 
+describe("RemoteCallPanel — team and top norms (C-CI-72)", () => {
+  it("each tile shows the team's and the top performers' average when the route has them; none when withheld", async () => {
+    const norms = { team: { talkRatioTime: 0.45, interactivity: 6 }, top: { talkRatioTime: 0.38 } as Record<string, number>, teamReps: 6, topReps: 2 };
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(url === "/api/coach/remote/team-norms" ? norms : url.endsWith("/stats") ? WIRE : { trims: [] }) })));
+    render(<RemoteCallPanel sessionId="s1" />);
+    expect(await screen.findByText("team 45% · top 38%")).toBeTruthy();
+    expect(screen.getByText("team 6")).toBeTruthy();
+    expect(screen.getByText(/never anyone by name/)).toBeTruthy();
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(url === "/api/coach/remote/team-norms" ? { team: null, top: null } : url.endsWith("/stats") ? WIRE : { trims: [] }) })));
+    render(<RemoteCallPanel sessionId="s1" />);
+    expect(await screen.findByText("Longest monologue")).toBeTruthy();
+    expect(screen.queryByText(/^team /)).toBeNull();
+    expect(screen.queryByText(/never anyone by name/)).toBeNull();
+  });
+});
+
 describe("RemoteCallPanel — saving to a folder (F12.6 / F9.16)", () => {
   it("Listen later saves to your 'Listen later' folder; Save call sends the folder and note typed", async () => {
     const posts: unknown[] = [];
