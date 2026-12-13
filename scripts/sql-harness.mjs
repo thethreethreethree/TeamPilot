@@ -1787,6 +1787,18 @@ async function run() {
     })
   );
 
+  // ── CLAIM — the "a new deal is added" agent trigger (0486) ──────────────────────────────────────────────────
+  results.push(
+    await claim(c, "0486: a deal-created trigger is nothing but its kind (and conditions); earlier shapes stay valid", async () => {
+      const ok = async (t, a) => (await c.query(`select rss_valid_agent($1::jsonb, $2::jsonb) v`, [JSON.stringify(t), JSON.stringify(a)])).rows[0].v;
+      must(await ok({ kind: "deal_created" }, [{ kind: "notify", to: "rep" }, { kind: "todo", title: "Call the new lead", due_days: 1 }]), "a new-lead agent was refused");
+      must(await ok({ kind: "deal_created", when: { min_amount: 500 } }, [{ kind: "brief" }]), "a condition on the trigger was refused");
+      must(!(await ok({ kind: "deal_created", days: 1 }, [{ kind: "brief" }])), "an extra key was accepted");
+      must(await ok({ kind: "call_outcome", outcomes: ["sold"] }, [{ kind: "brief" }]), "a 0472 shape was refused");
+      must(await ok({ kind: "call_linked" }, [{ kind: "fields" }]), "a 0471 shape was refused");
+    })
+  );
+
   // ── CLAIM — course quizzes (0473) ───────────────────────────────────────────────────────────────────────────
   //
   // C-ENAB-22: a quiz step's questions are in shape and only on a quiz step; its answer key fits the quiz and is read

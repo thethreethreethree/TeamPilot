@@ -28,6 +28,7 @@ trigger — exactly one of:
   {"kind": "deal_gone_quiet"}
   {"kind": "next_call_tomorrow"}
   {"kind": "call_linked"}
+  {"kind": "deal_created"}  a new deal is added
   {"kind": "contact_added", "role": "decision_maker"|"champion"|"user" (optional)}
   {"kind": "field_changed", "field": "amount"|"close_date"}
   {"kind": "call_outcome", "outcomes": [<one or more of: ${CALL_OUTCOME_KEYS.join(", ")}>]}

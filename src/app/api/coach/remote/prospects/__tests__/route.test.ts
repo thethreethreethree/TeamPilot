@@ -16,6 +16,10 @@ const st = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+// 0486 (C-AI-59): the new-deal agents run after the reply — run inline here and recorded.
+const fired = vi.hoisted(() => ({ created: [] as unknown[] }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => void fn() }));
+vi.mock("@/lib/coach/remote/engage/agents", () => ({ runAgentsForDealCreated: vi.fn(async (_a: unknown, e: unknown) => void fired.created.push(e)) }));
 const co = vi.hoisted(() => ({ ids: [] as string[], rows: [] as Array<Record<string, unknown>> }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -157,4 +161,16 @@ describe("reading the pipeline", () => {
     expect(team.totalsByShare).toBe(false);
     st.list = [];
   });
+  it("0486 (C-AI-59): a new deal runs the new-deal agents with its id; a refused create runs none", async () => {
+    fired.created = [];
+    st.rpcResult = { data: "p-new", error: null };
+    const { POST } = await import("../route");
+    const { NextRequest } = await import("next/server");
+    await POST(new NextRequest("http://x/api", { method: "POST", body: JSON.stringify({ name: "Acme" }) }));
+    expect(fired.created).toEqual([{ companyId: "co1", prospectId: "p-new" }]);
+    st.rpcResult = { data: null, error: { code: "42501", message: "no" } };
+    await POST(new NextRequest("http://x/api", { method: "POST", body: JSON.stringify({ name: "Acme" }) }));
+    expect(fired.created).toHaveLength(1);
+  });
 });
+

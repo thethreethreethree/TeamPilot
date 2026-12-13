@@ -28,6 +28,8 @@ export type Trigger =
   | { kind: "next_call_tomorrow" }
   // 0392 (E12): a call is added to a deal (right after the link; once per agent, deal and call).
   | { kind: "call_linked" }
+  // 0486 (C-AI-59): a deal is added (right after it is created; once per agent and deal).
+  | { kind: "deal_created" }
   // 0469 (C-AI-19): a contact joins a deal, optionally only with one role (once per agent, deal and contact).
   | { kind: "contact_added"; role?: ContactRole }
   // 0469 (C-AI-19): the deal's amount or close date changes (each change).
@@ -255,6 +257,37 @@ export async function fireCallLinkedOnTranscript(client: SupabaseClient | null, 
     await runAgentsForCallLinked(admin, { companyId: e.companyId, prospectId: String(link.prospect_id), sessionId: e.sessionId, version });
   } catch (err) {
     console.error(`[agents] transcript call-linked trigger failed session=${e.sessionId}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** The once-per-deal fire key of a deal-created run (0486). */
+export const dealCreatedFireKey = (prospectId: string) => `created:${prospectId}`;
+
+/**
+ * 0486 (C-AI-59, Gong's "Accelerate pipeline agent"): a deal was just added — run the agents whose trigger is "a new deal
+ * is added", so a new lead gets its follow-up without anyone remembering to set it. Once per agent and deal (the claim,
+ * agent_fires 0383, taken right before acting); conditions apply as on every trigger. Never throws: the deal is saved.
+ */
+export async function runAgentsForDealCreated(admin: SupabaseClient, e: { companyId: string; prospectId: string }): Promise<void> {
+  try {
+    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    if (error) {
+      console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
+      return;
+    }
+    for (const a of (agents ?? []) as AgentRow[]) {
+      if (a.trigger.kind !== "deal_created") continue;
+      const fireKey = dealCreatedFireKey(e.prospectId);
+      const claim = async () => {
+        const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: fireKey, company_id: e.companyId });
+        if (!cErr) return true;
+        if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
+        return false;
+      };
+      await runAgent(admin, a, e.prospectId, false, { fireKey, claim });
+    }
+  } catch (err) {
+    console.error(`[agents] deal-created trigger failed deal=${e.prospectId}: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 

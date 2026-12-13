@@ -48,6 +48,8 @@ export const TriggerZ = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("next_call_tomorrow"), ...when }),
   // 0392 (E12): a call is added to a deal. Nothing but the kind.
   z.object({ kind: z.literal("call_linked"), ...when }),
+  // 0486 (C-AI-59): a deal is added. Nothing but the kind.
+  z.object({ kind: z.literal("deal_created"), ...when }),
   // 0469 (C-AI-19): a contact joins a deal, optionally only with one role.
   z.object({ kind: z.literal("contact_added"), role: z.enum(["decision_maker", "champion", "user"]).optional(), ...when }),
   // 0469 (C-AI-19): the deal's amount or close date changes.

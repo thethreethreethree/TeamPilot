@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
+import { runAgentsForDealCreated } from "@/lib/coach/remote/engage/agents";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -104,6 +105,8 @@ export async function POST(req: NextRequest) {
     console.error(`[prospects] create failed user=${ctx.userId}: ${error?.message ?? "no id"}`);
     return NextResponse.json({ error: "Couldn't add the prospect." }, { status: 500 });
   }
+  // 0486 (C-AI-59): agents on "a new deal is added" run after the reply — by then the account step below is done.
+  after(() => runAgentsForDealCreated(createAdminClient(), { companyId: ctx.companyId, prospectId: String(id) }));
   // Revenue Phase 1 (0370): a company named on a new deal is its account, found or made by the company-wide key.
   if (body.organization?.trim()) {
     const { data: acc, error: aErr } = await createAdminClient().rpc("rss_account_find_or_create", { p_company: ctx.companyId, p_actor: ctx.userId, p_name: body.organization.trim().slice(0, 120) });

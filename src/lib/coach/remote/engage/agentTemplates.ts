@@ -74,4 +74,12 @@ export const AGENT_TEMPLATES: AgentTemplate[] = [
     trigger: { kind: "call_linked" },
     actions: [{ kind: "brief" }],
   },
+  {
+    // 0486 (C-AI-59, Gong's "Accelerate pipeline agent"): speed to the first call on a new lead.
+    key: "new_lead",
+    name: "Follow up a new lead",
+    why: "When a new deal is added, the rep is told and has a to-do to call within a day, so a fresh lead isn't left to cool.",
+    trigger: { kind: "deal_created" },
+    actions: [{ kind: "notify", to: "rep" }, { kind: "todo", title: "Call the new lead", due_days: 1 }],
+  },
 ];
