@@ -483,3 +483,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-FCST-18 Revenue Insights: gap to target, deals to hit target, deals at risk | PARTIAL | BUILT (Path to target under the forecast board: what is still needed and the deals closing this quarter that would cover it, Commit first, each with its warning) | f892fb164 |
 | C-ENAB-32 Initiative tracker mentions linked to deals | PARTIAL | BUILT (adoption board By deal: the deals a message was said on and never said on, with amount, stage, close date and a link) | 7f0c21986 |
 | C-DEAL-73 People timeline per deal | PARTIAL | BUILT (Contacts tab: a mark per deal call for each contact, on N of M calls and the last one) | 914dde81c |
+| C-DEAL-75 Target attainment and pipeline coverage tiles on deal boards | PARTIAL | BUILT (a quarter line above the deal board: won of target, share, coverage; one scopeTarget rule with the forecast board) | 62471d5af |
