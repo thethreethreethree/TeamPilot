@@ -537,6 +537,27 @@ function FlowEditor({ canCompany, onSaved, onCancel }: { canCompany: boolean; on
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const set = (i: number, patch: Partial<Step>) => setSteps((cur) => cur.map((s, k) => (k === i ? { ...s, ...patch } : s)));
+  // C-AI-30: draft the flow from a description. It replaces the name and steps in this editor; nothing is saved until
+  // Save flow (§3.3).
+  const [describe, setDescribe] = useState("");
+  const [drafting, setDrafting] = useState(false);
+  const [draftNote, setDraftNote] = useState<string | null>(null);
+  const draft = async () => {
+    setDrafting(true);
+    setDraftNote(null);
+    try {
+      const r = await fetch("/api/coach/remote/engage/flows/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ description: describe.trim() }) });
+      const j = (await r.json().catch(() => ({}))) as { draft?: { name: string; steps: Step[]; dropped: number }; error?: string };
+      if (!r.ok || !j.draft) return setDraftNote(j.error ?? "Couldn't draft it. Build it step by step.");
+      setName(j.draft.name);
+      setSteps(j.draft.steps);
+      setDraftNote(`Drafted ${j.draft.steps.length} step${j.draft.steps.length === 1 ? "" : "s"}${j.draft.dropped ? ` (${j.draft.dropped} couldn't be used and were left out)` : ""} — check every step and fill anything in [brackets] before you save.`);
+    } catch {
+      setDraftNote("Couldn't reach the server. Try again.");
+    } finally {
+      setDrafting(false);
+    }
+  };
   const save = async () => {
     setBusy(true);
     setErr(null);
@@ -557,6 +578,11 @@ function FlowEditor({ canCompany, onSaved, onCancel }: { canCompany: boolean; on
         <input value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} placeholder="Flow name, e.g. After the first call" aria-label="Flow name" className={`${field} min-w-0 flex-1`} />
         {canCompany && <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={isCompany} onChange={(e) => setIsCompany(e.currentTarget.checked)} /> For the whole company</label>}
       </div>
+      <div className="flex flex-wrap items-start gap-2">
+        <textarea value={describe} onChange={(e) => setDescribe(e.currentTarget.value)} maxLength={1000} rows={2} placeholder="Or describe it, e.g. three emails a week apart after a demo, then a call" aria-label="Describe the flow" className={`${field} min-w-0 flex-1`} />
+        <button type="button" disabled={drafting || describe.trim().length < 10} onClick={() => void draft()} className="rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">{drafting ? "Drafting…" : "Draft it"}</button>
+      </div>
+      {draftNote && <p className="text-secondary" role="status">{draftNote}</p>}
       <p className="text-[11px] text-muted">Use {"{first_name}"}, {"{company}"}, {"{deal}"}, {"{my_name}"}, {"{my_manager}"} and {"{my_booking_link}"} (set under Templates) in a step; a blank one shows as [company] so you see it before sending.</p>
       <ol className="space-y-2">
         {steps.map((s, i) => (

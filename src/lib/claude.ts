@@ -849,6 +849,24 @@ export async function agentDraftCoach(args: { companyId?: string; systemPrompt: 
 }
 
 /**
+ * Gap C-AI-30 (flows from chat): a person's plain description turned into one Engage flow's name and steps
+ * (engage/flowDraft.parseFlowDraft checks it against the flows route's own rules). Its email and LinkedIn bodies are
+ * writing a rep will send, so it is NOT control-exempt: in a company's month-1 control the call is suppressed and the
+ * route says so, as the email rewrite does.
+ */
+export async function flowDraftCoach(args: { companyId?: string; systemPrompt: string; userMessage: string }): Promise<CallResult> {
+  return call({
+    companyId: args.companyId,
+    expectJson: true,
+    maxTokens: 2000,
+    systemPrompt: args.systemPrompt,
+    userContent: args.userMessage,
+    engine: "rss_flow_draft",
+    sessionId: null,
+  });
+}
+
+/**
  * Gap C-ENG-42: rewrite a rep's email in another tone (engage/rephrase.ts checks no number was invented). Writing help
  * given to a rep, so NOT control-exempt: in a company's month-1 control the call is suppressed and the route says so.
  */
