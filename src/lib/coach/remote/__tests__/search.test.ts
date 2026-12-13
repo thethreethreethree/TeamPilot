@@ -15,6 +15,26 @@ describe("parseCallSearch", () => {
   });
 });
 
+describe("said by (C-CI-40)", () => {
+  it("parses rep or customer with words; refuses it alone or anything else", () => {
+    expect(parseCallSearch(new URLSearchParams("q=price&saidBy=customer"))).toEqual({ filters: { q: "price", saidBy: "customer" } });
+    expect(parseCallSearch(new URLSearchParams("q=price&saidBy=all"))).toEqual({ filters: { q: "price" } });
+    expect(parseCallSearch(new URLSearchParams("saidBy=rep"))).toHaveProperty("error");
+    expect(parseCallSearch(new URLSearchParams("q=price&saidBy=manager"))).toHaveProperty("error");
+  });
+  it("narrows the words to the stored speaker: the rep is 'agent'", async () => {
+    const { db, calls } = fakeDb({});
+    await runCallSearch(db, { q: "price", saidBy: "rep" });
+    expect(calls).toContainEqual(["coaching_transcript_segments_current", "eq", ["speaker", "agent"]]);
+    const c2 = fakeDb({});
+    await runCallSearch(c2.db, { q: "price", saidBy: "customer" });
+    expect(c2.calls).toContainEqual(["coaching_transcript_segments_current", "eq", ["speaker", "customer"]]);
+    const c3 = fakeDb({});
+    await runCallSearch(c3.db, { q: "price" });
+    expect(c3.calls.some(([t, m, a]) => t === "coaching_transcript_segments_current" && m === "eq" && a[0] === "speaker")).toBe(false);
+  });
+});
+
 describe("callSearchCsv", () => {
   it("goes through toCsv: quotes where needed, doubles quotes and neutralises formula-leading cells", () => {
     const row: CallSearchRow = {

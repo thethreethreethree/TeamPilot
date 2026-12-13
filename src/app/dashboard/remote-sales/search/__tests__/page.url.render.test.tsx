@@ -51,4 +51,21 @@ describe("Search — filters from the URL", () => {
     q = new URLSearchParams(urls.find((u) => u.startsWith("/api/coach/remote/search?"))!.split("?")[1]);
     expect(q.get("topicShare")).toBeNull();
   });
+  it("C-CI-40: said by goes with words only; a rep's matched line (stored 'agent') reads Rep, not Unclear", async () => {
+    window.history.replaceState(null, "", "/dashboard/remote-sales/search?q=price&saidBy=rep");
+    const urls: string[] = [];
+    const row = { sessionId: "s1", repId: "r1", repName: "Rae", channel: "phone", callLabel: "Acme", startedAt: "2026-12-01T10:00:00Z", outcome: null, score: null, hits: [{ seq: 1, speaker: "agent", text: "our price is fair", atMs: 0 }] };
+    vi.stubGlobal("fetch", vi.fn((u: string) => (urls.push(u), json({ rows: String(u).startsWith("/api/coach/remote/search?") ? [row] : [], searches: [], trackers: [], members: [], available: true }))));
+    const { unmount, findByText } = render(<SearchCallsPage />);
+    await waitFor(() => expect(urls.some((u) => u.startsWith("/api/coach/remote/search?"))).toBe(true));
+    const q = new URLSearchParams(urls.find((u) => u.startsWith("/api/coach/remote/search?"))!.split("?")[1]);
+    expect(q.get("saidBy")).toBe("rep");
+    expect((await findByText("Rep:")).textContent).toBe("Rep:");
+    unmount();
+    urls.length = 0;
+    window.history.replaceState(null, "", "/dashboard/remote-sales/search?saidBy=rep");
+    render(<SearchCallsPage />);
+    await waitFor(() => expect(urls.some((u) => u.startsWith("/api/coach/remote/search?"))).toBe(true));
+    expect(new URLSearchParams(urls.find((u) => u.startsWith("/api/coach/remote/search?"))!.split("?")[1]).get("saidBy")).toBeNull();
+  });
 });

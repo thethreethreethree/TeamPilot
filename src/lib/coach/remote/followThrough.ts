@@ -29,6 +29,11 @@ export type Callback = { what: string; due: string | null; quote: string; seq: n
 export type FollowThroughRead = { suggestedOutcome: Outcome | null; why: string | null; outcomeSeq: number | null; callbacks: Callback[] };
 
 const SPEAKER_WORD: Record<string, string> = { rep: "REP", customer: "CUSTOMER" };
+
+/** A stored transcript speaker ('agent' | 'customer' | 'unknown', 0070) in the words the prompts use. Pure. */
+export function speakerOf(stored: string): "rep" | "customer" | "unknown" {
+  return stored === "agent" || stored === "rep" ? "rep" : stored === "customer" ? "customer" : "unknown";
+}
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 
 /** `[seq] (m:ss) SPEAKER: text` — the line numbers the model must cite. */
@@ -120,7 +125,10 @@ export async function loadLines(db: SupabaseClient, sessionId: string, audioBase
     version: Math.max(1, Number(rows[0]?.version) || 1),
     lines: rows.map((r) => ({
       seq: Number(r.seq),
-      speaker: r.speaker,
+      // The transcript stores the rep as 'agent' (0070's check); every prompt built from these lines names the rep 'rep'
+      // (SPEAKER_WORD, askCoach.numberAcross). Normalised here, once (review 2026-12-13: rep lines reached the AI as
+      // UNCLEAR in Ask, follow-ups and briefs).
+      speaker: speakerOf(r.speaker),
       text: r.text,
       atMs: r.spoken_at && Number.isFinite(t0) ? Math.max(0, Date.parse(r.spoken_at) - t0) : null,
     })),

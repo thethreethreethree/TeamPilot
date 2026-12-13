@@ -25,7 +25,7 @@ type Row = { sessionId: string; repName: string | null; channel: string; callLab
 // mine/shared/sharedBy: 0362 (F12.7) — a manager can share a search with the team; others see it and can follow it.
 type Saved = { id: string; name: string; query: string; following?: boolean; newCount?: number | null; newCapped?: boolean; mine?: boolean; shared?: boolean; sharedBy?: string | null };
 type Filters = {
-  q: string; channel: string; rep: string; outcome: string; from: string; to: string; scoreMin: string; scoreMax: string; tracker: string;
+  q: string; saidBy: string; channel: string; rep: string; outcome: string; from: string; to: string; scoreMin: string; scoreMax: string; tracker: string;
   // 2026-11-22 (Phase 5): a rubric item and the grade the call got on it, the rep's talk share, disputed calls.
   element: string; grade: string; talkMin: string; talkMax: string; disputed: string;
   // F11.12: a topic or competitor the call's AI read found.
@@ -42,18 +42,20 @@ type Filters = {
 };
 
 const EMPTY: Filters = {
-  q: "", channel: "all", rep: "", outcome: "all", from: "", to: "", scoreMin: "", scoreMax: "", tracker: "",
+  q: "", saidBy: "all", channel: "all", rep: "", outcome: "all", from: "", to: "", scoreMin: "", scoreMax: "", tracker: "",
   element: "", grade: "missed", talkMin: "", talkMax: "", disputed: "", topic: "", topicShare: "", category: "", tag: "",
   minMinutes: "", maxMinutes: "", deal: "", account: "", comments: "", monologueMinS: "", interactivityMin: "", interactivityMax: "", patienceMinS: "", rubric: "",
 };
 const CHANNEL: Record<string, string> = { phone: "Phone", video: "Video" }; // Remote Sales: phone and video only
 const OUTCOME: Record<string, string> = { sold: "Sold", follow_up: "Follow-up", no_sale: "No sale", undecided: "Undecided" };
-const SPEAKER: Record<string, string> = { rep: "Rep", customer: "Customer" };
+// The transcript stores the rep's lines as 'agent' (review 2026-12-13: a rep's matched line read "Unclear").
+const SPEAKER: Record<string, string> = { agent: "Rep", rep: "Rep", customer: "Customer" };
 
 const toQuery = (f: Filters) => {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(f)) if (v && v !== "all") p.set(k, v);
   if (!f.topic.trim()) p.delete("topicShare"); // a share applies to a topic only (the server refuses one alone)
+  if (!f.q.trim()) p.delete("saidBy"); // said by applies to words only (the server refuses it alone)
   return p.toString();
 };
 const fromQuery = (q: string): Filters => {
@@ -210,6 +212,15 @@ export default function SearchCallsPage() {
             <label className="block text-[11px] text-muted">
               Words said
               <input value={f.q} onChange={set("q")} placeholder={'e.g. contract, "free trial", -price'} className={input} />
+            </label>
+            {/* C-CI-40: who said the words. */}
+            <label className="block text-[11px] text-muted">
+              Said by
+              <select value={f.saidBy} onChange={set("saidBy")} disabled={!f.q.trim()} className={input}>
+                <option value="all">Anyone</option>
+                <option value="rep">The rep</option>
+                <option value="customer">The customer</option>
+              </select>
             </label>
             <label className="block text-[11px] text-muted">
               Channel

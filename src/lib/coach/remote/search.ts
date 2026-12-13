@@ -26,6 +26,9 @@ import { fetchAllPagedIn } from "@/lib/supabase/paginate";
  */
 export type CallSearchFilters = {
   q?: string;
+  /** C-CI-40 (Gong "said by"): with `q`, only lines the rep said, or only lines the customer said (the transcript's
+   *  'agent' / 'customer' speaker). A line the speaker split couldn't place ('unknown') matches neither. */
+  saidBy?: "rep" | "customer";
   channel?: string;
   repId?: string;
   outcome?: string;
@@ -104,6 +107,12 @@ export function parseCallSearch(params: URLSearchParams): { filters: CallSearchF
   if (q) {
     if (q.length > 200) return { error: "Keep the search under 200 characters." };
     f.q = q;
+  }
+  const saidBy = params.get("saidBy");
+  if (saidBy && saidBy !== "all") {
+    if (saidBy !== "rep" && saidBy !== "customer") return { error: "Said by is the rep or the customer." };
+    if (!f.q) return { error: "Said by needs words to search for." };
+    f.saidBy = saidBy;
   }
   const channel = params.get("channel");
   if (channel && channel !== "all") {
@@ -263,12 +272,12 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
   let narrower = false; // PostgREST returns at most 1000 rows; a full page means there may be more matches
   const READ_CAP = 1000;
   if (f.q) {
-    const { data, error } = await db
+    let words = db
       .from("coaching_transcript_segments_current")
       .select("session_id, seq, speaker, text, spoken_at")
-      .textSearch("text", f.q, { config: "simple", type: "websearch" })
-      .order("seq", { ascending: true })
-      .limit(READ_CAP);
+      .textSearch("text", f.q, { config: "simple", type: "websearch" });
+    if (f.saidBy) words = words.eq("speaker", f.saidBy === "rep" ? "agent" : "customer");
+    const { data, error } = await words.order("seq", { ascending: true }).limit(READ_CAP);
     if (error) {
       console.error(`[callSearch] transcript search failed: ${error.message}`);
       return { ok: false, status: 500, error: "The transcript search failed." };
