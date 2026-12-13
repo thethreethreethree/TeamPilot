@@ -1541,6 +1541,52 @@ async function run() {
     })
   );
 
+  // ── CLAIM — custom redaction terms (0474) ───────────────────────────────────────────────────────────────────
+  //
+  // C-SEC-15: a list is in shape (2-60 plain characters each, no repeats ignoring case, at most 100); only the service
+  // role reads or writes it (a signed-in user, admin or not, gets nothing and writes nothing); kept as written.
+  results.push(
+    await claim(c, "0474: custom redaction terms — in shape; service role only; append-only", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000474${n}`;
+      const [C, ADM] = ["c1", "a1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0474 Co')`);
+      await c.query(`insert into auth.users (id) values ('${ADM}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${ADM}','${C}','Member','admin','active')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const put = (terms) => `insert into company_redaction_terms (company_id, terms, set_by) values ('${C}', '${JSON.stringify(terms).replace(/'/g, "''")}'::jsonb, '${ADM}')`;
+      for (const [bad, why] of [
+        [["x"], "a one-character term"],
+        [["y".repeat(61)], "a 61-character term"],
+        [["Acme", "ACME"], "a repeat ignoring case"],
+        [[" Acme"], "an untrimmed term"],
+        [["a*b"], "a pattern character"],
+        [["-lead"], "a term starting with a dash"],
+        [[1], "a number"],
+        [Array.from({ length: 101 }, (_, i) => `term${i}`), "101 terms"],
+        [{ a: "b" }, "an object"],
+      ]) must(await refused(put(bad)), `a list with ${why} was accepted`);
+      must(!(await refused(put(["Project Falcon", "AT&T", "O'Brien Co.", "X-7"]))), "a good list was refused");
+      must(!(await refused(put([]))), "an empty list (off) was refused");
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [ADM, JSON.stringify({ sub: ADM, role: "authenticated" })]);
+      const seen = (await c.query(`select count(*)::int n from company_redaction_terms`)).rows[0].n;
+      must(seen === 0, "a signed-in admin read the list directly");
+      must(await refused(put(["Sneaky"])), "a signed-in admin wrote the list directly");
+      await c.query(`reset role`);
+      await c.query(`update company_redaction_terms set terms = '[]' where company_id = '${C}'`);
+      await c.query(`delete from company_redaction_terms where company_id = '${C}'`);
+      const rows = (await c.query(`select terms from company_redaction_terms where company_id = '${C}' order by id`)).rows;
+      must(rows.length === 2 && rows[0].terms.length === 4, "a saved list was changed or removed");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

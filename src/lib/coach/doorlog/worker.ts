@@ -20,7 +20,7 @@ import { describeAudioBytes, truncateAtSecondInitSegment, startsWithNewRecording
 import { rollupRep } from "./rollupWorker";
 import { isProviderKeyUnusable, isProviderOutage } from "@/lib/llm/errors";
 import { transcriptTextForStorage } from "@/lib/coach/remote/redact";
-import { healthRedactionForStorage } from "@/lib/coach/remote/redactionSettings";
+import { redactionForStorage } from "@/lib/coach/remote/redactionSettings";
 
 /**
  * Pitch-processing worker (Macro Mode pipeline, build-spec 3.3). Nothing here is in the rep's request path:
@@ -215,8 +215,8 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
       // Stored as every transcript line is (review 2026-11-29): D15 numbers, and the company's health-detail setting
       // (0404). Before this, a door pitch's transcript — and the analysis read from it — kept both. The analysis
       // below reads the stored text.
-      const health = await healthRedactionForStorage(createAdminClient(), pitch.company_id);
-      const redact = (t: string) => transcriptTextForStorage(t, { health });
+      const policy = await redactionForStorage(createAdminClient(), pitch.company_id);
+      const redact = (t: string) => transcriptTextForStorage(t, policy);
       text = redact(text);
       // RSS Phase 25: the word times Scribe returned, as timed lines, redacted the same way (null when line-by-line
       // redaction could keep what whole-text redaction removes — then no lines are stored, never unredacted ones).

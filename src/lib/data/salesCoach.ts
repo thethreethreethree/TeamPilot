@@ -6,8 +6,8 @@ import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createAdminClient as createServiceRoleClient } from "@/lib/supabase/admin";
 import { selectWinningLines } from "@/lib/coach/v5/winningLines";
 import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
-import { transcriptTextForStorage } from "@/lib/coach/remote/redact";
-import { healthRedactionForStorage } from "@/lib/coach/remote/redactionSettings";
+import { redactTerms, transcriptTextForStorage } from "@/lib/coach/remote/redact";
+import { redactionForStorage } from "@/lib/coach/remote/redactionSettings";
 import { applyCorrections, readCompanyCorrections, type Correction } from "@/lib/coach/remote/vocabulary";
 
 /**
@@ -53,8 +53,8 @@ async function companyOfSession(sb: ReturnType<typeof createServiceRoleClient>, 
   }
 }
 /** Health-detail redaction for a session's lines (0404): the company's setting; unreadable → redacted. */
-async function healthForSession(sb: ReturnType<typeof createServiceRoleClient>, sessionId: string): Promise<boolean> {
-  return healthRedactionForStorage(sb as never, await companyOfSession(sb, sessionId));
+async function policyForSession(sb: ReturnType<typeof createServiceRoleClient>, sessionId: string): Promise<{ health: boolean; terms: string[] }> {
+  return redactionForStorage(sb as never, await companyOfSession(sb, sessionId));
 }
 
 /**
@@ -411,7 +411,7 @@ export async function appendTranscriptSegment(args: {
   endedAt?: string | null;
 }): Promise<TranscriptSegment | null> {
   const sb = createServiceRoleClient();
-  const [corrections, health] = await Promise.all([correctionsForSession(sb, args.sessionId), healthForSession(sb, args.sessionId)]);
+  const [corrections, policy] = await Promise.all([correctionsForSession(sb, args.sessionId), policyForSession(sb, args.sessionId)]);
   const base = {
     session_id: args.sessionId,
     speaker: args.speaker,
@@ -419,7 +419,8 @@ export async function appendTranscriptSegment(args: {
     // this path, replaceSessionTranscript and the line-correction route (transcriptRedactionGate.test.ts).
     // 0354 (F8.9): then the company's known mis-hearings are replaced by their term — AFTER redaction (review
     // 2026-11-26), so a correction can neither hide a number from redaction nor have its own name redacted.
-    text: applyCorrections(transcriptTextForStorage(args.text, { health, speaker: args.speaker }), corrections),
+    // 0474: the custom terms again after the company's corrections, so a correction can't put a listed term back.
+    text: redactTerms(applyCorrections(transcriptTextForStorage(args.text, { ...policy, speaker: args.speaker }), corrections), policy.terms),
     seq: args.seq,
     spoken_at: args.spokenAt ?? null,
   };
@@ -489,7 +490,7 @@ export async function replaceSessionTranscript(
   }[]
 ): Promise<{ ok: boolean; count: number }> {
   const sb = createServiceRoleClient();
-  const [corrections, health] = await Promise.all([correctionsForSession(sb, sessionId), healthForSession(sb, sessionId)]);
+  const [corrections, policy] = await Promise.all([correctionsForSession(sb, sessionId), policyForSession(sb, sessionId)]);
   const { data, error } = await sb.rpc("replace_session_transcript", {
     p_session_id: sessionId,
     // `spokenAt` is read by the RPC from 0249 onward. Sending it against a
@@ -500,7 +501,7 @@ export async function replaceSessionTranscript(
       speaker: s.speaker,
       // D15 applies here too (2026-11-23): this is the uploaded-recording and recovery path, and it used to store
       // the text exactly as heard.
-      text: applyCorrections(transcriptTextForStorage(s.text, { health, speaker: s.speaker }), corrections), // 0354: mis-hearings after redaction
+      text: redactTerms(applyCorrections(transcriptTextForStorage(s.text, { ...policy, speaker: s.speaker }), corrections), policy.terms), // 0354: mis-hearings after redaction; 0474: terms again after them
       seq: s.seq,
       spokenAt: s.spokenAt ?? null,
       speakerId: s.speakerId ?? null,
@@ -539,7 +540,7 @@ export async function appendCue(args: {
     mode: args.mode,
     // A cue can quote what the customer just said, so it is stored like a transcript line (review 2026-11-29): D15
     // numbers, and the company's health-detail setting (0404).
-    text: transcriptTextForStorage(args.text, { health: await healthForSession(sb, args.sessionId) }),
+    text: transcriptTextForStorage(args.text, await policyForSession(sb, args.sessionId)),
     latency_ms: args.latencyMs ?? null,
   };
   let { data, error } = await sb

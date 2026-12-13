@@ -95,17 +95,74 @@ export function redactSpokenNumbers(text: string, minDigits: number): string {
   return text.replace(RUN, (run) => (/[a-z]/i.test(run) && spokenDigitCount(run) >= minDigits && !isCounting(run) ? REDACTED : run));
 }
 
+// ── Custom terms (0474; Gong C-SEC-15) ──────────────────────────────────────────────────────────────────────────
+export const TERM_REMOVED = "[term removed]";
+export const TERMS_MAX = 100;
+export const TERM_MIN = 2;
+export const TERM_MAX = 60;
+const TERM_SHAPE = /^[\p{L}\p{N}][\p{L}\p{N} '&.-]*$/u;
+
+/**
+ * A company admin's list as typed — one per line or an array — cleaned: spaces collapsed and trimmed, empties dropped,
+ * repeats (ignoring case) dropped. Each must be 2-60 characters of letters, digits, spaces and ' & . - (what
+ * rss_valid_redaction_terms checks), and at most 100. Returns the terms, or the first problem in words.
+ */
+export function parseRedactionTerms(raw: unknown): { ok: true; terms: string[] } | { ok: false; error: string } {
+  const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(/\r?\n/) : null;
+  if (!list) return { ok: false, error: "Send the terms as a list." };
+  const terms: string[] = [];
+  const seen = new Set<string>();
+  for (const v of list) {
+    if (typeof v !== "string") return { ok: false, error: "Each term must be text." };
+    const t = v.replace(/\s+/g, " ").trim();
+    if (!t) continue;
+    if (t.length < TERM_MIN || t.length > TERM_MAX) return { ok: false, error: `“${t.slice(0, 30)}” must be ${TERM_MIN} to ${TERM_MAX} characters.` };
+    if (!TERM_SHAPE.test(t)) return { ok: false, error: `“${t.slice(0, 30)}” can hold only letters, digits, spaces and ' & . -` };
+    const k = t.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    terms.push(t);
+  }
+  if (terms.length > TERMS_MAX) return { ok: false, error: `At most ${TERMS_MAX} terms.` };
+  return { ok: true, terms };
+}
+
+const termCache = new Map<string, RegExp | null>();
+/** One pattern for a list: each term escaped (never a pattern itself), spaces matching any spacing, longest first so
+ *  "Acme Cloud" goes before "Acme", matched as whole words in any case. Built once per list. */
+function termPattern(terms: readonly string[]): RegExp | null {
+  const key = terms.join("\u0000");
+  if (termCache.has(key)) return termCache.get(key)!;
+  const alts = [...terms]
+    .filter((t) => t.trim().length >= TERM_MIN)
+    .sort((a, b) => b.length - a.length)
+    .map((t) => t.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"));
+  const re = alts.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${alts.join("|")})(?![\\p{L}\\p{N}])`, "giu") : null;
+  if (termCache.size > 200) termCache.clear();
+  termCache.set(key, re);
+  return re;
+}
+
+/** The company's custom terms removed from a line (0474). Whole words only: "Acme" goes, "Acmeville" stays. Pure. */
+export function redactTerms(text: string, terms: readonly string[]): string {
+  if (!text || !terms.length) return text;
+  const re = termPattern(terms);
+  return re ? text.replace(re, TERM_REMOVED) : text;
+}
+
 /**
  * The text a transcript line is STORED as (D15, decisions.ts REDACTION). Every path that writes transcript text must
  * pass through this: appendTranscriptSegment (live lines), replaceSessionTranscript (uploaded recordings, recovery)
  * and the line-correction route (typed text). Before 2026-11-23 only the first did, so an uploaded call's card number
  * was stored in full. A guard test (transcriptRedactionGate) fails if a writer stops using it.
- * `health` is the company's health-detail setting (0404, healthRedactionForStorage) — required, so no writer can
- * forget to ask.
+ * `health` is the company's health-detail setting (0404) and `terms` its custom terms (0474), both from
+ * redactionForStorage — required, so no writer can forget to ask.
  */
-export function transcriptTextForStorage(text: string, opts: { health: boolean; speaker?: string | null }): string {
-  // Health details (0404, a company's own setting) first, so a date or an ID is labelled as what it is rather than
-  // as a removed number; then D15's numbers. The speaker, when known, spares a rep's own job (redactHealth.ts).
-  const t = opts.health ? redactHealthDetails(text, { speaker: opts.speaker ?? null }) : text;
+export function transcriptTextForStorage(text: string, opts: { health: boolean; terms: readonly string[]; speaker?: string | null }): string {
+  // The company's own terms (0474) first — a term with digits in it is labelled a term, not a number; then health
+  // details (0404), so a date or an ID is labelled as what it is rather than as a removed number; then D15's numbers.
+  // The speaker, when known, spares a rep's own job (redactHealth.ts).
+  const own = redactTerms(text, opts.terms);
+  const t = opts.health ? redactHealthDetails(own, { speaker: opts.speaker ?? null }) : own;
   return REDACTION.enabled ? redactNumbers(redactSpokenNumbers(t, REDACTION.minDigits), REDACTION.minDigits) : t;
 }

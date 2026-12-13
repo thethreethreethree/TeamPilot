@@ -6,6 +6,7 @@ import { CallCategoriesPanel } from "@/components/remote-sales/CallCategoriesPan
 import { ApiKeysPanel } from "@/components/remote-sales/ApiKeysPanel";
 import { AiUsagePanel } from "@/components/remote-sales/AiUsagePanel";
 import { HealthRedactionPanel } from "@/components/remote-sales/HealthRedactionPanel";
+import { CustomRedactionPanel } from "@/components/remote-sales/CustomRedactionPanel";
 import { ScoreVisibilityPanel } from "@/components/sales-coach/ScoreVisibilityPanel";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
@@ -46,6 +47,8 @@ const ACTION_WORDS: Record<string, string> = {
   "webhook.add": "Added a webhook",
   "webhook.off": "Turned off a webhook",
   "recording.orphan_purge": "Removed recordings no call or file pointed to",
+  "redaction.health_set": "Changed health-detail redaction",
+  "redaction.terms_set": "Changed the custom redaction terms",
 };
 // Actions the system takes on its own (actor_id null) — named as such, not as "someone no longer on the team".
 const SYSTEM_ACTIONS = new Set(["recording.orphan_purge"]);
@@ -294,6 +297,8 @@ export function ProtectionSettings() {
       <WebhooksPanel />
       {/* Health-detail redaction (0404, F33.4): off by default; a company admin switches it on. */}
       <HealthRedactionPanel />
+      {/* Custom redaction terms (0474, C-SEC-15): a company admin lists words removed from new transcript lines. */}
+      <CustomRedactionPanel />
       {/* 0337 (F33.8): admin phrases that hide calls from all but the rep and admins. */}
       <HidePhrasesPanel />
       {/* Who sees each scorecard's results (RSS Phase 11, 0401; Gong F15.12). */}

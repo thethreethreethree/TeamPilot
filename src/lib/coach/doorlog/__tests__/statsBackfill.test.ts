@@ -43,7 +43,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 vi.mock("@/lib/storage/assets", () => ({ downloadAssetBytes: async () => ({ ok: true, bytes: Buffer.from([1, 2, 3]), contentType: "audio/mp4" }) }));
 vi.mock("@/lib/coach/v5/stitchSessionAudio", () => ({ startsWithNewRecordingHeader: () => true, truncateAtSecondInitSegment: () => null }));
 vi.mock("@/lib/care/voice/elevenlabs", () => ({ transcribeSpeechTimed: vi.fn(async () => ({ text: h.sttText, words: h.words })) }));
-vi.mock("@/lib/coach/remote/redactionSettings", () => ({ healthRedactionForStorage: async () => false }));
+vi.mock("@/lib/coach/remote/redactionSettings", () => ({ redactionForStorage: async () => ({ health: false, terms: [] }) }));
 vi.mock("../analyze", () => ({
   analyzePitch: vi.fn(async () => ({ moments: { firstQuestion: 1, pitchStart: null, objections: [], closeAttempts: [], repSpeaker: "r" }, momentsNote: { rep: "named", given: 2, kept: 1, shape: "object" }, scores: { close: 1 } })),
 }));

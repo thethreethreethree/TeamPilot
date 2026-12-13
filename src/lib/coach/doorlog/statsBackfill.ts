@@ -4,7 +4,7 @@ import { transcribeSpeechTimed, type SttWord } from "@/lib/care/voice/elevenlabs
 import { downloadAssetBytes } from "@/lib/storage/assets";
 import { startsWithNewRecordingHeader, truncateAtSecondInitSegment } from "@/lib/coach/v5/stitchSessionAudio";
 import { transcriptTextForStorage } from "@/lib/coach/remote/redact";
-import { healthRedactionForStorage } from "@/lib/coach/remote/redactionSettings";
+import { redactionForStorage } from "@/lib/coach/remote/redactionSettings";
 import { transcriptHasSpeech } from "./speechPresence";
 import { analyzePitch } from "./analyze";
 import { linesFromWords, redactLines, fieldStats, type MomentsNote, type PitchLine } from "./pitchLines";
@@ -74,8 +74,8 @@ export async function backfillPitchStats(pitchId: string): Promise<BackfillResul
   }
   if (!transcriptHasSpeech(text)) return "no speech";
 
-  const health = await healthRedactionForStorage(sb, companyId);
-  const out = redactLines(linesFromWords(words), (t) => transcriptTextForStorage(t, { health }));
+  const policy = await redactionForStorage(sb, companyId);
+  const out = redactLines(linesFromWords(words), (t) => transcriptTextForStorage(t, policy));
   return out?.length ? out : "lines not storable";
   }
 

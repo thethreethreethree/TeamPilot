@@ -58,6 +58,8 @@ export const AUDIT_ACTIONS = [
   "call.share_revoke",
   "score.visibility_set",
   "redaction.health_set",
+  // Custom redaction terms (0474, C-SEC-15): an admin changed the list. The audit keeps how many, never the words.
+  "redaction.terms_set",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
