@@ -7,6 +7,7 @@ import { SkippedCalls } from "@/components/remote-sales/SkippedCalls";
 import { TeamUsage } from "@/components/remote-sales/TeamUsage";
 import { TeamCallStats } from "@/components/remote-sales/TeamCallStats";
 import { TeamCoverage } from "@/components/remote-sales/TeamCoverage";
+import { CoachingImpact } from "@/components/remote-sales/CoachingImpact";
 import { BriefTemplatesManager } from "@/components/remote-sales/BriefTemplatesManager";
 import { WeeklyRoutine } from "@/components/remote-sales/WeeklyRoutine";
 import { TeamPicker } from "@/components/remote-sales/TeamPicker";
@@ -54,6 +55,8 @@ export default function RemoteSalesCoachingPage() {
       <TeamCallStats team={scoped} />
       {/* What the team's calls cover (F10.11, 2026-11-25): share of calls per tracker and per topic. */}
       <TeamCoverage team={scoped} />
+      {/* C-ENAB-47: win rate in months each rep was coached vs months they weren't — beside, never proof of, cause. */}
+      <CoachingImpact team={scoped} />
       {/* Brief templates (F13.2, 2026-11-26): the questions a call should answer; run from a call's page. */}
       <BriefTemplatesManager />
       <section aria-label="Score disputes" id="score-disputes" className="scroll-mt-20">

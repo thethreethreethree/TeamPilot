@@ -1,0 +1,37 @@
+import { describe, it, expect } from "vitest";
+import { coachedMonths, coachingImpact, monthsBetween } from "../coachingImpact";
+
+/** C-ENAB-47: deals split by whether the rep was coached in the month they closed; a rate from 5 closed deals a side. */
+describe("coaching impact", () => {
+  it("months between, across a year end; none when the end is first", () => {
+    expect(monthsBetween("2026-11-20T00:00:00Z", "2027-01-02T00:00:00Z")).toEqual(["2026-11", "2026-12", "2027-01"]);
+    expect(monthsBetween("2026-12-05T00:00:00Z", "2026-12-06T00:00:00Z")).toEqual(["2026-12"]);
+    expect(monthsBetween("2026-12-05T00:00:00Z", "2026-11-06T00:00:00Z")).toEqual([]);
+  });
+  it("a plan covers created to ended (or now); a coached mark is its own month", () => {
+    const m = coachedMonths({
+      plans: [{ repId: "a", createdAt: "2026-09-10T00:00:00Z", endedAt: "2026-10-01T00:00:00Z" }, { repId: "b", createdAt: "2026-12-01T00:00:00Z", endedAt: null }],
+      coachedMarks: [{ repId: "a", at: "2026-06-15T00:00:00Z" }],
+      now: "2026-12-14T00:00:00Z",
+    });
+    expect([...m.get("a")!].sort()).toEqual(["2026-06", "2026-09", "2026-10"]);
+    expect([...m.get("b")!]).toEqual(["2026-12"]);
+  });
+  it("splits each rep's closed deals; a rate only from 5 a side; the team sums", () => {
+    const coached = new Map([["a", new Set(["2026-10"])]]);
+    const d = (repId: string, status: "won" | "lost", m: string) => ({ repId, status, closedAt: `${m}-15T00:00:00Z` });
+    const deals = [
+      ...["won", "won", "won", "won", "lost"].map((s) => d("a", s as "won" | "lost", "2026-10")),
+      ...["won", "lost", "lost"].map((s) => d("a", s as "won" | "lost", "2026-08")),
+      d("b", "won", "2026-10"),
+    ];
+    const out = coachingImpact(deals, coached);
+    const a = out.reps.find((r) => r.repId === "a")!;
+    expect(a.coached).toEqual({ won: 4, lost: 1, rate: 0.8 });
+    expect(a.notCoached).toEqual({ won: 1, lost: 2, rate: null });
+    expect(a.coachedMonths).toBe(1);
+    expect(out.reps.find((r) => r.repId === "b")!.notCoached).toEqual({ won: 1, lost: 0, rate: null });
+    expect(out.team.coached).toEqual({ won: 4, lost: 1, rate: 0.8 });
+    expect(out.team.notCoached).toEqual({ won: 2, lost: 2, rate: null });
+  });
+});
