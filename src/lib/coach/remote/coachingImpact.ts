@@ -65,3 +65,45 @@ export function coachingImpact(deals: Closed[], coached: Map<string, Set<string>
   const sum = (k: "cw" | "cl" | "nw" | "nl") => [...by.values()].reduce((n, t) => n + t[k], 0);
   return { team: { coached: side(sum("cw"), sum("cl")), notCoached: side(sum("nw"), sum("nl")) }, reps };
 }
+
+/**
+ * Practice and win rate (gap C-ENAB-38; Gong "the direct link between enablement programs and closed-won revenue").
+ * For each practice scenario, the reps who completed it — their first passing attempt, or their first attempt when the
+ * scenario has no pass mark — and their deals closed BEFORE that day against AFTER it. Each rep is measured against
+ * their own earlier deals, so a strong rep doesn't make the program look good. Same honesty as coachingImpact: a rate
+ * from MIN_CLOSED a side, and not proof of cause. Pure.
+ */
+export type Completion = { repId: string; scenarioId: string; at: string };
+export type ProgramImpact = { scenarioId: string; reps: number; before: Side; after: Side };
+
+/** The first completion per rep and scenario (attempts in any order). */
+export function firstCompletions(attempts: Array<{ repId: string; scenarioId: string; at: string; passed: boolean | null }>): Completion[] {
+  const first = new Map<string, Completion>();
+  for (const a of attempts) {
+    if (a.passed === false) continue;
+    const k = `${a.repId}|${a.scenarioId}`;
+    const cur = first.get(k);
+    if (!cur || a.at < cur.at) first.set(k, { repId: a.repId, scenarioId: a.scenarioId, at: a.at });
+  }
+  return [...first.values()];
+}
+
+export function programImpact(deals: Closed[], completions: Completion[]): ProgramImpact[] {
+  const byScenario = new Map<string, Completion[]>();
+  for (const c of completions) byScenario.set(c.scenarioId, [...(byScenario.get(c.scenarioId) ?? []), c]);
+  const dealsBy = new Map<string, Closed[]>();
+  for (const d of deals) dealsBy.set(d.repId, [...(dealsBy.get(d.repId) ?? []), d]);
+  const out: ProgramImpact[] = [];
+  for (const [scenarioId, cs] of byScenario) {
+    let bw = 0, bl = 0, aw = 0, al = 0;
+    for (const c of cs) {
+      for (const d of dealsBy.get(c.repId) ?? []) {
+        const after = d.closedAt >= c.at;
+        if (d.status === "won") after ? aw++ : bw++;
+        else after ? al++ : bl++;
+      }
+    }
+    out.push({ scenarioId, reps: cs.length, before: side(bw, bl), after: side(aw, al) });
+  }
+  return out.sort((a, b) => b.reps - a.reps || a.scenarioId.localeCompare(b.scenarioId));
+}

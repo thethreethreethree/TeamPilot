@@ -2,6 +2,7 @@
 
 import { TrainingManager } from "@/components/sales-coach/TrainingManager";
 import { CoachingPlans } from "@/components/sales-coach/CoachingPlans";
+import { TrainingImpact } from "@/components/sales-coach/TrainingImpact";
 import { AssignedPractice } from "@/components/sales-coach/AssignedPractice";
 import { AssignedCourses } from "@/components/sales-coach/AssignedCourses";
 import { CourseManager } from "@/components/sales-coach/CourseManager";
@@ -29,6 +30,8 @@ export default function RemoteSalesTrainingPage() {
       <ObjectionTracker />
       {isManager && <CourseManager />}
       {isManager && <TrainingManager />}
+      {/* C-ENAB-38: each scenario's completers, their win rate before vs after — beside, never proof of, cause. */}
+      {isManager && <TrainingImpact />}
       {/* RSS Phase 14b (0416; Gong F15.16): links on scorecard elements, shown on calls that miss them. */}
       {isManager && <ElementResourceManager />}
     </div>

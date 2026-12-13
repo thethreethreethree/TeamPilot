@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { coachedMonths, coachingImpact, monthsBetween } from "../coachingImpact";
+import { coachedMonths, coachingImpact, firstCompletions, monthsBetween, programImpact } from "../coachingImpact";
 
 /** C-ENAB-47: deals split by whether the rep was coached in the month they closed; a rate from 5 closed deals a side. */
 describe("coaching impact", () => {
@@ -33,5 +33,26 @@ describe("coaching impact", () => {
     expect(out.reps.find((r) => r.repId === "b")!.notCoached).toEqual({ won: 1, lost: 0, rate: null });
     expect(out.team.coached).toEqual({ won: 4, lost: 1, rate: 0.8 });
     expect(out.team.notCoached).toEqual({ won: 2, lost: 2, rate: null });
+  });
+});
+
+describe("practice and win rate", () => {
+  it("first completion per rep and scenario: a pass, or any attempt without a mark; a fail never counts", () => {
+    const out = firstCompletions([
+      { repId: "a", scenarioId: "s", at: "2026-10-05", passed: false },
+      { repId: "a", scenarioId: "s", at: "2026-10-09", passed: true },
+      { repId: "a", scenarioId: "s", at: "2026-10-07", passed: true },
+      { repId: "b", scenarioId: "t", at: "2026-09-01", passed: null },
+      { repId: "c", scenarioId: "s", at: "2026-09-01", passed: false },
+    ]);
+    expect(out).toEqual([{ repId: "a", scenarioId: "s", at: "2026-10-07" }, { repId: "b", scenarioId: "t", at: "2026-09-01" }]);
+  });
+  it("each completer's own deals before vs after; others' deals never count", () => {
+    const d = (repId: string, status: "won" | "lost", closedAt: string) => ({ repId, status, closedAt });
+    const out = programImpact(
+      [d("a", "lost", "2026-09-01"), d("a", "won", "2026-11-01"), d("a", "won", "2026-11-02"), d("z", "won", "2026-11-03")],
+      [{ repId: "a", scenarioId: "s", at: "2026-10-07" }],
+    );
+    expect(out).toEqual([{ scenarioId: "s", reps: 1, before: { won: 0, lost: 1, rate: null }, after: { won: 2, lost: 0, rate: null } }]);
   });
 });
