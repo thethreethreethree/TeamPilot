@@ -238,6 +238,43 @@ export function coverage(
   return { ratio: open / remaining, open, remaining, reached: false, unpriced, omitted };
 }
 
+/** The order a deal is counted toward the target: what its rep already stands behind first. No category sorts after Pipeline. */
+const PATH_ORDER: Record<string, number> = { commit: 0, best_case: 1, pipeline: 2 };
+
+/**
+ * Path to target (Gong "Revenue Insights: deals to hit target"; gap C-FCST-18): which open deals closing in the quarter
+ * would cover what is still needed (target − closed won) — the deals coverage() counts, in the order their reps stand
+ * behind them (Commit, Best case, Pipeline, no category), then by close date, then the larger first. `deals` are taken
+ * until their sum meets the gap; `short` is what is left if every one of them were won. Omitted and unpriced deals are
+ * never counted (as coverage()). Null without a target, after the quarter, or once closed won meets the target. A
+ * person's amount is their share of each deal. Pure.
+ */
+export function pathToTarget<T extends FDeal>(
+  deals: T[],
+  categories: Record<string, string>,
+  period: string,
+  target: number | null,
+  today: string,
+  userId?: string,
+): { remaining: number; deals: Array<{ deal: T; amount: number; category: string | null }>; short: number; outOf: number } | null {
+  const c = coverage(deals, categories, period, target, today, userId);
+  if (!c || c.reached) return null;
+  const r = periodRange(period);
+  const share = (d: FDeal) => (userId ? shareOf(d, userId) : 1);
+  const open = deals
+    .filter((d) => d.status === "open" && inPeriod(d.closeDate, r) && share(d) > 0 && d.amount !== null && !(d.id && categories[d.id] === "omitted"))
+    .map((d) => ({ deal: d, amount: (d.amount as number) * share(d), category: (d.id && categories[d.id]) || null }))
+    .sort((a, b) => (PATH_ORDER[a.category ?? ""] ?? 3) - (PATH_ORDER[b.category ?? ""] ?? 3) || String(a.deal.closeDate).localeCompare(String(b.deal.closeDate)) || b.amount - a.amount);
+  const picked: typeof open = [];
+  let sum = 0;
+  for (const o of open) {
+    if (sum >= c.remaining) break;
+    picked.push(o);
+    sum += o.amount;
+  }
+  return { remaining: c.remaining, deals: picked, short: Math.max(0, c.remaining - sum), outOf: open.length };
+}
+
 /**
  * Pipeline created (Gong deals dashboard "pipeline created"; gap C-DASH-05): the deals opened in the quarter — whatever
  * became of them since (still open, won or lost) — and what they were worth. A person's amount is their share of each
