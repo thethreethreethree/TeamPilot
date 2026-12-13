@@ -495,3 +495,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ACCT-17 activity timeline filters: by person (the calls a contact was linked to) and by date range, beside the kind and deal filters and the account call search | PARTIAL | BUILT | cd58ed04d |
 | C-DEAL-60 champion health (champion quiet warning) | PARTIAL | BUILT (a quiet champion; identifying new champions from engagement still not built) | 137437465 |
 | C-ENAB-17 role-play interaction stats (talk share, questions, longest turn) on the practice review | PARTIAL | BUILT (per-criterion rubric scoring of practice still not built) | eb19f45 |
+| C-ENG-44 contact panel: the contact page shows their flows and the current step of each as the to-do, beside deals, timeline and notes | PARTIAL | BUILT | e5bb910 |
