@@ -75,6 +75,8 @@ const LANE_FILL = { rep: "bg-ember-400", customer: "bg-emerald-500", unknown: "b
 const SPEED_ON = "bg-ember-400 text-ink-950";
 const SPEED_OFF = "text-muted hover:text-primary";
 
+/** Automatic asks for a call's silenced copy before the panel stops and offers Try again. */
+const MAX_COPY_ASKS = 2;
 const mmss = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -96,7 +98,8 @@ export function RemoteCallPanel({
   const [wire, setWire] = useState<Wire | null>(null);
   // Bumped to read the stats again: after the silenced copy is made, and after a trim changes which copy applies.
   const [statsRead, setStatsRead] = useState(0);
-  const [copyState, setCopyState] = useState<"idle" | "making" | "failed">("idle");
+  // "made": the server answered that the copy exists; wait for the stats read it triggered before asking again.
+  const [copyState, setCopyState] = useState<"idle" | "making" | "made" | "failed">("idle");
   // C-CI-72: the company's own norms beside the rep's — team and top performers, unnamed (team-norms route).
   const [norms, setNorms] = useState<{ team: Partial<Record<string, number | null>> | null; top: Partial<Record<string, number | null>> | null } | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
@@ -194,22 +197,45 @@ export function RemoteCallPanel({
   // A call with trims plays only its silenced copy (review 2026-12-13); when the server says it isn't made yet, ask for
   // it once, then read the stats again for its link.
   const preparing = !!(wire && "audioPreparing" in wire && wire.audioPreparing);
+  // Review 2026-12-13: the request's result must not hang on this effect's cleanup — setting "making" re-runs the effect,
+  // and a cleanup flag dropped every answer, leaving "Preparing…" up for good. The request is guarded by a ref instead,
+  // its answer is applied unless the panel is gone (the panel is keyed by call, so a new call is a new panel), and the
+  // automatic asks are capped: a copy made but still reported as preparing says so rather than asking forever.
+  const asking = useRef(false);
+  const asks = useRef(0);
+  const mounted = useRef(true);
   useEffect(() => {
-    if (!preparing || copyState !== "idle") return;
-    let live = true;
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!preparing || copyState !== "idle" || asking.current) return;
+    if (asks.current >= MAX_COPY_ASKS) {
+      setCopyState("failed");
+      return;
+    }
+    asking.current = true;
+    asks.current += 1;
     setCopyState("making");
     fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/trimmed-audio`, { method: "POST" })
       .then((r) => {
-        if (!live) return;
+        asking.current = false;
+        if (!mounted.current) return;
         if (!r.ok) return setCopyState("failed");
-        setCopyState("idle");
+        setCopyState("made");
         setStatsRead((n) => n + 1);
       })
-      .catch(() => live && setCopyState("failed"));
-    return () => {
-      live = false;
-    };
+      .catch(() => {
+        asking.current = false;
+        if (mounted.current) setCopyState("failed");
+      });
   }, [preparing, copyState, sessionId]);
+  // The stats read after a made copy has landed: if it still says preparing, the next ask may go (capped above).
+  useEffect(() => {
+    setCopyState((c) => (c === "made" ? "idle" : c));
+  }, [wire]);
 
   // C-CI-100: the objections on this call (the tracker's own rows), full page only. null = not loaded or failed.
   const [objections, setObjections] = useState<{ state: "not_read" | "unusable" | "read"; items: Array<{ type: string; label: string; handled: boolean; atMs: number | null }> } | null>(null);
@@ -372,7 +398,7 @@ export function RemoteCallPanel({
               ? (
                 <>
                   Couldn&apos;t prepare the recording without its cut sections.{" "}
-                  <button type="button" onClick={() => setCopyState("idle")} className="font-semibold text-primary hover:underline">Try again</button>
+                  <button type="button" onClick={() => { asks.current = 0; setCopyState("idle"); }} className="font-semibold text-primary hover:underline">Try again</button>
                 </>
               )
               : "Preparing the recording without its cut sections — this takes a moment for a long call."}

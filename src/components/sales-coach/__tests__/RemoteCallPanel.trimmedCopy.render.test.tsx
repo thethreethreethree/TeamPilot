@@ -22,14 +22,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function serve(opts: { copyOk: boolean }) {
+function serve(opts: { copyOk: boolean; slowMs?: number; neverReady?: boolean }) {
   let made = false;
   const posts: string[] = [];
   vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string }) => {
     if (init?.method === "POST" && url.endsWith("/trimmed-audio")) {
       posts.push(url);
-      if (opts.copyOk) made = true;
-      return Promise.resolve({ ok: opts.copyOk, json: () => Promise.resolve(opts.copyOk ? { ready: true } : { error: "x" }) });
+      const answer = () => {
+        if (opts.copyOk && !opts.neverReady) made = true;
+        return { ok: opts.copyOk, json: () => Promise.resolve(opts.copyOk ? { ready: true } : { error: "x" }) };
+      };
+      // Review 2026-12-13: a real copy takes seconds; an answer that arrives after React re-renders must still land.
+      return opts.slowMs ? new Promise((res) => setTimeout(() => res(answer()), opts.slowMs)) : Promise.resolve(answer());
     }
     const body = url.endsWith("/stats")
       ? { ...WIRE, audioUrl: made ? "https://example.test/trimmed.mp3" : null, audioPreparing: !made, audioUnchecked: false }
@@ -46,6 +50,19 @@ describe("RemoteCallPanel — silenced copy", () => {
     await waitFor(() => expect(container.querySelector("audio")?.getAttribute("src")).toBe("https://example.test/trimmed.mp3"));
     expect(posts).toEqual(["/api/coach/remote/s1/trimmed-audio"]);
     expect(container.querySelector("audio")?.getAttribute("controlslist")).toBe("nodownload");
+  });
+  it("a slow copy still lands: the player appears when the answer comes back after re-renders (review 2026-12-13)", async () => {
+    const posts = serve({ copyOk: true, slowMs: 60 });
+    const { container } = render(<RemoteCallPanel sessionId="s1" />);
+    expect(await screen.findByText(/Preparing the recording without its cut sections/)).toBeTruthy();
+    await waitFor(() => expect(container.querySelector("audio")?.getAttribute("src")).toBe("https://example.test/trimmed.mp3"), { timeout: 2000 });
+    expect(posts).toHaveLength(1);
+  });
+  it("a copy made but still reported as preparing stops after two asks and offers Try again", async () => {
+    const posts = serve({ copyOk: true, neverReady: true, slowMs: 10 });
+    render(<RemoteCallPanel sessionId="s1" />);
+    expect(await screen.findByRole("button", { name: "Try again" }, { timeout: 2000 })).toBeTruthy();
+    expect(posts).toHaveLength(2);
   });
   it("a failed copy plays nothing and offers Try again, which asks again", async () => {
     const posts = serve({ copyOk: false });
