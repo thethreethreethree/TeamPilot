@@ -6,6 +6,7 @@ import { Loader2, Phone, Video } from "lucide-react";
 import { OutcomeBadge } from "@/components/sales-coach/OutcomeBadge";
 import { StageChips } from "@/components/sales-coach/StageChips";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
+import { UpcomingCalls } from "./UpcomingCalls";
 
 /**
  * The list of phone and video calls (moved out of RemoteCallsHome, founder edits 2026-11-30, E5): in Macro Mode it is
@@ -27,7 +28,7 @@ export type CallRow = {
 
 const mmss = (s: number | null) => (s == null ? "—" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
 
-export function RemoteCallsList({ heading = "Calls", onRows, tiles = false }: { heading?: string; onRows?: (rows: CallRow[]) => void; tiles?: boolean }) {
+export function RemoteCallsList({ heading = "Calls", onRows, tiles = false, upcoming = false }: { heading?: string; onRows?: (rows: CallRow[]) => void; tiles?: boolean; upcoming?: boolean }) {
   const [rows, setRows] = useState<CallRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [isManager, setIsManager] = useState(false);
@@ -72,6 +73,8 @@ export function RemoteCallsList({ heading = "Calls", onRows, tiles = false }: { 
           ))}
         </section>
       )}
+      {/* C-CI-87: booked calls above the recorded ones; waits for the list so a manager reads the team's, not their own. */}
+      {upcoming && (rows !== null || failed) && <UpcomingCalls team={isManager} />}
       <section aria-label="Remote calls">
         <h2 className="mb-2 text-sm font-semibold text-primary">{heading}</h2>
         {failed ? (
