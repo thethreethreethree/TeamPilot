@@ -211,6 +211,22 @@ export function RemoteCallPanel({
     };
   }, [preparing, copyState, sessionId]);
 
+  // C-CI-100: the objections on this call (the tracker's own rows), full page only. null = not loaded or failed.
+  const [objections, setObjections] = useState<{ state: "not_read" | "unusable" | "read"; items: Array<{ type: string; label: string; handled: boolean; atMs: number | null }> } | null>(null);
+  useEffect(() => {
+    if (simple) return;
+    let live = true;
+    fetch(`/api/coach/remote/${sessionId}/objections`, { cache: "no-store" })
+      .then(async (r) => (r.ok ? await r.json() : null))
+      .then((j) => {
+        if (live && j && Array.isArray(j.items)) setObjections(j);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [simple, sessionId]);
+
   useEffect(() => {
     if (simple) return;
     let live = true;
@@ -676,6 +692,34 @@ export function RemoteCallPanel({
       )}
       {wire.questions && wire.questions.length > 0 && <QuestionList title="Questions asked by the rep" items={wire.questions} playable={!!wire.audioUrl} seek={seek} />}
       {wire.customerQuestions && wire.customerQuestions.length > 0 && <QuestionList title="Questions asked by the customer" items={wire.customerQuestions} playable={!!wire.audioUrl} seek={seek} />}
+      {objections?.state === "read" && objections.items.length > 0 && (
+        <details className="rounded-lg border border-default bg-base p-2 text-xs">
+          <summary className="cursor-pointer text-secondary hover:text-primary">
+            Objections on this call ({objections.items.length}, {objections.items.filter((o) => !o.handled).length} not handled)
+          </summary>
+          <ul className="mt-1 space-y-0.5">
+            {objections.items.map((o, i) => {
+              const body = (
+                <>
+                  <span className="mr-1.5 tabular-nums text-muted">{o.atMs == null ? "—" : mmss(o.atMs)}</span>
+                  {o.label}
+                  <span className={`ml-1.5 rounded-full px-1.5 text-[10px] ${o.handled ? "bg-emerald-500/10 text-emerald-600" : "bg-rose-500/10 text-rose-600"}`}>{o.handled ? "handled" : "not handled"}</span>
+                </>
+              );
+              return (
+                <li key={`${o.type}-${i}`}>
+                  {wire.audioUrl && o.atMs != null ? (
+                    <button type="button" onClick={() => seek(o.atMs! / 1000)} className="text-left text-secondary hover:text-primary" title="Play from here">{body}</button>
+                  ) : (
+                    <span className="text-secondary">{body}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-1 text-[11px] text-muted">Read by the coach from the transcript; the Objections page shows them across calls.</p>
+        </details>
+      )}
       {wire.fillers && wire.fillers.total > 0 && (
         <details className="rounded-lg border border-default bg-base p-2 text-xs">
           <summary className="cursor-pointer text-secondary hover:text-primary">

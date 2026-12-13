@@ -172,3 +172,21 @@ describe("RemoteCallPanel — trims are a privacy promise (fails closed)", () =>
     expect(screen.queryByText(/won't play until it can/)).toBeNull();
   });
 });
+
+describe("RemoteCallPanel — objections on the call (C-CI-100)", () => {
+  const OBJ = { state: "read", items: [{ type: "price", label: "Price", handled: false, atMs: 65_000 }, { type: "timing", label: "Timing", handled: true, atMs: null }] };
+  const serve = (stats: unknown) => vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(url.endsWith("/stats") ? stats : url.endsWith("/objections") ? OBJ : { trims: [] }) })));
+  it("lists each objection with handled or not; a timed one plays from its moment", async () => {
+    serve(WIRE);
+    render(<RemoteCallPanel sessionId="s1" />);
+    expect(await screen.findByText("Objections on this call (2, 1 not handled)")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Price/ }).textContent).toContain("1:05");
+    expect(screen.queryByRole("button", { name: /Timing/ })).toBeNull(); // no time: text, not a dead button
+  });
+  it("not in Macro Mode", async () => {
+    serve(WIRE);
+    render(<RemoteCallPanel sessionId="s1" simple />);
+    await screen.findByRole("button", { name: "Back 15 seconds" });
+    expect(screen.queryByText(/Objections on this call/)).toBeNull();
+  });
+});

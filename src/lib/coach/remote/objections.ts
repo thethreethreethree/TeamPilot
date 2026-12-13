@@ -84,6 +84,32 @@ export type ObjectionRow = { session_id: string; rep_id: string; transcript_vers
 export type ReadRow = { session_id: string; transcript_version: number; status: string };
 
 /**
+ * Which objection rows count (the ONE rule; the tracker and the call page both read it): each call's newest read version,
+ * only when that read is 'read' (an 'unusable' read counts as not read), each (call, version, type, line) once whatever
+ * duplicates a past race left (0422), known types only. Pure.
+ */
+export function currentObjections(reads: ReadRow[], objections: ObjectionRow[]): { newest: Map<string, ReadRow>; usable: Map<string, ReadRow>; rows: ObjectionRow[] } {
+  const newest = new Map<string, ReadRow>();
+  for (const r of reads) {
+    const had = newest.get(r.session_id);
+    if (!had || r.transcript_version > had.transcript_version) newest.set(r.session_id, r);
+  }
+  const usable = new Map([...newest].filter(([, r]) => r.status === "read"));
+  const once = new Set<string>();
+  const rows: ObjectionRow[] = [];
+  for (const o of objections) {
+    const k = `${o.session_id}|${o.transcript_version}|${o.category}|${o.seq}`;
+    if (once.has(k)) continue;
+    once.add(k);
+    const r = usable.get(o.session_id);
+    if (!r || o.transcript_version !== r.transcript_version) continue;
+    if (!(OBJECTION_TYPES as readonly string[]).includes(o.category)) continue;
+    rows.push(o);
+  }
+  return { newest, usable, rows };
+}
+
+/**
  * The tracker: per type, how many calls it came up on, how many times, how many handled, the handled rate — weakest first
  * (lowest handled rate, then most raised), so the top rows are what to work on. Counts only each call's newest read
  * version; a call read as 'unusable' is counted as not read. `examples`: up to 5 times it wasn't handled, newest calls
@@ -98,21 +124,9 @@ export function objectionSummary(
   callsUnusable: number;
   types: Array<{ type: ObjectionType; label: string; calls: number; raised: number; handled: number; rate: number | null; examples: Array<{ sessionId: string; seq: number }> }>;
 } {
-  const newest = new Map<string, ReadRow>();
-  for (const r of reads) {
-    const had = newest.get(r.session_id);
-    if (!had || r.transcript_version > had.transcript_version) newest.set(r.session_id, r);
-  }
-  const usable = new Map([...newest].filter(([, r]) => r.status === "read"));
+  const { newest, usable, rows } = currentObjections(reads, objections);
   const agg = new Map<ObjectionType, { calls: Set<string>; raised: number; handled: number; misses: Array<{ sessionId: string; seq: number }> }>();
-  const once = new Set<string>(); // each (call, version, type, line) once, whatever duplicates a past race left (0422)
-  for (const o of objections) {
-    const k = `${o.session_id}|${o.transcript_version}|${o.category}|${o.seq}`;
-    if (once.has(k)) continue;
-    once.add(k);
-    const r = usable.get(o.session_id);
-    if (!r || o.transcript_version !== r.transcript_version) continue;
-    if (!(OBJECTION_TYPES as readonly string[]).includes(o.category)) continue;
+  for (const o of rows) {
     const t = o.category as ObjectionType;
     const a = agg.get(t) ?? { calls: new Set<string>(), raised: 0, handled: 0, misses: [] };
     a.calls.add(o.session_id);
