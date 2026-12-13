@@ -529,3 +529,5 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-AI-14 deal rescue: an open deal with a warning an email can answer shows Win it back, a re-engagement email drafted from its newest calls around its own warnings, nothing sent | PARTIAL | BUILT (drafted on request in the deal, not by the nightly agent) | 7e1d43003 |
 | C-AI-16 Ask context filters: call search filters by the call deal status (open, won, lost), so Ask over the results reads only those calls | PARTIAL | BUILT (status, not stage names) | c13c30b5c |
 | C-AI-35 Portfolio Ask with account filters: the Accounts Ask reads only the accounts the renewal due, won value and churned filters leave on screen | PARTIAL | BUILT (account filters; no industry segment in the model) | 416260a92 |
+| C-AI-61 Copy AI answer: call, deal, account, search, library, contact, pipeline and accounts Ask answers have Copy, with citations as call times or names | PARTIAL | BUILT | 204be772f |
+| C-AI-40 Ask Anything time window: deal and account Ask offer Calls from all time, 30 days, 90 days or 12 months | PARTIAL | BUILT (scope stays fixed by where you ask) | 204be772f |
