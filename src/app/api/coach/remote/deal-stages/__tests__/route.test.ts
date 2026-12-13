@@ -53,6 +53,13 @@ describe("deal stages", () => {
     const long = "x".repeat(60);
     expect((await post({ stages: [{ id: `name:${long}`, name: long, kind: "open" }] })).status).toBe(200);
   });
+  // 0482 (C-DEAL-77): a stage's checklist is tracker ids; anything else is refused before the database.
+  it("a checklist of tracker ids is saved with its stage; a non-id is a 400", async () => {
+    const T = "22222222-2222-4222-8222-222222222222";
+    expect((await post({ stages: [{ name: "Contract", kind: "open", requires: [T] }] })).status).toBe(200);
+    expect((st.rows[0] as { stages: Array<{ requires?: string[] }> }).stages[0]!.requires).toEqual([T]);
+    expect((await post({ stages: [{ name: "Contract", kind: "open", requires: ["budget"] }] })).status).toBe(400);
+  });
   it("GET gives every stage its id: its own, or a stage saved before ids is known by its name", async () => {
     st.read = { data: { stages: [{ name: " Discovery ", kind: "open" }, { id: "s_1", name: "Proposal", kind: "open" }], created_at: "2026-12-06" }, error: null };
     const j = (await (await GET(new NextRequest("http://x/api"))).json()) as { stages: Array<{ id: string }> };

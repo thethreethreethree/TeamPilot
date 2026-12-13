@@ -2,6 +2,7 @@ import { dealTypeOf } from "@/lib/coach/remote/revenue/dealType";
 import { optedOutContacts } from "@/lib/coach/remote/engage/optOut";
 import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -262,6 +263,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     const fieldBefore = watchedField ? await db.from("remote_prospects_current").select(watchedField).eq("id", pid).maybeSingle() : null;
     const { error } = await db.from("remote_prospect_events").insert({ prospect_id: pid, company_id: p.company_id, kind: body.kind, value, actor_id: ctx.userId });
     if (error) {
+      // 0482 (C-DEAL-77): the database refused the move — the stage's checklist isn't met. Its verdict is consumed, never
+      // re-derived (§2.2); the open items it names are said in words.
+      if (error.code === "RSG77") return NextResponse.json(await checklistRefusal(db, (value as { label?: string }).label ?? "this stage", error.details), { status: 409 });
       console.error(`[prospect] event failed id=${pid}: ${error.message}`);
       return NextResponse.json({ error: "Couldn't save that change." }, { status: 500 });
     }
@@ -375,4 +379,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     return NextResponse.json({ error: "The task was created but couldn't be attached to this prospect.", taskId: String(task.id) }, { status: 500 });
   }
   return NextResponse.json({ ok: true, taskId: String(task.id) });
+}
+
+/** 0482: the words for a refused stage move — the tracker names the database said are still open (ids it named). */
+async function checklistRefusal(db: SupabaseClient, label: string, details: string | null | undefined): Promise<{ error: string; missing: string[] }> {
+  const ids = String(details ?? "").split(",").map((x) => x.trim()).filter((x) => UUID.test(x));
+  let names: string[] = [];
+  if (ids.length) {
+    const { data } = await db.from("keyword_trackers").select("id, name").in("id", ids);
+    names = ((data ?? []) as Array<{ name: string }>).map((t) => t.name).sort((a, b) => a.localeCompare(b));
+  }
+  const list = names.length ? names.join(", ") : "its checklist";
+  return { error: `Before ${label}, this must be heard on one of the deal's calls: ${list}. A manager can change the checklist in the stage list.`, missing: names };
 }

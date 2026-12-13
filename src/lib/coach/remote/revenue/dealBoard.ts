@@ -10,7 +10,7 @@ import { recentTouches } from "./dealActivity";
  */
 export type StageKind = "open" | "won" | "lost";
 /** `id` (0446): kept across renames, so a renamed stage keeps its deals. */
-export type Stage = { name: string; kind: StageKind; stall_days?: number | null; id?: string };
+export type Stage = { name: string; kind: StageKind; stall_days?: number | null; id?: string; /** 0482 (C-DEAL-77): trackers that must be heard on a deal's calls before it moves into this stage. */ requires?: string[] };
 
 export type BoardDeal = {
   id: string;

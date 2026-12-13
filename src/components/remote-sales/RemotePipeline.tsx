@@ -2,6 +2,7 @@
 
 import { DealOdds } from "./DealOdds";
 import { RenewalDraft } from "./RenewalDraft";
+import { StageChecklist } from "./StageChecklist";
 import { DEAL_TYPES, DEAL_TYPE_WORD, type DealType } from "@/lib/coach/remote/revenue/dealType";
 import { useWarningSince, SinceLine } from "./WarningSince";
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -922,6 +923,8 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
       )}
       {/* 0479 (C-ACCT-08): the renewal email, drafted from the deal's calls; the bell's renewal alert lands here. */}
       {!simple && !d.readOnly && d.prospect.status === "open" && d.dealType === "renewal" && <RenewalDraft dealId={id} closeDate={d.prospect.close_date ?? null} contacts={d.contacts ?? []} />}
+      {/* 0482 (C-DEAL-77): what each gated stage still needs heard before the deal can move into it. */}
+      {!simple && d.prospect.status === "open" && <StageChecklist dealId={id} currentStage={d.prospect.stage_label ?? null} version={`${d.prospect.stage_label ?? ""}|${d.calls.length}`} />}
       {!simple && d.prospect.status === "open" && d.prospect.stage_label && <StagePractice key={d.prospect.stage_label} prospectId={id} />}
       </>)}
 

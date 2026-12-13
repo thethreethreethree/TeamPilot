@@ -1078,6 +1078,52 @@ async function run() {
     })
   );
 
+  // C-DEAL-77: a stage's checklist of trackers gates a person's move into it; the database decides.
+  results.push(
+    await claim(c, "0482: a person moves a deal into a gated stage only once its trackers were heard", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000004${n}`;
+      const [C, REP, T1, T2, T3, S1, P, P2] = ["c1", "a1", "f1", "f2", "f3", "d1", "b1", "b2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0482 Co')`);
+      await c.query(`insert into auth.users (id) values ('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${REP}','${C}','Member','staff','active')`);
+      await c.query(`insert into keyword_trackers (id, company_id, created_by, name, phrases, active, draft) values
+        ('${T1}','${C}','${REP}','Anyone else','{anyone else}',true,false),
+        ('${T2}','${C}','${REP}','Switched off','{x}',false,false),
+        ('${T3}','${C}','${REP}','Draft','{y}',true,true)`);
+      const stages = JSON.stringify([{ id: "s1", name: "Discovery", kind: "open" }, { id: "s2", name: "Contract", kind: "open", requires: [T1, T2, T3] }]);
+      await c.query(`insert into deal_stage_lists (company_id, stages, actor_id) values ('${C}','${stages}','${REP}')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${REP}','${REP}'),('${P2}','${C}','${REP}','${REP}')`);
+      await c.query(`insert into remote_prospect_events (prospect_id, company_id, kind, value, actor_id) values
+        ('${P}','${C}','stage','{"status":"open","label":"Discovery"}','${REP}'),('${P2}','${C}','stage','{"status":"open","label":"Discovery"}','${REP}')`);
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at) values ('${S1}','${C}','${REP}','phone','2026-12-10T10:00:00Z')`);
+      await c.query(`insert into remote_prospect_calls (prospect_id, session_id, company_id, linked_by) values ('${P}','${S1}','${C}','${REP}')`);
+      // The call was re-transcribed: version 2 is current. "Anyone else" was heard only on version 1.
+      await c.query(`insert into session_interaction_stats (session_id, company_id, rep_id, transcript_version, estimated, longest_rep_monologue_ms, longest_customer_story_ms) values
+        ('${S1}','${C}','${REP}',1,false,0,0),('${S1}','${C}','${REP}',2,false,0,0)`);
+      await c.query(`insert into tracker_hits (tracker_id, session_id, company_id, rep_id, seq, speaker, matched, transcript_version) values ('${T1}','${S1}','${C}','${REP}',1,'rep','anyone else',1)`);
+      await c.query(`set local session_replication_role = origin`);
+      const code = async (sql) => {
+        await c.query("savepoint g");
+        try { await c.query(sql); await c.query("release savepoint g"); return null; } catch (e) { await c.query("rollback to savepoint g"); return e.code ?? "error"; }
+      };
+      // The list check: a checklist must be tracker ids.
+      must((await code(`insert into deal_stage_lists (company_id, stages, actor_id) values ('${C}','[{"name":"A","kind":"open","requires":["budget"]}]','${REP}')`)) !== null, "a checklist of non-ids was accepted");
+      const missing = (await c.query(`select rss_stage_missing('${P}','Contract') m`)).rows[0].m;
+      must(JSON.stringify(missing) === JSON.stringify([T1]), `missing should be only the live tracker heard on an old version: ${JSON.stringify(missing)}`);
+      const move = (pid) => `insert into remote_prospect_events (prospect_id, company_id, kind, value, actor_id) values ('${pid}','${C}','stage','{"status":"open","label":"contract"}','${REP}')`;
+      await c.query(`set local "request.jwt.claim.sub" = '${REP}'`);
+      must((await code(move(P))) === "RSG77", "a person moved a deal into Contract with its checklist unmet");
+      must((await code(`insert into remote_prospect_events (prospect_id, company_id, kind, value, actor_id) values ('${P}','${C}','stage','{"status":"open","label":"Discovery"}','${REP}')`)) === null, "saving the stage the deal is already in was refused");
+      await c.query(`set local "request.jwt.claim.sub" = ''`);
+      must((await code(move(P2))) === null, "a write with no person (a sync) was refused");
+      await c.query(`insert into tracker_hits (tracker_id, session_id, company_id, rep_id, seq, speaker, matched, transcript_version) values ('${T1}','${S1}','${C}','${REP}',1,'rep','anyone else',2)`);
+      await c.query(`set local "request.jwt.claim.sub" = '${REP}'`);
+      must((await code(move(P))) === null, "the move was refused after the tracker was heard on the current transcript");
+      await c.query(`set local "request.jwt.claim.sub" = ''`);
+    })
+  );
+
   // C-ENG-50: the "is back" bell alert is a known type, and one deal and contact tells each person once.
   results.push(
     await claim(c, "0481: deal_back is accepted once per person, deal and contact", async () => {

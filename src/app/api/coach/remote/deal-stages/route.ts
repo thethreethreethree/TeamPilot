@@ -11,7 +11,7 @@ import { withNewStageIds, withStageIds } from "@/lib/coach/remote/revenue/stageI
 /**
  * /api/coach/remote/deal-stages — the company's deal stages (revenue Phase 2, 0371; Gong F20.1 tabs).
  *   GET → { stages: [{ name, kind }] | null } — null when the company has no list yet (stage names stay free text).
- *   POST { stages } → a new list (the whole list, one row, §3.1). Admins and Sales Coach managers only: 0371's insert
+ *   POST { stages } → a new list (each stage may carry `requires`, tracker ids — 0482's checklist gate) (the whole list, one row, §3.1). Admins and Sales Coach managers only: 0371's insert
  *        policy (is_sales_coach_manager) is the gate, and its CHECK (rss_valid_stage_list) is the one rule for a valid
  *        list (1–20 stages, names once, at least one open) — this route does not re-derive it (§2.2).
  * 0446: every stage has an id, so renaming a stage keeps its deals in it. GET gives each stage its id (a stage saved
@@ -25,6 +25,8 @@ const Body = z.object({
     id: z.string().trim().min(1).max(80).optional(), // 0448: "name:" + a 60-character name fits
     // 0372: how many days a deal may sit in this stage before it counts as stalled (optional).
     stall_days: z.number().int().min(1).max(365).nullable().optional(),
+    // 0482 (C-DEAL-77): trackers that must be heard on a deal's calls before a person moves it into this stage.
+    requires: z.array(z.string().uuid()).max(10).optional(),
   })).min(1).max(20),
 });
 

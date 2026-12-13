@@ -631,11 +631,28 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
   const [rows, setRows] = useState<Stage[]>(stages?.length ? stages : [{ name: "Discovery", kind: "open" }, { name: "Proposal", kind: "open" }, { name: "Closed Won", kind: "won" }, { name: "Closed Lost", kind: "lost" }]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // 0482 (C-DEAL-77): the trackers a stage's checklist can require — switched on and not drafts (the gate ignores others).
+  const [trackers, setTrackers] = useState<Array<{ id: string; name: string }> | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/coach/remote/trackers", { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const j = (await r.json()) as { trackers?: Array<{ id: string; name: string; active: boolean; draft?: boolean | null }> };
+        if (live) setTrackers((j.trackers ?? []).filter((t) => t.active && !t.draft).map((t) => ({ id: t.id, name: t.name })));
+      })
+      .catch(() => live && setTrackers([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const trackerName = (id: string) => trackers?.find((t) => t.id === id)?.name ?? "A tracker that is off";
+  const setRequires = (i: number, next: string[]) => setRows((cur) => cur.map((x, k) => (k === i ? { ...x, requires: next } : x)));
   const save = async () => {
     setBusy(true);
     setErr(null);
     try {
-      const r = await fetch("/api/coach/remote/deal-stages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stages: rows.map((x) => ({ name: x.name.trim(), kind: x.kind, ...(x.id ? { id: x.id } : {}), ...(x.kind === "open" && x.stall_days ? { stall_days: x.stall_days } : {}) })) }) });
+      const r = await fetch("/api/coach/remote/deal-stages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stages: rows.map((x) => ({ name: x.name.trim(), kind: x.kind, ...(x.id ? { id: x.id } : {}), ...(x.kind === "open" && x.stall_days ? { stall_days: x.stall_days } : {}), ...(x.requires?.length ? { requires: x.requires } : {}) })) }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the stages.");
       onSaved();
@@ -655,7 +672,7 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
   return (
     <div className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
       <p className="font-semibold text-primary">Your company&apos;s deal stages</p>
-      <p className="text-secondary">In the order a deal moves through them. Everyone picks from this list on a deal. Renaming a stage keeps its deals in it; a removed stage&apos;s name stays on its deals as it was. A limit on an open stage flags a deal that sits there longer (leave it empty for no limit).</p>
+      <p className="text-secondary">In the order a deal moves through them. Everyone picks from this list on a deal. Renaming a stage keeps its deals in it; a removed stage&apos;s name stays on its deals as it was. A limit on an open stage flags a deal that sits there longer (leave it empty for no limit). A checklist names trackers that must be heard on a deal&apos;s calls before anyone can move it into that stage.</p>
       <ol className="space-y-1">
         {rows.map((s, i) => (
           <li key={i} className="flex flex-wrap items-center gap-2">
@@ -680,6 +697,27 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
                 />
                 days
               </label>
+            )}
+            {trackers && trackers.length > 0 && (
+              <span className="flex flex-wrap items-center gap-1 text-[11px] text-secondary">
+                {(s.requires ?? []).map((t) => (
+                  <span key={t} className="inline-flex items-center gap-1 rounded-full bg-base px-1.5 py-0.5">
+                    {trackerName(t)}
+                    <button type="button" aria-label={`Stop requiring ${trackerName(t)} for stage ${i + 1}`} onClick={() => setRequires(i, (s.requires ?? []).filter((x) => x !== t))} className="text-muted hover:text-primary">×</button>
+                  </span>
+                ))}
+                {(s.requires ?? []).length < 10 && (
+                  <select
+                    value=""
+                    aria-label={`Require a tracker before stage ${i + 1}`}
+                    onChange={(e) => { const v = e.currentTarget.value; if (v) setRequires(i, [...(s.requires ?? []), v]); }}
+                    className={field}
+                  >
+                    <option value="">{(s.requires ?? []).length ? "+ another" : "Checklist: none"}</option>
+                    {trackers.filter((t) => !(s.requires ?? []).includes(t.id)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                )}
+              </span>
             )}
             <button type="button" onClick={() => move(i, -1)} aria-label={`Move stage ${i + 1} up`} className="px-1 text-muted hover:text-primary">↑</button>
             <button type="button" onClick={() => move(i, 1)} aria-label={`Move stage ${i + 1} down`} className="px-1 text-muted hover:text-primary">↓</button>
