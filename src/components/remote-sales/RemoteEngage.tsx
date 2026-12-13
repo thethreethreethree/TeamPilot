@@ -987,6 +987,10 @@ function Agents() {
                         </span>
                       )}
                       {waiting && !decided && a.owner_id !== data.viewerId && <span className="ml-1">(its owner decides)</span>}
+                      {/* Approved but it never ran (the agent couldn't be read then): its owner can run it now. */}
+                      {waiting && decided?.decision === "approve" && !data.runs.some((x) => x.approves_run === r.id) && (
+                        <span className="ml-2">— it didn&apos;t run yet{a.owner_id === data.viewerId && <> <button type="button" onClick={() => void post({ decide: r.id, decision: "approve" })} className="font-semibold text-primary hover:underline">Run it now</button></>}</span>
+                      )}
                     </li>
                   );
                 })}

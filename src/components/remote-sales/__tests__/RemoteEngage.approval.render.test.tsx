@@ -52,6 +52,22 @@ describe("Engage → Agents, approval", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(screen.getByText(/Declined on Acme/)).toBeTruthy();
   });
+  it("approved but never ran: its owner sees Run it now; once a run approved it, nothing more", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    const decided = [{ run_id: 7, decision: "approve", actor_id: "me", created_at: "x" }];
+    stub({ agents: [AGENT], runs: [run(7)], decisions: decided, viewerId: "me" }, posts);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/it didn.t run yet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run it now" }));
+    await waitFor(() => expect(posts.at(-1)).toEqual({ decide: 7, decision: "approve" }));
+    cleanup();
+    stub({ agents: [AGENT], runs: [{ ...run(9), skipped: null, approves_run: 7 }, run(7)], decisions: decided, viewerId: "me" }, []);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/Approved on Acme/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Run it now" })).toBeNull();
+  });
   it("the editor saves needs_approval only when ticked", async () => {
     const posts: Array<Record<string, unknown>> = [];
     stub({ agents: [], runs: [], decisions: [], viewerId: "me" }, posts);

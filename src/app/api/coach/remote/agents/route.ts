@@ -98,15 +98,25 @@ export async function POST(req: NextRequest) {
     // The decision first, through the caller's client: 0508's policy lets only the agent's owner decide, only on a waiting
     // run, and only once (unique run_id) — so a second click, or anyone else, is refused before anything runs.
     const { error } = await db.from("agent_run_decisions").insert({ company_id: ctx.companyId, run_id: body.decide, decision: body.decision, actor_id: ctx.userId });
-    if (error) {
-      if (error.code === "23505") return NextResponse.json({ error: "That run was already decided." }, { status: 409 });
-      if (error.code === "42501") return NextResponse.json({ error: "Only the agent's owner can decide on a waiting run." }, { status: 403 });
+    if (error?.code === "42501") return NextResponse.json({ error: "Only the agent's owner can decide on a waiting run." }, { status: 403 });
+    if (error && error.code !== "23505") {
       console.error(`[agents] decision failed company=${ctx.companyId}: ${error.message}`);
       return NextResponse.json({ error: "Couldn't record your decision." }, { status: 500 });
     }
+    if (error) {
+      // Already decided. The one case that may go on: the owner approved it before but it never ran (the agent couldn't
+      // be read then) — approving again runs it, while no run records that it approved this one.
+      if (body.decision !== "approve") return NextResponse.json({ error: "That run was already decided." }, { status: 409 });
+      const { data: prior, error: pErr } = await db.from("agent_run_decisions").select("decision, actor_id").eq("run_id", body.decide).maybeSingle();
+      if (pErr) return NextResponse.json({ error: "Couldn't check that run's decision." }, { status: 500 });
+      if (!prior || prior.decision !== "approve" || prior.actor_id !== ctx.userId) return NextResponse.json({ error: "That run was already decided." }, { status: 409 });
+      const { data: ran, error: rErr } = await createAdminClient().from("agent_runs").select("id").eq("company_id", ctx.companyId).eq("approves_run", body.decide).limit(1);
+      if (rErr) return NextResponse.json({ error: "Couldn't check whether that run already ran." }, { status: 500 });
+      if (ran?.length) return NextResponse.json({ error: "That run was already approved and ran." }, { status: 409 });
+    }
     if (body.decision === "decline") return NextResponse.json({ ok: true, declined: true });
     const r = await approveRun(createAdminClient(), ctx.companyId, body.decide);
-    if (r === "failed") return NextResponse.json({ error: "Approved, but the agent couldn't be read to run — it was recorded; try again later." }, { status: 500 });
+    if (r === "failed") return NextResponse.json({ error: "Approved, but the agent couldn't be read to run it. Your approval is kept — use Run it now to try again." }, { status: 500 });
     if (r === "not_found") return NextResponse.json({ error: "Approved, but the agent was retired, so nothing ran." }, { status: 409 });
     return NextResponse.json(r);
   }
