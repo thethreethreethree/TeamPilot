@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { TrackerAdoption } from "./TrackerAdoption";
+import { TrackerReview } from "./TrackerReview";
 import { AdoptionBoard } from "./AdoptionBoard";
 import { similarTrackers } from "@/lib/coach/remote/trackerSimilarity";
 
@@ -352,6 +353,8 @@ export function KeywordTrackers() {
                     </button>
                   )}
                   {adoptionFor === t.id && <TrackerAdoption trackerId={t.id} />}
+                  {/* 0483 (C-CI-53): managers mark recent hits right or wrong, measuring the tracker's accuracy. */}
+                  {adoptionFor === t.id && read.canManage && <TrackerReview trackerId={t.id} />}
                 </li>
               ))}
             </ul>

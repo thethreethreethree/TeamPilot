@@ -1078,6 +1078,51 @@ async function run() {
     })
   );
 
+  // C-CI-53: a manager reviews a hit they may read; a rep can't; a hit is reviewed only under its own tracker; append-only.
+  results.push(
+    await claim(c, "0483: managers review hits they may read, under the hit's tracker; reviews are append-only", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000006${n}`;
+      const [C, CEO, MGR, REP, PEER, T1, T2, S1, S2] = ["c1", "a0", "a1", "a2", "a3", "f1", "f2", "d1", "d2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0483 Co')`);
+      await c.query(`insert into auth.users (id) values ('${CEO}'),('${MGR}'),('${REP}'),('${PEER}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status, manager_id) values
+        ('${CEO}','${C}','CEO',null,'active',null), ('${MGR}','${C}','Member','admin','active','${CEO}'),
+        ('${REP}','${C}','Member','staff','active','${MGR}'), ('${PEER}','${C}','Member','staff','active','${CEO}')`);
+      await c.query(`insert into keyword_trackers (id, company_id, created_by, name, phrases) values ('${T1}','${C}','${MGR}','Anyone else','{anyone else}'),('${T2}','${C}','${MGR}','Budget','{budget}')`);
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at) values ('${S1}','${C}','${REP}','phone','2026-12-10T10:00:00Z'),('${S2}','${C}','${PEER}','phone','2026-12-10T11:00:00Z')`);
+      const H1 = (await c.query(`insert into tracker_hits (tracker_id, session_id, company_id, rep_id, seq, speaker, matched, transcript_version) values ('${T1}','${S1}','${C}','${REP}',1,'rep','anyone else',1) returning id`)).rows[0].id;
+      const H2 = (await c.query(`insert into tracker_hits (tracker_id, session_id, company_id, rep_id, seq, speaker, matched, transcript_version) values ('${T1}','${S2}','${C}','${PEER}',1,'rep','anyone else',1) returning id`)).rows[0].id;
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      const as = (u) => c.query(`set local "request.jwt.claim.sub" = '${u}'`);
+      const refused = async (sql) => {
+        await c.query("savepoint r");
+        try { await c.query(sql); await c.query("release savepoint r"); return false; } catch { await c.query("rollback to savepoint r"); return true; }
+      };
+      const review = (who, hit, tracker, verdict = "right") => `insert into tracker_hit_reviews (company_id, tracker_id, hit_id, verdict, reviewer_id) values ('${C}','${tracker}',${hit},'${verdict}','${who}')`;
+      await as(MGR);
+      must(!(await refused(review(MGR, H1, T1))), "the rep's manager couldn't review a hit on their rep's call");
+      must(!(await refused(review(MGR, H1, T1, "wrong"))), "a changed mind couldn't be appended");
+      must(await refused(review(MGR, H2, T1)), "a manager reviewed a hit on a call outside their tree");
+      must(await refused(review(MGR, H1, T2)), "a hit was reviewed under another tracker");
+      must(await refused(review(REP, H1, T1)), "a manager wrote a review as someone else");
+      const n = (await c.query(`select count(*)::int n from tracker_hit_reviews where hit_id = ${H1}`)).rows[0].n;
+      must(n === 2, `the manager should read both reviews: ${n}`);
+      await c.query(`update tracker_hit_reviews set verdict = 'right' where hit_id = ${H1}`);
+      await c.query(`delete from tracker_hit_reviews where hit_id = ${H1}`);
+      const after = (await c.query(`select count(*)::int n from tracker_hit_reviews where hit_id = ${H1} and verdict = 'wrong'`)).rows[0].n;
+      must(after === 1, "a review was changed or deleted in place");
+      await as(REP);
+      must(await refused(review(REP, H1, T1)), "a rep reviewed a hit");
+      const seen = (await c.query(`select count(*)::int n from tracker_hit_reviews where hit_id = ${H1}`)).rows[0].n;
+      must(seen === 0, "a rep read the reviews");
+      await c.query(`reset role`);
+    })
+  );
+
   // C-DEAL-77: a stage's checklist of trackers gates a person's move into it; the database decides.
   results.push(
     await claim(c, "0482: a person moves a deal into a gated stage only once its trackers were heard", async () => {
