@@ -49,12 +49,19 @@ describe("GET /api/care/rcd/retention-cron", () => {
     expect((await GET(req(undefined))).status).toBe(401);
   });
 
-  it("degrades honestly to purged:0 (no crash) when the RCD table read errors", async () => {
+  it("degrades honestly to purged:0 (no crash) when the RCD table doesn't exist yet", async () => {
     process.env.CRON_SECRET = "s3cret";
-    setAdmin(adminRead({ error: { message: "relation care_rcd_conversations does not exist" } }));
+    setAdmin(adminRead({ error: { code: "42P01", message: "relation care_rcd_conversations does not exist" } }));
     const res = await GET(req("Bearer s3cret"));
     expect(res.status).toBe(200);
     expect((await res.json()).purged).toBe(0);
+  });
+
+  it("any other read error is a 500 the scheduler sees, not 'nothing expired' (review 2026-12-14)", async () => {
+    process.env.CRON_SECRET = "s3cret";
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    setAdmin(adminRead({ error: { code: "57014", message: "statement timeout" } }));
+    expect((await GET(req("Bearer s3cret"))).status).toBe(500);
   });
 
   // Fuller mock for the purge loop: routes conversations (read + delete), media (read), and storage.remove.
@@ -63,6 +70,8 @@ describe("GET /api/care/rcd/retention-cron", () => {
     media: Array<{ conversation_id: string; storage_path: string }>;
     removeError?: unknown;
     deleteError?: unknown;
+    mediaError?: unknown;
+    deleted?: string[];
   }) => ({
     from: (t: string) => {
       if (t === "care_rcd_conversations") {
@@ -70,11 +79,23 @@ describe("GET /api/care/rcd/retention-cron", () => {
           select: () => ({
             lt: () => ({ order: () => ({ limit: async () => ({ data: o.conversations, error: null }) }) }),
           }),
-          delete: () => ({ eq: async () => ({ error: o.deleteError ?? null }) }),
+          delete: () => ({ eq: async (_c: string, id: string) => (o.deleted?.push(id), { error: o.deleteError ?? null }) }),
         };
       }
       if (t === "care_rcd_media") {
-        return { select: () => ({ in: async () => ({ data: o.media }) }) };
+        // Paged like PostgREST: at most 1000 rows a reply.
+        return {
+          select: () => ({
+            in: (_c: string, ids: string[]) => ({
+              order: () => ({
+                range: async (from: number, to: number) =>
+                  o.mediaError
+                    ? { data: null, error: o.mediaError }
+                    : { data: o.media.filter((m) => ids.includes(m.conversation_id)).slice(from, Math.min(to + 1, from + 1000)), error: null },
+              }),
+            }),
+          }),
+        };
       }
       throw new Error(`unexpected table ${t}`);
     },
@@ -108,5 +129,27 @@ describe("GET /api/care/rcd/retention-cron", () => {
     );
     const res = await GET(req("Bearer s3cret"));
     expect((await res.json()).purged).toBe(1);
+  });
+
+  it("removes every file of a conversation with more than 1000, in slices (review 2026-12-14)", async () => {
+    process.env.CRON_SECRET = "s3cret";
+    const removed: string[] = [];
+    const media = Array.from({ length: 1700 }, (_, i) => ({ conversation_id: "c1", storage_path: `p${i}` }));
+    const admin = fullAdmin({ conversations: [{ id: "c1" }], media });
+    (admin as { storage: unknown }).storage = { from: () => ({ remove: async (ps: string[]) => (removed.push(...ps), { error: null }) }) };
+    setAdmin(admin);
+    const res = await GET(req("Bearer s3cret"));
+    expect((await res.json()).purged).toBe(1);
+    expect(new Set(removed).size).toBe(1700);
+  });
+
+  it("a failed file read deletes nothing — a conversation never goes before its files (review 2026-12-14)", async () => {
+    process.env.CRON_SECRET = "s3cret";
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const deleted: string[] = [];
+    setAdmin(fullAdmin({ conversations: [{ id: "c1" }], media: [], mediaError: { message: "boom" }, deleted }));
+    const res = await GET(req("Bearer s3cret"));
+    expect(res.status).toBe(500);
+    expect(deleted).toEqual([]);
   });
 });
