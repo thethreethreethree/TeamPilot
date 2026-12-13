@@ -537,3 +537,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-AI-57 Prompt library customer and market intelligence: the customer words for the problem, and what customers keep raising | PARTIAL | BUILT | 65e928bf8 |
 | C-AI-58 Prompt library custom prompt guidance: a writing-your-own line in our words | PARTIAL | BUILT (own guidance, not the CLEAR acronym) | 65e928bf8 |
 | C-ENAB-19 AI Trainer difficulty levels: practice has Easy, Normal and Hard, a manager scenario level now reaches the prospect, and Try it harder steps up after a review | PARTIAL | BUILT | ead956000 |
+| C-DASH-15 Account penetration: the Accounts list shows, for the accounts on screen, the share contacted in 90 days, with an open deal, with more than one contact, and customers | PARTIAL | BUILT (from the list; meetings are counted as contact) | 45043830d |
