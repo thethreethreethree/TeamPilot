@@ -58,6 +58,9 @@ export type CallSearchFilters = {
   /** RSS Phase 16a: calls linked to this deal (remote_prospect_calls), or to any deal of this account. */
   dealId?: string;
   accountId?: string;
+  /** C-AI-16 (Gong "closed won / lost" context filter): only calls linked to a deal that is now open, won or lost
+   *  (remote_prospects_current — the deal's current status, read as the caller). */
+  dealStatus?: "open" | "won" | "lost";
   /** RSS Phase 16a: calls with a standing comment — any, or one sent to the rep. */
   comments?: "any" | "sent";
   /** RSS Phase 16a: the call's conversation stats (its newest transcript version, as the call page shows). */
@@ -199,6 +202,11 @@ export function parseCallSearch(params: URLSearchParams): { filters: CallSearchF
       if (!uuid.test(v)) return { error: what };
       f[key] = v;
     }
+  }
+  const dealStatus = params.get("dealStatus");
+  if (dealStatus) {
+    if (dealStatus !== "open" && dealStatus !== "won" && dealStatus !== "lost") return { error: "Deal status is open, won or lost." };
+    f.dealStatus = dealStatus;
   }
   const comments = params.get("comments");
   if (comments) {
@@ -448,17 +456,21 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
 
   // 2f. Deal or account (Phase 16a, F12.1) → the calls linked to that deal (remote_prospect_calls: one deal per call), or
   // to any of the account's deals. Through the caller's client, so a deal they can't see links nothing.
-  if (f.dealId || f.accountId) {
+  if (f.dealId || f.accountId || f.dealStatus) {
     let dealIds: string[] = f.dealId ? [f.dealId] : [];
-    if (f.accountId) {
-      const { data: ds, error } = await db.from("remote_prospects_current").select("id").eq("account_id", f.accountId).order("id").limit(READ_CAP);
+    // An account and/or a deal status (C-AI-16) are one read of the deals that meet both, then narrowed to the deal.
+    if (f.accountId || f.dealStatus) {
+      let dq = db.from("remote_prospects_current").select("id");
+      if (f.accountId) dq = dq.eq("account_id", f.accountId);
+      if (f.dealStatus) dq = dq.eq("status", f.dealStatus);
+      const { data: ds, error } = await dq.order("id").limit(READ_CAP);
       if (error) {
-        console.error(`[callSearch] account deals read failed: ${error.message}`);
-        return { ok: false, status: 500, error: "The account filter failed." };
+        console.error(`[callSearch] deals read failed: ${error.message}`);
+        return { ok: false, status: 500, error: f.accountId ? "The account filter failed." : "The deal status filter failed." };
       }
       if ((ds ?? []).length >= READ_CAP) narrower = true;
-      const ofAccount = ((ds ?? []) as Array<{ id: string }>).map((d) => String(d.id));
-      dealIds = f.dealId ? dealIds.filter((d) => ofAccount.includes(d)) : ofAccount;
+      const met = ((ds ?? []) as Array<{ id: string }>).map((d) => String(d.id));
+      dealIds = f.dealId ? dealIds.filter((d) => met.includes(d)) : met;
     }
     const linked = new Set<string>();
     for (let i = 0; i < dealIds.length; i += 150) {

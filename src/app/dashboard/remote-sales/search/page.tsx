@@ -39,13 +39,15 @@ type Filters = {
   tag: string;
   // Phase 16a/16b (F12.1, F15.18): length, deal/account (from a link), comments, conversation stats, scorecard.
   minMinutes: string; maxMinutes: string; deal: string; account: string; comments: string;
+  // C-AI-16: only calls on a deal that is now open, won or lost.
+  dealStatus: string;
   monologueMinS: string; interactivityMin: string; interactivityMax: string; patienceMinS: string; rubric: string;
 };
 
 const EMPTY: Filters = {
   q: "", saidBy: "all", channel: "all", rep: "", outcome: "all", from: "", to: "", scoreMin: "", scoreMax: "", tracker: "",
   element: "", grade: "missed", talkMin: "", talkMax: "", disputed: "", topic: "", topicShare: "", category: "", tag: "",
-  minMinutes: "", maxMinutes: "", deal: "", account: "", comments: "", monologueMinS: "", interactivityMin: "", interactivityMax: "", patienceMinS: "", rubric: "",
+  minMinutes: "", maxMinutes: "", deal: "", account: "", dealStatus: "", comments: "", monologueMinS: "", interactivityMin: "", interactivityMax: "", patienceMinS: "", rubric: "",
 };
 const CHANNEL: Record<string, string> = { phone: "Phone", video: "Video" }; // Remote Sales: phone and video only
 const OUTCOME: Record<string, string> = { sold: "Sold", follow_up: "Follow-up", no_sale: "No sale", undecided: "Undecided" };
@@ -329,6 +331,16 @@ export default function SearchCallsPage() {
                   <option value="">Any call</option>
                   <option value="any">Has comments</option>
                   <option value="sent">Has a comment sent to the rep</option>
+                </select>
+              </label>
+              {/* C-AI-16: calls on deals that are now open, won or lost — and Ask over the results reads only those. */}
+              <label className="block text-[11px] text-muted">
+                Deal
+                <select value={f.dealStatus} onChange={set("dealStatus")} className={input}>
+                  <option value="">Any call</option>
+                  <option value="open">On an open deal</option>
+                  <option value="won">On a won deal</option>
+                  <option value="lost">On a lost deal</option>
                 </select>
               </label>
               {/* Phase 16b (F15.18): which scorecard scored the call. */}

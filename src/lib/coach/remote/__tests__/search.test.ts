@@ -234,6 +234,26 @@ describe("search depth (Phase 16)", () => {
     await runCallSearch(db, { accountId: A });
     expect(calls).toContainEqual(["remote_prospects_current", "eq", ["account_id", A]]);
   });
+  it("C-AI-16: deal status parses open, won or lost; narrows to the calls of deals in it, with an account when both are given", async () => {
+    expect(parseCallSearch(new URLSearchParams("dealStatus=lost"))).toEqual({ filters: { dealStatus: "lost" } });
+    expect(parseCallSearch(new URLSearchParams("dealStatus=closed"))).toEqual({ error: "Deal status is open, won or lost." });
+    const { db, calls } = fakeDb({ remote_prospect_calls: [{ session_id: "short" }], remote_prospects_current: [{ id: D }], coaching_sessions: sessions, profiles: [] });
+    const r = await runCallSearch(db, { dealStatus: "lost" });
+    expect(calls).toContainEqual(["remote_prospects_current", "eq", ["status", "lost"]]);
+    expect(calls).toContainEqual(["remote_prospect_calls", "in", ["prospect_id", [D]]]);
+    expect(r.ok).toBe(true);
+    expect(calls).toContainEqual(["coaching_sessions", "in", ["id", ["short"]]]);
+    const c2 = fakeDb({ remote_prospect_calls: [], remote_prospects_current: [{ id: D }], coaching_sessions: sessions, profiles: [] });
+    await runCallSearch(c2.db, { dealStatus: "won", accountId: A });
+    expect(c2.calls).toContainEqual(["remote_prospects_current", "eq", ["status", "won"]]);
+    expect(c2.calls).toContainEqual(["remote_prospects_current", "eq", ["account_id", A]]);
+  });
+  it("C-AI-16: no deal in that status means no calls, without reading sessions", async () => {
+    const { db, calls } = fakeDb({ remote_prospects_current: [], coaching_sessions: sessions, profiles: [] });
+    const r = await runCallSearch(db, { dealStatus: "won" });
+    expect(r.ok && r.rows).toEqual([]);
+    expect(calls.some(([t]) => t === "coaching_sessions")).toBe(false);
+  });
   it("comments: a removed comment doesn't count; 'sent' asks only for comments sent to the rep", async () => {
     const { db, calls } = fakeDb({
       recording_comments: [{ id: "c1", pitch_id: "p1" }, { id: "c2", pitch_id: "p2" }],
