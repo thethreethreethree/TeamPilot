@@ -481,3 +481,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ENAB-31 Per-rep initiative adoption grid | PARTIAL | BUILT (adoption board By rep: every message by every person, each over their own calls) | 4c99233c3 |
 | C-FCST-16 Pipeline coverage | MISSING | BUILT earlier (coverage per person and team under Open closing, and in the CSV; the gap list was stale) | 19586d7ea |
 | C-FCST-18 Revenue Insights: gap to target, deals to hit target, deals at risk | PARTIAL | BUILT (Path to target under the forecast board: what is still needed and the deals closing this quarter that would cover it, Commit first, each with its warning) | f892fb164 |
+| C-ENAB-32 Initiative tracker mentions linked to deals | PARTIAL | BUILT (adoption board By deal: the deals a message was said on and never said on, with amount, stage, close date and a link) | 7f0c21986 |
