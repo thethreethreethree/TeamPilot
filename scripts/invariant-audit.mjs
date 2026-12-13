@@ -2866,6 +2866,7 @@ const RAW_STORAGE_WRITERS = new Map([
 const PAGING_UNIQUE_ALLOWLIST = new Map([
   ["src/lib/coach/remote/revenue/accounts.ts::deal_contacts_current::contact_id,prospect_id", "the view is distinct on (prospect_id, contact_id) (0370): one row per pair (C-ENG-25 contacts list, 2026-12-13)."],
   ["src/lib/coach/remote/revenue/accounts.ts::call_contacts_current::contact_id,session_id", "the view is distinct on (session_id, contact_id) (0370): one row per pair (C-ENG-25 contacts list, 2026-12-13)."],
+  ["src/app/api/coach/remote/prospects/[pid]/route.ts::call_contacts_current::contact_id,session_id", "the view is distinct on (session_id, contact_id) (0370): one row per pair (C-DEAL-73 deal attendance, chunked by call, review 2026-12-13)."],
   ["src/lib/data/files.ts::file_departments::file_id,department_id", "file_departments primary key (file_id, department_id): one row per pair (2026-12-10)."],
   ["src/lib/data/files.ts::file_tasks::file_id,task_id", "file_tasks primary key (file_id, task_id): one row per pair (2026-12-10)."],
   ["src/lib/data/files.ts::file_tags::file_id,tag", "file_tags primary key (file_id, tag) (0056): one row per pair (2026-12-10)."],

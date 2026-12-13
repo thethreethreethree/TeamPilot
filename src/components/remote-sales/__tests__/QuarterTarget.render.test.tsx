@@ -32,6 +32,11 @@ describe("QuarterTarget", () => {
     render(<QuarterTarget deals={deals} whose="team" today="2026-11-15" onOpenForecast={() => {}} />);
     expect((await screen.findByLabelText("This quarter")).textContent).toContain("$800 won of $4,000 target(20%)");
   });
+  it("team with no team target: the sum of everyone shown and the viewer, as the Forecast board", async () => {
+    forecast([{ userId: "me", period: "2026-Q4", amount: 2000 }, { userId: "ana", period: "2026-Q4", amount: 1000 }]);
+    render(<QuarterTarget deals={deals.filter((d) => d.repId === "ana")} whose="team" today="2026-11-15" onOpenForecast={() => {}} />);
+    expect((await screen.findByLabelText("This quarter")).textContent).toContain("$300 won of $3,000 target(10%)");
+  });
   it("no target: what was won, and that no target is set; a failed read is said", async () => {
     forecast([]);
     render(<QuarterTarget deals={deals} whose="ana" today="2026-11-15" onOpenForecast={() => {}} />);

@@ -15,6 +15,8 @@ export function RemoteContacts() {
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [capped, setCapped] = useState(false);
+  const [matched, setMatched] = useState(0);
+  const [scanCapped, setScanCapped] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
@@ -22,10 +24,12 @@ export function RemoteContacts() {
       setFailed(false);
       fetch(`/api/coach/remote/contacts?view=list&q=${encodeURIComponent(q.trim())}`, { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-        .then((j: { contacts?: Row[]; capped?: boolean }) => {
+        .then((j: { contacts?: Row[]; capped?: boolean; matched?: number; scanCapped?: boolean }) => {
           if (!live) return;
           setRows(j.contacts ?? []);
           setCapped(!!j.capped);
+          setMatched(j.matched ?? 0);
+          setScanCapped(!!j.scanCapped);
         })
         .catch(() => live && setFailed(true));
     }, 250);
@@ -87,7 +91,13 @@ export function RemoteContacts() {
           </table>
         </div>
       )}
-      {capped && <p className="text-[11px] text-muted">Showing the first 200 by name. Search to narrow.</p>}
+      {capped && (
+        <p className="text-[11px] text-muted">
+          {scanCapped
+            ? `Showing the ${rows?.length ?? 0} most recently called of the first ${matched} contacts by name. Search to narrow.`
+            : `Showing the ${rows?.length ?? 0} most recently called of ${matched} contacts. Search to narrow.`}
+        </p>
+      )}
     </section>
   );
 }

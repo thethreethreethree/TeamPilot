@@ -106,3 +106,15 @@ describe("weeks in the company time zone (review 2026-12-13)", () => {
     expect(monday[0]?.from).toBeUndefined();
   });
 });
+
+describe("weeks start on the company's week-start day (review 2026-12-13)", () => {
+  it("a Sunday-start company groups Sunday with the week ahead; Monday stays the default; a bad value falls back", () => {
+    expect(weekOf("2026-12-13T12:00:00Z", "UTC", 0)).toBe("2026-12-13"); // Sunday starts its own week
+    expect(weekOf("2026-12-12T12:00:00Z", "UTC", 0)).toBe("2026-12-06"); // Saturday belongs to the week begun last Sunday
+    expect(weekOf("2026-12-13T12:00:00Z")).toBe("2026-12-07");
+    expect(weekOf("2026-12-13T12:00:00Z", "UTC", 9)).toBe("2026-12-07");
+    const rows = [{ repId: "r1", repName: "R", score: 80, outcome: null, startedAt: "2026-12-13T12:00:00Z" }] as never;
+    const weeks = weeklyCallStats(rows, "2026-12-06T00:00:00Z", "2026-12-14T00:00:00Z", undefined, "UTC", 0);
+    expect(weeks.map((w) => w.week)).toEqual(["2026-12-06", "2026-12-13"]);
+  });
+});

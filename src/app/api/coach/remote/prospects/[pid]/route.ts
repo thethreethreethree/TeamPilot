@@ -14,6 +14,7 @@ import { isTaskClosed } from "@/lib/tasks/statusLabels";
 import { eventValue } from "@/lib/coach/remote/macroMode";
 import { AccountReadError, contactsOfDeal, DEAL_ROLES } from "@/lib/coach/remote/revenue/accounts";
 import { dealAttendance, type Attendance } from "@/lib/coach/remote/revenue/dealAttendance";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { recommendedContacts, type Suggested } from "@/lib/coach/remote/revenue/recommendedContacts";
 import { splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
@@ -178,12 +179,19 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   let attendance: Record<string, Attendance> | null = {};
   const shownCalls = ((sess.data ?? []) as Array<{ id: string; started_at: string }>).map((s) => ({ id: String(s.id), startedAt: String(s.started_at) }));
   if (contacts.length && shownCalls.length) {
-    const cc = await db.from("call_contacts_current").select("contact_id, session_id").eq("company_id", ctx.companyId).eq("linked", true).in("session_id", shownCalls.map((c) => c.id)).in("contact_id", contacts.map((c) => c.id)).limit(1000);
-    if (cc.error) {
-      console.error(`[prospect] attendance read failed id=${pid}: ${cc.error.message}`);
+    // Chunked by call (review 2026-12-13): a deal with hundreds of calls put every id in one URL, past what the gateway
+    // takes. Each row belongs to one call, so no row is counted twice; paged on (contact_id, session_id), unique.
+    const contactIds = contacts.map((c) => c.id);
+    try {
+      const links = await fetchAllPagedIn<{ contact_id: string; session_id: string }>(
+        shownCalls.map((c) => c.id),
+        (chunk, from, to) => db.from("call_contacts_current").select("contact_id, session_id").eq("company_id", ctx.companyId).eq("linked", true).in("session_id", chunk).in("contact_id", contactIds).order("contact_id").order("session_id").range(from, to),
+        { label: "deal attendance" },
+      );
+      attendance = dealAttendance(contactIds, shownCalls, links.map((l) => ({ contactId: String(l.contact_id), sessionId: String(l.session_id) })));
+    } catch (e) {
+      console.error(`[prospect] attendance read failed id=${pid}: ${e instanceof Error ? e.message : String(e)}`);
       attendance = null;
-    } else {
-      attendance = dealAttendance(contacts.map((c) => c.id), shownCalls, ((cc.data ?? []) as Array<{ contact_id: string; session_id: string }>).map((l) => ({ contactId: String(l.contact_id), sessionId: String(l.session_id) })));
     }
   }
   // Revenue phase 9 (F26.6): the account's people heard on its calls who aren't on this deal. A failed read is said on
@@ -377,6 +385,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   const assigneeId = body.assigneeId ?? String(p.rep_id);
   const { data: rep } = await admin.from("profiles").select("full_name").eq("company_id", p.company_id).eq("id", assigneeId).maybeSingle();
   if (body.assigneeId && !rep) return NextResponse.json({ error: "That person isn't on your team." }, { status: 400 });
+  // Review 2026-12-13: the task carries the deal's name and link, so it only goes to someone who can open the deal — the
+  // database's own verdicts (rss_can_view_rep: the rep, an admin, a manager above the rep; rss_is_co_owner), consumed.
+  if (body.assigneeId && assigneeId !== String(p.rep_id)) {
+    const [view, co] = await Promise.all([
+      admin.rpc("rss_can_view_rep", { viewer: assigneeId, rep: p.rep_id }),
+      admin.rpc("rss_is_co_owner", { p_user: assigneeId, p_prospect: pid }),
+    ]);
+    if (view.error || co.error) {
+      console.error(`[prospect] to-do assignee check failed id=${pid}: ${(view.error ?? co.error)?.message}`);
+      return NextResponse.json({ error: "Couldn't check who can see this deal." }, { status: 500 });
+    }
+    if (view.data !== true && co.data !== true) return NextResponse.json({ error: "That person can't open this deal, so the to-do can't go to them. Pick someone who can, or add them to the deal's split." }, { status: 400 });
+  }
   const { data: name } = await db.from("remote_prospects_current").select("name").eq("id", pid).maybeSingle();
   const { data: task, error } = await db
     .from("tasks")

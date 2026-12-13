@@ -16,7 +16,8 @@ export type AdoptionCall = { sessionId: string; repId: string; startedAt: string
 /** What a tracker listens to (0344 dates, 0361 call types): adoption counts only the calls it applies to. */
 /** `timeZone`: the company's (companies.timezone) — a tracker's dates are its calendar days (2026-12-06). */
 /** `stages` (0420): a staged tracker hears only calls whose deal was at one of them, so only those calls are its denominator. */
-export type TrackerScope = { starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; timeZone?: string | null; stages?: string[] | null };
+/** `weekStart`: the company's first day of the week for the weekly series (companies.workweek_start; Monday when unset). */
+export type TrackerScope = { starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; timeZone?: string | null; stages?: string[] | null; weekStart?: number | null };
 
 /** Whether the tracker listens to this call at all: after it started, inside its dates, call types and deal stages. */
 function listensTo(since: number, scope: TrackerScope, c: AdoptionCall): boolean {
@@ -29,8 +30,8 @@ export type WeekAdoption = { weekStart: string; calls: number; said: number; rat
 const rate = (said: number, calls: number) => (calls ? said / calls : null);
 
 /** Monday of the week an instant falls in, in the company time zone (the one rule: teamStats weekOf). */
-export function weekOf(iso: string, timeZone = "UTC"): string {
-  return statsWeekOf(iso, timeZone);
+export function weekOf(iso: string, timeZone = "UTC", weekStart = 1): string {
+  return statsWeekOf(iso, timeZone, weekStart);
 }
 
 export function computeAdoption(trackerCreatedAt: string, calls: AdoptionCall[], hits: AdoptionHit[], scope: TrackerScope = {}) {
@@ -46,7 +47,7 @@ export function computeAdoption(trackerCreatedAt: string, calls: AdoptionCall[],
   const byWeek = new Map<string, { calls: number; said: number }>();
   for (const c of counted) {
     const r = byRep.get(c.repId) ?? { calls: 0, said: 0 };
-    const w = byWeek.get(weekOf(c.startedAt, scope.timeZone ?? "UTC")) ?? { calls: 0, said: 0 };
+    const w = byWeek.get(weekOf(c.startedAt, scope.timeZone ?? "UTC", scope.weekStart ?? 1)) ?? { calls: 0, said: 0 };
     r.calls += 1;
     w.calls += 1;
     if (saidIt(c)) {
@@ -54,7 +55,7 @@ export function computeAdoption(trackerCreatedAt: string, calls: AdoptionCall[],
       w.said += 1;
     }
     byRep.set(c.repId, r);
-    byWeek.set(weekOf(c.startedAt, scope.timeZone ?? "UTC"), w);
+    byWeek.set(weekOf(c.startedAt, scope.timeZone ?? "UTC", scope.weekStart ?? 1), w);
   }
   const total = counted.length;
   const totalSaid = counted.filter(saidIt).length;

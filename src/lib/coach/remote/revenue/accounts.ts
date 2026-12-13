@@ -239,6 +239,12 @@ export type ContactListRow = ContactRow & { accountName: string | null; deals: n
 
 /** The most contacts the list shows at once; a search narrows past it (`capped` says so). */
 export const CONTACT_LIST_CAP = 200;
+/**
+ * How many contacts the list reads before ranking them by last call. The list shows the CONTACT_LIST_CAP most
+ * recently called of these — not the first 200 by name, which hid the active contacts of a big book (review
+ * 2026-12-13). Past this many, `scanCapped` says the ranking covered only the first ones by name and a search narrows.
+ */
+export const CONTACT_SCAN_CAP = 2000;
 
 /**
  * Every contact the caller can see, across accounts (Gong Engage "Contacts"; gap C-ENG-25): name, title, account, how
@@ -246,15 +252,26 @@ export const CONTACT_LIST_CAP = 200;
  * through the caller's client — a deal or call they can't see isn't counted. Sorted by last call (never-on-a-call last),
  * then name. A failed read throws (AccountReadError), never a short list.
  */
-export async function listContacts(db: SupabaseClient, q: string): Promise<{ contacts: ContactListRow[]; capped: boolean }> {
-  let query = db.from("contacts_current").select("id, name, title, account_id, email, phone").order("name").order("id").limit(CONTACT_LIST_CAP + 1);
-  if (q) query = query.ilike("name", `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`);
-  const { data, error } = await query;
-  if (error) throw new AccountReadError(`contacts: ${error.message}`);
-  const all = (data ?? []) as Array<{ id: string; name: string | null; title: string | null; account_id: string | null; email: string | null; phone: string | null }>;
-  const capped = all.length > CONTACT_LIST_CAP;
-  const rows = all.slice(0, CONTACT_LIST_CAP);
-  if (!rows.length) return { contacts: [], capped: false };
+export async function listContacts(db: SupabaseClient, q: string): Promise<{ contacts: ContactListRow[]; capped: boolean; matched: number; scanCapped: boolean }> {
+  type Raw = { id: string; name: string | null; title: string | null; account_id: string | null; email: string | null; phone: string | null };
+  const like = q ? `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
+  // Paged by name then id (id last: a unique key, so no row repeats or drops between pages), one row past the scan cap.
+  const all: Raw[] = [];
+  const PAGE = 1000;
+  while (all.length <= CONTACT_SCAN_CAP) {
+    const from = all.length;
+    const to = Math.min(from + PAGE, CONTACT_SCAN_CAP + 1) - 1;
+    let query = db.from("contacts_current").select("id, name, title, account_id, email, phone").order("name").order("id").range(from, to);
+    if (like) query = query.ilike("name", like);
+    const { data, error } = await query;
+    if (error) throw new AccountReadError(`contacts: ${error.message}`);
+    const page = (data ?? []) as Raw[];
+    all.push(...page);
+    if (page.length < to - from + 1) break;
+  }
+  const scanCapped = all.length > CONTACT_SCAN_CAP;
+  const rows = all.slice(0, CONTACT_SCAN_CAP);
+  if (!rows.length) return { contacts: [], capped: false, matched: 0, scanCapped: false };
   const ids = rows.map((c) => c.id);
   const accountIds = [...new Set(rows.map((c) => c.account_id).filter((x): x is string => !!x))];
   let accs: Array<{ id: string; name: string | null }>;
@@ -292,7 +309,8 @@ export async function listContacts(db: SupabaseClient, q: string): Promise<{ con
     return { ...toContact(c), accountName: c.account_id ? accName.get(c.account_id) ?? null : null, deals: myDeals.size, calls: times.length, lastCallAt: times.length ? times.sort().at(-1)! : null };
   });
   out.sort((a, b) => (a.lastCallAt === b.lastCallAt ? a.name.localeCompare(b.name) : a.lastCallAt === null ? 1 : b.lastCallAt === null ? -1 : b.lastCallAt.localeCompare(a.lastCallAt)));
-  return { contacts: out, capped };
+  // Ranked first, then cut: the shown 200 are the most recently called of everyone read.
+  return { contacts: out.slice(0, CONTACT_LIST_CAP), capped: out.length > CONTACT_LIST_CAP || scanCapped, matched: rows.length, scanCapped };
 }
 
 export const DEAL_ROLES = ["decision_maker", "champion", "user", "other"] as const;

@@ -11,7 +11,7 @@ afterEach(() => {
 
 describe("RemoteContacts", () => {
   it("lists each contact with account, deals, calls and last call, linked", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ capped: true, contacts: [
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ capped: true, matched: 900, contacts: [
       { id: "c1", name: "Ann", title: "VP Sales", accountId: "a1", accountName: "Acme", deals: 2, calls: 3, lastCallAt: "2026-12-10T10:00:00Z" },
       { id: "c2", name: "Bo", title: null, accountId: null, accountName: null, deals: 0, calls: 0, lastCallAt: null },
     ] }))));
@@ -23,7 +23,7 @@ describe("RemoteContacts", () => {
     expect(within(row).getByText("2")).toBeTruthy();
     expect(within(row).getByText("3")).toBeTruthy();
     expect(screen.getByText("Never on a call")).toBeTruthy();
-    expect(screen.getByText(/Showing the first 200/)).toBeTruthy();
+    expect(screen.getByText(/Showing the 2 most recently called of 900 contacts/)).toBeTruthy();
   });
   it("says when it couldn't load", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));

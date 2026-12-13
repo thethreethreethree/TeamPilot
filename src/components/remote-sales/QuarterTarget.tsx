@@ -34,7 +34,9 @@ export function QuarterTarget({ deals, whose, today, onOpenForecast }: { deals: 
   // Whose numbers: yours (your share of each deal), the team's (every deal shown), or the one rep picked.
   const team = whose === "team";
   const person = whose === "mine" ? data.viewerId : team ? undefined : whose;
-  const target = person ? scopeTarget(data.targets, data.viewerId, period, [person], false) : scopeTarget(data.targets, data.viewerId, period, [...new Set(deals.map((d) => d.repId))], true);
+  // The team's people as the Forecast board counts them: everyone with a deal shown, and the viewer (review 2026-12-13:
+  // leaving the viewer out made the two boards disagree when no team target is set).
+  const target = person ? scopeTarget(data.targets, data.viewerId, period, [person], false) : scopeTarget(data.targets, data.viewerId, period, [...new Set([...deals.map((d) => d.repId), data.viewerId])], true);
   const won = metrics(deals, period, person).closedWon;
   const cover = coverage(deals, data.categories ?? {}, period, target, today, person);
   const quarter = period.replace("-", " ");

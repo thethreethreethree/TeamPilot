@@ -660,6 +660,8 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
   // C-DEAL-53: who a new to-do is for — "" is the deal's rep; teammates are read when the menu is first opened.
   const [forId, setForId] = useState("");
   const [team, setTeam] = useState<Array<{ id: string; name: string }> | "failed" | null>(null);
+  // A new deal starts with its own rep (review 2026-12-13: the panel isn't remounted between deals).
+  useEffect(() => setForId(""), [id]);
   const loadTeam = () => {
     if (team !== null) return;
     fetch("/api/team")

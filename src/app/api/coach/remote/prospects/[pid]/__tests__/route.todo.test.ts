@@ -9,9 +9,15 @@ vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/ser
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-const PEOPLE: Record<string, string> = { "rep-1": "Rae", "22222222-2222-4222-8222-222222222222": "Sam" };
+const PEOPLE: Record<string, string> = { "rep-1": "Rae", "22222222-2222-4222-8222-222222222222": "Sam", "44444444-4444-4444-8444-444444444444": "Out of line" };
+const SEES = vi.hoisted(() => ({ view: new Set(["22222222-2222-4222-8222-222222222222"]), co: new Set<string>(), fail: false }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    rpc: async (fn: string, args: Record<string, unknown>) =>
+      SEES.fail ? { data: null, error: { message: "x" } }
+      : fn === "rss_can_view_rep" ? { data: SEES.view.has(String(args.viewer)), error: null }
+      : fn === "rss_is_co_owner" ? { data: SEES.co.has(String(args.p_user)), error: null }
+      : { data: null, error: { message: "unknown" } },
     from: () => {
       const f: Record<string, unknown> = {};
       const q: Record<string, unknown> = {};
@@ -62,6 +68,19 @@ describe("deal to-do for a teammate (C-DEAL-53)", () => {
     expect(st.inserts.find((i) => i.table === "tasks")!.row).toMatchObject({ assignee_user_id: "22222222-2222-4222-8222-222222222222", assignee: "Sam" });
     expect(st.profileReads.at(-1)).toMatchObject({ company_id: "co1", id: "22222222-2222-4222-8222-222222222222" });
     expect(st.inserts.some((i) => i.table === "remote_prospect_tasks")).toBe(true);
+  });
+  it("a teammate who can't open the deal is refused (the task would show its name); a co-owner may take it; a failed check is a 500", async () => {
+    const out = "44444444-4444-4444-8444-444444444444";
+    const r = await post({ action: "todo", title: "x", due: null, assigneeId: out });
+    expect(r.status).toBe(400);
+    expect((await r.json()).error).toMatch(/can't open this deal/);
+    expect(st.inserts).toEqual([]);
+    SEES.co.add(out);
+    expect((await post({ action: "todo", title: "x", due: null, assigneeId: out })).status).toBe(200);
+    SEES.co.delete(out);
+    SEES.fail = true;
+    expect((await post({ action: "todo", title: "x", due: null, assigneeId: "22222222-2222-4222-8222-222222222222" })).status).toBe(500);
+    SEES.fail = false;
   });
   it("someone not in the company is refused and nothing is created; a malformed id is a 400", async () => {
     expect((await post({ action: "todo", title: "x", due: null, assigneeId: "33333333-3333-4333-8333-333333333333" })).status).toBe(400);

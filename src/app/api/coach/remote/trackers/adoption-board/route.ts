@@ -138,11 +138,11 @@ export async function GET(req: NextRequest) {
   }
 
   // A tracker's dates are the company's calendar days (2026-12-06).
-  const timeZone = (await getScheduleSettings(createAdminClient(), ctx.companyId)).timezone;
+  const { timezone: timeZone, workweekStart: weekStart } = await getScheduleSettings(createAdminClient(), ctx.companyId);
   const rows = list.map((t) => {
     const hits = inputs.hitsByTracker.get(t.id) ?? [];
     // Only the calls each tracker listens to (its dates and call types, 2026-11-26; its deal stages, 2026-12-08).
-    const scope = { starts_on: t.starts_on ?? null, ends_on: t.ends_on ?? null, channels: t.channels ?? null, stages: t.stages ?? null, timeZone };
+    const scope = { starts_on: t.starts_on ?? null, ends_on: t.ends_on ?? null, channels: t.channels ?? null, stages: t.stages ?? null, timeZone, weekStart };
     const r = computeAdoption(startOf(t), inputs.calls, hits, scope);
     const goal = currentGoal(goalsBy.get(t.id) ?? []);
     // By team: the same rule over each team's calls only (calls this caller may see).

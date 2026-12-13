@@ -58,6 +58,16 @@ describe("GET contacts ?view=list", () => {
     expect(by.c3).toMatchObject({ deals: 0, calls: 1, lastCallAt: "2026-12-10T10:00:00Z" });
     expect(by.c2).toMatchObject({ accountName: null, deals: 0, calls: 0, lastCallAt: null });
   });
+  it("ranks everyone read by last call before cutting to 200, so an active contact late in the alphabet still shows", async () => {
+    const many = Array.from({ length: 250 }, (_, i) => ({ id: `c${String(i).padStart(3, "0")}`, name: `N${String(i).padStart(3, "0")}`, title: null, account_id: null }));
+    answers.contacts_current = { data: many, error: null };
+    answers.deal_contacts_current = { data: [], error: null };
+    answers.call_contacts_current = { data: [{ contact_id: "c249", session_id: "s1" }], error: null };
+    const j = await (await get("view=list")).json();
+    expect(j.contacts).toHaveLength(200);
+    expect(j.contacts[0]).toMatchObject({ id: "c249", lastCallAt: "2026-12-01T10:00:00Z" }); // the fake answers every id chunk alike, so only the ranking is checked
+    expect(j).toMatchObject({ capped: true, matched: 250, scanCapped: false });
+  });
   it("a failed read is a 500, never a short list; a long search is refused", async () => {
     answers.call_contacts_current = { data: null, error: { message: "boom" } };
     expect((await get("view=list")).status).toBe(500);
