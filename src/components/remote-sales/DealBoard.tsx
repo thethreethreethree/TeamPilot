@@ -14,6 +14,7 @@ import { BOARD_COLUMNS, BOARD_RECIPES, BOARD_SORTS, COLUMN_WORDS, SORT_WORDS, sa
 import { dealRisk } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { WarningLimitsEditor } from "@/components/remote-sales/WarningLimitsEditor";
+import { WarningOutcomes } from "./WarningOutcomes";
 import { CATEGORIES_CHANGED } from "@/lib/hooks/useDealCategories";
 import { CATEGORY_WORD, DEAL_CATEGORIES, DEFAULT_CATEGORY_LIST, shownCategory, type CategoryDef } from "@/lib/coach/remote/revenue/dealCategory";
 
@@ -428,6 +429,8 @@ export function DealBoard({
       {activityFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the deals&apos; activity; the board is shown without it.</p>}
       {trackersFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load which trackers were heard; the board is shown without them.</p>}
       {editLimits && canEditStages && <WarningLimitsEditor onSaved={() => { setEditLimits(false); window.location.reload(); }} />}
+      {/* C-DEAL-28: beside the limits, how each warning turned out on closed deals. */}
+      {editLimits && canEditStages && <WarningOutcomes />}
       {editCategories && canEditStages && <CategoriesEditor categories={categories} onSaved={() => { setEditCategories(false); window.dispatchEvent(new Event(CATEGORIES_CHANGED)); }} />}
       {editStages && canEditStages && <StagesEditor stages={stages} onSaved={() => { setEditStages(false); onStagesSaved(); }} />}
 
