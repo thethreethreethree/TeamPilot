@@ -6,6 +6,7 @@ import {
   fetchEnrichedConversation,
   claimConversation,
   assignConversationToAgent,
+  careAgentsAmong,
   setConversationStatus,
   setConversationPriority,
   snoozeConversation,
@@ -132,6 +133,11 @@ export async function PATCH(
           },
           { status: 403 }
         );
+      }
+      // The new holder must be a C.A.R.E agent of THIS company (review 2026-12-14): any UUID was accepted, and the
+      // customer-reply push then went to whoever it named — another tenant's user or a removed member.
+      if (body.targetAgentId && !(await careAgentsAmong(auth.companyId, [body.targetAgentId])).has(body.targetAgentId)) {
+        return NextResponse.json({ error: "That person isn't a support agent on your team." }, { status: 400 });
       }
       await assignConversationToAgent({
         conversationId: id,

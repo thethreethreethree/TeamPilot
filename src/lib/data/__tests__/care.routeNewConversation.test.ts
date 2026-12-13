@@ -40,6 +40,15 @@ function findUpdate(calls: Call[]): Record<string, unknown> | undefined {
   return hit ? (hit[1][0] as Record<string, unknown>) : undefined;
 }
 
+/** Both candidates are active support agents of the company (careAgentsAmong, review 2026-12-14). */
+const AGENTS = {
+  data: [
+    { id: "a1", role: "Member", is_support_agent: true, status: "active" },
+    { id: "a2", role: "Member", is_support_agent: true, status: "active" },
+  ],
+  error: null,
+};
+
 describe("routeNewConversation (DB-mock) — ai_responding coupling", () => {
   let calls: Call[];
   beforeEach(() => {
@@ -60,7 +69,7 @@ describe("routeNewConversation (DB-mock) — ai_responding coupling", () => {
       { data: [{ id: "c1" }], error: null },
     ]);
     vi.mocked(createAdminClient).mockReturnValue(
-      makeSupabaseClient({ care_agent_state, support_conversations }, calls) as never
+      makeSupabaseClient({ care_agent_state, support_conversations, profiles: AGENTS }, calls) as never
     );
 
     const res = await routeNewConversation({
@@ -85,7 +94,7 @@ describe("routeNewConversation (DB-mock) — ai_responding coupling", () => {
     const care_agent_state = { data: [] };
     const support_conversations = seq([{ data: [{ id: "c1" }] }]); // only the unrouted update
     vi.mocked(createAdminClient).mockReturnValue(
-      makeSupabaseClient({ care_agent_state, support_conversations }, calls) as never
+      makeSupabaseClient({ care_agent_state, support_conversations, profiles: AGENTS }, calls) as never
     );
 
     const res = await routeNewConversation({
@@ -120,7 +129,7 @@ describe("routeNewConversation (DB-mock) — ai_responding coupling", () => {
       { data: [{ id: "c1" }], error: null },
     ]);
     vi.mocked(createAdminClient).mockReturnValue(
-      makeSupabaseClient({ care_agent_state, support_conversations }, calls) as never
+      makeSupabaseClient({ care_agent_state, support_conversations, profiles: AGENTS }, calls) as never
     );
 
     const res = await routeNewConversation({
@@ -143,7 +152,7 @@ describe("routeNewConversation (DB-mock) — ai_responding coupling", () => {
       { data: [{ id: "c1" }] },
     ]);
     vi.mocked(createAdminClient).mockReturnValue(
-      makeSupabaseClient({ care_agent_state, support_conversations }, calls) as never
+      makeSupabaseClient({ care_agent_state, support_conversations, profiles: AGENTS }, calls) as never
     );
 
     const res = await routeNewConversation({
@@ -155,5 +164,27 @@ describe("routeNewConversation (DB-mock) — ai_responding coupling", () => {
     expect(res).toEqual({ assignedAgentId: null, routingMethod: "unrouted" });
     const upd = findUpdate(calls);
     expect(upd).toEqual({ routing_method: "unrouted" });
+  });
+
+  it("never routes to a removed member or someone no longer an agent, and only counts a fresh heartbeat (review 2026-12-14)", async () => {
+    const care_agent_state = {
+      data: [
+        { agent_id: "a1", max_concurrent: 3, channels: ["email"], last_seen_at: "2026-07-01T00:00:00Z" },
+        { agent_id: "a2", max_concurrent: 3, channels: ["email"], last_seen_at: "2026-07-02T00:00:00Z" },
+      ],
+    };
+    const profiles = { data: [
+      { id: "a1", role: "Member", is_support_agent: true, status: "removed" },
+      { id: "a2", role: "Member", is_support_agent: false, status: "active" },
+    ], error: null };
+    const support_conversations = seq([{ data: [{ id: "c1" }] }]);
+    vi.mocked(createAdminClient).mockReturnValue(
+      makeSupabaseClient({ care_agent_state, support_conversations, profiles }, calls) as never
+    );
+    const res = await routeNewConversation({ conversationId: "c1", companyId: "co1", source: "email" });
+    expect(res).toEqual({ assignedAgentId: null, routingMethod: "unrouted" });
+    expect(findUpdate(calls)).toEqual({ routing_method: "unrouted" });
+    // The presence read asks for a recent heartbeat, not just status "online".
+    expect(calls.some(([m, a]) => m === "gte" && a[0] === "last_seen_at")).toBe(true);
   });
 });

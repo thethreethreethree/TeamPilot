@@ -13,6 +13,7 @@ import {
   type PostgrestLikeError,
 } from "@/lib/coach/v5/migrationGuard";
 import { HANDOFF_NOTICE } from "@/lib/care/handoverNotice";
+import { deriveCareAccess } from "@/lib/api/careAgentAuth";
 import {
   aggregateCustomerPatterns,
   type CustomerPatterns,
@@ -2807,6 +2808,30 @@ export async function fetchPatternResolutionReadout(args: {
  *   - ai_responding stays true (AI handles first-response while
  *     the conversation waits in the Unassigned inbox view)
  */
+/** An agent counts as present for routing only if their inbox sent a heartbeat this recently (it polls every 45 s). */
+export const ROUTING_PRESENCE_FRESH_MS = 3 * 60_000;
+
+/**
+ * Which of these people may hold a C.A.R.E conversation in this company, by the one access verdict
+ * (deriveCareAccess, §2.2): in the company, not removed, a support agent or an admin. Throws on a failed read —
+ * an unknown answer must not route or assign a customer to someone.
+ */
+export async function careAgentsAmong(companyId: string, ids: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (ids.length === 0) return out;
+  const sb = createServiceRoleClient();
+  const { data, error } = await sb
+    .from("profiles")
+    .select("id, role, is_support_agent, status")
+    .eq("company_id", companyId)
+    .in("id", [...ids]);
+  if (error) throw new Error(`careAgentsAmong failed — ${error.message}`);
+  for (const p of (data ?? []) as Array<{ id: string; role: string | null; is_support_agent: boolean | null; status: string | null }>) {
+    if (deriveCareAccess({ role: p.role, isSupportAgent: p.is_support_agent, isRemoved: p.status === "removed" }).isAgent) out.add(String(p.id));
+  }
+  return out;
+}
+
 export async function routeNewConversation(args: {
   conversationId: string;
   companyId: string;
@@ -2818,12 +2843,26 @@ export async function routeNewConversation(args: {
   const sb = createServiceRoleClient();
 
   // 1. Find eligible online agents who handle this channel.
-  const { data: candidates } = await sb
+  // Review 2026-12-14: "online" alone is not enough. Removing a member or un-flagging an agent leaves their presence row,
+  // and a closed laptop leaves it "online" — so a new conversation went to someone who would never answer, with the AI
+  // switched off. Only a fresh heartbeat from someone who is still a C.A.R.E agent here counts.
+  const freshSince = new Date(Date.now() - ROUTING_PRESENCE_FRESH_MS).toISOString();
+  const { data: online } = await sb
     .from("care_agent_state")
     .select("agent_id, max_concurrent, channels, last_seen_at")
     .eq("company_id", args.companyId)
     .eq("status", "online")
+    .gte("last_seen_at", freshSince)
     .contains("channels", [args.source]);
+  let agents: Set<string>;
+  try {
+    agents = await careAgentsAmong(args.companyId, (online ?? []).map((c) => String(c.agent_id)));
+  } catch (e) {
+    // Unknown who may take it: leave it unrouted, where the AI answers first and the inbox shows it as waiting.
+    console.error(`[routeNewConversation] agent check failed: ${e instanceof Error ? e.message : String(e)}`);
+    agents = new Set();
+  }
+  const candidates = (online ?? []).filter((c) => agents.has(String(c.agent_id)));
 
   if (!candidates || candidates.length === 0) {
     await sb

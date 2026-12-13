@@ -4,6 +4,7 @@ import { readBody } from "@/lib/api/validate";
 import {
   bulkSetConversationStatus,
   bulkAssignConversations,
+  careAgentsAmong,
   type SupportConversation,
 } from "@/lib/data/care";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
@@ -82,7 +83,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, affectedCount });
     }
 
-    // assign
+    // assign — to a C.A.R.E agent of this company only (review 2026-12-14; see the single-conversation route).
+    if (body.targetAgentId) {
+      if (!auth.companyId || !(await careAgentsAmong(auth.companyId, [body.targetAgentId])).has(body.targetAgentId)) {
+        return NextResponse.json({ error: "That person isn't a support agent on your team." }, { status: 400 });
+      }
+    }
     let ids = body.ids;
     if (!auth.isAdmin) {
       // Non-admin: filter to only conversations the caller is

@@ -17,12 +17,14 @@ vi.mock("@/lib/data/care", async (importOriginal) => {
     fetchAgentConversation: vi.fn(),
     fetchEnrichedConversation: vi.fn(),
     claimConversation: vi.fn(),
+    assignConversationToAgent: vi.fn(),
+    careAgentsAmong: vi.fn(),
   };
 });
 
 import { PATCH } from "@/app/api/care/agent/conversations/[id]/route";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
-import { fetchAgentConversation, fetchEnrichedConversation, claimConversation } from "@/lib/data/care";
+import { fetchAgentConversation, fetchEnrichedConversation, claimConversation, assignConversationToAgent, careAgentsAmong } from "@/lib/data/care";
 
 const req = (body: unknown) => ({ json: async () => body }) as never;
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -62,5 +64,20 @@ describe("PATCH agent conversation — tenant defense-in-depth", () => {
     vi.mocked(fetchAgentConversation).mockResolvedValue(null as never);
     const res = await PATCH(req({ action: "status", status: "closed" }), ctx("conv-missing"));
     expect(res.status).toBe(404);
+  });
+
+  it("assigns only to a support agent of the caller's company (review 2026-12-14)", async () => {
+    const T = "33333333-3333-4333-8333-333333333333";
+    vi.mocked(fetchAgentConversation).mockResolvedValue({ conversation: { companyId: "co-A", assignedAgentId: null } } as never);
+    vi.mocked(fetchEnrichedConversation).mockResolvedValue({ id: "conv-own" } as never);
+    vi.mocked(careAgentsAmong).mockResolvedValue(new Set());
+    const refused = await PATCH(req({ action: "assign", targetAgentId: T }), ctx("conv-own"));
+    expect(refused.status).toBe(400);
+    expect(assignConversationToAgent).not.toHaveBeenCalled();
+    expect(careAgentsAmong).toHaveBeenCalledWith("co-A", [T]);
+    vi.mocked(careAgentsAmong).mockResolvedValue(new Set([T]));
+    const ok = await PATCH(req({ action: "assign", targetAgentId: T }), ctx("conv-own"));
+    expect(ok.status).toBe(200);
+    expect(assignConversationToAgent).toHaveBeenCalledWith({ conversationId: "conv-own", targetAgentId: T });
   });
 });

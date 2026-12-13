@@ -11,6 +11,8 @@ vi.mock("@/lib/api/careAgentAuth", () => ({ requireCareAgent: vi.fn() }));
 vi.mock("@/lib/data/care", () => ({
   bulkSetConversationStatus: vi.fn(async () => 3),
   bulkAssignConversations: vi.fn(async () => 2),
+  // Review 2026-12-14: only a C.A.R.E agent of the caller's company may be assigned (UUID is; UUID2 isn't).
+  careAgentsAmong: vi.fn(async (_co: string, ids: string[]) => new Set(ids.filter((i) => i === "11111111-1111-4111-8111-111111111111"))),
 }));
 
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
@@ -61,7 +63,7 @@ describe("POST /api/care/agent/conversations/bulk", () => {
 
   it("non-admin assign: filters ids to own/unclaimed before assigning (permission matrix)", async () => {
     // The caller requested two ids but is only permitted to reassign UUID (own/unclaimed).
-    setAuth({ ok: true, isAdmin: false, agentId: "a1", sb: filterSb([{ id: UUID }]) });
+    setAuth({ ok: true, isAdmin: false, agentId: "a1", companyId: "co1", sb: filterSb([{ id: UUID }]) });
     const res = await POST(req({ action: "assign", ids: [UUID, UUID2], targetAgentId: UUID }));
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -73,5 +75,12 @@ describe("POST /api/care/agent/conversations/bulk", () => {
     setAuth({ ok: true, isAdmin: true, agentId: "a1", sb: {} });
     await POST(req({ action: "assign", ids: [UUID, UUID2], targetAgentId: null }));
     expect(bulkAssignConversations).toHaveBeenCalledWith({ ids: [UUID, UUID2], targetAgentId: null });
+  });
+
+  it("refuses to assign to someone who isn't a support agent on the caller's team; nothing is assigned", async () => {
+    setAuth({ ok: true, isAdmin: true, agentId: "a1", companyId: "co1", sb: {} });
+    const res = await POST(req({ action: "assign", ids: [UUID], targetAgentId: UUID2 }));
+    expect(res.status).toBe(400);
+    expect(bulkAssignConversations).not.toHaveBeenCalled();
   });
 });
