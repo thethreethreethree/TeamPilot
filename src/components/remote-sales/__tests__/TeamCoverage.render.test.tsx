@@ -78,3 +78,25 @@ describe("minutes()", () => {
     expect(minutes(780_000)).toBe("13 min");
   });
 });
+
+describe("TeamCoverage — one rep and the top performers (C-CI-66)", () => {
+  it("shows the top performers' minutes beside a topic's, and picking a rep narrows the read and the links", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn((u: string) => {
+      urls.push(u);
+      return json({
+        days: 30, since: SINCE, calls: 8, enough: true, trackers: [], timedCalls: 8,
+        topics: [{ topic: "Pricing", calls: 4, share: 0.5, timed: 4, avgMs: 120_000 }],
+        reps: [{ id: "r1", name: "Ana" }, { id: "r2", name: "Ben" }],
+        top: { reps: 2, topics: [{ topic: "Pricing", timed: 2, avgMs: 300_000 }] },
+      });
+    }));
+    render(<TeamCoverage />);
+    const link = await screen.findByRole("link", { name: "Pricing" });
+    expect(link.closest("li")!.textContent).toContain("~2 min a call · top performers ~5 min");
+    expect(screen.getByText(/Top performers \(2 people\)/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox", { name: "Whose calls" }), { target: { value: "r1" } });
+    await waitFor(() => expect(urls).toContain("/api/coach/remote/coverage?days=30&rep=r1"));
+    await waitFor(() => expect(screen.getByRole("link", { name: "Pricing" }).getAttribute("href")).toBe("/dashboard/remote-sales/search?topic=Pricing&from=2026-10-26&rep=r1"));
+  });
+});

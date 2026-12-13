@@ -9,6 +9,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { coverageShare } from "@/lib/coach/remote/coverageShare";
+import { topPerformerIds } from "@/lib/coach/remote/teamNorms";
 import { stagesAtCalls } from "@/lib/coach/remote/trackerContext";
 
 /**
@@ -33,6 +34,10 @@ export async function GET(req: NextRequest) {
   const inTeam = (id: string) => !scope.members || scope.members.has(id);
   const days = Number(new URL(req.url).searchParams.get("days") ?? 30);
   if (!PERIODS.has(days)) return NextResponse.json({ error: "Period must be 7, 30 or 90 days." }, { status: 400 });
+  // C-CI-66: ?rep= narrows the shares and minutes to one person in the caller's scope; the top performers' minutes per
+  // topic come back beside them either way (the call page's rule, topPerformerIds), from the same reads.
+  const rep = new URL(req.url).searchParams.get("rep");
+  if (rep && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rep)) return NextResponse.json({ error: "Unknown rep." }, { status: 400 });
   const since = new Date(Date.now() - days * DAY).toISOString();
   const db = callerScopedDb(req) ?? (await createClient());
   const fail = (what: string, msg: string) => {
@@ -102,12 +107,30 @@ export async function GET(req: NextRequest) {
 
   // A tracker's dates are the company's calendar days (2026-12-06).
   const timeZone = (await getScheduleSettings(createAdminClient(), mgr.companyId)).timezone;
-  const out = coverageShare({
-    callIds,
-    callInfo,
-    trackers: trackerRows.map((t) => ({ id: String(t.id), name: t.name, active: t.active !== false, starts_on: t.starts_on, ends_on: t.ends_on, channels: t.channels, stages: t.stages ?? null, timeZone })),
-    hits,
-    intel,
-  });
-  return NextResponse.json({ days, since, ...out });
+  const trackerInput = trackerRows.map((t) => ({ id: String(t.id), name: t.name, active: t.active !== false, starts_on: t.starts_on, ends_on: t.ends_on, channels: t.channels, stages: t.stages ?? null, timeZone }));
+  const callsOf = (people: ReadonlySet<string>) => inScope.filter((c) => people.has(String(c.agent_id))).map((c) => String(c.id));
+  const out = coverageShare({ callIds: rep ? callsOf(new Set([rep])) : callIds, callInfo, trackers: trackerInput, hits, intel });
+
+  // Who can be picked (people with calls in scope), by name, through the caller's client.
+  const repIds = [...new Set(inScope.map((c) => String(c.agent_id)))];
+  const reps: Array<{ id: string; name: string }> = [];
+  if (repIds.length) {
+    const { data: profs, error: pErr } = await db.from("profiles").select("id, full_name").in("id", repIds.slice(0, 500));
+    if (pErr) return fail("names", pErr.message);
+    for (const x of (profs ?? []) as Array<{ id: string; full_name: string | null }>) reps.push({ id: String(x.id), name: x.full_name ?? "Unnamed teammate" });
+    reps.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  // The top performers over the same scope and period: top quarter by phone/video call score (at least 3 scored calls,
+  // at least 2 people), as team stats and the call page say. Their minutes per topic, over their own calls.
+  const scores = await fetchAllPagedResult<{ rep_id: string; total: number | string }>(
+    (from, to) => db.from("pitch_scores_by_channel").select("rep_id, total").eq("company_id", mgr.companyId).in("channel", ["phone", "video"]).gte("recorded_at", since).order("id", { ascending: true }).range(from, to),
+    { label: "coverage scores", maxRows: 50_000 },
+  );
+  if (scores.error) return fail("scores", scores.error.message);
+  const topSet = topPerformerIds(new Set(repIds), (scores.data ?? []).filter((x) => inTeam(String(x.rep_id))).map((x) => ({ repId: String(x.rep_id), total: Number(x.total) })));
+  const top = topSet
+    ? { reps: topSet.size, topics: coverageShare({ callIds: callsOf(topSet), callInfo, trackers: [], hits: [], intel }).topics.map((t) => ({ topic: t.topic, timed: t.timed, avgMs: t.avgMs })) }
+    : null;
+  return NextResponse.json({ days, since, rep: rep ?? null, reps, top, ...out });
 }

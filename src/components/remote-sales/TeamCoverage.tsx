@@ -14,7 +14,8 @@ import { MIN_CALLS } from "@/lib/coach/remote/coverageShare";
  * Each row opens those calls on Search (same period). Below MIN_CALLS calls no share is shown — a percentage of three
  * calls says nothing. Renders nothing for a rep (the route is manager-only).
  */
-type Resp = Coverage & { days: number; since: string };
+// C-CI-66: `rep` the person the shares are narrowed to; `reps` who can be picked; `top` the top performers' minutes per topic.
+type Resp = Coverage & { days: number; since: string; rep?: string | null; reps?: Array<{ id: string; name: string }>; top?: { reps: number; topics: Array<{ topic: string; timed: number; avgMs: number | null }> } | null };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 /** Phase 23 (F10.11): a topic's average time when discussed — "under 1 min", "2.5 min", "12 min". */
 export const minutes = (ms: number) => (ms < 60_000 ? "under 1 min" : ms < 600_000 ? `${(Math.round(ms / 6_000) / 10).toFixed(1).replace(/\.0$/, "")} min` : `${Math.round(ms / 60_000)} min`);
@@ -40,11 +41,12 @@ export function TeamCoverage({ team }: { team?: string } = {}) {
   const [days, setDays] = useState<7 | 30 | 90>(30);
   const [data, setData] = useState<Resp | null>(null);
   const [state, setState] = useState<"loading" | "hidden" | "failed" | "ok">("loading");
+  const [rep, setRep] = useState("");
 
   useEffect(() => {
     let live = true;
     setState("loading");
-    fetch(withTeam(`/api/coach/remote/coverage?days=${days}`, team), { cache: "no-store" })
+    fetch(withTeam(`/api/coach/remote/coverage?days=${days}${rep ? `&rep=${rep}` : ""}`, team), { cache: "no-store" })
       .then(async (r) => {
         if (!live) return;
         if (r.status === 403) return setState("hidden");
@@ -56,16 +58,25 @@ export function TeamCoverage({ team }: { team?: string } = {}) {
     return () => {
       live = false;
     };
-  }, [days, team]);
+  }, [days, team, rep]);
 
   if (state === "hidden") return null;
   const from = data ? data.since.slice(0, 10) : "";
+  // Search opens the same calls: narrowed to the rep when one is picked.
+  const who = rep ? `&rep=${encodeURIComponent(rep)}` : "";
+  const topMs = new Map((data?.top?.topics ?? []).filter((t) => t.avgMs !== null && t.timed > 0).map((t) => [t.topic, t.avgMs!]));
   return (
     <section aria-label="What the team's calls cover" className="rounded-xl border border-default bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-primary">
           <Radar className="h-4 w-4 text-brand" aria-hidden /> What the team&apos;s calls cover
         </h2>
+        {(data?.reps?.length ?? 0) > 1 && (
+          <select value={rep} onChange={(e) => setRep(e.currentTarget.value)} aria-label="Whose calls" className="ml-auto rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary">
+            <option value="">The team</option>
+            {data!.reps!.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        )}
         <div role="group" aria-label="Period" className="inline-flex overflow-hidden rounded-lg border border-default">
           {([7, 30, 90] as const).map((d) => (
             <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} className={`px-2.5 py-1 text-xs ${days === d ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>
@@ -102,7 +113,7 @@ export function TeamCoverage({ team }: { team?: string } = {}) {
                       {t.active ? t.name : `${t.name} (retired)`}: {t.of === 0 ? "no calls it listens to in this period" : `only ${t.of} ${t.of === 1 ? "call" : "calls"} it listens to — too few for a share`}
                     </li>
                   ) : (
-                    <Bar key={t.id} label={t.active ? t.name : `${t.name} (retired)`} muted={!t.active} href={`/dashboard/remote-sales/search?tracker=${encodeURIComponent(t.id)}&from=${from}`} calls={t.calls} total={t.of ?? data.calls} share={t.share} />
+                    <Bar key={t.id} label={t.active ? t.name : `${t.name} (retired)`} muted={!t.active} href={`/dashboard/remote-sales/search?tracker=${encodeURIComponent(t.id)}&from=${from}${who}`} calls={t.calls} total={t.of ?? data.calls} share={t.share} />
                   )
                 ))}
               </ul>
@@ -116,7 +127,7 @@ export function TeamCoverage({ team }: { team?: string } = {}) {
             ) : (
               <ul className="mt-2 space-y-1.5">
                 {data.topics.map((t) => (
-                  <Bar key={t.topic} label={t.topic} href={`/dashboard/remote-sales/search?topic=${encodeURIComponent(t.topic)}&from=${from}`} calls={t.calls} total={data.calls} share={t.share} extra={t.avgMs !== null && t.timed > 0 ? `~${minutes(t.avgMs)} a call` : undefined} />
+                  <Bar key={t.topic} label={t.topic} href={`/dashboard/remote-sales/search?topic=${encodeURIComponent(t.topic)}&from=${from}${who}`} calls={t.calls} total={data.calls} share={t.share} extra={[t.avgMs !== null && t.timed > 0 ? `~${minutes(t.avgMs)} a call` : null, topMs.has(t.topic) ? `top performers ~${minutes(topMs.get(t.topic)!)}` : null].filter(Boolean).join(" · ") || undefined} />
                 ))}
               </ul>
             )}
@@ -125,6 +136,7 @@ export function TeamCoverage({ team }: { team?: string } = {}) {
                 {data.timedCalls > 0
                   ? `Minutes: the average time a call spent on the topic when it came up, from the ${data.timedCalls} of ${data.calls} calls read since topic times began (5 December 2026).`
                   : "Minutes per topic start with calls read from 5 December 2026 — none in this period yet."}
+                {data.top && topMs.size > 0 && ` Top performers (${data.top.reps} ${data.top.reps === 1 ? "person" : "people"}): the top quarter of your reps by call score in this period; their minutes are over their own calls — to read, not a target.`}
               </p>
             )}
           </div>

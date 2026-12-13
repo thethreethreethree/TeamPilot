@@ -94,3 +94,31 @@ describe("GET coverage — staged tracker", () => {
     expect((await get()).status).toBe(200);
   });
 });
+
+describe("GET coverage — one rep and the top performers' minutes (C-CI-66)", () => {
+  const ev = (id: string, ms: number) => ({ subject: `sales_session:${id}`, payload: { intel: { topics: ["Pricing"], topicTime: [{ topic: "Pricing", ms }] } }, created_at: "2026-12-01T10:00:00Z" });
+  const people = ["r1", "r2", "r3", "r4", "r5"];
+  beforeEach(() => {
+    st.rows.coaching_sessions = people.map((r, i) => ({ id: `c${i + 1}`, agent_id: r, started_at: "2026-12-01T10:00:00Z", context: "phone" }));
+    st.rows.events = people.map((_, i) => ev(`c${i + 1}`, (i + 1) * 60_000)); // r1 1 min … r5 5 min
+    st.rows.profiles = people.map((r) => ({ id: r, full_name: r.toUpperCase() }));
+    // Scores: r5 and r4 best (top quarter of 5 = 2 people), 3 scored calls each.
+    st.rows.pitch_scores_by_channel = people.flatMap((r, i) => [0, 1, 2].map(() => ({ rep_id: r, total: 50 + i * 10 })));
+  });
+  it("the team's minutes, with the top performers' over their own calls, and who can be picked", async () => {
+    const body = await (await get()).json();
+    expect(body.topics[0]).toMatchObject({ topic: "Pricing", calls: 5, avgMs: 180_000 });
+    expect(body.top).toEqual({ reps: 2, topics: [{ topic: "Pricing", timed: 2, avgMs: 270_000 }] });
+    expect(body.reps.map((r: { id: string }) => r.id)).toEqual(people);
+  });
+  it("?rep= narrows the shares to that person; the top performers stay the team's", async () => {
+    const body = await (await GET(new Request("http://x/api/coach/remote/coverage?days=30&rep=00000000-0000-4000-8000-000000000000") as never)).json();
+    expect(body.calls).toBe(0); // nobody with that id has calls in scope
+    expect(body.top.reps).toBe(2);
+    expect((await GET(new Request("http://x/api/coach/remote/coverage?days=30&rep=r1") as never)).status).toBe(400);
+  });
+  it("too few scored people: no top performers, never a guess", async () => {
+    st.rows.pitch_scores_by_channel = [];
+    expect((await (await get()).json()).top).toBeNull();
+  });
+});
