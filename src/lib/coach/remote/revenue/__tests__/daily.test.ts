@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * to the pinned reader; a company whose read fails is counted and nothing is written for it; a close-date agent fires
  * on deals inside its window, once per deal and close date.
  */
-const st = vi.hoisted(() => ({ companies: [{ id: "co1", timezone: "UTC" }, { id: "co2", timezone: null }] as unknown[], doneCount: 0, claims: [] as unknown[], claimSet: new Set<string>(), stored: [] as unknown[], dupOnce: false, deals: {} as Record<string, unknown[] | null>, upserts: [] as unknown[][], runs: [] as unknown[], agents: [] as unknown[], ran: [] as unknown[], asked: [] as unknown[] }));
+const st = vi.hoisted(() => ({ companies: [{ id: "co1", timezone: "UTC" }, { id: "co2", timezone: null }] as unknown[], doneCount: 0, claims: [] as unknown[], claimSet: new Set<string>(), stored: [] as unknown[], dupOnce: false, deals: {} as Record<string, unknown[] | null>, upserts: [] as unknown[][], runs: [] as unknown[], agents: [] as unknown[], ran: [] as unknown[], asked: [] as unknown[], people: [] as unknown[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("../../prospects", () => ({ listProspects: vi.fn(async (_db: unknown, _r: unknown, o: { companyId: string }) => (st.asked.push(o), o.companyId in st.deals ? st.deals[o.companyId] : [])) }));
 vi.mock("../../engage/agents", () => ({
@@ -26,7 +26,7 @@ const admin = {
     for (const m of ["select", "order", "eq", "is", "in", "like", "limit"]) q[m] = () => q;
     q.range = (f: number) => Promise.resolve({ data: f > 0 ? [] : table === "companies" ? st.companies : table === "agents" ? st.agents : table === "agent_fires" ? st.claims : table === "deal_warning_snapshots" ? st.stored : [], error: null });
     // the "already recorded today?" count
-    q.then = (r: (v: unknown) => unknown) => r({ data: null, count: table === "deal_warning_snapshots" ? st.doneCount : 0, error: null });
+    q.then = (r: (v: unknown) => unknown) => r({ data: table === "profiles" ? st.people : null, count: table === "deal_warning_snapshots" ? st.doneCount : 0, error: null });
     q.insert = async (rows: unknown) => {
       if (table === "agent_fires") {
         const k = `${(rows as { agent_id: string }).agent_id}|${(rows as { fire_key: string }).fire_key}`;
@@ -57,6 +57,7 @@ beforeEach(() => {
   st.agents = [];
   st.ran = [];
   st.asked = [];
+  st.people = [];
 });
 
 describe("snapshotRows", () => {
@@ -172,6 +173,13 @@ describe("runRevenueDaily", () => {
     st.deals = { co1: [deal("a")], co2: [deal("b")] };
     const r = await runRevenueDaily(admin, NOW, -1);
     expect(r).toMatchObject({ remaining: 2, companies: 0 });
+  });
+  it("0479: a renewal closing within 30 days tells its rep in the bell; the warnings still run", async () => {
+    st.deals = { co1: [deal("rn", { dealType: "renewal", closeDate: "2026-12-20" }), deal("nb", { dealType: "new_business", closeDate: "2026-12-20" })] };
+    st.people = [{ id: "r1", status: "active" }];
+    const r = await runRevenueDaily(admin, NOW);
+    expect(r).toMatchObject({ renewals: 1, snapshots: 2, failedCompanies: 0 });
+    expect(st.upserts.flat()).toContainEqual({ company_id: "co1", recipient_id: "r1", agent_id: "r1", type: "renewal_due", payload: { deal_id: "rn", close_date: "2026-12-20" } });
   });
   it("one company throwing is counted; the next still runs", async () => {
     st.companies = [{ id: "co1", timezone: "UTC" }, { id: "co2", timezone: "UTC" }];

@@ -531,6 +531,16 @@ describe("customer churn-risk alerts (0477; C-ACCT-07)", () => {
   });
 });
 
+describe("renewal alerts (0479; C-ACCT-08)", () => {
+  it("names the renewal date, without the deal's name, and opens the deal", async () => {
+    respond([{ id: "n14", agent_id: "me", session_id: null, type: "renewal_due", payload: { deal_id: "d1", close_date: "2027-01-10" }, created_at: new Date().toISOString(), read_at: null }]);
+    render(<NotificationBell />);
+    await openBell();
+    const line = await screen.findByText(/A renewal on your deals comes up on Jan 10, 2027 — open the deal/);
+    expect(line.closest("a")?.getAttribute("href")).toBe("/dashboard/remote-sales/pipeline?p=d1");
+  });
+});
+
 describe("door pitch failure alerts (0429)", () => {
   it("the rep reads that their pitch couldn't be processed, why, and it opens the pitch", async () => {
     respond([{ id: "n10", agent_id: "me", session_id: null, type: "door_pitch_failed", payload: { pitch_id: "p1", role: "rep", reason: "No speech was detected in this recording." }, created_at: new Date().toISOString(), read_at: null }]);

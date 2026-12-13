@@ -4,6 +4,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { dealRisk, DEFAULT_RISK_LIMITS, lastContactAt, type RiskLimits } from "../dealRisk";
 import { listProspects, type ProspectRow } from "../prospects";
 import { runAgent, type AgentRow } from "../engage/agents";
+import { sendRenewalAlerts } from "./renewals";
 import { sendForecastReminders } from "./forecastReminders";
 import { readRiskLimits } from "./riskLimits";
 
@@ -18,7 +19,7 @@ import { readRiskLimits } from "./riskLimits";
  * Each company is dated by its own timezone.
  * Runs only from the cron route (CRON_SECRET). A company whose read fails is counted and skipped, never half-written.
  */
-export type DailyResult = { companies: number; snapshots: number; failedCompanies: number; fired: number; reminded?: number; remindersFailed?: number; remaining?: number; lookupFailed?: boolean };
+export type DailyResult = { companies: number; snapshots: number; failedCompanies: number; fired: number; reminded?: number; remindersFailed?: number; renewals?: number; renewalsFailed?: number; remaining?: number; lookupFailed?: boolean };
 
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -157,6 +158,11 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
       if (deals === null) throw new Error("deals read failed");
       if (!deals.length) continue;
       res.companies += 1;
+      // 0479 (C-ACCT-08): renewals closing within 30 days, told to their owners once per deal and close date. A failed
+      // send is logged and counted, never a reason to skip the warnings and agents below.
+      const renewals = await sendRenewalAlerts(admin, co.id, deals, day);
+      if (renewals === null) res.renewalsFailed = (res.renewalsFailed ?? 0) + 1;
+      else res.renewals = (res.renewals ?? 0) + renewals;
       // The company's warning limits (R4, 0407). A failed read skips what depends on them — the warning snapshots and the
       // gone-quiet agents — and the company is counted as failed (a later slot retries it); the close-date and next-call
       // agents, which don't use the limits, still run (review 2026-11-30). Never warns at the defaults by mistake.

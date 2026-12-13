@@ -1,5 +1,6 @@
 "use client";
 
+import { RenewalDraft } from "./RenewalDraft";
 import { DEAL_TYPES, DEAL_TYPE_WORD, type DealType } from "@/lib/coach/remote/revenue/dealType";
 import { useWarningSince, SinceLine } from "./WarningSince";
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -918,6 +919,8 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
           <GraduationCap className="h-3.5 w-3.5" aria-hidden /> Practice the next call
         </Link>
       )}
+      {/* 0479 (C-ACCT-08): the renewal email, drafted from the deal's calls; the bell's renewal alert lands here. */}
+      {!simple && !d.readOnly && d.prospect.status === "open" && d.dealType === "renewal" && <RenewalDraft dealId={id} closeDate={d.prospect.close_date ?? null} contacts={d.contacts ?? []} />}
       {!simple && d.prospect.status === "open" && d.prospect.stage_label && <StagePractice key={d.prospect.stage_label} prospectId={id} />}
       </>)}
 
