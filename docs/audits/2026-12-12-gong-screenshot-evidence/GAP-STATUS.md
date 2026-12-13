@@ -520,3 +520,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-DEAL-28 warning outcomes: beside the limits, each warning win rate on deals closed in the last year, with it vs without it (5-deal minimum) | PARTIAL | BUILT (shown to the manager; limits are not tuned automatically) | 3b3c4d9 |
 | C-DEAL-76 weekly focus deals for sales leaders | PARTIAL | BUILT (the manager weekly routine names the open deals at risk, biggest first, with the total) | e75a29706 |
 | C-FCST-12 scenario planning: Low (Commit only), High (plus Best case) and a typed what-if per category under the forecast board, for you and the team, nothing stored | PARTIAL | BUILT | 3cbe6f9a9 |
+| C-DEAL-49 buying signals: the deal panel lists the positive signals (warming, next call booked, recent contact, pricing, senior contact, champion, contract) above the warnings | PARTIAL | BUILT (listed, no invented score) | d6e825ca2 |
