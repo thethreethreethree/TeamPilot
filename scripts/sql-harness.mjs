@@ -1019,6 +1019,31 @@ async function run() {
     })
   );
 
+  // C-DEAL-13: a deal type is one of three fixed values, or null (a clear), and nothing else.
+  results.push(
+    await claim(c, "0476: a deal type is new business, upsell, renewal or a clear, nothing else", async () => {
+      const id = (n) => `fd000000-0000-4000-8000-0000000004${n}`;
+      const [C, REP, P] = ["c6", "a7", "b6"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0476 Co')`);
+      await c.query(`insert into auth.users (id) values ('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${REP}','${C}','Member','staff','active')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${REP}','${REP}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const ev = (value) => `insert into remote_prospect_events (prospect_id, company_id, kind, value, actor_id) values ('${P}','${C}','deal_type',${value === null ? "null" : `'${JSON.stringify(value)}'`},'${REP}')`;
+      for (const t of ["new_business", "upsell", "renewal"]) must(!(await refused(ev({ type: t }))), `${t} was refused`);
+      must(!(await refused(ev({ type: null }))), "a clear was refused");
+      must(await refused(ev({ type: "partner" })), "an unknown type was accepted");
+      must(await refused(ev({ type: "upsell", note: "x" })), "an extra key was accepted");
+      must(await refused(ev({})), "a value with no type was accepted");
+      must(await refused(ev(null)), "a null value was accepted");
+    })
+  );
+
   // ── CLAIM — notes on a deal and a contact (0464) ─────────────────────────────────────────────────────────────
   //
   // C-DEAL-09, C-ACCT-18. Whoever sees the deal or contact writes notes; another company, or someone who can't see it,

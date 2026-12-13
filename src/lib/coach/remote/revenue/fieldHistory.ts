@@ -5,13 +5,14 @@
  * field's previous event in the window read; the first one shown has none. Pure.
  */
 import { CATEGORY_WORD, REASON_WORD, categoryValue } from "./dealCategory";
+import { DEAL_TYPE_WORD, dealTypeOf } from "./dealType";
 export type HistoryEvent = { kind: string; value: Record<string, unknown> | null; actor_id: string | null; created_at: string };
 export type FieldChange = { at: string; who: string; field: string; from: string | null; to: string };
 export type Fmt = { money: (n: number) => string; date: (iso: string) => string; account?: (id: string) => string | undefined };
 
 const FIELD: Record<string, string> = {
   stage: "Stage", amount: "Amount", close_date: "Close date", next_call: "Next call", source: "Source", account: "Account", name: "Name", organization: "Organization",
-  forecast_category: "Forecast category", region: "Region", product_line: "Product line",
+  forecast_category: "Forecast category", region: "Region", product_line: "Product line", deal_type: "Deal type",
 };
 
 export function valueWord(kind: string, v: Record<string, unknown> | null, fmt: Fmt): string {
@@ -25,6 +26,10 @@ export function valueWord(kind: string, v: Record<string, unknown> | null, fmt: 
   if (kind === "forecast_category") {
     const c = categoryValue(x);
     return c ? `${CATEGORY_WORD[c.category]} (${REASON_WORD[c.reason]})` : "none";
+  }
+  if (kind === "deal_type") {
+    const t = dealTypeOf(x);
+    return t ? DEAL_TYPE_WORD[t] : "none";
   }
   if (kind === "close_date" || kind === "next_call") {
     if (typeof x.date !== "string") return "none";

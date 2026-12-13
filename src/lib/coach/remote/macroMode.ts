@@ -1,3 +1,4 @@
+import { dealTypeEvent } from "./revenue/dealType";
 import { categoryValue } from "./revenue/dealCategory";
 /**
  * Remote Sales Macro Mode (docs/rss/MACRO-MODE-SPEC.md, 0303) — the pure parts of the follow-up draft and the daily
@@ -130,10 +131,12 @@ export const realDate = (v: string) => {
 };
 
 /** The stored value for each kind — the shapes 0303's CHECKs and remote_prospects_current read. Null = refused. */
-export type ProspectFact = "name" | "organization" | "stage" | "amount" | "next_call" | "source" | "close_date" | "forecast_category" | "region" | "product_line";
+export type ProspectFact = "name" | "organization" | "stage" | "amount" | "next_call" | "source" | "close_date" | "forecast_category" | "region" | "product_line" | "deal_type";
 export function eventValue(kind: ProspectFact, value: unknown): Record<string, unknown> | null {
   // Revenue Phase 13b (0412): a forecast category with a reason from the fixed list (dealCategory.ts).
   if (kind === "forecast_category") return categoryValue(value);
+  // 0476 (C-DEAL-13): one of the fixed deal types, or null to clear it.
+  if (kind === "deal_type") return dealTypeEvent(value);
   if (kind === "name" || kind === "organization") return typeof value === "string" && value.trim() ? { text: value.trim() } : null;
   // Lead source (0313): 1-60 characters, like a stage name.
   // 0463 (C-FCST-05): a region or product line, 1-60 characters like a lead source.

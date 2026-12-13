@@ -1,5 +1,6 @@
 "use client";
 
+import { DEAL_TYPES, DEAL_TYPE_WORD } from "@/lib/coach/remote/revenue/dealType";
 import { emptyWeeks, weekWords, type DealActivity } from "@/lib/coach/remote/revenue/dealActivity";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -180,7 +181,9 @@ export function DealBoard({
   const shown = useMemo(() => sortDeals(filterDeals(withCells, f, today, risk0.limits, categories), f.sort), [withCells, f, today, risk0.limits, categories]);
   const catOf = (d: BoardDeal) => shownCategory(categories, d.forecastCategory ? { category: d.forecastCategory, label: d.forecastLabel } : null);
   const withPlaybook = deals.some((d) => d.playbook?.length);
-  const shownCols = visibleColumns(f.hide, withPlaybook, aiFields.length > 0, withTrackers, activity !== null);
+  // 0476 (C-DEAL-13): the Type column once some deal has a type (or the filter asks for one).
+  const withDealType = deals.some((d) => d.dealType) || !!f.dealType;
+  const shownCols = visibleColumns(f.hide, withPlaybook, aiFields.length > 0, withTrackers, activity !== null, withDealType);
   const on = (c: BoardColumn) => shownCols.includes(c);
   // The AI fields column is one column per field.
   const cols = 1 + shownCols.length + (on("aiFields") ? aiFields.length - 1 : 0);
@@ -295,6 +298,14 @@ export function DealBoard({
             )}
           </>
         )}
+        {/* 0476 (C-DEAL-13): new business, upsell or renewal — offered once some deal has a type. */}
+        {withDealType && (
+          <select aria-label="Deal type" value={f.dealType ?? ""} onChange={(e) => set("dealType", e.currentTarget.value)} className={field}>
+            <option value="">Any deal type</option>
+            {DEAL_TYPES.map((t) => <option key={t} value={t}>{DEAL_TYPE_WORD[t]}</option>)}
+            <option value="(none)">No type set</option>
+          </select>
+        )}
         {/* C-DEAL-14: deals where a tracker was heard (by id, so a renamed tracker keeps the saved view). */}
         {(withTrackers || f.tracker) && (
           <select aria-label="Tracker heard" value={f.tracker ?? ""} onChange={(e) => set("tracker", e.currentTarget.value)} className={field}>
@@ -321,7 +332,7 @@ export function DealBoard({
         <fieldset className="flex flex-wrap items-center gap-3 rounded-xl border border-default bg-surface p-2 text-xs">
           <legend className="sr-only">Columns shown</legend>
           <span className="text-[11px] text-muted">Show:</span>
-          {BOARD_COLUMNS.filter((c) => (c !== "playbook" || withPlaybook) && (c !== "aiFields" || aiFields.length > 0) && (c !== "trackers" || withTrackers) && (c !== "activity" || activity !== null)).map((c) => (
+          {BOARD_COLUMNS.filter((c) => (c !== "playbook" || withPlaybook) && (c !== "aiFields" || aiFields.length > 0) && (c !== "trackers" || withTrackers) && (c !== "activity" || activity !== null) && (c !== "dealType" || withDealType)).map((c) => (
             <label key={c} className="inline-flex items-center gap-1 text-secondary">
               <input type="checkbox" checked={!(f.hide ?? []).includes(c)} onChange={() => toggleCol(c)} /> {COLUMN_WORDS[c]}
             </label>
@@ -467,6 +478,7 @@ export function DealBoard({
                         {on("amount") && <td className="px-3 py-2 text-right tabular-nums text-primary">{d.amount !== null ? money(d.amount) : "—"}</td>}
                         {on("close") && <td className={`px-3 py-2 ${overdueClose ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>{short(d.closeDate)}</td>}
                         {on("category") && <td className={`px-3 py-2 ${d.forecastCategory === "commit" ? "font-medium text-primary" : "text-secondary"}`}>{catOf(d)?.name ?? <span className="text-muted">—</span>}</td>}
+                        {on("dealType") && <td className="px-3 py-2 text-secondary">{d.dealType ? DEAL_TYPE_WORD[d.dealType] : <span className="text-muted">—</span>}</td>}
                         {on("lastCall") && <td className="px-3 py-2 text-secondary">{short(d.lastCallAt)}</td>}
                         {/* The booked time too (0325), now the Board stands in for the List (founder edits 2026-12-01). */}
                         {on("nextCall") && <td className="px-3 py-2 text-secondary">{short(d.nextCallDate)}{d.nextCallDate && (d as { nextCallTime?: string | null }).nextCallTime ? ` · ${clockOf((d as { nextCallTime?: string | null }).nextCallTime!)}` : ""}</td>}

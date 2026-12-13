@@ -1,3 +1,4 @@
+import type { DealType } from "./dealType";
 import { dealRisk, DEFAULT_RISK_LIMITS, lastContactAt, type RiskLevel, type RiskLimits } from "../dealRisk";
 import { shownCategory, type CategoryDef, type DealCategory } from "./dealCategory";
 import { aiFieldMatches, type BoardCell } from "./aiFields";
@@ -35,6 +36,8 @@ export type BoardDeal = {
   forecastCategory?: DealCategory | null;
   /** 0462: the company entry picked with it. */
   forecastLabel?: string | null;
+  /** 0476 (C-DEAL-13): new business, upsell or renewal; null/absent = not set. */
+  dealType?: DealType | null;
   /** 0470 (C-AI-09): the deal's AI fields, by field id (aiFields.boardCell); absent = no value. */
   aiFields?: Record<string, BoardCell>;
   /**
@@ -51,19 +54,20 @@ export type ClosePeriod = "overdue" | "this_month" | "next_month" | "this_quarte
  * Revenue line 15 (R15b, Gong F20.1 "columns"): the board's optional columns. The deal's own column is always shown.
  * A tab stores the columns it HIDES, so a tab saved before a column existed still shows that column.
  */
-export const BOARD_COLUMNS = ["account", "amount", "close", "category", "lastCall", "nextCall", "activity", "contacts", "risk", "playbook", "aiFields", "trackers", "todo"] as const;
+export const BOARD_COLUMNS = ["account", "amount", "close", "category", "dealType", "lastCall", "nextCall", "activity", "contacts", "risk", "playbook", "aiFields", "trackers", "todo"] as const;
 export type BoardColumn = (typeof BOARD_COLUMNS)[number];
 export const COLUMN_WORDS: Record<BoardColumn, string> = {
-  account: "Account", amount: "Amount", close: "Close", category: "Forecast", lastCall: "Last call", nextCall: "Next call", activity: "Activity", contacts: "Contacts", risk: "Risk", playbook: "Playbook", aiFields: "AI fields", trackers: "Trackers", todo: "To do",
+  account: "Account", amount: "Amount", close: "Close", category: "Forecast", dealType: "Type", lastCall: "Last call", nextCall: "Next call", activity: "Activity", contacts: "Contacts", risk: "Risk", playbook: "Playbook", aiFields: "AI fields", trackers: "Trackers", todo: "To do",
 };
 /**
  * The columns shown, in board order: every column not hidden; the playbook column only when some deal has a playbook;
  * the AI fields (one column per field, drawn by the board) only when the company has set some up; the trackers only
- * when some deal had one heard; the activity weeks only once they were read. Pure.
+ * when some deal had one heard; the activity weeks only once they were read; the deal type (0476) only when some deal
+ * has one. Pure.
  */
-export function visibleColumns(hide: readonly string[] | undefined, withPlaybook: boolean, withAiFields = false, withTrackers = false, withActivity = false): BoardColumn[] {
+export function visibleColumns(hide: readonly string[] | undefined, withPlaybook: boolean, withAiFields = false, withTrackers = false, withActivity = false, withDealType = false): BoardColumn[] {
   const h = new Set(hide ?? []);
-  return BOARD_COLUMNS.filter((c) => !h.has(c) && (c !== "playbook" || withPlaybook) && (c !== "aiFields" || withAiFields) && (c !== "trackers" || withTrackers) && (c !== "activity" || withActivity));
+  return BOARD_COLUMNS.filter((c) => !h.has(c) && (c !== "playbook" || withPlaybook) && (c !== "aiFields" || withAiFields) && (c !== "trackers" || withTrackers) && (c !== "activity" || withActivity) && (c !== "dealType" || withDealType));
 }
 
 export type BoardFilters = {
@@ -77,6 +81,8 @@ export type BoardFilters = {
    * (commit / best_case / pipeline / omitted) matches every deal in that base, whatever entry it was given.
    */
   category?: string;
+  /** 0476 (C-DEAL-13): a deal type, or "(none)" for deals with none set. */
+  dealType?: DealType | "(none)";
   /** Amount bounds, inclusive (Revenue line 15). With either set, a deal with no amount is left out: unknown isn't in range. */
   minAmount?: number;
   maxAmount?: number;
@@ -158,6 +164,7 @@ export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, to
       const shown = shownCategory(categories, d.forecastCategory ? { category: d.forecastCategory, label: d.forecastLabel } : null);
       if (f.category === "(none)" ? !!shown : !shown || (shown.id !== f.category && shown.base !== f.category)) return false;
     }
+    if (f.dealType && (f.dealType === "(none)" ? !!d.dealType : d.dealType !== f.dealType)) return false;
     if (f.minAmount !== undefined || f.maxAmount !== undefined) {
       if (d.amount === null) return false;
       if (f.minAmount !== undefined && d.amount < f.minAmount) return false;

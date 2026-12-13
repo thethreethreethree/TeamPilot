@@ -84,6 +84,9 @@ describe("R15b: board columns", () => {
   it("allowed: every column not hidden, in board order; the playbook column only when a deal has one", () => {
     expect(visibleColumns(undefined, false)).toEqual(["account", "amount", "close", "category", "lastCall", "nextCall", "contacts", "risk", "todo"]);
     expect(visibleColumns(["contacts", "todo"], true)).toEqual(["account", "amount", "close", "category", "lastCall", "nextCall", "risk", "playbook"]);
+    // 0476 (C-DEAL-13): the Type column only when some deal has a type.
+    expect(visibleColumns(undefined, false, false, false, false, true)).toContain("dealType");
+    expect(visibleColumns(["dealType"], false, false, false, false, true)).not.toContain("dealType");
   });
   it("refused: an unknown name hides nothing; hidden columns aren't a filter for matching a view", () => {
     expect(visibleColumns(["deal", "bogus"], false).length).toBe(9);

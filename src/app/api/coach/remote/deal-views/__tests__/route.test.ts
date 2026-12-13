@@ -49,6 +49,11 @@ describe("saved deal views", () => {
     expect(st.rows.at(-1)).toMatchObject({ filters: { sort: "amount" } });
     expect((await post({ name: "X", filters: { sort: "random" } })).status).toBe(400);
   });
+  it("0476: a view keeps a deal type or none set; any other type is refused", async () => {
+    expect((await post({ name: "Upsells", filters: { dealType: "upsell" } })).status).toBe(200);
+    expect((await post({ name: "Untyped", filters: { dealType: "(none)" } })).status).toBe(200);
+    expect((await post({ name: "X", filters: { dealType: "partner" } })).status).toBe(400);
+  });
   it("removing is a new row", async () => {
     await post({ name: "Old", removed: true });
     expect(st.rows).toEqual([{ company_id: "co1", user_id: "u1", name: "Old", filters: {}, removed: true }]);

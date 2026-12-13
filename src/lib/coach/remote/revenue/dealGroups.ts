@@ -4,14 +4,17 @@
  */
 import { shareOf, type Share } from "./dealSplits";
 import { periodRange } from "./forecast";
+import { DEAL_TYPE_WORD, type DealType } from "./dealType";
 
-export type GroupKind = "region" | "product_line";
-export const GROUP_WORD: Record<GroupKind, string> = { region: "Region", product_line: "Product line" };
+/** The company's own words (0463); a deal type (0476, C-DEAL-13) is one of a fixed list, rolled up by its word. */
+export type TextKind = "region" | "product_line";
+export type GroupKind = TextKind | "deal_type";
+export const GROUP_WORD: Record<GroupKind, string> = { region: "Region", product_line: "Product line", deal_type: "Deal type" };
 /** The row a deal without the field falls into — said, never dropped, so the groups add up to the whole board. */
 export const NOT_SET = "Not set";
 
 /** The latest { text } per deal for one kind (ties go to the later-written row, as latestCategories). */
-export function latestText(events: Array<{ id?: number; prospect_id: string; kind: string; value: unknown; created_at: string }>, kind: GroupKind): Map<string, string> {
+export function latestText(events: Array<{ id?: number; prospect_id: string; kind: string; value: unknown; created_at: string }>, kind: TextKind): Map<string, string> {
   const out = new Map<string, { text: string; at: string; id: number }>();
   for (const e of events) {
     if (e.kind !== kind) continue;
@@ -24,7 +27,7 @@ export function latestText(events: Array<{ id?: number; prospect_id: string; kin
   return new Map([...out].map(([k, v]) => [k, v.text]));
 }
 
-type GDeal = { id?: string; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; split?: Share[] | null; region?: string | null; productLine?: string | null };
+type GDeal = { id?: string; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; split?: Share[] | null; region?: string | null; productLine?: string | null; dealType?: DealType | null };
 export type GroupRow = { group: string; closedWon: number; wonCount: number; openClosing: number; openCount: number; unpriced: number; commit: number; bestCase: number };
 
 const inPeriod = (d: string | null | undefined, r: { start: string; end: string }) => !!d && d.slice(0, 10) >= r.start && d.slice(0, 10) <= r.end;
@@ -44,7 +47,7 @@ export function groupRollUp(deals: GDeal[], categories: Record<string, string>, 
     const won = d.status === "won" && inPeriod(d.closedAt, r);
     const open = d.status === "open" && inPeriod(d.closeDate, r);
     if (!won && !open) continue;
-    const raw = (kind === "region" ? d.region : d.productLine)?.trim() || null;
+    const raw = (kind === "deal_type" ? (d.dealType ? DEAL_TYPE_WORD[d.dealType] : null) : kind === "region" ? d.region : d.productLine)?.trim() || null;
     const key = raw ? raw.toLowerCase() : "";
     const row = rows.get(key) ?? { group: raw ?? NOT_SET, closedWon: 0, wonCount: 0, openClosing: 0, openCount: 0, unpriced: 0, commit: 0, bestCase: 0 };
     const amt = (d.amount ?? 0) * share;
@@ -68,7 +71,7 @@ export function groupRollUp(deals: GDeal[], categories: Record<string, string>, 
 }
 
 /** The regions (or product lines) already used in the pipeline, one spelling each, for the deal panel's suggestions. */
-export function valuesInUse(deals: Array<{ region?: string | null; productLine?: string | null }>, kind: GroupKind): string[] {
+export function valuesInUse(deals: Array<{ region?: string | null; productLine?: string | null }>, kind: TextKind): string[] {
   const seen = new Map<string, string>();
   for (const d of deals) {
     const v = (kind === "region" ? d.region : d.productLine)?.trim();

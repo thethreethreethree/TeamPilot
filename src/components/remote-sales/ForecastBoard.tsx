@@ -198,7 +198,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
       </div>
       <div role="group" aria-label="Roll up by" className="flex flex-wrap items-center gap-1 text-[11px] text-secondary">
         Roll up by
-        {(["person", "region", "product_line"] as const).map((k) => (
+        {(["person", "region", "product_line", "deal_type"] as const).map((k) => (
           <button key={k} type="button" aria-pressed={by === k} onClick={() => setBy(k)} className={`rounded-md border border-default px-2 py-0.5 ${by === k ? "bg-brand/15 font-semibold text-primary" : "hover:text-primary"}`}>
             {k === "person" ? "Person" : GROUP_WORD[k]}
           </button>

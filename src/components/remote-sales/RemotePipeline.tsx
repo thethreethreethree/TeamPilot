@@ -1,5 +1,6 @@
 "use client";
 
+import { DEAL_TYPES, DEAL_TYPE_WORD, type DealType } from "@/lib/coach/remote/revenue/dealType";
 import { useWarningSince, SinceLine } from "./WarningSince";
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { DealAccountContacts, type DealContact, type SuggestedContact } from "./DealAccountContacts";
@@ -79,6 +80,8 @@ type Prospect = {
   /** 0463 (C-FCST-05): the deal's region and product line, for the forecast roll-up; null = not set. */
   region?: string | null;
   productLine?: string | null;
+  /** 0476 (C-DEAL-13): new business, upsell or renewal; null = not set. */
+  dealType?: DealType | null;
 };
 type Totals = Record<"open" | "won" | "lost", { count: number; amount: number }>;
 
@@ -535,6 +538,8 @@ type Detail = {
   // 0463 (C-FCST-05): the deal's region and product line; null = not set.
   region?: string | null;
   productLine?: string | null;
+  // 0476 (C-DEAL-13): new business, upsell or renewal; null = not set.
+  dealType?: DealType | null;
   actors?: Record<string, string>;
   accounts?: Record<string, string>;
   // Revenue phase 9 (F26.6): null = couldn't be read.
@@ -828,6 +833,21 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
             />
           </label>
         ))}
+        {/* 0476 (C-DEAL-13): what kind of sale it is — a fixed list, so the board filters on it and the forecast adds it up. */}
+        {!simple && (
+          <label className="flex items-center gap-2">
+            Deal type
+            <select
+              value={d.dealType ?? ""}
+              onChange={(e) => void post({ action: "set", kind: "deal_type", value: e.currentTarget.value || null })}
+              aria-label="Deal type"
+              className={field}
+            >
+              <option value="">Not set</option>
+              {DEAL_TYPES.map((t) => <option key={t} value={t}>{DEAL_TYPE_WORD[t]}</option>)}
+            </select>
+          </label>
+        )}
       </div>
 
       {(p.next_call_date || d.todos.some((t) => !t.done && t.due)) && (

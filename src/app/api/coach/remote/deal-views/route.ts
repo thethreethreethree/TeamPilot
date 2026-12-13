@@ -1,3 +1,4 @@
+import { DEAL_TYPES } from "@/lib/coach/remote/revenue/dealType";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { BOARD_COLUMNS, BOARD_SORTS, withStageNow } from "@/lib/coach/remote/revenue/dealBoard";
@@ -25,6 +26,8 @@ const Filters = z.object({
   // 0412 (C-DEAL-10): a forecast category, or "(none)" for deals never given one.
   // 0462: a company entry's id (LABEL_ID's shape, which includes the four bases).
   category: z.union([z.string().regex(LABEL_ID), z.literal("(none)")]).optional(),
+  // 0476 (C-DEAL-13): a deal type, or "(none)".
+  dealType: z.enum([...DEAL_TYPES, "(none)"]).optional(),
   minAmount: z.number().nonnegative().max(1e12).optional(),
   maxAmount: z.number().nonnegative().max(1e12).optional(),
   q: z.string().max(80).optional(),
