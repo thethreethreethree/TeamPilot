@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { priorityReasons, rankSteps } from "../priority";
+import { groupByDeal, priorityReasons, rankSteps } from "../priority";
 
 /** C-ENG-11: replied-recently first (newest first), then the bigger deal, then the longest overdue; ties keep the order;
  *  a reply older than 7 days or in the future is no signal; each step says why. */
@@ -28,5 +28,17 @@ describe("rankSteps", () => {
     expect(priorityReasons(s("x", { dealAmount: 25_000, dealLastReplyAt: ago(1), dueAt: ago(3) }), now, m)).toEqual(["They replied 1 day ago", "Deal 25,000", "3 days overdue"]);
     expect(priorityReasons(s("y", { dealLastReplyAt: ago(0.5), overdue: false, dueAt: ago(-1) }), now, m)).toEqual(["They replied today"]);
     expect(priorityReasons(s("z", { dealLastReplyAt: ago(20), overdue: false }), now, m)).toEqual([]);
+  });
+});
+
+describe("groupByDeal (C-ENG-10)", () => {
+  it("groups by deal, each in due order, groups by their soonest step, no time last", () => {
+    const g = groupByDeal([
+      { id: 1, prospectId: "a", dealName: "Acme", dueAt: "2026-12-10T10:00:00Z" },
+      { id: 2, prospectId: "b", dealName: "Bolt", dueAt: "2026-12-09T10:00:00Z" },
+      { id: 3, prospectId: "a", dealName: "Acme", dueAt: "2026-12-08T10:00:00Z" },
+      { id: 4, prospectId: "c", dealName: "Cora", dueAt: null },
+    ]);
+    expect(g.map((x) => [x.prospectId, x.steps.map((s) => s.id)])).toEqual([["a", [3, 1]], ["b", [2]], ["c", [4]]]);
   });
 });

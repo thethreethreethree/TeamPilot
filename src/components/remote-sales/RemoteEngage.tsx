@@ -3,7 +3,7 @@
 import { BestTimes } from "./BestTimes";
 import { WinningEmails } from "./WinningEmails";
 import type { BestTimes as BestTimesData } from "@/lib/coach/remote/engage/bestTime";
-import { priorityReasons, rankSteps, REPLY_DAYS } from "@/lib/coach/remote/engage/priority";
+import { groupByDeal, priorityReasons, rankSteps, REPLY_DAYS } from "@/lib/coach/remote/engage/priority";
 import { TONES, TONE_WORDS, type Tone } from "@/lib/coach/remote/engage/rephrase";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -110,7 +110,7 @@ function Today() {
     setData(null);
     void load();
   }, [load]);
-  const [order, setOrder] = useState<"due" | "important">("due");
+  const [order, setOrder] = useState<"due" | "important" | "deal">("due");
   const live = useMemo(() => (data?.items ?? []).filter((i) => i.state === "active" || i.state === "paused").sort((a, b) => (a.dueAt ?? "9").localeCompare(b.dueAt ?? "9")), [data]);
   const dueByTime = live.filter((i) => i.state === "active" && i.dueAt && Date.parse(i.dueAt) <= Date.now() + 86_400_000);
   // C-ENG-11: the due list by due time (as before) or most important first (rules on screen; priority.ts).
@@ -137,8 +137,8 @@ function Today() {
             <p className="text-xs font-semibold text-primary">Due now and today ({due.length})</p>
             {due.length > 1 && (
               <div role="group" aria-label="Order" className="inline-flex overflow-hidden rounded-lg border border-default text-[11px]">
-                {(["due", "important"] as const).map((o) => (
-                  <button key={o} type="button" aria-pressed={order === o} onClick={() => setOrder(o)} className={`px-2 py-0.5 ${order === o ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{o === "due" ? "By due time" : "Most important first"}</button>
+                {(["due", "important", "deal"] as const).map((o) => (
+                  <button key={o} type="button" aria-pressed={order === o} onClick={() => setOrder(o)} className={`px-2 py-0.5 ${order === o ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{o === "due" ? "By due time" : o === "important" ? "Most important first" : "By deal"}</button>
                 ))}
               </div>
             )}
@@ -146,7 +146,21 @@ function Today() {
           {order === "important" && due.length > 1 && (
             <p className="text-[11px] text-muted">Deals where the customer replied in the last {REPLY_DAYS} days come first, then the biggest deals, then the longest overdue.</p>
           )}
-          <ul className="space-y-2">{due.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} templates={lib} reasons={order === "important" ? priorityReasons(i, Date.now(), (n) => n.toLocaleString(undefined, { maximumFractionDigits: 0 })) : undefined} />)}</ul>
+          {order === "deal" ? (
+            // C-ENG-10: one deal's steps together, the deal due soonest first; the header opens the deal.
+            <div className="space-y-3">
+              {groupByDeal(due).map((g) => (
+                <section key={g.prospectId} aria-label={g.dealName ?? "A deal"} className="space-y-2">
+                  <p className="text-[11px] font-semibold text-secondary">
+                    <Link href={`/dashboard/remote-sales/pipeline?p=${g.prospectId}`} className="text-primary underline-offset-2 hover:underline">{g.dealName ?? "A deal"}</Link> · {g.steps.length} {g.steps.length === 1 ? "step" : "steps"}
+                  </p>
+                  <ul className="space-y-2">{g.steps.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} templates={lib} />)}</ul>
+                </section>
+              ))}
+            </div>
+          ) : (
+            <ul className="space-y-2">{due.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} templates={lib} reasons={order === "important" ? priorityReasons(i, Date.now(), (n) => n.toLocaleString(undefined, { maximumFractionDigits: 0 })) : undefined} />)}</ul>
+          )}
           {later.length > 0 && (
             <>
               <p className="pt-2 text-xs font-semibold text-primary">Coming up and paused ({later.length})</p>

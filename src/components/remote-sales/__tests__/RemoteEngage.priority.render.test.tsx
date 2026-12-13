@@ -41,3 +41,22 @@ describe("Engage — most important first", () => {
     expect(screen.queryByLabelText("Why it's here")).toBeNull();
   });
 });
+
+describe("Engage — by deal (C-ENG-10)", () => {
+  it("puts one deal's steps together under the deal, which opens it; the deal due soonest first", async () => {
+    const items = [
+      item("e1", "Acme", { dueAt: ago(1), prospectId: "pa" }),
+      item("e2", "Bolt", { dueAt: ago(3), prospectId: "pb" }),
+      { ...item("e3", "Acme", { dueAt: ago(0.5), prospectId: "pa" }), step: { kind: "task", delay: { amount: 0, unit: "business_days" }, title: "Step for Acme again", subject: "Step for Acme again", text: "" } },
+    ];
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => new Response(JSON.stringify(String(u).includes("/enrolments") ? { items, outcomes: [], viewerId: "me" } : String(u).includes("/api/team") ? { members: [] } : { flows: [], templates: [] }))));
+    render(<RemoteEngage />);
+    expect(await screen.findByText("Step for Bolt")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "By deal" }));
+    const groups = screen.getAllByRole("region").filter((g) => g.getAttribute("aria-label") !== "Engage");
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Bolt", "Acme"]);
+    expect(within(groups[1]!).getAllByText(/^Step for /).map((n) => n.textContent)).toEqual(["Step for Acme", "Step for Acme again"]);
+    expect(within(groups[1]!).getAllByRole("link", { name: "Acme" })[0]!.getAttribute("href")).toBe("/dashboard/remote-sales/pipeline?p=pa"); // the header
+    expect(within(groups[1]!).getByText(/2 steps/)).toBeTruthy();
+  });
+});

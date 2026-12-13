@@ -44,3 +44,20 @@ export function rankSteps<T extends Rankable>(items: T[], now: number): T[] {
     .sort((a, b) => b.k.reply - a.k.reply || b.k.amount - a.k.amount || b.k.late - a.k.late || a.n - b.n)
     .map((x) => x.i);
 }
+
+/**
+ * C-ENG-10 (Gong "to-dos by account / pipeline"): the due steps grouped by their deal — each group in due-time order,
+ * groups ordered by their soonest step (a step with no time last), so one deal's steps are done together. Pure.
+ */
+export function groupByDeal<T extends { prospectId: string; dealName: string | null; dueAt: string | null }>(steps: T[]): Array<{ prospectId: string; dealName: string | null; steps: T[] }> {
+  const byDeal = new Map<string, { prospectId: string; dealName: string | null; steps: T[] }>();
+  for (const s of steps) {
+    const g = byDeal.get(s.prospectId) ?? { prospectId: s.prospectId, dealName: s.dealName, steps: [] };
+    g.steps.push(s);
+    byDeal.set(s.prospectId, g);
+  }
+  const key = (s: T) => s.dueAt ?? "9";
+  const groups = [...byDeal.values()];
+  for (const g of groups) g.steps.sort((a, b) => key(a).localeCompare(key(b)));
+  return groups.sort((a, b) => key(a.steps[0]!).localeCompare(key(b.steps[0]!)) || (a.dealName ?? "").localeCompare(b.dealName ?? ""));
+}
