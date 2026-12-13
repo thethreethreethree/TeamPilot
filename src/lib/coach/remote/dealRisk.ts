@@ -16,6 +16,8 @@ export type RiskReason =
   // 0461 (gap C-DEAL-21; Gong F20.5): a competitor named on one of the deal's calls lately; the close date set before
   // the next booked call (the call would come after the deal was meant to close).
   | "competitor_mentioned" | "close_before_next_call"
+  // 0496 (gap C-DEAL-24; Gong "unaddressed objections"): an objection the rep didn't handle on a recent deal call.
+  | "unhandled_objection"
   | "no_amount"
   // 0494 (gap C-DEAL-29; Gong "no action items"): an open deal with no open to-do. A data gap like no_amount.
   | "no_todo";
@@ -36,6 +38,8 @@ export const FEW_CONTACTS_AFTER_DAYS = 14; // ... once it has been open this lon
 export const CLOSE_WINDOW_DAYS = 30; // "no power" and "no pricing" look at deals closing within this many days
 /** 0461: a competitor named on a deal's call within this many days is a warning. Not yet a company setting. */
 export const COMPETITOR_DAYS = 30;
+/** 0496: an objection not handled on a deal call within this many days is a warning. Same window as competitors. */
+export const OBJECTION_DAYS = 30;
 
 /**
  * A company's warning limits (R4, 0407; Gong F20.5): each is a company setting, these constants the defaults when it
@@ -74,6 +78,7 @@ export function riskWords(l: RiskLimits = DEFAULT_RISK_LIMITS): Record<RiskReaso
     stalled: "Longer in this stage than its limit",
     competitor_mentioned: `A competitor came up on a call in the last ${COMPETITOR_DAYS} days`,
     close_before_next_call: "Close date is before the next booked call",
+    unhandled_objection: `An objection went unanswered on a call in the last ${OBJECTION_DAYS} days`,
     no_amount: "No deal amount",
     no_todo: "No open to-do",
   };
@@ -96,6 +101,7 @@ export const RISK_FIX: Record<RiskReason, string> = {
   stalled: "Agree the step that moves it to the next stage, with a date.",
   competitor_mentioned: "Ask what they like about the other option, and show where you differ on what matters to them.",
   close_before_next_call: "Move the close date to after the next call, or bring the call forward.",
+  unhandled_objection: "Open the call, hear the objection, and answer it on the next call or in writing.",
   no_amount: "Add the amount so the forecast counts this deal.",
   no_todo: "Write down the next thing you'll do for this deal, with a date.",
 };
@@ -129,6 +135,8 @@ type P = {
     contacts: Array<{ rank: "c_level" | "vp" | "director" | "manager" | "individual" | "unknown"; lastOnCall: string | null }>;
     /** 0461: competitors named on the deal's calls, each with the last call it was named on. Undefined = not read. */
     competitors?: Array<{ name: string; at: string }>;
+    /** 0496: objections not handled on the deal's calls (the tracker's counted rows), each with its call's start. Undefined = not read. */
+    objections?: Array<{ category: string; at: string }>;
   };
   /** The company's limit for the deal's current stage (0372 stall_days), when it has one. */
   stallDays?: number | null;
@@ -185,6 +193,7 @@ export function dealRisk(p: P, today: string, limits: RiskLimits = DEFAULT_RISK_
     }
     if (p.stallDays && sig.stageEnteredAt && daysSince(sig.stageEnteredAt) > p.stallDays) reasons.push("stalled");
     if (sig.competitors?.some((c) => daysSince(c.at) <= COMPETITOR_DAYS)) reasons.push("competitor_mentioned");
+    if (sig.objections?.some((o) => daysSince(o.at) <= OBJECTION_DAYS)) reasons.push("unhandled_objection");
   }
   const serious = reasons.length;
   if (p.amount === null) reasons.push("no_amount");

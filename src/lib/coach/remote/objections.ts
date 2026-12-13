@@ -149,3 +149,27 @@ export function objectionSummary(
   types.sort((x, y) => (x.rate ?? 1) - (y.rate ?? 1) || y.raised - x.raised || x.label.localeCompare(y.label));
   return { callsRead: usable.size, callsUnusable: newest.size - usable.size, types };
 }
+
+/**
+ * C-DEAL-24 (Gong "unaddressed objections" warning): each deal's objections that weren't handled, with when the call
+ * was, from the counted rows only (currentObjections). A call linked to two deals counts for both. Pure.
+ */
+export function unhandledByDeal(
+  links: Array<{ prospect_id: string; session_id: string }>,
+  startedAt: Map<string, string>,
+  current: ObjectionRow[],
+): Map<string, Array<{ category: ObjectionType; at: string }>> {
+  const missed = new Map<string, Array<{ category: ObjectionType; at: string }>>();
+  for (const o of current) {
+    if (o.handled) continue;
+    const at = startedAt.get(o.session_id);
+    if (!at) continue;
+    missed.set(o.session_id, [...(missed.get(o.session_id) ?? []), { category: o.category as ObjectionType, at }]);
+  }
+  const out = new Map<string, Array<{ category: ObjectionType; at: string }>>();
+  for (const l of links) {
+    const m = missed.get(String(l.session_id));
+    if (m) out.set(String(l.prospect_id), [...(out.get(String(l.prospect_id)) ?? []), ...m]);
+  }
+  return out;
+}

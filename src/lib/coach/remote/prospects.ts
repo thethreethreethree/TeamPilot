@@ -1,3 +1,4 @@
+import { currentObjections, unhandledByDeal, type ObjectionRow, type ReadRow } from "./objections";
 import { latestDealTypes, type DealType } from "./revenue/dealType";
 import { latestContracts, type ContractStatus } from "./revenue/dealContract";
 import "server-only";
@@ -49,7 +50,7 @@ export type ProspectRow = {
   accountName?: string | null;
   contacts?: number;
   /** Revenue Phase 3a (0372 rss_deal_signals): the facts behind Gong's warnings, for dealRisk. Open deals only. */
-  signals?: { lastTwoWayAt: string | null; pricingMentioned: boolean; stageEnteredAt: string | null; contacts: Array<{ rank: Rank; lastOnCall: string | null }>; competitors?: Array<{ name: string; at: string }> };
+  signals?: { lastTwoWayAt: string | null; pricingMentioned: boolean; stageEnteredAt: string | null; contacts: Array<{ rank: Rank; lastOnCall: string | null }>; competitors?: Array<{ name: string; at: string }>; objections?: Array<{ category: string; at: string }> };
   /** Revenue Phase 4 (0375): when the deal last became won or lost; null while open or if never set. */
   closedAt?: string | null;
   /** The company's limit for this deal's stage (0372 stall_days), when it has one. */
@@ -228,6 +229,57 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
           : {}),
       });
       closedAt.set(String(x.prospect_id), x.closed_at ?? null);
+    }
+  }
+  // C-DEAL-24: objections not handled on the open deals' calls — the objection tracker's own counted rows
+  // (currentObjections), as the caller (each row follows its call's access). Before 0421 exists: not read (no warning
+  // either way). A failed read fails the list, as every fact behind a warning does.
+  {
+    const openDeals = rows.filter((r) => r.status === "open").map((r) => String(r.id)).filter((id) => signals.has(id));
+    const missing = (e: { code?: string } | null) => !!e && ["PGRST205", "42P01"].includes(String(e.code));
+    const links: Array<{ prospect_id: string; session_id: string }> = [];
+    for (let i = 0; i < openDeals.length; i += 150) {
+      const { data: l, error: lErr } = await fetchAllPagedResult<{ id: number; prospect_id: string; session_id: string }>(
+        (from, to) => pin(db.from("remote_prospect_calls").select("id, prospect_id, session_id")).in("prospect_id", openDeals.slice(i, i + 150)).order("id").range(from, to),
+        { label: "deal calls", maxRows: 200_000 },
+      );
+      if (lErr) {
+        console.error(`[prospects] deal calls failed: ${lErr.message}`);
+        return null;
+      }
+      links.push(...(l ?? []));
+    }
+    const sids = [...new Set(links.map((l) => String(l.session_id)))];
+    const startedAt = new Map<string, string>();
+    const reads: ReadRow[] = [];
+    const objs: ObjectionRow[] = [];
+    let readable = true;
+    for (let i = 0; i < sids.length && readable; i += 150) {
+      const chunk = sids.slice(i, i + 150);
+      const [cs, rd, ob] = await Promise.all([
+        pin(db.from("coaching_sessions").select("id, started_at")).in("id", chunk),
+        fetchAllPagedResult<ReadRow & { id: number }>((f, t) => pin(db.from("call_objection_reads").select("id, session_id, transcript_version, status")).in("session_id", chunk).order("id").range(f, t), { label: "deal objection reads" }),
+        fetchAllPagedResult<ObjectionRow & { id: number }>((f, t) => pin(db.from("call_objections").select("id, session_id, rep_id, transcript_version, category, seq, handled")).in("session_id", chunk).order("id").range(f, t), { label: "deal objections" }),
+      ]);
+      if (missing(rd.error as { code?: string } | null) || missing(ob.error as { code?: string } | null)) {
+        readable = false;
+        break;
+      }
+      const err = cs.error ?? rd.error ?? ob.error;
+      if (err) {
+        console.error(`[prospects] deal objections failed: ${err.message}`);
+        return null;
+      }
+      for (const c of (cs.data ?? []) as Array<{ id: string; started_at: string }>) startedAt.set(String(c.id), c.started_at);
+      reads.push(...(rd.data ?? []));
+      objs.push(...(ob.data ?? []));
+    }
+    if (readable) {
+      const byDeal = unhandledByDeal(links, startedAt, currentObjections(reads, objs).rows);
+      for (const id of openDeals) {
+        const sg = signals.get(id);
+        if (sg) sg.objections = byDeal.get(id) ?? [];
+      }
     }
   }
   // Each stage's own limit (0372 stall_days) from the company's list; a stage with none never stalls.

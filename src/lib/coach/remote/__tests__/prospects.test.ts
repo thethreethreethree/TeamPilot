@@ -7,7 +7,7 @@ import { listProspects } from "../prospects";
  * The pipeline list (0303). A to-do is a Task; Tasks are soft-deleted (deleted_at). A to-do deleted on the Tasks
  * board must not keep showing as the prospect's open "To do" — and a failed read is null, never an empty pipeline.
  */
-function db(opts: { prospects: unknown[]; links: unknown[]; tasks: unknown[]; accounts?: unknown[]; dealContacts?: unknown[]; signals?: unknown[]; stageList?: unknown; events?: unknown[]; fail?: "prospects" | "tasks" | "accounts_current" | "deal_contacts_current" | "signals" | "remote_prospect_events" }) {
+function db(opts: { prospects: unknown[]; links: unknown[]; tasks: unknown[]; accounts?: unknown[]; dealContacts?: unknown[]; signals?: unknown[]; stageList?: unknown; events?: unknown[]; dealCalls?: unknown[]; sessions?: unknown[]; objReads?: unknown[]; objections?: unknown[]; fail?: "prospects" | "tasks" | "accounts_current" | "deal_contacts_current" | "signals" | "remote_prospect_events" | "call_objections" }) {
   const seen: Record<string, Array<[string, ...unknown[]]>> = {};
   const from = (table: string) => {
     const calls: Array<[string, ...unknown[]]> = (seen[table] = []);
@@ -21,6 +21,10 @@ function db(opts: { prospects: unknown[]; links: unknown[]; tasks: unknown[]; ac
         : table === "accounts_current" ? (opts.accounts ?? [])
         : table === "deal_contacts_current" ? (opts.dealContacts ?? [])
         : table === "remote_prospect_events" ? (opts.events ?? [])
+        : table === "remote_prospect_calls" ? (opts.dealCalls ?? [])
+        : table === "coaching_sessions" ? (opts.sessions ?? [])
+        : table === "call_objection_reads" ? (opts.objReads ?? [])
+        : table === "call_objections" ? (opts.objections ?? [])
         : opts.tasks;
       return Promise.resolve(res({ data, error: null }));
     };
@@ -108,6 +112,27 @@ describe("listProspects", () => {
     expect(await listProspects(db({ prospects: [P], links: [], tasks: [], fail: "signals" }).client)).toBeNull();
   });
 
+  it("carries the open deals' unhandled objections (C-DEAL-24) from the tracker's counted rows; a failed read fails the list", async () => {
+    const sig = { prospect_id: "p1", last_two_way_at: null, pricing_mentioned: false, stage_entered_at: null, contacts: [] };
+    const base = {
+      prospects: [P, { ...P, id: "p2", status: "won" }], links: [], tasks: [],
+      signals: [sig, { ...sig, prospect_id: "p2" }],
+      dealCalls: [{ id: 1, prospect_id: "p1", session_id: "s1" }],
+      sessions: [{ id: "s1", started_at: "2026-12-10T10:00:00Z" }],
+      objReads: [{ id: 1, session_id: "s1", transcript_version: 2, status: "read" }],
+      objections: [
+        { id: 1, session_id: "s1", rep_id: "r1", transcript_version: 2, category: "price", seq: 4, handled: false },
+        { id: 2, session_id: "s1", rep_id: "r1", transcript_version: 2, category: "timing", seq: 8, handled: true },
+        { id: 3, session_id: "s1", rep_id: "r1", transcript_version: 1, category: "trust", seq: 2, handled: false }, // an older read
+      ],
+    };
+    const { client, seen } = db(base);
+    const rows = (await listProspects(client))!;
+    expect(rows[0]!.signals!.objections).toEqual([{ category: "price", at: "2026-12-10T10:00:00Z" }]);
+    expect(rows[1]!.signals!.objections).toBeUndefined(); // a closed deal isn't read
+    expect(seen.remote_prospect_calls).toContainEqual(["in", "prospect_id", ["p1"]]);
+    expect(await listProspects(db({ ...base, fail: "call_objections" }).client)).toBeNull();
+  });
   it("reads every prospect, paged by a unique order — no 500 cap (2026-11-26)", async () => {
     const many = Array.from({ length: 600 }, (_, i) => ({ ...P, id: `p${i}` }));
     const { client, seen } = db({ prospects: many, links: [], tasks: [] });
@@ -125,9 +150,9 @@ describe("listProspects", () => {
 });
 
 describe("listProspects for a scheduled job (companyId, 2026-11-27)", () => {
-  const tables = ["remote_prospects_current", "remote_prospect_tasks", "tasks", "accounts_current", "deal_contacts_current", "deal_stage_list_current", "deal_playbook_current"];
+  const tables = ["remote_prospects_current", "remote_prospect_tasks", "tasks", "accounts_current", "deal_contacts_current", "deal_stage_list_current", "deal_playbook_current", "remote_prospect_calls", "coaching_sessions", "call_objection_reads", "call_objections"];
   const run = (companyId?: string) => {
-    const r = db({ prospects: [{ ...P, account_id: "a1" }], links: [{ prospect_id: "p1", task_id: "t1" }], tasks: [{ id: "t1", title: "x", status: "To Do", due_date: null }], accounts: [{ id: "a1", name: "Acme" }], dealContacts: [{ prospect_id: "p1", contact_id: "c1" }] });
+    const r = db({ prospects: [{ ...P, account_id: "a1" }], links: [{ prospect_id: "p1", task_id: "t1" }], tasks: [{ id: "t1", title: "x", status: "To Do", due_date: null }], accounts: [{ id: "a1", name: "Acme" }], dealContacts: [{ prospect_id: "p1", contact_id: "c1" }], signals: [{ prospect_id: "p1", last_two_way_at: null, pricing_mentioned: false, stage_entered_at: null, contacts: [] }], dealCalls: [{ id: 1, prospect_id: "p1", session_id: "s1" }] });
     return listProspects(r.client, undefined, companyId ? { companyId } : {}).then(() => r.seen);
   };
   it("pins every table read to the company: the service role has no RLS to do it", async () => {

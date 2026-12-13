@@ -48,6 +48,13 @@ describe("dealRisk", () => {
     expect(dealRisk(p({ closeDate: "2026-11-20", nextCallDate: "2026-11-25" }), TODAY).reasons).toEqual(["past_close_date"]);
     expect(dealRisk(p({ closeDate: null, nextCallDate: "2026-11-25" }), TODAY).reasons).toEqual([]);
   });
+  it("unhandled objection (0496, C-DEAL-24): one on a call within 30 days; older, none, or not read raises nothing", () => {
+    const sig = (objections?: Array<{ category: string; at: string }>) => ({ lastTwoWayAt: "2026-11-20T00:00:00Z", pricingMentioned: true, stageEnteredAt: null, contacts: [], ...(objections ? { objections } : {}) });
+    expect(dealRisk(p({ signals: sig([{ category: "price", at: "2026-11-10T10:00:00Z" }]) }), TODAY).reasons).toContain("unhandled_objection");
+    expect(dealRisk(p({ signals: sig([{ category: "price", at: "2026-10-01T10:00:00Z" }]) }), TODAY).reasons).not.toContain("unhandled_objection");
+    expect(dealRisk(p({ signals: sig([]) }), TODAY).reasons).not.toContain("unhandled_objection");
+    expect(dealRisk(p({ signals: sig() }), TODAY).reasons).not.toContain("unhandled_objection");
+  });
   it("competitor mentioned (0461, C-DEAL-21): named on a call within 30 days; older, none, or not read raises nothing", () => {
     const sig = (competitors?: Array<{ name: string; at: string }>) => ({ signals: { lastTwoWayAt: "2026-11-20T15:00:00Z", pricingMentioned: true, stageEnteredAt: null, contacts: [{ rank: "vp" as const, lastOnCall: "2026-11-20T15:00:00Z" }, { rank: "manager" as const, lastOnCall: null }], ...(competitors ? { competitors } : {}) } });
     expect(dealRisk(p(sig([{ name: "Acme Rival", at: "2026-11-10T10:00:00Z" }])), TODAY).reasons).toEqual(["competitor_mentioned"]);
