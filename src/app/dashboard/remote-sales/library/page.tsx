@@ -26,6 +26,7 @@ type Item = {
   callLabel: string | null;
   channel: string | null;
   callStartedAt?: string | null;
+  repId?: string;
   repName: string | null;
   addedByName: string | null;
   note: string | null;
@@ -122,7 +123,15 @@ export default function LibraryPage() {
     if (q.get("scope") === "company") setScope("company");
     const item = q.get("item");
     if (item) setFocus({ item, fromTraining: q.get("from") === "training" });
+    // Online Sales revision 2026-12-13: the Leaderboard links a teammate's clips here with ?scope=company&rep=<id>.
+    const r = q.get("rep");
+    if (r) setRep(r);
   }, []);
+  // "How does John answer 'I'm not interested'" (Online Sales revision 2026-12-13): narrow the list by who is on the
+  // call and by words in the clip title, the note, the folder or the call label. Client-side over what the route
+  // already returned, so a peer still only ever sees approved items.
+  const [rep, setRep] = useState("");
+  const [find, setFind] = useState("");
   const [wire, setWire] = useState<Wire | null>(null);
   const [failed, setFailed] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -200,7 +209,15 @@ export default function LibraryPage() {
 
   // Grouped by folder id (two folders may share a name across owners); the heading is the folder's name.
   const groups = new Map<string, { name: string; items: Item[] }>();
-  if (wire && wire.available) for (const i of wire.items) {
+  const needle = find.trim().toLowerCase();
+  const shown = wire && wire.available
+    ? wire.items.filter((i) => (!rep || i.repId === rep) && (!needle || [i.clip?.title, i.note, i.folderName, i.callLabel].some((t) => (t ?? "").toLowerCase().includes(needle))))
+    : [];
+  const reps = wire && wire.available
+    ? [...new Map(wire.items.filter((i) => i.repId).map((i) => [i.repId as string, i.repName ?? "Name unavailable"])).entries()].sort((a, b) => a[1].localeCompare(b[1]))
+    : [];
+  const filtering = Boolean(rep || needle);
+  if (wire && wire.available) for (const i of shown) {
     const key = i.folderId ?? i.folderName;
     const g = groups.get(key) ?? { name: i.folderName, items: [] };
     g.items.push(i);
@@ -279,6 +296,23 @@ export default function LibraryPage() {
           </p>
         )}
 
+        {wire && wire.available && wire.items.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select aria-label="Whose calls" value={rep} onChange={(e) => setRep(e.currentTarget.value)}
+              className="rounded border border-default bg-base px-2 py-1 text-xs text-secondary">
+              <option value="">Everyone</option>
+              {reps.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+            <input type="search" aria-label="Find in the library" placeholder="Find, e.g. not interested" value={find}
+              onChange={(e) => setFind(e.currentTarget.value)}
+              className="min-w-0 flex-1 rounded border border-default bg-base px-2 py-1 text-xs text-primary" />
+            {filtering && <span className="text-muted" role="status">{shown.length} of {wire.items.length}</span>}
+            {filtering && <button type="button" onClick={() => { setRep(""); setFind(""); }} className="text-brand hover:underline">Clear</button>}
+          </div>
+        )}
+        {wire && wire.available && wire.items.length > 0 && filtering && shown.length === 0 && (
+          <p className="text-xs text-muted">Nothing matches. Try other words, or Search calls for every call you can open.</p>
+        )}
         {wire && wire.available && wire.truncated && (
           <p className="text-xs text-secondary">Showing the {wire.items.length} most recently saved. Older ones are still here — find them in Search.</p>
         )}

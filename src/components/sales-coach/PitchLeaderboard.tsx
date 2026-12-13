@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Trophy, AlertTriangle } from "lucide-react";
+import { PeerPanel } from "@/components/remote-sales/PeerPanel";
 import { PRIZE_ELIGIBLE_MIN_PITCHES } from "@/lib/coach/pitchScore/rubric";
 import type { LeaderboardRow, Gaps } from "@/lib/coach/pitchScore/leaderboard";
 
@@ -47,6 +48,8 @@ type Standing = Omit<LeaderboardRow, "rank"> & { rank?: number };
 type Resp = {
   period: Period;
   managerView: boolean;
+  /** Online Sales reps see the team board (founder ruling 2026-12-13, Remote Sales board only). */
+  teamView?: boolean;
   rows?: WireRow[];
   meId?: string;
   standing: Standing | null;
@@ -148,13 +151,16 @@ export function PitchLeaderboard({ module = "sales_coach" }: { module?: "sales_c
         </div>
       )}
 
-      {state.kind === "ready" && <Board data={state.data} />}
+      {state.kind === "ready" && <Board data={state.data} drill={module === "remote_sales"} />}
     </div>
   );
 }
 
-function Board({ data }: { data: Resp }) {
-  const { managerView, rows, standing, gaps, boardSize, meId, skippedPreVerdict, capped } = data;
+/** `drill`: the Online Sales board opens a teammate's details (founder revision 2026-12-13); Sales Coach's stays a list. */
+function Board({ data, drill = false }: { data: Resp; drill?: boolean }) {
+  // The teammate whose details are open, one at a time.
+  const [openRep, setOpenRep] = useState<string | null>(null);
+  const { managerView, teamView, rows, standing, gaps, boardSize, meId, skippedPreVerdict, capped } = data;
 
   if (boardSize === 0) {
     return (
@@ -246,15 +252,11 @@ function Board({ data }: { data: Resp }) {
         </div>
       )}
 
-      {managerView && rows && (
+      {(managerView || teamView) && rows && (
         <ul className="space-y-1.5">
-          {rows.map((r) => (
-            <li
-              key={r.repId}
-              className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 ${
-                r.repId === meId ? "border-brand/50 bg-brand/5" : "border-default bg-surface"
-              }`}
-            >
+          {rows.map((r) => {
+            const row = (
+            <>
               <span className="w-7 shrink-0 text-[13px] font-semibold text-muted tabular-nums">
                 {r.rank}
               </span>
@@ -273,8 +275,24 @@ function Board({ data }: { data: Resp }) {
               <span className="shrink-0 text-[11px] text-muted tabular-nums">
                 {r.counted}/{r.pitchesTotal}
               </span>
-            </li>
-          ))}
+            </>
+            );
+            const box = `flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left ${
+              r.repId === meId ? "border-brand/50 bg-brand/5" : "border-default bg-surface"
+            }`;
+            // Online Sales reps (and their managers on this board) open a teammate to learn from them; Sales Coach
+            // keeps a plain list.
+            if (!drill) return <li key={r.repId} className={box}>{row}</li>;
+            const open = openRep === r.repId;
+            return (
+              <li key={r.repId} className="space-y-1.5">
+                <button type="button" aria-expanded={open} onClick={() => setOpenRep(open ? null : r.repId)} className={`${box} hover:border-strong`}>
+                  {row}
+                </button>
+                {open && <PeerPanel repId={r.repId} total={r.total_points} counted={r.counted} pitchesTotal={r.pitchesTotal} />}
+              </li>
+            );
+          })}
         </ul>
       )}
 
@@ -287,7 +305,7 @@ function Board({ data }: { data: Resp }) {
       */}
       <p className="text-[11px] text-muted">
         Total points from counted pitches. A pitch counts once it reaches 40 base points.
-        {managerView && " Equal totals share a place."}
+        {(managerView || teamView) && " Equal totals share a place."}
       </p>
 
       {/*

@@ -313,3 +313,26 @@ describe("score visibility on the board", () => {
     expect((await GET(req())).status).toBe(500);
   });
 });
+
+// Founder ruling 2026-12-13 (Online Sales revision, picker "Online Sales only"): an Online Sales rep sees the team
+// board so reps learn from each other; a door-to-door rep keeps the 2026-09-22 standing-only view (tests above).
+describe("an Online Sales rep sees the team board", () => {
+  const remote = () => new Request("https://x.test/api/coach/sales-session/pitch-score/leaderboard?period=all&module=remote_sales") as never;
+  it("returns every rep, ranked and named, flagged as the team view and not the manager view", async () => {
+    const body = await (await GET(remote())).json();
+    expect(body.teamView).toBe(true);
+    expect(body.managerView).toBe(false);
+    expect(body.rows.map((r: { repId: string }) => r.repId)).toEqual([OTHER, ME]);
+    expect(body.rows[0].fullName).toBe("Someone Else");
+  });
+  it("still leaves out scorecards whose reps do not see their own results", async () => {
+    vis.settings = { door: "rep_and_managers", remote: "managers" };
+    const body = await (await GET(remote())).json();
+    expect(body.rows).toEqual([]);
+  });
+  it("a door-to-door rep on the Sales Coach board still gets no rows", async () => {
+    const body = await (await GET(req())).json();
+    expect(body.teamView).toBeUndefined();
+    expect(body.rows).toBeUndefined();
+  });
+});

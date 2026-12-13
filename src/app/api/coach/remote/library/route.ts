@@ -270,6 +270,7 @@ export async function GET(req: NextRequest) {
       callLabel: s?.client_label ?? null,
       channel: s?.context ?? null,
       callStartedAt: s?.started_at ?? null,
+      repId: String(i.rep_id),
       repName: nameById.get(String(i.rep_id)) ?? null,
       addedByName: nameById.get(String(i.added_by)) ?? null,
       note: i.note,

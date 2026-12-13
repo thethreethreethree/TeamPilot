@@ -128,7 +128,13 @@ export async function GET(req: NextRequest) {
   // so it carries the competition without cross-agent ranking becoming how results are framed.
   const gaps = gapsAround(rows, ctx.userId);
 
-  if (!manager) {
+  // FOUNDER RULING, 2026-12-13 (Online Sales revision, picker): Online Sales reps see the team board — every rep's
+  // name, place and totals — "so reps can learn from other reps". It applies to the Remote Sales board ONLY; the
+  // Sales Coach (door-to-door) board keeps the 2026-09-22 ruling above, unchanged. The rep's board still counts only
+  // scorecards whose reps see their own results (the visibility read above), so no score hidden from reps reaches one.
+  const teamView = !manager && scope === "remote_sales";
+
+  if (!manager && !teamView) {
     // A rep. Their own totals, and ONE distance.
     //
     // `rank` and `boardSize` are withheld deliberately, not omitted for brevity: they are the
@@ -180,7 +186,8 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     period,
-    managerView: true,
+    managerView: !teamView,
+    teamView,
     rows: rows.map((r) => ({ ...r, fullName: names.get(r.repId) ?? null })),
     meId: ctx.userId,
     standing,
