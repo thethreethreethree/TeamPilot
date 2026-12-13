@@ -83,7 +83,16 @@ export type DisputeEventRow = {
  */
 export function replayDisputes(
   rows: readonly DisputeEventRow[],
-  opts: { repId?: string; includeAnswered?: boolean } = {}
+  opts: {
+    repId?: string;
+    includeAnswered?: boolean;
+    /**
+     * The rep each pitch belongs to, read from pitch_scores. A dispute's rep is taken from HERE, not from its
+     * payload: the payload is whatever the writer put in it, and a hand-made row could name another rep.
+     * A dispute whose pitch is not in the map is dropped.
+     */
+    repOfPitch: ReadonlyMap<string, string>;
+  }
 ): DisputeRow[] {
   // Answers, keyed by the thing they answer. Replayed in ascending time, so the LAST answer for a
   // key wins — a manager who replies twice has changed their mind, and the later reply is current.
@@ -106,8 +115,11 @@ export function replayDisputes(
     const p = (r.payload ?? {}) as Record<string, unknown>;
     const pitchId = str(p.pitch_id);
     if (!pitchId) continue;
+    // The payload's pitch must be the pitch the row is filed under (the subject is checked on insert, 0524).
+    if (r.subject != null && r.subject !== `pitch:${pitchId}`) continue;
 
-    const repId = str(p.rep_id) ?? "";
+    const repId = opts.repOfPitch.get(pitchId);
+    if (!repId) continue;
     if (opts.repId && repId !== opts.repId) continue;
 
     const itemId = str(p.item_id);
@@ -203,7 +215,24 @@ export async function readDisputes(args: {
   const rows = [...answerRows, ...disputes];
 
 
-  const out = replayDisputes(rows, args);
+  // The rep of each pitch, from the score itself (see replayDisputes).
+  const pitchIds = [...new Set(disputes.map((r) => String(r.subject ?? "")).filter((x) => x.startsWith("pitch:")).map((x) => x.slice(6)))];
+  const repOfPitch = new Map<string, string>();
+  for (let i = 0; i < pitchIds.length; i += 200) {
+    const { data: ps, error: psError } = await admin
+      .from("pitch_scores")
+      .select("id, rep_id")
+      .eq("company_id", args.companyId)
+      .in("id", pitchIds.slice(i, i + 200));
+    if (psError) {
+      // eslint-disable-next-line no-console
+      console.error(`[readDisputes] pitch read failed company=${args.companyId}: ${psError.message}`);
+      return null;
+    }
+    for (const r of ps ?? []) repOfPitch.set(String(r.id), String(r.rep_id));
+  }
+
+  const out = replayDisputes(rows, { ...args, repOfPitch });
 
   // Already newest-first: the dispute query ordered descending and they are iterated in order.
   return out;

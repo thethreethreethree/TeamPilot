@@ -226,7 +226,7 @@ export async function readPitchScore(
   const disputes = replayDisputes(
     [...raw.filter((r) => r.kind === "coach.pitch_score_answered"),
      ...raw.filter((r) => r.kind === "coach.pitch_score_disputed").reverse()],
-    { includeAnswered: true }
+    { includeAnswered: true, repOfPitch: new Map([[String(pitch.id), String(pitch.rep_id)]]) }
   );
 
   // The stored verdict, presented in rubric order with labels. A pitch stored before 0254 has no

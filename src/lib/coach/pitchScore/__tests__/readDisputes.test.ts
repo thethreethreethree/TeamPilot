@@ -26,10 +26,32 @@ const asMock = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 const setEvents = (
   rows: ({ kind: string; subject?: string } & Record<string, unknown>)[],
   error: { message: string } | null = null,
-  answerError: { message: string } | null = null
+  answerError: { message: string } | null = null,
+  /** The rep each pitch belongs to in pitch_scores. Default: the rep the fixture's dispute payload names. */
+  pitchReps?: Record<string, string>
 ) =>
   asMock(createAdminClient).mockReturnValue({
-    from: () => {
+    from: (table: string) => {
+      if (table === "pitch_scores") {
+        const reps =
+          pitchReps ??
+          Object.fromEntries(
+            rows
+              .filter((r) => r.kind === "coach.pitch_score_disputed")
+              .map((r) => {
+                const p = r.payload as { pitch_id?: string; rep_id?: string };
+                return [String(p.pitch_id), String(p.rep_id)];
+              })
+          );
+        const q: Record<string, unknown> = {};
+        q.select = () => q;
+        q.eq = () => q;
+        q.in = async (_col: string, ids: string[]) => ({
+          data: ids.filter((id) => reps[id]).map((id) => ({ id, rep_id: reps[id] })),
+          error: null,
+        });
+        return q;
+      }
       const filters: { kind?: string; subjects?: string[] } = {};
       const chain: Record<string, unknown> = {};
       chain.select = () => chain;
@@ -202,7 +224,7 @@ describe("what a manager sees", () => {
   it("filters to one rep when asked", async () => {
     setEvents([
       dispute({ id: "d1", at: "2026-09-20T10:00:00Z", rep: "rep1" }),
-      dispute({ id: "d2", at: "2026-09-20T11:00:00Z", rep: "rep2", item: "deliv.tone" }),
+      dispute({ id: "d2", at: "2026-09-20T11:00:00Z", rep: "rep2", pitch: "p2", item: "deliv.tone" }),
     ]);
     const rows = (await readDisputes({ companyId: "c1", repId: "rep2" }))!;
     expect(rows.map((r) => r.repId)).toEqual(["rep2"]);
@@ -246,5 +268,26 @@ describe("a failed read is not an empty queue", () => {
     ]);
     const rows = (await readDisputes({ companyId: "c1" }))!;
     expect(rows.map((r) => r.id)).toEqual(["d1"]);
+  });
+});
+
+describe("whose dispute it is comes from the score, not the payload", () => {
+  it("a payload naming another rep is attributed to the pitch's real rep", async () => {
+    setEvents([dispute({ id: "d1", at: "2026-09-20T10:00:00Z", rep: "someone-else" })], null, null, { p1: "rep1" });
+    const rows = (await readDisputes({ companyId: "c1" }))!;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.repId).toBe("rep1");
+    expect(await readDisputes({ companyId: "c1", repId: "someone-else" })).toHaveLength(0);
+  });
+
+  it("drops a dispute whose payload pitch is not the pitch it was filed under", async () => {
+    const forged = { ...dispute({ id: "d1", at: "2026-09-20T10:00:00Z", pitch: "p2" }), subject: "pitch:p1" };
+    setEvents([forged], null, null, { p1: "rep1", p2: "rep2" });
+    expect(await readDisputes({ companyId: "c1" })).toHaveLength(0);
+  });
+
+  it("drops a dispute whose pitch no longer exists", async () => {
+    setEvents([dispute({ id: "d1", at: "2026-09-20T10:00:00Z" })], null, null, {});
+    expect(await readDisputes({ companyId: "c1" })).toHaveLength(0);
   });
 });
