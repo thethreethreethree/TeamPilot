@@ -78,6 +78,20 @@ export async function GET(req: NextRequest) {
       .map((id) => ({ id, name: `${nameOf.get(id) ?? "A manager"}'s team`, members: teamMembers(id, people) }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
+  // ?by=rep (gap C-ENAB-31 "per-rep initiative adoption grid"): managers only — the same columns, one per person with a
+  // call this caller may see in the period (the calls are already the caller's own access), each their own calls only.
+  const byRep = req.nextUrl.searchParams.get("by") === "rep";
+  if (byRep) {
+    if (!(await requireSalesCoachManager(req))) return NextResponse.json({ error: "Managers only." }, { status: 403 });
+    const ids = [...new Set(inputs.calls.filter((c) => Date.parse(c.startedAt) >= Date.parse(earliest)).map((c) => String(c.repId)))];
+    const { data: names, error: nErr } = ids.length ? await db.from("profiles").select("id, full_name").in("id", ids.slice(0, 200)) : { data: [], error: null };
+    if (nErr) return fail("rep names", nErr.message);
+    const nameOf = new Map(((names ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [String(p.id), p.full_name ?? "Unnamed teammate"]));
+    teams = ids
+      .slice(0, 200)
+      .map((id) => ({ id, name: nameOf.get(id) ?? "Unnamed teammate", members: new Set([id]) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
 
   // RSS Phase 17b/17c (?basis=deals): which deal each counted call belongs to, and each deal's status — through the
   // caller's client, so only calls and deals they may see. A call on no deal isn't part of a deal-based rate.
@@ -133,5 +147,5 @@ export async function GET(req: NextRequest) {
     const byDeal = deals ? dealAdoption(startOf(t), inputs.calls, hits, scope, deals.dealOf, deals.statusOf, deals.closedAtOf) : null;
     return { id: t.id, name: t.name, since: startOf(t), calls: r.calls, said: r.said, rate: r.rate, goal, goalStatus: goalStatus(goal, r.rate), ...(byTeam ? { byTeam } : {}), ...(byDeal ? { byDeal } : {}) };
   });
-  return NextResponse.json({ days, rows, ...(teams ? { teams: teams.map(({ id, name }) => ({ id, name })) } : {}) });
+  return NextResponse.json({ days, rows, ...(teams ? { teams: teams.map(({ id, name }) => ({ id, name })), by: byRep ? "rep" : "team" } : {}) });
 }

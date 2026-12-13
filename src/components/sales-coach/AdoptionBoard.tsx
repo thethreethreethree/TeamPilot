@@ -29,7 +29,7 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
   const [rows, setRows] = useState<Row[] | null>(null);
   const [failed, setFailed] = useState(false);
   // F18.4 (2026-11-26): managers can see each message by team — a manager and everyone below them.
-  const [view, setView] = useState<"all" | "team" | "deals">("all");
+  const [view, setView] = useState<"all" | "team" | "deals" | "rep">("all");
   const [teams, setTeams] = useState<Team[]>([]);
   // Which view and period the rows were fetched for: a switch shows the spinner until its own rows arrive, never the
   // previous view's rows in the new view's table (review 2026-12-01).
@@ -40,7 +40,7 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
     let live = true;
     setRows(null);
     setFailed(false);
-    fetch(`/api/coach/remote/trackers/adoption-board?days=${days}${view === "team" ? "&by=team" : view === "deals" ? "&basis=deals" : ""}`, { cache: "no-store" })
+    fetch(`/api/coach/remote/trackers/adoption-board?days=${days}${view === "team" ? "&by=team" : view === "rep" ? "&by=rep" : view === "deals" ? "&basis=deals" : ""}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j: { rows: Row[]; teams?: Team[] }) => {
         if (!live) return;
@@ -62,9 +62,9 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
         <div className="flex items-center gap-2">
         <div role="group" aria-label="View" className="inline-flex overflow-hidden rounded-lg border border-default text-xs">
           {/* By deal (Phase 17b) is open to everyone — it counts only the calls and deals the reader can see. */}
-          {((canManage ? ["all", "deals", "team"] : ["all", "deals"]) as Array<"all" | "deals" | "team">).map((v) => (
+          {((canManage ? ["all", "deals", "team", "rep"] : ["all", "deals"]) as Array<"all" | "deals" | "team" | "rep">).map((v) => (
             <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`px-2 py-0.5 ${view === v ? "bg-brand/15 font-semibold text-primary" : "text-secondary"}`}>
-              {v === "all" ? "By call" : v === "deals" ? "By deal" : "By team"}
+              {v === "all" ? "By call" : v === "deals" ? "By deal" : v === "team" ? "By team" : "By rep"}
             </button>
           ))}
         </div>
@@ -121,11 +121,11 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
             A deal counts once, as said if any of its calls said it. Win rates use closed deals and show once each side has at least {MIN_CLOSED_FOR_RATE}; they show what happened alongside the message, not that saying it won the deal.
           </p>
         </div>
-      ) : view === "team" ? (
+      ) : view === "team" || view === "rep" ? (
         teams.length === 0 ? (
-          <p className="mt-2 text-xs text-muted">No teams yet — teams appear once people have a manager set on the Team page.</p>
+          <p className="mt-2 text-xs text-muted">{view === "rep" ? "No calls in this period yet." : "No teams yet — teams appear once people have a manager set on the Team page."}</p>
         ) : (
-          <div className="mt-2 overflow-x-auto" aria-label="Adoption by team">
+          <div className="mt-2 overflow-x-auto" aria-label={view === "rep" ? "Adoption by rep" : "Adoption by team"}>
             <table className="w-full text-left text-xs">
               <thead className="text-[10px] uppercase tracking-wide text-muted">
                 <tr>
@@ -156,7 +156,11 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
                 ))}
               </tbody>
             </table>
-            <p className="mt-1 text-[10px] text-muted">A team is a manager and everyone below them, so a larger team includes the teams under it.</p>
+            <p className="mt-1 text-[10px] text-muted">
+              {view === "rep"
+                ? "Each person's share of their own calls where the message was said, with said/calls — read beside how many calls they had."
+                : "A team is a manager and everyone below them, so a larger team includes the teams under it."}
+            </p>
           </div>
         )
       ) : (

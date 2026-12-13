@@ -40,3 +40,21 @@ describe("AdoptionBoard — by team", () => {
     expect(screen.queryByRole("button", { name: "By team" })).toBeNull();
   });
 });
+
+describe("AdoptionBoard — by rep (C-ENAB-31)", () => {
+  it("a manager switches to By rep and sees each person's share of their own calls", async () => {
+    vi.stubGlobal("fetch", vi.fn((u: string) => Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve(u.includes("by=rep")
+        ? { by: "rep", rows: [{ ...ROW, byTeam: [{ teamId: "q", calls: 4, said: 1, rate: 0.25 }] }], teams: [{ id: "q", name: "Quinn" }] }
+        : { rows: [ROW] }),
+    })));
+    render(<AdoptionBoard onOpen={() => {}} canManage />);
+    await screen.findByText("Bundle");
+    fireEvent.click(screen.getByRole("button", { name: "By rep" }));
+    const grid = await screen.findByLabelText("Adoption by rep");
+    expect(grid.textContent).toContain("Quinn");
+    expect(grid.textContent).toContain("25%1/4");
+    expect(grid.textContent).toContain("their own calls");
+  });
+});

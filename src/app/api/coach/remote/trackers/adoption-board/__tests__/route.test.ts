@@ -126,3 +126,23 @@ describe("GET adoption board — staged trackers", () => {
     expect((await GET(req())).status).toBe(200);
   });
 });
+
+describe("GET adoption board ?by=rep (C-ENAB-31)", () => {
+  beforeEach(() => {
+    org.manager = true;
+    st.reads.coaching_sessions = { data: [{ id: "s1", agent_id: "r", started_at: ago(10) }, { id: "s2", agent_id: "r", started_at: ago(1) }, { id: "s3", agent_id: "q", started_at: ago(2) }], error: null };
+    st.reads.session_interaction_stats = { data: [1, 2, 3].map((n) => ({ session_id: `s${n}`, transcript_version: 1 })), error: null };
+    st.reads.profiles = { data: [{ id: "r", full_name: "Rae" }, { id: "q", full_name: "Quinn" }], error: null };
+  });
+  it("one column per person with calls, each over their own calls only", async () => {
+    const j = await (await GET(req("?by=rep"))).json();
+    expect(j.by).toBe("rep");
+    expect(j.teams).toEqual([{ id: "q", name: "Quinn" }, { id: "r", name: "Rae" }]);
+    const old = j.rows.find((r: { id: string }) => r.id === "t-old");
+    expect(old.byTeam).toEqual([{ teamId: "q", calls: 1, said: 0, rate: 0 }, { teamId: "r", calls: 2, said: 1, rate: 0.5 }]);
+  });
+  it("managers only", async () => {
+    org.manager = false;
+    expect((await GET(req("?by=rep"))).status).toBe(403);
+  });
+});
