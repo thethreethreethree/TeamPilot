@@ -13,6 +13,7 @@ import { fillTemplate, type Outcome, type Step } from "@/lib/coach/remote/engage
 import { scriptsForCall } from "@/lib/coach/remote/engage/scripts";
 import { EngageTemplates, useTemplates, type Template } from "./EngageTemplates";
 import { EngageBriefAside } from "./EngageBriefAside";
+import { EngageDealAsk } from "./EngageDealAsk";
 import { AGENT_TEMPLATES, type AgentTemplate } from "@/lib/coach/remote/engage/agentTemplates";
 import { QUIET_DAYS } from "@/lib/coach/remote/dealRisk";
 import { AGENT_TAG, CALL_OUTCOME_KEYS, callOutcomeWord } from "@/lib/coach/remote/engage/agentSchema";
@@ -191,6 +192,8 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   const [beforeRephrase, setBeforeRephrase] = useState<string | null>(null);
   // C-ENG-17: the deal brief beside the draft, opened on demand (a read, never a new AI call).
   const [showBrief, setShowBrief] = useState(false);
+  // C-ENG-47: Ask Coach about this step's deal, inside Engage (its calls read only when opened).
+  const [showAsk, setShowAsk] = useState(false);
   // C-ENG-53 (0475): the call script open beside a call step, filled for this person. A read on screen only.
   const [scriptId, setScriptId] = useState<string | null>(null);
   const s = item.step;
@@ -435,6 +438,12 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
         </div>
       )}
       {item.state === "paused" && item.doNotContact !== true && <button type="button" disabled={busy} onClick={() => void act("resume")} className="mt-2 inline-flex items-center gap-1 text-[11px] text-secondary hover:text-primary"><Play className="h-3.5 w-3.5" aria-hidden /> Resume</button>}
+      {(item.state === "active" || item.state === "paused") && (
+        <button type="button" aria-pressed={showAsk} onClick={() => setShowAsk((v) => !v)} className="mt-2 inline-flex items-center gap-1 text-[11px] text-secondary hover:text-primary">
+          {showAsk ? "Hide Ask about this deal" : "Ask about this deal"}
+        </button>
+      )}
+      {showAsk && <EngageDealAsk prospectId={item.prospectId} dealName={item.dealName} />}
       {err && <p className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
     </li>
   );
