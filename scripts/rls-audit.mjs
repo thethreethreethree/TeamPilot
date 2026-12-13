@@ -357,6 +357,8 @@ const ALLOWLIST = new Map([
   ["subject_notes.update", "0464 §3.1 append-only (DB rule): a note is never edited; only erasure (rss.erasure) blanks its text."],
   ["subject_notes.delete", "0464 §3.1 append-only (DB rule): a note is taken off by a 'remove' row, never deleted."],
   ["feature_requests.update", "0488 §3.1 append-only (DB rule): a request is never edited; only erasure (rss.erasure) blanks its title."],
+  ["engage_booking_links.update", "0489 §3.1 append-only (DB rule): a new row sets or clears the link; none is edited."],
+  ["engage_booking_links.delete", "0489 §3.1 append-only (DB rule): a link is cleared by a row with no url, never deleted."],
   ["feature_requests.delete", "0488 §3.1 append-only (DB rule): a request is never deleted; erasure blanks it in place."],
   ["deal_ai_field_sets.update", "0470 §3.1 append-only (DB rule): a company's AI field list changes by a new row; the latest is current."],
   ["deal_ai_field_sets.delete", "0470 §3.1 append-only (DB rule): an older list stays on record."],

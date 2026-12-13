@@ -1078,6 +1078,47 @@ async function run() {
     })
   );
 
+  // C-ENG-52: a rep's booking link — set only as themselves, read by the company, https only, never edited.
+  results.push(
+    await claim(c, "0489: booking links are your own, company-readable, https only, append-only", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-000000000b${n}`;
+      const [C, C2, REP, PEER, X] = ["c1", "c2", "a1", "a2", "a3"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0489 Co'),('${C2}','Claim 0489 Other')`);
+      await c.query(`insert into auth.users (id) values ('${REP}'),('${PEER}'),('${X}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${REP}','${C}','Member','staff','active'),('${PEER}','${C}','Member','staff','active'),('${X}','${C2}','CEO',null,'active')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      const as = async (u) => {
+        await c.query(`set local role authenticated`);
+        await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      };
+      const link = (url, u = REP, co = C) => `insert into engage_booking_links (company_id, user_id, url) values ('${co}','${u}',${url === null ? "null" : `'${url}'`})`;
+
+      await as(REP);
+      must(!(await refused(link("https://cal.example.com/rae"))), "a rep couldn't set their own link");
+      must(!(await refused(link(null))), "a rep couldn't clear their link");
+      must(await refused(link("http://cal.example.com/rae")), "an http link was accepted");
+      must(await refused(link("https://cal example.com")), "a link with a space was accepted");
+      must(await refused(link("https://cal.example.com/x", PEER)), "a rep set a teammate's link");
+      await c.query(`update engage_booking_links set url = 'https://evil.example.com' where user_id = '${REP}'`);
+      await c.query(`delete from engage_booking_links where user_id = '${REP}'`);
+      await as(PEER);
+      must((await c.query(`select 1 from engage_booking_links where user_id = '${REP}'`)).rowCount === 2, "a teammate couldn't read the rep's link");
+      await as(X);
+      must(await refused(link("https://x.example.com", X, C)), "another company wrote into the company");
+      must((await c.query(`select 1 from engage_booking_links`)).rowCount === 0, "another company read the links");
+      await c.query(`reset role`);
+      const urls = (await c.query(`select url from engage_booking_links where user_id = '${REP}' order by id`)).rows.map((r) => r.url);
+      must(JSON.stringify(urls) === '["https://cal.example.com/rae",null]', `a link was edited or deleted: ${JSON.stringify(urls)}`);
+    })
+  );
+
   // C-CI-81: a feature request from a call's transcript line — filed by who can open the call, as themselves, never
   // edited; erasure's delete of the call's lines blanks its requests (§3.1.1), and a plain delete blanks nothing.
   results.push(

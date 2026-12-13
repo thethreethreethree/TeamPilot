@@ -40,7 +40,7 @@ type Item = {
   dealAmount?: number | null;
   dealLastReplyAt?: string | null;
   /** C-ENG-17: the values the step was filled with (today.ts), for templates picked on screen. */
-  vars?: { name: string | null; company: string | null; deal: string | null; myName: string | null; myManager: string | null };
+  vars?: { name: string | null; company: string | null; deal: string | null; myName: string | null; myManager: string | null; myBookingLink?: string | null };
   /** 0465 (C-ENG-23): the person asked not to be contacted (optOut.ts's verdict); null = couldn't be checked. */
   doNotContact?: boolean | null;
 };
@@ -512,7 +512,7 @@ function FlowEditor({ canCompany, onSaved, onCancel }: { canCompany: boolean; on
         <input value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} placeholder="Flow name, e.g. After the first call" aria-label="Flow name" className={`${field} min-w-0 flex-1`} />
         {canCompany && <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={isCompany} onChange={(e) => setIsCompany(e.currentTarget.checked)} /> For the whole company</label>}
       </div>
-      <p className="text-[11px] text-muted">Use {"{first_name}"}, {"{company}"}, {"{deal}"}, {"{my_name}"} and {"{my_manager}"} in a step; a blank one shows as [company] so you see it before sending.</p>
+      <p className="text-[11px] text-muted">Use {"{first_name}"}, {"{company}"}, {"{deal}"}, {"{my_name}"}, {"{my_manager}"} and {"{my_booking_link}"} (set under Templates) in a step; a blank one shows as [company] so you see it before sending.</p>
       <ol className="space-y-2">
         {steps.map((s, i) => (
           <li key={i} className="space-y-1 rounded-lg border border-default p-2">

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Plus } from "lucide-react";
+import { EngageBookingLink } from "./EngageBookingLink";
 
 /**
  * Engage → Templates (0466; Gong gap C-ENG-18): the email templates and snippets a rep reuses, their own and the
@@ -15,7 +16,7 @@ import { Loader2, Plus } from "lucide-react";
 export type Kind = "template" | "snippet" | "script";
 export type Template = { id: string; kind: Kind; name: string; subject: string | null; body: string; persona?: string | null; isCompany: boolean; mine: boolean; updatedAt: string };
 export const MERGE_FIELDS = [
-  ["{first_name}", "First name"], ["{name}", "Full name"], ["{company}", "Company"], ["{deal}", "Deal"], ["{my_name}", "My name"], ["{my_manager}", "My manager"],
+  ["{first_name}", "First name"], ["{name}", "Full name"], ["{company}", "Company"], ["{deal}", "Deal"], ["{my_name}", "My name"], ["{my_manager}", "My manager"], ["{my_booking_link}", "My booking link"],
 ] as const;
 
 /** The library, read once per screen; null while loading, "failed" when it couldn't be read. */
@@ -90,6 +91,7 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
 
   return (
     <div className="space-y-3">
+      <EngageBookingLink />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-secondary">Reusable emails, snippets and call scripts. Use them on a step in Today; the fields fill in for the person.</p>
         {!editing && (

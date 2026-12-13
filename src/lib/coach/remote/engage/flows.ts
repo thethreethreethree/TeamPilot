@@ -117,10 +117,11 @@ export function outcomeAction(key: string): EnrolAction {
 
 /** Fill a step's text: {first_name}, {name}, {company}, {deal}, and (F24.3, 2026-12-06) the sender's side — {my_name}
  *  and {my_manager}, the enrolment's rep and that rep's manager. A placeholder with nothing to fill is left visible as
- *  "[company]", so the rep sees the gap before sending, never an email that says "Hi ,". */
+ *  "[company]", so the rep sees the gap before sending, never an email that says "Hi ,". {my_booking_link} (0489,
+ *  C-ENG-52) is the rep's own scheduling page. */
 export function fillTemplate(
   text: string,
-  v: { name?: string | null; company?: string | null; deal?: string | null; myName?: string | null; myManager?: string | null },
+  v: { name?: string | null; company?: string | null; deal?: string | null; myName?: string | null; myManager?: string | null; myBookingLink?: string | null },
 ): string {
   const first = v.name?.trim().split(/\s+/)[0] ?? "";
   const map: Record<string, string> = {
@@ -130,8 +131,9 @@ export function fillTemplate(
     deal: v.deal?.trim() ?? "",
     my_name: v.myName?.trim() ?? "",
     my_manager: v.myManager?.trim() ?? "",
+    my_booking_link: v.myBookingLink?.trim() ?? "",
   };
-  return text.replace(/\{(first_name|name|company|deal|my_name|my_manager)\}/g, (_, k: string) => map[k] || `[${k}]`);
+  return text.replace(/\{(first_name|name|company|deal|my_name|my_manager|my_booking_link)\}/g, (_, k: string) => map[k] || `[${k}]`);
 }
 
 export type Activity = { stepIndex: number; action: EnrolAction; createdAt: string; /** 0425: set on a snooze only. */ snoozeUntil?: string | null };

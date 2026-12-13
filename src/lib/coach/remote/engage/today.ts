@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { currentLinks } from "./bookingLink";
 import { fillTemplate, replayEnrolment, type Activity, type EnrolState, type Step } from "./flows";
 
 /**
@@ -28,7 +29,7 @@ export type TodayItem = {
   stepCount: number;
   step: (Step & { text: string; subject: string }) | null;
   /** C-ENG-17: the values the step's text was filled with, so a template picked on screen fills the same way. */
-  vars: { name: string | null; company: string | null; deal: string | null; myName: string | null; myManager: string | null };
+  vars: { name: string | null; company: string | null; deal: string | null; myName: string | null; myManager: string | null; myBookingLink: string | null };
   dueAt: string | null;
   overdue: boolean;
   /** 0425: the step was put off until then (dueAt is that time); null when not snoozed. */
@@ -153,6 +154,19 @@ export async function listEngage(
   };
   await readPeople([...new Set(enrolments.map(worker))]);
   await readPeople([...new Set([...people.values()].map((p) => p.managerId).filter((x): x is string => !!x && !people.has(x)))]);
+  // 0489 (C-ENG-52): each rep's booking link, for {my_booking_link}. Same rule as the names: a failed read leaves
+  // "[my_booking_link]" visible on the step rather than failing the day.
+  let links = new Map<string, string>();
+  try {
+    const reps = [...new Set(enrolments.map(worker))];
+    const rows: Array<{ id: number; user_id: string; url: string | null }> = [];
+    for (const part of chunk(reps)) {
+      rows.push(...(await fetchAllPaged((from, to) => db.from("engage_booking_links").select("id, user_id, url").in("user_id", part).order("id").range(from, to), { label: "booking links" })));
+    }
+    links = currentLinks(rows);
+  } catch (e) {
+    console.error(`[engage-today] booking links read failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
   // F24.3 preset recipients: only the managers a current email step copies are looked up (emails live in auth). Without
   // a lookup (callers that don't open email) the copy reads as failed, never as "no manager".
   const replays = new Map(enrolments.map((e) => [e.id, replayEnrolment(flows.get(e.flow_id)?.steps ?? [], e.created_at, acts.get(e.id) ?? [])]));
@@ -173,7 +187,7 @@ export async function listEngage(
     const company = (contact?.accountId && accountName.get(contact.accountId)) || (deal?.account && accountName.get(deal.account)) || null;
     const raw = steps[r.stepIndex];
     const rep = people.get(worker(e));
-    const vars = { name: contact?.name ?? null, company, deal: deal?.name ?? null, myName: rep?.name ?? null, myManager: (rep?.managerId && people.get(rep.managerId)?.name) || null };
+    const vars = { name: contact?.name ?? null, company, deal: deal?.name ?? null, myName: rep?.name ?? null, myManager: (rep?.managerId && people.get(rep.managerId)?.name) || null, myBookingLink: links.get(worker(e)) ?? null };
     return {
       enrolmentId: e.id,
       flowId: e.flow_id,
