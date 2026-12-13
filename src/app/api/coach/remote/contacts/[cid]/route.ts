@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
+import { contactChange, sendContactChangeAlerts } from "@/lib/coach/remote/revenue/contactChange";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -17,6 +18,7 @@ import { optedOutContacts } from "@/lib/coach/remote/engage/optOut";
  * POST /api/coach/remote/contacts/:cid { kind: "name" | "title" | "account" | "email" | "phone", value } — one new fact about a contact, as
  * an EVENT (§3.1), through the CALLER's client: contact_events' insert policy (they can see the contact, and the account
  * for an account change) is the gate; 0370's trigger keeps the account inside the company.
+ * 0487: a real title change, or a move off an account, tells the reps of the contact's open deals (contactChange.ts).
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const Body = z.discriminatedUnion("kind", [
@@ -69,7 +71,21 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cid
     : body.kind === "account" ? { account_id: body.value }
     : body.kind === "title" || body.kind === "email" || body.kind === "phone" ? { text: body.value || null }
     : { text: body.value };
-  const { error } = await db.from("contact_events").insert({ contact_id: cid, company_id: c.company_id, kind: body.kind, value, actor_id: ctx.userId });
+  // 0487 (C-DEAL-54, C-DEAL-27): the value before this one, read as the caller, so a real title change or a move off
+  // an account can tell the reps of the contact's open deals. A failed read only means no alert — the change still saves.
+  const watch = body.kind === "title" || body.kind === "account";
+  const { data: prior } = watch
+    ? await db.from("contact_events").select("value").eq("contact_id", cid).eq("kind", body.kind).order("id", { ascending: false }).limit(1).maybeSingle()
+    : { data: null };
+  const row = { contact_id: cid, company_id: c.company_id, kind: body.kind, value, actor_id: ctx.userId };
+  const { data: saved, error } = watch
+    ? await db.from("contact_events").insert(row).select("id").maybeSingle()
+    : { data: null as { id?: unknown } | null, error: (await db.from("contact_events").insert(row)).error };
+  const change = !error && watch ? contactChange(body.kind, (prior as { value?: unknown } | null)?.value ?? null, value) : null;
+  if (change && saved?.id !== undefined) {
+    const leftAccount = change === "left" ? String(((prior as { value?: { account_id?: unknown } } | null)?.value?.account_id) ?? "") || null : null;
+    after(() => sendContactChangeAlerts(createAdminClient(), { companyId: String(c.company_id), contactId: cid, eventId: String(saved.id), change, leftAccount, actor: ctx.userId }));
+  }
   if (error) {
     if (body.kind === "do_not_contact" && error.code === "42501") return NextResponse.json({ error: "Only a manager or admin can clear do-not-contact." }, { status: 403 });
     console.error(`[contact] event failed id=${cid}: ${error.message}`);

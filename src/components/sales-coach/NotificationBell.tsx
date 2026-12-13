@@ -63,7 +63,8 @@ type Notif = {
     | "account_churn_risk"
     | "renewal_due"
     | "deal_back"
-    | "contract_missing";
+    | "contract_missing"
+    | "contact_changed";
   pattern_id?: string | null;
   payload: {
     agent_name?: string | null;
@@ -80,6 +81,9 @@ type Notif = {
     back_at?: string;
     /** 0485 contract_missing: the stage the deal was at with no contract (the deal is deal_id). */
     stage_id?: string;
+    /** 0487 contact_changed: what changed on a contact of the deal (deal_id), and whether they are its champion. Ids only. */
+    change?: "title" | "left";
+    champion?: boolean;
     /** 0391 forecast_due: the quarter the reminder is for. */
     period?: string;
     due_day?: string;
@@ -216,6 +220,10 @@ function text(n: Notif): string {
     return `A renewal on your deals comes up${on} — open the deal to plan it and draft the renewal email`;
   }
   if (n.type === "contract_missing") return "A deal on your list is at a stage that needs a contract, and none is recorded — open it to set the contract";
+  if (n.type === "contact_changed") {
+    if (n.payload.change === "left") return n.payload.champion ? "Your champion on an open deal has left the company — open the deal to find who takes their place" : "A contact on one of your open deals has left the company — open the deal to check who you're dealing with now";
+    return n.payload.champion ? "Your champion on an open deal has a new title — check they can still push it through" : "A contact on one of your open deals has a new title — check they still play the same part";
+  }
   if (n.type === "deal_back") return "A deal that had gone quiet is back — the customer answered. Open it to pick up where you left off";
   if (n.type === "account_churn_risk") return "A customer account on your deals now reads At risk in its newest brief — open it to see the signals behind it";
   if (n.type === "forecast_due") {
@@ -320,6 +328,7 @@ function destination(n: Notif): string | null {
   if (n.type === "door_pitch_failed") return n.payload.pitch_id ? `/dashboard/sales-coach/doors/report-card/${n.payload.pitch_id}` : null;
   if (n.type === "forecast_due") return "/dashboard/remote-sales/pipeline?view=forecast";
   if (n.type === "contract_missing") return typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;
+  if (n.type === "contact_changed") return typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;
   if (n.type === "deal_back") return typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;
   if (n.type === "renewal_due") return typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;
   if (n.type === "account_churn_risk") return typeof n.payload.account_id === "string" ? `/dashboard/remote-sales/accounts/${n.payload.account_id}` : null;

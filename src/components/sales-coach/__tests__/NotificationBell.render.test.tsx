@@ -588,3 +588,19 @@ describe("lost door recording alerts (0430)", () => {
     expect(await screen.findByText(/Rae's phone saved a door recording with no audio today/)).toBeTruthy();
   });
 });
+
+describe("contact changes on a deal (0487; C-DEAL-54, C-DEAL-27)", () => {
+  it("a champion who left is said as such, without a name, and opens the deal", async () => {
+    respond([{ id: "n17", agent_id: "me", session_id: null, type: "contact_changed", payload: { deal_id: "d4", contact_id: "c1", event_id: "9", change: "left", champion: true }, created_at: new Date().toISOString(), read_at: null }]);
+    render(<NotificationBell />);
+    await openBell();
+    const line = await screen.findByText(/Your champion on an open deal has left the company/);
+    expect(line.closest("a")?.getAttribute("href")).toBe("/dashboard/remote-sales/pipeline?p=d4");
+  });
+  it("a new title on another contact asks the rep to check their part", async () => {
+    respond([{ id: "n18", agent_id: "me", session_id: null, type: "contact_changed", payload: { deal_id: "d5", contact_id: "c2", event_id: "10", change: "title", champion: false }, created_at: new Date().toISOString(), read_at: null }]);
+    render(<NotificationBell />);
+    await openBell();
+    expect(await screen.findByText(/has a new title — check they still play the same part/)).toBeTruthy();
+  });
+});

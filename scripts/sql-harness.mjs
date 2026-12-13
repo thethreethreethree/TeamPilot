@@ -1078,6 +1078,29 @@ async function run() {
     })
   );
 
+  // C-DEAL-54 / C-DEAL-27: a contact change on a deal tells each person once per deal and contact event.
+  results.push(
+    await claim(c, "0487: contact_changed is a bell type, once per person, deal and contact event", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000009${n}`;
+      const [C, REP] = ["c1", "a1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0487 Co')`);
+      await c.query(`insert into auth.users (id) values ('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${REP}','${C}','Member','staff','active')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const bell = (deal, ev) => `insert into manager_notifications (company_id, recipient_id, agent_id, type, payload) values ('${C}','${REP}','${REP}','contact_changed','${JSON.stringify({ deal_id: deal, contact_id: "k1", event_id: ev, change: "left", champion: true })}')`;
+      must(!(await refused(bell("d1", "9"))), "the contact-changed type was refused");
+      must(await refused(bell("d1", "9")), "the same deal and event told the same person twice");
+      must(!(await refused(bell("d1", "10"))), "a later change couldn't tell them again");
+      must(!(await refused(bell("d2", "9"))), "the same change couldn't tell them about another deal");
+      must(!(await refused(`insert into manager_notifications (company_id, recipient_id, agent_id, type, payload) values ('${C}','${REP}','${REP}','contract_missing','{"deal_id":"d1","stage_id":"s1"}')`)), "an earlier type was refused");
+    })
+  );
+
   // C-DEAL-26: a deal's contract is a fixed status on its log; a stage may need one; the bell tells once per deal and stage.
   results.push(
     await claim(c, "0485: contract statuses, needs_contract on a stage, and contract_missing once per person, deal and stage", async () => {
