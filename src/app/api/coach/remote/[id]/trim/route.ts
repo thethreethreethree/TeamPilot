@@ -11,6 +11,7 @@ import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifacts";
 import { activeTrims, TrimError, validateTrim, type TrimRow } from "@/lib/coach/remote/trim";
+import { activeTrimsBySession } from "@/lib/coach/remote/trimRead";
 
 /**
  * /api/coach/remote/:id/trim — cut a section out of a call, or put it back (RSS Phase 8, migration 0284; F9.17).
@@ -51,15 +52,19 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const { id } = await params;
-  const db = callerScopedDb(req) ?? (await createClient());
-  if (!(await getSession(id, db))) return NextResponse.json({ error: "Session not found or not accessible." }, { status: 404 });
-  const r = await loadTrims(db as never, id);
-  if ("error" in r && r.error) {
-    if (MISSING.has(String(r.error.code))) return NextResponse.json({ trims: [], notReady: NOT_APPLIED });
-    console.error(`[trim] read failed session=${id}: ${r.error.message}`);
+  // Opened through the caller's client (RLS + the 0273 tree; a hidden call → 404). The active set is then read by
+  // the SAME reader the stats route uses to pick the silenced copy (activeTrimsBySession, service role, company-
+  // pinned to this one call), so the skip list and the audio served can't disagree (§2.2: one source for "active").
+  const session = await getSession(id, callerScopedDb(req) ?? (await createClient()));
+  if (!session) return NextResponse.json({ error: "Session not found or not accessible." }, { status: 404 });
+  let active: TrimRow[];
+  try {
+    active = (await activeTrimsBySession(createAdminClient(), session.companyId, [id])).get(id) ?? [];
+  } catch (e) {
+    console.error(`[trim] read failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
     return NextResponse.json({ error: "Couldn't load this call's trims." }, { status: 500 });
   }
-  return NextResponse.json({ trims: (r as { active: TrimRow[] }).active.map((t) => ({ id: t.id, startMs: t.start_ms, endMs: t.end_ms, at: t.created_at })) });
+  return NextResponse.json({ trims: active.map((t) => ({ id: t.id, startMs: t.start_ms, endMs: t.end_ms, at: t.created_at })) });
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

@@ -9,6 +9,7 @@ vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager:
 vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRep: vi.fn(async () => true) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => true) }));
 vi.mock("@/lib/coach/v5/generateSessionArtifacts", () => ({ generateSessionArtifacts: vi.fn() }));
+vi.mock("@/lib/coach/remote/trimRead", () => ({ activeTrimsBySession: vi.fn() }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(), getSessionTranscript: vi.fn() }));
 const db = vi.hoisted(() => ({
   inserts: [] as Array<{ table: string; row: unknown }>,
@@ -40,7 +41,9 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeAllowsRep } from "@/lib/api/treeAccess";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
-import { POST } from "../route";
+import { activeTrimsBySession } from "@/lib/coach/remote/trimRead";
+import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
+import { GET, POST } from "../route";
 
 const MGR = { userId: "m1", companyId: "co1" };
 const SESSION = { id: "s1", companyId: "co1", agentId: "rep1", audioDurationSeconds: 600, startedAt: "2026-11-20T10:00:00Z", endedAt: null };
@@ -104,5 +107,26 @@ describe("POST /api/coach/remote/:id/trim", () => {
   it("a malformed restore id is a 400, never a database error (review #7)", async () => {
     expect((await POST(...post({ restoreTrimId: "not-a-uuid" }))).status).toBe(400);
     expect(db.inserts).toEqual([]);
+  });
+});
+
+describe("GET /api/coach/remote/:id/trim — one reader for the active set (§2.2)", () => {
+  const get = () => [new Request("http://x") as never, { params: Promise.resolve({ id: "s1" }) }] as const;
+  beforeEach(() => vi.mocked(resolveApiAuth).mockResolvedValue({ userId: "u1" } as never));
+  it("a call the caller can't open is not found, and no trims are read", async () => {
+    vi.mocked(getSession).mockResolvedValue(null as never);
+    expect((await GET(...get())).status).toBe(404);
+    expect(activeTrimsBySession).not.toHaveBeenCalled();
+  });
+  it("reads through the same reader the stats route picks the silenced copy with, pinned to the call's company", async () => {
+    vi.mocked(activeTrimsBySession).mockResolvedValue(new Map([["s1", [{ id: "t1", start_ms: 1000, end_ms: 2000, created_at: "c", trimmed_by: "m1" }]]]) as never);
+    const res = await GET(...get());
+    expect(await res.json()).toEqual({ trims: [{ id: "t1", startMs: 1000, endMs: 2000, at: "c" }] });
+    expect(vi.mocked(activeTrimsBySession).mock.calls[0]?.slice(1)).toEqual(["co1", ["s1"]]);
+  });
+  it("a failed read is a 500, never an empty list (an empty list would play nothing skipped)", async () => {
+    vi.mocked(activeTrimsBySession).mockRejectedValue(new Error("boom"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await GET(...get())).status).toBe(500);
   });
 });

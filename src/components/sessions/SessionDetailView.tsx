@@ -533,7 +533,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
           <StageChips sessionId={id} hideWhenReady onChange={watcher ? refreshOnStage : undefined} />
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-start">
             <div className="lg:sticky lg:top-4 lg:order-2">
-              <RemoteCallPanel sessionId={id} registerSeek={registerSeek} simple />
+              <RemoteCallPanel key={id} sessionId={id} registerSeek={registerSeek} simple />
             </div>
             <div className="min-w-0 lg:order-1">
               <MacroCallView sessionId={id} onFullView={() => setFullView(true)} onSeek={seekTo} />
@@ -588,7 +588,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         {session && isRemoteContext(session.context) && session.status !== "active" && <ConsentStatus sessionId={id} />}
         {/* RSS Phase 2: player, talk-time lanes and the stat strip for a finished phone/video call. */}
         {session && isRemoteContext(session.context) && session.status !== "active" && (
-          <RemoteCallPanel sessionId={id} registerSeek={registerSeek} />
+          <RemoteCallPanel key={id} sessionId={id} registerSeek={registerSeek} />
         )}
         {/* RSS Phase 4: the rep asks their manager for feedback on this call (renders only for the call's own rep). */}
         {session && isRemoteContext(session.context) && session.status !== "active" && <FeedbackRequest sessionId={id} />}
