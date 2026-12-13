@@ -114,7 +114,7 @@ export function agentWpm(segments: TranscriptSegment[]): number | null {
     text: s.text,
     t: s.spokenAt ? Date.parse(s.spokenAt) : NaN,
   }));
-  const wpms: number[] = [];
+  const turns: Array<{ text: string; durationSec: number }> = [];
   for (let i = 0; i < timed.length; i++) {
     const cur = timed[i]!;
     if (cur.speaker !== "agent" || !Number.isFinite(cur.t)) continue;
@@ -124,12 +124,22 @@ export function agentWpm(segments: TranscriptSegment[]): number | null {
       if (Number.isFinite(timed[j]!.t)) { end = timed[j]!.t; break; }
     }
     if (!Number.isFinite(end)) continue; // the last turn has no boundary — skip it
-    const durationSec = (end - cur.t) / 1000;
-    if (durationSec <= 0) continue;
-    const wpm = turnWpm(cur.text, durationSec);
-    if (wpm !== null && wpm >= SPEED_PLAUSIBLE_MIN_WPM && wpm <= SPEED_PLAUSIBLE_MAX_WPM) {
-      wpms.push(wpm);
-    }
+    turns.push({ text: cur.text, durationSec: (end - cur.t) / 1000 });
+  }
+  return medianSpeakingWpm(turns);
+}
+
+/**
+ * The ONE speaking-tempo rule (§2.2), shared by the door-to-door pace skill (agentWpm) and the Online Sales call stats
+ * (stats.ts repWpm, gap C-CI-64): a per-turn WPM (turnWpm), only turns whose rate is plausible for real speech (a pause
+ * or a timestamp glitch is dropped), and the median — or null under SPEED_MIN_TIMED_TURNS clean turns.
+ */
+export function medianSpeakingWpm(turns: ReadonlyArray<{ text: string; durationSec: number }>): number | null {
+  const wpms: number[] = [];
+  for (const t of turns) {
+    if (!(t.durationSec > 0)) continue;
+    const wpm = turnWpm(t.text, t.durationSec);
+    if (wpm !== null && wpm >= SPEED_PLAUSIBLE_MIN_WPM && wpm <= SPEED_PLAUSIBLE_MAX_WPM) wpms.push(wpm);
   }
   if (wpms.length < SPEED_MIN_TIMED_TURNS) return null;
   wpms.sort((a, b) => a - b);

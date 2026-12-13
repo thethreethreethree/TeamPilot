@@ -6,6 +6,7 @@
  */
 
 import { ACKNOWLEDGEMENT_MAX_MS, INTERACTIVITY_CAP, INTERACTIVITY_WINDOW_MS } from './decisions';
+import { medianSpeakingWpm } from '@/lib/coach/v5/skillAnalytics';
 
 export type Speaker = 'rep' | 'customer' | 'unknown';
 export interface Segment { speaker: Speaker; startMs: number; endMs: number; text: string }
@@ -17,6 +18,9 @@ export interface InteractionStats {
   interactivity: number | null; // 0..10
   patienceMs: number | null; // median pause before the rep answers the customer
   repQuestionsPerHour: number | null;
+  // C-CI-64 talking speed: the rep's median speaking tempo, words per minute, by the same rule as the door-to-door
+  // pace skill (medianSpeakingWpm); null when fewer than three of the rep's lines have a believable pace.
+  repWpm: number | null;
   speechMsBySpeaker: Record<Speaker, number>;
 }
 
@@ -126,6 +130,9 @@ export function computeInteractionStats(input: Segment[]): InteractionStats {
     repQuestionsPerHour = spanMs > 0 ? Math.round((q / spanMs) * 3_600_000 * 10) / 10 : null;
   }
 
+  const wpm = medianSpeakingWpm(segments.filter((s) => s.speaker === 'rep').map((s) => ({ text: s.text, durationSec: dur(s) / 1000 })));
+  const repWpm = wpm === null ? null : Math.round(wpm);
+
   return {
     talkRatioTime,
     longestRepMonologueMs,
@@ -133,6 +140,7 @@ export function computeInteractionStats(input: Segment[]): InteractionStats {
     interactivity,
     patienceMs,
     repQuestionsPerHour,
+    repWpm,
     speechMsBySpeaker,
   };
 }

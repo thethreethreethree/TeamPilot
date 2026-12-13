@@ -39,6 +39,7 @@ type Stats = {
   interactivity: number | null;
   patienceMs: number | null;
   repQuestionsPerHour: number | null;
+  repWpm?: number | null;
 };
 type Wire =
   | { remote: false }
@@ -710,6 +711,8 @@ export function RemoteCallPanel({
         {tile("Patience", sec(stats.patienceMs), a ? sec(a.patienceMs) : null, stats.patienceMs == null ? "You never answered right after the customer on this call." : undefined, normLine("patienceMs", sec))}
         {tile("Questions / hour", num(stats.repQuestionsPerHour), a ? num(a.repQuestionsPerHour) : null, undefined, normLine("repQuestionsPerHour", num))}
         {tile("Interactivity /10", num(stats.interactivity), a ? num(a.interactivity) : null, stats.interactivity == null ? "Only one side spoke." : undefined, normLine("interactivity", num))}
+        {/* C-CI-64: the rep's median speaking tempo; a typical clear pace is about 110 to 150 words a minute. */}
+        {tile("Talking speed (wpm)", stats.repWpm == null ? "—" : String(Math.round(stats.repWpm)), a?.repWpm != null ? String(Math.round(a.repWpm)) : null, stats.repWpm == null ? "Fewer than three of your lines had a pace that could be measured." : "Your median speaking pace when you talk, in words per minute.", normLine("repWpm", (x) => String(Math.round(x))))}
       </div>
       {wire.lead && (
         <p className="rounded-lg border border-default bg-base p-2 text-xs text-secondary" title="Read from who asked more of the questions, who spoke more of the time, and who held the longest turn — two of the three decide.">

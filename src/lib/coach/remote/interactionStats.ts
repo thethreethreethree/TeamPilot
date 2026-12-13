@@ -74,6 +74,7 @@ export async function storeInteractionStats(sessionId: string, client?: Supabase
         interactivity: stats.interactivity,
         patience_ms: stats.patienceMs === null ? null : Math.round(stats.patienceMs),
         rep_questions_per_hour: stats.repQuestionsPerHour,
+        rep_wpm: stats.repWpm,
       }
     );
     if (error && error.code !== "23505") console.error(`[interactionStats] store failed session=${sessionId}: ${error.message}`);

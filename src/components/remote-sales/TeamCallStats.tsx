@@ -48,6 +48,7 @@ const GAP: Record<StatKey, (d: number) => string> = {
   patienceMs: (d) => `${sign(d)}${(Math.abs(d) / 1000).toFixed(1)} s`,
   repQuestionsPerHour: (d) => `${sign(d)}${Math.round(Math.abs(d) * 10) / 10}`,
   interactivity: (d) => `${sign(d)}${Math.round(Math.abs(d) * 10) / 10}`,
+  repWpm: (d) => `${sign(d)}${Math.round(Math.abs(d))} wpm`,
 };
 const COLS: Array<[string, (a: Averages) => string, StatKey | null]> = [
   ["Calls", (a) => String(a.calls), null],
@@ -56,6 +57,8 @@ const COLS: Array<[string, (a: Averages) => string, StatKey | null]> = [
   ["Longest customer story", (a) => mmss(a.longestCustomerStoryMs), "longestCustomerStoryMs"],
   ["Patience", (a) => secs(a.patienceMs), "patienceMs"],
   ["Questions / hour", (a) => num(a.repQuestionsPerHour), "repQuestionsPerHour"],
+  // C-CI-64: averaged over the calls that have it (stored since 0502); older calls are skipped, not counted as zero.
+  ["Talking speed (wpm)", (a) => (a.repWpm == null ? "—" : String(Math.round(a.repWpm))), "repWpm"],
   ["Interactivity /10", (a) => num(a.interactivity), "interactivity"],
 ];
 

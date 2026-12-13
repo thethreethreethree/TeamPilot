@@ -24,7 +24,7 @@ import { playablePath } from "@/lib/coach/remote/trimmedAudio";
 const MISSING = new Set(["PGRST205", "42P01"]);
 const DAY = 86_400_000;
 
-type Avg = { talkRatioTime: number | null; longestRepMonologueMs: number | null; longestCustomerStoryMs: number | null; interactivity: number | null; patienceMs: number | null; repQuestionsPerHour: number | null; sessions: number };
+type Avg = { talkRatioTime: number | null; longestRepMonologueMs: number | null; longestCustomerStoryMs: number | null; interactivity: number | null; patienceMs: number | null; repQuestionsPerHour: number | null; repWpm: number | null; sessions: number };
 
 function mean(xs: Array<number | null>): number | null {
   const v = xs.filter((x): x is number => typeof x === "number" && Number.isFinite(x));
@@ -62,7 +62,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   let averages: Avg | null = null;
   const { data: past, error } = await db
     .from("session_interaction_stats")
-    .select("session_id, transcript_version, talk_ratio_time, longest_rep_monologue_ms, longest_customer_story_ms, interactivity, patience_ms, rep_questions_per_hour")
+    .select("session_id, transcript_version, talk_ratio_time, longest_rep_monologue_ms, longest_customer_story_ms, interactivity, patience_ms, rep_questions_per_hour, rep_wpm")
     .eq("rep_id", timing.repId)
     .neq("session_id", id)
     .gte("computed_at", new Date(Date.now() - 30 * DAY).toISOString())
@@ -82,6 +82,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         interactivity: mean(n("interactivity")),
         patienceMs: mean(n("patience_ms")),
         repQuestionsPerHour: mean(n("rep_questions_per_hour")),
+        // 0502: older rows have no rep_wpm (null) and are skipped, never counted as zero.
+        repWpm: mean(n("rep_wpm")),
         sessions: rows.length,
       };
     }

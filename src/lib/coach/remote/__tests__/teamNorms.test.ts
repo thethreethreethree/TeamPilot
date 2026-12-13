@@ -7,7 +7,7 @@ import type { StatRow } from "../teamStats";
  * sides of every size rule are pinned: enough people → shown; one fewer → null.
  */
 const row = (repId: string, n: number, talk: number): StatRow => ({
-  sessionId: `${repId}-${n}`, repId, version: 1, talkRatioTime: talk, longestRepMonologueMs: null, longestCustomerStoryMs: null, interactivity: null, patienceMs: null, repQuestionsPerHour: 10,
+  sessionId: `${repId}-${n}`, repId, version: 1, talkRatioTime: talk, longestRepMonologueMs: null, longestCustomerStoryMs: null, interactivity: null, patienceMs: null, repQuestionsPerHour: 10, repWpm: null,
 });
 const reps = (k: number) => Array.from({ length: k }, (_, i) => `r${i}`);
 const scored = (repId: string, total: number, times = MIN_SCORED) => Array.from({ length: times }, () => ({ repId, total }));

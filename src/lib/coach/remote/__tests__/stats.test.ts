@@ -132,3 +132,26 @@ describe("fillerMarkers (F9.6, 2026-11-26)", () => {
   });
 });
 
+
+describe("talking speed (C-CI-64)", () => {
+  // 26 words in 10 s = 156 wpm; 26 words in 12 s = 130 wpm; 26 words in 13 s = 120 wpm.
+  const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(" ");
+  const rep = (startS: number, durS: number, n = 26) => ({ speaker: "rep" as const, startMs: startS * 1000, endMs: (startS + durS) * 1000, text: words(n) });
+  const cust = (startS: number) => ({ speaker: "customer" as const, startMs: startS * 1000, endMs: (startS + 3) * 1000, text: "okay sure go on" });
+
+  it("is the median pace of the rep's lines, in words per minute, rounded", () => {
+    const st = computeInteractionStats([rep(0, 10), cust(11), rep(15, 12), cust(28), rep(32, 13)]);
+    expect(st.repWpm).toBe(130);
+  });
+
+  it("drops a line whose pace is a pause, not speech, and is null under three believable lines", () => {
+    // 26 words over 60 s = 26 wpm: a long pause, dropped; two clean lines are not enough for an honest median.
+    expect(computeInteractionStats([rep(0, 10), cust(11), rep(15, 60), cust(80), rep(84, 12)]).repWpm).toBeNull();
+    expect(computeInteractionStats([rep(0, 10), cust(11), rep(15, 60), cust(80), rep(84, 12), cust(97), rep(101, 13)]).repWpm).toBe(130);
+  });
+
+  it("ignores the customer's lines", () => {
+    const fastCustomer = { speaker: "customer" as const, startMs: 50_000, endMs: 52_000, text: words(26) };
+    expect(computeInteractionStats([rep(0, 10), rep(15, 12), rep(32, 13), fastCustomer]).repWpm).toBe(130);
+  });
+});

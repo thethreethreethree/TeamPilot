@@ -113,12 +113,12 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
     } catch {
       return done({ error: "Couldn't read stats." }, 500);
     }
-    type R = { id: number; session_id: string; rep_id: string; transcript_version: number; talk_ratio_time: number | null; longest_rep_monologue_ms: number | null; longest_customer_story_ms: number | null; interactivity: number | null; patience_ms: number | null; rep_questions_per_hour: number | null };
+    type R = { id: number; session_id: string; rep_id: string; transcript_version: number; talk_ratio_time: number | null; longest_rep_monologue_ms: number | null; longest_customer_story_ms: number | null; interactivity: number | null; patience_ms: number | null; rep_questions_per_hour: number | null; rep_wpm: number | null };
     const { data, error } = await fetchAllPagedResult<R>(
       (f, t) =>
         admin
           .from("session_interaction_stats")
-          .select("id, session_id, rep_id, transcript_version, talk_ratio_time, longest_rep_monologue_ms, longest_customer_story_ms, interactivity, patience_ms, rep_questions_per_hour, coaching_sessions!inner(started_at, context)")
+          .select("id, session_id, rep_id, transcript_version, talk_ratio_time, longest_rep_monologue_ms, longest_customer_story_ms, interactivity, patience_ms, rep_questions_per_hour, rep_wpm, coaching_sessions!inner(started_at, context)")
           .eq("company_id", caller.companyId)
           .gte("coaching_sessions.started_at", since)
           .in("coaching_sessions.context", ["phone", "video"])
@@ -138,6 +138,7 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
       sessionId: String(r.session_id), repId: String(r.rep_id), version: Number(r.transcript_version),
       talkRatioTime: num(r.talk_ratio_time), longestRepMonologueMs: num(r.longest_rep_monologue_ms), longestCustomerStoryMs: num(r.longest_customer_story_ms),
       interactivity: num(r.interactivity), patienceMs: num(r.patience_ms), repQuestionsPerHour: num(r.rep_questions_per_hour),
+      repWpm: num(r.rep_wpm),
     }));
     const stats = teamCallStats(rows, names);
     return done({ days, reps: stats.reps, team: stats.team, note: "Phone and video calls; calls with an active hide are left out." });

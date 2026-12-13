@@ -19,8 +19,10 @@ export type StatRow = {
   interactivity: number | null;
   patienceMs: number | null;
   repQuestionsPerHour: number | null;
+  // C-CI-64 (0502): talking speed, words per minute; null on calls stored before 0502 and skipped by every average.
+  repWpm: number | null;
 };
-export const STAT_KEYS = ["talkRatioTime", "longestRepMonologueMs", "longestCustomerStoryMs", "interactivity", "patienceMs", "repQuestionsPerHour"] as const;
+export const STAT_KEYS = ["talkRatioTime", "longestRepMonologueMs", "longestCustomerStoryMs", "interactivity", "patienceMs", "repQuestionsPerHour", "repWpm"] as const;
 export type StatKey = (typeof STAT_KEYS)[number];
 export type Averages = Record<StatKey, number | null> & { calls: number };
 export type RepStats = Averages & { repId: string; name: string };
@@ -125,6 +127,7 @@ export function teamStatsCsv(d: { reps: RepStats[]; team: Averages; benchmark?: 
     longest_customer_story_s: round(a.longestCustomerStoryMs, 1 / 1000),
     patience_s: round(a.patienceMs, 1 / 1000),
     questions_per_hour: round(a.repQuestionsPerHour),
+    words_per_minute: a.repWpm == null ? null : Math.round(a.repWpm),
     interactivity: round(a.interactivity),
   });
   const rows = [
@@ -134,5 +137,5 @@ export function teamStatsCsv(d: { reps: RepStats[]; team: Averages; benchmark?: 
     ...(d.weeks ?? []).map((w) => line("Team", w.from ?? w.week, w)),
     ...d.reps.flatMap((r) => (d.repWeeks?.[r.repId] ?? []).map((w) => line(r.name, w.from ?? w.week, w))),
   ];
-  return toCsv(rows, ["who", "week", "calls", "talk_ratio_pct", "longest_monologue_s", "longest_customer_story_s", "patience_s", "questions_per_hour", "interactivity"]);
+  return toCsv(rows, ["who", "week", "calls", "talk_ratio_pct", "longest_monologue_s", "longest_customer_story_s", "patience_s", "questions_per_hour", "interactivity", "words_per_minute"]);
 }

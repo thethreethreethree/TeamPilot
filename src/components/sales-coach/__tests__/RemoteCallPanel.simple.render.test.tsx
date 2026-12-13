@@ -190,3 +190,21 @@ describe("RemoteCallPanel — objections on the call (C-CI-100)", () => {
     expect(screen.queryByText(/Objections on this call/)).toBeNull();
   });
 });
+
+describe("RemoteCallPanel — talking speed (C-CI-64)", () => {
+  it("shows the call's words per minute with the rep's own average, and a dash with the reason when it couldn't be measured", async () => {
+    const withWpm = { ...WIRE, stats: { ...WIRE.stats, repWpm: 142 }, averages: { repWpm: 131.4, sessions: 4 } };
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(url.endsWith("/stats") ? withWpm : { trims: [] }) })));
+    render(<RemoteCallPanel sessionId="s1" />);
+    const label = await screen.findByText("Talking speed (wpm)");
+    const tile = label.parentElement!;
+    expect(tile.textContent).toContain("142");
+    expect(tile.textContent).toContain("your avg 131");
+    cleanup();
+    stub();
+    render(<RemoteCallPanel sessionId="s1" />);
+    const none = (await screen.findByText("Talking speed (wpm)")).parentElement!;
+    expect(none.textContent).toContain("—");
+    expect(none.getAttribute("title")).toMatch(/Fewer than three/);
+  });
+});
