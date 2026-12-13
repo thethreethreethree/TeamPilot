@@ -1341,7 +1341,7 @@ async function run() {
 
   // ── CLAIM — the AI coach's verdict events are server-written only (0522) ─────────────────────────────────────────
   results.push(
-    await claim(c, "0522-0526: a member cannot insert a server-only event kind or write about a call they cannot open; other kinds, their own calls, their own task steps and the server still can", async () => {
+    await claim(c, "0522-0527: a member cannot insert a server-only event kind, write about a call they cannot open, or file a decision in a topic they are not in; other kinds, their own calls, their own task steps and the server still can", async () => {
       const id = (n) => `fa000000-0000-4000-8000-0000000522${n}`;
       const [A, U] = ["a1", "e1"].map(id);
       await c.query(`set local session_replication_role = replica`);
@@ -1385,6 +1385,17 @@ async function run() {
         const e = await as(ins(k));
         must(e && /written by the server only/.test(e), `a member inserted ${k} (err=${e})`);
       }
+      // 0527: Decision Dialogue events need a topic the member actively participates in.
+      const [TIN, TOUT] = [id("81"), id("82")];
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into chat_topics (id, company_id, title) values ('${TIN}','${A}','Claim 0527 in'),('${TOUT}','${A}','Claim 0527 out')`);
+      await c.query(`insert into chat_participants (topic_id, user_id, role) values ('${TIN}','${U}','admin')`);
+      await c.query(`set local session_replication_role = origin`);
+      const dec = (topic) => `insert into events (company_id, actor, kind, subject, payload) values ('${A}','${U}','decision.opened','chat_topic:${topic}','{}')`;
+      const inTopic = await as(dec(TIN));
+      must(!inTopic, `a participant could not open a decision in their topic (err=${inTopic})`);
+      const outTopic = await as(dec(TOUT));
+      must(outTopic && /topic you are in/.test(outTopic), `a non-participant filed a decision event (err=${outTopic})`);
       // ... yet a member completing a step on their own task still records task.step_completed, through the trigger.
       await c.query(`set local session_replication_role = replica`);
       await c.query(`insert into tasks (id, company_id, title, status, assignee_user_id, assignee) values ('${id("71")}','${A}','Claim 0526 task','To Do','${U}','U')`);
