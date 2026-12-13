@@ -5,11 +5,15 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { fetchAllPaged } from "@/lib/supabase/paginate";
 import { engageStats, type EnrolAction, type Step } from "@/lib/coach/remote/engage/flows";
+import { bestTimes } from "@/lib/coach/remote/engage/bestTime";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getScheduleSettings } from "@/lib/schedule/settings";
 
 /**
  * GET /api/coach/remote/engage/stats?days=30|90 — Engage analytics (plan E2; Gong F26.7–F26.9), per flow and per rep:
  * people enrolled, steps done, emails, calls, connect rate, meetings booked, replies, opt-outs — over the activities the
  * caller can see (0377's RLS: their own deals, a manager's tree), in the window. A failed read is a 500.
+ * bestTimes (C-ENG-21): when those calls connected, by day and time in the company's zone (bestTime.ts).
  */
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "engage-stats", windowMs: 60_000, max: 60 });
@@ -21,8 +25,8 @@ export async function GET(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
   try {
     const enrolments = await fetchAllPaged<{ id: string; flow_id: string; rep_id: string }>((from, to) => db.from("engage_enrolments").select("id, flow_id, rep_id").order("id").range(from, to), { label: "enrolments", maxRows: 50_000 });
-    const acts = await fetchAllPaged<{ id: number; enrolment_id: string; step_index: number; action: EnrolAction; outcome: string | null }>(
-      (from, to) => db.from("engage_activities").select("id, enrolment_id, step_index, action, outcome").gte("created_at", since).order("id").range(from, to),
+    const acts = await fetchAllPaged<{ id: number; enrolment_id: string; step_index: number; action: EnrolAction; outcome: string | null; created_at: string }>(
+      (from, to) => db.from("engage_activities").select("id, enrolment_id, step_index, action, outcome, created_at").gte("created_at", since).order("id").range(from, to),
       { label: "activities", maxRows: 200_000 },
     );
     const flowIds = [...new Set(enrolments.map((e) => e.flow_id))];
@@ -43,11 +47,18 @@ export async function GET(req: NextRequest) {
       return [{ enrolmentId: a.enrolment_id, flowId: e.flow_id, repId: e.rep_id, stepKind: steps.get(e.flow_id)?.[a.step_index]?.kind ?? null, action: a.action, outcome: a.outcome }];
     });
     const list = enrolments.map((e) => ({ id: e.id, flowId: e.flow_id, repId: e.rep_id }));
+    // Only calls the caller can see, with an outcome logged (a call step); the zone is the company's schedule zone.
+    const zone = (await getScheduleSettings(createAdminClient(), ctx.companyId)).timezone;
+    const logged = acts.flatMap((a) => {
+      const e = en.get(a.enrolment_id);
+      return e && a.outcome && steps.get(e.flow_id)?.[a.step_index]?.kind === "call" ? [{ at: a.created_at, outcome: a.outcome }] : [];
+    });
     return NextResponse.json({
       days,
       byFlow: engageStats(rows, list, "flow").map((r) => ({ ...r, name: names.get(r.key) ?? "A flow" })),
       byRep: engageStats(rows, list, "rep"),
       viewerId: ctx.userId,
+      bestTimes: { ...bestTimes(logged, zone), timeZone: zone },
     });
   } catch (e) {
     console.error(`[engage-stats] read failed company=${ctx.companyId}: ${e instanceof Error ? e.message : String(e)}`);

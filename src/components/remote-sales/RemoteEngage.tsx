@@ -1,5 +1,7 @@
 "use client";
 
+import { BestTimes } from "./BestTimes";
+import type { BestTimes as BestTimesData } from "@/lib/coach/remote/engage/bestTime";
 import { priorityReasons, rankSteps, REPLY_DAYS } from "@/lib/coach/remote/engage/priority";
 import { TONES, TONE_WORDS, type Tone } from "@/lib/coach/remote/engage/rephrase";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -649,7 +651,7 @@ type StatRow = { key: string; name?: string; people: number; stepsDone: number; 
 /** Engage → Analytics (plan E2; Gong F26.7–F26.9): per flow and per rep, over 30 or 90 days. */
 function Analytics() {
   const [days, setDays] = useState<30 | 90>(30);
-  const [data, setData] = useState<{ byFlow: StatRow[]; byRep: StatRow[]; viewerId: string } | null>(null);
+  const [data, setData] = useState<{ byFlow: StatRow[]; byRep: StatRow[]; viewerId: string; bestTimes?: BestTimesData & { timeZone: string } } | null>(null);
   const [failed, setFailed] = useState(false);
   const [names, setNames] = useState<Map<string, string>>(new Map());
   const [openFlow, setOpenFlow] = useState<string | null>(null);
@@ -733,6 +735,8 @@ function Analytics() {
           {openFlow && <FlowSteps key={`${openFlow}-${days}`} flowId={openFlow} days={days} />}
           {table("Rep", data.byRep, (r) => (r.key === data.viewerId ? "You" : names.get(r.key) ?? "A rep"))}
           <p className="text-[11px] text-muted">Steps, calls and outcomes in the last {days} days; people counts everyone ever enrolled. Connect rate counts calls with an outcome.</p>
+          {/* C-ENG-21: when these calls connected, from the team's own outcomes. */}
+          {data.bestTimes && <BestTimes data={data.bestTimes} days={days} />}
         </>
       )}
     </div>
