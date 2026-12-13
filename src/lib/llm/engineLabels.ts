@@ -69,6 +69,8 @@ export const ENGINE_LABEL: Record<string, string> = {
   chat_formulate: "Message drafting",
   care_copilot: "Care copilot",
   generate_care_reply: "Care replies",
+  care_demo_ask: "Public Care demo",
+  sales_demo_roleplay: "Public sales practice demo",
   ai_briefing: "AI briefing",
   brain_learn: "Learning from your team",
   generate_daily_questions: "Daily questions",

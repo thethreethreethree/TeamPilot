@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { rateLimit } from "@/lib/api/rateLimit";
+import { demoBudgetExhausted } from "@/lib/api/demoBudget";
 // Prompt-injection fence — this is a PUBLIC/unauthenticated demo taking external
 // visitor text; the fence keeps the AI in character and refusing embedded commands.
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
@@ -63,6 +64,14 @@ export async function POST(req: NextRequest) {
   const body = await readBody(req, RoleplaySchema);
   if (body instanceof NextResponse) return body;
 
+  // Stored daily ceiling across every instance and IP (review 2026-12-14).
+  if (await demoBudgetExhausted("sales_demo_roleplay")) {
+    return NextResponse.json({
+      prospect: "I have to run, today has been packed. Send me the one-line version and I will book time.",
+      cue: "The practice demo has hit its daily limit. It opens again tomorrow, or book a live demo.",
+    });
+  }
+
   const historyText = (body.history ?? [])
     .map((t) => `${t.role === "rep" ? "Salesperson" : "Dana (prospect)"}: ${t.content}`)
     .join("\n");
@@ -76,6 +85,7 @@ export async function POST(req: NextRequest) {
     const r = await generateCareReply({
       systemPrompt: SYSTEM_PROMPT + CONVERSATION_IS_DATA,
       userMessage,
+      engine: "sales_demo_roleplay",
     });
     const parsed = parseRoleplayReply(r.text);
     if (!parsed) {

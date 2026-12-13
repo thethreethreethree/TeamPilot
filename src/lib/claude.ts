@@ -688,6 +688,9 @@ export async function spawnTask(args: {
 export async function generateCareReply(args: {
   /** Cost attribution when companyId is left out to skip the gate (see CallArgs.meterCompanyId). */
   meterCompanyId?: string | null;
+  /** Ledger engine name; defaults to "generate_care_reply". The public demos name themselves so their daily
+   *  ceiling (src/lib/api/demoBudget.ts) can count them. */
+  engine?: string;
   companyId?: string;
   systemPrompt: string;
   userMessage: string;
@@ -722,7 +725,7 @@ export async function generateCareReply(args: {
   const maxTokens = args.medium === "voice" ? 80 : 600;
   return call({
     meterCompanyId: args.meterCompanyId,
-    engine: "generate_care_reply",
+    engine: args.engine ?? "generate_care_reply",
     companyId: args.companyId,
     expectJson: false,
     maxTokens,

@@ -16,6 +16,7 @@ import {
 } from "@/lib/care/prompt";
 import { generateCareReply } from "@/lib/claude";
 import { LlmError } from "@/lib/llm/errors";
+import { demoBudgetExhausted } from "@/lib/api/demoBudget";
 
 /**
  * POST /api/care/demo/ask — the REAL Jeff engine, for the public /care/demo "Talk to Jeff" panel.
@@ -66,6 +67,15 @@ export async function POST(req: NextRequest) {
   const body = await readBody(req, AskSchema);
   if (body instanceof NextResponse) return body;
 
+  // Stored daily ceiling across every instance and IP (review 2026-12-14); past it, the same warm handoff as a failure.
+  if (await demoBudgetExhausted("care_demo_ask")) {
+    return NextResponse.json({
+      reply:
+        "I've had a busy day of demos. A real person on the ELOSTATE team can pick this up — book a quick demo and we'll walk you through it live.",
+      handoff: true,
+    });
+  }
+
   const companyId = resolveCareTenant(); // ELOSTATE default tenant
   const productContext = await getProductContextForTenant(companyId);
   const tenant = await getCareTenantConfigByCompanyId(companyId);
@@ -88,7 +98,7 @@ export async function POST(req: NextRequest) {
   });
 
   try {
-    const r = await generateCareReply({ systemPrompt, userMessage });
+    const r = await generateCareReply({ systemPrompt, userMessage, engine: "care_demo_ask" });
     // Same handoff handling as the real messages route: Jeff appends [[HANDOFF]] when it hands off to
     // a human (billing/account actions). Detect it, then STRIP the sentinel before the customer sees it.
     const handoff = detectHandoffSignal(r.text);
