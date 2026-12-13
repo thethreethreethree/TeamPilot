@@ -13,6 +13,7 @@ import { loadCallsByIds } from "@/lib/coach/remote/revenue/dealCalls";
 import { ACCOUNT_CALLS, ACCOUNT_LINES, accountBasisKey, basisSessions, type AccountBriefBody } from "@/lib/coach/remote/revenue/accountBrief";
 import { writeAccountBrief } from "@/lib/coach/remote/revenue/accountBriefRun";
 import { briefVerdicts } from "@/lib/coach/remote/revenue/briefAccess";
+import { alertChurnRisk } from "@/lib/coach/remote/revenue/churnRisk";
 
 export const maxDuration = 90;
 
@@ -125,5 +126,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ aid
   if (r === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
   if (r === "unusable") return NextResponse.json({ error: "The brief didn't come back usable — try again." }, { status: 502 });
   if (r === "failed") return NextResponse.json({ error: "The brief couldn't be saved — try again." }, { status: 500 });
+  // C-ACCT-07 (0477): a new brief that moves a customer into At risk tells the reps on its deals. Never fails the brief.
+  if (!r.stored) await alertChurnRisk(createAdminClient(), { companyId: String(acc.company_id), accountId: aid, actorId: ctx.userId });
   return NextResponse.json({ brief: r.brief, createdAt: r.createdAt, stale: false });
 }

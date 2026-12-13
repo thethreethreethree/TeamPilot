@@ -521,6 +521,16 @@ describe("the forecast reminder (0391; F22.4)", () => {
   });
 });
 
+describe("customer churn-risk alerts (0477; C-ACCT-07)", () => {
+  it("says a customer on your deals reads At risk, without its name, and opens the account", async () => {
+    respond([{ id: "n12", agent_id: "me", session_id: null, type: "account_churn_risk", payload: { account_id: "acc1", brief_at: "2026-12-13T10:00:00Z" }, created_at: new Date().toISOString(), read_at: null }]);
+    render(<NotificationBell />);
+    await openBell();
+    const line = await screen.findByText(/A customer account on your deals now reads At risk/);
+    expect(line.closest("a")?.getAttribute("href")).toBe("/dashboard/remote-sales/accounts/acc1");
+  });
+});
+
 describe("door pitch failure alerts (0429)", () => {
   it("the rep reads that their pitch couldn't be processed, why, and it opens the pitch", async () => {
     respond([{ id: "n10", agent_id: "me", session_id: null, type: "door_pitch_failed", payload: { pitch_id: "p1", role: "rep", reason: "No speech was detected in this recording." }, created_at: new Date().toISOString(), read_at: null }]);

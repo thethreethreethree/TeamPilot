@@ -21,6 +21,8 @@ const AccountFilters = z.object({
   quietDays: z.number().int().min(1).max(365).optional(),
   // C-ACCT-09: only accounts whose newest brief cites an expansion opening.
   expansion: z.boolean().optional(),
+  // C-ACCT-07: only customers (a won deal) whose health reads At risk.
+  churn: z.boolean().optional(),
 }).strict();
 const Body = z.union([
   z.object({ name: z.string().trim().min(1).max(40), filters: AccountFilters }),

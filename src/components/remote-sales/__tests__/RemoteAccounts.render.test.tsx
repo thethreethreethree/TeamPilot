@@ -76,3 +76,18 @@ describe("RemoteAccounts — expansion openings (C-ACCT-09)", () => {
   });
 });
 
+describe("RemoteAccounts — churn risk (C-ACCT-07)", () => {
+  const acc = (id: string, name: string, wonDeals: number, verdict: string) => ({ ...row(id, name), wonDeals, health: { verdict, at: "2026-12-13T10:00:00Z", expansion: 0 } });
+  it("a customer at risk is flagged; a prospect at risk isn't; the filter keeps only flagged ones", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ accounts: [acc("1", "Acme", 2, "at_risk"), acc("2", "Globex", 0, "at_risk"), acc("3", "Initech", 1, "watch")], capped: false }))));
+    render(<RemoteAccounts />);
+    await screen.findByText("Acme");
+    const { within, fireEvent } = await import("@testing-library/react");
+    expect(within(screen.getByRole("table")).getAllByText("Churn risk")).toHaveLength(1);
+    fireEvent.click(screen.getByLabelText("Customers at churn risk"));
+    expect(screen.getByText("Acme")).toBeTruthy();
+    expect(screen.queryByText("Globex")).toBeNull();
+    expect(screen.queryByText("Initech")).toBeNull();
+  });
+});
+

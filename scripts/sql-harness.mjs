@@ -1019,6 +1019,28 @@ async function run() {
     })
   );
 
+  // C-ACCT-07: the churn-risk bell alert is a known type, and one brief tells each person once.
+  results.push(
+    await claim(c, "0477: account_churn_risk is accepted once per person, account and brief", async () => {
+      const id = (n) => `fd000000-0000-4000-8000-0000000004${n}`;
+      const [C, REP] = ["c7", "a8"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0477 Co')`);
+      await c.query(`insert into auth.users (id) values ('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${REP}','${C}','Member','staff','active')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const bell = (type, at) => `insert into manager_notifications (company_id, recipient_id, agent_id, type, payload) values ('${C}','${REP}','${REP}','${type}','${JSON.stringify({ account_id: "acc1", brief_at: at })}')`;
+      must(!(await refused(bell("account_churn_risk", "2026-12-13T10:00:00Z"))), "the churn alert type was refused");
+      must(await refused(bell("account_churn_risk", "2026-12-13T10:00:00Z")), "the same brief told the same person twice");
+      must(!(await refused(bell("account_churn_risk", "2026-12-20T10:00:00Z"))), "a later brief couldn't tell them again");
+      must(await refused(bell("account_churn_maybe", "2026-12-13T10:00:00Z")), "an unknown type was accepted");
+    })
+  );
+
   // C-DEAL-13: a deal type is one of three fixed values, or null (a clear), and nothing else.
   results.push(
     await claim(c, "0476: a deal type is new business, upsell, renewal or a clear, nothing else", async () => {

@@ -48,6 +48,9 @@ const q = (table: string) => {
 };
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({ from: q }) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: q }) }));
+// C-ACCT-07: the churn alert's own rules are in churnRisk.test.ts; here, that a NEW brief asks it and a stored one doesn't.
+const churn = vi.hoisted(() => ({ calls: [] as unknown[] }));
+vi.mock("@/lib/coach/remote/revenue/churnRisk", () => ({ alertChurnRisk: vi.fn(async (_a: unknown, x: unknown) => (churn.calls.push(x), 0)) }));
 
 import { NextRequest } from "next/server";
 import { GET, POST } from "../route";
@@ -78,8 +81,10 @@ describe("the account brief", () => {
     const j = await (await run()).json();
     expect(j.brief.happened.map((p: { text: string }) => p.text)).toEqual(["Wants lower cost."]);
     expect(st.inserts[0]).toMatchObject({ account_id: "11111111-1111-4111-8111-111111111111", basis: "s1:2,#health-v2", session_ids: ["s1"] });
+    expect(churn.calls).toEqual([{ companyId: "co1", accountId: "11111111-1111-4111-8111-111111111111", actorId: "u1" }]);
     await run();
     expect(st.aiCalls).toBe(1);
+    expect(churn.calls).toHaveLength(1); // the stored brief, returned again, alerts no one
   });
   it("no linked calls, no transcripts, or the coach suppressed → said, nothing stored", async () => {
     st.links = [];

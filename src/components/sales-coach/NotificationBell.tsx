@@ -59,7 +59,8 @@ type Notif = {
     | "call_needs_voice"
     | "forecast_due"
     | "door_pitch_failed"
-    | "door_recording_lost";
+    | "door_recording_lost"
+    | "account_churn_risk";
   pattern_id?: string | null;
   payload: {
     agent_name?: string | null;
@@ -67,6 +68,9 @@ type Notif = {
     reason?: string;
     /** 0430 door_recording_lost: the rep's sales day. */
     local_date?: string;
+    /** 0477 account_churn_risk: the customer account and when its brief was written (never its name). */
+    account_id?: string;
+    brief_at?: string;
     /** 0391 forecast_due: the quarter the reminder is for. */
     period?: string;
     due_day?: string;
@@ -198,6 +202,7 @@ function text(n: Notif): string {
       ? "A door recording on your phone saved no audio today. Close and reopen the door app, allow the microphone, and record the next pitch."
       : `${who}'s phone saved a door recording with no audio today — check their next pitch arrives with sound.`;
   }
+  if (n.type === "account_churn_risk") return "A customer account on your deals now reads At risk in its newest brief — open it to see the signals behind it";
   if (n.type === "forecast_due") {
     const period = typeof n.payload.period === "string" ? ` for ${n.payload.period.replace("-", " ")}` : "";
     // The day it's due (review 2026-11-27: some companies are reminded the evening before).
@@ -299,6 +304,7 @@ function destination(n: Notif): string | null {
   if (n.type === "door_recording_lost") return n.payload.role === "rep" ? "/dashboard/sales-coach/door" : "/dashboard/sales-coach/doors";
   if (n.type === "door_pitch_failed") return n.payload.pitch_id ? `/dashboard/sales-coach/doors/report-card/${n.payload.pitch_id}` : null;
   if (n.type === "forecast_due") return "/dashboard/remote-sales/pipeline?view=forecast";
+  if (n.type === "account_churn_risk") return typeof n.payload.account_id === "string" ? `/dashboard/remote-sales/accounts/${n.payload.account_id}` : null;
   if (n.type === "call_needs_voice") return n.session_id ? `/dashboard/remote-sales/calls/${n.session_id}` : null;
   if (n.type === "agent_ran") return typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;
   // A dispute answer on a pitch with no call (a door-log pitch): its report card shows the answer.

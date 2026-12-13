@@ -25,6 +25,7 @@ describe("saved account tabs", () => {
     expect((await post({ name: "Grow", filters: { expansion: true } })).status).toBe(200);
     expect(st.inserts[1]).toMatchObject({ name: "Grow", filters: { expansion: true } });
     expect((await post({ name: "Grow", filters: { expansion: "yes" } })).status).toBe(400);
+    expect((await post({ name: "Churn", filters: { churn: "yes" } })).status).toBe(400);
     expect((await post({ name: "Quiet", removed: true })).status).toBe(200);
     expect(st.inserts[2]).toMatchObject({ removed: true, filters: {} });
   });
