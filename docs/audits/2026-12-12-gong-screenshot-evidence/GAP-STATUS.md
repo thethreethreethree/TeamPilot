@@ -510,3 +510,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-CI-90 words trend: on Search, the share of each week's calls a phrase was said on, by anyone, the rep or the customer, over 8 to 26 weeks | PARTIAL | BUILT | 6437d87 |
 | C-FCST-14 pipeline value waterfall: start, added, won, lost, raised, lowered, end on the Forecast changes card | PARTIAL | BUILT (open pipeline for the chosen week; not quarter-scoped pushed-out/pulled-in) | c656f8e |
 | C-CI-86 team call calendar: each booked and held call shows its deal stage, amount and forecast category; a call not yet ended is marked In progress | PARTIAL | BUILT (In progress = not ended, not a live-audio signal) | ce1b619 |
+| C-DEAL-35 warning: no response after proposal sent — contract marked sent 7+ days ago with no call or logged reply since (0504) | PARTIAL | BUILT (measured from the contract Sent status; 7 days fixed, not yet a company setting) | 43c9316 |
