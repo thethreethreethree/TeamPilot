@@ -1,5 +1,6 @@
 "use client";
 
+import { leadWords, type Lead } from "@/lib/coach/remote/conversationLead";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { BookmarkPlus, Download, EyeOff, Pause, Play, RotateCcw, RotateCw, Scissors, Undo2 } from "lucide-react";
@@ -55,6 +56,8 @@ type Wire =
       questions?: Array<{ atMs: number; text: string }>;
       /** F9.6 (2026-11-26): the rep's filler words. Absent from an older server. */
       fillers?: { moments: Array<{ atMs: number; count: number; text: string }>; total: number; perRepMinute: number | null };
+      /** C-CI-110: who led the conversation; null when too little to judge. Absent from an older server. */
+      lead?: Lead | null;
     };
 
 const SPEEDS = [1, 1.25, 1.5, 2] as const;
@@ -606,6 +609,11 @@ export function RemoteCallPanel({
         {tile("Questions / hour", num(stats.repQuestionsPerHour), a ? num(a.repQuestionsPerHour) : null, undefined, normLine("repQuestionsPerHour", num))}
         {tile("Interactivity /10", num(stats.interactivity), a ? num(a.interactivity) : null, stats.interactivity == null ? "Only one side spoke." : undefined, normLine("interactivity", num))}
       </div>
+      {wire.lead && (
+        <p className="rounded-lg border border-default bg-base p-2 text-xs text-secondary" title="Read from who asked more of the questions, who spoke more of the time, and who held the longest turn — two of the three decide.">
+          <span className="font-medium text-primary">Who led: </span>{leadWords(wire.lead)}
+        </p>
+      )}
       {wire.questions && wire.questions.length > 0 && (
         <details className="rounded-lg border border-default bg-base p-2 text-xs">
           <summary className="cursor-pointer text-secondary hover:text-primary">Questions asked by the rep ({wire.questions.length})</summary>

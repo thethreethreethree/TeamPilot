@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
 import { loadSessionTiming } from "@/lib/coach/remote/interactionStats";
+import { conversationLead } from "@/lib/coach/remote/conversationLead";
 import { computeInteractionStats, fillerMarkers, questionMarkers, talkTimeLanes } from "@/lib/coach/remote/stats";
 import { assetUrlToStoragePath, signAssetUrl } from "@/lib/storage/assets";
 
@@ -49,6 +50,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const questions = questionMarkers(timing.segments);
   // F9.6 (2026-11-26): the rep's filler words, with when, and a rate per minute of the rep's own talk.
   const fillers = fillerMarkers(timing.segments);
+  // C-CI-110: who led — from who asked more questions, who spoke more and who held the longest turn (null: too little).
+  const lead = conversationLead(timing.segments);
 
   // The rep's own last 30 days, latest transcript version per session, this session excluded.
   let averages: Avg | null = null;
@@ -99,5 +102,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     audioUrl,
     questions,
     fillers,
+    lead,
   });
 }
