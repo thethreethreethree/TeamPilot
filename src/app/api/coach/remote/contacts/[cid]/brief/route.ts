@@ -35,7 +35,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cid
   const { data: contact, error: cErr } = await db.from("contacts_current").select("id, name, title").eq("id", cid).maybeSingle();
   if (cErr) return NextResponse.json({ error: "Couldn't read this contact." }, { status: 500 });
   if (!contact) return NextResponse.json({ error: "Contact not found." }, { status: 404 });
-  const { data: links, error: lErr } = await db.from("call_contacts_current").select("session_id").eq("contact_id", cid).eq("linked", true).limit(500);
+  const { data: links, error: lErr } = await db.from("call_contacts_current").select("session_id").eq("contact_id", cid).eq("linked", true).order("created_at", { ascending: false }).order("session_id", { ascending: false }).limit(500);
   if (lErr) return NextResponse.json({ error: "Couldn't read this contact's calls." }, { status: 500 });
   const ids = [...new Set(((links ?? []) as Array<{ session_id: string }>).map((l) => String(l.session_id)))];
   if (!ids.length) return NextResponse.json({ error: "Link this contact to a call first — the brief is read from their calls." }, { status: 409 });

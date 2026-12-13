@@ -46,7 +46,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     return NextResponse.json({ error: "Couldn't read the deal's contacts — try again." }, { status: 500 });
   }
 
-  const dc = await loadDealCalls(db, pid);
+  // Up to DETRACTOR_CALLS calls (review 2026-12-14): the default of DEAL_CALLS (5) made the slice below a no-op.
+  const dc = await loadDealCalls(db, pid, { maxCalls: DETRACTOR_CALLS });
   if (dc === "failed") return NextResponse.json({ error: "Couldn't read the deal's calls — try again." }, { status: 500 });
   const sessionIds = dc.calls.map((c) => c.sessionId).slice(0, DETRACTOR_CALLS);
   if (!sessionIds.length) return NextResponse.json({ error: "No call with a transcript on this deal yet — detractors are found in what was said." }, { status: 409 });

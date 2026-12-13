@@ -32,6 +32,7 @@ vi.mock("@/lib/coach/remote/revenue/accounts", () => {
     }),
   };
 });
+import { loadDealCalls } from "@/lib/coach/remote/revenue/dealCalls";
 import { NextRequest } from "next/server";
 import { POST } from "../route";
 const post = (b: unknown) => POST(new NextRequest("http://x/api", { method: "POST", body: JSON.stringify(b) }), { params: Promise.resolve({ pid: PID }) });
@@ -55,6 +56,8 @@ describe("hidden detractors", () => {
     expect(j.citations).toHaveLength(1);
     const a = st.ask.mock.calls[0]![0] as { sessionIds: string[]; save: boolean; question: string };
     expect(a.sessionIds).toHaveLength(8);
+    // The route asks for 8 calls; the default (5) made the slice a no-op (review 2026-12-14).
+    expect(vi.mocked(loadDealCalls).mock.calls.at(-1)?.[2]).toMatchObject({ maxCalls: 8 });
     expect(a.save).toBe(false);
     expect(a.question).toContain("- Dana Smith (Champion)");
     expect(a.question).toContain('"Lee in finance"');

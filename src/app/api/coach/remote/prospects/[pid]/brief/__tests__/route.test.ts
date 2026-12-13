@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 const st = vi.hoisted(() => ({
   deal: { id: "d1", company_id: "co1" } as unknown,
+  dealErr: null as null | { message: string },
   latest: null as unknown,
   stored: null as unknown,
   dealCalls: { calls: [{ sessionId: "s1", startedAt: "2026-11-20T10:00:00Z", version: 2, lines: [{ seq: 1, speaker: "customer", text: "March.", atMs: 1000 }] }], linked: 1 } as unknown,
@@ -37,7 +38,7 @@ const q = (table: string) => {
     const rows = ((st.briefRows ?? [st.latest ?? st.stored]) as Array<{ basis?: string } | null>).filter((r) => r && (basis === undefined || r.basis === undefined || r.basis === basis));
     return rows.at(-1) ?? null;
   };
-  b.maybeSingle = async () => ({ data: table === "remote_prospects" ? st.deal : table === "deal_briefs" ? briefRow() : null, error: null });
+  b.maybeSingle = async () => ({ data: table === "remote_prospects" ? st.deal : table === "deal_briefs" ? briefRow() : null, error: table === "remote_prospects" ? st.dealErr : null });
   b.range = async (f: number) => (st.decQueries.push(table), { data: f > 0 ? [] : st.decisions, error: st.decErr });
   b.insert = async (row: unknown) => (st.inserts.push(row), (st.stored = { brief: (row as { brief: unknown }).brief, created_at: "now" }), { error: null });
   return b;
@@ -61,6 +62,7 @@ beforeEach(() => {
   st.decisions = [];
   st.decErr = null;
   st.decQueries = [];
+  st.dealErr = null;
 });
 
 describe("R20a: the brief comes with its id and its step decisions", () => {
@@ -91,6 +93,13 @@ describe("R20a: the brief comes with its id and its step decisions", () => {
 });
 
 describe("the deal brief", () => {
+  it("a failed deal read is a 500, not \"Deal not found\" (review 2026-12-14)", async () => {
+    st.deal = null;
+    st.dealErr = { message: "timeout" };
+    expect((await run()).status).toBe(500);
+    expect((await GET(new NextRequest("http://x/api"), P)).status).toBe(500);
+    st.deal = { id: "d1", company_id: "co1" };
+  });
   it("writes once per basis, storing a cited brief", async () => {
     const j = await (await run()).json();
     expect(j.brief.happened[0].cites[0]).toEqual({ sessionId: "s1", seq: 1, atMs: 1000 });

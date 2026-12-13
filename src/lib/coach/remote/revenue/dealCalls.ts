@@ -25,7 +25,9 @@ export async function loadDealCalls(
 ): Promise<{ calls: Array<CallLines & { version: number }>; linked: number } | "failed"> {
   const maxCalls = opts.maxCalls ?? DEAL_CALLS;
   const maxLines = opts.maxLines ?? DEAL_LINES;
-  const { data: links, error: lErr } = await db.from("remote_prospect_calls").select("session_id").eq("prospect_id", prospectId).order("id").limit(200);
+  // Newest links first (review 2026-12-14): oldest-first with a cap of 200 meant a deal past 200 calls was read from
+  // calls 196-200 forever, and its brief never went stale. Links are append-only and unique per call.
+  const { data: links, error: lErr } = await db.from("remote_prospect_calls").select("session_id").eq("prospect_id", prospectId).order("id", { ascending: false }).limit(200);
   if (lErr) return "failed";
   const ids = ((links ?? []) as Array<{ session_id: string }>).map((l) => l.session_id);
   if (!ids.length) return { calls: [], linked: 0 };

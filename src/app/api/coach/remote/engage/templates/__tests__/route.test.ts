@@ -21,6 +21,8 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
       for (const m of ["select", "eq", "order", "limit"]) q[m] = () => q;
       q.maybeSingle = async () => ({ data: st.one, error: null });
       q.then = (r: (v: unknown) => unknown) => r(st.list);
+      // The list is paged: the first page holds the rows, later pages are empty.
+      q.range = async (f: number) => (f === 0 || st.list.error ? st.list : { data: [], error: null });
       q.insert = async (row: Record<string, unknown>) => (st.inserts.push(row), { error: st.insertError });
       return q;
     },

@@ -38,7 +38,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   const { pid } = await params;
   if (!UUID.test(pid)) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data: deal } = await db.from("remote_prospects").select("id").eq("id", pid).maybeSingle();
+  const { data: deal, error: dErr } = await db.from("remote_prospects").select("id").eq("id", pid).maybeSingle();
+  if (dErr) return NextResponse.json({ error: "Couldn't read this deal." }, { status: 500 });
   if (!deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   // A brief quotes the calls it was written from (its basis). If any of them is hidden from this reader now, the brief
   // isn't theirs to read: they get none, and may write one from the calls they can hear (readableDealBrief, the one rule).
@@ -65,7 +66,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   const { pid } = await params;
   if (!UUID.test(pid)) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data: deal } = await db.from("remote_prospects").select("id, company_id").eq("id", pid).maybeSingle();
+  const { data: deal, error: dErr } = await db.from("remote_prospects").select("id, company_id").eq("id", pid).maybeSingle();
+  if (dErr) return NextResponse.json({ error: "Couldn't read this deal." }, { status: 500 });
   if (!deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   const frame = sinceFromRequest(req.nextUrl);
   if (!frame) return NextResponse.json({ error: "Pick a time frame from the list." }, { status: 400 });

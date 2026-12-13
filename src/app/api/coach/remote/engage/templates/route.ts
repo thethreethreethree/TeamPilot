@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
@@ -38,7 +39,12 @@ export async function GET(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data, error } = await db.from("email_templates_current").select("template_id, owner_id, kind, is_company, name, subject, body, updated_at, persona").order("name").limit(500);
+  // Every template the caller may see, paged (review 2026-12-14): a 500 cap dropped the rest alphabetically with no
+  // warning, and a name tie made which rows dropped unstable. template_id ends the order.
+  const { data, error } = await fetchAllPagedResult<Row>(
+    (f, t) => db.from("email_templates_current").select("template_id, owner_id, kind, is_company, name, subject, body, updated_at, persona").order("name").order("template_id").range(f, t),
+    { label: "engage templates", maxRows: 20_000 },
+  );
   if (error) {
     console.error(`[templates] read failed company=${ctx.companyId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load the templates." }, { status: 500 });

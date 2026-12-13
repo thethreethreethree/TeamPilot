@@ -64,7 +64,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cid
   const { cid } = await params;
   if (!UUID.test(cid)) return NextResponse.json({ error: "Contact not found." }, { status: 404 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data: c } = await db.from("contacts").select("id, company_id").eq("id", cid).maybeSingle();
+  const { data: c, error: cErr } = await db.from("contacts").select("id, company_id").eq("id", cid).maybeSingle();
+  if (cErr) return NextResponse.json({ error: "Couldn't read this contact." }, { status: 500 });
   if (!c) return NextResponse.json({ error: "Contact not found." }, { status: 404 });
   const value =
     body.kind === "do_not_contact" ? { on: body.value }

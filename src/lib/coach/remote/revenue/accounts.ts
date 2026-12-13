@@ -385,7 +385,8 @@ export async function contactDetail(db: SupabaseClient, contactId: string) {
     c.account_id ? db.from("accounts_current").select("id, name").eq("id", c.account_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
     // Every row (not only the current one per deal): joining, a role change and leaving are each a moment on the timeline.
     db.from("deal_contacts").select("prospect_id, role, created_at").eq("contact_id", contactId).order("id", { ascending: false }).limit(300),
-    db.from("call_contacts_current").select("session_id").eq("contact_id", contactId).eq("linked", true).limit(500),
+    // Newest links first (review 2026-12-14): unordered, a contact on many calls showed an arbitrary subset.
+    db.from("call_contacts_current").select("session_id").eq("contact_id", contactId).eq("linked", true).order("created_at", { ascending: false }).order("session_id", { ascending: false }).limit(500),
     db.from("contact_events").select("kind, value, created_at").eq("contact_id", contactId).in("kind", ["name", "title", "account", "email", "phone", "do_not_contact"]).order("id", { ascending: false }).limit(200),
   ]);
   if (acc.error || dealLinks.error || callLinks.error || changes.error) throw new AccountReadError(`contact detail: ${(acc.error ?? dealLinks.error ?? callLinks.error ?? changes.error)?.message}`);
