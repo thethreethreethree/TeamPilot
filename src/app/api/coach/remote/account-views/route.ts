@@ -23,6 +23,8 @@ const AccountFilters = z.object({
   expansion: z.boolean().optional(),
   // C-ACCT-07: only customers (a won deal) whose health reads At risk.
   churn: z.boolean().optional(),
+  // C-ENG-29: no open deal and a live signal on record (targetAccounts.ts).
+  target: z.boolean().optional(),
 }).strict();
 const Body = z.union([
   z.object({ name: z.string().trim().min(1).max(40), filters: AccountFilters }),

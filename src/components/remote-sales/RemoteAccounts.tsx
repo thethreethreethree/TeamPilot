@@ -3,6 +3,7 @@
 import { ChurnReasons } from "./ChurnReasons";
 import { ActivityByTier } from "./ActivityByTier";
 import { isChurnRisk } from "@/lib/coach/remote/revenue/churnRisk";
+import { isTarget, targetReasons } from "@/lib/coach/remote/revenue/targetAccounts";
 import type { HealthVerdict } from "@/lib/coach/remote/revenue/accountBrief";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -21,16 +22,16 @@ import { AskAccounts } from "./AskAccounts";
  * own; the search box is never kept with a tab (0388).
  */
 type HealthFilter = "at_risk" | "watch" | "healthy" | "unknown" | "none";
-type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; health?: HealthFilter; openOnly?: boolean; quietDays?: number; expansion?: boolean; churn?: boolean };
+type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; health?: HealthFilter; openOnly?: boolean; quietDays?: number; expansion?: boolean; churn?: boolean; target?: boolean };
 const DAY_MS = 86_400_000;
 /** The rows a tab's filters keep (pure; the list's own fields). */
-export function applyAccountFilters<T extends { openDeals: number; wonDeals?: number; lastCallAt: string | null; lastReplyAt?: string | null; activity?: { level: string }; health?: { verdict: string; expansion?: number | null } | null }>(rows: T[], f: Filters, now = Date.now()): T[] {
+export function applyAccountFilters<T extends { openDeals: number; wonDeals?: number; lastCallAt: string | null; lastReplyAt?: string | null; activity?: { level: string; calls90?: number }; health?: { verdict: string; expansion?: number | null } | null }>(rows: T[], f: Filters, now = Date.now()): T[] {
   // "No call or reply in N days" (E36): the deals' quiet rule (dealRisk lastContactAt) — a logged customer reply or
   // meeting counts as contact; never contacted counts as quiet.
   return rows.filter((a) => {
     const last = lastContactAt({ lastCallAt: a.lastCallAt, lastReplyAt: a.lastReplyAt ?? null });
     const health = a.health?.verdict ?? "none";
-    return (!f.activity || a.activity?.level === f.activity) && (!f.health || health === f.health) && (!f.openOnly || a.openDeals > 0) && (!f.quietDays || !last || now - Date.parse(last) > f.quietDays * DAY_MS) && (!f.expansion || (a.health?.expansion ?? 0) > 0) && (!f.churn || isChurnRisk({ wonDeals: a.wonDeals ?? 0, verdict: (a.health?.verdict ?? null) as HealthVerdict | null }));
+    return (!f.activity || a.activity?.level === f.activity) && (!f.health || health === f.health) && (!f.openOnly || a.openDeals > 0) && (!f.quietDays || !last || now - Date.parse(last) > f.quietDays * DAY_MS) && (!f.expansion || (a.health?.expansion ?? 0) > 0) && (!f.target || isTarget(a, now)) && (!f.churn || isChurnRisk({ wonDeals: a.wonDeals ?? 0, verdict: (a.health?.verdict ?? null) as HealthVerdict | null }));
   });
 }
 type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number }; health?: { verdict: "at_risk" | "watch" | "healthy" | "unknown"; at: string; expansion?: number | null } | null };
@@ -79,7 +80,7 @@ export function RemoteAccounts() {
     await loadViews();
   };
   const applyView = (v: Filters) => {
-    setF({ activity: v.activity, health: v.health, openOnly: v.openOnly, quietDays: v.quietDays, expansion: v.expansion, churn: v.churn });
+    setF({ activity: v.activity, health: v.health, openOnly: v.openOnly, quietDays: v.quietDays, expansion: v.expansion, churn: v.churn, target: v.target });
     if (v.scope && (v.scope === "mine" || isManager)) setScope(v.scope);
   };
 
@@ -159,6 +160,8 @@ export function RemoteAccounts() {
         </select>
         {/* C-ACCT-07: customers (a won deal) whose health reads At risk. */}
         <label className="inline-flex items-center gap-1 text-secondary" title="Accounts with a won deal whose newest brief reads At risk"><input type="checkbox" checked={!!f.churn} onChange={(e) => setF({ ...f, churn: e.currentTarget.checked || undefined })} /> Customers at churn risk</label>
+        {/* C-ENG-29: no open deal, and a live signal on record (targetAccounts.ts). */}
+        <label className="inline-flex items-center gap-1 text-secondary" title="No open deal, not At risk, and a signal on record: an opening in its brief, a reply in the last 30 days, or Medium/High call activity"><input type="checkbox" checked={!!f.target} onChange={(e) => setF({ ...f, target: e.currentTarget.checked || undefined })} /> Ready for a deal</label>
         {/* C-ACCT-09: accounts whose newest brief cites an opening to sell more. */}
         <label className="inline-flex items-center gap-1 text-secondary" title="The newest account brief cites something the account said that could mean more business"><input type="checkbox" checked={!!f.expansion} onChange={(e) => setF({ ...f, expansion: e.currentTarget.checked || undefined })} /> Expansion openings</label>
         <label className="inline-flex items-center gap-1 text-secondary"><input type="checkbox" checked={!!f.openOnly} onChange={(e) => setF({ ...f, openOnly: e.currentTarget.checked || undefined })} /> Open deals only</label>
@@ -261,6 +264,10 @@ export function RemoteAccounts() {
                       <span title="Openings to sell more cited in the newest account brief — open the account to read them" className="ml-1 rounded-full border border-sky-300 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 dark:border-sky-800 dark:text-sky-300">
                         ▲ {a.health.expansion} expansion
                       </span>
+                    )}
+                    {/* C-ENG-29: the reasons this account is ready for a deal. */}
+                    {isTarget(a) && (
+                      <span title={targetReasons(a).join(" · ")} className="ml-1 rounded-full bg-brand/20 px-1.5 py-0.5 text-[10px] font-semibold text-primary">Ready for a deal</span>
                     )}
                     {a.health ? null : (
                       <span className="text-[10px] text-muted" title="No account brief that assessed health yet — open the account to write one">—</span>

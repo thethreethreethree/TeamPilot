@@ -41,3 +41,15 @@ describe("expansion filter (C-ACCT-09)", () => {
   });
 });
 
+
+describe("ready-for-a-deal filter (C-ENG-29)", () => {
+  it("keeps accounts with no open deal and a live signal", () => {
+    const r = [
+      { id: "a", openDeals: 0, lastCallAt: null, health: { verdict: "healthy", expansion: 1 } },
+      { id: "b", openDeals: 2, lastCallAt: null, health: { verdict: "healthy", expansion: 1 } },
+      { id: "c", openDeals: 0, lastCallAt: null, activity: { level: "low", calls90: 1 } },
+      { id: "d", openDeals: 0, lastCallAt: null, activity: { level: "high", calls90: 6 } },
+    ];
+    expect(applyAccountFilters(r, { target: true }, NOW).map((x) => x.id)).toEqual(["a", "d"]);
+  });
+});

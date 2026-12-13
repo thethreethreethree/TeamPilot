@@ -101,3 +101,24 @@ describe("RemoteAccounts — start a deal (C-DASH-17)", () => {
     expect(screen.getAllByText("Start a deal")).toHaveLength(1);
   });
 });
+
+describe("RemoteAccounts — ready for a deal (C-ENG-29)", () => {
+  it("a chip carries the reasons; the filter keeps only those accounts", async () => {
+    const h = (expansion: number) => ({ verdict: "healthy", at: "2026-12-13T10:00:00Z", expansion });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ accounts: [
+      { ...row("1", "Acme"), openDeals: 0, wonDeals: 1, health: h(2) },
+      { ...row("2", "Globex"), openDeals: 1, health: h(2) },
+      { ...row("3", "Initech"), openDeals: 0, health: h(0) },
+    ], capped: false }))));
+    render(<RemoteAccounts />);
+    await screen.findByText("Acme");
+    const { within, fireEvent } = await import("@testing-library/react");
+    const chips = within(screen.getByRole("table")).getAllByText("Ready for a deal");
+    expect(chips).toHaveLength(1);
+    expect(chips[0]!.getAttribute("title")).toBe("2 openings to sell more in its brief · Bought before");
+    fireEvent.click(screen.getByLabelText("Ready for a deal"));
+    expect(screen.getByText("Acme")).toBeTruthy();
+    expect(screen.queryByText("Globex")).toBeNull();
+    expect(screen.queryByText("Initech")).toBeNull();
+  });
+});

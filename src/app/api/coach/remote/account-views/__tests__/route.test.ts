@@ -26,6 +26,8 @@ describe("saved account tabs", () => {
     expect(st.inserts[1]).toMatchObject({ name: "Grow", filters: { expansion: true } });
     expect((await post({ name: "Grow", filters: { expansion: "yes" } })).status).toBe(400);
     expect((await post({ name: "Churn", filters: { churn: "yes" } })).status).toBe(400);
+    // C-ENG-29: Ready for a deal is kept with the tab; a non-boolean is refused.
+    expect((await post({ name: "Ready", filters: { target: "yes" } })).status).toBe(400);
     expect((await post({ name: "Quiet", removed: true })).status).toBe(200);
     expect(st.inserts[2]).toMatchObject({ removed: true, filters: {} });
   });
