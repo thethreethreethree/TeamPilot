@@ -4,7 +4,7 @@ import { RenewalForecastPanel } from "./RenewalForecastPanel";
 import { commitPattern, patternWords, quarterCalls } from "@/lib/coach/remote/revenue/commitPattern";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { accuracyBand, accuracyOverQuarter, attainment, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, pipelineCreated, rollUp, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
+import { accuracyBand, accuracyOverQuarter, attainment, heatBand, HEAT_BANDS, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, pipelineCreated, rollUp, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
 import { toCsv } from "@/lib/export/toCsv";
 import { GROUP_WORD, NOT_SET, groupRollUp, type GroupKind } from "@/lib/coach/remote/revenue/dealGroups";
 import { dealRisk } from "@/lib/coach/remote/dealRisk";
@@ -517,36 +517,47 @@ function monthName(ym: string): string {
   return new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1)).toLocaleString("en-US", { month: "short", timeZone: "UTC" });
 }
 
-/** Attainment over the last four quarters (revenue Phase 13a; Gong F23.7): closed won ÷ target, per person. */
+/**
+ * Attainment over the last four quarters and this one so far (revenue Phase 13a; Gong F23.7): closed won ÷ target, per
+ * person — C-FCST-26: shaded as a heat map of the team, darker the nearer the target. A quarter with no target is
+ * left unshaded and shows what was closed won, never painted as a miss.
+ */
+const HEAT = ["bg-brand/5", "bg-brand/20", "bg-brand/40", "bg-brand/70 font-semibold"];
 function Attainment({ rows, deals, targets, period, who }: { rows: string[]; deals: FDeal[]; targets: Array<{ userId: string; period: string; amount: number; team?: boolean }>; period: string; who: (u: string) => string }) {
-  const quarters = [4, 3, 2, 1].map((k) => shiftPeriod(period, -k));
+  const quarters = [4, 3, 2, 1, 0].map((k) => shiftPeriod(period, -k));
   const any = rows.some((u) => attainment(deals, targets, u, quarters).some((q) => q.target !== null || q.won > 0));
   if (!any) return null;
   return (
     <details className="text-xs">
-      <summary className="cursor-pointer text-[11px] font-semibold text-secondary">Attainment, last four quarters</summary>
+      <summary className="cursor-pointer text-[11px] font-semibold text-secondary">Attainment heat map — last four quarters and this one so far</summary>
       <div className="mt-1 overflow-x-auto">
-        <table className="w-full min-w-[32rem] text-left">
+        <table className="w-full min-w-[36rem] text-left">
           <thead className="text-[10px] uppercase tracking-wide text-muted">
             <tr>
               <th className="px-2 py-1 font-medium">Person</th>
-              {quarters.map((q) => <th key={q} className="px-2 py-1 text-right font-medium">{q.replace("-", " ")}</th>)}
+              {quarters.map((q) => <th key={q} className="px-2 py-1 text-right font-medium">{q.replace("-", " ")}{q === period ? " (so far)" : ""}</th>)}
             </tr>
           </thead>
           <tbody>
             {rows.map((u) => (
               <tr key={u} className="border-t border-default">
                 <td className="px-2 py-1 text-primary">{who(u)}</td>
-                {attainment(deals, targets, u, quarters).map((q) => (
-                  <td key={q.period} className="px-2 py-1 text-right tabular-nums" title={`Closed won ${money(q.won)}${q.target ? ` of a ${money(q.target)} target` : ", no target set"}`}>
-                    {q.pct !== null ? <span className="text-primary">{q.pct}%</span> : <span className="text-muted">{q.won > 0 ? money(q.won) : "—"}</span>}
-                  </td>
-                ))}
+                {attainment(deals, targets, u, quarters).map((q) => {
+                  const band = heatBand(q.pct);
+                  return (
+                    <td key={q.period} data-heat={band ?? ""} className={`px-2 py-1 text-right tabular-nums ${band !== null ? HEAT[band] : ""}`} title={`Closed won ${money(q.won)}${q.target ? ` of a ${money(q.target)} target${band !== null ? ` · ${HEAT_BANDS[band]}` : ""}` : ", no target set"}`}>
+                      {q.pct !== null ? <span className="text-primary">{q.pct}%</span> : <span className="text-muted">{q.won > 0 ? money(q.won) : "—"}</span>}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      <p className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-muted">
+        {HEAT_BANDS.map((b, i) => <span key={b} className="inline-flex items-center gap-1"><span className={`inline-block h-2.5 w-4 rounded ${HEAT[i]}`} aria-hidden />{b}</span>)}
+      </p>
       <p className="mt-1 text-[10px] text-muted">A quarter with no target shows what was closed won, not a percentage.</p>
     </details>
   );

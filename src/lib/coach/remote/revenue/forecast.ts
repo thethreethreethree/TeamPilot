@@ -162,6 +162,17 @@ export function pace(closedWon: number, target: number | null, period: string, t
  * Attainment over quarters (revenue Phase 13a; Gong F23.7): for each quarter, what a person closed won (their share,
  * metrics()) against their target for it. A quarter with no target has attainment null, said as such. Pure.
  */
+/**
+ * C-FCST-26 (Gong "a unified heat map of our revenue organization"): an attainment percentage's band for the heat map —
+ * 0 under half the target, 1 half to 80%, 2 80% to under 100%, 3 at or over target. Null (no target) has no band, so an
+ * empty cell is never painted as a cold one. Pure.
+ */
+export const HEAT_BANDS = ["Under 50%", "50–79%", "80–99%", "100% or more"] as const;
+export function heatBand(pct: number | null): 0 | 1 | 2 | 3 | null {
+  if (pct === null || !Number.isFinite(pct)) return null;
+  return pct >= 100 ? 3 : pct >= 80 ? 2 : pct >= 50 ? 1 : 0;
+}
+
 export function attainment(deals: FDeal[], targets: Array<{ userId: string; period: string; amount: number; team?: boolean }>, userId: string, periods: string[]): Array<{ period: string; won: number; target: number | null; pct: number | null }> {
   return periods.map((p) => {
     const won = metrics(deals, p, userId).closedWon;

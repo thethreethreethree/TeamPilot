@@ -21,11 +21,17 @@ describe("ForecastBoard", () => {
       targets: [{ userId: "me", period: "2026-Q4", amount: 2000 }],
     }))));
     render(<ForecastBoard deals={deals} people={["me", "r2"]} isManager nameOf={(id) => (id === "r2" ? "Sam" : null)} today="2026-11-27" />);
-    expect(await screen.findByText("You")).toBeTruthy();
-    expect(screen.getByText("Sam")).toBeTruthy();
+    expect((await screen.findAllByText("You")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Sam").length).toBeGreaterThan(0);
     expect(screen.getByText("Team")).toBeTruthy();
     expect(screen.getAllByText("1 of 2 submitted").length).toBeGreaterThan(0);
     expect(screen.getByText("50% of target")).toBeTruthy();
+    // C-FCST-26: this quarter so far joins the attainment heat map — 1000 of 2000 is the 50–79% band; Sam has no target, so no band.
+    const cell = screen.getByText("50%").closest("td")!;
+    expect(cell.getAttribute("data-heat")).toBe("1");
+    expect(cell.getAttribute("title")).toContain("50–79%");
+    expect(screen.getByText(/so far\)/)).toBeTruthy();
+    expect(document.querySelectorAll('td[data-heat="0"],td[data-heat="2"],td[data-heat="3"]').length).toBe(0);
   });
   it("a reply in the wrong shape is a failed read, not an empty board", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ prospects: [] }))));
