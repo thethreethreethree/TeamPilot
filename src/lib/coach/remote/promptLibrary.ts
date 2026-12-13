@@ -5,7 +5,7 @@
  * the question). Every prompt asks only for what the data behind that box holds: a call's transcript, its score and
  * coaching notes; or the pipeline's stages, amounts, next calls, to-dos, risk and latest call summaries.
  */
-export type PromptScope = "call" | "pipeline";
+export type PromptScope = "call" | "pipeline" | "accounts";
 export type LibraryPrompt = { id: string; group: string; title: string; text: string };
 
 const CALL: LibraryPrompt[] = [
@@ -34,7 +34,23 @@ const PIPELINE: LibraryPrompt[] = [
   { id: "p-biggest", group: "Report", title: "The deals that matter most", text: "Which five deals matter most by amount and readiness, where does each stand, and what is its next step?" },
 ];
 
-export const PROMPT_LIBRARY: Record<PromptScope, LibraryPrompt[]> = { call: CALL, pipeline: PIPELINE };
+/**
+ * C-AI-54 (Gong's prompt library "Account Growth" and "Prospecting" prompts): for the Ask across the Accounts list. Each
+ * asks only for what that box holds — per account its open deals and amounts, won and lost counts, how many contacts,
+ * the last call and logged reply, 90-day activity, and its open deals' stages and close dates. Nothing here asks what
+ * a customer bought or said: the box has no transcripts or products, so a prompt that needed them would invent.
+ */
+const ACCOUNTS: LibraryPrompt[] = [
+  { id: "a-expand", group: "Account growth", title: "Customers with no open deal", text: "Which accounts have won deals but no open deal right now? List them with how many deals they've won and when we last spoke — those are where to look for the next sale." },
+  { id: "a-cooling", group: "Account growth", title: "Customers cooling off", text: "Which accounts with won deals have low or no activity in the last 90 days? Rank them by how long since the last call or logged reply." },
+  { id: "a-single", group: "Account growth", title: "Open money on one contact", text: "Which accounts with open money have only one contact? Give the open amount on each and why relying on one person is a risk there." },
+  { id: "a-concentration", group: "Account growth", title: "Where the open money sits", text: "How much of the open money sits in the top three accounts, and which of those three is least active? Say what to do about it this week." },
+  { id: "a-untouched", group: "Prospecting", title: "Accounts not worked yet", text: "Which accounts have no calls yet, or no deal yet? List them and say whether anyone has a deal open there." },
+  { id: "a-reopen", group: "Prospecting", title: "Lost accounts worth another look", text: "Which accounts have lost deals and no open deal, but a recent call or logged reply? Say why each one may be worth re-opening." },
+  { id: "a-closing", group: "Prospecting", title: "Closing in the next 30 days", text: "Which accounts have an open deal with a close date in the next 30 days, and how active is each of those accounts?" },
+];
+
+export const PROMPT_LIBRARY: Record<PromptScope, LibraryPrompt[]> = { call: CALL, pipeline: PIPELINE, accounts: ACCOUNTS };
 
 /**
  * C-CI-27 (Gong's quick-start prompts on a call's Ask): three of the call prompts shown as one-click chips while the box

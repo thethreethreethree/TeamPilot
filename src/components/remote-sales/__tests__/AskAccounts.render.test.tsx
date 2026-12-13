@@ -39,4 +39,14 @@ describe("AskAccounts", () => {
     fireEvent.click(screen.getByRole("button", { name: ACCOUNT_STARTERS[1] }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't read the accounts/);
   });
+  it("C-AI-54: the prompt library fills the box with an account prompt; nothing is sent until Ask", async () => {
+    const f = vi.fn(async () => new Response(JSON.stringify({})));
+    vi.stubGlobal("fetch", f);
+    render(<AskAccounts scope="mine" />);
+    fireEvent.click(screen.getByRole("button", { name: /Prompt library/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Customers with no open deal" }));
+    expect((screen.getByLabelText("Question about these accounts") as HTMLInputElement).value).toMatch(/^Which accounts have won deals but no open deal/);
+    expect(f).not.toHaveBeenCalled();
+  });
 });
+

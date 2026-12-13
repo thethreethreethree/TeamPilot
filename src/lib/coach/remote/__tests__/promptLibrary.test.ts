@@ -19,4 +19,14 @@ describe("prompt library", () => {
   it("call prompts don't promise data the call box doesn't have (no CRM, email or other deals)", () => {
     for (const p of PROMPT_LIBRARY.call) expect(p.text).not.toMatch(/\b(CRM|email thread|other deals|all deals)\b/i);
   });
+  it("C-AI-54: account prompts fit the accounts box, group as growth then prospecting, and ids stay unique", () => {
+    for (const p of PROMPT_LIBRARY.accounts) expect(p.text.length).toBeLessThanOrEqual(1000);
+    expect(promptGroups("accounts").map((g) => g.group)).toEqual(["Account growth", "Prospecting"]);
+    const ids = [...PROMPT_LIBRARY.pipeline, ...PROMPT_LIBRARY.call, ...PROMPT_LIBRARY.accounts].map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+  it("account prompts ask only what the accounts box holds — no transcripts, products or quotes", () => {
+    for (const p of PROMPT_LIBRARY.accounts) expect(p.text).not.toMatch(/\b(quote|transcript|said|bought|product|email thread)\b/i);
+  });
 });
+

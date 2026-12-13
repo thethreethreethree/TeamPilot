@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
+import { PromptLibrary } from "./PromptLibrary";
 
 /**
  * Ask across the Accounts list (C-AI-34; Gong's Assistant on Account Boards). One question over the accounts in view —
@@ -107,6 +108,8 @@ export function AskAccounts({ scope }: { scope: "mine" | "team" }) {
           ))}
         </div>
       )}
+      {/* C-AI-54: account growth and prospecting prompts — picking one fills the box; the person presses Ask. */}
+      {!busy && <PromptLibrary scope="accounts" onPick={(t) => { setQ(t); setNote(null); }} />}
       {busy && <p className="mt-2 text-xs text-muted">Reading the accounts…</p>}
       {note && (
         <p role="alert" className="mt-2 flex items-center gap-1.5 text-xs text-secondary">
