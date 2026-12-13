@@ -28,5 +28,12 @@ describe("prompt library", () => {
   it("account prompts ask only what the accounts box holds — no transcripts, products or quotes", () => {
     for (const p of PROMPT_LIBRARY.accounts) expect(p.text).not.toMatch(/\b(quote|transcript|said|bought|product|email thread)\b/i);
   });
+  it("C-AI-51/52/56/57: business case, follow-up touches, action plan, customer words and clean-up prompts are in their boxes", () => {
+    const ids = (scope: "call" | "pipeline") => PROMPT_LIBRARY[scope].map((p) => p.id);
+    expect(ids("call")).toEqual(expect.arrayContaining(["c-business-case", "c-touches", "c-plan", "c-voice"]));
+    expect(ids("pipeline")).toEqual(expect.arrayContaining(["p-asks", "p-hygiene", "p-dates"]));
+    expect(promptGroups("pipeline").map((g) => g.group)).toEqual(["This week", "Patterns", "Clean-up", "Report"]);
+    // A prompt that asks for a number the customer never gave must say so rather than estimate.
+    expect(PROMPT_LIBRARY.call.find((p) => p.id === "c-business-case")!.text).toMatch(/don't estimate/);
+  });
 });
-

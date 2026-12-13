@@ -15,10 +15,16 @@ const CALL: LibraryPrompt[] = [
   { id: "c-questions", group: "Coach me", title: "Questions I didn't ask", text: "What did I fail to find out on this call that I needed to know? Give me the questions I should have asked, in the order I should ask them next time." },
   { id: "c-signals", group: "Read the buyer", title: "Buying signals", text: "What did the customer say that shows real intent, urgency, budget or timing? Quote each line, say who said it, and rate how strong it is." },
   { id: "c-decider", group: "Read the buyer", title: "Who decides", text: "Based only on what was said, who makes the decision and who else is involved? If it wasn't said, tell me it's unknown and what to ask." },
+  // C-AI-57 (Gong's Customer & Market Intelligence prompts): the customer's own words, for messaging.
+  { id: "c-voice", group: "Read the buyer", title: "Their words for the problem", text: "How does the customer describe their problem, needs and goals in their own words? Quote the phrases they use, which are the words to reuse in our messaging, and note any word or idea they pushed back on." },
   { id: "c-competitor", group: "Read the buyer", title: "Other options they mentioned", text: "Did the customer mention another provider, a current solution or doing nothing? Quote it and tell me how I responded." },
   { id: "c-commitments", group: "After the call", title: "Who promised what", text: "List every commitment made on this call — by me or the customer — with who owns it and any date mentioned. Don't add anything that wasn't said." },
   { id: "c-followup", group: "After the call", title: "Draft my follow-up", text: "Write a short follow-up message to the customer from this call: what we agreed, the next step and the date. Only include what was actually said." },
   { id: "c-summary", group: "After the call", title: "Summary for my manager", text: "Summarize this call for my manager in five lines: where the deal stands, the main risk, what the customer wants, and the agreed next step." },
+  // C-AI-51 (Gong's Messaging & Business Cases prompts) and C-AI-52 (Meetings & Sales Execution: mutual action plan).
+  { id: "c-business-case", group: "After the call", title: "Business case in their words", text: "From this call only, write a short business case in the customer's terms: the problem they described, what it costs them today, what they want instead and by when. Quote each point. Where they gave no number, say it is unknown; don't estimate one." },
+  { id: "c-touches", group: "After the call", title: "Three follow-up touches", text: "Write three short follow-up messages for after this call: the next day, a week later and two weeks later. Build each on something the customer actually said, give each one clear ask, and don't add facts that weren't said." },
+  { id: "c-plan", group: "After the call", title: "Mutual action plan", text: "Turn this call into a mutual action plan: each step to a decision, who owns it on their side and on ours, and any date that was said. Mark steps nobody agreed to as proposed, and list what we still need to agree." },
   { id: "c-close", group: "After the call", title: "Raise the chance of closing", text: "What are the three things I should do before the next call to make this deal more likely to close, and why each one matters?" },
 ];
 
@@ -30,6 +36,11 @@ const PIPELINE: LibraryPrompt[] = [
   { id: "p-stall", group: "Patterns", title: "Why deals stall", text: "Where in the pipeline do deals stall, and what do the stalled deals have in common? Use their stages, last calls and what was said." },
   { id: "p-wins", group: "Patterns", title: "What the won deals share", text: "What do the closed-won deals have in common compared with the closed-lost ones — stage, source, amount, or what was said on their last calls?" },
   { id: "p-sources", group: "Patterns", title: "Best lead sources", text: "Which lead sources bring deals that move and close, and which bring deals that stall? Say where the numbers are too small to judge." },
+  // C-AI-57: what customers keep raising, from the latest call summaries this box holds.
+  { id: "p-asks", group: "Patterns", title: "What customers keep raising", text: "Across the latest call summaries, what do customers keep asking for, worrying about or comparing us with? Group the themes and name the deals behind each." },
+  // C-AI-56 (Gong's Productivity & Revenue Operations prompts): record clean-up from the fields this box holds.
+  { id: "p-hygiene", group: "Clean-up", title: "Records to fix", text: "Which open deals are missing an amount, have no expected close date, or have a close date that already passed? List each with what is missing so it can be fixed." },
+  { id: "p-dates", group: "Clean-up", title: "Close dates to move", text: "Which expected close dates look unrealistic given the stage, the last call and the next call booked? Suggest a new date for each and say why." },
   { id: "p-exec", group: "Report", title: "Pipeline summary for leadership", text: "Summarize this pipeline for leadership in three headlines — health, biggest risk, best opportunity — each backed by the deals behind it." },
   { id: "p-biggest", group: "Report", title: "The deals that matter most", text: "Which five deals matter most by amount and readiness, where does each stand, and what is its next step?" },
 ];

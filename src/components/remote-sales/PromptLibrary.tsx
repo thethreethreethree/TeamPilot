@@ -82,6 +82,8 @@ export function PromptLibrary({ scope, onPick }: { scope: PromptScope; onPick: (
             </div>
           ))}
           <p className="text-[10px] text-muted">Picking one puts it in the box — change it if you like, then press Ask.</p>
+          {/* C-AI-58 (Gong's custom-prompt guidance): how to write a good one, in our own words. */}
+          <p className="text-[10px] text-muted">Writing your own: say who the answer is for, what to look at, what to give back (a list, five lines, a draft), and what not to add.</p>
         </div>
       )}
     </div>
