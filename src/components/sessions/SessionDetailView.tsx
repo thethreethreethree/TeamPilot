@@ -510,7 +510,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   if (module === "remote_sales" && remoteMacro === true && !fullView && session && isRemoteContext(session.context) && session.status !== "active") {
     return (
       <>
-        <TopBar title={session.clientLabel ?? "Call"} subtitle={`${CONTEXT_LABEL[session.context] ?? "Call"} · Macro Mode`} />
+        <TopBar title={session.clientLabel ?? "Call"} subtitle={`${CONTEXT_LABEL[session.context] ?? "Call"} · Action`} />
         <div key={stageNonce} className="flex-1 overflow-y-auto px-4 py-6 max-w-6xl mx-auto w-full space-y-4 bg-base">
           {/* Founder edits 2026-11-30 (E5): in Macro Mode the calls are listed under Recordings. */}
           <div className="flex flex-wrap items-center justify-between gap-2">

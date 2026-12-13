@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
     // Before 0303 the column does not exist: say "off", which is the true state of a feature not installed yet.
     if (error.code === "42703") return NextResponse.json({ enabled: false, available: false });
     console.error(`[remote-macro-mode] read failed user=${auth.user.id}: ${error.message}`);
-    return NextResponse.json({ error: "Could not read Macro Mode." }, { status: 500 });
+    return NextResponse.json({ error: "Could not read your mode (Coaching or Action)." }, { status: 500 });
   }
   return NextResponse.json({ enabled: Boolean(data?.remote_macro_mode_enabled), available: true });
 }
@@ -43,11 +43,11 @@ export async function POST(req: NextRequest) {
     .maybeSingle();
   if (error) {
     console.error(`[remote-macro-mode] update failed user=${auth.user.id}: ${error.message}`);
-    return NextResponse.json({ error: "Could not update Macro Mode." }, { status: 500 });
+    return NextResponse.json({ error: "Could not switch modes." }, { status: 500 });
   }
   if (!updated) {
     console.error(`[remote-macro-mode] update matched ZERO rows user=${auth.user.id}`);
-    return NextResponse.json({ error: "Macro Mode could not be saved to your profile." }, { status: 500 });
+    return NextResponse.json({ error: "Your mode could not be saved to your profile." }, { status: 500 });
   }
   return NextResponse.json({ enabled: Boolean(updated.remote_macro_mode_enabled) });
 }

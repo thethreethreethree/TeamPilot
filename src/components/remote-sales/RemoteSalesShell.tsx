@@ -7,6 +7,8 @@ import { useCurrentUserRole, useIsSalesCoachManager, isCompanyAdminRole } from "
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { NotificationBell } from "@/components/sales-coach/NotificationBell";
 import { RemoteMacroToggle } from "@/components/remote-sales/RemoteMacroToggle";
+import { useRepFeatures } from "@/lib/hooks/useRepFeatures";
+import { tabsFor } from "@/lib/coach/remote/repFeatures";
 
 /**
  * The Remote Sales module's frame: its name, what it is, and its sections as tabs. The sections follow the RSS
@@ -55,8 +57,10 @@ export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
   const isAdmin = isCompanyAdminRole(useCurrentUserRole());
   const { enabled: macro } = useRemoteMacroMode();
   const leads = isManager || isAdmin;
-  const visible = (list: typeof TABS) => list.filter((t) => t.who === "all" || (t.who === "manager" ? leads : isAdmin));
-  const tabs = macro ? MACRO_TABS : visible(TABS);
+  const shown = useRepFeatures();
+  // Coaching vs Action (2026-12-13 revision, repFeatures.ts): Action = the old Macro Mode on; Coaching = the full
+  // module for a manager or admin, and for a rep the Coaching tabs plus what their company shows (0497).
+  const tabs = tabsFor({ action: macro === true, leads, isAdmin, shown, full: TABS, actionTabs: MACRO_TABS });
 
   return (
     <div className="min-h-full bg-base">
@@ -71,10 +75,12 @@ export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
               <p className="text-xs text-secondary">
                 {macro
                   ? "Your day, your pipeline, your calls — simple."
-                  : "Phone and video sales calls — recorded, transcribed, scored with evidence, and coached."}
+                  : leads
+                    ? "Phone and video sales calls — recorded, transcribed, scored with evidence, and coached."
+                    : "Learn from your calls and your team."}
               </p>
             </div>
-            {/* The Macro Mode switch on every page (team feedback 2026-12-01, V3), then everyone's notices — a rep's call
+            {/* The Coaching / Action switch on every page (team feedback 2026-12-01, V3), then everyone's notices — a rep's call
                 scored, a manager's feedback request (2026-11-26). */}
             <div className="ml-auto flex shrink-0 items-center gap-3">
               <RemoteMacroToggle compact />

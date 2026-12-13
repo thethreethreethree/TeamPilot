@@ -11,6 +11,8 @@ let macro: boolean | null = false;
 let manager = false;
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/remote-sales" }));
 vi.mock("@/lib/hooks/useRemoteMacroMode", () => ({ useRemoteMacroMode: () => ({ enabled: macro }) }));
+let shownFeatures: string[] = [];
+vi.mock("@/lib/hooks/useRepFeatures", () => ({ useRepFeatures: () => shownFeatures }));
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({
   useIsSalesCoachManager: () => manager,
   useCurrentUserRole: () => "Member",
@@ -37,23 +39,48 @@ describe("RemoteSalesShell tabs", () => {
     expect(tabs()).toEqual(["Today", "Pipeline", "Recordings"]); // founder edits 2026-11-30 (E5) and 2026-12-01 (M2: no Calls tab)
   });
 
-  it("with Macro Mode off (or still loading), the full module — Pipeline included", () => {
-    manager = false;
+  it("a manager in Coaching (Macro Mode off, or still loading) keeps the full module", () => {
+    manager = true;
     for (const m of [false, null]) {
       macro = m;
       render(<RemoteSalesShell>x</RemoteSalesShell>);
-      expect(tabs()).toEqual(["Calls", "Recordings", "Pipeline", "Accounts", "Assistant", "Engage", "Scoreboard", "Search", "Library", "Documents", "Training"]); // 2026-12-01 (M1): Recordings
+      expect(tabs()).toEqual(["Calls", "Recordings", "Pipeline", "Accounts", "Assistant", "Engage", "Scoreboard", "Coaching", "Search", "Library", "Documents", "Trackers", "Market", "Training"]);
       cleanup();
     }
   });
 
-  it("the Macro Mode switch is in the header on every page, in both modes (team feedback 2026-12-01, V3)", () => {
+  it("a rep in Coaching sees the four Coaching tabs; everything else is hidden, not deleted (2026-12-13 revision)", () => {
+    manager = false;
+    shownFeatures = [];
+    for (const m of [false, null]) {
+      macro = m;
+      render(<RemoteSalesShell>x</RemoteSalesShell>);
+      expect(tabs()).toEqual(["Recordings", "Library", "Role-play", "Leaderboard"]);
+      cleanup();
+    }
+  });
+
+  it("a feature the company shows again joins a rep's Coaching tabs, and never their Action tabs", () => {
+    manager = false;
+    shownFeatures = ["accounts", "search"];
+    macro = false;
+    render(<RemoteSalesShell>x</RemoteSalesShell>);
+    expect(tabs()).toEqual(["Recordings", "Library", "Role-play", "Leaderboard", "Accounts", "Search"]);
+    cleanup();
+    macro = true;
+    render(<RemoteSalesShell>x</RemoteSalesShell>);
+    expect(tabs()).toEqual(["Today", "Pipeline", "Recordings"]);
+    shownFeatures = [];
+  });
+
+  it("the Coaching / Action switch is in the header on every page, in both modes (team feedback 2026-12-01, V3)", () => {
     for (const m of [true, false]) {
       macro = m;
       render(<RemoteSalesShell>x</RemoteSalesShell>);
-      const sw = screen.getByRole("switch", { name: "Macro Mode" });
-      expect(sw.getAttribute("aria-checked")).toBe(String(m));
-      expect(sw.closest("header")).toBeTruthy();
+      const action = screen.getByRole("button", { name: /action/i });
+      expect(action.getAttribute("aria-pressed")).toBe(String(m));
+      expect(screen.getByRole("button", { name: /coaching/i }).getAttribute("aria-pressed")).toBe(String(!m));
+      expect(action.closest("header")).toBeTruthy();
       cleanup();
     }
   });

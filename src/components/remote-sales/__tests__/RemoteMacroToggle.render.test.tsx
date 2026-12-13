@@ -5,12 +5,20 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 import { RemoteMacroToggle } from "../RemoteMacroToggle";
 
 /**
- * Remote Sales → Macro Mode switch (0303). Pinned 2026-11-23: it reflects the saved setting; turning it on shows the
+ * Remote Sales → the Coaching / Action switch (0303's column; renamed by the 2026-12-13 revision: Action = Macro Mode
+ * on). Pinned 2026-11-23: it reflects the saved setting; turning it on shows the
  * server's answer; a failed save flips it BACK and says why (never left showing a state that wasn't saved); a failed
  * read falls back to off — the full module — so the switch can never become a one-way door.
  */
 const fetchMock = vi.fn();
-const sw = () => screen.getByRole("switch", { name: /macro mode/i });
+// "On" = Action pressed (the stored Macro Mode flag); clicking flips to the other mode.
+const action = () => screen.getByRole("button", { name: /action/i });
+const coaching = () => screen.getByRole("button", { name: /coaching/i });
+const sw = () => ({
+  getAttribute: (_: string) => action().getAttribute("aria-pressed"),
+  hasAttribute: (a: string) => action().hasAttribute(a),
+});
+const flip = () => fireEvent.click(action().getAttribute("aria-pressed") === "true" ? coaching() : action());
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -18,7 +26,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("Macro Mode switch", () => {
+describe("Coaching / Action switch", () => {
   it("reflects the saved setting", async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ enabled: true }) });
     render(<RemoteMacroToggle />);
@@ -31,7 +39,7 @@ describe("Macro Mode switch", () => {
       .mockResolvedValueOnce({ ok: true, json: async () => ({ enabled: true }) });
     render(<RemoteMacroToggle />);
     await waitFor(() => expect(sw().hasAttribute("disabled")).toBe(false));
-    fireEvent.click(sw());
+    flip();
     await waitFor(() => expect(sw().getAttribute("aria-checked")).toBe("true"));
     expect(JSON.parse(String(fetchMock.mock.calls[1]![1].body))).toEqual({ enabled: true });
   });
@@ -42,7 +50,7 @@ describe("Macro Mode switch", () => {
       .mockResolvedValueOnce({ ok: false, json: async () => ({ error: "Macro Mode could not be saved to your profile." }) });
     render(<RemoteMacroToggle />);
     await waitFor(() => expect(sw().hasAttribute("disabled")).toBe(false));
-    fireEvent.click(sw());
+    flip();
     expect(await screen.findByText(/could not be saved to your profile/i)).toBeTruthy();
     expect(sw().getAttribute("aria-checked")).toBe("false");
   });
@@ -52,5 +60,6 @@ describe("Macro Mode switch", () => {
     render(<RemoteMacroToggle />);
     await waitFor(() => expect(sw().hasAttribute("disabled")).toBe(false));
     expect(sw().getAttribute("aria-checked")).toBe("false");
+    expect(coaching().getAttribute("aria-pressed")).toBe("true");
   });
 });
