@@ -81,6 +81,14 @@ describe("parseDayPlan — organise the rep's day, never add to it", () => {
 });
 
 describe("parseFollowUp", () => {
+  it("refuses a link it wasn't given; keeps one that was (2026-12-13, links.ts)", () => {
+    const src = "next steps agreed:\n- send the deck at https://acme.example.com/deck\nTranscript: ...";
+    const ok = JSON.stringify({ subject: "Deck", body: "Thanks Dana, here is the deck: https://acme.example.com/deck" });
+    const bad = JSON.stringify({ subject: "Deck", body: "Thanks Dana, book a time: https://calendly.com/guess" });
+    expect(parseFollowUp(ok, "email", src)?.body).toContain("https://acme.example.com/deck");
+    expect(parseFollowUp(bad, "email", src)).toBeNull();
+    expect(parseFollowUp(bad, "text", src)).toBeNull();
+  });
   it("refuses a draft with a template slot rather than hand the rep a guessed fact", () => {
     expect(parseFollowUp(JSON.stringify({ subject: "Hi", body: "Hi [Name], great talking." }), "email")).toBeNull();
   });

@@ -1,6 +1,7 @@
 import { contractEvent } from "./revenue/dealContract";
 import { dealTypeEvent } from "./revenue/dealType";
 import { categoryValue } from "./revenue/dealCategory";
+import { newLinks } from "./engage/links";
 /**
  * Remote Sales Macro Mode (docs/rss/MACRO-MODE-SPEC.md, 0303) — the pure parts of the follow-up draft and the daily
  * brain dump, kept apart from the routes so their guards are tested without a model or a database.
@@ -24,7 +25,8 @@ Plain words, no placeholders like [Name] — if a name is unknown, write around 
 
 export type FollowUpDraft = { subject: string | null; body: string };
 
-export function parseFollowUp(raw: string, channel: "email" | "text"): FollowUpDraft | null {
+/** `source` (2026-12-13, links.ts): what the model was given; a link in the draft must appear in it, exactly. */
+export function parseFollowUp(raw: string, channel: "email" | "text", source?: string): FollowUpDraft | null {
   let j: unknown;
   try {
     j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ""));
@@ -37,6 +39,8 @@ export function parseFollowUp(raw: string, channel: "email" | "text"): FollowUpD
   if (!body) return null;
   // A leftover template slot means the model guessed at a fact it did not have; refuse rather than send it to a rep.
   if (/\[(name|company|date|price|first name|your name)\]/i.test(body)) return null;
+  // A link nobody gave it (a guessed booking page or website) is the same guess, sent under the rep's name.
+  if (source !== undefined && newLinks(body, source).length) return null;
   if (channel === "text") return { subject: null, body: body.slice(0, 480) };
   const subject = typeof o.subject === "string" && o.subject.trim() ? o.subject.trim().slice(0, 140) : null;
   return { subject, body: body.slice(0, 4000) };

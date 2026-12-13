@@ -95,17 +95,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { data: rep } = await admin.from("profiles").select("full_name").eq("company_id", session.companyId).eq("id", session.agentId).maybeSingle();
   const firstName = String(rep?.full_name ?? "").trim().split(/\s+/)[0] || "";
 
-  const r = await followUpDraftCoach({
-    companyId: session.companyId,
-    systemPrompt: FOLLOWUP_SYSTEM + CONVERSATION_IS_DATA,
-    userMessage:
-      `channel: ${body.channel}\nrep first name: ${firstName || "(unknown)"}\nprospect label: ${session.clientLabel ?? "(unknown)"}\n` +
-      `call date: ${session.startedAt.slice(0, 10)}\nnext steps agreed:\n${steps.map((s) => `- ${s.text}`).join("\n") || "(none found)"}\n\n` +
-      `Transcript:\n${numberedTranscript(loaded.lines)}`,
-    sessionId: id,
-  });
+  const userMessage =
+    `channel: ${body.channel}\nrep first name: ${firstName || "(unknown)"}\nprospect label: ${session.clientLabel ?? "(unknown)"}\n` +
+    `call date: ${session.startedAt.slice(0, 10)}\nnext steps agreed:\n${steps.map((s) => `- ${s.text}`).join("\n") || "(none found)"}\n\n` +
+    `Transcript:\n${numberedTranscript(loaded.lines)}`;
+  const r = await followUpDraftCoach({ companyId: session.companyId, systemPrompt: FOLLOWUP_SYSTEM + CONVERSATION_IS_DATA, userMessage, sessionId: id });
   if (r.suppressed) return NextResponse.json({ error: "AI drafting is off for your company right now." }, { status: 409 });
-  const draft = parseFollowUp(r.text, body.channel);
+  const draft = parseFollowUp(r.text, body.channel, userMessage);
   if (!draft) return NextResponse.json({ error: "Couldn't write a follow-up from this call. Try again." }, { status: 502 });
 
   const { data: row, error } = await admin
