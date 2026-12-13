@@ -63,6 +63,8 @@ export default function SharedCallPage() {
         <audio
           ref={audio}
           src={d.audioUrl}
+        // No one-click "Download" in the player menu: a call with trims must not leave as a file (review 2026-12-13).
+        controlsList="nodownload"
           controls
           className="w-full"
           onTimeUpdate={(e) => {

@@ -327,6 +327,8 @@ export function RemoteCallPanel({
           <audio
             ref={audio}
             src={wire.audioUrl}
+        // No one-click "Download" in the player menu: a call with trims must not leave as a file (review 2026-12-13).
+        controlsList="nodownload"
             preload="metadata"
             onTimeUpdate={(e) => onTime(e.currentTarget)}
             onPlay={() => setPlaying(true)}

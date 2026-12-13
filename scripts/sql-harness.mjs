@@ -1119,6 +1119,15 @@ async function run() {
     })
   );
 
+  // A member never reads the assets bucket directly: recordings there are served only through routes that check
+  // access and trims (0493). Any policy letting authenticated users SELECT assets-v1 is a way around them.
+  results.push(
+    await claim(c, "0493: no policy lets a signed-in member read the assets bucket directly", async () => {
+      const r = await c.query(`select policyname from pg_policies where schemaname = 'storage' and tablename = 'objects' and cmd in ('SELECT', 'ALL') and 'authenticated' = any(roles) and coalesce(qual, '') like '%assets-v1%'`);
+      must(r.rowCount === 0, `a member can read the assets bucket: ${r.rows.map((x) => x.policyname).join(", ")}`);
+    })
+  );
+
   // C-ENG-02: a flow step can be a manual LinkedIn message; copying a manager stays email-only.
   results.push(
     await claim(c, "0492: a flow takes a LinkedIn step; unknown kinds and a copied manager off email are refused", async () => {

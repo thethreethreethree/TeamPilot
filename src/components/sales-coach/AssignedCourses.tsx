@@ -256,6 +256,8 @@ export function MustListen({ assignmentId, stepUid, busy, onDone }: { assignment
       <audio
         ref={audio}
         src={l.audioUrl}
+        // No one-click "Download" in the player menu: a call with trims must not leave as a file (review 2026-12-13).
+        controlsList="nodownload"
         preload="metadata"
         onLoadedMetadata={(e) => {
           e.currentTarget.currentTime = startSec;

@@ -85,6 +85,8 @@ function ItemPlayer({ item }: { item: Item }) {
       <audio
         ref={el}
         src={item.audioUrl}
+        // No one-click "Download" in the player menu: a call with trims must not leave as a file (review 2026-12-13).
+        controlsList="nodownload"
         preload="none"
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
