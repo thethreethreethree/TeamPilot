@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { BriefTemplatePreview } from "./BriefTemplatePreview";
 import { ListChecks, Trash2 } from "lucide-react";
 
 /**
@@ -88,6 +89,8 @@ export function BriefTemplatesManager() {
               </li>
             ))}
           </ol>
+          {/* C-AI-04: try the questions on a call before saving. */}
+          <BriefTemplatePreview sections={editing.sections} />
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={editing.sections.length >= 8} onClick={() => setEditing({ ...editing, sections: [...editing.sections, { question: "", instructions: "" }] })} className="rounded-lg border border-default px-2 py-1 text-xs text-secondary">Add question</button>
             <button
