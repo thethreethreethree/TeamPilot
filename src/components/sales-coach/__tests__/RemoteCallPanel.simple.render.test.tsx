@@ -122,6 +122,14 @@ describe("RemoteCallPanel — questions asked (F9.6)", () => {
     await screen.findByRole("button", { name: "Back 15 seconds" });
     expect(screen.queryByText(/Questions asked by the rep/)).toBeNull();
   });
+  it("lists the customer's questions beside the rep's, each playable from its time (C-CI-26)", async () => {
+    const withBoth = { ...WIRE, questions: [{ atMs: 65_000, text: "What's driving the change this quarter?" }], customerQuestions: [{ atMs: 125_000, text: "How long does setup take?" }] };
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(url.endsWith("/stats") ? withBoth : { trims: [] }) })));
+    render(<RemoteCallPanel sessionId="s1" />);
+    expect(await screen.findByText("Questions asked by the customer (1)")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /How long does setup take\?/ }).textContent).toContain("2:05");
+    expect(screen.getByText("Questions asked by the rep (1)")).toBeTruthy();
+  });
   it("with no recording, the questions read as text and say why they can't play — no dead buttons", async () => {
     const noAudio = { ...WIRE, audioUrl: null, questions: [{ atMs: 65_000, text: "What's driving the change this quarter?" }] };
     vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(url.endsWith("/stats") ? noAudio : { trims: [] }) })));

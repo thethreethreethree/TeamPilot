@@ -105,6 +105,8 @@ describe("questionMarkers (F9.6, 26 Nov)", () => {
     ]);
     // agrees with the stat: 2 questions over the 9 s span → 800 per hour
     expect(computeInteractionStats(segs).repQuestionsPerHour).toBe(Math.round((2 / 9000) * 3_600_000 * 10) / 10);
+    // C-CI-26: the customer's questions by the same rule, and only theirs.
+    expect(questionMarkers(segs, "customer")).toEqual([{ atMs: 3500, text: "What do you mean?" }]);
   });
 });
 

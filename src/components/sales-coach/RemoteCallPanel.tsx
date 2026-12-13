@@ -58,6 +58,8 @@ type Wire =
       audioUnchecked?: boolean;
       /** F9.6 (2026-11-26): the rep's questions with their times. Absent from an older server. */
       questions?: Array<{ atMs: number; text: string }>;
+      /** C-CI-26: the customer's questions, by the same rule. Absent from an older server. */
+      customerQuestions?: Array<{ atMs: number; text: string }>;
       /** F9.6 (2026-11-26): the rep's filler words. Absent from an older server. */
       fillers?: { moments: Array<{ atMs: number; count: number; text: string }>; total: number; perRepMinute: number | null };
       /** C-CI-110: who led the conversation; null when too little to judge. Absent from an older server. */
@@ -672,30 +674,8 @@ export function RemoteCallPanel({
           <span className="font-medium text-primary">Who led: </span>{leadWords(wire.lead)}
         </p>
       )}
-      {wire.questions && wire.questions.length > 0 && (
-        <details className="rounded-lg border border-default bg-base p-2 text-xs">
-          <summary className="cursor-pointer text-secondary hover:text-primary">Questions asked by the rep ({wire.questions.length})</summary>
-          <ul className="mt-1 space-y-0.5">
-            {wire.questions.map((q, i) => (
-              <li key={`${q.atMs}-${i}`}>
-                {wire.audioUrl ? (
-                  <button type="button" onClick={() => seek(q.atMs / 1000)} className="text-left text-secondary hover:text-primary" title="Play from here">
-                    <span className="mr-1.5 tabular-nums text-muted">{mmss(q.atMs)}</span>
-                    {q.text}
-                  </button>
-                ) : (
-                  // No recording (deleted, past retention, or erased): the questions still read, but nothing can play.
-                  <span className="text-secondary">
-                    <span className="mr-1.5 tabular-nums text-muted">{mmss(q.atMs)}</span>
-                    {q.text}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-          {!wire.audioUrl && <p className="mt-1 text-[11px] text-muted">This call has no recording, so these can&apos;t be played.</p>}
-        </details>
-      )}
+      {wire.questions && wire.questions.length > 0 && <QuestionList title="Questions asked by the rep" items={wire.questions} playable={!!wire.audioUrl} seek={seek} />}
+      {wire.customerQuestions && wire.customerQuestions.length > 0 && <QuestionList title="Questions asked by the customer" items={wire.customerQuestions} playable={!!wire.audioUrl} seek={seek} />}
       {wire.fillers && wire.fillers.total > 0 && (
         <details className="rounded-lg border border-default bg-base p-2 text-xs">
           <summary className="cursor-pointer text-secondary hover:text-primary">
@@ -723,5 +703,33 @@ export function RemoteCallPanel({
       </p>
       </>}
     </section>
+  );
+}
+
+/** A timed list of questions, each playable from where it was asked (F9.6; C-CI-26 for the customer's). */
+function QuestionList({ title, items, playable, seek }: { title: string; items: Array<{ atMs: number; text: string }>; playable: boolean; seek: (s: number) => void }) {
+  return (
+    <details className="rounded-lg border border-default bg-base p-2 text-xs">
+      <summary className="cursor-pointer text-secondary hover:text-primary">{title} ({items.length})</summary>
+      <ul className="mt-1 space-y-0.5">
+        {items.map((q, i) => (
+          <li key={`${q.atMs}-${i}`}>
+            {playable ? (
+              <button type="button" onClick={() => seek(q.atMs / 1000)} className="text-left text-secondary hover:text-primary" title="Play from here">
+                <span className="mr-1.5 tabular-nums text-muted">{mmss(q.atMs)}</span>
+                {q.text}
+              </button>
+            ) : (
+              // No recording (deleted, past retention, or erased): the questions still read, but nothing can play.
+              <span className="text-secondary">
+                <span className="mr-1.5 tabular-nums text-muted">{mmss(q.atMs)}</span>
+                {q.text}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!playable && <p className="mt-1 text-[11px] text-muted">This call has no recording, so these can&apos;t be played.</p>}
+    </details>
   );
 }

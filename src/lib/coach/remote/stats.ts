@@ -193,9 +193,10 @@ export function timedSegments(
  * questions, in order, with when they were asked — by the SAME isQuestion rule the question rate counts, so the list
  * and the "Questions / hour" tile always agree. Pure.
  */
-export function questionMarkers(segments: Segment[]): Array<{ atMs: number; text: string }> {
+export function questionMarkers(segments: Segment[], speaker: 'rep' | 'customer' = 'rep'): Array<{ atMs: number; text: string }> {
+  // C-CI-26 (Gong "buyer questions"): the same rule over the customer's lines — what the buyer asked, with when.
   return validateSegments(segments)
-    .filter((s) => s.speaker === 'rep' && isQuestion(s.text))
+    .filter((s) => s.speaker === speaker && isQuestion(s.text))
     .map((s) => ({ atMs: s.startMs, text: s.text.trim().slice(0, 160) }));
 }
 

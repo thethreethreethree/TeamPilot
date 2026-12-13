@@ -81,6 +81,7 @@ describe("GET /api/coach/remote/:id/stats", () => {
     expect(body.averages).toMatchObject({ talkRatioTime: 0.5, sessions: 1 });
     expect(JSON.stringify(body)).not.toMatch(/benchmark/i);
     expect(body.questions).toEqual([{ atMs: 0, text: "How are you?" }]); // F9.6 points of interest
+    expect(body.customerQuestions).toEqual([]); // C-CI-26: "Good" is not a question
     expect(body.lead).toBeNull(); // C-CI-110: two lines are too few to say who led
   });
 

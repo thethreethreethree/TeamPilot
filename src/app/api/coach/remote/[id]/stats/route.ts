@@ -51,6 +51,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const lanes = talkTimeLanes(timing.segments);
   // F9.6 (2026-11-26): the rep's questions as points on the timeline — the same rule as the question rate.
   const questions = questionMarkers(timing.segments);
+  // C-CI-26: the customer's questions, by the same rule — what the buyer wanted to know.
+  const customerQuestions = questionMarkers(timing.segments, "customer");
   // F9.6 (2026-11-26): the rep's filler words, with when, and a rate per minute of the rep's own talk.
   const fillers = fillerMarkers(timing.segments);
   // C-CI-110: who led — from who asked more questions, who spoke more and who held the longest turn (null: too little).
@@ -120,6 +122,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     audioPreparing,
     audioUnchecked,
     questions,
+    customerQuestions,
     fillers,
     lead,
   });
