@@ -64,7 +64,7 @@ export const SKILL_LABELS: Record<SkillKey, string> = {
 /** Talk/Listen: the ideal rep share of the conversation, and how many points are
  *  lost per percentage-point away from it. 50% ideal, 5 pts skew per point → a
  *  75/25 call scores 5/10, a 100/0 call scores 0/10. */
-const TALK_IDEAL_REP_SHARE = 50;
+export const TALK_IDEAL_REP_SHARE = 50;
 const TALK_PTS_PER_SKEW = 5;
 /** Speed: the comfortable SPEAKING-tempo band (inclusive) scores a full 10; each
  *  10 wpm outside the band costs a point. ~130 wpm is unhurried, clear delivery. */

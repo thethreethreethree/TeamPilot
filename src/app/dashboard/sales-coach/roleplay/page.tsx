@@ -27,6 +27,7 @@ import {
   Phone,
 } from "lucide-react";
 import { PracticeFollowUp } from "@/components/sales-coach/PracticeFollowUp";
+import { InteractionStatsCard } from "@/components/sales-coach/InteractionStatsCard";
 
 /**
  * Sales Coach → Roleplay Practice (founder 2026-07-05; text-first per the
@@ -701,6 +702,9 @@ export default function SalesCoachRoleplayPage() {
               A quick practice read. Your real calls get the full timeline and
               score in the After Pitch Summary.
             </p>
+
+            {/* C-ENAB-17: interaction stats, counted from this practice's own messages. */}
+            <InteractionStatsCard messages={messages} />
 
             {/* Focus scorecard — only when this was a focus-seeded practice (?focus=). Scores how well the rep applied
                 the ONE skill they were drilling. applied:false is an honest outcome, shown plainly (no fake score). */}
