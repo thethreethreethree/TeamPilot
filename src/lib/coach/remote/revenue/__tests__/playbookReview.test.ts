@@ -11,10 +11,10 @@ import { reviewPlaybook } from "../playbookReview";
 
 const elements = [{ letter: "M", name: "Metrics", question: "q" }, { letter: "E", name: "Buyer", question: "q" }];
 const admin = {
-  from: () => {
+  from: (t: string) => {
     const q: Record<string, unknown> = {};
     for (const m of ["select", "eq", "order"]) q[m] = () => q;
-    q.maybeSingle = async () => ({ data: { id: 7, elements }, error: null });
+    q.limit = async () => ({ data: t === "deal_playbooks_current" ? [{ id: 7, key: "k", name: "MEDDIC", elements, deal_type: null }] : [], error: null });
     q.range = async () => ({ data: st.notes, error: null });
     q.insert = async (rows: unknown[]) => (st.inserts.push(...rows), { error: null });
     return q;

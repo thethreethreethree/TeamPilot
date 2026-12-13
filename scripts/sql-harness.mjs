@@ -2243,6 +2243,42 @@ async function run() {
     })
   );
 
+  // C-ENAB-50: a playbook per deal type (0511). The type is one of the fixed list; the default view never returns a
+  // type's playbook; the set view gives the latest row per (company, type); both read through RLS (another company sees none).
+  results.push(
+    await claim(c, "0511: a type's playbook never reads as the default; the latest per type is current; RLS holds", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000511${n}`;
+      const [C, C2, MGR, OUT] = ["c1", "c2", "a1", "a2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0511 Co'), ('${C2}','Claim 0511 Other')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'), ('${OUT}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${MGR}','${C}','Member','admin','active'), ('${OUT}','${C2}','Member','admin','active')`);
+      const refused = async (sql) => {
+        await c.query("savepoint p");
+        try { await c.query(sql); await c.query("release savepoint p"); return false; } catch { await c.query("rollback to savepoint p"); return true; }
+      };
+      const el = `'[{"letter":"B","name":"Budget","question":"Money?"}]'`;
+      const pb = (key, name, type) => `insert into deal_playbooks (company_id, key, name, elements, actor_id, deal_type) values ('${C}','${key}','${name}',${el},'${MGR}',${type === null ? "null" : `'${type}'`})`;
+      must(await refused(pb("bant", "BANT", "partner")), "an unknown deal type was accepted");
+      must(!(await refused(pb("bant", "BANT", null))), "a default was refused");
+      must(!(await refused(pb("spiced", "SPICED", "renewal"))), "a renewal playbook was refused");
+      must(!(await refused(pb("meddicc", "MEDDICC", "renewal"))), "a second renewal playbook was refused");
+      await c.query(`set local session_replication_role = origin`);
+      const def = (await c.query(`select name from deal_playbook_current where company_id = '${C}'`)).rows;
+      must(def.length === 1 && def[0].name === "BANT", `the default view gave ${JSON.stringify(def)}, not the default`);
+      const set = (await c.query(`select name, deal_type from deal_playbooks_current where company_id = '${C}' order by deal_type nulls first`)).rows;
+      must(set.length === 2 && set[0].name === "BANT" && set[0].deal_type === null && set[1].name === "MEDDICC" && set[1].deal_type === "renewal", `the set view gave ${JSON.stringify(set)}`);
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select on deal_playbooks, deal_playbooks_current, deal_playbook_current to authenticated`);
+      await c.query(`set local role authenticated`);
+      await c.query(`set local "request.jwt.claim.sub" = '${OUT}'`);
+      must((await c.query(`select 1 from deal_playbooks_current where company_id = '${C}'`)).rows.length === 0, "another company read the playbooks");
+      await c.query(`set local "request.jwt.claim.sub" = '${MGR}'`);
+      must((await c.query(`select 1 from deal_playbooks_current where company_id = '${C}'`)).rows.length === 2, "the company couldn't read its own playbooks");
+      await c.query(`reset role`);
+    })
+  );
+
   // ── CLAIM — coaching plans (0509) ──────────────────────────────────────────────────────────────────────────
   //
   // C-ENAB-40: a plan is read by its rep and by a manager whose tree holds the rep — not by a peer, a manager outside

@@ -29,10 +29,11 @@ const builder = (table: string, admin: boolean) => {
   const q: Record<string, unknown> = {};
   for (const m of ["select", "eq", "in", "order", "limit"]) q[m] = () => q;
   q.maybeSingle = async () =>
-    table === "remote_prospects_current" ? { data: st.deal, error: null } : table === "deal_playbook_current" ? { data: st.playbook, error: null } : { data: null, error: null };
+    table === "remote_prospects_current" ? { data: st.deal, error: null } : { data: null, error: null };
   q.then = (res: (v: unknown) => unknown) =>
     res(
-      table === "deal_element_notes" ? { data: st.notesError ? null : st.notes, error: st.notesError }
+      table === "deal_playbooks_current" ? { data: st.playbook ? [{ ...(st.playbook as object), deal_type: null }] : [], error: null }
+      : table === "deal_element_notes" ? { data: st.notesError ? null : st.notes, error: st.notesError }
       : table === "remote_prospect_calls" ? { data: st.links, error: null }
       : table === "coaching_sessions" ? { data: st.sessions, error: null }
       : { data: [], error: null },

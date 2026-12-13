@@ -6,16 +6,22 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { parseElements, PLAYBOOKS } from "@/lib/coach/remote/revenue/playbook";
+import { loadPlaybookSet, type PlaybookRow, type PlaybookSet } from "@/lib/coach/remote/revenue/playbookSet";
+import { DEAL_TYPES } from "@/lib/coach/remote/revenue/dealType";
 
 /**
  * /api/coach/remote/playbooks — the company's deal playbook (revenue Phase 3b, 0373; Gong F20.6).
- *   GET → { playbook: { key, name, elements } | null, builtIns } — null when none is chosen yet.
- *   POST { key: "meddicc" | "bant" | "spiced" } or { key: "custom", name, elements } → the company's playbook from now on.
+ *   GET → { playbook: { key, name, elements } | null, byType: { renewal?: {…}, … }, builtIns } — the default (null when
+ *         none is chosen yet) and any playbook set for a deal type (0511, gap C-ENAB-50).
+ *   POST { key: "meddicc" | "bant" | "spiced" } or { key: "custom", name, elements }, optionally with dealType → the
+ *        company's default, or that deal type's playbook, from now on.
  *        An admin or Sales Coach manager: 0373's insert policy is the gate; its CHECK (rss_valid_playbook) the rule.
  */
+// 0511: dealType sets that type's playbook; absent, the company default (as before).
+const DealTypeZ = z.enum(DEAL_TYPES).optional();
 const Body = z.discriminatedUnion("key", [
-  z.object({ key: z.enum(["meddicc", "bant", "spiced"]) }),
-  z.object({ key: z.literal("custom"), name: z.string().trim().min(1).max(40), elements: z.array(z.unknown()).min(1).max(10) }),
+  z.object({ key: z.enum(["meddicc", "bant", "spiced"]), dealType: DealTypeZ }),
+  z.object({ key: z.literal("custom"), name: z.string().trim().min(1).max(40), elements: z.array(z.unknown()).min(1).max(10), dealType: DealTypeZ }),
 ]);
 
 export async function GET(req: NextRequest) {
@@ -24,12 +30,15 @@ export async function GET(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data, error } = await db.from("deal_playbook_current").select("key, name, elements").maybeSingle();
-  if (error) {
-    console.error(`[playbooks] read failed company=${ctx.companyId}: ${error.message}`);
+  let set: PlaybookSet;
+  try {
+    set = await loadPlaybookSet(db);
+  } catch (e) {
+    console.error(`[playbooks] read failed company=${ctx.companyId}: ${e instanceof Error ? e.message : String(e)}`);
     return NextResponse.json({ error: "Couldn't load the playbook." }, { status: 500 });
   }
-  return NextResponse.json({ playbook: data ?? null, builtIns: PLAYBOOKS });
+  const view = (p: PlaybookRow) => ({ key: p.key, name: p.name, elements: p.elements });
+  return NextResponse.json({ playbook: set.fallback ? view(set.fallback) : null, byType: Object.fromEntries([...set.byType].map(([t, p]) => [t, view(p)])), builtIns: PLAYBOOKS });
 }
 
 export async function POST(req: NextRequest) {
@@ -51,7 +60,7 @@ export async function POST(req: NextRequest) {
     elements = PLAYBOOKS[body.key].elements;
   }
   const db = callerScopedDb(req) ?? (await createClient());
-  const { error } = await db.from("deal_playbooks").insert({ company_id: ctx.companyId, key: body.key, name, elements, actor_id: ctx.userId });
+  const { error } = await db.from("deal_playbooks").insert({ company_id: ctx.companyId, key: body.key, name, elements, actor_id: ctx.userId, ...(body.dealType ? { deal_type: body.dealType } : {}) });
   if (error) {
     if (error.code === "42501") return NextResponse.json({ error: "Only a manager or admin can choose the playbook." }, { status: 403 });
     console.error(`[playbooks] save failed company=${ctx.companyId}: ${error.message}`);

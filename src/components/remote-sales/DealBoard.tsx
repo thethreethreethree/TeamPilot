@@ -2,7 +2,7 @@
 
 import { expectedValue, MIN_CLOSED, oddsFor, type OddsTable } from "@/lib/coach/remote/revenue/dealOdds";
 import { loadTable } from "./DealOdds";
-import { DEAL_TYPES, DEAL_TYPE_WORD } from "@/lib/coach/remote/revenue/dealType";
+import { DEAL_TYPES, DEAL_TYPE_WORD, type DealType } from "@/lib/coach/remote/revenue/dealType";
 import { emptyWeeks, heatScale, HEAT_WEEKS, HEAT_WORDS, recentTouches, weekWords, type DealActivity } from "@/lib/coach/remote/revenue/dealActivity";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -770,10 +770,15 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
 
 /**
  * The company's playbook (0373; Gong F20.6): MEDDICC, BANT, SPICED or your own. Changing it starts every deal's letters
- * fresh under the new one; notes written under the old one stay on record with it.
+ * fresh under the new one; notes written under the old one stay on record with it. 0511 (C-ENAB-50): a deal type
+ * (renewal, upsell, new business) can have its own playbook; a type without one uses the default.
  */
-function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
-  const [current, setCurrent] = useState<{ key: string; name: string; elements: Element[] } | null | undefined>(undefined);
+type PB = { key: string; name: string; elements: Element[] };
+export function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
+  const [fallback, setFallback] = useState<PB | null | undefined>(undefined);
+  const [byType, setByType] = useState<Partial<Record<DealType, PB>>>({});
+  const [forType, setForType] = useState<DealType | "">("");
+  const current = forType ? byType[forType] ?? null : fallback;
   const [builtIns, setBuiltIns] = useState<Record<string, { name: string; elements: Element[] }>>({});
   const [custom, setCustom] = useState<Element[]>([{ letter: "", name: "", question: "" }]);
   const [customName, setCustomName] = useState("Our playbook");
@@ -783,8 +788,9 @@ function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
     fetch("/api/coach/remote/playbooks", { cache: "no-store" })
       .then(async (r) => {
         if (!r.ok) throw new Error(String(r.status));
-        const j = (await r.json()) as { playbook: { key: string; name: string; elements: Element[] } | null; builtIns: Record<string, { name: string; elements: Element[] }> };
-        setCurrent(j.playbook);
+        const j = (await r.json()) as { playbook: PB | null; byType?: Partial<Record<DealType, PB>>; builtIns: Record<string, { name: string; elements: Element[] }> };
+        setFallback(j.playbook);
+        setByType(j.byType ?? {});
         setBuiltIns(j.builtIns);
         if (j.playbook?.key === "custom") {
           setCustom(j.playbook.elements);
@@ -797,7 +803,7 @@ function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
     setBusy(true);
     setErr(null);
     try {
-      const r = await fetch("/api/coach/remote/playbooks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const r = await fetch("/api/coach/remote/playbooks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(forType ? { ...body, dealType: forType } : body) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the playbook.");
       onSaved();
@@ -810,9 +816,15 @@ function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
   const customCheck = parseElements(custom);
   return (
     <div className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
-      <p className="font-semibold text-primary">Your company&apos;s deal playbook</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-semibold text-primary">Your company&apos;s deal playbook</p>
+        <select value={forType} onChange={(e) => setForType(e.currentTarget.value as DealType | "")} aria-label="Playbook for" className={field}>
+          <option value="">for every deal (the default)</option>
+          {DEAL_TYPES.map((t) => <option key={t} value={t}>for {DEAL_TYPE_WORD[t]} deals</option>)}
+        </select>
+      </div>
       <p className="text-secondary">
-        {current === undefined ? "Loading…" : current ? `Now: ${current.name} (${current.elements.map((e) => e.letter).join(" ")}).` : "None chosen yet."} Every deal
+        {fallback === undefined ? "Loading…" : current ? `Now: ${current.name} (${current.elements.map((e) => e.letter).join(" ")}).` : forType ? `None of its own — ${DEAL_TYPE_WORD[forType]} deals use the default${fallback ? ` (${fallback.name})` : ""}.` : "None chosen yet."} Every deal
         shows one letter per element; the AI reviewer looks for each in the deal&apos;s calls. Changing it starts the letters fresh;
         notes written under the old one stay on record.
       </p>

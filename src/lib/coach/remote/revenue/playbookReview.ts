@@ -1,3 +1,4 @@
+import { loadDealPlaybook, type PlaybookRow } from "./playbookSet";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
@@ -27,8 +28,13 @@ export type ReviewResult = { found: number; of: number; calls: number; playbookI
 /** `unchanged`: as fillAiFields' (C-AI-27) — an agent skips the AI when these calls were already read against this playbook. */
 export async function reviewPlaybook(admin: SupabaseClient, args: { companyId: string; prospectId: string; actorId: string; calls: CallLines[]; unchanged?: (playbookId: string) => Promise<boolean> }): Promise<ReviewResult> {
   const { companyId, prospectId, actorId, calls } = args;
-  const { data: pb, error: pErr } = await admin.from("deal_playbook_current").select("id, elements").eq("company_id", companyId).maybeSingle();
-  if (pErr) return "failed";
+  // 0511: the deal's type's playbook, else the company default (playbookSet.loadDealPlaybook — §2.2).
+  let pb: PlaybookRow | null;
+  try {
+    pb = await loadDealPlaybook(admin, prospectId, companyId);
+  } catch {
+    return "failed";
+  }
   if (!pb) return "no_playbook";
   const elements = pb.elements as Element[];
   if (args.unchanged && (await args.unchanged(String(pb.id)))) return "unchanged";

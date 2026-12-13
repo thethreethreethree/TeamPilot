@@ -1,3 +1,4 @@
+import { loadDealPlaybook } from "./playbookSet";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fieldChanges, valueWord, type HistoryEvent } from "./fieldHistory";
 import { AccountReadError, accountDetail, type TimelineItem } from "./accounts";
@@ -81,7 +82,8 @@ export async function loadDealRecord(db: Db, pid: string): Promise<{ text: strin
       db.from("remote_prospect_events_now").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(RECORD_LIMITS.changes),
       db.from("deal_activities").select("kind, occurred_at, source").eq("prospect_id", pid).order("occurred_at", { ascending: false }).order("id", { ascending: false }).limit(RECORD_LIMITS.activities),
       db.from("remote_prospect_tasks").select("task_id").eq("prospect_id", pid).order("id", { ascending: false }).limit(RECORD_LIMITS.todos),
-      db.from("deal_playbook_current").select("id, elements").maybeSingle(),
+      // 0511: the deal's type's playbook, else the company default (playbookSet.loadDealPlaybook — §2.2).
+      loadDealPlaybook(db, pid).then((data) => ({ data, error: null as { code?: string } | null }), (e: unknown) => ({ data: null, error: { code: String((e as { code?: string }).code ?? ""), message: e instanceof Error ? e.message : String(e) } })),
       db.from("deal_ai_fields_current").select("fields").maybeSingle(),
     ]);
     if (ev.error || acts.error || links.error) return "failed";

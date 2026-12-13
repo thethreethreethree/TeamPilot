@@ -10,6 +10,8 @@ import { readBody } from "@/lib/api/validate";
 import { loadDealCalls } from "@/lib/coach/remote/revenue/dealCalls";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { reviewPlaybook } from "@/lib/coach/remote/revenue/playbookReview";
+import { loadDealPlaybook, type PlaybookRow } from "@/lib/coach/remote/revenue/playbookSet";
+import type { DealType } from "@/lib/coach/remote/revenue/dealType";
 import {
   allowed, replayNotes, REVIEW_CALLS, REVIEW_LINES, withoutHiddenReads,
   type Element, type NoteEvent,
@@ -20,7 +22,8 @@ export const maxDuration = 90;
 /**
  * /api/coach/remote/prospects/:pid/playbook — the deal's playbook notes and the AI Deal Reviewer (revenue Phase 3b,
  * 0373; Gong F20.6, F20.7).
- *   GET → { playbook, notes, canValidate } — the company's playbook and each element's current note (replayNotes).
+ *   GET → { playbook, notes, canValidate } — the deal's playbook (its type's, else the company default — 0511,
+ *         playbookSet.playbookFor) with dealType set when it is a type's, and each element's current note (replayNotes).
  *   POST { action: "review" }                 — read the deal's latest calls (up to 5) and store evidence per element;
  *        { action: "write", element, note }    — a person's note;
  *        { action: "validate" | "clear", element }.
@@ -39,14 +42,19 @@ const Body = z.discriminatedUnion("action", [
 ]);
 
 type Db = ReturnType<typeof createAdminClient>;
-type Playbook = { id: number; key: string; name: string; elements: Element[] };
+type Playbook = { id: number; key: string; name: string; elements: Element[]; dealType: DealType | null };
 
 async function load(db: Db, pid: string): Promise<{ deal: { id: string; rep_id: string; company_id: string } | null; playbook: Playbook | null; events: NoteEvent[] } | "missing" | null> {
   const { data: deal, error: dErr } = await db.from("remote_prospects_current").select("id, rep_id, company_id").eq("id", pid).maybeSingle(); // current rep (0457)
   if (dErr) return null;
   if (!deal) return { deal: null, playbook: null, events: [] };
-  const { data: pb, error: pErr } = await db.from("deal_playbook_current").select("id, key, name, elements").maybeSingle();
-  if (pErr) return MISSING.has(String(pErr.code)) ? "missing" : null;
+  // 0511: the deal's type's playbook, else the company default — playbookSet's one rule (§2.2).
+  let pb: PlaybookRow | null;
+  try {
+    pb = await loadDealPlaybook(db, pid);
+  } catch (e) {
+    return MISSING.has(String((e as { code?: string }).code)) ? "missing" : null;
+  }
   if (!pb) return { deal, playbook: null, events: [] };
   // The whole history, as the reviewer reads it (review 2026-11-28: a 1,000-row cap could drop the newest notes).
   const { data: ev, error: eErr } = await fetchAllPagedResult<{ id: number; element: number; action: NoteEvent["action"]; note: string | null; ai: NoteEvent["ai"]; actor_id: string; created_at: string }>(
@@ -57,7 +65,7 @@ async function load(db: Db, pid: string): Promise<{ deal: { id: string; rep_id: 
   const events = ((ev ?? []) as Array<{ element: number; action: NoteEvent["action"]; note: string | null; ai: NoteEvent["ai"]; actor_id: string; created_at: string }>).map((e) => ({
     element: e.element, action: e.action, note: e.note, ai: e.ai, actorId: e.actor_id, at: e.created_at,
   }));
-  return { deal, playbook: { id: Number(pb.id), key: String(pb.key), name: String(pb.name), elements: pb.elements as Element[] }, events };
+  return { deal, playbook: { id: pb.id, key: pb.key, name: pb.name, elements: pb.elements, dealType: pb.dealType }, events };
 }
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ pid: string }> }) {
@@ -86,7 +94,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   }
   return NextResponse.json({
     available: true,
-    playbook: { key: r.playbook.key, name: r.playbook.name, elements: r.playbook.elements },
+    playbook: { key: r.playbook.key, name: r.playbook.name, elements: r.playbook.elements, dealType: r.playbook.dealType },
     notes: withoutHiddenReads(views, hidden),
     canValidate: lead,
   });

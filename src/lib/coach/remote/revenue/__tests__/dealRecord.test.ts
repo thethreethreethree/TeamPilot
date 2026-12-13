@@ -58,7 +58,7 @@ const base = (): Record<string, Res> => ({
   deal_activities: { data: [], error: null },
   remote_prospect_tasks: { data: [{ task_id: "t1" }], error: null },
   tasks: { data: [{ title: "Send pricing", status: "To Do", due_date: null }], error: null },
-  deal_playbook_current: { data: { id: 7, elements: [{ letter: "E", name: "Economic buyer", question: "?" }, { letter: "C", name: "Champion", question: "?" }] }, error: null },
+  deal_playbooks_current: { data: [{ id: 7, key: "meddic", name: "MEDDIC", deal_type: null, elements: [{ letter: "E", name: "Economic buyer", question: "?" }, { letter: "C", name: "Champion", question: "?" }] }], error: null },
   deal_element_notes: {
     data: [
       { element: 0, action: "write", note: "CFO signs", ai: null, actor_id: "u1", created_at: "2026-12-01T00:00:00Z" },
@@ -79,14 +79,14 @@ describe("loadDealRecord", () => {
   });
   it("refused: a deal the caller can't see is hidden; any failed read is failed, never a partial record", async () => {
     expect(await loadDealRecord(fakeDb({ ...base(), remote_prospects_current: { data: null, error: null } }) as never, "p1")).toBe("hidden");
-    for (const t of ["remote_prospects_current", "remote_prospect_events_now", "deal_activities", "remote_prospect_tasks", "tasks", "deal_playbook_current", "deal_element_notes"]) {
+    for (const t of ["remote_prospects_current", "remote_prospect_events_now", "deal_activities", "remote_prospect_tasks", "tasks", "deal_playbooks_current", "remote_prospect_events", "deal_element_notes"]) {
       expect(await loadDealRecord(fakeDb({ ...base(), [t]: { data: null, error: { code: "XX000", message: "boom" } } }) as never, "p1"), t).toBe("failed");
     }
   });
   it("no playbook chosen (or the table not there) is no notes, not a failure", async () => {
-    const r1 = await loadDealRecord(fakeDb({ ...base(), deal_playbook_current: { data: null, error: null } }) as never, "p1");
+    const r1 = await loadDealRecord(fakeDb({ ...base(), deal_playbooks_current: { data: [], error: null } }) as never, "p1");
     expect((r1 as { text: string }).text).toContain("Playbook notes written by the team (a teammate's note, not the customer's words):\n- none");
-    const r2 = await loadDealRecord(fakeDb({ ...base(), deal_playbook_current: { data: null, error: { code: "42P01" } } }) as never, "p1");
+    const r2 = await loadDealRecord(fakeDb({ ...base(), deal_playbooks_current: { data: null, error: { code: "42P01", message: "relation does not exist" } } }) as never, "p1");
     expect(r2).not.toBe("failed");
   });
   it("the whole note history is read, past the first 1,000 rows (the newest note wins)", async () => {

@@ -13,6 +13,7 @@ const RAW_OK: Record<string, string> = {
   "src/app/api/coach/remote/prospects/[pid]/route.ts": "the raw read is the latest forecast_category; its history read uses _now",
   "src/lib/coach/remote/prospects.ts": "forecast_category, region, product_line, deal_type and contract events only (C-DEAL-10, C-FCST-05, C-DEAL-13, C-DEAL-26)",
   "src/lib/coach/remote/engage/agents.ts": "the set-category action's latest forecast_category event only (0469)",
+  "src/lib/coach/remote/revenue/playbookSet.ts": "one deal's deal_type events only, to pick its playbook (0511, C-ENAB-50)",
 };
 const walk = (d: string): string[] =>
   readdirSync(d).flatMap((f) => {
