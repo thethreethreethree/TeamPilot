@@ -1341,7 +1341,7 @@ async function run() {
 
   // ── CLAIM — the AI coach's verdict events are server-written only (0522) ─────────────────────────────────────────
   results.push(
-    await claim(c, "0522/0523/0524: a member cannot insert a server-only event kind or write about a call they cannot open; other kinds, their own calls and the server still can", async () => {
+    await claim(c, "0522-0526: a member cannot insert a server-only event kind or write about a call they cannot open; other kinds, their own calls, their own task steps and the server still can", async () => {
       const id = (n) => `fa000000-0000-4000-8000-0000000522${n}`;
       const [A, U] = ["a1", "e1"].map(id);
       await c.query(`set local session_replication_role = replica`);
@@ -1378,8 +1378,22 @@ async function run() {
         const e = await as(ins(k));
         must(e && /written by the server only/.test(e), `a member inserted ${k} (err=${e})`);
       }
-      const ok = await as(ins("task.step_completed"));
+      const ok = await as(ins("coach.session_decision"));
       must(!ok, `a member could not insert an ordinary event (err=${ok})`);
+      // 0526: the review verdict and the task step / participant notices are server-only too ...
+      for (const k of ["coach.sales_review_generated", "task.step_completed", "task.step_reopened", "task.participant_added"]) {
+        const e = await as(ins(k));
+        must(e && /written by the server only/.test(e), `a member inserted ${k} (err=${e})`);
+      }
+      // ... yet a member completing a step on their own task still records task.step_completed, through the trigger.
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into tasks (id, company_id, title, status, assignee_user_id, assignee) values ('${id("71")}','${A}','Claim 0526 task','To Do','${U}','U')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant insert, update on task_steps to authenticated`);
+      const step = await as(`insert into task_steps (task_id, step_order, body, completed_at) values ('${id("71")}', 1, 'Call the client', now())`);
+      must(!step, `a member could not complete a step on their own task (err=${step})`);
+      const stepEv = (await c.query(`select count(*)::int n from events where company_id = '${A}' and kind = 'task.step_completed' and subject = 'task:${id("71")}'`)).rows[0].n;
+      must(stepEv === 1, `expected the trigger to record one step event, got ${stepEv}`);
       // 0524: consent and mentions are server-only; a call subject must name a call or score the member can open.
       for (const k of ["coach.recording_consent_confirmed", "mention.created"]) {
         const e = await as(ins(k));
