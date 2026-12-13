@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Play, Flag, MessageSquare, Clock } from "lucide-react";
-import { BONUSES_BY_ID, VIOLATIONS_BY_ID, type SectionId } from "@/lib/coach/pitchScore/rubric";
+import { BASE_MAX, BONUSES_BY_ID, VIOLATIONS_BY_ID, type SectionId } from "@/lib/coach/pitchScore/rubric";
+import { isGreen } from "@/lib/coach/remote/profile";
 import type { StoredPitch, PitchElementRow } from "@/lib/coach/pitchScore/readPitchScore";
 import { ManagerComments } from "./ManagerComments";
 import { ShareRequestPrompt } from "./ShareRequestPrompt";
@@ -133,7 +134,9 @@ export function PitchDetail({
       <section className="rounded-2xl border border-default bg-surface p-5">
         <p className="text-[10px] uppercase tracking-widest text-muted">Pitch score</p>
         <div className="mt-1 flex items-center justify-between gap-3">
-          <p className="text-5xl font-bold text-brand tabular-nums">{pitch.total}</p>
+          {/* "More green" (Chris, Online Sales revision 2026-12-13): the score is green once it reaches the Profile's own
+              green line (isGreen, 70 of 100), so a strong call reads as one at a glance. */}
+          <p className={`text-5xl font-bold tabular-nums ${isGreen(pitch.total, BASE_MAX) ? "text-emerald-600 dark:text-emerald-400" : "text-brand"}`}>{pitch.total}</p>
           {pitch.band && (
             <span className="rounded-full border border-brand/50 px-3 py-1 text-xs font-semibold text-brand">
               {pitch.band}
@@ -142,9 +145,10 @@ export function PitchDetail({
         </div>
 
         <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-          <Stat label="Base" value={`${pitch.base}`} />
-          <Stat label="Bonus" value={`+${pitch.bonus}`} tone="up" />
-          <Stat label="Violations" value={pitch.violations ? `−${pitch.violations}` : "0"} tone={pitch.violations ? "down" : undefined} />
+          <Stat label="Base" value={`${pitch.base}`} tone={isGreen(pitch.base, BASE_MAX) ? "up" : undefined} />
+          <Stat label="Bonus" value={`+${pitch.bonus}`} tone={pitch.bonus > 0 ? "up" : undefined} />
+          {/* No violations is a result worth showing in green, as the Profile does. */}
+          <Stat label="Violations" value={pitch.violations ? `−${pitch.violations}` : "0"} tone={pitch.violations ? "down" : "up"} />
         </div>
 
         {/*

@@ -428,3 +428,20 @@ describe("corrections a manager made", () => {
     expect(correction).toBeLessThan(sections);
   });
 });
+
+// "More green" (Chris, Online Sales revision 2026-12-13): the Profile's green line, applied to one call's score.
+describe("green where the call earned it", () => {
+  it("the score is green at 70 or more, brand colour below", () => {
+    render(<PitchDetail pitch={{ ...PITCH, total: 72 }} />);
+    expect(screen.getByText("72", { selector: "p.text-5xl" }).className).toContain("emerald");
+    cleanup();
+    render(<PitchDetail pitch={{ ...PITCH, total: 55 }} />);
+    expect(screen.getByText("55", { selector: "p.text-5xl" }).className).not.toContain("emerald");
+  });
+  it("no violations is green; a bonus of 0 is not", () => {
+    render(<PitchDetail pitch={{ ...PITCH, violations: 0, bonus: 0 }} />);
+    const stat = (label: string) => screen.getAllByText(label, { selector: "p.text-\\[10px\\]" })[0]!.previousElementSibling!.className;
+    expect(stat("Violations")).toContain("emerald");
+    expect(stat("Bonus")).not.toContain("emerald");
+  });
+});
