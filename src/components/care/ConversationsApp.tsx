@@ -3876,6 +3876,11 @@ function CustomerPanel({
         {customer?.email && (
           <p className="text-xs text-secondary truncate">{customer.email}</p>
         )}
+        {customer?.email && conversation.source !== "email" && (
+          // Outside C.A.R.E review 2026-12-14: in the chat widget the email is typed by the visitor and never checked,
+          // so this customer's history may not be theirs. An email conversation's address came from the mail itself.
+          <p className="text-[11px] text-muted">Email typed in the chat, not verified. Confirm who they are before sharing account details.</p>
+        )}
         {customer?.phone && (
           <p className="text-xs text-secondary">{customer.phone}</p>
         )}

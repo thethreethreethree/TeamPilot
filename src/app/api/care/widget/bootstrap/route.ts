@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveCareTenantByEmbedToken, toWidgetSafeConfig } from "@/lib/care/config";
 
 /**
@@ -14,6 +15,10 @@ import { resolveCareTenantByEmbedToken, toWidgetSafeConfig } from "@/lib/care/co
  * server-side.
  */
 export async function GET(req: NextRequest) {
+  // Unauthenticated and each call writes a load event (outside C.A.R.E review 2026-12-14): bounded per address. A real
+  // page loads the widget once per visit, so this never touches a real visitor.
+  const limited = rateLimit(req, { id: "care-widget-bootstrap", windowMs: 60_000, max: 30 });
+  if (limited) return limited;
   const token = (req.nextUrl.searchParams.get("token") ?? "").trim();
   const origin = req.headers.get("origin") ?? req.headers.get("referer") ?? null;
   const userAgent = req.headers.get("user-agent");

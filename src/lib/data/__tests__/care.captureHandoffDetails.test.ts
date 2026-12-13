@@ -26,11 +26,13 @@ describe("captureHandoffDetails", () => {
     calls = [];
   });
 
-  it("email path: upserts the customer on (company_id, email) lowercased, links + stores concern", async () => {
+  it("email path, new customer: upserts on (company_id, email) lowercased, links + stores concern", async () => {
+    let customerReads = 0;
     vi.mocked(createAdminClient).mockReturnValue(
       makeSupabaseClient(
         {
-          support_customers: { data: { id: "cust1" }, error: null },
+          // First the lookup (no one has this email yet), then the upsert.
+          support_customers: () => (customerReads++ === 0 ? { data: null, error: null } : { data: { id: "cust1" }, error: null }),
           support_conversations: { error: null },
         },
         calls
@@ -51,6 +53,16 @@ describe("captureHandoffDetails", () => {
     const update = findArg0(calls, "update");
     expect(update).toMatchObject({ customer_id: "cust1", handoff_topic: "billing", order_number: "4471" });
     expect(r).toEqual({ ok: true, customerId: "cust1" });
+  });
+
+  it("email path, existing customer: linked but never renamed by an anonymous visitor (review 2026-12-14)", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(
+      makeSupabaseClient({ support_customers: { data: { id: "cust-real" }, error: null }, support_conversations: { error: null } }, calls) as never
+    );
+    const r = await captureHandoffDetails({ conversationId: "cv1", companyId: "co1", name: "Someone Else", email: "real@customer.com" });
+    expect(find(calls, "upsert")).toBeUndefined();
+    expect(find(calls, "update")?.[1][0]).toMatchObject({ customer_id: "cust-real" });
+    expect(r).toMatchObject({ ok: true, customerId: "cust-real" });
   });
 
   it("name-only path: inserts the customer (no email to dedupe on)", async () => {

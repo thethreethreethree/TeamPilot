@@ -27,6 +27,8 @@ import {
 import { HANDOFF_NOTICE } from "@/lib/care/handoverNotice";
 import { buildRecentTurns } from "@/lib/care/recentTurns";
 import { generateCareReply } from "@/lib/claude";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { CARE_AI_REPLIES_PER_HOUR } from "@/lib/care/limits";
 import { LlmError } from "@/lib/llm/errors";
 
 /**
@@ -208,6 +210,29 @@ export async function POST(
       // eslint-disable-next-line no-console
       console.warn(`[care.messages] 4xx body validation failed id=${id}`);
       return body;
+    }
+
+    // Per-conversation AI ceiling, counted in the database so it holds across server instances (outside C.A.R.E
+    // review 2026-12-14: the per-IP limit above is in memory per instance, so one anonymous visitor could run up
+    // unbounded AI spend on the tenant's meter). A real conversation stays far below one AI reply a minute for an
+    // hour; past that the AI pauses for this chat and the customer is told how to reach a person. Checked BEFORE the
+    // customer's message is saved, so the refused message isn't left on the thread unanswered.
+    if (conversation.aiResponding) {
+      const { count: aiLastHour, error: capErr } = await createAdminClient()
+        .from("support_messages")
+        .select("id", { count: "exact", head: true })
+        .eq("conversation_id", conversation.id)
+        .eq("author_type", "ai")
+        .gte("created_at", new Date(Date.now() - 3_600_000).toISOString());
+      if (capErr) {
+        console.error(`[care.messages] AI ceiling check failed id=${id}: ${capErr.message}`);
+      } else if ((aiLastHour ?? 0) >= CARE_AI_REPLIES_PER_HOUR) {
+        console.warn(`[care.messages] 429 AI ceiling id=${id} companyId=${conversation.companyId}`);
+        return NextResponse.json(
+          { error: "This chat has reached its limit for automatic replies for now. Please try again in a little while, or ask to speak to a person." },
+          { status: 429, headers: { "Retry-After": "600" } }
+        );
+      }
     }
 
     // Persist the customer's message first so it lands on the chain

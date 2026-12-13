@@ -38,6 +38,8 @@ vi.mock("@/lib/files/autoRoute", () => ({
   })),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({ from: () => ({ insert: async () => {} }) })) }));
+const pathVerdict = vi.hoisted(() => ({ v: "ok" as "ok" | "refused" | "unchecked", calls: [] as string[] }));
+vi.mock("@/lib/storage/confirmPath", () => ({ checkConfirmPath: vi.fn(async (_a: unknown, _c: string, p: string) => (pathVerdict.calls.push(p), pathVerdict.v)) }));
 vi.mock("@/lib/storage/assets", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   return { ...actual, getAssetObjectInfo: vi.fn() };
@@ -59,6 +61,8 @@ const jsonReq = (body: unknown) =>
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
 beforeEach(() => {
+  pathVerdict.v = "ok";
+  pathVerdict.calls = [];
   vi.clearAllMocks();
   vi.mocked(requireCareAgent).mockResolvedValue({
     ok: true,
@@ -77,6 +81,17 @@ describe("POST agent upload — direct-to-storage finalize gates", () => {
       ctx("conv-1")
     );
     expect(res.status).toBe(403);
+    expect(getAssetObjectInfo).not.toHaveBeenCalled();
+    expect(createFileRecord).not.toHaveBeenCalled();
+  });
+
+  it("403 for a path in the company folder that is someone else's object; 503 when that can't be checked (review 2026-12-14)", async () => {
+    pathVerdict.v = "refused";
+    let res = await POST(jsonReq({ storagePath: "company-A/2026/12/someone-elses.pdf", filename: "x.pdf" }), ctx("conv-1"));
+    expect(res.status).toBe(403);
+    pathVerdict.v = "unchecked";
+    res = await POST(jsonReq({ storagePath: "company-A/2026/12/someone-elses.pdf", filename: "x.pdf" }), ctx("conv-1"));
+    expect(res.status).toBe(503);
     expect(getAssetObjectInfo).not.toHaveBeenCalled();
     expect(createFileRecord).not.toHaveBeenCalled();
   });

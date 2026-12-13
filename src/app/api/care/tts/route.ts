@@ -64,9 +64,27 @@ export async function POST(req: NextRequest) {
   const body = await readBody(req, Body);
   if (body instanceof NextResponse) return body;
 
+  const admin = createAdminClient();
+  // Only a reply this conversation's AI actually gave is spoken (outside C.A.R.E review 2026-12-14): the widget sends
+  // the AI message's body verbatim (useVoiceMode: lastAi.body), so any other text — anyone with a session token
+  // using the tenant's voice as a free text-to-speech service — is refused.
+  const { data: said, error: saidErr } = await admin
+    .from("support_messages")
+    .select("id")
+    .eq("conversation_id", conversation.id)
+    .eq("author_type", "ai")
+    .eq("body", body.text)
+    .limit(1);
+  if (saidErr) {
+    console.error(`[care/tts] reply check failed conversation=${conversation.id}: ${saidErr.message}`);
+    return NextResponse.json({ error: "Couldn't play the voice reply right now — please try again." }, { status: 503 });
+  }
+  if (!said || said.length === 0) {
+    return NextResponse.json({ error: "Only the assistant's replies in this conversation can be played." }, { status: 400 });
+  }
+
   // Resolve the tenant's voice preference. NULL → deployment
   // default (Antoni).
-  const admin = createAdminClient();
   const { data: tenant } = await admin
     .from("care_tenant_config")
     .select("voice_id")

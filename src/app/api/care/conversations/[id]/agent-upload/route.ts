@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkConfirmPath } from "@/lib/storage/confirmPath";
 import { randomUUID } from "crypto";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -249,6 +250,11 @@ export async function POST(
         { status: 403 }
       );
     }
+    // …and to a fresh upload made for it (outside C.A.R.E review 2026-12-14): a path in the company's folder that is
+    // not one the sign step minted, or that another file or call already holds, is someone else's object.
+    const pathCheck = await checkConfirmPath(createAdminClient(), auth.companyId, storagePath);
+    if (pathCheck === "unchecked") return NextResponse.json({ error: "Couldn't check the upload. Try again." }, { status: 503 });
+    if (pathCheck === "refused") return NextResponse.json({ error: "That file doesn't belong to your company." }, { status: 403 });
     // The client-claimed size/type is untrusted — read the REAL object from storage.
     const info = await getAssetObjectInfo(storagePath);
     if (!info) {

@@ -30,6 +30,9 @@ vi.mock("@/lib/data/files", () => ({
 vi.mock("@/lib/data/assetEvents", () => ({ emitAssetEvent: vi.fn(async () => {}) }));
 // Partial-mock storage: keep the REAL validateUploadCandidate (the gate under test) and override only
 // getAssetObjectInfo (the storage read) so we can drive the "real stored object" per case.
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
+const pathVerdict = vi.hoisted(() => ({ v: "ok" as "ok" | "refused" | "unchecked", calls: [] as string[] }));
+vi.mock("@/lib/storage/confirmPath", () => ({ checkConfirmPath: vi.fn(async (_a: unknown, _c: string, p: string) => (pathVerdict.calls.push(p), pathVerdict.v)) }));
 vi.mock("@/lib/storage/assets", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   return { ...actual, getAssetObjectInfo: vi.fn() };
@@ -56,6 +59,8 @@ const jsonReq = (token: string, body: unknown) =>
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
 beforeEach(() => {
+  pathVerdict.v = "ok";
+  pathVerdict.calls = [];
   vi.clearAllMocks();
   vi.mocked(getCareConversationByToken).mockResolvedValue({
     id: "conv-1",
@@ -72,6 +77,17 @@ describe("POST customer upload — direct-to-storage finalize gates", () => {
     );
     expect(res.status).toBe(403);
     // The cross-company path is rejected by construction BEFORE the admin storage read.
+    expect(getAssetObjectInfo).not.toHaveBeenCalled();
+    expect(createFileRecord).not.toHaveBeenCalled();
+  });
+
+  it("403 for a path in the company folder that is someone else's object; 503 when that can't be checked (review 2026-12-14)", async () => {
+    pathVerdict.v = "refused";
+    let res = await POST(jsonReq("tok", { storagePath: "company-A/2026/12/someone-elses.pdf", filename: "x.jpg" }), ctx("conv-1"));
+    expect(res.status).toBe(403);
+    pathVerdict.v = "unchecked";
+    res = await POST(jsonReq("tok", { storagePath: "company-A/2026/12/someone-elses.pdf", filename: "x.jpg" }), ctx("conv-1"));
+    expect(res.status).toBe(503);
     expect(getAssetObjectInfo).not.toHaveBeenCalled();
     expect(createFileRecord).not.toHaveBeenCalled();
   });

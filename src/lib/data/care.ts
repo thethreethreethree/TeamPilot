@@ -451,16 +451,25 @@ export async function captureHandoffDetails(args: {
   // 1. Upsert / link the customer when we have something to identify them by.
   let customerId: string | null = null;
   if (email) {
-    // Dedupe on (company_id, email) — the unique constraint from 0034. Keep the latest
-    // name if one was provided, but never wipe an existing name with a blank.
-    const { data: up, error: upErr } = await sb
+    // Dedupe on (company_id, email) — the unique constraint from 0034. The email here is typed by an anonymous
+    // visitor and never verified (outside C.A.R.E review 2026-12-14), so an EXISTING customer's record is linked but
+    // never rewritten: a stranger typing a real customer's email can't rename them. A new email makes a new record with
+    // the name given. (The agent's panel says a widget email is unverified.)
+    const { data: existing, error: exErr } = await sb
       .from("support_customers")
-      .upsert(
-        { company_id: args.companyId, email, ...(name ? { name } : {}) },
-        { onConflict: "company_id,email" }
-      )
       .select("id")
+      .eq("company_id", args.companyId)
+      .eq("email", email)
       .maybeSingle();
+    const { data: up, error: upErr } = exErr
+      ? { data: null, error: exErr }
+      : existing
+        ? { data: existing, error: null }
+        : await sb
+            .from("support_customers")
+            .upsert({ company_id: args.companyId, email, ...(name ? { name } : {}) }, { onConflict: "company_id,email", ignoreDuplicates: true })
+            .select("id")
+            .maybeSingle();
     // §3.4 observability (audit finding F2): a swallowed failure here silently loses the
     // customer's identity while the endpoint still returns ok. Log it like every other
     // write in this file, so a real RLS/constraint failure is visible, not invisible.
