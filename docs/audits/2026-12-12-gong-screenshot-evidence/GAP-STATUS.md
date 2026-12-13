@@ -445,3 +445,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ENG-50 re-engaged contact alert ("is back"): a bell alert when a deal the nightly job saw gone quiet hears back by call or reply | MISSING | BUILT | 5c12ebdeb |
 | C-DEAL-65 deal activity heat map (most active deals): a 4-week heat badge per deal, relative to the board, and a Most active sort | MISSING | BUILT | 62210287b |
 | C-DEAL-77 tracker-gated stage progression checklist: a stage may require trackers heard on the deal calls; the database refuses a person moving a deal in before that; the deal shows the checklist | MISSING | BUILT | 07ef2f7c5 |
+| C-CI-53 tracker optimize / performance review: managers mark recent hits right or wrong; each tracker shows its measured accuracy from 5 reviews | MISSING | BUILT | acc70022f |
