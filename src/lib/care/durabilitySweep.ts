@@ -18,7 +18,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * event; the agent renders held/reopened/inconclusive via
  * recordDurabilityOutcome.
  */
-/** Per-run scan cap. FIFO ordering (below) makes a >cap backlog drain safely over
+/** Per-run scan cap. FIFO ordering plus the due_notified_at filter (0529) make a >cap backlog drain over
  *  successive runs; `bounded` in the result surfaces that a backlog exists. */
 const DUE_SCAN_LIMIT = 500;
 
@@ -26,6 +26,8 @@ export async function sweepDurabilityChecks(): Promise<{
   ok: true;
   scanned: number;
   emittedAttempts: number;
+  /** Checks whose notice could not be raised this run (logged); they stay unstamped and are retried next run. */
+  failed: number;
   sweptAt: string;
   // §3.4 honest-bound (2026-07-09): true when this run hit DUE_SCAN_LIMIT, i.e.
   // there may be MORE due checks than one run processed. FIFO ordering means they
@@ -49,6 +51,9 @@ export async function sweepDurabilityChecks(): Promise<{
     // first. No policy choice — oldest-due-first is the only correct order here.
     .order("scheduled_for", { ascending: true })
     .is("checked_at", null)
+    // 0529: a check whose notice already went out is done for the sweep. Without this filter the oldest 500 unanswered
+    // checks were re-selected on every run forever and newer ones never got their notice.
+    .is("due_notified_at", null)
     .lte("scheduled_for", nowIso)
     .limit(DUE_SCAN_LIMIT);
   if (error) {
@@ -65,17 +70,24 @@ export async function sweepDurabilityChecks(): Promise<{
     );
   }
   let emitted = 0;
+  let failed = 0;
   for (const c of checks) {
     const { error: rpcErr } = await admin.rpc(
       "emit_care_durability_due_event",
       { p_check_id: c.id as string }
     );
     if (!rpcErr) emitted++;
+    else {
+      // Loud (§1.5.3; review 2026-12-14): every call failed for months on a missing column and the sweep said nothing.
+      failed++;
+      console.error(`[care.durabilitySweep] emit failed check=${String(c.id)}: ${rpcErr.message}`);
+    }
   }
   return {
     ok: true,
     scanned: checks.length,
     emittedAttempts: emitted,
+    failed,
     sweptAt: nowIso,
     bounded,
   };

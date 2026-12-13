@@ -1424,6 +1424,31 @@ async function run() {
     })
   );
 
+  // ── CLAIM — the durability sweep moves past checks it has already raised (0529) ──────────────────────────────
+  results.push(
+    await claim(c, "0529: raising a durability notice works (it raised on every call before), stamps the check once, also when the event already existed", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000529${n}`;
+      const [C, V1, V2, K1, K2] = ["c1", "71", "72", "81", "82"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0529')`);
+      await c.query(`insert into support_conversations (id, company_id) values ('${V1}','${C}'),('${V2}','${C}')`);
+      await c.query(`insert into support_durability_checks (id, conversation_id, company_id, scheduled_for) values ('${K1}','${V1}','${C}', now() - interval '1 day'),('${K2}','${V2}','${C}', now() - interval '1 day')`);
+      // K2's notice went out before 0529, so it has an event but no stamp.
+      await c.query(`insert into events (company_id, kind, subject, payload) values ('${C}','care.conversation.durability_due','support_conversation:${V2}', jsonb_build_object('check_id','${K2}'))`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`select emit_care_durability_due_event('${K1}')`);
+      await c.query(`select emit_care_durability_due_event('${K1}')`);
+      await c.query(`select emit_care_durability_due_event('${K2}')`);
+      const ev = (await c.query(`select count(*)::int n from events where company_id = '${C}' and kind = 'care.conversation.durability_due'`)).rows[0].n;
+      must(ev === 2, `expected one event per check (2), got ${ev}`);
+      const unstamped = (await c.query(`select count(*)::int n from support_durability_checks where company_id = '${C}' and due_notified_at is null`)).rows[0].n;
+      must(unstamped === 0, `expected both checks stamped, ${unstamped} left`);
+      // The notice names who to tell: the conversation's assigned agent when no resolution recorded one.
+      const who = (await c.query(`select payload->>'captured_by_agent_id' a from events where company_id = '${C}' and payload->>'check_id' = '${K1}'`)).rows[0].a;
+      must(who === null, `a check with no resolution or assignee should name nobody, got ${who}`);
+    })
+  );
+
   // ── CLAIM — an agent stops when its owner is removed, on their own deals too (0528) ───────────────────────────
   results.push(
     await claim(c, "0528: rss_agent_can_see is true for an active owner on their own deal and false once they are removed", async () => {

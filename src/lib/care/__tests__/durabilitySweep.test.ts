@@ -49,6 +49,8 @@ describe("sweepDurabilityChecks — §3.5 due-check sweep", () => {
     ).toBe(true);
     // Only due-but-unchecked rows.
     expect(calls.some(([m, a]) => m === "is" && a[0] === "checked_at" && a[1] === null)).toBe(true);
+    // 0529: a check already notified is done for the sweep — else the oldest 500 unanswered ones block it forever.
+    expect(calls.some(([m, a]) => m === "is" && a[0] === "due_notified_at" && a[1] === null)).toBe(true);
     expect(calls.some(([m, a]) => m === "lte" && a[0] === "scheduled_for")).toBe(true);
     // Emits the dedup'd due-event per check, by id.
     const rpcCalls = calls.filter(([m]) => m === "rpc");
@@ -71,9 +73,13 @@ describe("sweepDurabilityChecks — §3.5 due-check sweep", () => {
       ) as never
     );
 
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const res = await sweepDurabilityChecks();
     expect(res.scanned).toBe(2);
     expect(res.emittedAttempts).toBe(1);
+    // ...and the failure is counted and logged, not silent (review 2026-12-14).
+    expect(res.failed).toBe(1);
+    expect(err).toHaveBeenCalledWith(expect.stringContaining("emit failed check=k1"));
   });
 
   it("sets bounded=true when the run hits the scan cap (§3.4 honest-bound — a backlog exists)", async () => {
