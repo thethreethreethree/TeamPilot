@@ -542,3 +542,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-AI-47 Pre-meeting email: a deal with a call booked today or later drafts a note that confirms the time and proposes an agenda from its calls, nothing sent | PARTIAL | BUILT (drafted on request; the invite stays the calendar file) | ac3ccebac |
 | C-ENAB-25 Certifications: a rep is certified on a scenario by the first attempt the server recorded as passed, shown to the rep and per rep to the manager | PARTIAL | BUILT (derived from passed attempts; no badge artwork) | 06d9976e6 |
 | C-ACCT-18 Contact notes: a contact page has shared notes (SubjectNotes, subject contact), and a customer erasure blanks a note that names them | MISSING | BUILT earlier (0464) | f7c0ad5a5 |
+| C-DEAL-57 Alerts combining conversation and CRM events: any agent trigger can be limited to deals at chosen stages (migration 0506) | PARTIAL | BUILT (stage condition; no email events) | fe74e984d |
