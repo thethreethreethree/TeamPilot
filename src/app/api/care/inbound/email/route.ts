@@ -266,11 +266,15 @@ export async function POST(req: NextRequest) {
     .flatMap((v) => v.split(/\s+/).map((s) => s.trim()).filter(Boolean));
 
   let conversationId: string | null = null;
-  if (threadIdCandidates.length > 0) {
+  // Only the conversation's own customer threads into it (review 2026-12-14): matching on the headers alone let anyone
+  // who knew a Message-ID (a CC'd party, a forwarded mail) write into that customer's conversation and reopen it.
+  // Anyone else starts a conversation of their own.
+  if (threadIdCandidates.length > 0 && customerId) {
     const { data: threadHit } = await admin
       .from("support_conversations")
       .select("id, status")
       .eq("company_id", tenant.company_id)
+      .eq("customer_id", customerId)
       .in("external_thread_id", threadIdCandidates)
       .order("created_at", { ascending: false })
       .limit(1)

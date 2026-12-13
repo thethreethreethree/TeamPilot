@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { getCareConversationByToken } from "@/lib/data/care";
+import { getCareTenantConfigByCompanyId } from "@/lib/care/config";
 import { transcribeSpeech } from "@/lib/care/voice/elevenlabs";
 
 /**
@@ -57,6 +58,15 @@ export async function POST(req: NextRequest) {
       { error: "Conversation not found." },
       { status: 404 }
     );
+  }
+  // The same gates as sending a message (review 2026-12-14): a closed chat or a paused tenant takes no more input,
+  // so it must not keep buying transcriptions on the tenant's meter either.
+  if (conversation.status === "closed") {
+    return NextResponse.json({ error: "This conversation has been closed. Open a new one if you have another question." }, { status: 410 });
+  }
+  const tenant = conversation.companyId ? await getCareTenantConfigByCompanyId(conversation.companyId) : null;
+  if (tenant && !tenant.active) {
+    return NextResponse.json({ error: "Support is temporarily paused. We'll be back soon.", reason: "tenant_inactive" }, { status: 410 });
   }
 
   // Read audio blob from body. Browsers send arbitrary mime
