@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
-import { CitedAnswer, type Citation } from "@/components/sales-coach/CitedAnswer";
+import { CitedAnswer, citedPlainText, type Citation } from "@/components/sales-coach/CitedAnswer";
+import { CopyAnswer } from "@/components/sales-coach/CopyAnswer";
 
 /**
  * Ask the coach about a set of calls (revenue Phase 5; Gong Ask Anything on a deal or account, #14). The same Ask Coach
@@ -21,7 +22,23 @@ import { CitedAnswer, type Citation } from "@/components/sales-coach/CitedAnswer
  * server says the record wasn't included (it isn't open to this person), the answer says so. `accountId` (R25b): the
  * same with the account's record. Pass one or the other.
  */
-export function AskCalls({ title, calls, starters = [], onDemand = false, dealId, accountId }: { title: string; calls: Array<{ sessionId: string; label: string | null }>; starters?: string[]; onDemand?: boolean; dealId?: string; accountId?: string }) {
+/**
+ * `at` (C-AI-40, Gong Ask Anything's time window): when the calls carry their start time, a "Calls from" choice narrows
+ * the question to the last 30 days, 90 days or 12 months. A call without a time is left out of a window, never guessed in.
+ */
+export const ASK_WINDOWS = [
+  { days: 0, label: "All time" },
+  { days: 30, label: "Last 30 days" },
+  { days: 90, label: "Last 90 days" },
+  { days: 365, label: "Last 12 months" },
+] as const;
+export function inWindow<T extends { at?: string | null }>(calls: T[], days: number, now = Date.now()): T[] {
+  if (!days) return calls;
+  const from = now - days * 86_400_000;
+  return calls.filter((c) => !!c.at && Date.parse(c.at) >= from);
+}
+
+export function AskCalls({ title, calls, starters = [], onDemand = false, dealId, accountId }: { title: string; calls: Array<{ sessionId: string; label: string | null; at?: string | null }>; starters?: string[]; onDemand?: boolean; dealId?: string; accountId?: string }) {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<{ text: string; citations: Citation[]; recordLeftOut?: boolean } | null>(null);
@@ -39,14 +56,17 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       .catch(() => {});
     return () => { live = false; };
   }, [onDemand]);
-  const unique = [...new Map(calls.map((c) => [c.sessionId, c])).values()];
+  const [win, setWin] = useState<number>(0);
+  const all = [...new Map(calls.map((c) => [c.sessionId, c])).values()];
+  const dated = all.some((c) => !!c.at);
+  const unique = inWindow(all, dated ? win : 0);
   const asked = unique.slice(0, 10);
   // Engage plan E18: past 10 calls, the question can read up to 50 of them, 10 at a time, combined.
   const [deep, setDeep] = useState(false);
   const deepCalls = unique.slice(0, 50);
-  if (asked.length === 0) return null;
+  if (all.length === 0) return null;
   const ask = async (question: string, agentId?: string) => {
-    if (!agentId && question.trim().length < 3) return;
+    if (asked.length === 0 || (!agentId && question.trim().length < 3)) return;
     setBusy(true);
     setErr(null);
     setAnswer(null);
@@ -87,15 +107,24 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
         <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={2000} placeholder="e.g. What did they say about budget?" className="mt-1 w-full rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary" />
       </label>
       <div className="mt-1 flex flex-wrap items-center gap-1.5">
-        <button type="submit" disabled={busy || q.trim().length < 3} className="rounded-lg border border-default px-3 py-1 text-xs text-secondary hover:text-primary disabled:opacity-50">
+        <button type="submit" disabled={busy || asked.length === 0 || q.trim().length < 3} className="rounded-lg border border-default px-3 py-1 text-xs text-secondary hover:text-primary disabled:opacity-50">
           {busy ? "Asking…" : "Ask"}
         </button>
         {starters.map((s) => (
-          <button key={s} type="button" disabled={busy} onClick={() => { setQ(s); void ask(s); }} className="rounded-full border border-default px-2 py-0.5 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
+          <button key={s} type="button" disabled={busy || asked.length === 0} onClick={() => { setQ(s); void ask(s); }} className="rounded-full border border-default px-2 py-0.5 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
             {s}
           </button>
         ))}
       </div>
+      {dated && (
+        <label className="mt-1 flex items-center gap-1 text-[11px] text-secondary">
+          Calls from
+          <select value={win} disabled={busy} onChange={(e) => { setWin(Number(e.currentTarget.value)); setAnswer(null); setLastAsk(null); setErr(null); setDeep(false); }} className="rounded border border-default bg-surface px-1 py-0.5 text-[11px] text-primary">
+            {ASK_WINDOWS.map((w) => <option key={w.days} value={w.days}>{w.label}</option>)}
+          </select>
+          {asked.length === 0 && <span className="text-amber-700 dark:text-amber-300">No calls in that time — pick a longer one.</span>}
+        </label>
+      )}
       {unique.length > 10 && (
         <label className="mt-1 flex items-center gap-1 text-[11px] text-secondary">
           <input type="checkbox" checked={deep} disabled={busy} onChange={(e) => setDeep(e.currentTarget.checked)} />
@@ -116,6 +145,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       {answer && ranAgent && <p className="mt-1 text-[11px] text-muted">{ranAgent} · not saved</p>}
       {answer?.recordLeftOut && <p className="mt-1 text-[11px] text-muted">From the calls only: this {dealId ? "deal" : "account"}&apos;s record isn&apos;t open to you.</p>}
       {answer && <CitedAnswer text={answer.text} citations={answer.citations} labelFor={(c) => unique.find((x) => x.sessionId === c.sessionId)?.label ?? "call"} /* a deep answer cites calls past the newest 10 */ />}
+      {answer && <CopyAnswer text={citedPlainText(answer.text, answer.citations, (c) => unique.find((x) => x.sessionId === c.sessionId)?.label ?? undefined)} />}
       {answer && lastAsk && !ranAgent && <SaveAsDocument key={lastAsk.text} ask={lastAsk} />}
     </form>
   );

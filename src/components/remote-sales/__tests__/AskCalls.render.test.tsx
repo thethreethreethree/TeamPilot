@@ -137,4 +137,39 @@ describe("AskCalls — save as document (Phase 22b)", () => {
     expect(bodies[0]).toMatchObject({ accountId: "a1" });
     expect(bodies[0]!.prospectId).toBeUndefined();
   });
+  it("C-AI-40: dated calls get a Calls from window that narrows what is asked; an empty window says so and asks nothing", async () => {
+    const day = 86_400_000;
+    const dated = [
+      { sessionId: "new", label: "Recent", at: new Date(Date.now() - 5 * day).toISOString() },
+      { sessionId: "old", label: "Old", at: new Date(Date.now() - 200 * day).toISOString() },
+      { sessionId: "none", label: "Undated", at: null },
+    ];
+    const bodies: Array<{ sessionIds: string[] }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => (bodies.push(JSON.parse(String(init!.body))), new Response(JSON.stringify({ answer: "Fine.", citations: [] })))));
+    render(<AskCalls title="Ask" calls={dated} starters={["Go?"]} />);
+    expect(screen.getByText(/\(3 calls\)/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Calls from/), { target: { value: "30" } });
+    expect(screen.getByText(/\(1 call\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Go?" }));
+    await screen.findByText(/Fine\./);
+    expect(bodies[0]!.sessionIds).toEqual(["new"]);
+    cleanup();
+    render(<AskCalls title="Ask" calls={[dated[1]!]} starters={["Go?"]} />);
+    fireEvent.change(screen.getByLabelText(/Calls from/), { target: { value: "30" } });
+    expect(screen.getByText(/No calls in that time/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Go?" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("C-AI-40: undated calls get no window choice", () => {
+    render(<AskCalls title="Ask" calls={calls.slice(0, 2)} />);
+    expect(screen.queryByLabelText(/Calls from/)).toBeNull();
+  });
+  it("C-AI-61: an answer can be copied with its cited calls as labels and times", async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ answer: "Budget is March [1].", citations: [{ ref: 1, sessionId: "s0", seq: 3, atMs: 65000 }] }))));
+    render(<AskCalls title="Ask" calls={calls.slice(0, 2)} starters={["Go?"]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Go?" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Copy answer" }));
+    expect(writeText).toHaveBeenCalledWith("Budget is March (Call 0, 1:05).");
+  });
 });

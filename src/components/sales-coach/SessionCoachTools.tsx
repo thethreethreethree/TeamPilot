@@ -10,7 +10,8 @@ import {
   Loader2,
 } from "lucide-react";
 import { LoadingButton } from "@/components/sales-coach/ui/LoadingButton";
-import { CitedAnswer, type Citation } from "@/components/sales-coach/CitedAnswer";
+import { CitedAnswer, citedPlainText, type Citation } from "@/components/sales-coach/CitedAnswer";
+import { CopyAnswer } from "@/components/sales-coach/CopyAnswer";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { ExpertOnly } from "@/components/experience/ExpertOnly";
 import {
@@ -565,7 +566,10 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
         t.role === "user" ? (
           <p key={i} className="text-xs font-semibold text-primary">You: {t.content}</p>
         ) : (
-          <CitedAnswer key={i} text={t.content} citations={t.citations} onSeek={onSeek} />
+          <div key={i}>
+            <CitedAnswer text={t.content} citations={t.citations} onSeek={onSeek} />
+            <CopyAnswer text={citedPlainText(t.content, t.citations)} />
+          </div>
         )
       )}
     </div>

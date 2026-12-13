@@ -144,7 +144,7 @@ export function RemoteAccount({ id }: { id: string }) {
 
       <AskCalls
         title="Ask about this account"
-        calls={d.timeline.filter((i): i is Extract<Item, { kind: "call" }> => i.kind === "call").map((i) => ({ sessionId: i.sessionId, label: `${day(i.at)}${i.label ? ` · ${i.label}` : ""}` }))}
+        calls={d.timeline.filter((i): i is Extract<Item, { kind: "call" }> => i.kind === "call").map((i) => ({ sessionId: i.sessionId, label: `${day(i.at)}${i.label ? ` · ${i.label}` : ""}`, at: i.at }))}
         starters={["What does this account care about most?", "What objections keep coming up?", "Who are the people we talk to, and what do they want?"]}
         accountId={id}
         onDemand

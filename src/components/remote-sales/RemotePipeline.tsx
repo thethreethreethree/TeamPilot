@@ -1,5 +1,6 @@
 "use client";
 
+import { CopyAnswer, namedPlainText } from "@/components/sales-coach/CopyAnswer";
 import { QuarterTarget } from "./QuarterTarget";
 import type { Attendance } from "@/lib/coach/remote/revenue/dealAttendance";
 import { DealOdds } from "./DealOdds";
@@ -1012,7 +1013,7 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
           />
           <AskCalls
             title="Ask about this deal"
-            calls={d.calls.map((c) => ({ sessionId: c.id, label: `${shortDate(c.startedAt)}${c.label ? ` · ${c.label}` : ""}` }))}
+            calls={d.calls.map((c) => ({ sessionId: c.id, label: `${shortDate(c.startedAt)}${c.label ? ` · ${c.label}` : ""}`, at: c.startedAt }))}
             starters={["What's blocking this deal?", "Who decides, and what do they care about?", "What did we promise to do?"]}
             onDemand
             dealId={p.id}
@@ -1137,6 +1138,7 @@ export function AskPipeline({ scope, onOpen, initial }: { scope: string; onOpen:
             <li key={i} className="space-y-1">
               <p className="text-xs font-semibold text-primary">{t.question}</p>
               <p className="whitespace-pre-wrap text-xs leading-relaxed text-primary">{answerParts(t)}</p>
+              <CopyAnswer text={namedPlainText(t.answer, "P", t.citations)} />
             </li>
           ))}
         </ol>

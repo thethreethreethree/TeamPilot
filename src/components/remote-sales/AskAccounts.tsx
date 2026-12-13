@@ -1,5 +1,6 @@
 "use client";
 
+import { CopyAnswer, namedPlainText } from "@/components/sales-coach/CopyAnswer";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
@@ -78,6 +79,7 @@ export function AskAccounts({ scope, ids }: { scope: "mine" | "team"; ids?: stri
             <li key={i} className="space-y-1">
               <p className="text-xs font-semibold text-primary">{t.question}</p>
               <p className="whitespace-pre-wrap text-xs leading-relaxed text-primary">{parts(t)}</p>
+              <CopyAnswer text={namedPlainText(t.answer, "A", t.citations)} />
             </li>
           ))}
         </ol>
