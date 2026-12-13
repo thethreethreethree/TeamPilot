@@ -1,6 +1,7 @@
 "use client";
 
 import { SuggestedForecast } from "./SuggestedForecast";
+import { ForecastScenarios } from "./ForecastScenarios";
 import { PathToTarget } from "./PathToTarget";
 import { KeyDeals } from "./KeyDeals";
 import { forecastAlerts, type ForecastAlert } from "@/lib/coach/remote/revenue/forecastAlerts";
@@ -345,6 +346,13 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
         period={period}
         judge={judge}
         who={[...(rows.includes(data.viewerId) ? [{ label: "You", userId: data.viewerId }] : []), ...(rows.length > 1 ? [{ label: teamView ? "Team" : "Everyone shown" }] : [])]}
+      />
+      {/* C-FCST-12: Low (Commit only), High (plus Best case) and a typed what-if, for you and the team — nothing stored. */}
+      <ForecastScenarios
+        deals={deals}
+        categories={data.categories ?? {}}
+        period={period}
+        who={[...(rows.includes(data.viewerId) ? [{ label: "You", userId: data.viewerId, target: target(data.viewerId) }] : []), ...(team ? [{ label: teamView ? "Team" : "Everyone shown", target: teamCoverTarget }] : [])]}
       />
       </>)}
       <div className="flex justify-end">

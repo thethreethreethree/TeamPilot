@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
 import { ForecastBoard } from "../ForecastBoard";
 
 /** The forecast board (0376): rows, the team roll-up with how many submitted, and a failed read said as one. */
@@ -23,9 +23,9 @@ describe("ForecastBoard", () => {
     render(<ForecastBoard deals={deals} people={["me", "r2"]} isManager nameOf={(id) => (id === "r2" ? "Sam" : null)} today="2026-11-27" />);
     expect((await screen.findAllByText("You")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Sam").length).toBeGreaterThan(0);
-    expect(screen.getByText("Team")).toBeTruthy();
+    expect(within(screen.getAllByRole("table")[0]!).getByText("Team")).toBeTruthy(); // the scenarios table names Team too
     expect(screen.getAllByText("1 of 2 submitted").length).toBeGreaterThan(0);
-    expect(screen.getByText("50% of target")).toBeTruthy();
+    expect(within(screen.getAllByRole("table")[0]!).getByText("50% of target")).toBeTruthy();
     // C-FCST-26: this quarter so far joins the attainment heat map — 1000 of 2000 is the 50–79% band; Sam has no target, so no band.
     const cell = screen.getByText("50%").closest("td")!;
     expect(cell.getAttribute("data-heat")).toBe("1");
@@ -119,7 +119,7 @@ describe("ForecastBoard", () => {
   it("with one rep picked (not the whole team), the team row shows no team target and offers none (review)", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ period: "2026-Q4", viewerId: "me", submissions: [], targets: [{ userId: "me", period: "2026-Q4", amount: 4000, team: true }] }))));
     render(<ForecastBoard deals={deals} people={["r2"]} isManager nameOf={(id) => (id === "r2" ? "Sam" : null)} today="2026-11-27" teamView={false} />);
-    await screen.findByText("Team");
+    await screen.findAllByText("Team");
     expect(screen.queryByText(/of team target/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Set team target|4,000/ })).toBeNull();
   });
@@ -173,6 +173,7 @@ describe("ForecastBoard roll-up by region and product line (0463, C-FCST-05)", (
     fireEvent.click(screen.getByRole("button", { name: "Product line" }));
     expect(screen.getByText(/No deal here has a product line yet/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Person" }));
-    expect(await screen.findByText("Team")).toBeTruthy();
+    await screen.findAllByText("Team");
+    expect(within(screen.getAllByRole("table")[0]!).getByText("Team")).toBeTruthy();
   });
 });
