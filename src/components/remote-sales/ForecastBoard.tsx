@@ -1,5 +1,6 @@
 "use client";
 
+import { SuggestedForecast } from "./SuggestedForecast";
 import { RenewalForecastPanel } from "./RenewalForecastPanel";
 import { commitPattern, patternWords, quarterCalls } from "@/lib/coach/remote/revenue/commitPattern";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -320,6 +321,14 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
         </table>
         {outsideWon > 0 && <p className="mt-1 text-[10px] text-muted">{money(outsideWon)} of Closed won here is credited by deal splits to people not on this board.</p>}
       </div>
+      {/* C-FCST-21: what the deals suggest, from the team's own closed-deal odds — for you, and the team when it's shown. */}
+      <SuggestedForecast
+        deals={deals}
+        categories={data.categories ?? {}}
+        period={period}
+        judge={judge}
+        who={[...(rows.includes(data.viewerId) ? [{ label: "You", userId: data.viewerId }] : []), ...(rows.length > 1 ? [{ label: teamView ? "Team" : "Everyone shown" }] : [])]}
+      />
       </>)}
       <div className="flex justify-end">
         <button

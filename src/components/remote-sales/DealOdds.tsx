@@ -9,7 +9,8 @@ import { oddsFor, oddsSentence, type OddsTable } from "@/lib/coach/remote/revenu
  * many were won. Said as "not enough history yet" until there is enough — never a made-up score.
  */
 let cached: Promise<OddsTable> | null = null;
-const loadTable = () =>
+/** The team's odds table, read once per page and shared (the forecast's suggestion reads the same one, C-FCST-21). */
+export const loadTable = () =>
   (cached ??= fetch("/api/coach/remote/deal-odds", { cache: "no-store" }).then(async (r) => {
     if (!r.ok) throw new Error(String(r.status));
     return ((await r.json()) as { table: OddsTable }).table;
