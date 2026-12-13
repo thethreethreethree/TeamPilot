@@ -134,7 +134,7 @@ describe("accountRecordText (R25b)", () => {
       account: { name: "Acme" },
       deals,
       timeline: [
-        { kind: "call", at: "2026-12-05T00:00:00Z", sessionId: "s1", label: null, channel: null, dealId: "d1" },
+        { kind: "call", at: "2026-12-05T00:00:00Z", sessionId: "s1", label: null, channel: null, dealId: "d1", contactIds: [] },
         { kind: "deal", at: "2026-12-02T10:00:00Z", dealId: "d1", what: "close_date", value: { date: "2027-01-20" } },
         { kind: "activity", at: "2026-11-29T09:00:00Z", dealId: "d1", what: "email_sent", source: "HubSpot" },
         { kind: "task", at: "2026-11-28T09:00:00Z", dealId: "d2", taskId: "t1", title: "Send contract", done: true },
@@ -156,7 +156,7 @@ describe("accountRecordText (R25b)", () => {
     expect(t).toContain("newest first:\n- none");
   });
   it("calls don't use up the 80-item record window (they are in the transcripts already)", () => {
-    const callItems = Array.from({ length: 90 }, (_, i) => ({ kind: "call" as const, at: `2026-12-05T00:${String(i % 60).padStart(2, "0")}:00Z`, sessionId: `s${i}`, label: null, channel: null, dealId: "d1" }));
+    const callItems = Array.from({ length: 90 }, (_, i) => ({ kind: "call" as const, at: `2026-12-05T00:${String(i % 60).padStart(2, "0")}:00Z`, sessionId: `s${i}`, label: null, channel: null, dealId: "d1", contactIds: [] }));
     const t = accountRecordText({ account: { name: "Acme" }, deals, timeline: [...callItems, { kind: "deal", at: "2026-11-01T00:00:00Z", dealId: "d1", what: "stage", value: { status: "open", label: "Proposal" } }] });
     expect(t).toContain("- 2026-11-01: Denver backup: stage set to Proposal (open)");
   });

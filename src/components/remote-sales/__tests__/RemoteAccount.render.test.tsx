@@ -56,3 +56,35 @@ describe("RemoteAccount — on-demand agents (residual engage-e9)", () => {
     expect(posts).toEqual([{ run: "g1", sessionIds: ["s1"] }]);
   });
 });
+
+describe("RemoteAccount — timeline by person and date (C-ACCT-17)", () => {
+  it("a person keeps only the calls they were on and says why the rest is hidden; dates narrow by day", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      account: { id: "a1", name: "Acme" },
+      deals: [{ id: "d1", name: "Renewal", status: "open", stage_label: "Demo", amount: 1200, close_date: null, last_call_at: null, next_call_date: null }],
+      contacts: [{ id: "c1", name: "Dana", title: "VP Sales", rank: "vp" }, { id: "c2", name: "Lee", title: null, rank: "individual" }],
+      timeline: [
+        { kind: "call", at: "2026-11-20T12:00:00Z", sessionId: "s1", label: "Discovery", channel: "phone", dealId: "d1", contactIds: ["c1"] },
+        { kind: "call", at: "2026-11-10T12:00:00Z", sessionId: "s2", label: "Pricing", channel: "phone", dealId: "d1", contactIds: [] },
+        { kind: "deal", at: "2026-11-19T12:00:00Z", dealId: "d1", what: "stage", value: { status: "open", label: "Demo" } },
+      ],
+    }))));
+    render(<RemoteAccount id="a1" />);
+    await screen.findByText("Acme");
+    const { fireEvent } = await import("@testing-library/react");
+    const who = screen.getByLabelText("Which person") as HTMLSelectElement;
+    expect([...who.options].map((o) => o.text)).toEqual(["Everyone", "Dana"]); // Lee was on no call
+    fireEvent.change(who, { target: { value: "c1" } });
+    expect(screen.getByText(/Discovery/)).toBeTruthy();
+    expect(screen.queryByText(/Pricing/)).toBeNull();
+    expect(screen.queryByText(/stage Open/)).toBeNull();
+    expect(screen.getByText(/not tied to one person/)).toBeTruthy();
+    fireEvent.change(who, { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2026-11-15" } });
+    expect(screen.queryByText(/Pricing/)).toBeNull();
+    expect(screen.getByText(/stage Open/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2026-11-19" } });
+    expect(screen.queryByText(/Discovery/)).toBeNull();
+    expect(screen.getByText(/stage Open/)).toBeTruthy();
+  });
+});

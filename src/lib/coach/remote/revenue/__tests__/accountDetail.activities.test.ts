@@ -6,7 +6,7 @@ import { AccountReadError, accountDetail } from "../accounts";
  * timeline at the time it happened, with its deal, kind and tool, in order with calls; only this account's deals are
  * asked for; a failed read of them throws — never a timeline quietly missing them.
  */
-const fake = (opts: { actsFail?: boolean; acts?: unknown[]; tasks?: unknown[]; links?: unknown[] } = {}) => {
+const fake = (opts: { actsFail?: boolean; acts?: unknown[]; tasks?: unknown[]; links?: unknown[]; people?: unknown[] } = {}) => {
   const ins: Array<[string, string, unknown]> = [];
   const data: Record<string, unknown> = {
     accounts_current: { id: "a1", name: "Acme", created_at: "2026-11-01T00:00:00Z" },
@@ -16,6 +16,7 @@ const fake = (opts: { actsFail?: boolean; acts?: unknown[]; tasks?: unknown[]; l
     remote_prospect_events: [],
     remote_prospect_tasks: opts.links ?? [],
     tasks: opts.tasks ?? [],
+    call_contacts_current: opts.people ?? [],
     coaching_sessions: [{ id: "s1", client_label: null, context: "phone", started_at: "2026-12-02T10:00:00Z" }],
     deal_activities: opts.acts ?? [
       { prospect_id: "d2", kind: "email_received", occurred_at: "2026-12-03T09:00:00Z", source: "HubSpot" },
@@ -40,6 +41,14 @@ describe("account timeline · activities", () => {
     expect(r!.timeline.map((i) => i.kind)).toEqual(["activity", "call", "activity"]);
     expect(r!.timeline[0]).toEqual({ kind: "activity", at: "2026-12-03T09:00:00Z", dealId: "d2", what: "email_received", source: "HubSpot" });
     expect(ins).toContainEqual(["deal_activities", "prospect_id", ["d1", "d2"]]);
+  });
+  it("C-ACCT-17: each call carries the people linked to it, read only for this account's calls", async () => {
+    const { db, ins } = fake({ people: [{ contact_id: "c1", session_id: "s1" }, { contact_id: "c2", session_id: "s1" }] });
+    const r = await accountDetail(db, "a1");
+    expect(r!.timeline.find((i) => i.kind === "call")).toMatchObject({ sessionId: "s1", contactIds: ["c1", "c2"] });
+    expect(ins).toContainEqual(["call_contacts_current", "session_id", ["s1"]]);
+    const none = await accountDetail(fake().db, "a1");
+    expect(none!.timeline.find((i) => i.kind === "call")).toMatchObject({ contactIds: [] });
   });
   it("a failed read of them throws", async () => {
     const { db } = fake({ actsFail: true });

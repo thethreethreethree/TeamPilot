@@ -18,7 +18,7 @@ import { activityWord } from "@/lib/coach/remote/dealActivities";
 type Deal = { id: string; name: string | null; status: string; stage_label: string | null; amount: number | null; close_date: string | null; last_call_at: string | null; next_call_date: string | null };
 type Contact = { id: string; name: string; title: string | null; rank: string; /** 0465: optOut.ts's verdict; null = unchecked. */ doNotContact?: boolean | null };
 type Item =
-  | { kind: "call"; at: string; sessionId: string; label: string | null; channel: string | null; dealId: string | null }
+  | { kind: "call"; at: string; sessionId: string; label: string | null; channel: string | null; dealId: string | null; contactIds?: string[] }
   | { kind: "deal"; at: string; dealId: string; what: string; value: Record<string, unknown> }
   | { kind: "task"; at: string; dealId: string; taskId: string; title: string; done: boolean }
   | { kind: "activity"; at: string; dealId: string; what: string; source: string };
@@ -37,6 +37,26 @@ function describe(i: Extract<Item, { kind: "deal" }>, dealName: string): string 
   return `${dealName}: next call ${v.date ? day(String(v.date)) : "cleared"}`;
 }
 
+/**
+ * The timeline items a set of filters keeps (pure). A person keeps only the calls they were linked to — the other
+ * kinds aren't tied to one person. Dates are whole days in the viewer's own calendar, inclusive at both ends.
+ */
+export function filterTimeline(items: Item[], f: { kind: "all" | Item["kind"]; onlyDeal: string; person: string; fromDay: string; toDay: string }): Item[] {
+  const localDay = (iso: string) => {
+    const t = new Date(iso);
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+  };
+  return items.filter((i) => {
+    if (f.kind !== "all" && i.kind !== f.kind) return false;
+    if (f.onlyDeal && i.dealId !== f.onlyDeal) return false;
+    if (f.person && !(i.kind === "call" && (i.contactIds ?? []).includes(f.person))) return false;
+    const dd = localDay(i.at);
+    if (f.fromDay && dd < f.fromDay) return false;
+    if (f.toDay && dd > f.toDay) return false;
+    return true;
+  });
+}
+
 export function RemoteAccount({ id }: { id: string }) {
   const [d, setD] = useState<Data | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "missing" | "failed">("loading");
@@ -47,6 +67,10 @@ export function RemoteAccount({ id }: { id: string }) {
   // Timeline filters (revenue Phase 12a; Gong F21.2): what kind, and which deal.
   const [kind, setKind] = useState<"all" | "call" | "deal" | "task" | "activity">("all");
   const [onlyDeal, setOnlyDeal] = useState<string>("");
+  // C-ACCT-17 (Gong: "filter interactions by specific people"): only the calls a person was on, and a date range.
+  const [person, setPerson] = useState<string>("");
+  const [fromDay, setFromDay] = useState("");
+  const [toDay, setToDay] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -77,7 +101,10 @@ export function RemoteAccount({ id }: { id: string }) {
   if (state === "failed" || !d) return <p className="text-xs text-secondary">Couldn&apos;t load this account. Refresh to try again.</p>;
 
   const dealName = new Map(d.deals.map((x) => [x.id, x.name ?? "A deal"]));
-  const shownTimeline = d.timeline.filter((i) => (kind === "all" || i.kind === kind) && (!onlyDeal || i.dealId === onlyDeal));
+  const shownTimeline = filterTimeline(d.timeline, { kind, onlyDeal, person, fromDay, toDay });
+  // People to filter by: this account's contacts who were on at least one call in the timeline.
+  const onCalls = new Set(d.timeline.flatMap((i) => (i.kind === "call" ? i.contactIds ?? [] : [])));
+  const callPeople = d.contacts.filter((c) => onCalls.has(c.id));
   const open = d.deals.filter((x) => x.status === "open");
   const totals = { open: open.length, openAmount: open.reduce((s, x) => s + Number(x.amount ?? 0), 0), won: d.deals.filter((x) => x.status === "won").length, lost: d.deals.filter((x) => x.status === "lost").length };
 
@@ -131,6 +158,14 @@ export function RemoteAccount({ id }: { id: string }) {
                 {([["all", "All"], ["call", "Calls"], ["activity", "Emails & messages"], ["deal", "Deal changes"], ["task", "To-dos"]] as const).map(([k, w]) => (
                   <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`rounded-full border px-2 py-0.5 ${kind === k ? "border-brand text-primary" : "border-default text-secondary hover:text-primary"}`}>{w}</button>
                 ))}
+                {callPeople.length > 0 && (
+                  <select value={person} onChange={(e) => setPerson(e.currentTarget.value)} aria-label="Which person" title="Only the calls this person was on" className="rounded-lg border border-default bg-base px-1.5 py-0.5 text-primary">
+                    <option value="">Everyone</option>
+                    {callPeople.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                )}
+                <input type="date" value={fromDay} max={toDay || undefined} onChange={(e) => setFromDay(e.currentTarget.value)} aria-label="From date" className="rounded-lg border border-default bg-base px-1.5 py-0.5 text-primary" />
+                <input type="date" value={toDay} min={fromDay || undefined} onChange={(e) => setToDay(e.currentTarget.value)} aria-label="To date" className="rounded-lg border border-default bg-base px-1.5 py-0.5 text-primary" />
                 {d.deals.length > 1 && (
                   <select value={onlyDeal} onChange={(e) => setOnlyDeal(e.currentTarget.value)} aria-label="Which deal" className="rounded-lg border border-default bg-base px-1.5 py-0.5 text-primary">
                     <option value="">Every deal</option>
@@ -144,7 +179,9 @@ export function RemoteAccount({ id }: { id: string }) {
             <p className="mt-2 text-xs text-secondary">Nothing yet. Link calls to this account&apos;s deals (open a call, then “Add to pipeline”) and they&apos;ll appear here.</p>
           ) : (
             <ol className="mt-2 space-y-2">
-              {shownTimeline.length === 0 && <li className="text-xs text-secondary">Nothing of that kind{onlyDeal ? " on this deal" : ""}.</li>}
+              {shownTimeline.length === 0 && <li className="text-xs text-secondary">Nothing matches{onlyDeal ? " on this deal" : ""}{person ? " with this person" : ""}{fromDay || toDay ? " in these dates" : ""}.</li>}
+              {(fromDay || toDay) && d.timeline.length >= 300 && <li className="text-[11px] text-muted">The timeline holds this account&apos;s newest 300 items, so older dates may be missing here. Search calls above to reach further back.</li>}
+              {person && shownTimeline.length > 0 && <li className="text-[11px] text-muted">Calls this person was on. Emails, deal changes and to-dos are not tied to one person, so they are hidden.</li>}
               {shownTimeline.map((i, n) => (
                 <li key={`${i.kind}-${n}`} className="flex gap-2 text-xs">
                   <span className="mt-0.5 text-muted" aria-hidden>

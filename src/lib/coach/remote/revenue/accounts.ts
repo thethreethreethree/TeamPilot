@@ -125,7 +125,7 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
 }
 
 export type TimelineItem =
-  | { kind: "call"; at: string; sessionId: string; label: string | null; channel: string | null; dealId: string | null }
+  | { kind: "call"; at: string; sessionId: string; label: string | null; channel: string | null; dealId: string | null; contactIds: string[] }
   | { kind: "deal"; at: string; dealId: string; what: string; value: unknown }
   | { kind: "task"; at: string; dealId: string; taskId: string; title: string; done: boolean }
   | { kind: "activity"; at: string; dealId: string; what: string; source: string };
@@ -166,8 +166,9 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
     // measured on production — and the account page failed for an account with that many calls).
     let sessRows: Array<{ id: string; client_label: string | null; context: string | null; started_at: string }>;
     let taskData: Array<Record<string, unknown>>;
+    let onCall: Array<{ contact_id: string; session_id: string }>;
     try {
-      [sessRows, taskData] = await Promise.all([
+      [sessRows, taskData, onCall] = await Promise.all([
         fetchAllPagedIn<{ id: string; client_label: string | null; context: string | null; started_at: string }>(
           sessionIds,
           (chunk, from, to) => db.from("coaching_sessions").select("id, client_label, context, started_at").in("id", chunk).order("id").range(from, to),
@@ -178,12 +179,20 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
           (chunk, from, to) => db.from("tasks").select("id, title, status, created_at").in("id", chunk).is("deleted_at", null).order("id").range(from, to),
           { label: "account tasks" },
         ),
+        // C-ACCT-17: who was on each call (the people someone linked to it), so the timeline can be filtered by person.
+        fetchAllPagedIn<{ contact_id: string; session_id: string }>(
+          sessionIds,
+          (chunk, from, to) => db.from("call_contacts_current").select("contact_id, session_id").eq("linked", true).in("session_id", chunk).order("contact_id").order("session_id").range(from, to),
+          { label: "account call people" },
+        ),
       ]);
     } catch (e) {
       throw new AccountReadError(`timeline detail: ${e instanceof Error ? e.message : String(e)}`);
     }
+    const peopleOf = new Map<string, string[]>();
+    for (const l of onCall) peopleOf.set(String(l.session_id), [...(peopleOf.get(String(l.session_id)) ?? []), String(l.contact_id)]);
     for (const s of sessRows) {
-      timeline.push({ kind: "call", at: s.started_at, sessionId: s.id, label: s.client_label, channel: s.context, dealId: dealOfCall.get(s.id) ?? null });
+      timeline.push({ kind: "call", at: s.started_at, sessionId: s.id, label: s.client_label, channel: s.context, dealId: dealOfCall.get(s.id) ?? null, contactIds: peopleOf.get(s.id) ?? [] });
     }
     for (const e of (evs.data ?? []) as Array<{ prospect_id: string; kind: string; value: unknown; created_at: string }>) {
       timeline.push({ kind: "deal", at: e.created_at, dealId: e.prospect_id, what: e.kind, value: e.value });
