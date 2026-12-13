@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -121,7 +122,9 @@ export async function POST(req: NextRequest) {
   // call. Only stored for real sessions, not adhoc test transcripts.
   if (review.hasSignal && "sessionId" in body) {
     try {
-      await supabase.from("events").insert({
+      // Written by the server (the caller read the call through their own RLS above): a stored AI verdict is not
+      // something a member's session may hand-make, and migration 0526 refuses this kind from one.
+      await createAdminClient().from("events").insert({
         company_id: companyId,
         actor: auth.user.id,
         kind: "coach.sales_review_generated",

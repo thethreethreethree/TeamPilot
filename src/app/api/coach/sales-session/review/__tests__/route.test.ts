@@ -8,6 +8,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+const adminInsert = vi.fn(async (_row: unknown) => ({ error: null }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: () => ({ insert: adminInsert }) }) }));
 vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: vi.fn(async () => "co1") }));
 vi.mock("@/lib/data/salesCoach", () => ({
   getSession: vi.fn(),
@@ -66,6 +68,21 @@ describe("POST /review", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.review.hasSignal).toBe(true);
+    // Stored by the server, attributed to the caller, about the call they opened.
+    expect(adminInsert).toHaveBeenCalledTimes(1);
+    expect(adminInsert.mock.calls[0]![0]).toMatchObject({
+      company_id: "co1",
+      actor: "rep1",
+      kind: "coach.sales_review_generated",
+      subject: "sales_session:11111111-1111-4111-8111-111111111111",
+    });
+  });
+
+  it("stores nothing when the call is not readable", async () => {
+    setAuth("rep1");
+    (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    await POST(req({ sessionId: "11111111-1111-4111-8111-111111111111" }));
+    expect(adminInsert).not.toHaveBeenCalled();
   });
 });
 

@@ -2957,6 +2957,7 @@ const PAGING_UNIQUE_ALLOWLIST = new Map([
 // Functions that wrap the hide authority, with the file that must keep calling it (checked on every run).
 const HIDE_WRAPPERS = [["briefVerdicts", "src/lib/coach/remote/revenue/briefAccess.ts"]];
 const HIDE_ROUTE_ALLOWLIST = new Map([
+  ["src/app/api/coach/sales-session/review/route.ts", "2026-12-14: the call is opened through the CALLER's client first (getSession: RLS hides a hidden call → 404); the service role then WRITES one review event for that call and reads nothing."],
   ["src/app/api/coach/remote/[id]/consent/route.ts", "2026-12-14: the call is opened through the CALLER's client first (getSession(id, db): RLS hides a hidden call → 404) and only its own rep passes; the service role then WRITES one consent event for that call and reads nothing."],
   ["src/app/api/coach/remote/[id]/stats/route.ts", "2026-12-13: the call is opened through the CALLER's client first (getSession(id, db): RLS hides a hidden call → 404); the service role then reads only that one call's active trims (company-pinned) to pick its silenced copy — never another call."],
   ["src/app/api/coach/remote/themes/route.ts", "Phase 19b (0424): the calls and their lines are read through the CALLER's client (coaching_sessions' rss_not_hidden drops a hidden call; a quote from a call the viewer can't open isn't returned); the service role only writes the analysis and its result."],
