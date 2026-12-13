@@ -32,6 +32,8 @@ export type Trigger =
   | { kind: "call_linked" }
   // 0486 (C-AI-59): a deal is added (right after it is created; once per agent and deal).
   | { kind: "deal_created" }
+  // 0505 (C-CI-85): a manager's comment on one of the deal's calls carries this #tag (no "#", lower case).
+  | { kind: "comment_tagged"; tag: string }
   // 0469 (C-AI-19): a contact joins a deal, optionally only with one role (once per agent, deal and contact).
   | { kind: "contact_added"; role?: ContactRole }
   // 0469 (C-AI-19): the deal's amount or close date changes (each change).
@@ -306,6 +308,53 @@ export async function runAgentsForDealCreated(admin: SupabaseClient, e: { compan
     }
   } catch (err) {
     console.error(`[agents] deal-created trigger failed deal=${e.prospectId}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** The once-per-comment fire key of a comment-tagged run (0505): the comment and the tag. */
+export const commentTagFireKey = (commentId: string, tag: string) => `tag:${commentId}:${tag}`;
+
+/**
+ * 0505 (C-CI-85, Gong's "#SupportTicket creates a ticket"): a manager saved a comment, visible to everyone, on a call —
+ * run the agents whose trigger is that comment's #tag, when the call is on a deal. Once per agent, comment and tag (the
+ * claim, agent_fires 0383, taken right before acting); conditions apply as on every trigger; a call hidden from the
+ * agent's owner never fires their agent (0337, as tracker_heard). Never throws: the comment is saved.
+ */
+export async function runAgentsForCommentTagged(admin: SupabaseClient, e: { companyId: string; sessionId: string; commentId: string; tags: string[] }): Promise<void> {
+  if (!e.tags.length) return;
+  try {
+    const { data: link, error: lErr } = await admin.from("remote_prospect_calls").select("prospect_id").eq("company_id", e.companyId).eq("session_id", e.sessionId).maybeSingle();
+    if (lErr) {
+      console.error(`[agents] deal link read failed session=${e.sessionId}: ${lErr.message}`);
+      return;
+    }
+    if (!link) return;
+    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    if (error) {
+      console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
+      return;
+    }
+    for (const a of (agents ?? []) as AgentRow[]) {
+      if (a.trigger.kind !== "comment_tagged" || !e.tags.includes(a.trigger.tag)) continue;
+      let hidden: Set<string>;
+      try {
+        hidden = await hiddenFrom(admin, [e.sessionId], a.owner_id);
+      } catch {
+        console.error(`[agents] hidden check failed session=${e.sessionId} agent=${a.id}`);
+        continue;
+      }
+      if (hidden.has(e.sessionId)) continue;
+      const fireKey = commentTagFireKey(e.commentId, a.trigger.tag);
+      const claim = async () => {
+        const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: fireKey, company_id: e.companyId });
+        if (!cErr) return true;
+        if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
+        return false;
+      };
+      await runAgent(admin, a, String(link.prospect_id), false, { fireKey, claim, sessionId: e.sessionId });
+    }
+  } catch (err) {
+    console.error(`[agents] comment-tag trigger failed comment=${e.commentId}: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 

@@ -15,6 +15,9 @@ vi.mock("@/lib/coach/recordings/notifyRecording", () => ({
 }));
 vi.mock("@/lib/coach/pitchScore/scoreVisibility", () => ({ visiblePitchIds: vi.fn(async (_a: unknown, _v: string, ids: string[]) => new Set(ids)) }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
+// 0505: the comment's #tags run their agents after the response; here, at once.
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => void fn() }));
+vi.mock("@/lib/coach/remote/engage/agents", () => ({ runAgentsForCommentTagged: vi.fn(async () => undefined) }));
 
 const db = vi.hoisted(() => ({
   scored: false,
@@ -82,6 +85,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
 }));
 
 import { notifyRecordingEvent } from "@/lib/coach/recordings/notifyRecording";
+import { runAgentsForCommentTagged } from "@/lib/coach/remote/engage/agents";
 import { GET, POST } from "../route";
 
 const post = (body: Record<string, unknown>) =>
@@ -129,6 +133,15 @@ describe("POST — a comment on a call with no score (0468)", () => {
     expect((await post({ visibility: "named", mentions: ["m2"] })).status).toBe(200);
     expect(db.rpcs.map((r) => r.fn)).not.toContain("rss_insert_call_comment");
     expect(db.rpcs.find((r) => r.fn === "rss_insert_comment")?.args).toMatchObject({ p_pitch: "p1" });
+  });
+  it("C-CI-85: a #tag in a comment everyone can read runs the agents watching it; a private note never does", async () => {
+    expect((await post({ body: "Customer asked twice #SupportTicket and #pricing" })).status).toBe(200);
+    expect(runAgentsForCommentTagged).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", sessionId: "00000000-0000-4000-8000-000000000001", commentId: "k1", tags: ["supportticket", "pricing"] });
+    vi.mocked(runAgentsForCommentTagged).mockClear();
+    expect((await post({ body: "Note to self #supportticket", visibility: "only_me" })).status).toBe(200);
+    expect((await post({ body: "For Sam #supportticket", visibility: "named", mentions: ["m2"] })).status).toBe(200);
+    expect((await post({ body: "No tags here" })).status).toBe(200);
+    expect(runAgentsForCommentTagged).not.toHaveBeenCalled();
   });
   it("refused: neither a score nor a valid call id", async () => {
     expect((await post({ sessionId: "not-a-uuid" })).status).toBe(400);

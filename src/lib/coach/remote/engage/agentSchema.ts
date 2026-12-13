@@ -8,6 +8,8 @@ import { OUTCOME_LABELS, OUTCOME_ORDER } from "../../v5/outcomeLabels";
  * DEFAULT_OUTCOMES) and a recorded call's outcome (outcomeLabels.ts). rss_valid_agent checks the same list; the test
  * holds this copy to both sources, so a new outcome can't be added to one and not here.
  */
+/** 0505: the tags an agent may watch — a narrower set than commentTags.ts allows, so a saved tag is always one a comment can carry. */
+export const AGENT_TAG = /^[a-z0-9_-]{1,40}$/;
 export const CALL_OUTCOME_KEYS = [
   "no_voicemail", "left_voicemail", "not_in_service", "busy", "follow_up", "meeting_booked", "bad_timing", "has_solution",
   "wrong_person", "wrong_number", "referral", "not_a_fit", "opt_out", "hung_up", "gatekeeper", "not_interested",
@@ -50,6 +52,8 @@ export const TriggerZ = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("call_linked"), ...when }),
   // 0486 (C-AI-59): a deal is added. Nothing but the kind.
   z.object({ kind: z.literal("deal_created"), ...when }),
+  // 0505 (C-CI-85): a #tag in a manager's comment on a deal's call. The SQL rule (rss_valid_agent) is the same pattern.
+  z.object({ kind: z.literal("comment_tagged"), tag: z.string().trim().toLowerCase().transform((t) => t.replace(/^#/, "")).pipe(z.string().regex(AGENT_TAG)), ...when }),
   // 0469 (C-AI-19): a contact joins a deal, optionally only with one role.
   z.object({ kind: z.literal("contact_added"), role: z.enum(["decision_maker", "champion", "user"]).optional(), ...when }),
   // 0469 (C-AI-19): the deal's amount or close date changes.

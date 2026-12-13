@@ -42,3 +42,15 @@ describe("agent schema depth", () => {
     expect(ActionZ.parse({ kind: "fields" })).toEqual({ kind: "fields" });
   });
 });
+
+describe("0505 comment_tagged (C-CI-85)", () => {
+  it("a tag is saved lower case without its '#', and keeps its conditions", () => {
+    const r = TriggerZ.safeParse({ kind: "comment_tagged", tag: " #SupportTicket ", when: { min_amount: 10 } });
+    expect(r.success && r.data).toEqual({ kind: "comment_tagged", tag: "supportticket", when: { min_amount: 10 } });
+  });
+  it("refused: no tag, an empty tag, spaces, letters outside a-z, more than 40", () => {
+    for (const tag of [undefined, "", "#", "two words", "élan", "x".repeat(41)]) {
+      expect(TriggerZ.safeParse({ kind: "comment_tagged", tag }).success).toBe(false);
+    }
+  });
+});

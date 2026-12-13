@@ -2113,6 +2113,24 @@ async function run() {
     })
   );
 
+  // ── CLAIM — the "a comment uses a #tag" agent trigger (0505) ──────────────────────────────────────────────
+  results.push(
+    await claim(c, "0505: a comment-tag trigger carries one lower-case tag of a-z, 0-9, _ or -; earlier shapes stay valid", async () => {
+      const ok = async (t, a) => (await c.query(`select rss_valid_agent($1::jsonb, $2::jsonb) v`, [JSON.stringify(t), JSON.stringify(a)])).rows[0].v;
+      must(await ok({ kind: "comment_tagged", tag: "supportticket" }, [{ kind: "webhook" }]), "a support-ticket agent was refused");
+      must(await ok({ kind: "comment_tagged", tag: "follow_up-2", when: { min_amount: 1 } }, [{ kind: "todo", title: "Follow up" }]), "a tag with digits, _ and - and a condition was refused");
+      must(!(await ok({ kind: "comment_tagged" }, [{ kind: "webhook" }])), "no tag was accepted");
+      must(!(await ok({ kind: "comment_tagged", tag: "" }, [{ kind: "webhook" }])), "an empty tag was accepted");
+      must(!(await ok({ kind: "comment_tagged", tag: "#ticket" }, [{ kind: "webhook" }])), "a tag with its # was accepted");
+      must(!(await ok({ kind: "comment_tagged", tag: "Ticket" }, [{ kind: "webhook" }])), "an upper-case tag was accepted");
+      must(!(await ok({ kind: "comment_tagged", tag: "x".repeat(41) }, [{ kind: "webhook" }])), "a 41-character tag was accepted");
+      must(!(await ok({ kind: "comment_tagged", tag: 5 }, [{ kind: "webhook" }])), "a number tag was accepted");
+      must(!(await ok({ kind: "comment_tagged", tag: "ticket", extra: 1 }, [{ kind: "webhook" }])), "an extra key was accepted");
+      must(await ok({ kind: "deal_created" }, [{ kind: "brief" }]), "a 0486 shape was refused");
+      must(await ok({ kind: "call_outcome", outcomes: ["sold"] }, [{ kind: "brief" }]), "a 0472 shape was refused");
+    })
+  );
+
   // ── CLAIM — course quizzes (0473) ───────────────────────────────────────────────────────────────────────────
   //
   // C-ENAB-22: a quiz step's questions are in shape and only on a quiz step; its answer key fits the quiz and is read

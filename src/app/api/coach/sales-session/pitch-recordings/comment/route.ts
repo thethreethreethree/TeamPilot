@@ -1,4 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { tagsIn } from "@/lib/coach/remote/commentTags";
+import { runAgentsForCommentTagged } from "@/lib/coach/remote/engage/agents";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -278,6 +280,14 @@ export async function POST(req: NextRequest) {
         if (ok) mentionedCount += 1;
       }
     }
+  }
+
+  // 0505 (C-CI-85): a #tag in a comment everyone on the call can read runs the agents watching that tag, when the call is
+  // on a deal. A private note (only me, or named people) never acts: an agent may tell the rep or post to a webhook.
+  const tags = visibility === "everyone" && target.sessionId ? tagsIn(text) : [];
+  if (tags.length && target.sessionId) {
+    const sessionId = target.sessionId;
+    after(() => runAgentsForCommentTagged(createAdminClient(), { companyId: manager.companyId, sessionId, commentId: String(inserted.id), tags }));
   }
 
   return NextResponse.json({ comment: { ...inserted, visibility }, notified, mentioned: mentionedCount });

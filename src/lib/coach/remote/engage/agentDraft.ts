@@ -29,6 +29,7 @@ trigger — exactly one of:
   {"kind": "next_call_tomorrow"}
   {"kind": "call_linked"}
   {"kind": "deal_created"}  a new deal is added
+  {"kind": "comment_tagged", "tag": "<1-40 of a-z, 0-9, _ or -, no #>"}  a manager's comment on a deal's call uses #tag
   {"kind": "contact_added", "role": "decision_maker"|"champion"|"user" (optional)}
   {"kind": "field_changed", "field": "amount"|"close_date"}
   {"kind": "call_outcome", "outcomes": [<one or more of: ${CALL_OUTCOME_KEYS.join(", ")}>]}
