@@ -82,4 +82,15 @@ describe("engage draft", () => {
     st.linksErr = { message: "x" };
     expect((await post({ enrolmentId: E1 })).status).toBe(500);
   });
+  it("links: the template's booking link is kept; a link the template doesn't hold is refused, never returned", async () => {
+    st.items = [item({ step: { kind: "email", subject: "Time?", text: "Pick a time: https://cal.example.com/rae" } })];
+    st.ask.mockResolvedValueOnce({ ok: true, chatId: null, answer: "Hi Dana, want to talk next week? [1]", citations: [], suppressed: false });
+    const kept = await (await post({ enrolmentId: E1 })).json();
+    expect(kept.draft).toBe("Hi Dana, want to talk next week?\n\nhttps://cal.example.com/rae");
+    expect(st.ask.mock.calls[0]![0].question).toContain("Keep every link in the template text exactly as written");
+    st.ask.mockResolvedValueOnce({ ok: true, chatId: null, answer: "Book here: https://cal.example.com/rae-cole", citations: [], suppressed: false });
+    const r = await post({ enrolmentId: E1 });
+    expect(r.status).toBe(502);
+    expect((await r.json()).error).toMatch(/link that isn't in the template/);
+  });
 });

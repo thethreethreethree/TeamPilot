@@ -6,7 +6,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { askCoach } from "@/lib/coach/remote/askCoach";
-import { draftQuestion, draftText } from "@/lib/coach/remote/engage/draft";
+import { draftQuestion, draftText, draftWithLinks } from "@/lib/coach/remote/engage/draft";
 import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
 
 /**
@@ -60,7 +60,9 @@ export async function POST(req: NextRequest) {
   const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds: [newest], question, chatId: null, save: false });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   if (r.suppressed) return NextResponse.json({ draft: null, suppressed: true });
-  const draft = draftText(r.answer);
-  if (!draft) return NextResponse.json({ error: "The draft came back empty — try again." }, { status: 502 });
+  const text = draftText(r.answer);
+  if (!text) return NextResponse.json({ error: "The draft came back empty — try again." }, { status: 502 });
+  const draft = draftWithLinks(text, item.step.text);
+  if (!draft) return NextResponse.json({ error: "The draft had a link that isn't in the template, so it wasn't used — try again or write it yourself." }, { status: 502 });
   return NextResponse.json({ draft, citations: r.citations, sessionId: newest });
 }

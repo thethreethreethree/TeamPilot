@@ -1,3 +1,5 @@
+import { droppedLinks, newLinks } from "./links";
+
 /**
  * Engage E32 (Gong F24.1 manual email: AI follow-up drafts). The question asked of the deal's newest call to draft one
  * flow email step, and the cleanup of the answer into email text. Pure, so the who-writes-to-whom anchor (A39) and the
@@ -12,6 +14,7 @@ export function draftQuestion(p: { contactName: string | null; contactTitle: str
     `Subject: ${p.subject}`,
     `Template text:\n${p.text || "(none)"}`,
     `Use only what was said on this call: what was agreed, the customer's own words about their needs or concerns, and the next step with any date said. Never invent a price, date, name or promise.`,
+    `Keep every link in the template text exactly as written (for example a booking link), and add no other link.`,
     `Under 150 words. Reply with the email text only — no subject line, no notes to me. Cite the lines you used as usual.`,
   ].join("\n");
 }
@@ -23,4 +26,14 @@ export function draftText(answer: string): string {
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+/**
+ * The draft's links against the template's (links.ts): a link the template doesn't hold is refused (null), never sent
+ * under the rep's name; a template link the AI dropped is put back on its own line, so a booking link survives. Pure.
+ */
+export function draftWithLinks(draft: string, templateText: string): string | null {
+  if (newLinks(draft, templateText).length) return null;
+  const missing = droppedLinks(draft, templateText);
+  return missing.length ? `${draft}\n\n${missing.join("\n")}` : draft;
 }

@@ -4,6 +4,7 @@
  * rep didn't write (a price, a date, a discount) is refused, because a rewrite that invents a fact would be sent under
  * the rep's name. Nothing is saved or sent: the rewrite replaces the text on screen, with an undo. Pure.
  */
+import { droppedLinks, newLinks } from "./links";
 export const TONES = ["shorter", "friendlier", "formal", "direct", "grammar"] as const;
 export type Tone = (typeof TONES)[number];
 export const TONE_WORDS: Record<Tone, string> = {
@@ -39,7 +40,7 @@ const numbersIn = (s: string) => new Set((s.match(/\d[\d,.]*\d|\d/g) ?? []).map(
 
 /**
  * The model's answer as the rewritten email, or null when it isn't usable: empty, too long, the same text back, or
- * carrying a number the rep's email doesn't (an invented fact). Wrapping quotes or a code fence are taken off.
+ * carrying a number the rep's email doesn't (an invented fact), or a link changed, added or dropped. Wrapping quotes or a code fence are taken off.
  */
 export function parseRephrase(answer: string, original: string): string | null {
   let t = answer.trim().replace(/^```[a-z]*\s*|\s*```$/g, "").trim();
@@ -48,5 +49,7 @@ export function parseRephrase(answer: string, original: string): string | null {
   if (!t || t.length > REPHRASE_MAX || t === original.trim()) return null;
   const had = numbersIn(original);
   for (const n of numbersIn(t)) if (!had.has(n)) return null;
+  // Links (links.ts): none new or altered, none dropped — "every link exactly as written" held as code, not only asked.
+  if (newLinks(t, original).length || droppedLinks(t, original).length) return null;
   return t;
 }
