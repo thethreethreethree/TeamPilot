@@ -746,16 +746,28 @@ export async function fetchAgentConversation(
   // (error-as-no-data, INV22 / §3.4). Throw so the route 500s (fail-closed) instead of a false 404.
   if (cErr) throw new Error(`Failed to load the conversation: ${cErr.message}`);
   if (!c) return null;
-  const { data: msgs, error: mErr } = await sb
-    .from("support_messages")
-    .select("*")
-    .eq("conversation_id", id)
-    .order("created_at", { ascending: true });
-  // Same: an empty thread on a transient error would look wiped — throw rather than show the conversation blank.
-  if (mErr) throw new Error(`Failed to load the conversation messages: ${mErr.message}`);
+  // PAGED (review 2026-12-14), as listCareMessagesForCustomer already is: one ascending read stopped at PostgREST's 1000
+  // rows and dropped the NEWEST turns of a long thread — the agent view, co-pilot, formulate and dissect all worked from
+  // stale history. fetchAllPaged throws on a read error: an empty thread on a transient error would look wiped.
+  let msgs: Record<string, unknown>[];
+  try {
+    msgs = await fetchAllPaged<Record<string, unknown>>(
+      (from, to) =>
+        sb
+          .from("support_messages")
+          .select("*")
+          .eq("conversation_id", id)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "agent conversation messages" },
+    );
+  } catch (e) {
+    throw new Error(`Failed to load the conversation messages: ${e instanceof Error ? e.message : String(e)}`);
+  }
   return {
     conversation: mapConversation(c),
-    messages: (msgs ?? []).map(mapMessage),
+    messages: msgs.map(mapMessage),
   };
 }
 

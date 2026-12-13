@@ -84,3 +84,16 @@ describe("resolution rate counts EVER-resolved, not current status", () => {
     expect(json.resolvedConversations).toBe(0);
   });
 });
+
+describe("a failed read is not an empty window (review 2026-12-14)", () => {
+  it("returns 500 instead of 0 conversations", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    (requireCareAgent as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      companyId: "co-1",
+      sb: { from: () => ({ select: () => ({ eq: () => ({ gte: () => ({ order: () => ({ range: async () => ({ data: null, error: { message: "boom" } }) }) }) }) }) }) },
+    });
+    const res = await GET();
+    expect(res.status).toBe(500);
+  });
+});

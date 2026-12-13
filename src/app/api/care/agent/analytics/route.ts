@@ -47,9 +47,13 @@ export async function GET() {
         .order("id")
         .range(from, to),
     { label: "CARE analytics conversations" },
-  ).catch(() => null);
-
-  const all = convs ?? [];
+  ).catch((e: unknown) => {
+    console.error(`[care/analytics] conversations read failed company=${auth.companyId}: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  });
+  // A failed read is a 500 (review 2026-12-14): turning it into [] showed "0 conversations" as if the team had none.
+  if (convs === null) return NextResponse.json({ error: "Couldn't load the analytics." }, { status: 500 });
+  const all = convs;
   // Resolution rate must count conversations that were EVER resolved, not those
   // whose CURRENT status is 'resolved'. Archiving a resolved conversation sets
   // status='closed' (overwriting 'resolved'), but resolved_at persists (the 0034
