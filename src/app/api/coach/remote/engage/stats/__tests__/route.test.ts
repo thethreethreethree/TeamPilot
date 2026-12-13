@@ -8,7 +8,8 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/schedule/settings", () => ({ getScheduleSettings: vi.fn(async () => ({ timezone: "UTC" })) }));
 const data: Record<string, unknown[]> = {
-  engage_enrolments: [{ id: "e1", flow_id: "f1", rep_id: "a" }],
+  // e1 is old but active in the window; e2 is old and quiet, so it is not one of the window's people (review 2026-12-14).
+  engage_enrolments: [{ id: "e1", flow_id: "f1", rep_id: "a", created_at: "2020-01-01T00:00:00Z" }, { id: "e2", flow_id: "f1", rep_id: "a", created_at: "2020-01-01T00:00:00Z" }],
   engage_activities: [{ id: 1, enrolment_id: "e1", step_index: 0, action: "complete_step", outcome: "follow_up", created_at: "2026-12-14T09:30:00Z" }],
   engage_flows: [{ id: "f1", name: "After the call", steps: [{ kind: "call" }] }],
 };
