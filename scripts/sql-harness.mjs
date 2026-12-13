@@ -1227,6 +1227,39 @@ async function run() {
     })
   );
 
+  // C-ENAB-41: a comment on a library item is said once — no edit, no delete — except by erasure, which deletes the
+  // comments on the erased calls' items (§3.1.1); a plain delete outside erasure removes nothing.
+  results.push(
+    await claim(c, "0500: library comments are append-only, and erasure deletes them with the call's items", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000050${n}`;
+      const [C, REP, S1, F1, I1, R1] = ["c1", "a1", "b1", "d1", "e1", "f1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0500 Co')`);
+      await c.query(`insert into auth.users (id) values ('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${REP}','${C}','Member','staff','active')`);
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at) values ('${S1}','${C}','${REP}','phone','2026-12-01T10:00:00Z')`);
+      await c.query(`insert into library_folders (id, company_id, owner_id, is_company, name) values ('${F1}','${C}','${REP}',true,'Team')`);
+      await c.query(`insert into library_items (id, company_id, folder_id, session_id, rep_id, added_by) values ('${I1}','${C}','${F1}','${S1}','${REP}','${REP}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint m");
+        try { await c.query(sql); await c.query("release savepoint m"); return false; } catch { await c.query("rollback to savepoint m"); return true; }
+      };
+      const add = (body) => `insert into library_item_comments (company_id, item_id, author_id, body) values ('${C}','${I1}','${REP}','${body}')`;
+      must(!(await refused(add("Great close at the end"))), "a comment couldn't be added");
+      must(await refused(add("")), "an empty comment was accepted");
+      must(await refused(add("x".repeat(1001))), "a comment over 1000 characters was accepted");
+      const bodies = async () => (await c.query(`select body from library_item_comments where item_id = '${I1}'`)).rows.map((r) => r.body);
+      await c.query(`update library_item_comments set body = 'edited' where item_id = '${I1}'`);
+      await c.query(`delete from library_item_comments where item_id = '${I1}'`);
+      must(JSON.stringify(await bodies()) === '["Great close at the end"]', `a comment was edited or deleted outside erasure: ${JSON.stringify(await bodies())}`);
+      await c.query(`insert into erasure_requests (id, company_id, requested_by, match_kind, match_hash, match_hint) values ('${R1}','${C}','${REP}','client_label','${"b".repeat(64)}','B…s')`);
+      await c.query(`select rss_erase_sessions('${C}','${R1}', array['${S1}']::uuid[], '${REP}')`);
+      must((await bodies()).length === 0, `erasure left the comments: ${JSON.stringify(await bodies())}`);
+      must((await c.query(`select 1 from library_items where id = '${I1}'`)).rowCount === 0, "erasure left the library item");
+    })
+  );
+
   // C-ENAB-14: a session scored in the lowest band tells each manager once per session.
   results.push(
     await claim(c, "0495: session_needs_coaching is a bell type, once per manager and session", async () => {

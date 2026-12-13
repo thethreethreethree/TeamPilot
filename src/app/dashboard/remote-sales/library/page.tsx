@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Archive, Download, Loader2, Play, Pause, Trash2 } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
 import { AskCalls } from "@/components/remote-sales/AskCalls";
+import { LibraryComments } from "@/components/remote-sales/LibraryComments";
 import { LibraryTranscript } from "@/components/remote-sales/LibraryTranscript";
 import { downloadFolderUsage, usageReady } from "@/lib/coach/remote/libraryUsageReport";
 import { downloadClip } from "@/lib/coach/remote/downloadClipClient";
@@ -364,6 +365,7 @@ export default function LibraryPage() {
                     </p>
                     {i.note && <p className="mt-1 text-secondary">{i.note}</p>}
                     <LibraryTranscript itemId={i.id} repName={i.repName} defaultOpen={focus?.item === i.id} />
+                    <LibraryComments itemId={i.id} />
                     {typeof i.heardBy === "number" && (
                       <p className="mt-1 text-muted">{i.heardBy === 0 ? "No one on the team has played it yet" : `Played by ${i.heardBy} ${i.heardBy === 1 ? "teammate" : "teammates"}`}</p>
                     )}

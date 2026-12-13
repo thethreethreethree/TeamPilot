@@ -65,6 +65,8 @@ export const AUDIT_ACTIONS = [
   "rep_features.set",
   "competition.create",
   "competition.cancel",
+  // 0500 (C-ENAB-41): a teammate commented on a library item. The audit keeps the length, never the words.
+  "library.comment",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

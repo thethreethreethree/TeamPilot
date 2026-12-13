@@ -1,0 +1,99 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { rateLimit } from "@/lib/api/rateLimit";
+import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
+import { recordAudit } from "@/lib/audit/recordAudit";
+import { libraryItemAccess } from "@/lib/coach/remote/libraryItemAccess";
+
+/**
+ * GET / POST /api/coach/remote/library/[itemId]/comments — teammates comment on a call in the Library (gap C-ENAB-41,
+ * "review and comment on each others' calls"; founder revision 2026-12-13: "learn from other reps").
+ *
+ * Who may read and add comments is exactly who may play the item — the verdict libraryItemAccess returns, consumed,
+ * never re-derived (§2.2): the rep, a manager whose tree holds the rep, or a teammate on a company-library item the rep
+ * approved for sharing. Anyone else gets 404, so an item's existence is never confirmed. A failed access read is 500,
+ * never a silent empty list.
+ *
+ * A comment is said once (0500: append-only; only erasure deletes it, with the call — §3.1.1). Written with the service
+ * role as the caller, every statement pinned to the caller's company. The audit records that a comment was made and its
+ * length, never its words.
+ */
+const MAX_COMMENT = 1000;
+type Row = { id: string; author_id: string; body: string; created_at: string };
+
+async function gate(req: NextRequest, itemId: string, label: string) {
+  const ctx = await resolveApiAuth(req);
+  if (!ctx) return { ok: false, res: NextResponse.json({ error: "Not authenticated." }, { status: 401 }) } as const;
+  const admin = createAdminClient();
+  try {
+    const access = await libraryItemAccess(req, admin, ctx, itemId);
+    if (!access.ok) return { ok: false, res: NextResponse.json({ error: "Not in the library for you." }, { status: 404 }) } as const;
+    return { ok: true, ctx, admin, item: access.item } as const;
+  } catch (e) {
+    console.error(`[library-comments] ${label} access failed company=${ctx.companyId} item=${itemId}: ${e instanceof Error ? e.message : String(e)}`);
+    return { ok: false, res: NextResponse.json({ error: "Couldn't load the comments." }, { status: 500 }) } as const;
+  }
+}
+
+export async function GET(req: NextRequest, { params }: { params: Promise<{ itemId: string }> }): Promise<NextResponse> {
+  const limited = rateLimit(req, { id: "library-comments", windowMs: 60_000, max: 60 });
+  if (limited) return limited;
+  const { itemId } = await params;
+  const g = await gate(req, itemId, "read");
+  if (!g.ok) return g.res;
+  const { ctx, admin } = g;
+
+  const rows = await fetchAllPagedResult<Row>(
+    (f, t) => admin.from("library_item_comments").select("id, author_id, body, created_at").eq("company_id", ctx.companyId).eq("item_id", itemId).order("created_at", { ascending: true }).order("id", { ascending: true }).range(f, t),
+    { label: "library comments" },
+  );
+  if (rows.error || !rows.data) {
+    console.error(`[library-comments] read failed company=${ctx.companyId} item=${itemId}: ${rows.error?.message ?? "no rows"}`);
+    return NextResponse.json({ error: "Couldn't load the comments." }, { status: 500 });
+  }
+  const list = rows.data;
+  const authorIds = [...new Set(list.map((r) => String(r.author_id)))];
+  const names = new Map<string, string>();
+  try {
+    const people = await fetchAllPagedIn<{ id: string; full_name: string | null }>(
+      authorIds,
+      (chunk, f, t) => admin.from("profiles").select("id, full_name").eq("company_id", ctx.companyId).in("id", chunk).order("id", { ascending: true }).range(f, t),
+      { label: "library comment authors" },
+    );
+    for (const p of people) names.set(String(p.id), String(p.full_name ?? "").trim());
+  } catch (e) {
+    console.error(`[library-comments] authors failed company=${ctx.companyId} item=${itemId}: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't load the comments." }, { status: 500 });
+  }
+  return NextResponse.json({
+    comments: list.map((r) => ({
+      id: String(r.id),
+      body: String(r.body),
+      createdAt: String(r.created_at),
+      author: names.get(String(r.author_id)) || "A teammate",
+      mine: String(r.author_id) === ctx.userId,
+    })),
+  });
+}
+
+export async function POST(req: NextRequest, { params }: { params: Promise<{ itemId: string }> }): Promise<NextResponse> {
+  const limited = rateLimit(req, { id: "library-comment-add", windowMs: 60_000, max: 20 });
+  if (limited) return limited;
+  const { itemId } = await params;
+  let body: unknown;
+  try { body = await req.json(); } catch { body = null; }
+  const text = typeof (body as { body?: unknown } | null)?.body === "string" ? ((body as { body: string }).body).trim() : "";
+  if (text.length < 1 || text.length > MAX_COMMENT) return NextResponse.json({ error: `A comment is 1 to ${MAX_COMMENT} characters.` }, { status: 400 });
+
+  const g = await gate(req, itemId, "add");
+  if (!g.ok) return g.res;
+  const { ctx, admin } = g;
+  const { data, error } = await admin.from("library_item_comments").insert({ company_id: ctx.companyId, item_id: itemId, author_id: ctx.userId, body: text }).select("id, created_at").single();
+  if (error || !data) {
+    console.error(`[library-comments] insert failed company=${ctx.companyId} item=${itemId}: ${error?.message ?? "no row"}`);
+    return NextResponse.json({ error: "Couldn't save the comment." }, { status: 500 });
+  }
+  await recordAudit(admin, { companyId: ctx.companyId, actorId: ctx.userId, action: "library.comment", objectType: "library_item", objectId: itemId, meta: { length: text.length } });
+  return NextResponse.json({ comment: { id: String(data.id), body: text, createdAt: String(data.created_at), author: "You", mine: true } }, { status: 201 });
+}

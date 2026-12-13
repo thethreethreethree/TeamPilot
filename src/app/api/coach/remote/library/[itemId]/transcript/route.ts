@@ -3,10 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeFilterReps } from "@/lib/api/treeAccess";
-import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
-import { canPlay, shareBySession } from "@/lib/coach/remote/library";
+import { libraryItemAccess } from "@/lib/coach/remote/libraryItemAccess";
 import { activeTrims, type TrimRow } from "@/lib/coach/remote/trim";
 
 /**
@@ -23,7 +20,6 @@ import { activeTrims, type TrimRow } from "@/lib/coach/remote/trim";
  * (recording_trims still in force) are left out — the cut is there so nobody hears that stretch, and reading it is
  * hearing it. Service role, every statement pinned to the caller's company; no customer label is returned.
  */
-const ID = /^[0-9a-f-]{8,64}$/i;
 type Line = { speaker: string; text: string; seq: number; spoken_at: string | null };
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ itemId: string }> }) {
@@ -33,38 +29,21 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ item
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const { itemId } = await params;
   const notFound = () => NextResponse.json({ error: "Not in the library for you." }, { status: 404 });
-  if (!ID.test(itemId)) return notFound();
   const admin = createAdminClient();
   const fail = (what: string, msg: string) => {
     console.error(`[library-transcript] ${what} failed company=${ctx.companyId} item=${itemId}: ${msg}`);
     return NextResponse.json({ error: "Couldn't load the transcript." }, { status: 500 });
   };
 
-  const { data: item, error: iErr } = await admin.from("library_items").select("id, folder_id, session_id, snippet_id, rep_id").eq("company_id", ctx.companyId).eq("id", itemId).maybeSingle();
-  if (iErr) return fail("item", iErr.message);
-  if (!item) return notFound();
-  const sessionId = String(item.session_id);
-  const repId = String(item.rep_id);
-
-  const [removed, folder] = await Promise.all([
-    admin.from("library_item_removals").select("id").eq("company_id", ctx.companyId).eq("item_id", itemId).limit(1),
-    admin.from("library_folders_current").select("id, is_company").eq("company_id", ctx.companyId).eq("id", item.folder_id).maybeSingle(),
-  ]);
-  if (removed.error) return fail("removals", removed.error.message);
-  if (folder.error) return fail("folder", folder.error.message);
-  if ((removed.data ?? []).length > 0 || !folder.data) return notFound();
-
-  let playable: boolean;
+  let item;
   try {
-    const viewerIsRep = repId === ctx.userId;
-    const viewerCanViewRep = !viewerIsRep && (await requireSalesCoachManager(req)) !== null && (await treeFilterReps(req, [repId])).length === 1;
-    const shareable = (await shareBySession(admin, ctx.companyId, [sessionId])).get(sessionId)?.share.shareable ?? false;
-    playable = canPlay({ viewerIsRep, viewerCanViewRep, inCompanyFolder: folder.data.is_company === true, shareable });
-    if (playable && (await hiddenFrom(admin, [sessionId], ctx.userId)).has(sessionId)) playable = false;
+    const access = await libraryItemAccess(req, admin, ctx, itemId);
+    if (!access.ok) return notFound();
+    item = access.item;
   } catch (e) {
     return fail("access", e instanceof Error ? e.message : String(e));
   }
-  if (!playable) return notFound();
+  const sessionId = item.session_id;
 
   const [sess, snip, trims] = await Promise.all([
     admin.from("coaching_sessions").select("id, started_at").eq("company_id", ctx.companyId).eq("id", sessionId).maybeSingle(),
