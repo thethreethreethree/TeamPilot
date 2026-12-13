@@ -1,5 +1,6 @@
 "use client";
 
+import { RenewalForecastPanel } from "./RenewalForecastPanel";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { accuracyBand, accuracyOverQuarter, attainment, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, pipelineCreated, rollUp, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
@@ -394,6 +395,8 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
           {msg && <p className="text-amber-700 dark:text-amber-300">{msg}</p>}
         </div>
       )}
+      {/* C-FCST-17: renewals and retention for the quarter, once deals are typed as renewals (0476). */}
+      <RenewalForecastPanel deals={deals} period={period} today={today} />
       <p className="text-[11px] text-muted">
         Closed won counts deals by when they were marked won; open closing by their expected close date. Each submission is
         kept, so last quarter&apos;s accuracy compares the Commit standing at its end with what actually closed (on target: 85–115%).
