@@ -45,7 +45,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const hits = inputs.hitsByTracker.get(id) ?? [];
   // Only the calls this tracker listens to (its dates and call types, 2026-11-26).
   // A tracker's dates are the company's calendar days (2026-12-06).
-  const timeZone = tracker.starts_on || tracker.ends_on ? (await getScheduleSettings(createAdminClient(), ctx.companyId)).timezone : "UTC";
+  // Always the company zone: the adoption weeks are its calendar weeks too, not only a dated tracker (2026-12-13).
+  const timeZone = (await getScheduleSettings(createAdminClient(), ctx.companyId)).timezone;
   const scope = { starts_on: (tracker.starts_on as string | null) ?? null, ends_on: (tracker.ends_on as string | null) ?? null, channels: (tracker.channels as string[] | null) ?? null, stages, timeZone };
   const result = computeAdoption(String(tracker.created_at), calls, hits, scope);
 

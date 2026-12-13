@@ -1,3 +1,4 @@
+import { weekOf as statsWeekOf } from "./teamStats";
 import { stageAllows, trackerAppliesTo } from "./trackers";
 /**
  * Message adoption (2026-11-23; ledger F18.1/F18.2 "Initiative board / adoption calculation", graded LACK). A keyword
@@ -27,11 +28,9 @@ export type WeekAdoption = { weekStart: string; calls: number; said: number; rat
 
 const rate = (said: number, calls: number) => (calls ? said / calls : null);
 
-/** Monday (UTC) of the week an instant falls in, as YYYY-MM-DD. */
-export function weekOf(iso: string): string {
-  const d = new Date(iso);
-  const dow = (d.getUTCDay() + 6) % 7;
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dow)).toISOString().slice(0, 10);
+/** Monday of the week an instant falls in, in the company time zone (the one rule: teamStats weekOf). */
+export function weekOf(iso: string, timeZone = "UTC"): string {
+  return statsWeekOf(iso, timeZone);
 }
 
 export function computeAdoption(trackerCreatedAt: string, calls: AdoptionCall[], hits: AdoptionHit[], scope: TrackerScope = {}) {
@@ -47,7 +46,7 @@ export function computeAdoption(trackerCreatedAt: string, calls: AdoptionCall[],
   const byWeek = new Map<string, { calls: number; said: number }>();
   for (const c of counted) {
     const r = byRep.get(c.repId) ?? { calls: 0, said: 0 };
-    const w = byWeek.get(weekOf(c.startedAt)) ?? { calls: 0, said: 0 };
+    const w = byWeek.get(weekOf(c.startedAt, scope.timeZone ?? "UTC")) ?? { calls: 0, said: 0 };
     r.calls += 1;
     w.calls += 1;
     if (saidIt(c)) {
@@ -55,7 +54,7 @@ export function computeAdoption(trackerCreatedAt: string, calls: AdoptionCall[],
       w.said += 1;
     }
     byRep.set(c.repId, r);
-    byWeek.set(weekOf(c.startedAt), w);
+    byWeek.set(weekOf(c.startedAt, scope.timeZone ?? "UTC"), w);
   }
   const total = counted.length;
   const totalSaid = counted.filter(saidIt).length;

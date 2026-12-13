@@ -10,6 +10,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { teamCallStats, weeklyCallStats, type StatRow } from "@/lib/coach/remote/teamStats";
 import { topPerformerIds } from "@/lib/coach/remote/teamNorms";
+import { getScheduleSettings } from "@/lib/schedule/settings";
 
 /**
  * GET /api/coach/remote/team-stats?days=7|30|90[&bench=<rep ids>] — per rep and team-wide averages of the interaction stats over the
@@ -127,8 +128,10 @@ export async function GET(req: NextRequest) {
   const out = teamCallStats(rows, names, bench);
   // C-CI-73: the same averages week by week — the team, and each rep in the table (a 7-day period is one or two weeks).
   const nowIso = new Date().toISOString();
-  const weeks = weeklyCallStats(rows, since, nowIso);
-  const repWeeks = Object.fromEntries(out.reps.map((x) => [x.repId, weeklyCallStats(rows, since, nowIso, x.repId)]));
+  // Weeks are the company's calendar weeks (companies.timezone; UTC when unset or unreadable — the reader never throws).
+  const { timezone } = await getScheduleSettings(createAdminClient(), mgr.companyId);
+  const weeks = weeklyCallStats(rows, since, nowIso, undefined, timezone);
+  const repWeeks = Object.fromEntries(out.reps.map((x) => [x.repId, weeklyCallStats(rows, since, nowIso, x.repId, timezone)]));
   // Who is in the benchmark (only reps with calls in the period), so the screen can mark them.
   const benchmarkReps = out.reps.filter((x) => bench.has(x.repId)).map((x) => x.repId);
   return NextResponse.json({ days, category: category ?? null, ...out, weeks, repWeeks, benchmarkReps, benchmarkRule: benchTop ? "top" : picked.length ? "picked" : null });

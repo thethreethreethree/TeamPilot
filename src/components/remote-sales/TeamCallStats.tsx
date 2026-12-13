@@ -262,7 +262,7 @@ function WeekByWeek({ data, trendOf, setTrendOf }: { data: Resp; trendOf: string
             <tbody>
               {weeks.map((w) => (
                 <tr key={w.week} className="border-t border-default">
-                  <td className="py-1.5 pr-3 text-primary">{short(w.week)}</td>
+                  <td className="py-1.5 pr-3 text-primary">{w.from ? `${short(w.from)} (part week)` : short(w.week)}</td>
                   {COLS.map(([label, f]) => <td key={label} className="py-1.5 pr-3 text-right tabular-nums text-secondary">{f(w)}</td>)}
                 </tr>
               ))}

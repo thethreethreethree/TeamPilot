@@ -91,3 +91,18 @@ describe("teamStatsCsv (C-CI-71)", () => {
     expect(lines).toHaveLength(5);
   });
 });
+
+describe("weeks in the company time zone (review 2026-12-13)", () => {
+  it("a Sunday evening call in New York is that week, not the next (UTC says Monday)", () => {
+    expect(weekOf("2026-12-14T02:00:00Z")).toBe("2026-12-14");
+    expect(weekOf("2026-12-14T02:00:00Z", "America/New_York")).toBe("2026-12-07");
+    expect(weekOf("2026-12-14T02:00:00Z", "Not/AZone")).toBe("2026-12-14");
+  });
+  it("a period that starts mid week marks its first week as a part week; a Monday start does not", () => {
+    const mid = weeklyCallStats([], "2026-11-26T12:00:00Z", "2026-12-13T12:00:00Z", undefined, "America/New_York");
+    expect(mid[0]).toMatchObject({ week: "2026-11-23", from: "2026-11-26" });
+    expect(mid[1]?.from).toBeUndefined();
+    const monday = weeklyCallStats([], "2026-11-23T12:00:00Z", "2026-12-13T12:00:00Z");
+    expect(monday[0]?.from).toBeUndefined();
+  });
+});
