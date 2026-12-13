@@ -1399,6 +1399,55 @@ async function run() {
     })
   );
 
+  // ── CLAIM — the Understanding Gate's evidence is derived, never hand-made (0525) ──────────────────────────────
+  // A member's signal comes only from derive_signals_for_event over an event written in the same transaction; a
+  // direct insert, a re-derivation of an older event, and a link to another company's signal are refused.
+  results.push(
+    await claim(c, "0525: a member cannot hand-make a signal, re-derive an old event, or link a foreign signal; same-step derivation and the server still work", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000525${n}`;
+      const [A, B, U, OLD, FS, PR] = ["a1", "b1", "e1", "51", "52", "53"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${A}','Claim 0525 A'),('${B}','Claim 0525 B')`);
+      await c.query(`insert into auth.users (id, email) values ('${U}','u@c525.test')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${A}','Member','active')`);
+      await c.query(`insert into signal_sources (event_kind, signal_kind, source_template, notes) values ('harness.c525','c525_signal','x:\${payload.k}','harness')`);
+      await c.query(`insert into events (id, company_id, actor, kind, subject, payload, created_at) values ('${OLD}','${A}','${U}','harness.c525','x:old','{"k":"old"}', now() - interval '1 minute')`);
+      await c.query(`insert into signals (id, company_id, kind, source) values ('${FS}','${B}','c525_signal','x:foreign')`);
+      await c.query(`insert into problems (id, company_id, kind, title) values ('${PR}','${A}','c525','Claim 0525 problem')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema public to authenticated`);
+      await c.query(`grant select on all tables in schema public to authenticated`);
+      await c.query(`grant insert on events, signals, problem_signals to authenticated`);
+      const as = async (sql) => {
+        await c.query("savepoint v");
+        await c.query(`set local role authenticated`);
+        await c.query(`set local "request.jwt.claim.sub" = '${U}'`);
+        let err = null;
+        try { await c.query(sql); } catch (e) { err = String(e?.message ?? e); }
+        if (err) await c.query("rollback to savepoint v");
+        await c.query(`reset role`);
+        if (!err) await c.query("release savepoint v");
+        return err;
+      };
+      const direct = await as(`insert into signals (company_id, kind, source) values ('${A}','c525_signal','x:forged')`);
+      must(direct && /derived from events/.test(direct), `a member hand-made a signal (err=${direct})`);
+      const stale = await as(`select * from derive_signals_for_event('${OLD}')`);
+      must(stale && /same step/.test(stale), `a member re-derived an older event (err=${stale})`);
+      const same = await as(`with e as (insert into events (company_id, actor, kind, subject, payload) values ('${A}','${U}','harness.c525','x:new','{"k":"new"}') returning id) select derive_signals_for_event(id) from e`);
+      must(!same, `a member could not derive from an event written in the same step (err=${same})`);
+      const made = (await c.query(`select count(*)::int n from signals where company_id = '${A}' and source = 'x:new'`)).rows[0].n;
+      must(made === 1, `expected one derived signal, got ${made}`);
+      const link = await as(`insert into problem_signals (problem_id, signal_id) values ('${PR}','${FS}')`);
+      must(link && /row-level security/.test(link), `a member linked another company's signal (err=${link})`);
+      const own = (await c.query(`select id from signals where company_id = '${A}' and source = 'x:new'`)).rows[0].id;
+      const okLink = await as(`insert into problem_signals (problem_id, signal_id) values ('${PR}','${own}')`);
+      must(!okLink, `a member could not link their own company's signal (err=${okLink})`);
+      await c.query(`insert into signals (company_id, kind, source) values ('${A}','c525_signal','x:server')`); // the server still writes
+      const srv = await c.query(`select count(*)::int n from derive_signals_for_event('${OLD}')`);
+      must(srv.rows[0].n === 1, `the server could not derive an older event (got ${srv.rows[0].n})`);
+    })
+  );
+
   // ── CLAIM — a C.A.R.E tenant's plan, quota and trial are server-managed (0521) ─────────────────────────────────
   // A company admin may still edit their widget, but not the billing facts in the same row, and may not delete and
   // re-insert the row to restart the extension trial. The service role still writes them.
