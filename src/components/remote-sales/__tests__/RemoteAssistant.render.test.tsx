@@ -57,4 +57,16 @@ describe("RemoteAssistant", () => {
     render(<RemoteAssistant />);
     expect(await screen.findByText(/Couldn.t load your saved questions/)).toBeTruthy();
   });
+  it("C-AI-32: typing searches your saved questions and answers; no match is said", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      urls.push(String(u));
+      return new Response(JSON.stringify({ available: true, chats: String(u).includes("q=") ? [] : [{ id: "c1", title: "Budget?", sessionIds: ["s1"], createdAt: "2026-12-01T00:00:00Z" }] }));
+    }));
+    render(<RemoteAssistant />);
+    expect(await screen.findByRole("link", { name: "Budget?" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Search your saved questions"), { target: { value: "50% off" } });
+    expect(await screen.findByText(/No saved question or answer mentions “50% off”/, {}, { timeout: 2000 })).toBeTruthy();
+    expect(urls.at(-1)).toBe("/api/coach/remote/ask?recent=1&q=50%25%20off");
+  });
 });

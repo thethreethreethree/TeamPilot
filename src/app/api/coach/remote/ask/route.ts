@@ -27,7 +27,12 @@ export async function GET(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   // C-AI-28: ?recent=1 → the asker's latest saved questions across their calls (the Assistant page).
-  if (new URL(req.url).searchParams.get("recent") === "1") return NextResponse.json(await listRecentChats(ctx.companyId, ctx.userId));
+  // C-AI-32: &q= searches those chats' titles, questions and answers (2 to 100 characters).
+  if (new URL(req.url).searchParams.get("recent") === "1") {
+    const q = new URL(req.url).searchParams.get("q")?.trim() ?? "";
+    if (q && (q.length < 2 || q.length > 100)) return NextResponse.json({ error: "Search with 2 to 100 characters." }, { status: 400 });
+    return NextResponse.json(await listRecentChats(ctx.companyId, ctx.userId, q || undefined));
+  }
   const sessionId = new URL(req.url).searchParams.get("sessionId") ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return NextResponse.json({ error: "Which call?" }, { status: 400 });
   return NextResponse.json(await listChats(ctx.companyId, ctx.userId, sessionId));

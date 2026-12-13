@@ -335,17 +335,51 @@ export async function listChats(companyId: string, userId: string, sessionId: st
  * and a chat that covers any call a company phrase hid from them is withheld (0337); a failed check shows none.
  */
 export const RECENT_CHATS = 30;
-export async function listRecentChats(companyId: string, userId: string) {
+/** C-AI-32: a search term matched literally, case ignored (LIKE wildcards in it are escaped). */
+export const likeTerm = (q: string) => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+type ChatRow = { id: string; title: string; session_ids: string[] | null; created_at: string };
+/**
+ * C-AI-32 (Gong Assistant chat history search): with `q`, the asker's saved chats whose title or any question or answer
+ * in them contains the words — still only their own chats in their company (the owner filter is on the chats read, so a
+ * turn matched in someone else's chat never lists it), newest first, at most RECENT_CHATS. Any failed read is
+ * "unavailable", never an empty result.
+ */
+async function searchChats(admin: ReturnType<typeof createAdminClient>, companyId: string, userId: string, q: string): Promise<ChatRow[] | null> {
+  const pat = likeTerm(q);
+  const byTitle = await admin.from("ask_coach_chats").select("id, title, session_ids, created_at").eq("company_id", companyId).eq("owner_id", userId).ilike("title", pat).order("created_at", { ascending: false }).order("id").limit(RECENT_CHATS);
+  if (byTitle.error) return null;
+  const turns = await admin.from("ask_coach_turns").select("chat_id").eq("company_id", companyId).ilike("content", pat).order("id", { ascending: false }).limit(500);
+  if (turns.error) return null;
+  const turnChatIds = [...new Set(((turns.data ?? []) as Array<{ chat_id: string }>).map((t) => String(t.chat_id)))];
+  let byTurn: ChatRow[] = [];
+  if (turnChatIds.length) {
+    const r = await admin.from("ask_coach_chats").select("id, title, session_ids, created_at").eq("company_id", companyId).eq("owner_id", userId).in("id", turnChatIds).order("created_at", { ascending: false }).order("id").limit(RECENT_CHATS);
+    if (r.error) return null;
+    byTurn = (r.data ?? []) as ChatRow[];
+  }
+  const all = new Map<string, ChatRow>();
+  for (const c of [...((byTitle.data ?? []) as ChatRow[]), ...byTurn]) all.set(c.id, c);
+  return [...all.values()].sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)).slice(0, RECENT_CHATS);
+}
+
+export async function listRecentChats(companyId: string, userId: string, q?: string) {
   const admin = createAdminClient();
-  const { data: chats, error } = await admin
-    .from("ask_coach_chats")
-    .select("id, title, session_ids, created_at")
-    .eq("company_id", companyId)
-    .eq("owner_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(RECENT_CHATS);
-  if (error) return { available: false as const };
-  const listed = (chats ?? []) as Array<{ id: string; title: string; session_ids: string[] | null; created_at: string }>;
+  let listed: ChatRow[];
+  if (q) {
+    const found = await searchChats(admin, companyId, userId, q);
+    if (!found) return { available: false as const };
+    listed = found;
+  } else {
+    const { data: chats, error } = await admin
+      .from("ask_coach_chats")
+      .select("id, title, session_ids, created_at")
+      .eq("company_id", companyId)
+      .eq("owner_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(RECENT_CHATS);
+    if (error) return { available: false as const };
+    listed = (chats ?? []) as ChatRow[];
+  }
   let hidden: Set<string>;
   try {
     hidden = await hiddenFrom(admin, listed.flatMap((c) => c.session_ids ?? []), userId);

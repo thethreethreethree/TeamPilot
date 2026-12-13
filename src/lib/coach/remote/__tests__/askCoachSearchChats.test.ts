@@ -1,0 +1,68 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+/**
+ * C-AI-32: searching saved chats. Pinned: a title match and an answer match are both listed, newest first, once each;
+ * the owner filter is on the chats read (a turn matched in another person's chat never lists it); a hidden call still
+ * withholds its chat; any failed read is "unavailable", never an empty result; LIKE wildcards are matched literally.
+ */
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/claude", () => ({ askCoachTurn: vi.fn(), followThroughCoach: vi.fn() }));
+vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
+vi.mock("@/lib/coach/pitchScore/readPitchScore", () => ({ readPitchScore: vi.fn(async () => null) }));
+const st = vi.hoisted(() => ({ hidden: new Set<string>(), failTable: "" as string, calls: [] as Array<{ table: string; ops: Array<[string, unknown[]]> }> }));
+vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async (_a: unknown, ids: string[]) => new Set(ids.filter((i) => st.hidden.has(i)))) }));
+const CHATS = [
+  { id: "t1", title: "Budget questions", session_ids: ["s1"], created_at: "2026-12-01T00:00:00Z", owner_id: "me" },
+  { id: "a1", title: "Next steps", session_ids: ["s2"], created_at: "2026-12-05T00:00:00Z", owner_id: "me" },
+  { id: "x1", title: "Someone else", session_ids: ["s3"], created_at: "2026-12-06T00:00:00Z", owner_id: "other" },
+];
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: (table: string) => {
+      const ops: Array<[string, unknown[]]> = [];
+      st.calls.push({ table, ops });
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "order", "limit", "in", "ilike", "contains"]) b[m] = (...a: unknown[]) => (ops.push([m, a]), b);
+      b.then = (res: (v: unknown) => unknown) => {
+        if (st.failTable === table) return res({ data: null, error: { message: "boom" } });
+        const has = (m: string) => ops.find((o) => o[0] === m)?.[1];
+        if (table === "ask_coach_turns") return res({ data: [{ chat_id: "a1" }, { chat_id: "x1" }, { chat_id: "a1" }], error: null });
+        let rows = CHATS.filter((c) => c.owner_id === (ops.find((o) => o[0] === "eq" && o[1][0] === "owner_id")?.[1][1]));
+        const ids = has("in")?.[1] as string[] | undefined;
+        if (ids) rows = rows.filter((c) => ids.includes(c.id));
+        if (has("ilike")) rows = rows.filter((c) => c.title.toLowerCase().includes("budget"));
+        return res({ data: rows, error: null });
+      };
+      return b;
+    },
+  }),
+}));
+import { likeTerm, listRecentChats } from "../askCoach";
+
+beforeEach(() => {
+  st.hidden = new Set();
+  st.failTable = "";
+  st.calls = [];
+});
+
+describe("listRecentChats search (C-AI-32)", () => {
+  it("lists title and answer matches newest first, once each, only the asker's own", async () => {
+    const r = (await listRecentChats("co1", "me", "budget")) as { available: true; chats: Array<{ id: string }> };
+    expect(r.available).toBe(true);
+    expect(r.chats.map((c) => c.id)).toEqual(["a1", "t1"]);
+    const chatReads = st.calls.filter((c) => c.table === "ask_coach_chats");
+    for (const c of chatReads) expect(c.ops).toContainEqual(["eq", ["owner_id", "me"]]);
+    expect(st.calls.find((c) => c.table === "ask_coach_turns")!.ops).toContainEqual(["eq", ["company_id", "co1"]]);
+  });
+  it("a hidden call still withholds its chat; a failed read is unavailable, not empty", async () => {
+    st.hidden = new Set(["s2"]);
+    expect(((await listRecentChats("co1", "me", "budget")) as { chats: Array<{ id: string }> }).chats.map((c) => c.id)).toEqual(["t1"]);
+    for (const t of ["ask_coach_turns", "ask_coach_chats"]) {
+      st.failTable = t;
+      expect(await listRecentChats("co1", "me", "budget")).toEqual({ available: false });
+    }
+  });
+  it("wildcards in the words are matched literally", () => {
+    expect(likeTerm("50% off_now\\x")).toBe("%50\\% off\\_now\\\\x%");
+  });
+});

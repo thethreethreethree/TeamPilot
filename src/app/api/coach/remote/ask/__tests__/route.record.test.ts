@@ -19,6 +19,7 @@ vi.mock("@/lib/coach/remote/askCoach", () => ({
   DEEP_BATCH: 10,
   DEEP_MAX: 50,
   listChats: vi.fn(),
+  listRecentChats: (...a: unknown[]) => (st.load("recent", ...a), Promise.resolve({ available: true, chats: [] })),
   askCoach: (a: unknown) => (st.ask(a), Promise.resolve({ ok: true, answer: "A.", chatId: null, citations: [], suppressed: false })),
   askCoachDeep: (a: unknown) => (st.deep(a), Promise.resolve({ ok: true, answer: "D.", chatId: null, citations: [], suppressed: false, batches: 2, skipped: 0 })),
 }));
@@ -79,5 +80,17 @@ describe("ask route with a deal's record (R25a)", () => {
     expect(st.ask).toHaveBeenCalledTimes(1);
     expect((await post({ question: "What do they care about?", sessionIds: ["s1"], accountId: PID, prospectId: PID })).status).toBe(400);
     expect((await post({ question: "What do they care about?", sessionIds: ["s1"], accountId: "x" })).status).toBe(400);
+  });
+  it("C-AI-32: recent chats take a 2 to 100 character search; outside that is a 400 with no read", async () => {
+    const { GET } = await import("../route");
+    const get = (qs: string) => GET(new NextRequest(`http://x/api/coach/remote/ask?${qs}`));
+    expect((await get("recent=1&q=budget")).status).toBe(200);
+    expect(st.load).toHaveBeenLastCalledWith("recent", "co1", "u1", "budget");
+    expect((await get("recent=1")).status).toBe(200);
+    expect(st.load).toHaveBeenLastCalledWith("recent", "co1", "u1", undefined);
+    st.load.mockClear();
+    expect((await get("recent=1&q=a")).status).toBe(400);
+    expect((await get(`recent=1&q=${"x".repeat(101)}`)).status).toBe(400);
+    expect(st.load).not.toHaveBeenCalled();
   });
 });
