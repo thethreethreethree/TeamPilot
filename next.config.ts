@@ -88,6 +88,12 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     // "*" for the [id] segment: the key is a glob, where "[id]" would be a character class and match nothing.
     "/api/coach/remote/*/download": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+    // The silenced copy of a trimmed call (review 2026-12-13): the one other function that runs ffmpeg.
+    "/api/coach/remote/*/trimmed-audio": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+    // …and the three that make a missing copy after answering (shared call, library, lesson listen).
+    "/api/coach/remote/shared/*": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+    "/api/coach/remote/library": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+    "/api/coach/remote/course-assignments/listen": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
   },
   images: {
     // No remote sources — every image in the product is currently local.

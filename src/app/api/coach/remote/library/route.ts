@@ -1,10 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { activeTrimsBySession } from "@/lib/coach/remote/trimRead";
+import { playableAsset } from "@/lib/coach/remote/trimmedAudio";
+import { makeMissingCopies } from "@/lib/coach/remote/trimmedAudioRender";
 import { trimTouches, type TrimRow } from "@/lib/coach/remote/trim";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
@@ -14,6 +16,9 @@ import { getSession } from "@/lib/data/salesCoach";
 import { archivedFolderIds, canPlay, folderPathParts, FolderPathError, folderPaths, reusableItem, shareBySession, SnippetError, underArchived, validateSnippet } from "@/lib/coach/remote/library";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { assetUrlToStoragePath, signAssetUrls } from "@/lib/storage/assets";
+
+/** Missing silenced copies of trimmed calls are made after the answer (ffmpeg, traced in next.config.ts). */
+export const maxDuration = 300;
 
 /**
  * /api/coach/remote/library — Mine and Company (RSS Phase 5; docs/rss/docs/06-UI-SPEC.md "Library"; migration 0280).
@@ -282,7 +287,19 @@ export async function GET(req: NextRequest) {
       addedAt: i.created_at,
     });
   }
-  const links = await signedAudioAll(out.map((o) => (o.trimmed ? null : o.audioAsset)));
+  // Review 2026-12-13: a clip clear of every cut still opened the WHOLE file, cuts included. A call with active trims is
+  // handed only its silenced copy (trimmedAudio.ts), or nothing until its own page has made it.
+  const assets = await Promise.all(out.map((o) => (o.trimmed ? null : playableAsset({ companyId: ctx.companyId, sessionId: o.sessionId, audioAssetUrl: o.audioAsset, active: trimsBy.get(o.sessionId) ?? [] }))));
+  const missing: Array<{ companyId: string; sessionId: string; sourcePath: string; active: TrimRow[] }> = [];
+  for (const [i, o] of out.entries()) {
+    if (o.trimmed || !o.audioAsset || assets[i]) continue;
+    o.trimmed = true;
+    const sourcePath = assetUrlToStoragePath(o.audioAsset);
+    if (sourcePath && !missing.some((m) => m.sessionId === o.sessionId)) missing.push({ companyId: ctx.companyId, sessionId: o.sessionId, sourcePath, active: trimsBy.get(o.sessionId) ?? [] });
+  }
+  // Copies not made yet: made after answering, two per load at most (ffmpeg, traced in next.config.ts).
+  if (missing.length) after(() => makeMissingCopies(missing));
+  const links = await signedAudioAll(assets);
   const shown = out.map(({ audioAsset: _asset, ...o }, i) => ({ ...o, audioUrl: o.trimmed ? null : links[i] ?? null }));
   return NextResponse.json({
     available: true,

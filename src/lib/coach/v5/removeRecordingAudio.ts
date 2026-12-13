@@ -1,5 +1,6 @@
 import { ASSETS_BUCKET } from "@/lib/storage/assets";
 import { chunkPrefix, finalRecordingPath } from "@/lib/coach/v5/stitchSessionAudio";
+import { trimmedFolder } from "@/lib/coach/remote/trimmedAudioRules";
 
 /**
  * Remove one session's audio bytes from storage.
@@ -93,6 +94,16 @@ export async function removeRecordingAudio(
     } catch {
       /* best-effort — see above */
     }
+    // The silenced copies of a trimmed call (trimmedAudioRules.ts, review 2026-12-13): the same voice, minus the cuts.
+    // Best-effort here for the same reason as the chunks; erasure uses removeSessionChunks, which fails if they stay.
+    try {
+      const folder = trimmedFolder(companyId, sessionId);
+      const { data: copies } = await storage.from(ASSETS_BUCKET).list(folder, { limit: 1000 });
+      const names = (copies ?? []).map((o) => `${folder}/${o.name}`);
+      if (names.length > 0) await storage.from(ASSETS_BUCKET).remove(names);
+    } catch {
+      /* best-effort */
+    }
   }
 
   return { ok: true, chunksRemoved };
@@ -128,6 +139,17 @@ export async function removeSessionChunks(
     if (names.length === 0) {
       const { error: fErr } = await bucket.remove([finalRecordingPath(args.companyId, args.sessionId)]);
       if (fErr && !isAlreadyGone(fErr.message)) return { ok: false, reason: "storage-failed", message: fErr.message };
+      // The silenced copies of a trimmed call (review 2026-12-13) are the customer's voice too: listed and removed, and
+      // a failure to list or remove them fails the erasure.
+      const folder = trimmedFolder(args.companyId, args.sessionId);
+      const { data: copies, error: cErr } = await bucket.list(folder, { limit: 1000 });
+      if (cErr) return { ok: false, reason: "storage-failed", message: `listing silenced copies: ${cErr.message}` };
+      const copyNames = (copies ?? []).map((o) => `${folder}/${o.name}`);
+      if (copyNames.length > 0) {
+        const { error: xErr } = await bucket.remove(copyNames);
+        if (xErr && !isAlreadyGone(xErr.message)) return { ok: false, reason: "storage-failed", message: xErr.message };
+        removed += copyNames.length;
+      }
       return { ok: true, removed };
     }
     const { error: rErr } = await bucket.remove(names);

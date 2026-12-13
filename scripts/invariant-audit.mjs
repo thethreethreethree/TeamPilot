@@ -2769,6 +2769,7 @@ const RAW_STORAGE_WRITERS = new Map([
   ["src/app/api/care/extension/rcd/route.ts", "<company>/<conversation>/<media> — not the dated shape; row inserted BEFORE the upload"],
   ["src/app/api/care/agent/tenant/logo/route.ts", "<company>/widget-logo.<ext> — not the dated shape; an image"],
   ["src/lib/coach/v5/stitchSessionAudio.ts", "chunk / stitched paths under the session — not the dated shape"],
+  ["src/lib/coach/remote/trimmedAudioRender.ts", "<company>/<session>/trimmed/<hash>.mp3 — silenced copies under the session, not the dated shape; removed with the recording and by erasure (removeRecordingAudio)"],
 ]);
 {
   let sweeperDef = "";
@@ -2930,6 +2931,7 @@ const PAGING_UNIQUE_ALLOWLIST = new Map([
 // Functions that wrap the hide authority, with the file that must keep calling it (checked on every run).
 const HIDE_WRAPPERS = [["briefVerdicts", "src/lib/coach/remote/revenue/briefAccess.ts"]];
 const HIDE_ROUTE_ALLOWLIST = new Map([
+  ["src/app/api/coach/remote/[id]/stats/route.ts", "2026-12-13: the call is opened through the CALLER's client first (getSession(id, db): RLS hides a hidden call → 404); the service role then reads only that one call's active trims (company-pinned) to pick its silenced copy — never another call."],
   ["src/app/api/coach/remote/themes/route.ts", "Phase 19b (0424): the calls and their lines are read through the CALLER's client (coaching_sessions' rss_not_hidden drops a hidden call; a quote from a call the viewer can't open isn't returned); the service role only writes the analysis and its result."],
   ["src/app/api/coach/remote/skipped-calls/route.ts", "Phase 15a: failures, calls and scores are all read through the CALLER's client (coaching_sessions' rss_not_hidden drops a hidden call, and session_failures' policy is the call's own); the service role resolves the ?team= members (teamFromRequest) and whether a score EXISTS for the calls the caller's own read already returned (company-pinned; no score content) — never a call they couldn't open."],
   ["src/app/api/coach/sales-session/pitch-score/backfill/route.ts", "2026-12-06: the backlog's calls are read and scored through the CALLER's client (coaching_sessions' rss_not_hidden drops a hidden call); the service role only resolves the ?team= members (teamFromRequest: the company's people and managers) — never a call."],

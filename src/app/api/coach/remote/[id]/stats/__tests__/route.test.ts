@@ -14,7 +14,17 @@ vi.mock("@/lib/storage/assets", () => ({
   assetUrlToStoragePath: (u: string | null) => (u?.startsWith("assets/") ? u.slice(7) : null),
   signAssetUrl: vi.fn(async () => "https://signed.example/a.mp3"),
 }));
-const past = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>> }));
+const past = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, trims: [] as Array<{ id: string; start_ms: number; end_ms: number }>, trimsFail: false, copy: false }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/coach/remote/trimRead", () => ({
+  activeTrimsBySession: vi.fn(async (_a: unknown, _c: string, ids: string[]) => {
+    if (past.trimsFail) throw new Error("boom");
+    return new Map(ids.map((i) => [i, past.trims]));
+  }),
+}));
+vi.mock("@/lib/coach/remote/trimmedAudio", () => ({
+  playablePath: vi.fn(async (a: { sourcePath: string; active: unknown[] }) => (!a.active.length ? { path: a.sourcePath } : past.copy ? { path: "co1/s1/trimmed/x.mp3" } : { preparing: true })),
+}));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: () => {
@@ -35,6 +45,9 @@ const call = () => GET(new Request("http://t/x") as never, { params: Promise.res
 
 beforeEach(() => {
   past.rows = [];
+  past.trims = [];
+  past.trimsFail = false;
+  past.copy = false;
   mock(getSession).mockResolvedValue({ id: "s1", audioAssetUrl: "assets/co1/a.mp3" });
 });
 
@@ -69,5 +82,19 @@ describe("GET /api/coach/remote/:id/stats", () => {
     expect(JSON.stringify(body)).not.toMatch(/benchmark/i);
     expect(body.questions).toEqual([{ atMs: 0, text: "How are you?" }]); // F9.6 points of interest
     expect(body.lead).toBeNull(); // C-CI-110: two lines are too few to say who led
+  });
+
+  it("review 2026-12-13: a call with trims gets only its silenced copy, nothing while it's being made, nothing if trims can't be read", async () => {
+    const { signAssetUrl } = await import("@/lib/storage/assets");
+    mock(loadSessionTiming).mockResolvedValue({ sessionId: "s1", companyId: "co1", repId: "rep1", transcriptVersion: 1, estimated: false, untimed: 0, segments: [{ speaker: "rep", startMs: 0, endMs: 3000, text: "Hi" }] });
+    mock(getSession).mockResolvedValue({ id: "s1", companyId: "co1", audioAssetUrl: "assets/co1/a.mp3" });
+    past.trims = [{ id: "t1", start_ms: 1000, end_ms: 2000 }];
+    expect(await (await call()).json()).toMatchObject({ audioUrl: null, audioPreparing: true, audioUnchecked: false });
+    past.copy = true;
+    mock(signAssetUrl).mockClear();
+    expect(await (await call()).json()).toMatchObject({ audioUrl: "https://signed.example/a.mp3", audioPreparing: false });
+    expect(mock(signAssetUrl).mock.calls[0]![0]).toMatchObject({ storagePath: "co1/s1/trimmed/x.mp3" });
+    past.trimsFail = true;
+    expect(await (await call()).json()).toMatchObject({ audioUrl: null, audioUnchecked: true });
   });
 });

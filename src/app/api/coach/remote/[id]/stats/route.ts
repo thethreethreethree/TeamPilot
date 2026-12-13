@@ -8,6 +8,9 @@ import { loadSessionTiming } from "@/lib/coach/remote/interactionStats";
 import { conversationLead } from "@/lib/coach/remote/conversationLead";
 import { computeInteractionStats, fillerMarkers, questionMarkers, talkTimeLanes } from "@/lib/coach/remote/stats";
 import { assetUrlToStoragePath, signAssetUrl } from "@/lib/storage/assets";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { activeTrimsBySession } from "@/lib/coach/remote/trimRead";
+import { playablePath } from "@/lib/coach/remote/trimmedAudio";
 
 /**
  * GET /api/coach/remote/:id/stats — interaction stats and talk-time lanes for one phone/video session, plus the
@@ -84,12 +87,26 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   // The player's audio: the stored pointer is a storage path (upload-recording) or a full URL (session PATCH).
   // Signed only here, after the caller's RLS read proved they may see this session; one hour is a listening session.
+  // Review 2026-12-13: a call with active trims is handed only its silenced copy (trimmedAudio.ts) — while that's being
+  // made, no link and `audioPreparing` (the page asks for the copy). A failed trims read hands out nothing.
   const path = assetUrlToStoragePath(session.audioAssetUrl);
-  const audioUrl = path
-    ? await signAssetUrl({ storagePath: path, expiresInSeconds: 3600 })
-    : session.audioAssetUrl?.startsWith("https://")
-      ? session.audioAssetUrl
-      : null;
+  let audioUrl: string | null = null;
+  let audioPreparing = false;
+  let audioUnchecked = false;
+  if (path) {
+    try {
+      const active = (await activeTrimsBySession(createAdminClient(), session.companyId, [id])).get(id) ?? [];
+      const play = await playablePath({ companyId: session.companyId, sessionId: id, sourcePath: path, active });
+      if ("path" in play) audioUrl = await signAssetUrl({ storagePath: play.path, expiresInSeconds: 3600 });
+      else audioPreparing = true;
+    } catch (e) {
+      console.error(`[remote/stats] trims read failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
+      audioUnchecked = true;
+    }
+  } else if (session.audioAssetUrl?.startsWith("https://")) {
+    // An outside link (the session PATCH route's full URL) is not ours to copy; the player still skips its cuts.
+    audioUrl = session.audioAssetUrl;
+  }
 
   return NextResponse.json({
     remote: true,
@@ -100,6 +117,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     lanes,
     averages,
     audioUrl,
+    audioPreparing,
+    audioUnchecked,
     questions,
     fillers,
     lead,

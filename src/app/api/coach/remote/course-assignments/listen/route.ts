@@ -6,6 +6,9 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { currentSteps, type StepRow } from "@/lib/coach/remote/courses";
 import { openListenItem } from "@/lib/coach/remote/lessonListenServer";
 
+/** A missing silenced copy of a trimmed call is made after the answer (ffmpeg, traced in next.config.ts). */
+export const maxDuration = 300;
+
 /**
  * POST /api/coach/remote/course-assignments/listen { assignmentId, stepUid } — the rep starts a must-listen lesson
  * (RSS Phase 24, 2026-12-05; Gong F17.2; migration 0428). Checks: the assignment is the caller's own, the step is in the

@@ -195,3 +195,30 @@ describe("removeSessionChunks (erasure: strict)", () => {
     expect(lists).toBe(20);
   });
 });
+
+describe("silenced copies of a trimmed call (review 2026-12-13)", () => {
+  const ids = { companyId: "comp-1", sessionId: "sess-1" };
+  const copies = ["comp-1/sess-1/trimmed/aaa.mp3", "comp-1/sess-1/trimmed/bbb.mp3"];
+
+  it("erasure removes them with the chunks and the stitched file, and counts them", async () => {
+    const { storage, held } = bucketWith(["comp-1/sess-1/chunks/0.webm", "comp-1/sess-1/recording.webm", ...copies, "comp-1/other/trimmed/ccc.mp3"]);
+    expect(await removeSessionChunks(storage, ids)).toEqual({ ok: true, removed: 3 });
+    expect([...held]).toEqual(["comp-1/other/trimmed/ccc.mp3"]);
+  });
+
+  it("erasure FAILS when the copies can't be listed", async () => {
+    const storage: RecordingStorage = {
+      from: () => ({
+        remove: async () => ({ error: null }),
+        list: async (prefix: string) => (prefix.endsWith("/trimmed") ? { data: null, error: { message: "denied" } } : { data: [], error: null }),
+      }),
+    };
+    expect(await removeSessionChunks(storage, ids)).toMatchObject({ ok: false, reason: "storage-failed", message: expect.stringContaining("silenced copies") });
+  });
+
+  it("deleting a recording removes its copies too", async () => {
+    const { storage, held } = bucketWith(["comp-1/sess-1/recording.webm", ...copies]);
+    expect(await removeRecordingAudio(storage, { audioAssetUrl: `${ASSETS_BUCKET}/comp-1/sess-1/recording.webm`, ...ids })).toMatchObject({ ok: true });
+    expect([...held]).toEqual([]);
+  });
+});

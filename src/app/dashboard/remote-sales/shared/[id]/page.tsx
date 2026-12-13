@@ -15,6 +15,8 @@ type Shared = {
   /** Phase 15b: who shared it (an admin or a colleague). */
   sharedBy?: string | null;
   audioUrl: string | null;
+  /** Review 2026-12-13: the call has cut sections and its silenced copy isn't made yet. */
+  audioPreparing?: boolean;
   trims: Array<{ startMs: number; endMs: number }>;
   transcript: Array<{ speaker: string; text: string; seq: number }>;
   highlights: { keyPoints: string[]; nextSteps: string[] } | null;
@@ -72,6 +74,8 @@ export default function SharedCallPage() {
             if (past !== null) e.currentTarget.currentTime = past / 1000;
           }}
         />
+      ) : d.audioPreparing ? (
+        <p className="text-xs text-muted">The recording is being prepared without its cut sections. Check back in a few minutes.</p>
       ) : (
         <p className="text-xs text-muted">No recording is saved for this call.</p>
       )}

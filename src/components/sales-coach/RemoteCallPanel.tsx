@@ -52,6 +52,10 @@ type Wire =
       lanes: Lanes;
       averages: (Partial<Stats> & { sessions: number }) | null;
       audioUrl: string | null;
+      /** Review 2026-12-13: the call has trims and its silenced copy isn't made yet — no link until it is. */
+      audioPreparing?: boolean;
+      /** The trims couldn't be read, so no link was handed out. */
+      audioUnchecked?: boolean;
       /** F9.6 (2026-11-26): the rep's questions with their times. Absent from an older server. */
       questions?: Array<{ atMs: number; text: string }>;
       /** F9.6 (2026-11-26): the rep's filler words. Absent from an older server. */
@@ -88,6 +92,9 @@ export function RemoteCallPanel({
   simple?: boolean;
 }) {
   const [wire, setWire] = useState<Wire | null>(null);
+  // Bumped to read the stats again: after the silenced copy is made, and after a trim changes which copy applies.
+  const [statsRead, setStatsRead] = useState(0);
+  const [copyState, setCopyState] = useState<"idle" | "making" | "failed">("idle");
   // C-CI-72: the company's own norms beside the rep's — team and top performers, unnamed (team-norms route).
   const [norms, setNorms] = useState<{ team: Partial<Record<string, number | null>> | null; top: Partial<Record<string, number | null>> | null } | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
@@ -180,7 +187,27 @@ export function RemoteCallPanel({
     return () => {
       live = false;
     };
-  }, [sessionId]);
+  }, [sessionId, statsRead]);
+
+  // A call with trims plays only its silenced copy (review 2026-12-13); when the server says it isn't made yet, ask for
+  // it once, then read the stats again for its link.
+  const preparing = !!(wire && "audioPreparing" in wire && wire.audioPreparing);
+  useEffect(() => {
+    if (!preparing || copyState !== "idle") return;
+    let live = true;
+    setCopyState("making");
+    fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/trimmed-audio`, { method: "POST" })
+      .then((r) => {
+        if (!live) return;
+        if (!r.ok) return setCopyState("failed");
+        setCopyState("idle");
+        setStatsRead((n) => n + 1);
+      })
+      .catch(() => live && setCopyState("failed"));
+    return () => {
+      live = false;
+    };
+  }, [preparing, copyState, sessionId]);
 
   useEffect(() => {
     if (simple) return;
@@ -237,6 +264,8 @@ export function RemoteCallPanel({
       }
       setTrims(j.trims ?? []);
       setTrimNote(done);
+      // A new trim or a restore changes which silenced copy applies: read the audio link again.
+      setStatsRead((n) => n + 1);
       setClipStart(null);
       setClipEnd(null);
       setConfirmTrim(false);
@@ -317,7 +346,20 @@ export function RemoteCallPanel({
 
   return (
     <section className="rounded-2xl border border-default bg-base p-4 space-y-3" aria-label="Call">
-      {wire.audioUrl && trimsKnown !== "ok" ? (
+      {wire.audioPreparing || wire.audioUnchecked ? (
+        <p role="status" className="rounded-lg border border-default bg-surface px-3 py-2 text-xs text-secondary">
+          {wire.audioUnchecked
+            ? "Couldn't check this recording for cut sections, so it won't play until it can. Refresh to try again — the transcript below is unaffected."
+            : copyState === "failed"
+              ? (
+                <>
+                  Couldn&apos;t prepare the recording without its cut sections.{" "}
+                  <button type="button" onClick={() => setCopyState("idle")} className="font-semibold text-primary hover:underline">Try again</button>
+                </>
+              )
+              : "Preparing the recording without its cut sections — this takes a moment for a long call."}
+        </p>
+      ) : wire.audioUrl && trimsKnown !== "ok" ? (
         <p role="status" className="rounded-lg border border-default bg-surface px-3 py-2 text-xs text-secondary">
           {trimsKnown === "loading" ? "Loading the recording…" : "Couldn't check this recording for cut sections, so it won't play until it can. Refresh to try again — the transcript below is unaffected."}
         </p>

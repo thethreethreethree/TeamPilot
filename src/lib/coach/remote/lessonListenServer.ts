@@ -8,6 +8,9 @@ import { treeFilterReps } from "@/lib/api/treeAccess";
 import { assetUrlToStoragePath, signAssetUrl } from "@/lib/storage/assets";
 import { listenNeedMs } from "./lessonListen";
 import { activeTrimsBySession } from "./trimRead";
+import { playableAsset } from "./trimmedAudio";
+import { makeMissingCopies } from "./trimmedAudioRender";
+import { after } from "next/server";
 import { trimTouches } from "./trim";
 
 /**
@@ -91,10 +94,20 @@ export async function openListenItem(args: { req: Request; admin: SupabaseClient
   if (trimTouches({ startMs: f.clip?.startMs ?? 0, endMs: f.clip?.endMs ?? null }, trims.get(sessionId) ?? [])) {
     return { ok: false, status: 409, error: "Part of this recording was cut by a manager, so it can't play as a lesson. Ask your manager to pick another." };
   }
-  const path = assetUrlToStoragePath(f.audioAssetUrl);
+  // Review 2026-12-13: a lesson clear of every cut still opened the WHOLE file. A call with active trims is handed only
+  // its silenced copy (trimmedAudio.ts), or nothing until the call's own page has made it.
+  const active = trims.get(sessionId) ?? [];
+  const asset = await playableAsset({ companyId, sessionId, audioAssetUrl: f.audioAssetUrl, active });
+  if (active.length && !asset) {
+    // Make it after answering (ffmpeg; the listen route's function traces it), so the next try plays.
+    const sourcePath = assetUrlToStoragePath(f.audioAssetUrl);
+    if (sourcePath) after(() => makeMissingCopies([{ companyId, sessionId, sourcePath, active }]));
+    return { ok: false, status: 409, error: "This recording is being prepared without its cut sections. Try again in a few minutes." };
+  }
+  const path = assetUrlToStoragePath(asset);
   // Signed for the lesson's length plus half an hour, so a long lesson with pauses doesn't lose its audio midway.
   const expiresInSeconds = Math.ceil(f.needMs / 1000) + 1800;
-  const audioUrl = path ? await signAssetUrl({ storagePath: path, expiresInSeconds }) : f.audioAssetUrl?.startsWith("https://") ? f.audioAssetUrl : null;
+  const audioUrl = path ? await signAssetUrl({ storagePath: path, expiresInSeconds }) : asset?.startsWith("https://") ? asset : null;
   if (!audioUrl) return unavailable;
   return { ok: true, audioUrl, startMs: f.clip?.startMs ?? 0, endMs: f.clip?.endMs ?? null, needMs: f.needMs };
 }

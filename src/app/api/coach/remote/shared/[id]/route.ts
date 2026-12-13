@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
@@ -8,6 +8,11 @@ import { recordAudit } from "@/lib/audit/recordAudit";
 import { activeGrant } from "@/lib/coach/remote/callGrants";
 import { assetUrlToStoragePath, signAssetUrl } from "@/lib/storage/assets";
 import { activeTrims, type TrimRow } from "@/lib/coach/remote/trim";
+import { playableAsset } from "@/lib/coach/remote/trimmedAudio";
+import { makeMissingCopies } from "@/lib/coach/remote/trimmedAudioRender";
+
+/** A missing silenced copy is made after the answer (ffmpeg, traced in next.config.ts). */
+export const maxDuration = 300;
 
 /**
  * GET /api/coach/remote/shared/[id] — the read-only view of ONE call for someone an admin granted access to (0336, F3.8).
@@ -60,8 +65,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const { data: rep } = await admin.from("profiles").select("full_name").eq("id", s.agent_id).eq("company_id", ctx.companyId).maybeSingle();
   // Phase 15b: who shared it — an admin's grant or a colleague's share read the same; the page names them.
   const { data: by } = await admin.from("profiles").select("full_name").eq("id", grant.grantedBy).eq("company_id", ctx.companyId).maybeSingle();
-  const path = assetUrlToStoragePath(s.audio_asset_url);
+  // Review 2026-12-13: a call with active trims is handed only its silenced copy (trimmedAudio.ts) — the raw file's link
+  // could be copied or downloaded past the player's skip — or no audio until the call's own page has made the copy.
+  const active = activeTrims((trims.data ?? []) as TrimRow[], ((restores.data ?? []) as Array<{ trim_id: string }>).map((r) => String(r.trim_id)));
+  const path = assetUrlToStoragePath(await playableAsset({ companyId: ctx.companyId, sessionId: id, audioAssetUrl: s.audio_asset_url, active }));
   const audioUrl = path ? await signAssetUrl({ storagePath: path, expiresInSeconds: 3600 }) : null;
+  // Not made yet: make it after answering, so the next open plays it (the colleague may not be able to open the call).
+  const sourcePath = assetUrlToStoragePath(s.audio_asset_url);
+  if (active.length && !audioUrl && sourcePath) after(() => makeMissingCopies([{ companyId: ctx.companyId, sessionId: id, sourcePath, active }]));
   const b = ((brief.data ?? []) as Array<{ key_points: Array<{ text: string }>; next_steps: Array<{ text: string }> }>)[0];
   await recordAudit(admin, { companyId: ctx.companyId, actorId: ctx.userId, action: "call.view_granted", objectType: "coaching_session", objectId: id, meta: { grantId: grant.id } });
   return NextResponse.json({
@@ -69,7 +80,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     reason: grant.reason,
     sharedBy: (by?.full_name as string | null) ?? null,
     audioUrl,
-    trims: activeTrims((trims.data ?? []) as TrimRow[], ((restores.data ?? []) as Array<{ trim_id: string }>).map((r) => String(r.trim_id))).map((t) => ({ startMs: t.start_ms, endMs: t.end_ms })),
+    trims: active.map((t) => ({ startMs: t.start_ms, endMs: t.end_ms })),
+    audioPreparing: active.length > 0 && !audioUrl && !!sourcePath,
     transcript: ((segs.data ?? []) as Array<{ speaker: string; text: string; seq: number }>).map((x) => ({ speaker: x.speaker, text: x.text, seq: x.seq })),
     highlights: b ? { keyPoints: (b.key_points ?? []).map((k) => k.text), nextSteps: (b.next_steps ?? []).map((k) => k.text) } : null,
   });

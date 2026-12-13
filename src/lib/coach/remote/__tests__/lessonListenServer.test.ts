@@ -24,6 +24,13 @@ vi.mock("@/lib/storage/assets", () => ({
   assetUrlToStoragePath: (u: string | null) => (u?.startsWith("storage:") ? u.slice(8) : null),
   signAssetUrl: vi.fn(async ({ storagePath }: { storagePath: string }) => `https://signed/${storagePath}`),
 }));
+// Review 2026-12-13: a call with active trims plays only its silenced copy; `copy` says whether it exists yet.
+const cp = vi.hoisted(() => ({ copy: false, made: [] as unknown[] }));
+vi.mock("../trimmedAudio", () => ({
+  playableAsset: vi.fn(async (a: { audioAssetUrl: string | null; active: unknown[] }) => (!a.active.length ? a.audioAssetUrl : cp.copy ? "storage:co1/s1/trimmed/x.mp3" : null)),
+}));
+vi.mock("../trimmedAudioRender", () => ({ makeMissingCopies: vi.fn(async (items: unknown[]) => void cp.made.push(...items)) }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (f: () => unknown) => void f() }));
 
 import { itemListenNeed, openListenItem } from "../lessonListenServer";
 
@@ -111,9 +118,16 @@ describe("openListenItem — trims (0284)", () => {
     st.tables.recording_trims = [trim("t1", 10_000, 20_000)];
     expect(await open()).toMatchObject({ ok: false, status: 409, error: expect.stringMatching(/cut by a manager/) });
   });
-  it("a trim outside the clip, or one restored, still plays", async () => {
+  it("a trim outside the clip plays only the silenced copy — withheld and requested until it exists", async () => {
+    cp.copy = false;
+    cp.made = [];
     st.tables.recording_trims = [trim("t1", 70_000, 80_000)];
-    expect(await open()).toMatchObject({ ok: true });
+    expect(await open()).toMatchObject({ ok: false, status: 409, error: expect.stringMatching(/being prepared/) });
+    expect(cp.made).toHaveLength(1);
+    cp.copy = true;
+    expect(await open()).toMatchObject({ ok: true, audioUrl: expect.stringContaining("/trimmed/") });
+  });
+  it("a restored trim plays the recording itself", async () => {
     st.tables.recording_trims = [trim("t2", 10_000, 20_000)];
     st.tables.recording_trim_restores = [{ trim_id: "t2", company_id: "co1" }];
     expect(await open()).toMatchObject({ ok: true });
