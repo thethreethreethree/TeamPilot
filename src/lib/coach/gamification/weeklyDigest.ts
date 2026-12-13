@@ -226,7 +226,9 @@ export async function runWeeklyManagerDigest(deps?: {
     const { data: managers } = await admin
       .from("profiles")
       .select("id, full_name, role, sales_coach_role")
-      .eq("company_id", companyId);
+      .eq("company_id", companyId)
+      // A removed manager is no longer on the team: no team digest (review 2026-12-14; status is active|removed).
+      .neq("status", "removed");
     const mgrs = (managers ?? []).filter((m) =>
       ADMIN_ROLE_PREDICATE((m as { role: string | null }).role, (m as { sales_coach_role: string | null }).sales_coach_role),
     );
@@ -413,14 +415,20 @@ export async function runWeeklyRepDigest(deps?: {
   for (const id of dealsByAgent.keys()) if (!byAgent.has(id)) byAgent.set(id, []);
 
   const agentIds = [...byAgent.keys()];
-  const profs = await fetchAllPagedIn<{ id: string; full_name: string | null }>(
+  const profs = await fetchAllPagedIn<{ id: string; full_name: string | null; status: string | null }>(
     agentIds,
-    (chunk, from, to) => admin.from("profiles").select("id, full_name").in("id", chunk).order("id").range(from, to),
+    (chunk, from, to) => admin.from("profiles").select("id, full_name, status").in("id", chunk).order("id").range(from, to),
     { label: "digest names" },
   );
   const nameById = new Map(profs.map((p) => [String((p as { id: string }).id), (p as { full_name: string | null }).full_name]));
+  // A removed rep gets no digest (review 2026-12-14): they are off the team, so the arena links lead nowhere.
+  const removed = new Set(profs.filter((p) => p.status === "removed").map((p) => String(p.id)));
 
   for (const [agentId, rows] of byAgent) {
+    if (removed.has(agentId)) {
+      result.skippedNoActivity += 1;
+      continue;
+    }
     const summary = summarizeRepWeek(rows, dealsByAgent.get(agentId) ?? 0);
     if (summary.sessions === 0 && summary.deals === 0) {
       result.skippedNoActivity += 1;

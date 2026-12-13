@@ -52,6 +52,8 @@ function sse(event: string, data: unknown): string {
 
 // LLM route: allow a longer LLM/stream budget than Vercel's short default (class-swept
 // 2026-07-09 — 50e4ba1 declared maxDuration on finalize/summarize only; this closes the class).
+const MAX_PROMPT_CHARS = 100_000;
+
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
@@ -91,8 +93,18 @@ export async function POST(req: NextRequest) {
   ]
     .filter(Boolean)
     .join("\n");
+  // Prompt size ceiling (review 2026-12-14): the thread arrives from the client, so bound what reaches the model.
+  if (userTurn.length > MAX_PROMPT_CHARS) {
+    return NextResponse.json(
+      { error: "This thread is too long to summarize in one go." },
+      { status: 413 }
+    );
+  }
 
   const companyId = (await getCurrentCompanyId()) ?? undefined;
+  // No company (signed out of a team, or removed): refuse before any paid AI call. Leaving companyId
+  // out would skip the §3.4 control gate and bill nobody (review 2026-12-14).
+  if (!companyId) return NextResponse.json({ error: "Your account is not on a team." }, { status: 403 });
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream<Uint8Array>({

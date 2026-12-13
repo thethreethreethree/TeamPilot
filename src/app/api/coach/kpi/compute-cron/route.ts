@@ -15,6 +15,7 @@ import {
   type MetricResult,
 } from "@/lib/coach/kpi/compute";
 import { contextsOf } from "@/lib/coach/sessionContext";
+import { latestRunByAgent, pickAgentBatch } from "@/lib/coach/kpi/batch";
 
 /**
  * GET /api/coach/kpi/compute-cron — scheduled KPI persistence (SalesCoach-KPI-System.md Phase 5).
@@ -90,7 +91,27 @@ export async function GET(req: NextRequest) {
   }
   const agentToCompany = new Map<string, string>();
   for (const r of agentRows) agentToCompany.set(r.agent_id, r.company_id);
-  const agents = [...agentToCompany.keys()].sort().slice(0, BATCH_AGENTS);
+  // Rotate (review 2026-12-14): this was the first BATCH_AGENTS by agent_id every run, so past 100 agents the same
+  // 100 were recomputed nightly and everyone after them never got a snapshot. Now: agents with no 'current'
+  // snapshot first, then the stalest, agent_id as the tie-break. Each run refreshes the 100 most out of date, so
+  // every agent is reached within ceil(agents / BATCH_AGENTS) runs.
+  let lastRun: Map<string, string>;
+  try {
+    const snapRows = await fetchAllPaged<{ agent_id: string; computed_at: string }>(
+      (from, to) =>
+        admin
+          .from("kpi_snapshot")
+          .select("agent_id, computed_at")
+          .eq("period", PERIOD)
+          .order("id")
+          .range(from, to),
+      { label: "cron KPI last-run read" },
+    );
+    lastRun = latestRunByAgent(snapRows);
+  } catch {
+    lastRun = new Map(); // unreadable: fall back to the agent_id order, as before
+  }
+  const agents = pickAgentBatch([...agentToCompany.keys()], lastRun, BATCH_AGENTS);
 
   // Batch the whole batch's sessions in ONE read, grouped by agent in memory — avoids an N+1 (a
   // separate coaching_sessions query per agent), mirroring how the /team rollup reads its team. The

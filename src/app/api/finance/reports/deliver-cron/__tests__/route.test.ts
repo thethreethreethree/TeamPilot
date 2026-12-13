@@ -81,4 +81,33 @@ describe("GET /api/finance/reports/deliver-cron", () => {
     expect(body.sent).toBe(2); // s1 + s3 delivered
     expect(body.failed).toBe(1); // s2 (no active subscription) counted, its recorder-throw swallowed + logged
   });
+
+  it("a returned rpc error is counted and logged, not dropped", async () => {
+    process.env.CRON_SECRET = "s3cret";
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const due = [{ schedule_id: "s1", company_id: "c", report_id: "r", recipient_id: "u1", report_name: "R1" }];
+    setAdmin({
+      from: () => ({ select: async () => ({ data: due, error: null }) }),
+      rpc: vi.fn().mockResolvedValue({ error: { message: "permission denied" } }),
+    });
+    asMock(sendPushToUsers).mockResolvedValue({ sent: 1 });
+
+    const res = await GET(req("Bearer s3cret"));
+    const body = (await res.json()) as { sent: number; recordErrors: number };
+    expect(body.sent).toBe(1);
+    expect(body.recordErrors).toBe(1);
+    expect(log).toHaveBeenCalled();
+  });
+
+  it("no record errors when every rpc succeeds", async () => {
+    process.env.CRON_SECRET = "s3cret";
+    const due = [{ schedule_id: "s1", company_id: "c", report_id: "r", recipient_id: "u1", report_name: "R1" }];
+    setAdmin({
+      from: () => ({ select: async () => ({ data: due, error: null }) }),
+      rpc: vi.fn().mockResolvedValue({ error: null }),
+    });
+    asMock(sendPushToUsers).mockResolvedValue({ sent: 1 });
+    const body = (await (await GET(req("Bearer s3cret"))).json()) as { recordErrors: number };
+    expect(body.recordErrors).toBe(0);
+  });
 });

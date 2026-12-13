@@ -48,6 +48,9 @@ export async function POST(
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
   const companyId = (await getCurrentCompanyId()) ?? undefined;
+  // No company (signed out of a team, or removed): refuse before any paid AI call. Leaving companyId
+  // out would skip the §3.4 control gate and bill nobody (review 2026-12-14).
+  if (!companyId) return NextResponse.json({ error: "Your account is not on a team." }, { status: 403 });
   // §3.4 + §A21: match the dissect route's contract — no company context is a
   // hard stop, so this never runs UNGATED (skipping the month-1 control gate)
   // just because companyId happened to be null. (If you later decide factual

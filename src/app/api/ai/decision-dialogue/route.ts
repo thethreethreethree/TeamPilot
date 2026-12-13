@@ -33,6 +33,9 @@ export async function POST(req: NextRequest) {
 
   try {
     const companyId = (await getCurrentCompanyId()) ?? undefined;
+    // No company (signed out of a team, or removed): refuse before any paid AI call. Leaving companyId
+    // out would skip the §3.4 control gate and bill nobody (review 2026-12-14).
+    if (!companyId) return NextResponse.json({ error: "Your account is not on a team." }, { status: 403 });
     const r = await proposeDecisionDialogue({ ...body, companyId });
     if (r.suppressed) {
       return NextResponse.json(

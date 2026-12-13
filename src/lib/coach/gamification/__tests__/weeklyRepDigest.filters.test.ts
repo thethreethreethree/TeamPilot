@@ -5,7 +5,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/care/email/configured", () => ({ emailConfigured: () => true }));
 vi.mock("@/lib/care/email/outbound", () => ({ sendTransactionalEmail: vi.fn() }));
 
-import { runWeeklyRepDigest } from "../weeklyDigest";
+import { runWeeklyManagerDigest, runWeeklyRepDigest } from "../weeklyDigest";
 
 /**
  * 2026-11-23. The reps' weekly email counted "Deals" with its outcome and week filters sitting INSIDE a code comment, so
@@ -22,6 +22,8 @@ function tableDb(tables: Record<string, Row[]>) {
       select: () => q,
       in: (col: string, vals: unknown[]) => ((rows = rows.filter((r) => vals.includes(r[col]))), q),
       eq: (col: string, val: unknown) => ((rows = rows.filter((r) => r[col] === val)), q),
+      neq: (col: string, val: unknown) => ((rows = rows.filter((r) => r[col] !== val)), q),
+      maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
       gte: (col: string, val: string) => ((rows = rows.filter((r) => String(r[col]) >= val)), q),
       order: () => q,
       // Paged reads (2026-12-10): one page of everything, then empty.
@@ -95,4 +97,59 @@ describe("the reps' weekly email counts deals from this week's sold in-person ca
     expect(send).not.toHaveBeenCalled();
     expect(result.repsEmailed).toBe(0);
   });
+
+  it("a removed rep gets no digest; an active one still does (2026-12-14)", async () => {
+    const sent: Array<{ to: string }> = [];
+    const admin = tableDb({
+      agent_point_ledger_by_channel: [
+        { agent_id: "rep-1", points: 70, session_id: "s1", channel: "in_person", reason: "session_score", created_at: THIS_WEEK },
+        { agent_id: "rep-2", points: 60, session_id: "s2", channel: "in_person", reason: "session_score", created_at: THIS_WEEK },
+      ],
+      coaching_sessions: [],
+      profiles: [
+        { id: "rep-1", full_name: "Pat Rep", status: "active" },
+        { id: "rep-2", full_name: "Gone Rep", status: "removed" },
+      ],
+    });
+    const result = await runWeeklyRepDigest({
+      admin,
+      now: NOW,
+      appBaseUrl: "https://app.test",
+      send: (async (m: { to: string }) => {
+        sent.push(m);
+        return { ok: true };
+      }) as never,
+    });
+    expect(result.repsEmailed).toBe(1);
+    expect(sent.map((m) => m.to)).toEqual(["rep-1@example.test"]);
+  });
 });
+
+describe("the managers' weekly team digest goes to current managers only (2026-12-14)", () => {
+  it("a removed admin gets no team digest; an active admin does", async () => {
+    const sent: Array<{ to: string }> = [];
+    const admin = tableDb({
+      agent_point_ledger_by_channel: [
+        { company_id: "co1", agent_id: "rep-1", points: 70, channel: "in_person", reason: "session_score", created_at: THIS_WEEK },
+      ],
+      coaching_sessions: [],
+      companies: [{ id: "co1", name: "Team" }],
+      profiles: [
+        { id: "rep-1", full_name: "Pat Rep", company_id: "co1", role: "member", sales_coach_role: "agent", status: "active" },
+        { id: "mgr-1", full_name: "Active Admin", company_id: "co1", role: "admin", sales_coach_role: null, status: "active" },
+        { id: "mgr-2", full_name: "Gone Admin", company_id: "co1", role: "admin", sales_coach_role: null, status: "removed" },
+      ],
+    });
+    await runWeeklyManagerDigest({
+      admin,
+      now: NOW,
+      appBaseUrl: "https://app.test",
+      send: (async (m: { to: string }) => {
+        sent.push(m);
+        return { ok: true };
+      }) as never,
+    });
+    expect(sent.map((m) => m.to)).toEqual(["mgr-1@example.test"]);
+  });
+});
+

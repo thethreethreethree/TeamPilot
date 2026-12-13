@@ -66,6 +66,7 @@ export async function GET(req: NextRequest) {
 
   let sent = 0;
   let failed = 0;
+  let recordErrors = 0; // non-zero = a delivery happened (or failed) but its bookkeeping row was not written
 
   for (const d of due ?? []) {
     try {
@@ -88,8 +89,15 @@ export async function GET(req: NextRequest) {
       // writing the bookkeeping row can't be allowed to (a) flip it to "failed" via the outer catch, or
       // (b) abort every remaining delivery. Log the gap and continue.
       try {
-        await sb.rpc("fin_record_report_delivery", { p_schedule: d.schedule_id, p_status: "sent" });
+        // The client RETURNS an rpc error rather than throwing it, so check it (review 2026-12-14): the catch
+        // alone never saw a failed write and the gap went unlogged.
+        const { error: recErr } = await sb.rpc("fin_record_report_delivery", { p_schedule: d.schedule_id, p_status: "sent" });
+        if (recErr) {
+          recordErrors++;
+          console.error("[finance/deliver-cron] delivered but could not record 'sent' for", d.schedule_id, recErr);
+        }
       } catch (recErr) {
+        recordErrors++;
         console.error("[finance/deliver-cron] delivered but could not record 'sent' for", d.schedule_id, recErr);
       }
     } catch (e) {
@@ -100,16 +108,21 @@ export async function GET(req: NextRequest) {
       // DB error silence every report scheduled after it, the exact silent-stop this cron exists to prevent).
       failed++;
       try {
-        await sb.rpc("fin_record_report_delivery", {
+        const { error: recErr } = await sb.rpc("fin_record_report_delivery", {
           p_schedule: d.schedule_id,
           p_status: "failed",
           p_detail: e instanceof Error ? e.message.slice(0, 500) : "Unknown error",
         });
+        if (recErr) {
+          recordErrors++;
+          console.error("[finance/deliver-cron] could not record 'failed' for", d.schedule_id, recErr);
+        }
       } catch (recErr) {
+        recordErrors++;
         console.error("[finance/deliver-cron] could not record 'failed' for", d.schedule_id, recErr);
       }
     }
   }
 
-  return NextResponse.json({ due: (due ?? []).length, sent, failed });
+  return NextResponse.json({ due: (due ?? []).length, sent, failed, recordErrors });
 }
