@@ -3,6 +3,7 @@
 import { DealOdds } from "./DealOdds";
 import { RenewalDraft } from "./RenewalDraft";
 import { StageChecklist } from "./StageChecklist";
+import { HiddenDetractors } from "./HiddenDetractors";
 import { DEAL_TYPES, DEAL_TYPE_WORD, type DealType } from "@/lib/coach/remote/revenue/dealType";
 import { CONTRACT_STATUSES, CONTRACT_WORD, contractMissingAt, type ContractStatus } from "@/lib/coach/remote/revenue/dealContract";
 import { useWarningSince, SinceLine } from "./WarningSince";
@@ -944,6 +945,8 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
       )}
       {/* 0479 (C-ACCT-08): the renewal email, drafted from the deal's calls; the bell's renewal alert lands here. */}
       {!simple && !d.readOnly && d.prospect.status === "open" && d.dealType === "renewal" && <RenewalDraft dealId={id} closeDate={d.prospect.close_date ?? null} contacts={d.contacts ?? []} />}
+      {/* C-DEAL-70: customer-side people whose words showed resistance, checked against the rep's own guess first. */}
+      {!simple && d.prospect.status === "open" && d.calls.length > 0 && <HiddenDetractors dealId={id} />}
       {/* 0482 (C-DEAL-77): what each gated stage still needs heard before the deal can move into it. */}
       {!simple && d.prospect.status === "open" && <StageChecklist dealId={id} currentStage={d.prospect.stage_label ?? null} version={`${d.prospect.stage_label ?? ""}|${d.calls.length}`} />}
       {!simple && d.prospect.status === "open" && d.prospect.stage_label && <StagePractice key={d.prospect.stage_label} prospectId={id} />}

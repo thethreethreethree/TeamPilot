@@ -1,0 +1,78 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+/**
+ * POST /api/coach/remote/prospects/:pid/detractors (C-DEAL-70). Pinned: reads the deal's newest calls (up to 8) as the
+ * asker, nothing saved; the rep's guess and the contact list go into the question; no calls → 409 with no AI call; the
+ * coach's suppression is consumed; failed reads are 500s, never an empty answer.
+ */
+const PID = "22222222-2222-4222-8222-222222222222";
+const st = vi.hoisted(() => ({
+  deals: [] as unknown[] | null,
+  contacts: [] as unknown[],
+  contactsFail: false,
+  calls: { calls: [], linked: 0 } as { calls: unknown[]; linked: number } | "failed",
+  ask: vi.fn(),
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({}) }));
+vi.mock("@/lib/coach/remote/askCoach", () => ({ askCoach: st.ask }));
+vi.mock("@/lib/coach/remote/prospects", () => ({ listProspects: vi.fn(async () => st.deals) }));
+vi.mock("@/lib/coach/remote/revenue/dealCalls", () => ({ loadDealCalls: vi.fn(async () => st.calls) }));
+vi.mock("@/lib/coach/remote/revenue/accounts", () => {
+  class AccountReadError extends Error {}
+  return {
+    AccountReadError,
+    ROLE_LABEL: { decision_maker: "Decision maker", champion: "Champion", user: "User", other: "Other" },
+    contactsOfDeal: vi.fn(async () => {
+      if (st.contactsFail) throw new AccountReadError("boom");
+      return st.contacts;
+    }),
+  };
+});
+import { NextRequest } from "next/server";
+import { POST } from "../route";
+const post = (b: unknown) => POST(new NextRequest("http://x/api", { method: "POST", body: JSON.stringify(b) }), { params: Promise.resolve({ pid: PID }) });
+const call = (id: string) => ({ sessionId: id, startedAt: "2026-12-01T10:00:00Z", lines: [], version: 1 });
+
+beforeEach(() => {
+  st.deals = [{ id: PID, status: "open" }];
+  st.contacts = [{ id: "c1", name: "Dana Smith", role: "champion" }];
+  st.contactsFail = false;
+  st.calls = { calls: Array.from({ length: 10 }, (_, i) => call(`s${i}`)), linked: 10 };
+  st.ask.mockReset();
+  st.ask.mockResolvedValue({ ok: true, chatId: null, answer: "Lee [1] pushed back on price; not on the contact list.", citations: [{ ref: 1, sessionId: "s0", seq: 3, atMs: 1000 }], suppressed: false });
+});
+
+describe("hidden detractors", () => {
+  it("asks over the newest 8 calls, unsaved, with the contact list and the rep's guess", async () => {
+    const r = await post({ guess: "Lee in finance" });
+    expect(r.status).toBe(200);
+    const j = await r.json();
+    expect(j.answer).toMatch(/Lee \[1\]/);
+    expect(j.citations).toHaveLength(1);
+    const a = st.ask.mock.calls[0]![0] as { sessionIds: string[]; save: boolean; question: string };
+    expect(a.sessionIds).toHaveLength(8);
+    expect(a.save).toBe(false);
+    expect(a.question).toContain("- Dana Smith (Champion)");
+    expect(a.question).toContain('"Lee in finance"');
+  });
+  it("no transcribed call is a 409 and no AI call", async () => {
+    st.calls = { calls: [], linked: 0 };
+    expect((await post({})).status).toBe(409);
+    expect(st.ask).not.toHaveBeenCalled();
+  });
+  it("suppressed is said; failed reads are 500s; a deal not found is 404", async () => {
+    st.ask.mockResolvedValueOnce({ ok: true, chatId: null, answer: null, citations: [], suppressed: true });
+    expect(await (await post({})).json()).toEqual({ answer: null, suppressed: true });
+    st.contactsFail = true;
+    expect((await post({})).status).toBe(500);
+    st.contactsFail = false;
+    st.calls = "failed";
+    expect((await post({})).status).toBe(500);
+    st.deals = [];
+    expect((await post({})).status).toBe(404);
+  });
+});
