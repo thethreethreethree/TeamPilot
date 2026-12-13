@@ -454,3 +454,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-DASH-16 activity by account tier: calls, emails or messages and meetings over 90 days per account, by tier derived from deal value (thirds; no value is Tier 3) | MISSING | BUILT | feefda302 |
 | C-AI-03 trackers attached to briefs: a brief template question can name a tracker and is answered with the lines where it was heard (no AI, read fresh each run) | MISSING | BUILT | a060b99d9 |
 | C-AI-54 prompt library for accounts: Account growth and Prospecting prompts under the Ask across accounts, asking only what that box holds | MISSING | BUILT | 1fe3ba164 |
+| C-ENG-21 best time to call: connect rate by day and time from the team's own logged call outcomes, recommended only from 5 calls | MISSING | BUILT (time; channel and message not built) | be02688f5 |
