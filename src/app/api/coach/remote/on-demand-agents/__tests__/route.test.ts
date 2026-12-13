@@ -6,7 +6,7 @@ import { NextRequest } from "next/server";
  * run asks the SAVED instruction (never text from the request) of the given calls as the asker, with save: false; a
  * retired or unknown agent is 404; a non-manager's write is 403 (RLS 42501).
  */
-const st = vi.hoisted(() => ({ eqs: [] as Array<[string, string, unknown]>, agent: null as Record<string, unknown> | null, insertErr: null as { code: string; message: string } | null, asked: [] as unknown[], updated: [] as unknown[] }));
+const st = vi.hoisted(() => ({ eqs: [] as Array<[string, string, unknown]>, agent: null as Record<string, unknown> | null, list: [] as unknown[], inserted: [] as unknown[], insertErr: null as { code: string; message: string } | null, asked: [] as unknown[], updated: [] as unknown[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1", isAdmin: false })) }));
@@ -19,9 +19,9 @@ vi.mock("@/lib/supabase/server", () => ({
       for (const m of ["select", "order", "is", "limit"]) q[m] = () => q;
       q.eq = (c: string, v: unknown) => (st.eqs.push([table, c, v]), q);
       q.maybeSingle = async () => ({ data: st.agent, error: null });
-      q.then = (r: (v: unknown) => unknown) => r({ data: st.updated, error: null });
-      q.update = () => q;
-      q.insert = () => ({ select: () => ({ single: async () => (st.insertErr ? { data: null, error: st.insertErr } : { data: { id: "n1" }, error: null }) }) });
+      q.then = (r: (v: unknown) => unknown) => r({ data: q.__update ? st.updated : st.list, error: null });
+      q.update = () => ((q.__update = true), q);
+      q.insert = (row: unknown) => (st.inserted.push(row), { select: () => ({ single: async () => (st.insertErr ? { data: null, error: st.insertErr } : { data: { id: "n1" }, error: null }) }) });
       return q;
     },
   }),
@@ -37,6 +37,8 @@ beforeEach(() => {
   st.insertErr = null;
   st.asked = [];
   st.updated = [{ id: A1 }];
+  st.list = [];
+  st.inserted = [];
 });
 
 describe("on-demand agents route", () => {
@@ -70,5 +72,27 @@ describe("on-demand agents route", () => {
     expect((await post({ retire: A1 })).status).toBe(200);
     st.updated = [];
     expect((await post({ retire: A1 })).status).toBe(404);
+  });
+  it("C-AI-25: a document is saved with the agent; the list carries its name and length, never its text; a run reads it", async () => {
+    const text = "Seats are sold in packs of ten. Floor price is list minus 15 percent.";
+    expect((await post({ name: "Price check", instruction: "Check each price quoted against the sheet.", reference: { name: " Price sheet ", text } })).status).toBe(200);
+    expect(st.inserted.at(-1)).toMatchObject({ reference_name: "Price sheet", reference_text: text });
+    expect((await post({ name: "Plain", instruction: "List every risk the customer raised." })).status).toBe(200);
+    expect(st.inserted.at(-1)).toMatchObject({ reference_name: null, reference_text: null });
+    expect((await post({ name: "Bad", instruction: "List every risk the customer raised.", reference: { name: "Sheet", text: "too short" } })).status).toBe(400);
+    expect((await post({ name: "Bad", instruction: "List every risk the customer raised.", reference: { name: "Sheet", text: "x".repeat(20_001) } })).status).toBe(400);
+
+    st.list = [{ id: A1, name: "Price check", instruction: "i", created_at: "t", reference_name: "Price sheet", reference_text: text }, { id: "a2", name: "Plain", instruction: "i", created_at: "t", reference_name: null, reference_text: null }];
+    const j = (await (await GET(new NextRequest("http://x/api/coach/remote/on-demand-agents"))).json()) as { agents: Array<Record<string, unknown>> };
+    expect(j.agents[0]).toEqual({ id: A1, name: "Price check", instruction: "i", created_at: "t", reference: { name: "Price sheet", chars: text.length } });
+    expect(j.agents[1]!.reference).toBeNull();
+    expect(JSON.stringify(j)).not.toContain("packs of ten");
+
+    st.agent = { id: A1, instruction: "Check each price quoted against the sheet.", reference_name: "Price sheet", reference_text: text };
+    expect((await post({ run: A1, sessionIds: [S1] })).status).toBe(200);
+    expect(st.asked.at(-1)).toMatchObject({ reference: { name: "Price sheet", text } });
+    st.agent = { id: A1, instruction: "List every risk the customer raised.", reference_name: null, reference_text: null };
+    await post({ run: A1, sessionIds: [S1] });
+    expect(st.asked.at(-1)).not.toHaveProperty("reference");
   });
 });

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { BookOpen, ChevronDown } from "lucide-react";
 import { promptGroups, type PromptScope } from "@/lib/coach/remote/promptLibrary";
 
-type CompanyPrompt = { id: string; name: string; instruction: string };
+type CompanyPrompt = { id: string; name: string; instruction: string; reference?: { name: string; chars: number } | null };
 
 /**
  * "Prompt library" for an Ask box (2026-11-23, promptLibrary.ts). Collapsed by default; picking a prompt hands its
@@ -53,6 +53,8 @@ export function PromptLibrary({ scope, onPick }: { scope: PromptScope; onPick: (
                     <li key={p.id}>
                       <button type="button" title={p.instruction} onClick={() => pick(p.instruction)} className="w-full rounded px-1.5 py-1 text-left text-xs text-primary hover:bg-surface">
                         {p.name}
+                        {/* C-AI-25: picking hands over the words only; the agent's document is read when the agent runs. */}
+                        {p.reference && <span className="ml-1 text-[11px] text-muted">(words only — its document, {p.reference.name}, is read when the agent runs)</span>}
                       </button>
                     </li>
                   ))}

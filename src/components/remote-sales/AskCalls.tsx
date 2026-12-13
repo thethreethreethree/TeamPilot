@@ -26,7 +26,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<{ text: string; citations: Citation[]; recordLeftOut?: boolean } | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [agents, setAgents] = useState<Array<{ id: string; name: string; instruction: string }>>([]);
+  const [agents, setAgents] = useState<Array<{ id: string; name: string; instruction: string; reference?: { name: string } | null }>>([]);
   const [ranAgent, setRanAgent] = useState<string | null>(null);
   // Phase 22b (F13.11): what the last question asked — its calls and the coach's own words — so it can be saved.
   const [lastAsk, setLastAsk] = useState<{ question: string; sessionIds: string[]; text: string; citations: Citation[] } | null>(null);
@@ -34,7 +34,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
     if (!onDemand) return;
     let live = true;
     fetch("/api/coach/remote/on-demand-agents", { cache: "no-store" })
-      .then(async (r) => (r.ok ? ((await r.json()) as { agents?: Array<{ id: string; name: string; instruction: string }> }) : null))
+      .then(async (r) => (r.ok ? ((await r.json()) as { agents?: Array<{ id: string; name: string; instruction: string; reference?: { name: string } | null }> }) : null))
       .then((j) => { if (live && Array.isArray(j?.agents)) setAgents(j.agents); })
       .catch(() => {});
     return () => { live = false; };
@@ -106,7 +106,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
         <div role="group" aria-label="On-demand agents" className="mt-1 flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] text-muted">Your team&apos;s agents:</span>
           {agents.map((a) => (
-            <button key={a.id} type="button" disabled={busy} title={a.instruction} onClick={() => void ask("", a.id)} className="rounded-full border border-brand/50 px-2 py-0.5 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
+            <button key={a.id} type="button" disabled={busy} title={a.reference ? `${a.instruction}\nReads: ${a.reference.name}` : a.instruction} onClick={() => void ask("", a.id)} className="rounded-full border border-brand/50 px-2 py-0.5 text-[11px] text-secondary hover:text-primary disabled:opacity-50">
               {a.name}
             </button>
           ))}

@@ -1119,6 +1119,34 @@ async function run() {
     })
   );
 
+  // C-AI-25: an on-demand agent's reference document — both parts or neither, bounded, fixed with the agent.
+  results.push(
+    await claim(c, "0491: an on-demand agent's document is whole, bounded, and never changes after it is made", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-000000000c${n}`;
+      const [C, M] = ["c1", "a1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0491 Co')`);
+      await c.query(`insert into auth.users (id) values ('${M}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${M}','${C}','Member','admin','active')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const doc = "Seats are sold in packs of ten. The floor price is list minus 15 percent.";
+      const add = (name, text) => `insert into on_demand_agents (company_id, created_by, name, instruction, reference_name, reference_text) values ('${C}','${M}','Price check','Check each price the rep quoted against the sheet.',${name === null ? "null" : `'${name}'`},${text === null ? "null" : `'${text}'`}) returning id`;
+      must(!(await refused(add(null, null))), "an agent without a document was refused");
+      must(!(await refused(add("Price sheet", doc))), "an agent with a document was refused");
+      must(await refused(add("Price sheet", null)), "a document name without its text was accepted");
+      must(await refused(add(null, doc)), "a document's text without a name was accepted");
+      must(await refused(add("Price sheet", "too short")), "a near-empty document was accepted");
+      must(await refused(add("Price sheet", "x".repeat(20001))), "a document over 20,000 characters was accepted");
+      const aid = (await c.query(`select id from on_demand_agents where company_id = '${C}' and reference_name is not null`)).rows[0].id;
+      must(await refused(`update on_demand_agents set reference_text = 'Seats are free for everyone, always and forever.' where id = '${aid}'`), "a document was edited after the agent was made");
+      must(!(await refused(`update on_demand_agents set retired_at = now() where id = '${aid}'`)), "an agent with a document couldn't be retired");
+    })
+  );
+
   // C-CI-81: a feature request from a call's transcript line — filed by who can open the call, as themselves, never
   // edited; erasure's delete of the call's lines blanks its requests (§3.1.1), and a plain delete blanks nothing.
   results.push(

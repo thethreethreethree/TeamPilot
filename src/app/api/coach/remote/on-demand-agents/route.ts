@@ -10,17 +10,23 @@ import { askCoach } from "@/lib/coach/remote/askCoach";
 /**
  * /api/coach/remote/on-demand-agents — on-demand agents (Engage plan E9, 0389; Gong F27.2). Through the caller's own
  * client, so RLS decides: everyone in the company reads them; only a sales-coach manager adds or retires one.
- *   GET → { agents: [{ id, name, instruction, created_at }] } — the company's live ones, newest first.
- *   POST { name, instruction } → { id } (managers).
+ *   GET → { agents: [{ id, name, instruction, created_at, reference }] } — the company's live ones, newest first;
+ *     `reference` is the document's name and length (C-AI-25, 0491), or null — its text is read only by a run.
+ *   POST { name, instruction, reference?: { name, text } } → { id } (managers; the document is fixed with the agent).
  *   POST { retire: id } → { ok } (managers; retiring is the only change, 0389).
  *   POST { run: id, sessionIds (1-10) } → { answer, citations } | { answer: null, suppressed } — the saved instruction
  *     asked of the deal's calls through Ask Coach as the asker (each call opened with their access; hidden calls stay
- *     hidden). Nothing is acted on and the answer isn't saved.
+ *     hidden), with its reference document beside them. Nothing is acted on and the answer isn't saved.
  */
 export const maxDuration = 60;
 
 const Body = z.union([
-  z.object({ name: z.string().trim().min(1).max(80), instruction: z.string().trim().min(10).max(1000) }),
+  z.object({
+    name: z.string().trim().min(1).max(80),
+    instruction: z.string().trim().min(10).max(1000),
+    // 0491's bounds: a name and 20-20,000 characters of text, or no document.
+    reference: z.object({ name: z.string().trim().min(1).max(80), text: z.string().trim().min(20).max(20_000) }).optional(),
+  }),
   z.object({ retire: z.string().uuid() }),
   z.object({ run: z.string().uuid(), sessionIds: z.array(z.string().uuid()).min(1).max(10) }),
 ]);
@@ -31,12 +37,17 @@ export async function GET(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data, error } = await db.from("on_demand_agents").select("id, name, instruction, created_at").eq("company_id", ctx.companyId).is("retired_at", null).order("created_at", { ascending: false }).limit(50);
+  const { data, error } = await db.from("on_demand_agents").select("id, name, instruction, created_at, reference_name, reference_text").eq("company_id", ctx.companyId).is("retired_at", null).order("created_at", { ascending: false }).limit(50);
   if (error) {
     console.error(`[on-demand-agents] read failed company=${ctx.companyId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load on-demand agents." }, { status: 500 });
   }
-  return NextResponse.json({ agents: data ?? [] });
+  // The list carries only the document's name and length: fifty 20,000-character texts would ride on every Ask box.
+  const agents = (data ?? []).map(({ reference_name, reference_text, ...a }) => ({
+    ...a,
+    reference: reference_name && reference_text ? { name: String(reference_name), chars: String(reference_text).length } : null,
+  }));
+  return NextResponse.json({ agents });
 }
 
 export async function POST(req: NextRequest) {
@@ -51,10 +62,11 @@ export async function POST(req: NextRequest) {
     // An AI call each: Ask Coach's own rate (20 a minute), counted separately (the limiter is per instance and per id).
     const runLimited = rateLimit(req, { id: "on-demand-agents-run", windowMs: 60_000, max: 20 });
     if (runLimited) return runLimited;
-    const { data: a, error } = await db.from("on_demand_agents").select("id, instruction").eq("company_id", ctx.companyId).eq("id", body.run).is("retired_at", null).maybeSingle();
+    const { data: a, error } = await db.from("on_demand_agents").select("id, instruction, reference_name, reference_text").eq("company_id", ctx.companyId).eq("id", body.run).is("retired_at", null).maybeSingle();
     if (error) return NextResponse.json({ error: "Couldn't open that agent — try again." }, { status: 500 });
     if (!a) return NextResponse.json({ error: "That agent isn't available (it may have been retired)." }, { status: 404 });
-    const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds: body.sessionIds, question: String(a.instruction), chatId: null, save: false });
+    const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds: body.sessionIds, question: String(a.instruction), chatId: null, save: false,
+      ...(a.reference_name && a.reference_text ? { reference: { name: String(a.reference_name), text: String(a.reference_text) } } : {}) });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
     return NextResponse.json({ answer: r.answer, citations: r.citations });
@@ -70,7 +82,7 @@ export async function POST(req: NextRequest) {
     if (!data?.length) return NextResponse.json({ error: "Not found, already retired, or only a manager can retire it." }, { status: 404 });
     return NextResponse.json({ ok: true });
   }
-  const { data, error } = await db.from("on_demand_agents").insert({ company_id: ctx.companyId, created_by: ctx.userId, name: body.name, instruction: body.instruction }).select("id").single();
+  const { data, error } = await db.from("on_demand_agents").insert({ company_id: ctx.companyId, created_by: ctx.userId, name: body.name, instruction: body.instruction, reference_name: body.reference?.name ?? null, reference_text: body.reference?.text ?? null }).select("id").single();
   if (error || !data) {
     if (error?.code === "42501") return NextResponse.json({ error: "Only a manager or admin can make on-demand agents." }, { status: 403 });
     console.error(`[on-demand-agents] create failed company=${ctx.companyId}: ${error?.message}`);

@@ -116,6 +116,43 @@ describe("Engage → Agents", () => {
     // retiring keeps the draft being typed
     await waitFor(() => expect((screen.getByLabelText("On-demand agent name") as HTMLInputElement).value).toBe("Draft"));
   });
+  it("C-AI-25: an on-demand agent can carry a document — whole or not at all — and the list names what it reads", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ id: "n1" }));
+      }
+      const u = String(url);
+      if (u.includes("/on-demand-agents")) return new Response(JSON.stringify({ agents: [{ id: "o1", name: "Price check", instruction: "Check each price.", reference: { name: "Price sheet", chars: 1234 } }] }));
+      if (u.includes("/agents")) return new Response(JSON.stringify({ agents: [], runs: [] }));
+      if (u.includes("/trackers")) return new Response(JSON.stringify({ trackers: [] }));
+      if (u.includes("/prospects")) return new Response(JSON.stringify({ prospects: [] }));
+      return new Response(JSON.stringify({ items: [], outcomes: [], flows: [], viewerId: "me" }));
+    }));
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText("Reads: Price sheet (1,234 characters)")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("On-demand agent name"), { target: { value: "Discount check" } });
+    fireEvent.change(screen.getByLabelText("Instruction"), { target: { value: "Check each discount the rep offered against the sheet." } });
+    const add = screen.getByRole("button", { name: "Add on-demand agent" }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText("Document name"), { target: { value: "Discounts" } });
+    expect(add.disabled).toBe(true);
+    expect(screen.getByText(/Add the document's text/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Document text"), { target: { value: "Up to 10 percent without approval; more needs the VP." } });
+    expect(add.disabled).toBe(false);
+    fireEvent.click(add);
+    await waitFor(() => expect(posts.at(-1)).toEqual({ name: "Discount check", instruction: "Check each discount the rep offered against the sheet.", reference: { name: "Discounts", text: "Up to 10 percent without approval; more needs the VP." } }));
+    await waitFor(() => expect((screen.getByLabelText("Document text") as HTMLTextAreaElement).value).toBe(""));
+    // A text file fills the document and, when unnamed, its name; one over the limit is refused with its size.
+    const file = (body: string, name: string) => Object.assign(new File([body], name, { type: "text/plain" }), { text: async () => body });
+    fireEvent.change(screen.getByLabelText("Load a text file"), { target: { files: [file("Pack of ten seats: 900. Floor: 765.", "price-sheet.md")] } });
+    await waitFor(() => expect((screen.getByLabelText("Document text") as HTMLTextAreaElement).value).toBe("Pack of ten seats: 900. Floor: 765."));
+    expect((screen.getByLabelText("Document name") as HTMLInputElement).value).toBe("price-sheet");
+    fireEvent.change(screen.getByLabelText("Load a text file"), { target: { files: [file("x".repeat(20_001), "big.txt")] } });
+    expect(await screen.findByText(/20,001 characters; a document holds up to 20,000/)).toBeTruthy();
+    expect((screen.getByLabelText("Document text") as HTMLTextAreaElement).value).toBe("Pack of ten seats: 900. Floor: 765.");
+  });
   it("the Meeting prep template (E11) saves a next-call-tomorrow agent that writes the brief and tells the rep", async () => {
     const posts: Array<Record<string, unknown>> = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {

@@ -60,6 +60,8 @@ function useTeamMembers() {
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
 const field = "rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary";
+/** 0491's bound on an on-demand agent's reference document. */
+const DOC_MAX = 20_000;
 
 export function RemoteEngage() {
   const isLead = useIsSalesCoachManager();
@@ -911,16 +913,19 @@ function Agents() {
  * deal's calls. Nothing is acted on and answers aren't saved. Never edited — retire it and add a new wording.
  */
 function OnDemandAgents() {
-  const [list, setList] = useState<Array<{ id: string; name: string; instruction: string }> | "failed" | null>(null);
+  const [list, setList] = useState<Array<{ id: string; name: string; instruction: string; reference?: { name: string; chars: number } | null }> | "failed" | null>(null);
   const [name, setName] = useState("");
   const [instruction, setInstruction] = useState("");
+  // C-AI-25 (0491): an optional reference document, typed or loaded from a text file, fixed with the agent.
+  const [docName, setDocName] = useState("");
+  const [docText, setDocText] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmRetire, setConfirmRetire] = useState<string | null>(null);
   const load = useCallback(async () => {
     try {
       const r = await fetch("/api/coach/remote/on-demand-agents", { cache: "no-store" });
       const j = r.ok ? ((await r.json()) as { agents?: unknown }) : null;
-      setList(j && Array.isArray(j.agents) ? (j.agents as Array<{ id: string; name: string; instruction: string }>) : "failed");
+      setList(j && Array.isArray(j.agents) ? (j.agents as Array<{ id: string; name: string; instruction: string; reference?: { name: string; chars: number } | null }>) : "failed");
     } catch {
       setList("failed");
     }
@@ -937,23 +942,52 @@ function OnDemandAgents() {
     if ("name" in body) {
       setName("");
       setInstruction("");
+      setDocName("");
+      setDocText("");
     }
     setConfirmRetire(null);
     void load();
   };
+  // Half a document (a name with no text, or text with no name) can't be saved: 0491 takes both or neither.
+  const docHalf = (docName.trim() !== "" || docText.trim() !== "") && (!docName.trim() || docText.trim().length < 20);
   return (
     <section aria-label="On-demand agents" className="space-y-2 rounded-xl border border-default bg-surface p-3">
       <h3 className="font-semibold text-primary">On-demand agents</h3>
       <p className="text-secondary">An instruction your team runs from a deal&apos;s “Ask about this deal” box, answered from that deal&apos;s calls with the lines it rests on. It changes nothing and the answer isn&apos;t saved. It also shows under “Your company” in a call&apos;s Prompt library, where anyone can pick it and edit it before asking.</p>
       <input value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} placeholder="Name, e.g. Risks raised" aria-label="On-demand agent name" className={`${field} w-full`} />
       <textarea value={instruction} onChange={(e) => setInstruction(e.currentTarget.value)} maxLength={1000} rows={3} placeholder="e.g. List every risk or concern the customer raised, who raised it, and whether we answered it." aria-label="Instruction" className={`${field} w-full`} />
-      <button type="button" disabled={!name.trim() || instruction.trim().length < 10} onClick={() => void post({ name: name.trim(), instruction: instruction.trim() })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Add on-demand agent</button>
+      <details className="rounded-lg border border-default p-2">
+        <summary className="cursor-pointer text-secondary">Reference document (optional) — e.g. a price sheet or qualification guide the agent reads beside the calls</summary>
+        <div className="mt-2 space-y-2">
+          <input value={docName} onChange={(e) => setDocName(e.currentTarget.value)} maxLength={80} placeholder="Document name, e.g. Price sheet" aria-label="Document name" className={`${field} w-full`} />
+          <textarea value={docText} onChange={(e) => setDocText(e.currentTarget.value)} maxLength={DOC_MAX} rows={5} placeholder="Paste the document's text, or load a .txt or .md file." aria-label="Document text" className={`${field} w-full`} />
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="cursor-pointer text-secondary hover:text-primary">
+              Load a text file…
+              <input type="file" accept=".txt,.md,.csv,text/plain,text/markdown,text/csv" className="sr-only" aria-label="Load a text file" onChange={(e) => {
+                const f = e.currentTarget.files?.[0];
+                e.currentTarget.value = "";
+                if (!f) return;
+                setMsg(null);
+                void f.text().then((t) => {
+                  if (t.length > DOC_MAX) return setMsg(`That file is ${t.length.toLocaleString()} characters; a document holds up to ${DOC_MAX.toLocaleString()}.`);
+                  setDocText(t);
+                  if (!docName.trim()) setDocName(f.name.replace(/\.[a-z]+$/i, "").slice(0, 80));
+                }, () => setMsg("Couldn't read that file."));
+              }} />
+            </label>
+            <span className="text-muted">{docText.trim().length.toLocaleString()} / {DOC_MAX.toLocaleString()} characters · fixed with the agent: a new document is a new agent.</span>
+          </div>
+        </div>
+      </details>
+      {docHalf && <p className="text-amber-700 dark:text-amber-300">{docName.trim() ? "Add the document's text (at least 20 characters), or clear its name." : "Give the document a name, or clear its text."}</p>}
+      <button type="button" disabled={!name.trim() || instruction.trim().length < 10 || docHalf} onClick={() => void post({ name: name.trim(), instruction: instruction.trim(), ...(docName.trim() && docText.trim() ? { reference: { name: docName.trim(), text: docText.trim() } } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Add on-demand agent</button>
       {msg && <p className="text-amber-700 dark:text-amber-300">{msg}</p>}
       {list === "failed" ? <p className="text-secondary">Couldn&apos;t load on-demand agents. Refresh to try again.</p> : list && list.length > 0 && (
         <ul className="space-y-1">
           {list.map((a) => (
             <li key={a.id} className="flex flex-wrap items-start gap-2 rounded-lg border border-default p-2">
-              <span className="min-w-0 flex-1"><span className="font-medium text-primary">{a.name}</span> <span className="text-secondary">— {a.instruction}</span></span>
+              <span className="min-w-0 flex-1"><span className="font-medium text-primary">{a.name}</span> <span className="text-secondary">— {a.instruction}</span>{a.reference && <span className="block text-[11px] text-muted">Reads: {a.reference.name} ({a.reference.chars.toLocaleString()} characters)</span>}</span>
               {confirmRetire === a.id ? (
                 <span className="flex items-center gap-2">
                   <span className="text-secondary">Retire it? It leaves every deal&apos;s Ask box.</span>
