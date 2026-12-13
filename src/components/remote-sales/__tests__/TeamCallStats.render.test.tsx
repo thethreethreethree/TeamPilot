@@ -54,3 +54,20 @@ describe("TeamCallStats — a chosen team (F10.9 / F16.6)", () => {
     await waitFor(() => expect(urls).toContain("/api/coach/remote/team-stats?days=30"));
   });
 });
+
+describe("TeamCallStats — week by week (C-CI-73)", () => {
+  it("shows the team's weeks, and a rep's when picked", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => json({
+      days: 30, team: A({ calls: 2 }), reps: [{ repId: "a", name: "Ana", ...A({ calls: 2 }) }],
+      weeks: [{ week: "2026-11-30", ...A({ calls: 0 }) }, { week: "2026-12-07", ...A({ calls: 2, talkRatioTime: 0.5 }) }],
+      repWeeks: { a: [{ week: "2026-11-30", ...A({ calls: 0 }) }, { week: "2026-12-07", ...A({ calls: 2, talkRatioTime: 0.8 }) }] },
+    })));
+    render(<TeamCallStats />);
+    fireEvent.click(await screen.findByText("Week by week"));
+    const table = () => screen.getAllByRole("table").at(-1)!;
+    expect(table().textContent).toContain("50%");
+    fireEvent.change(screen.getByRole("combobox", { name: /For/ }), { target: { value: "a" } });
+    expect(table().textContent).toContain("80%");
+    expect(table().textContent).not.toContain("50%");
+  });
+});

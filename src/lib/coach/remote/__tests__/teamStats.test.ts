@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { gapTo, teamCallStats, type StatRow } from "../teamStats";
+import { gapTo, teamCallStats, weekOf, weeklyCallStats, type StatRow } from "../teamStats";
 
 const row = (o: Partial<StatRow>): StatRow => ({ sessionId: "s", repId: "r", version: 1, talkRatioTime: null, longestRepMonologueMs: null, longestCustomerStoryMs: null, interactivity: null, patienceMs: null, repQuestionsPerHour: null, ...o });
 
@@ -47,3 +47,29 @@ describe("readiness benchmark (C-ENAB-39)", () => {
   });
 });
 
+
+describe("weeklyCallStats (C-CI-73)", () => {
+  it("weeks start Monday UTC", () => {
+    expect(weekOf("2026-12-13T23:00:00Z")).toBe("2026-12-07"); // a Sunday
+    expect(weekOf("2026-12-07T00:00:00Z")).toBe("2026-12-07"); // a Monday
+  });
+  const at = (o: Partial<StatRow>, startedAt: string) => ({ ...row(o), startedAt });
+  const rows = [
+    at({ sessionId: "a1", repId: "ana", version: 1, talkRatioTime: 0.9 }, "2026-11-24T10:00:00Z"),
+    at({ sessionId: "a1", repId: "ana", version: 2, talkRatioTime: 0.5 }, "2026-11-24T10:00:00Z"), // latest version wins
+    at({ sessionId: "b1", repId: "bo", talkRatioTime: 0.3 }, "2026-11-25T10:00:00Z"),
+    at({ sessionId: "a2", repId: "ana", talkRatioTime: 0.7 }, "2026-12-08T10:00:00Z"),
+  ];
+  it("each week from the period's first to now, a quiet week kept as a gap", () => {
+    const w = weeklyCallStats(rows, "2026-11-23T00:00:00Z", "2026-12-13T12:00:00Z");
+    expect(w.map((x) => [x.week, x.calls, x.talkRatioTime])).toEqual([
+      ["2026-11-23", 2, 0.4],
+      ["2026-11-30", 0, null],
+      ["2026-12-07", 1, 0.7],
+    ]);
+  });
+  it("one rep", () => {
+    const w = weeklyCallStats(rows, "2026-11-23T00:00:00Z", "2026-12-13T12:00:00Z", "ana");
+    expect(w.map((x) => [x.calls, x.talkRatioTime])).toEqual([[1, 0.5], [0, null], [1, 0.7]]);
+  });
+});

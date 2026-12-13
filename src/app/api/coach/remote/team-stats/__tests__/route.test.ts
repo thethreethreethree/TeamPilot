@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-const ROW = { session_id: "s1", rep_id: "r1", transcript_version: 1, talk_ratio_time: 0.4, longest_rep_monologue_ms: 1000, longest_customer_story_ms: 0, interactivity: 5, patience_ms: 900, rep_questions_per_hour: 12 };
+const ROW = { session_id: "s1", rep_id: "r1", transcript_version: 1, talk_ratio_time: 0.4, longest_rep_monologue_ms: 1000, longest_customer_story_ms: 0, interactivity: 5, patience_ms: 900, rep_questions_per_hour: 12, coaching_sessions: { started_at: new Date().toISOString(), context: "phone" } };
 const st = vi.hoisted(() => ({ filters: [] as Array<[string, string, unknown]>, stats: null as unknown[] | null, scores: [] as unknown[], scoresError: null as null | { message: string } }));
 vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({
@@ -46,6 +46,10 @@ describe("GET team-stats", () => {
     expect(st.filters).toContainEqual(["eq", "company_id", "co1"]);
     expect(st.filters).toContainEqual(["in", "coaching_sessions.context", ["phone", "video"]]);
     expect(st.filters.some(([m, k]) => m === "gte" && k === "coaching_sessions.started_at")).toBe(true);
+    // C-CI-73: week by week, the team and each rep, the call in this week.
+    expect(j.weeks.at(-1)).toMatchObject({ calls: 1, talkRatioTime: 0.4 });
+    expect(j.repWeeks.r1.at(-1)).toMatchObject({ calls: 1, talkRatioTime: 0.4 });
+    expect(j.weeks.reduce((k: number, w: { calls: number }) => k + w.calls, 0)).toBe(1);
   });
   it("only 7, 30 or 90 days", async () => {
     expect((await get("?days=12")).status).toBe(400);

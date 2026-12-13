@@ -62,3 +62,38 @@ export function gapTo(rep: Averages, bench: Averages | null, k: StatKey): number
   const b = bench?.[k];
   return a == null || b == null ? null : a - b;
 }
+
+/** Monday (UTC) of the week an instant falls in, as YYYY-MM-DD. */
+export function weekOf(iso: string): string {
+  const d = new Date(iso);
+  const back = (d.getUTCDay() + 6) % 7; // Monday = 0
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - back)).toISOString().slice(0, 10);
+}
+
+export type WeekStats = Averages & { week: string };
+
+/**
+ * C-CI-73 (Gong "rep stats trends over time"): the same averages, week by week (weeks start Monday, UTC), from the week
+ * of `since` to the week of `now`. One stats row per call, its latest version, as teamCallStats. A week with no calls is
+ * kept, with calls 0 and every stat null, so a quiet week shows as a gap rather than vanishing. `repId` narrows to one
+ * rep; without it, the whole team. Pure.
+ */
+export function weeklyCallStats(rows: Array<StatRow & { startedAt: string }>, since: string, now: string, repId?: string): WeekStats[] {
+  const latest = new Map<string, StatRow & { startedAt: string }>();
+  for (const r of rows) {
+    if (repId && r.repId !== repId) continue;
+    const had = latest.get(r.sessionId);
+    if (!had || r.version > had.version) latest.set(r.sessionId, r);
+  }
+  const byWeek = new Map<string, StatRow[]>();
+  for (const c of latest.values()) {
+    const w = weekOf(c.startedAt);
+    byWeek.set(w, [...(byWeek.get(w) ?? []), c]);
+  }
+  const out: WeekStats[] = [];
+  const last = weekOf(now);
+  for (let w = weekOf(since); w <= last; w = new Date(Date.parse(`${w}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)) {
+    out.push({ week: w, ...average(byWeek.get(w) ?? []) });
+  }
+  return out;
+}

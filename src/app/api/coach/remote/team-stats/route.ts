@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
-import { teamCallStats, type StatRow } from "@/lib/coach/remote/teamStats";
+import { teamCallStats, weeklyCallStats, type StatRow } from "@/lib/coach/remote/teamStats";
 import { topPerformerIds } from "@/lib/coach/remote/teamNorms";
 
 /**
@@ -48,6 +48,7 @@ export async function GET(req: NextRequest) {
   type R = {
     session_id: string; rep_id: string; transcript_version: number; talk_ratio_time: number | null; longest_rep_monologue_ms: number | null;
     longest_customer_story_ms: number | null; interactivity: number | null; patience_ms: number | null; rep_questions_per_hour: number | null;
+    coaching_sessions: { started_at: string } | Array<{ started_at: string }> | null;
   };
   const { data, error } = await fetchAllPagedResult<R>(
     (from, to) =>
@@ -74,7 +75,11 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Couldn't load team call stats." }, { status: 500 });
     }
   }
-  const rows: StatRow[] = (data ?? []).filter((r) => inTeam(String(r.rep_id)) && (!inCategory || inCategory.get(String(r.session_id)) === category)).map((r) => ({
+  const startedAt = (r: R) => {
+    const cs = Array.isArray(r.coaching_sessions) ? r.coaching_sessions[0] : r.coaching_sessions;
+    return String(cs?.started_at ?? since);
+  };
+  const rows: Array<StatRow & { startedAt: string }> = (data ?? []).filter((r) => inTeam(String(r.rep_id)) && (!inCategory || inCategory.get(String(r.session_id)) === category)).map((r) => ({
     sessionId: String(r.session_id),
     repId: String(r.rep_id),
     version: Number(r.transcript_version),
@@ -84,6 +89,7 @@ export async function GET(req: NextRequest) {
     interactivity: num(r.interactivity),
     patienceMs: num(r.patience_ms),
     repQuestionsPerHour: num(r.rep_questions_per_hour),
+    startedAt: startedAt(r),
   }));
   const repIds = [...new Set(rows.map((r) => r.repId))];
   const names = new Map<string, string>();
@@ -119,7 +125,11 @@ export async function GET(req: NextRequest) {
     bench = topPerformerIds(withCalls, (scores.data ?? []).filter((x) => inTeam(String(x.rep_id))).map((x) => ({ repId: String(x.rep_id), total: Number(x.total) }))) ?? new Set();
   }
   const out = teamCallStats(rows, names, bench);
+  // C-CI-73: the same averages week by week — the team, and each rep in the table (a 7-day period is one or two weeks).
+  const nowIso = new Date().toISOString();
+  const weeks = weeklyCallStats(rows, since, nowIso);
+  const repWeeks = Object.fromEntries(out.reps.map((x) => [x.repId, weeklyCallStats(rows, since, nowIso, x.repId)]));
   // Who is in the benchmark (only reps with calls in the period), so the screen can mark them.
   const benchmarkReps = out.reps.filter((x) => bench.has(x.repId)).map((x) => x.repId);
-  return NextResponse.json({ days, category: category ?? null, ...out, benchmarkReps, benchmarkRule: benchTop ? "top" : picked.length ? "picked" : null });
+  return NextResponse.json({ days, category: category ?? null, ...out, weeks, repWeeks, benchmarkReps, benchmarkRule: benchTop ? "top" : picked.length ? "picked" : null });
 }

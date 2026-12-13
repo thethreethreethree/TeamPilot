@@ -4,7 +4,7 @@ import { withTeam } from "@/lib/coach/remote/teamQuery";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BarChart3, Loader2 } from "lucide-react";
-import { gapTo, type Averages, type RepStats, type StatKey } from "@/lib/coach/remote/teamStats";
+import { gapTo, type Averages, type RepStats, type StatKey, type WeekStats } from "@/lib/coach/remote/teamStats";
 
 /**
  * Remote Sales → Coaching → Team call stats (2026-11-25; ledger F10.9). For managers: the interaction stats every call
@@ -15,7 +15,7 @@ import { gapTo, type Averages, type RepStats, type StatKey } from "@/lib/coach/r
  * rule as the call page: top quarter by call score) or reps the manager ticks — and each rep's cell shows how far they
  * are from it, in the stat's own unit. A difference, never "better" or "worse": the manager reads it.
  */
-type Resp = { days: number; reps: RepStats[]; team: Averages; benchmark?: Averages | null; benchmarkReps?: string[]; benchmarkRule?: "top" | "picked" | null };
+type Resp = { days: number; reps: RepStats[]; team: Averages; weeks?: WeekStats[]; repWeeks?: Record<string, WeekStats[]>; benchmark?: Averages | null; benchmarkReps?: string[]; benchmarkRule?: "top" | "picked" | null };
 type Bench = { kind: "none" } | { kind: "top" } | { kind: "picked"; ids: string[] };
 const BENCH_KEY = "tcs-benchmark";
 const readBench = (): Bench => {
@@ -68,6 +68,8 @@ export function TeamCallStats({ team }: { team?: string } = {}) {
   const [category, setCategory] = useState("");
   const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
   const [bench, setBenchState] = useState<Bench>({ kind: "none" });
+  // C-CI-73: whose week-by-week trend shows under the table ("" = the team).
+  const [trendOf, setTrendOf] = useState("");
   useEffect(() => setBenchState(readBench()), []);
   const setBench = (b: Bench) => {
     setBenchState(b);
@@ -206,6 +208,7 @@ export function TeamCallStats({ team }: { team?: string } = {}) {
             Averages over each call where the stat could be measured — a dash means none could. The team row averages every
             call. These are your team&apos;s own numbers, not a target or a ranking.
           </p>
+          <WeekByWeek data={data} trendOf={trendOf} setTrendOf={setTrendOf} />
           {bench.kind === "top" && (
             <p className="mt-1 text-[11px] text-muted">
               {data.benchmark
@@ -221,5 +224,49 @@ export function TeamCallStats({ team }: { team?: string } = {}) {
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * C-CI-73 (Gong "rep stats trends over time"): the same columns week by week, for the team or one rep, oldest first —
+ * so a manager sees whether a rep's talk ratio or questions moved after coaching. A week with no calls reads as dashes.
+ */
+function WeekByWeek({ data, trendOf, setTrendOf }: { data: Resp; trendOf: string; setTrendOf: (v: string) => void }) {
+  const weeks = trendOf ? data.repWeeks?.[trendOf] : data.weeks;
+  if (!data.weeks) return null; // an older server
+  const short = (w: string) => new Date(`${w}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+  return (
+    <details className="mt-3 rounded-lg border border-default p-2">
+      <summary className="cursor-pointer text-xs font-medium text-secondary hover:text-primary">Week by week</summary>
+      <label className="mt-2 flex items-center gap-2 text-xs text-secondary">
+        For
+        <select value={trendOf} onChange={(e) => setTrendOf(e.currentTarget.value)} className="rounded border border-default bg-base px-1.5 py-0.5 text-xs text-primary">
+          <option value="">The team</option>
+          {data.reps.map((r) => <option key={r.repId} value={r.repId}>{r.name}</option>)}
+        </select>
+      </label>
+      {weeks && weeks.length > 0 ? (
+        <div className="mt-2 overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="text-[10px] uppercase tracking-wide text-muted">
+              <tr>
+                <th className="py-1 pr-3 font-medium">Week of</th>
+                {COLS.map(([label]) => <th key={label} className="py-1 pr-3 text-right font-medium">{label}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {weeks.map((w) => (
+                <tr key={w.week} className="border-t border-default">
+                  <td className="py-1.5 pr-3 text-primary">{short(w.week)}</td>
+                  {COLS.map(([label, f]) => <td key={label} className="py-1.5 pr-3 text-right tabular-nums text-secondary">{f(w)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-muted">No weeks to show.</p>
+      )}
+    </details>
   );
 }
