@@ -1,5 +1,6 @@
 "use client";
 
+import { TONES, TONE_WORDS, type Tone } from "@/lib/coach/remote/engage/rephrase";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, ListChecks, Loader2, Mail, Pause, Phone, Play, Plus, SkipForward, Trash2, X } from "lucide-react";
@@ -141,6 +142,9 @@ function StepCard({ item, outcomes, onDone, templates = [] }: { item: Item; outc
   const [draft, setDraft] = useState<string | null>(null);
   const [drafting, setDrafting] = useState(false);
   const [draftNote, setDraftNote] = useState<string | null>(null);
+  // C-ENG-42: the email in another tone. Replaces the text on screen only; the text before it is kept for one undo.
+  const [rephrasing, setRephrasing] = useState(false);
+  const [beforeRephrase, setBeforeRephrase] = useState<string | null>(null);
   // C-ENG-17: the deal brief beside the draft, opened on demand (a read, never a new AI call).
   const [showBrief, setShowBrief] = useState(false);
   const s = item.step;
@@ -163,6 +167,23 @@ function StepCard({ item, outcomes, onDone, templates = [] }: { item: Item; outc
     }
   };
   const bodyText = draft ?? s?.text ?? "";
+  const rephrase = async (tone: Tone) => {
+    const before = bodyText;
+    setRephrasing(true);
+    setDraftNote(null);
+    try {
+      const r = await fetch("/api/coach/remote/engage/rephrase", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: before, tone }) });
+      const j = (await r.json().catch(() => ({}))) as { text?: string; error?: string };
+      if (!r.ok || !j.text) return setDraftNote(j.error ?? "Couldn't rewrite it — your email is unchanged.");
+      setBeforeRephrase(before);
+      setDraft(j.text);
+      setCopied(false);
+    } catch {
+      setDraftNote("Couldn't reach the server — your email is unchanged.");
+    } finally {
+      setRephrasing(false);
+    }
+  };
   const act = async (kind: string, extra: Record<string, unknown> = {}) => {
     setBusy(true);
     setErr(null);
@@ -242,7 +263,12 @@ function StepCard({ item, outcomes, onDone, templates = [] }: { item: Item; outc
           <p className="text-[11px] text-muted">Your version of this email — read it and change anything before sending.</p>
           <input value={subjectText} onChange={(e) => setSubject(e.currentTarget.value)} maxLength={200} aria-label="Email subject" className={`${field} w-full`} />
           <textarea value={draft} onChange={(e) => setDraft(e.currentTarget.value)} rows={7} maxLength={4000} aria-label="Email draft" className={`${field} w-full`} />
-          <button type="button" onClick={() => { setDraft(null); setSubject(null); }} className="text-[11px] text-secondary hover:text-primary">Use the flow&apos;s text instead</button>
+          <span className="flex flex-wrap gap-3">
+            <button type="button" onClick={() => { setDraft(null); setSubject(null); setBeforeRephrase(null); }} className="text-[11px] text-secondary hover:text-primary">Use the flow&apos;s text instead</button>
+            {beforeRephrase !== null && (
+              <button type="button" onClick={() => { setDraft(beforeRephrase); setBeforeRephrase(null); }} className="text-[11px] text-secondary hover:text-primary">Undo the rewrite</button>
+            )}
+          </span>
         </div>
       ) : (
         s?.text && <p className="mt-2 whitespace-pre-wrap rounded-lg bg-base p-2 text-secondary">{s.text}</p>
@@ -271,6 +297,12 @@ function StepCard({ item, outcomes, onDone, templates = [] }: { item: Item; outc
                 <select value="" onChange={(e) => addSnippet(e.currentTarget.value)} aria-label="Add a snippet" className={field}>
                   <option value="">Add a snippet…</option>
                   {templates.filter((t) => t.kind === "snippet").map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              )}
+              {bodyText.trim().length >= 10 && (
+                <select value="" disabled={rephrasing} onChange={(e) => { const t = e.currentTarget.value as Tone; if (t) void rephrase(t); }} aria-label="Change the tone" className={field}>
+                  <option value="">{rephrasing ? "Rewriting…" : "Change the tone…"}</option>
+                  {TONES.map((t) => <option key={t} value={t}>{TONE_WORDS[t]}</option>)}
                 </select>
               )}
               <button type="button" aria-pressed={showBrief} onClick={() => setShowBrief((v) => !v)} className="rounded-lg border border-default px-2 py-1 text-primary">{showBrief ? "Hide call brief" : "Call brief"}</button>

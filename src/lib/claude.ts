@@ -848,6 +848,21 @@ export async function agentDraftCoach(args: { companyId?: string; systemPrompt: 
   });
 }
 
+/**
+ * Gap C-ENG-42: rewrite a rep's email in another tone (engage/rephrase.ts checks no number was invented). Writing help
+ * given to a rep, so NOT control-exempt: in a company's month-1 control the call is suppressed and the route says so.
+ */
+export async function emailRephraseCoach(args: { companyId?: string; systemPrompt: string; userMessage: string }): Promise<CallResult> {
+  return call({
+    companyId: args.companyId,
+    maxTokens: 1500,
+    systemPrompt: args.systemPrompt,
+    userContent: args.userMessage,
+    engine: "rss_email_rephrase",
+    sessionId: null,
+  });
+}
+
 export async function dealReviewCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
   return call({
     companyId: args.companyId,
