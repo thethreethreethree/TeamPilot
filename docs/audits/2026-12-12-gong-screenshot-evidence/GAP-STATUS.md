@@ -491,3 +491,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-CS-03 Top themes report (share of accounts) | PARTIAL | BUILT (each theme: came up on N of M calls with the share, and K of L accounts) | 72d9f0410 |
 | C-DEAL-53 Share and assign tasks and notes on deals | PARTIAL | BUILT (assign: a deal to-do can go to a teammate and is tagged for them; shared deal notes not built) | 13fcfdd7c |
 | C-CI-77 Activity stats (calls, emails, meetings per rep) | PARTIAL | BUILT (Team usage: emails and meetings per person from deal activity logs and Engage) | 6a1b5ccfa |
+| C-ACCT-10 disengagement flag: a live account (open deal or customer) with 2+ two-way calls 30 to 120 days ago and no call or logged reply in the last 30 days is flagged Disengaging on the accounts list, with a filter saved tabs keep, and the flag reaches Ask across accounts | MISSING | BUILT | 45a32c691 |
