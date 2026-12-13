@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTIVITY_KINDS } from "@/lib/coach/remote/dealActivities";
 import { recordApiUsage, type ApiCaller } from "./publicApi";
+import { stopFlowsOnReply, stopsFlow } from "@/lib/coach/remote/engage/autoStop";
 
 /**
  * POST /api/v1/activities (0438; Engage plan E28; Gong F4.7) — a key with the "activities" scope logs an email, message
@@ -14,6 +15,9 @@ import { recordApiUsage, type ApiCaller } from "./publicApi";
  * externalId is kept only as a sha-256 hash (per company), so a retried sync doesn't log twice. A time more than a day
  * ahead is refused (a mistake, not a plan — future meetings go to /api/v1/meetings). Pinned to the key's company; an
  * unknown deal is 404. Made by the key's maker.
+ * 0478 (C-ENG-06): contactId? — the EloState contact the activity was with (an id, never an address). On an email or
+ * message RECEIVED it ends that contact's running flows on the deal as "replied" (autoStop.ts); the answer says how
+ * many: { ok, flowsStopped }. A contact the company doesn't have is 404.
  */
 const Body = z.object({
   dealId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
@@ -21,6 +25,7 @@ const Body = z.object({
   occurredAt: z.string().datetime({ offset: true }),
   source: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/),
   externalId: z.string().min(1).max(500).optional(),
+  contactId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i).optional(),
 }).strict();
 const ROUTE = "/api/v1/activities";
 const DAY = 86_400_000;
@@ -38,23 +43,34 @@ export async function logActivity(req: Request, caller: ApiCaller, now = Date.no
   }
   const parsed = Body.safeParse(raw);
   if (!parsed.success) {
-    return done({ error: `Send {dealId, kind: ${ACTIVITY_KINDS.join(" | ")}, occurredAt: ISO time with offset, source: the tool's name (letters, digits, space . _ -; up to 40), externalId?}. No subject or body is accepted.` }, 400);
+    return done({ error: `Send {dealId, kind: ${ACTIVITY_KINDS.join(" | ")}, occurredAt: ISO time with offset, source: the tool's name (letters, digits, space . _ -; up to 40), externalId?, contactId?}. No subject or body is accepted.` }, 400);
   }
-  const { dealId, kind, occurredAt, source, externalId } = parsed.data;
+  const { dealId, kind, occurredAt, source, externalId, contactId } = parsed.data;
   const at = Date.parse(occurredAt);
   if (at > now + DAY) return done({ error: "occurredAt is more than a day ahead. Log what happened; book a future call at /api/v1/meetings." }, 400);
   const admin = createAdminClient();
   const { data: deal, error: dErr } = await admin.from("remote_prospects").select("id").eq("company_id", caller.companyId).eq("id", dealId).maybeSingle();
   if (dErr) return done({ error: "Couldn't read the deal." }, 500);
   if (!deal) return done({ error: "No such deal." }, 404);
+  if (contactId) {
+    const { data: c, error: cErr } = await admin.from("contacts").select("id").eq("company_id", caller.companyId).eq("id", contactId).maybeSingle();
+    if (cErr) return done({ error: "Couldn't read the contact." }, 500);
+    if (!c) return done({ error: "No such contact." }, 404);
+  }
   const refHash = externalId ? createHash("sha256").update(externalId).digest("hex") : null;
   const { error } = await admin.from("deal_activities").insert({
-    company_id: caller.companyId, prospect_id: dealId, kind, occurred_at: new Date(at).toISOString(), source: source.trim(), ref_hash: refHash, actor_id: caller.createdBy,
+    company_id: caller.companyId, prospect_id: dealId, kind, occurred_at: new Date(at).toISOString(), source: source.trim(), ref_hash: refHash, actor_id: caller.createdBy, ...(contactId ? { contact_id: contactId } : {}),
   });
   if (error) {
     if (error.code === "23505") return done({ ok: true, duplicate: true }, 200);
     console.error(`[api activities] log failed company=${caller.companyId}: ${error.message}`);
     return done({ error: "Couldn't log the activity." }, 500);
+  }
+  // C-ENG-06: a reply from a named contact ends their running flows on this deal. A retried sync (duplicate) above
+  // never gets here, so a reply is acted on once.
+  if (contactId && stopsFlow(kind)) {
+    const flowsStopped = await stopFlowsOnReply(admin, { companyId: caller.companyId, dealId, contactId, replyAt: new Date(at).toISOString(), actorId: caller.createdBy, source: source.trim() });
+    return done(flowsStopped === null ? { ok: true, flowsStopped: null, note: "Logged; couldn't check this person's flows — the rep sees the reply on the deal." } : { ok: true, flowsStopped }, 201);
   }
   return done({ ok: true }, 201);
 }

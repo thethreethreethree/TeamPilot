@@ -1019,6 +1019,29 @@ async function run() {
     })
   );
 
+  // C-ENG-06: a logged activity may name the contact it was with — only one of its own company.
+  results.push(
+    await claim(c, "0478: an activity names a contact of its own company, never another company's", async () => {
+      const id = (n) => `fd000000-0000-4000-8000-0000000004${n}`;
+      const [C, C2, REP, REP2, P, K, K2] = ["c8", "c9", "a9", "b9", "b8", "d8", "d9"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0478 Co'), ('${C2}','Claim 0478 Other')`);
+      await c.query(`insert into auth.users (id) values ('${REP}'), ('${REP2}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${REP}','${C}','Member','staff','active'), ('${REP2}','${C2}','Member','staff','active')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${REP}','${REP}')`);
+      await c.query(`insert into contacts (id, company_id, created_by) values ('${K}','${C}','${REP}'), ('${K2}','${C2}','${REP2}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const act = (k) => `insert into deal_activities (company_id, prospect_id, kind, occurred_at, source, actor_id, contact_id) values ('${C}','${P}','email_received',now(),'HubSpot','${REP}',${k ? `'${k}'` : "null"})`;
+      must(!(await refused(act(K))), "an activity naming its own company's contact was refused");
+      must(!(await refused(act(null))), "an activity naming no one was refused");
+      must(await refused(act(K2)), "an activity named another company's contact");
+    })
+  );
+
   // C-ACCT-07: the churn-risk bell alert is a known type, and one brief tells each person once.
   results.push(
     await claim(c, "0477: account_churn_risk is accepted once per person, account and brief", async () => {
