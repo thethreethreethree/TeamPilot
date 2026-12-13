@@ -1,5 +1,5 @@
 import "server-only";
-import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
+import { briefVerdicts } from "@/lib/coach/remote/revenue/briefAccess";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { askCoachTurn } from "@/lib/claude";
@@ -296,8 +296,22 @@ export async function askCoach(args: {
   return { ok: true, chatId, answer, citations, suppressed: false };
 }
 
+/**
+ * The saved chats the asker may still read: no call in them is hidden from the asker (0337) AND every call is one they
+ * can still open (briefVerdicts — the same rule as stored briefs). null = the check failed; nothing is shown.
+ */
+async function readableChats<T extends { session_ids: string[] | null }>(db: SupabaseClient, admin: SupabaseClient, userId: string, chats: T[]): Promise<T[] | null> {
+  try {
+    const ok = await briefVerdicts(db, admin, userId, chats.map((c) => (c.session_ids ?? []).map(String)));
+    return chats.filter((_, i) => ok[i]);
+  } catch (e) {
+    console.error(`[askCoach] chat access check failed: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+}
+
 /** The asker's saved chats that include this call, with their turns (newest chat first). */
-export async function listChats(companyId: string, userId: string, sessionId: string) {
+export async function listChats(db: SupabaseClient, companyId: string, userId: string, sessionId: string) {
   const admin = createAdminClient();
   const { data: chats, error } = await admin
     .from("ask_coach_chats")
@@ -310,15 +324,11 @@ export async function listChats(companyId: string, userId: string, sessionId: st
   if (error) return { available: false as const };
   // 0337: a chat that covers any call a company phrase hid from the asker is withheld — its answers quote the call.
   // The database's verdict (hiddenFrom); a failed check withholds them all ("unavailable"), never shows them.
+  // Review 2026-12-14: also every call must still be one the asker can open (briefVerdicts, the rule for stored text that
+  // quotes calls). A manager whose report moved to another tree, or who became a rep, no longer reads those answers.
   const listed = (chats ?? []) as Array<{ id: string; session_ids: string[] | null }>;
-  let hidden: Set<string>;
-  try {
-    hidden = await hiddenFrom(admin, listed.flatMap((c) => c.session_ids ?? []), userId);
-  } catch (e) {
-    console.error(`[askCoach] hidden check failed: ${e instanceof Error ? e.message : String(e)}`);
-    return { available: false as const };
-  }
-  const shown = listed.filter((c) => !(c.session_ids ?? []).some((id) => hidden.has(String(id))));
+  const shown = await readableChats(db, admin, userId, listed);
+  if (!shown) return { available: false as const };
   const ids = shown.map((c) => c.id);
   const { data: turns } = ids.length
     ? await admin
@@ -363,12 +373,20 @@ async function searchChats(admin: ReturnType<typeof createAdminClient>, companyI
   const pat = likeTerm(q);
   const byTitle = await admin.from("ask_coach_chats").select("id, title, session_ids, created_at").eq("company_id", companyId).eq("owner_id", userId).ilike("title", pat).order("created_at", { ascending: false }).order("id").limit(RECENT_CHATS);
   if (byTitle.error) return null;
-  const turns = await admin.from("ask_coach_turns").select("chat_id").eq("company_id", companyId).ilike("content", pat).order("id", { ascending: false }).limit(500);
-  if (turns.error) return null;
-  const turnChatIds = [...new Set(((turns.data ?? []) as Array<{ chat_id: string }>).map((t) => String(t.chat_id)))];
+  // The asker's own chats first, then their matching turns (review 2026-12-14): searching the whole company's turns and
+  // capping at 500 let colleagues' newer matches crowd out the asker's own older ones.
+  const mine = await admin.from("ask_coach_chats").select("id").eq("company_id", companyId).eq("owner_id", userId).order("created_at", { ascending: false }).order("id").limit(1000);
+  if (mine.error) return null;
+  const myIds = ((mine.data ?? []) as Array<{ id: string }>).map((c) => String(c.id));
+  const turnChatIds = new Set<string>();
+  for (let i = 0; i < myIds.length; i += 150) {
+    const turns = await admin.from("ask_coach_turns").select("chat_id").eq("company_id", companyId).in("chat_id", myIds.slice(i, i + 150)).ilike("content", pat).limit(500);
+    if (turns.error) return null;
+    for (const t of (turns.data ?? []) as Array<{ chat_id: string }>) turnChatIds.add(String(t.chat_id));
+  }
   let byTurn: ChatRow[] = [];
-  if (turnChatIds.length) {
-    const r = await admin.from("ask_coach_chats").select("id, title, session_ids, created_at").eq("company_id", companyId).eq("owner_id", userId).in("id", turnChatIds).order("created_at", { ascending: false }).order("id").limit(RECENT_CHATS);
+  if (turnChatIds.size) {
+    const r = await admin.from("ask_coach_chats").select("id, title, session_ids, created_at").eq("company_id", companyId).eq("owner_id", userId).in("id", [...turnChatIds].slice(0, 1000)).order("created_at", { ascending: false }).order("id").limit(RECENT_CHATS);
     if (r.error) return null;
     byTurn = (r.data ?? []) as ChatRow[];
   }
@@ -377,7 +395,7 @@ async function searchChats(admin: ReturnType<typeof createAdminClient>, companyI
   return [...all.values()].sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)).slice(0, RECENT_CHATS);
 }
 
-export async function listRecentChats(companyId: string, userId: string, q?: string) {
+export async function listRecentChats(db: SupabaseClient, companyId: string, userId: string, q?: string) {
   const admin = createAdminClient();
   let listed: ChatRow[];
   if (q) {
@@ -395,17 +413,11 @@ export async function listRecentChats(companyId: string, userId: string, q?: str
     if (error) return { available: false as const };
     listed = (chats ?? []) as ChatRow[];
   }
-  let hidden: Set<string>;
-  try {
-    hidden = await hiddenFrom(admin, listed.flatMap((c) => c.session_ids ?? []), userId);
-  } catch (e) {
-    console.error(`[askCoach] hidden check failed: ${e instanceof Error ? e.message : String(e)}`);
-    return { available: false as const };
-  }
+  const shown = await readableChats(db, admin, userId, listed);
+  if (!shown) return { available: false as const };
   return {
     available: true as const,
-    chats: listed
-      .filter((c) => !(c.session_ids ?? []).some((id) => hidden.has(String(id))))
+    chats: shown
       .map((c) => ({ id: c.id, title: c.title, sessionIds: (c.session_ids ?? []).map(String), createdAt: c.created_at })),
   };
 }
@@ -448,15 +460,18 @@ export async function askCoachDeep(args: { db: SupabaseClient; companyId: string
   if (ids0.length <= DEEP_BATCH || ids0.length > DEEP_MAX) return { ok: false, status: 400, error: `A deep question reads ${DEEP_BATCH + 1} to ${DEEP_MAX} calls.` };
   // Every call opened first, as the asker (review 2026-11-28): one that isn't theirs to open, or isn't a sales call, is
   // skipped and counted — before any AI call, so a bad call never fails the question after batches were paid for.
+  // A failed READ is not "not yours" (review 2026-12-14): it stops the question before any AI call, as askCoach does,
+  // rather than answering over fewer calls and reporting the failure as skipped.
   const opened = await Promise.all(ids0.map(async (id) => {
     try {
       const s = await getSession(id, args.db);
       return s && isSalesCall(s.sessionKind) ? id : null;
     } catch {
-      return null;
+      return "failed" as const;
     }
   }));
-  const ids = opened.filter((x): x is string => !!x);
+  if (opened.includes("failed")) return { ok: false, status: 500, error: "Couldn't read one of these calls — try again." };
+  const ids = opened.filter((x): x is string => !!x && x !== "failed");
   const skipped = ids0.length - ids.length;
   if (!ids.length) return { ok: false, status: 404, error: "None of these calls is available to you." };
   // The batches at once (review 2026-11-28: one after another could run past the time limit).

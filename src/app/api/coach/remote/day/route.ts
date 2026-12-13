@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { currentTranscriptVersions, onCurrentVersion } from "@/lib/coach/remote/currentBriefs";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -113,14 +114,17 @@ export async function GET(req: NextRequest) {
   else if (next) {
     const { data: links, error: lErr } = await db.from("remote_prospect_calls").select("session_id").eq("prospect_id", next.id).order("id", { ascending: false }).limit(20);
     const ids = ((links ?? []) as Array<{ session_id: string }>).map((l) => String(l.session_id));
+    // Briefs on each call's current transcript only (review 2026-12-14): a pre-trim brief cites removed lines.
     const { data: briefs, error: bErr } = ids.length
-      ? await db.from("remote_call_briefs").select("next_meeting, created_at").in("session_id", ids).order("created_at", { ascending: false }).limit(1)
+      ? await db.from("remote_call_briefs").select("session_id, transcript_version, next_meeting, created_at").in("session_id", ids).order("created_at", { ascending: false }).limit(200)
       : { data: [], error: null };
-    if (lErr || bErr) {
-      console.error(`[day] next meeting read failed user=${ctx.userId}: ${(lErr ?? bErr)!.message}`);
+    const current = ids.length && !lErr && !bErr ? await currentTranscriptVersions(db, ids) : new Map<string, number>();
+    if (lErr || bErr || !current) {
+      console.error(`[day] next meeting read failed user=${ctx.userId}: ${(lErr ?? bErr)?.message ?? "transcript version read failed"}`);
       nextMeeting = "failed";
     } else {
-      const f = meetingFocus(((briefs ?? []) as Array<{ next_meeting: unknown }>)[0]?.next_meeting);
+      const live = onCurrentVersion((briefs ?? []) as Array<{ session_id: string; transcript_version: number | null; next_meeting: unknown }>, current);
+      const f = meetingFocus(live[0]?.next_meeting);
       nextMeeting = { prospectId: next.id, name: next.name ?? null, date: next.nextCallDate!, ...f };
     }
   }

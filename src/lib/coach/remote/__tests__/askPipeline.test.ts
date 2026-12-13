@@ -40,7 +40,7 @@ function db(tables: Record<string, { data?: unknown[]; error?: unknown }>) {
   return {
     from: (t: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "in", "order", "eq"]) b[m] = () => b;
+      for (const m of ["select", "in", "order", "eq", "limit"]) b[m] = () => b;
       b.then = (res: (v: unknown) => unknown) => res({ data: tables[t]?.data ?? [], error: tables[t]?.error ?? null });
       return b;
     },
@@ -116,10 +116,11 @@ describe("askPipeline", () => {
         remote_prospect_calls: { data: [{ prospect_id: "a", session_id: "s1" }, { prospect_id: "a", session_id: "s2" }] },
         remote_call_briefs: {
           data: [
-            { session_id: "s2", key_points: [{ text: "New: pricing pushback", seq: 1 }], next_steps: [], created_at: "2026-11-20T00:00:00Z" },
-            { session_id: "s1", key_points: [{ text: "Old point", seq: 1 }], next_steps: [], created_at: "2026-11-10T00:00:00Z" },
+            { session_id: "s2", transcript_version: 1, key_points: [{ text: "New: pricing pushback", seq: 1 }], next_steps: [], created_at: "2026-11-20T00:00:00Z" },
+            { session_id: "s1", transcript_version: 1, key_points: [{ text: "Old point", seq: 1 }], next_steps: [], created_at: "2026-11-10T00:00:00Z" },
           ],
         },
+        coaching_transcript_segments_current: { data: [{ version: 1 }] },
       }),
       companyId: "c",
       question: "Which deals stall?",
@@ -192,3 +193,22 @@ describe("pipeline window — most recent contact first (E35)", () => {
     expect(msg).toContain("Replied deal");
   });
 });
+
+describe("askPipeline reads only briefs on each call's current transcript (2026-12-14)", () => {
+  it("a brief written before a trim (an older version) never reaches the prompt", async () => {
+    mock(listProspects).mockResolvedValue([p("a", { name: "Acme", lastCallAt: "2026-11-20T00:00:00Z" })]);
+    mock(askCoachTurn).mockResolvedValue({ text: "ok", suppressed: false, provider: "x", model: "y" });
+    await askPipeline({
+      db: db({
+        remote_prospect_calls: { data: [{ prospect_id: "a", session_id: "s1" }] },
+        remote_call_briefs: { data: [{ session_id: "s1", transcript_version: 1, key_points: [{ text: "Quote from a trimmed line", seq: 1 }], next_steps: [], created_at: "2026-11-20T00:00:00Z" }] },
+        coaching_transcript_segments_current: { data: [{ version: 2 }] },
+      }),
+      companyId: "c",
+      question: "Which deals stall?",
+    });
+    const msg = mock(askCoachTurn).mock.calls[0]![0].userMessage as string;
+    expect(msg).not.toContain("Quote from a trimmed line");
+  });
+});
+

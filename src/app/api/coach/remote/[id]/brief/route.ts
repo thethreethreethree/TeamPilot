@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { currentTranscriptVersions } from "@/lib/coach/remote/currentBriefs";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -25,11 +26,19 @@ async function read(req: NextRequest, id: string, userId: string) {
   const session = await getSession(id, db);
   if (!session) return { status: 404 as const, body: { error: "Call not found." } };
   if (!isRemoteContext(session.context)) return { status: 200 as const, body: { available: true, remote: false, brief: null, review: null } };
+  // Only a brief written on the call's CURRENT transcript (review 2026-12-14): after a trim the old brief cites removed
+  // lines until the rebuild lands, so it is not shown; the call can be briefed again (POST).
+  const current = await currentTranscriptVersions(db, [id]);
+  if (!current) {
+    console.error(`[call-brief] transcript version read failed session=${id}`);
+    return { status: 500 as const, body: { error: "Couldn't read the call brief." } };
+  }
   const { data: row, error } = await db
     .from("remote_call_briefs")
     .select("id, key_points, next_steps, next_meeting, transcript_version, created_at")
     .eq("session_id", id)
-    .order("transcript_version", { ascending: false })
+    .eq("transcript_version", current.get(id) ?? -1)
+    .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
   if (error) {

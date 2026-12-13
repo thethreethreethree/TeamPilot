@@ -35,35 +35,59 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 import { listChats, listRecentChats } from "../askCoach";
 
+// The asker's own client: the calls it can open (review 2026-12-14 — a chat over a call the asker can no longer open
+// is withheld, as a stored brief is).
+const open = vi.hoisted(() => ({ ids: new Set<string>(["s1", "s9"]) }));
+const db = {
+  from: () => {
+    let ids: string[] = [];
+    const b: Record<string, unknown> = {};
+    b.select = () => b;
+    b.in = (_c: string, v: string[]) => ((ids = v), b);
+    b.then = (res: (v: unknown) => unknown) => res({ data: ids.filter((i) => open.ids.has(i)).map((id) => ({ id })), error: null });
+    return b;
+  },
+} as never;
+
 beforeEach(() => {
+  open.ids = new Set(["s1", "s9"]);
   hide.ids = new Set();
   hide.fail = false;
 });
 
 describe("listChats and hidden calls (0337)", () => {
   it("withholds a chat that covers a call hidden from the asker", async () => {
-    const all = (await listChats("co1", "mgr", "s1")) as { chats: Array<{ id: string }> };
+    const all = (await listChats(db, "co1", "mgr", "s1")) as { chats: Array<{ id: string }> };
     expect(all.chats.map((c) => c.id)).toEqual(["c1", "c2"]);
     hide.ids = new Set(["s9"]);
-    const out = (await listChats("co1", "mgr", "s1")) as { chats: Array<{ id: string }> };
+    const out = (await listChats(db, "co1", "mgr", "s1")) as { chats: Array<{ id: string }> };
     expect(out.chats.map((c) => c.id)).toEqual(["c1"]);
   });
   it("a failed hide check: unavailable, nothing shown", async () => {
     hide.fail = true;
-    expect(await listChats("co1", "mgr", "s1")).toEqual({ available: false });
+    expect(await listChats(db, "co1", "mgr", "s1")).toEqual({ available: false });
   });
 });
 
 describe("listRecentChats (C-AI-28)", () => {
   it("lists the asker's chats, titles only, withholding any that cover a hidden call; a failed check shows none", async () => {
-    const all = await listRecentChats("co1", "mgr");
+    const all = await listRecentChats(db, "co1", "mgr");
     expect(all).toEqual({ available: true, chats: [
       { id: "c1", title: "Just this call", sessionIds: ["s1"], createdAt: "2026-11-25T10:00:00Z" },
       { id: "c2", title: "This and a hidden one", sessionIds: ["s1", "s9"], createdAt: "2026-11-24T10:00:00Z" },
     ] });
     hide.ids = new Set(["s9"]);
-    expect(((await listRecentChats("co1", "mgr")) as { chats: Array<{ id: string }> }).chats.map((c) => c.id)).toEqual(["c1"]);
+    expect(((await listRecentChats(db, "co1", "mgr")) as { chats: Array<{ id: string }> }).chats.map((c) => c.id)).toEqual(["c1"]);
     hide.fail = true;
-    expect(await listRecentChats("co1", "mgr")).toEqual({ available: false });
+    expect(await listRecentChats(db, "co1", "mgr")).toEqual({ available: false });
   });
 });
+
+describe("saved chats need every call to still be open to the asker (2026-12-14)", () => {
+  it("a chat over a call the asker can no longer open is withheld from the call view and the recent list", async () => {
+    open.ids = new Set(["s1"]); // s9 moved out of this manager's tree
+    expect(((await listChats(db, "co1", "mgr", "s1")) as { chats: Array<{ id: string }> }).chats.map((c) => c.id)).toEqual(["c1"]);
+    expect(((await listRecentChats(db, "co1", "mgr")) as { chats: Array<{ id: string }> }).chats.map((c) => c.id)).toEqual(["c1"]);
+  });
+});
+

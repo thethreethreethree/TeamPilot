@@ -1,4 +1,5 @@
 import "server-only";
+import { currentTranscriptVersions, onCurrentVersion } from "@/lib/coach/remote/currentBriefs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { askCoachTurn } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
@@ -118,12 +119,15 @@ export async function askPipeline(args: { db: SupabaseClient; companyId: string;
   if (sessionIds.length) {
     const { data: rows, error: bErr } = await db
       .from("remote_call_briefs")
-      .select("session_id, key_points, next_steps, created_at")
+      .select("session_id, transcript_version, key_points, next_steps, created_at")
       .in("session_id", sessionIds)
       .order("created_at", { ascending: false });
     if (bErr) return { ok: false, status: 500, error: "Couldn't read the call briefs — try again." };
+    // Briefs on each call's current transcript only (review 2026-12-14): a pre-trim brief cites removed lines.
+    const current = await currentTranscriptVersions(db, sessionIds);
+    if (!current) return { ok: false, status: 500, error: "Couldn't read the call briefs — try again." };
     const latestBySession = new Map<string, { key_points: unknown; next_steps: unknown; created_at: string }>();
-    for (const r of (rows ?? []) as Array<{ session_id: string; key_points: unknown; next_steps: unknown; created_at: string }>) {
+    for (const r of onCurrentVersion((rows ?? []) as Array<{ session_id: string; transcript_version: number | null; key_points: unknown; next_steps: unknown; created_at: string }>, current)) {
       if (!latestBySession.has(r.session_id)) latestBySession.set(r.session_id, r);
     }
     for (const p of prospects) {

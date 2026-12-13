@@ -8,6 +8,7 @@ import { LlmError } from "@/lib/llm/errors";
 import { buildSystemPrompt, buildUserMessage } from "@/lib/coach/v5/prompt";
 import { loadCoachMemory, renderMemoryForPrompt } from "@/lib/coach/v5/memory";
 import { createClient } from "@/lib/supabase/server";
+import { writeCoachVerdictEvent } from "@/lib/coach/v5/verdictEvents";
 import type {
   CoachAnalysisResponse,
   CoachClassification,
@@ -305,9 +306,10 @@ export async function POST(req: NextRequest) {
       const supabase = await createClient();
       const { data: auth } = await supabase.auth.getUser();
       if (auth.user && companyId) {
-        await supabase.from("events").insert({
-          company_id: companyId,
-          actor: auth.user.id,
+        // Server-written (review 2026-12-14): a member can no longer insert this kind themselves (0522).
+        await writeCoachVerdictEvent({
+          companyId,
+          actorId: auth.user.id,
           kind: "coach.analyze_returned",
           subject: subjectFor(body.contextType),
           payload: {

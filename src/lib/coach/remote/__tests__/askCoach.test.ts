@@ -227,6 +227,16 @@ describe("deep Ask (E18; Gong F13.12)", () => {
     expect(String(mock(askCoachTurn).mock.calls[2]![0].userMessage)).toMatch(/=== Batch 1 ===\nBatch one says price \[1\]\.[\s\S]*=== Batch 2 ===\nBatch two says price too \[2\]\./);
     expect(saved.rows).toEqual([]);
   });
+  it("a failed call read stops the question before any AI call (2026-12-14); a call not theirs is still skipped", async () => {
+    mock(askCoachTurn).mockClear();
+    mock(getSession).mockImplementation(async (id: string) => {
+      if (id === "z3") throw new Error("db down");
+      return { id, sessionKind: "sales", startedAt: "2026-11-20T10:00:00Z", audioStartedAt: null, clientLabel: id };
+    });
+    const ids = Array.from({ length: 12 }, (_, i) => `z${i}`);
+    expect(await askCoachDeep({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ids, question: "q?" })).toMatchObject({ ok: false, status: 500 });
+    expect(mock(askCoachTurn)).not.toHaveBeenCalled();
+  });
   it("10 or fewer, or more than 50 → 400; the AI off in any batch → suppressed", async () => {
     expect(await askCoachDeep({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ["a", "b"], question: "q?" })).toMatchObject({ ok: false, status: 400 });
     expect(await askCoachDeep({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: Array.from({ length: 51 }, (_, i) => `x${i}`), question: "q?" })).toMatchObject({ ok: false, status: 400 });

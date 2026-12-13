@@ -3,6 +3,7 @@ import { z } from "zod";
 import { gradeCoachV5 } from "@/lib/claude";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
+import { writeCoachVerdictEvent } from "@/lib/coach/v5/verdictEvents";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { LlmError } from "@/lib/llm/errors";
@@ -170,11 +171,12 @@ export async function POST(req: NextRequest) {
     const supabase = await createClient();
     const { data: auth } = await supabase.auth.getUser();
     if (auth.user) {
-      await supabase.from("events").insert({
-        company_id: companyId,
-        actor: auth.user.id,
+      // Server-written (review 2026-12-14): a member can no longer insert this kind themselves (0522).
+      await writeCoachVerdictEvent({
+        companyId,
+        actorId: auth.user.id,
         kind: "coach.message_graded",
-        subject: body.subject,
+        subject: body.subject ?? null,
         payload: {
           grade: validated.grade,
           context_type: body.contextType,

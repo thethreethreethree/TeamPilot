@@ -39,6 +39,18 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 import { likeTerm, listRecentChats } from "../askCoach";
 
+// The asker's own client: every call here is still open to them.
+const db = {
+  from: () => {
+    let ids: string[] = [];
+    const b: Record<string, unknown> = {};
+    b.select = () => b;
+    b.in = (_c: string, v: string[]) => ((ids = v), b);
+    b.then = (res: (v: unknown) => unknown) => res({ data: ids.map((id) => ({ id })), error: null });
+    return b;
+  },
+} as never;
+
 beforeEach(() => {
   st.hidden = new Set();
   st.failTable = "";
@@ -47,7 +59,7 @@ beforeEach(() => {
 
 describe("listRecentChats search (C-AI-32)", () => {
   it("lists title and answer matches newest first, once each, only the asker's own", async () => {
-    const r = (await listRecentChats("co1", "me", "budget")) as { available: true; chats: Array<{ id: string }> };
+    const r = (await listRecentChats(db, "co1", "me", "budget")) as { available: true; chats: Array<{ id: string }> };
     expect(r.available).toBe(true);
     expect(r.chats.map((c) => c.id)).toEqual(["a1", "t1"]);
     const chatReads = st.calls.filter((c) => c.table === "ask_coach_chats");
@@ -56,13 +68,22 @@ describe("listRecentChats search (C-AI-32)", () => {
   });
   it("a hidden call still withholds its chat; a failed read is unavailable, not empty", async () => {
     st.hidden = new Set(["s2"]);
-    expect(((await listRecentChats("co1", "me", "budget")) as { chats: Array<{ id: string }> }).chats.map((c) => c.id)).toEqual(["t1"]);
+    expect(((await listRecentChats(db, "co1", "me", "budget")) as { chats: Array<{ id: string }> }).chats.map((c) => c.id)).toEqual(["t1"]);
     for (const t of ["ask_coach_turns", "ask_coach_chats"]) {
       st.failTable = t;
-      expect(await listRecentChats("co1", "me", "budget")).toEqual({ available: false });
+      expect(await listRecentChats(db, "co1", "me", "budget")).toEqual({ available: false });
     }
   });
   it("wildcards in the words are matched literally", () => {
     expect(likeTerm("50% off_now\\x")).toBe("%50\\% off\\_now\\\\x%");
   });
+  it("searches only the asker's own chats' turns, so colleagues' newer matches cannot crowd them out (2026-12-14)", async () => {
+    await listRecentChats(db, "co1", "me", "budget");
+    const turnRead = st.calls.find((c) => c.table === "ask_coach_turns")!;
+    const inOp = turnRead.ops.find((o) => o[0] === "in");
+    expect(inOp?.[1][0]).toBe("chat_id");
+    expect(inOp?.[1][1]).toEqual(expect.arrayContaining(["t1", "a1"]));
+    expect(inOp?.[1][1]).not.toContain("x1");
+  });
 });
+

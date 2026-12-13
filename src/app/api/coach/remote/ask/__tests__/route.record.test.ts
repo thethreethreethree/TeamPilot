@@ -86,9 +86,9 @@ describe("ask route with a deal's record (R25a)", () => {
     const { GET } = await import("../route");
     const get = (qs: string) => GET(new NextRequest(`http://x/api/coach/remote/ask?${qs}`));
     expect((await get("recent=1&q=budget")).status).toBe(200);
-    expect(st.load).toHaveBeenLastCalledWith("recent", "co1", "u1", "budget");
+    expect(st.load).toHaveBeenLastCalledWith("recent", { caller: true }, "co1", "u1", "budget");
     expect((await get("recent=1")).status).toBe(200);
-    expect(st.load).toHaveBeenLastCalledWith("recent", "co1", "u1", undefined);
+    expect(st.load).toHaveBeenLastCalledWith("recent", { caller: true }, "co1", "u1", undefined);
     st.load.mockClear();
     expect((await get("recent=1&q=a")).status).toBe(400);
     expect((await get(`recent=1&q=${"x".repeat(101)}`)).status).toBe(400);

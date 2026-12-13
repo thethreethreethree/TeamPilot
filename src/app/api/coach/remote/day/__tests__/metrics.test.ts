@@ -21,7 +21,8 @@ const DATA: Record<string, unknown[]> = {
   pitch_scores_by_channel: [{ id: "p1", total: 80, rubric_version: "attfiber-remote-v1" }],
   pitch_score_elements: [{ pitch_id: "p1", element_id: "deliv.tone", grade: "partial", points: 3.5 }],
   remote_prospect_calls: [{ session_id: "c9" }],
-  remote_call_briefs: [{ next_meeting: { agenda: [{ text: "Confirm the install date" }], bring_up: [{ text: "Price in writing", seq: 3 }] }, created_at: "2026-11-29" }],
+  coaching_transcript_segments_current: [{ version: 1 }],
+  remote_call_briefs: [{ session_id: "c9", transcript_version: 1, next_meeting: { agenda: [{ text: "Confirm the install date" }], bring_up: [{ text: "Price in writing", seq: 3 }] }, created_at: "2026-11-29" }],
 };
 const client = {
   from: (t: string) => {

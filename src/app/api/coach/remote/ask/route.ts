@@ -32,11 +32,13 @@ export async function GET(req: NextRequest) {
   if (new URL(req.url).searchParams.get("recent") === "1") {
     const q = new URL(req.url).searchParams.get("q")?.trim() ?? "";
     if (q && (q.length < 2 || q.length > 100)) return NextResponse.json({ error: "Search with 2 to 100 characters." }, { status: 400 });
-    return NextResponse.json(await listRecentChats(ctx.companyId, ctx.userId, q || undefined));
+    const db = callerScopedDb(req) ?? (await createClient());
+    return NextResponse.json(await listRecentChats(db, ctx.companyId, ctx.userId, q || undefined));
   }
   const sessionId = new URL(req.url).searchParams.get("sessionId") ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return NextResponse.json({ error: "Which call?" }, { status: 400 });
-  return NextResponse.json(await listChats(ctx.companyId, ctx.userId, sessionId));
+  const db = callerScopedDb(req) ?? (await createClient());
+  return NextResponse.json(await listChats(db, ctx.companyId, ctx.userId, sessionId));
 }
 
 export async function POST(req: NextRequest) {
