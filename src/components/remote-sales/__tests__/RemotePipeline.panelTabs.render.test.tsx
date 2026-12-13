@@ -62,6 +62,24 @@ describe("deal panel tabs", () => {
     expect(box.textContent).toContain("The contract has been sent");
     expect(screen.getByText(RISK_FIX.no_amount)).toBeTruthy(); // the warnings are still listed
   });
+  it("C-DEAL-58: Warnings says when the deal is slower than 3 in 4 similar won deals; too few to compare says nothing", async () => {
+    const won = (id: string, took: number) => ({ ...PROSPECT, id, status: "won", amount: null, createdAt: "2026-06-01T12:00:00Z", closedAt: new Date(Date.parse("2026-06-01T12:00:00Z") + took * 86_400_000).toISOString() });
+    const old = { ...PROSPECT, createdAt: "2026-10-01T00:00:00Z" }; // open 57 days on 2026-11-27
+    const stub = (prospects: unknown[]) => vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (url.startsWith("/api/coach/remote/prospects/p1")) return json({ prospect: { id: "p1", name: "Acme", organization: null, status: "open", stage_label: null, amount: null, next_call_date: null }, calls: [], todos: [] });
+      if (url.startsWith("/api/coach/remote/prospects")) return json({ prospects, totals: { open: { count: 1, amount: 0 }, won: { count: 0, amount: 0 }, lost: { count: 0, amount: 0 } }, viewerId: "r" });
+      return json({});
+    }));
+    stub([old, won("w1", 10), won("w2", 20), won("w3", 30), won("w4", 40), won("w5", 50)]);
+    render(<RemotePipeline />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Warnings/ }));
+    expect(screen.getByLabelText("Deal pace").textContent).toBe("Slower than usual: open 57 days; 5 similar won deals took 30 days (half of them) and 40 days (3 in 4).");
+    cleanup();
+    stub([old, won("w1", 10)]);
+    render(<RemotePipeline />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Warnings/ }));
+    expect(screen.queryByLabelText("Deal pace")).toBeNull();
+  });
   it("Activity lists the deal's changes (F23.11): from → to, who; none recorded shows no Changes list", async () => {
     vi.stubGlobal("fetch", vi.fn((url: string) => {
       if (url.startsWith("/api/coach/remote/prospects/p1")) return json({

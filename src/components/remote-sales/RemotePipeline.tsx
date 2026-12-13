@@ -41,6 +41,7 @@ import { valuesInUse } from "@/lib/coach/remote/revenue/dealGroups";
 import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, RISK_ACTION, RISK_FIX, withMovedDates } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { useDealCategories } from "@/lib/hooks/useDealCategories";
+import { dealVelocity, type Velocity } from "@/lib/coach/remote/revenue/dealVelocity";
 import { buyingSignals, buyingSignalWords, type BuyingSignal } from "@/lib/coach/remote/revenue/buyingSignals";
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, shownCategory, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
 import { stageFunnel, type CategoryWeek, type Waterfall } from "@/lib/coach/remote/pipelineChanges";
@@ -334,7 +335,7 @@ export function RemotePipeline() {
             {data.prospects.length > 0 && <AskPipeline key={whose} scope={whose} onOpen={goTo} />}
             {boardSelected && (
               <section ref={panelRef} aria-label="Deal" className="scroll-mt-4 rounded-xl border border-brand bg-surface p-1">
-                <ProspectDetail id={boardSelected.id} listed={boardSelected} onChanged={() => void load()} onClose={() => open(null)} />
+                <ProspectDetail id={boardSelected.id} listed={boardSelected} all={data?.prospects} onChanged={() => void load()} onClose={() => open(null)} />
               </section>
             )}
             {stagesFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s stage list; stages are grouped by name.</p>}
@@ -442,7 +443,7 @@ export function RemotePipeline() {
                   {!simple && <SentimentLine s={p.sentiment ?? null} />}
                   {!simple && <RiskLine p={p} />}
                 </button>
-                {selected === p.id && <ProspectDetail id={p.id} listed={p} onChanged={() => void load()} onClose={() => open(null)} />}
+                {selected === p.id && <ProspectDetail id={p.id} listed={p} all={data?.prospects} onChanged={() => void load()} onClose={() => open(null)} />}
               </li>
             );
           })}
@@ -461,7 +462,7 @@ export function RemotePipeline() {
                     {c.name ?? "Unnamed deal"}
                     <span className="text-muted">{c.status}{c.amount !== null ? ` · ${money(c.amount)}` : ""}{mine ? ` · your share ${mine}%` : ""}</span>
                   </button>
-                  {selected === c.id && <ProspectDetail id={c.id} listed={c} onChanged={() => void load()} onClose={() => open(null)} />}
+                  {selected === c.id && <ProspectDetail id={c.id} listed={c} all={data?.prospects} onChanged={() => void load()} onClose={() => open(null)} />}
                 </li>
               );
             })}
@@ -648,7 +649,7 @@ const SIMPLE_TABS: ReadonlySet<PanelTab> = new Set(["Overview", "Contacts", "Not
 /** A co-owner's read-only view (0395): what they may read; the AI tabs check access by the deal's own rules and refuse. */
 const READ_ONLY_TABS: ReadonlySet<PanelTab> = new Set(["Overview", "Contacts", "Activity"]);
 
-function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed?: Prospect; onChanged: () => void; onClose: () => void }) {
+function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; listed?: Prospect; all?: Prospect[]; onChanged: () => void; onClose: () => void }) {
   const riskLimits = useRiskLimits();
   const simple = useContext(SimpleView);
   const [tab, setTab] = useState<PanelTab>("Overview");
@@ -986,7 +987,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
 
       {shown === "Warnings" && (
         <div className="space-y-2">
-          <DealWarnings risk={risk} positive={listed ? buyingSignals(listed, today(), riskLimits.limits).positive : null} dealId={p.id} competitors={listed?.signals?.competitors} addTodo={(title, due) => post({ action: "todo", title, due })} />
+          <DealWarnings risk={risk} positive={listed ? buyingSignals(listed, today(), riskLimits.limits).positive : null} velocity={listed && all ? dealVelocity(listed, all, today()) : null} dealId={p.id} competitors={listed?.signals?.competitors} addTodo={(title, due) => post({ action: "todo", title, due })} />
           {/* 0480 (C-ENG-28): how this team's closed deals at the same warning level ended. Open deals only. */}
           {risk && listed?.status === "open" && <DealOdds level={risk.level} />}
         </div>
@@ -1261,7 +1262,7 @@ function StagePractice({ prospectId }: { prospectId: string }) {
 }
 
 /** The deal panel's Warnings tab: each warning in words, with what to do about it (RISK_FIX) and how long it has been on the nightly record (R17a). */
-function DealWarnings({ risk, positive, dealId, competitors, addTodo }: { risk: ReturnType<typeof dealRisk> | null; positive?: BuyingSignal[] | null; dealId: string; competitors?: Array<{ name: string; at: string }>; addTodo?: (title: string, due: string) => Promise<boolean> }) {
+function DealWarnings({ risk, positive, velocity, dealId, competitors, addTodo }: { risk: ReturnType<typeof dealRisk> | null; positive?: BuyingSignal[] | null; velocity?: Velocity; dealId: string; competitors?: Array<{ name: string; at: string }>; addTodo?: (title: string, due: string) => Promise<boolean> }) {
   const { words: RISK_WORDS, limits } = useRiskLimits();
   // C-DEAL-74: the warnings whose to-do was added this visit (the deal's to-dos list shows it once saved).
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
@@ -1277,10 +1278,17 @@ function DealWarnings({ risk, positive, dealId, competitors, addTodo }: { risk: 
       </ul>
     </div>
   ) : null;
-  if (risk.reasons.length === 0) return <div className="space-y-1.5">{good}<p className="text-xs text-secondary">No warnings on this deal.</p></div>;
+  // C-DEAL-58: a note, never a warning — the deal against similar won deals (dealVelocity's rule).
+  const pace = velocity ? (
+    <p aria-label="Deal pace" className={`text-xs ${velocity.slow ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>
+      {velocity.slow ? "Slower than usual: " : "On pace: "}open {velocity.openDays} day{velocity.openDays === 1 ? "" : "s"}; {velocity.similar} similar won deals took {velocity.median} days (half of them) and {velocity.p75} days (3 in 4).
+    </p>
+  ) : null;
+  if (risk.reasons.length === 0) return <div className="space-y-1.5">{good}{pace}<p className="text-xs text-secondary">No warnings on this deal.</p></div>;
   return (
     <div className="space-y-1.5">
       {good}
+      {pace}
       <p className={`text-xs font-semibold ${risk.level === "at_risk" ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>
         {risk.level === "at_risk" ? "At risk" : risk.level === "watch" ? "Watch" : "Missing information"}
       </p>
