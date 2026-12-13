@@ -3,6 +3,8 @@
 import { QuarterTarget } from "./QuarterTarget";
 import type { Attendance } from "@/lib/coach/remote/revenue/dealAttendance";
 import { DealOdds } from "./DealOdds";
+import { RescueDraft } from "./RescueDraft";
+import { rescueReasons } from "@/lib/coach/remote/revenue/rescueDraft";
 import { RenewalDraft } from "./RenewalDraft";
 import { StageChecklist } from "./StageChecklist";
 import { HiddenDetractors } from "./HiddenDetractors";
@@ -990,6 +992,8 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
           <DealWarnings risk={risk} positive={listed ? buyingSignals(listed, today(), riskLimits.limits).positive : null} velocity={listed && all ? dealVelocity(listed, all, today()) : null} dealId={p.id} competitors={listed?.signals?.competitors} addTodo={(title, due) => post({ action: "todo", title, due })} />
           {/* 0480 (C-ENG-28): how this team's closed deals at the same warning level ended. Open deals only. */}
           {risk && listed?.status === "open" && <DealOdds level={risk.level} />}
+          {/* C-AI-14 (Deal Rescue): an open deal with a warning an email can answer gets a drafted re-engagement email. */}
+          {!d.readOnly && risk && listed?.status === "open" && rescueReasons(risk.reasons).length > 0 && <RescueDraft dealId={p.id} contacts={d.contacts ?? []} />}
         </div>
       )}
       {shown === "Contacts" && <DealAccountContacts dealId={p.id} account={d.account ?? null} contacts={d.contacts ?? []} suggested={d.suggested === undefined ? [] : d.suggested} attendance={d.attendance === undefined ? undefined : d.attendance} busy={busy} post={post} reload={() => { void load(); onChanged(); }} />}

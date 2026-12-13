@@ -80,6 +80,32 @@ describe("deal panel tabs", () => {
     fireEvent.click(await screen.findByRole("tab", { name: /Warnings/ }));
     expect(screen.queryByLabelText("Deal pace")).toBeNull();
   });
+  it("C-AI-14: a quiet deal's Warnings offers a re-engagement draft from its calls; a deal with only record warnings doesn't", async () => {
+    const quiet = { ...PROSPECT, amount: 500, nextCallDate: "2026-12-01", lastCallAt: "2026-10-01T10:00:00Z", createdAt: "2026-09-01T00:00:00Z", nextTodo: { due: "2026-12-02" } };
+    const f = vi.fn((url: string) => {
+      if (url.endsWith("/rescue-draft")) return json({ draft: "Hi Dana, picking up where we left off.", citations: [], sessionIds: ["s1"], reasons: ["gone_quiet"] });
+      if (url.startsWith("/api/coach/remote/prospects/p1")) return json({ prospect: { id: "p1", name: "Acme", organization: null, status: "open", stage_label: null, amount: 500, next_call_date: "2026-12-01" }, calls: [], todos: [], contacts: [{ id: "c1", name: "Dana" }] });
+      if (url.startsWith("/api/coach/remote/prospects")) return json({ prospects: [quiet], totals: { open: { count: 1, amount: 0 }, won: { count: 0, amount: 0 }, lost: { count: 0, amount: 0 } }, viewerId: "r" });
+      return json({});
+    });
+    vi.stubGlobal("fetch", f);
+    render(<RemotePipeline />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Warnings/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Draft a re-engagement email/ }));
+    expect(((await screen.findByLabelText("Re-engagement email draft")) as HTMLTextAreaElement).value).toBe("Hi Dana, picking up where we left off.");
+    const call = f.mock.calls.find((c) => String(c[0]).endsWith("/rescue-draft"))!;
+    expect(String(call[0])).toBe("/api/coach/remote/prospects/p1/rescue-draft");
+  });
+  it("C-AI-14: a deal whose warnings only its records can fix offers no draft", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (url.startsWith("/api/coach/remote/prospects/p1")) return json({ prospect: { id: "p1", name: "Acme", organization: null, status: "open", stage_label: null, amount: null, next_call_date: null }, calls: [], todos: [] });
+      if (url.startsWith("/api/coach/remote/prospects")) return json({ prospects: [PROSPECT], totals: { open: { count: 1, amount: 0 }, won: { count: 0, amount: 0 }, lost: { count: 0, amount: 0 } }, viewerId: "r" });
+      return json({});
+    }));
+    render(<RemotePipeline />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Warnings/ }));
+    expect(screen.queryByRole("button", { name: /Draft a re-engagement email/ })).toBeNull();
+  });
   it("Activity lists the deal's changes (F23.11): from → to, who; none recorded shows no Changes list", async () => {
     vi.stubGlobal("fetch", vi.fn((url: string) => {
       if (url.startsWith("/api/coach/remote/prospects/p1")) return json({
