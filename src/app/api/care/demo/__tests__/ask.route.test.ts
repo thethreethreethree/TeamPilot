@@ -45,6 +45,12 @@ describe("POST /api/care/demo/ask (public 'Talk to Jeff')", () => {
     expect(generateCareReply).not.toHaveBeenCalled();
   });
 
+  it("a link the AI wasn't given is taken out; the rest of the reply stands (text/links.ts)", async () => {
+    vi.mocked(generateCareReply).mockResolvedValue({ text: "Sure — book a demo at https://book-elostate.example.com/now and we'll talk." } as never);
+    const body = await (await POST(req)).json();
+    expect(body.reply).toBe("Sure — book a demo at and we'll talk.");
+  });
+
   it("success → returns the reply, no handoff", async () => {
     vi.mocked(generateCareReply).mockResolvedValue({ text: "Happy to help!" } as never);
     const res = await POST(req);

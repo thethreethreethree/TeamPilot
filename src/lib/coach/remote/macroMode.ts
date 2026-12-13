@@ -1,7 +1,7 @@
 import { contractEvent } from "./revenue/dealContract";
 import { dealTypeEvent } from "./revenue/dealType";
 import { categoryValue } from "./revenue/dealCategory";
-import { newLinks } from "./engage/links";
+import { newLinks } from "@/lib/text/links";
 /**
  * Remote Sales Macro Mode (docs/rss/MACRO-MODE-SPEC.md, 0303) — the pure parts of the follow-up draft and the daily
  * brain dump, kept apart from the routes so their guards are tested without a model or a database.

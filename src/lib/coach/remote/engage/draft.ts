@@ -1,4 +1,4 @@
-import { droppedLinks, newLinks } from "./links";
+import { droppedLinks, newLinks } from "@/lib/text/links";
 
 /**
  * Engage E32 (Gong F24.1 manual email: AI follow-up drafts). The question asked of the deal's newest call to draft one

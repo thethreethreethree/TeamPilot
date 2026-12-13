@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withoutUngivenLinks } from "@/lib/text/links";
 import { z } from "zod";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
@@ -91,7 +92,8 @@ export async function POST(req: NextRequest) {
     // Same handoff handling as the real messages route: Jeff appends [[HANDOFF]] when it hands off to
     // a human (billing/account actions). Detect it, then STRIP the sentinel before the customer sees it.
     const handoff = detectHandoffSignal(r.text);
-    const reply = stripHandoffSentinel(r.text).trim();
+    // A link the AI wasn't given never reaches the prospect (text/links.ts), as on the real widget.
+    const reply = withoutUngivenLinks(stripHandoffSentinel(r.text).trim(), `${systemPrompt}\n${userMessage}`).text;
     return NextResponse.json({
       reply: reply || "Let me connect you with a teammate who can help with that.",
       handoff,

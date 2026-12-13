@@ -4,7 +4,7 @@
  * rep didn't write (a price, a date, a discount) is refused, because a rewrite that invents a fact would be sent under
  * the rep's name. Nothing is saved or sent: the rewrite replaces the text on screen, with an undo. Pure.
  */
-import { droppedLinks, newLinks } from "./links";
+import { droppedLinks, newLinks } from "@/lib/text/links";
 export const TONES = ["shorter", "friendlier", "formal", "direct", "grammar"] as const;
 export type Tone = (typeof TONES)[number];
 export const TONE_WORDS: Record<Tone, string> = {

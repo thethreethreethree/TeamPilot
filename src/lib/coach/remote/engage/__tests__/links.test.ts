@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { droppedLinks, linksIn, newLinks } from "../links";
+import { droppedLinks, linksIn, newLinks } from "@/lib/text/links";
 import { parseRephrase } from "../rephrase";
 import { draftWithLinks } from "../draft";
 

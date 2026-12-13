@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { withoutUngivenLinks } from "@/lib/text/links";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { routeNewConversation, listCareMessagesForCustomer } from "@/lib/data/care";
@@ -703,7 +704,10 @@ export async function runAiFirstResponder(args: {
     // sentinel LEAKED into the customer's email, and (2) when the AI itself handed off it did NOT flip
     // ai_responding, so the AI kept auto-replying to the next email instead of ceding to a human (§3.3).
     const aiHandsOff = detectHandoffSignal(reply.text);
-    const body = stripHandoffSentinel(reply.text);
+    // A link the AI wasn't given never reaches the customer (text/links.ts), as on the widget.
+    const linked = withoutUngivenLinks(stripHandoffSentinel(reply.text), `${systemPrompt}\n${userMessage}`);
+    if (linked.removed.length) console.warn(`[care.email] removed ${linked.removed.length} link(s) the AI wasn't given`);
+    const body = linked.text;
 
     // On a handoff where the AI emitted ONLY the sentinel (empty after strip), the customer would
     // otherwise get silence on email — the widget posts HANDOFF_NOTICE regardless, so email must too.

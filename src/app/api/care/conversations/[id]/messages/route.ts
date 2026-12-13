@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withoutUngivenLinks } from "@/lib/text/links";
 import { z } from "zod";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
@@ -328,6 +329,10 @@ export async function POST(
   // then strip it so the customer never sees the machine token in Jeff's message.
   const isHandoff = detectHandoffSignal(aiText);
   aiText = stripHandoffSentinel(aiText);
+  // A link the AI wasn't given (knowledge, product context, the thread) never reaches the customer (text/links.ts).
+  const linked = withoutUngivenLinks(aiText, `${systemPrompt}\n${userMessage}`);
+  if (linked.removed.length) console.warn(`[care.messages] removed ${linked.removed.length} link(s) the AI wasn't given conversation=${conversation.id}`);
+  aiText = linked.text;
 
   if (isHandoff) {
     // Flip so the next customer message doesn't trigger another AI reply — the agent
