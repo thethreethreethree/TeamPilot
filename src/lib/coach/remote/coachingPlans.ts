@@ -9,6 +9,7 @@ import { MIN_GRADED, RECENT_SCORED } from "./repNeeds";
  */
 export const PLAN_GOAL_MAX = 500;
 /** Open plans a rep may have at once — a plan is a focus, and many at once are none. */
+// Mirrored by 0513's trigger (rss_coaching_plan_open_cap), which holds it against two saves at once. Keep them equal.
 export const OPEN_PLANS_MAX = 3;
 
 export type Side = { graded: number; misses: number; partials: number; rate: number } | null;

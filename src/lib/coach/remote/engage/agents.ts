@@ -558,9 +558,13 @@ export function wouldDo(act: Action): string {
 
 export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: string, test: boolean, on?: { sessionId?: string; trackerId?: string; fireKey?: string; claim?: () => Promise<boolean>; approves?: number }): Promise<{ ok: boolean; skipped: string | null; results: ActionResult[]; acted?: boolean }> {
   let claimed = false;
+  let recorded = false;
+  // approves_run marks an approval used — only once this run WON its claim (approveRun's claim, review 2026-12-14): a run
+  // that stopped at a read never acted, so its approval stays usable ("Run it now"), and a second run can't act twice.
   const record = async (ok: boolean, skipped: string | null, results: ActionResult[]) => {
-    const { error } = await admin.from("agent_runs").insert({ agent_id: a.id, company_id: a.company_id, prospect_id: prospectId, test, ok, skipped, results, session_id: on?.sessionId ?? null, tracker_id: on?.trackerId ?? null, ...(on?.fireKey && claimed ? { fire_key: on.fireKey } : {}), ...(on?.approves ? { approves_run: on.approves } : {}) });
+    const { error } = await admin.from("agent_runs").insert({ agent_id: a.id, company_id: a.company_id, prospect_id: prospectId, test, ok, skipped, results, session_id: on?.sessionId ?? null, tracker_id: on?.trackerId ?? null, ...(on?.fireKey && claimed ? { fire_key: on.fireKey } : {}), ...(on?.approves && claimed ? { approves_run: on.approves } : {}) });
     if (error) console.error(`[agents] run not recorded agent=${a.id}: ${error.message}`);
+    recorded = !error;
     return { ok, skipped, results, acted: claimed };
   };
   const { data: deal, error: dErr } = await admin.from("remote_prospects_current").select("id, name, rep_id, status, stage_label, amount").eq("company_id", a.company_id).eq("id", prospectId).maybeSingle();
@@ -573,7 +577,22 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   // doesn't meet them records nothing (a nightly trigger would otherwise log the same "not met" every night); a test says why.
   const unmet = unmetCondition(a.trigger.when, { amount: deal.amount === null || deal.amount === undefined ? null : Number(deal.amount), rep_id: String(deal.rep_id), stage_label: deal.stage_label ?? null });
   // An approved run whose deal no longer meets the conditions is recorded (the owner asked for it), never silent.
-  if (unmet) return test || on?.approves ? record(!on?.approves, `Conditions not met: ${unmet}.`, []) : { ok: true, skipped: `Conditions not met: ${unmet}.`, results: [], acted: false };
+  if (unmet) {
+    if (test) return record(true, `Conditions not met: ${unmet}.`, []);
+    if (!on?.approves) return { ok: true, skipped: `Conditions not met: ${unmet}.`, results: [], acted: false };
+    // An approved run that finds its conditions gone is a final answer: it takes the approval (claim) and says so.
+    if (on.claim) {
+      try {
+        if (!(await on.claim())) return { ok: false, skipped: "Already done by another run.", results: [], acted: false };
+      } catch (err) {
+        console.error(`[agents] claim failed agent=${a.id}: ${err instanceof Error ? err.message : String(err)}`);
+        return record(false, "Couldn't claim this run; it will try again.", []);
+      }
+      claimed = true;
+    }
+    const out = await record(false, `Conditions not met: ${unmet}.`, []);
+    return { ...out, acted: false };
+  }
   if (on?.claim && !test) {
     // A claim that fails (not "already taken") is recorded on this agent and stops only it (review 2026-11-28).
     let won: boolean;
@@ -589,12 +608,15 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   // 0508 (C-AI-26): an agent that needs approval acts on nothing here. Its run says what it would do, and its owner is
   // told; approving runs it then (approveRun), once.
   if (a.needs_approval && !test && !on?.approves) {
+    // The waiting run first, then the notice: the owner is never sent to approve a run that wasn't saved (review 2026-12-14).
+    const out = await record(true, WAITING, a.actions.map((act) => ({ kind: act.kind, ok: true, detail: wouldDo(act) })));
+    if (!recorded) return out;
     const { error: nErr } = await admin.from("manager_notifications").insert({
       company_id: a.company_id, recipient_id: a.owner_id, agent_id: deal.rep_id, session_id: null, type: "agent_ran",
       payload: { agent_name: a.name, deal_id: deal.id, stage: deal.stage_label, status: deal.status, waiting: true },
     });
     if (nErr) console.error(`[agents] approval notice failed agent=${a.id}: ${nErr.message}`);
-    return record(true, WAITING, a.actions.map((act) => ({ kind: act.kind, ok: true, detail: wouldDo(act) })));
+    return out;
   }
   const results: ActionResult[] = [];
   for (const act of a.actions) {
@@ -761,5 +783,19 @@ export async function approveRun(admin: SupabaseClient, companyId: string, runId
   const { data: a, error: aErr } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", companyId).eq("id", run.agent_id).is("retired_at", null).maybeSingle();
   if (aErr) return "failed";
   if (!a) return "not_found";
-  return runAgent(admin, a as AgentRow, String(run.prospect_id), false, { approves: Number(run.id), sessionId: run.session_id ?? undefined, trackerId: run.tracker_id ?? undefined });
+  // The approval is claimed in agent_fires (0383's claim table) after the deal is read and before any action, so a
+  // double click or a second tab runs it once; the loser acts on nothing (review 2026-12-14).
+  let lost = false;
+  const claim = async () => {
+    const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: `approve:${run.id}`, company_id: companyId });
+    if (!cErr) return true;
+    if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
+    lost = true;
+    return false;
+  };
+  const r = await runAgent(admin, a as AgentRow, String(run.prospect_id), false, { approves: Number(run.id), sessionId: run.session_id ?? undefined, trackerId: run.tracker_id ?? undefined, claim });
+  return lost ? { ok: false, skipped: APPROVAL_TAKEN, results: [] } : r;
 }
+
+/** An approval a run already took — it is running, ran, or stopped part-way; it is never run twice. */
+export const APPROVAL_TAKEN = "This approval was already taken by a run (it may still be running, or it stopped part-way), so it didn't run again. Refresh in a minute to see what it did.";

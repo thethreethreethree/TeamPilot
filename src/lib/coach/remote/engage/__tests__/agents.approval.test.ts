@@ -11,6 +11,9 @@ const st = vi.hoisted(() => ({
   run: { id: 7, agent_id: "a1", prospect_id: "d1", session_id: null, tracker_id: null, skipped: "Waiting for approval", test: false } as Record<string, unknown> | null,
   agentRow: null as Record<string, unknown> | null,
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
+  failOn: null as string | null,
+  dealErr: false,
+  claimTaken: false,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("../../webhooks", () => ({ webhooksConfigured: () => true }));
@@ -24,11 +27,13 @@ const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
     for (const m of ["select", "eq", "neq", "in", "is", "limit", "contains", "order"]) q[m] = () => q;
-    q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? st.deal : table === "agent_runs" ? st.run : table === "agents" ? st.agentRow : null, error: null });
+    q.maybeSingle = async () => (table === "remote_prospects_current" && st.dealErr ? { data: null, error: { message: "boom" } } : { data: table === "remote_prospects_current" ? st.deal : table === "agent_runs" ? st.run : table === "agents" ? st.agentRow : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r({ data: [], error: null });
     q.insert = (row: Record<string, unknown>) => {
+      if (table === "agent_fires" && st.claimTaken) return Object.assign(Promise.resolve({ error: { code: "23505", message: "dupe" } }), { select: () => ({}) });
       st.inserts.push({ table, row });
-      return Object.assign(Promise.resolve({ error: null }), { select: () => ({ single: async () => ({ data: { id: "x" }, error: null }) }) });
+      const error = st.failOn === table ? { message: "boom" } : null;
+      return Object.assign(Promise.resolve({ error }), { select: () => ({ single: async () => ({ data: { id: "x" }, error: null }) }) });
     };
     return q;
   },
@@ -41,6 +46,9 @@ beforeEach(() => {
   st.run = { id: 7, agent_id: "a1", prospect_id: "d1", session_id: null, tracker_id: null, skipped: WAITING, test: false };
   st.agentRow = { ...agent };
   st.inserts = [];
+  st.failOn = null;
+  st.dealErr = false;
+  st.claimTaken = false;
 });
 
 describe("agents that wait for approval (0508)", () => {
@@ -88,5 +96,26 @@ describe("agents that wait for approval (0508)", () => {
     const r = await approveRun(admin, "co1", 7);
     expect(r).toMatchObject({ ok: false, skipped: expect.stringMatching(/Conditions not met/) });
     expect(rows("agent_runs")).toEqual([expect.objectContaining({ approves_run: 7, ok: false })]);
+  });
+  it("an approval runs once: it is claimed before any action, and a second run (double click, second tab) acts on nothing", async () => {
+    await approveRun(admin, "co1", 7);
+    expect(rows("agent_fires")).toEqual([{ agent_id: "a1", fire_key: "approve:7", company_id: "co1" }]);
+    st.inserts = [];
+    st.claimTaken = true;
+    const again = await approveRun(admin, "co1", 7);
+    expect(again).toMatchObject({ ok: false, skipped: expect.stringMatching(/already taken/) });
+    expect(st.inserts).toEqual([]);
+  });
+  it("a failed read before acting doesn't use up the approval: no claim, and the run isn't marked as the approved one", async () => {
+    st.dealErr = true;
+    await approveRun(admin, "co1", 7);
+    expect(rows("agent_fires")).toEqual([]);
+    expect(rows("agent_runs")).toEqual([expect.objectContaining({ ok: false, skipped: "Couldn't read the deal." })]);
+    expect(rows("agent_runs")[0]).not.toHaveProperty("approves_run");
+  });
+  it("a waiting run that couldn't be saved tells no one (the owner is never sent to approve nothing)", async () => {
+    st.failOn = "agent_runs";
+    await runAgent(admin, agent, "d1", false);
+    expect(rows("manager_notifications")).toEqual([]);
   });
 });

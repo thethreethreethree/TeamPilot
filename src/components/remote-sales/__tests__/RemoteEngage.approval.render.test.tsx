@@ -44,6 +44,31 @@ describe("Engage → Agents, approval", () => {
     await waitFor(() => expect(posts.at(-1)).toEqual({ decide: 7, decision: "approve" }));
     expect(await screen.findByText("Approved: Added the to-do.")).toBeTruthy();
   });
+  it("a double click on Approve sends one request; the buttons wait while it runs", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    let release: () => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push(JSON.parse(String(init.body)));
+        await new Promise<void>((r) => { release = r; });
+        return new Response(JSON.stringify({ ok: true, skipped: null, results: [{ detail: "Added the to-do." }] }));
+      }
+      const u = String(url);
+      if (u.includes("/on-demand-agents")) return new Response(JSON.stringify({ agents: [] }));
+      if (u.includes("/agents")) return new Response(JSON.stringify({ agents: [AGENT], runs: [run(7)], decisions: [], viewerId: "me" }));
+      if (u.includes("/prospects")) return new Response(JSON.stringify({ prospects: [{ id: "d1", name: "Acme" }] }));
+      return new Response(JSON.stringify({ items: [], outcomes: [], flows: [], stages: [], members: [], trackers: [], viewerId: "me" }));
+    }));
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    const approve = await screen.findByRole("button", { name: "Approve" });
+    fireEvent.click(approve);
+    await waitFor(() => expect((approve as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(approve);
+    expect(posts).toHaveLength(1);
+    release();
+    expect(await screen.findByText("Approved: Added the to-do.")).toBeTruthy();
+  });
   it("another manager sees it waiting with no buttons; a decided run shows its decision", async () => {
     stub({ agents: [{ ...AGENT, owner_id: "someone" }], runs: [run(7), run(8)], decisions: [{ run_id: 8, decision: "decline", actor_id: "someone", created_at: "x" }], viewerId: "me" }, []);
     render(<RemoteEngage />);

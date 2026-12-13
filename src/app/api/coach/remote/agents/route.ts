@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
     if (body.decision === "decline") return NextResponse.json({ ok: true, declined: true });
     const r = await approveRun(createAdminClient(), ctx.companyId, body.decide);
     if (r === "failed") return NextResponse.json({ error: "Approved, but the agent couldn't be read to run it. Your approval is kept — use Run it now to try again." }, { status: 500 });
-    if (r === "not_found") return NextResponse.json({ error: "Approved, but the agent was retired, so nothing ran." }, { status: 409 });
+    if (r === "not_found") return NextResponse.json({ error: "Approved, but the agent was retired or that run is no longer waiting, so nothing ran." }, { status: 409 });
     return NextResponse.json(r);
   }
   // A test run: the agent (read through the caller's client, so only one they may see) on one deal, changing nothing.

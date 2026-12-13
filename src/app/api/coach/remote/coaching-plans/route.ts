@@ -161,6 +161,8 @@ export async function POST(req: NextRequest) {
   const { data: made, error: iErr } = await admin.from("coaching_plans")
     .insert({ company_id: mgr.companyId, rep_id: body.repId, author_id: mgr.userId, goal, element_id: elementId, due_on: body.dueOn })
     .select("id").single();
+  // 0513: the database holds the cap too, so two saves at once can't both pass the check above.
+  if (iErr?.code === "23514") return NextResponse.json({ error: `This rep already has ${OPEN_PLANS_MAX} open plans — end one first.` }, { status: 409 });
   if (iErr) {
     console.error(`[coaching-plans] create failed company=${mgr.companyId}: ${iErr.message}`);
     return NextResponse.json({ error: "Couldn't save the plan." }, { status: 500 });

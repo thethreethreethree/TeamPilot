@@ -942,9 +942,21 @@ function Agents() {
       .then(async (r) => { if (!r.ok) throw new Error(String(r.status)); const j = (await r.json()) as { prospects: Array<{ id: string; name: string | null }> }; setDeals(j.prospects.slice(0, 200)); })
       .catch(() => setMsg("Couldn't load deals to test on."));
   }, [load]);
+  // One request at a time: Approve / Run it now stay disabled while one is in flight (review 2026-12-14: a double click
+  // sent two approvals; the server runs it once either way, and the buttons no longer invite it).
+  const [sending, setSending] = useState(false);
   const post = async (body: Record<string, unknown>) => {
+    if (sending) return;
     setMsg(null);
-    const r = await fetch("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    setSending(true);
+    let r: Response;
+    try {
+      r = await fetch("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    } catch {
+      setSending(false);
+      return setMsg("Couldn't reach the server — try again.");
+    }
+    setSending(false);
     const j = (await r.json().catch(() => ({}))) as { error?: string; ok?: boolean; skipped?: string | null; results?: Array<{ detail: string }> };
     if (!r.ok) return setMsg(j.error ?? "Couldn't save that.");
     if ("test" in body) setMsg(j.skipped ? `Test: ${j.skipped}` : `Test: ${(j.results ?? []).map((x) => x.detail).join(" ")}`);
@@ -1008,14 +1020,14 @@ function Agents() {
                       {waiting ? <>{decided ? (decided.decision === "approve" ? "Approved" : "Declined") : "Waiting for approval"}{deal ? ` on ${deal}` : ""}: {r.results.map((x) => x.detail).join(" ")}</> : (r.skipped ?? r.results.map((x) => x.detail).join(" "))}
                       {waiting && !decided && a.owner_id && a.owner_id === data.viewerId && (
                         <span className="ml-2 inline-flex gap-2">
-                          <button type="button" onClick={() => void post({ decide: r.id, decision: "approve" })} className="font-semibold text-primary hover:underline">Approve</button>
-                          <button type="button" onClick={() => void post({ decide: r.id, decision: "decline" })} className="text-secondary hover:text-primary">Decline</button>
+                          <button type="button" disabled={sending} onClick={() => void post({ decide: r.id, decision: "approve" })} className="font-semibold text-primary hover:underline disabled:opacity-50">Approve</button>
+                          <button type="button" disabled={sending} onClick={() => void post({ decide: r.id, decision: "decline" })} className="text-secondary hover:text-primary disabled:opacity-50">Decline</button>
                         </span>
                       )}
                       {waiting && !decided && a.owner_id !== data.viewerId && <span className="ml-1">(its owner decides)</span>}
                       {/* Approved but it never ran (the agent couldn't be read then): its owner can run it now. */}
                       {waiting && decided?.decision === "approve" && !data.runs.some((x) => x.approves_run === r.id) && (
-                        <span className="ml-2">— it didn&apos;t run yet{a.owner_id === data.viewerId && <> <button type="button" onClick={() => void post({ decide: r.id, decision: "approve" })} className="font-semibold text-primary hover:underline">Run it now</button></>}</span>
+                        <span className="ml-2">— it didn&apos;t run yet{a.owner_id === data.viewerId && <> <button type="button" disabled={sending} onClick={() => void post({ decide: r.id, decision: "approve" })} className="font-semibold text-primary hover:underline disabled:opacity-50">Run it now</button></>}</span>
                       )}
                     </li>
                   );

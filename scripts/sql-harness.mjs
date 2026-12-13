@@ -2243,6 +2243,31 @@ async function run() {
     })
   );
 
+  // C-ENAB-40 follow-up (0513): the database holds the 3-open-plans cap, so two saves at once can't both pass the route's
+  // check. A fourth open plan is refused; ending one makes room; another rep and an ended plan don't count.
+  results.push(
+    await claim(c, "0513: a rep has at most 3 open coaching plans; an ended plan frees a place; other reps don't count", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000513${n}`;
+      const [C, MGR, REP, REP2] = ["c1", "a1", "a2", "a3"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0513 Co')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'),('${REP}'),('${REP2}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status, manager_id) values ('${MGR}','${C}','Member','admin','active',null), ('${REP}','${C}','Member','staff','active','${MGR}'), ('${REP2}','${C}','Member','staff','active','${MGR}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint r");
+        try { await c.query(sql); await c.query("release savepoint r"); return false; } catch (e) { await c.query("rollback to savepoint r"); return e.code === "23514" ? "cap" : e.message; }
+      };
+      const plan = (pid, rep = REP) => `insert into coaching_plans (id, company_id, rep_id, author_id, goal, due_on) values ('${pid}','${C}','${rep}','${MGR}','Ask for the sale','2027-01-31')`;
+      for (const n of ["b1", "b2", "b3"]) must((await refused(plan(id(n)))) === false, `open plan ${n} was refused`);
+      must((await refused(plan(id("b4")))) === "cap", "a fourth open plan was accepted");
+      must((await refused(plan(id("b5"), REP2))) === false, "another rep's plan was counted");
+      await c.query(`insert into coaching_plan_ends (company_id, plan_id, ended_by) values ('${C}','${id("b1")}','${MGR}')`);
+      must((await refused(plan(id("b6")))) === false, "ending a plan didn't free a place");
+      must((await refused(plan(id("b7")))) === "cap", "the cap didn't hold after a place was used");
+    })
+  );
+
   // C-ENAB-50 follow-up (0512): a deal type can go back to the company default — a new 'default' row, never a delete.
   // Only a type may; it holds no elements; the set view then drops that type so the deal reads the default.
   results.push(

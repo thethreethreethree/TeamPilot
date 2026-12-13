@@ -11,6 +11,7 @@ const PLAN = "22222222-2222-4222-8222-222222222222";
 const st = vi.hoisted(() => ({
   manager: true, tree: true as boolean | null, gradesFail: false, plans: [] as Array<Record<string, unknown>>, ends: [] as Array<Record<string, unknown>>,
   repPlans: [] as Array<{ id: string }>, inserts: [] as Array<{ table: string; row: Record<string, unknown> }>, endErr: null as { code: string; message: string } | null,
+  capHit: false,
   before: ["missed", "missed", "missed", "hit"], since: ["hit", "hit", "hit"],
 }));
 vi.mock("server-only", () => ({}));
@@ -53,7 +54,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       b.insert = (row: Record<string, unknown>) => {
         st.inserts.push({ table: t, row });
         if (t === "coaching_plan_ends") return Promise.resolve({ error: st.endErr });
-        return { select: () => ({ single: async () => ({ data: { id: "new" }, error: null }) }) };
+        return { select: () => ({ single: async () => ({ data: st.capHit ? null : { id: "new" }, error: st.capHit ? { code: "23514", message: "cap" } : null }) }) };
       };
       return b;
     },
@@ -117,6 +118,11 @@ describe("coaching plans route", () => {
     expect((await post({ end: PLAN })).status).toBe(409);
     st.plans = [];
     expect((await post({ end: PLAN })).status).toBe(404);
+  });
+  it("POST create: the database's cap (0513) refusing a save made at the same moment is a 409, not a 500", async () => {
+    st.capHit = true;
+    expect((await post({ repId: REP, goal: "Goal", dueOn: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10) })).status).toBe(409);
+    st.capHit = false;
   });
   it("POST end: a coached manager can read their own plan but can't end it (403)", async () => {
     st.plans = [{ id: PLAN, rep_id: "m1" }];
