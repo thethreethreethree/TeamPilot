@@ -478,3 +478,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-DEAL-24 Warning: negative sentiment / unaddressed objections | PARTIAL | BUILT (an objection not handled on a deal call in the last 30 days is a deal warning, from the tracker counted rows) | c78b1103f |
 | C-ENG-10 To-dos by Accounts / Pipeline | PARTIAL | BUILT (by deal: a By deal order on Engage Today groups the due steps under each deal; by account not built, the steps do not carry it) | 1447f49b0 |
 | C-CI-66 Topic duration vs top performers | PARTIAL | BUILT (topic coverage narrows to one rep, and each topic shows the top performers minutes over their own calls) | 975245703 |
+| C-ENAB-31 Per-rep initiative adoption grid | PARTIAL | BUILT (adoption board By rep: every message by every person, each over their own calls) | 4c99233c3 |
