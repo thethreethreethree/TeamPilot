@@ -108,7 +108,10 @@ export function stageChanged(before: { status: string; stage_label: string | nul
   return before.status !== next.status || norm(before.stage_label) !== norm(next.label);
 }
 
-export type AgentRow = { id: string; company_id: string; owner_id: string; name: string; trigger: TriggerWithWhen; actions: Action[] };
+/** needs_approval (0508, C-AI-26): a run waits for the owner's approval instead of acting. */
+export type AgentRow = { id: string; company_id: string; owner_id: string; name: string; trigger: TriggerWithWhen; actions: Action[]; needs_approval?: boolean };
+/** 0508: what a run of an agent that needs approval records instead of acting; also the run the owner decides on. */
+export const WAITING = "Waiting for approval";
 /** `basis` (fields and playbook): what the AI read — the list's or playbook's id and the calls' versions (C-AI-27). */
 type ActionResult = { kind: Action["kind"]; ok: boolean; detail: string; basis?: string };
 
@@ -136,7 +139,7 @@ const UNCHANGED = "Nothing new on the deal's calls since this agent last read th
 
 /** Run every enabled agent whose trigger this stage change fires. Never throws: a failure is recorded on the run. */
 export async function runAgentsForStage(admin: SupabaseClient, e: StageEvent): Promise<void> {
-  const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, trigger_stage_ref").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+  const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval, trigger_stage_ref").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
   if (error) {
     console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
     return;
@@ -164,7 +167,7 @@ export async function runAgentsForTrackers(admin: SupabaseClient, e: { companyId
   if (!e.trackerIds.length) return;
   const { data: link, error: lErr } = await admin.from("remote_prospect_calls").select("prospect_id").eq("company_id", e.companyId).eq("session_id", e.sessionId).maybeSingle();
   if (lErr || !link) return;
-  const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+  const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
   if (error) {
     console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
     return;
@@ -249,7 +252,7 @@ export async function runAgentsForCallLinked(admin: SupabaseClient, e: { company
     // No transcript yet: nothing to read; the agents run when it lands (fireCallLinkedOnTranscript).
     const version = e.version ?? (await transcriptVersion(admin, e.sessionId));
     if (version < 1) return;
-    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
@@ -307,7 +310,7 @@ export const dealCreatedFireKey = (prospectId: string) => `created:${prospectId}
  */
 export async function runAgentsForDealCreated(admin: SupabaseClient, e: { companyId: string; prospectId: string }): Promise<void> {
   try {
-    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
@@ -346,7 +349,7 @@ export async function runAgentsForCommentTagged(admin: SupabaseClient, e: { comp
       return;
     }
     if (!link) return;
-    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
@@ -390,7 +393,7 @@ export function contactTriggerMatches(t: Trigger, role: string): boolean {
  */
 export async function runAgentsForContactAdded(admin: SupabaseClient, e: { companyId: string; prospectId: string; contactId: string; role: string }): Promise<void> {
   try {
-    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
@@ -431,7 +434,7 @@ export function fieldChanged(field: "amount" | "close_date", was: unknown, now: 
  */
 export async function runAgentsForFieldChanged(admin: SupabaseClient, e: { companyId: string; prospectId: string; field: "amount" | "close_date" }): Promise<void> {
   try {
-    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
@@ -487,7 +490,7 @@ export async function runAgentsForCallOutcome(admin: SupabaseClient, e: { compan
     // falls back to its default zone).
     let dayKey: string | null = null;
     const theDayKey = async () => (dayKey ??= outcomeDayKey(e.prospectId, e.outcome, localDay(e.at ?? Date.now(), (await getScheduleSettings(admin, e.companyId)).timezone)));
-    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
@@ -548,10 +551,15 @@ export async function fireRecordedCallOutcome(client: SupabaseClient | null, e: 
  * any action. It returns false when another run already claimed this fire — then nothing is done or recorded. A failure
  * before the claim (a read) is recorded WITHOUT the fire key, so it doesn't use up the fire and the next night retries.
  */
-export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: string, test: boolean, on?: { sessionId?: string; trackerId?: string; fireKey?: string; claim?: () => Promise<boolean> }): Promise<{ ok: boolean; skipped: string | null; results: ActionResult[]; acted?: boolean }> {
+/** What an action would do, in words — a test run, and a run waiting for its owner's approval (0508). */
+export function wouldDo(act: Action): string {
+  return act.kind === "brief" ? "Would write the deal brief." : act.kind === "notify" ? `Would notify the ${act.to === "rep" ? "deal's rep" : "agent's owner"}.` : act.kind === "todo" ? `Would add the to-do “${act.title}”.` : act.kind === "playbook" ? "Would read the playbook from the deal's calls." : act.kind === "fields" ? "Would fill the AI fields from the deal's calls." : act.kind === "add_to_flow" ? `Would add the deal's ${act.role ? `${ROLE_WORD[act.role]} ` : ""}contacts to the flow.` : act.kind === "set_category" ? `Would put the deal in ${CATEGORY_WORD[act.category]} (${REASON_WORD[act.reason].toLowerCase()}).` : act.kind === "on_demand" ? "Would run the on-demand agent over the deal's calls and keep its answer as a note." : "Would send an agent.ran webhook.";
+}
+
+export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: string, test: boolean, on?: { sessionId?: string; trackerId?: string; fireKey?: string; claim?: () => Promise<boolean>; approves?: number }): Promise<{ ok: boolean; skipped: string | null; results: ActionResult[]; acted?: boolean }> {
   let claimed = false;
   const record = async (ok: boolean, skipped: string | null, results: ActionResult[]) => {
-    const { error } = await admin.from("agent_runs").insert({ agent_id: a.id, company_id: a.company_id, prospect_id: prospectId, test, ok, skipped, results, session_id: on?.sessionId ?? null, tracker_id: on?.trackerId ?? null, ...(on?.fireKey && claimed ? { fire_key: on.fireKey } : {}) });
+    const { error } = await admin.from("agent_runs").insert({ agent_id: a.id, company_id: a.company_id, prospect_id: prospectId, test, ok, skipped, results, session_id: on?.sessionId ?? null, tracker_id: on?.trackerId ?? null, ...(on?.fireKey && claimed ? { fire_key: on.fireKey } : {}), ...(on?.approves ? { approves_run: on.approves } : {}) });
     if (error) console.error(`[agents] run not recorded agent=${a.id}: ${error.message}`);
     return { ok, skipped, results, acted: claimed };
   };
@@ -564,7 +572,8 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   // 0469: the agent's conditions, BEFORE any claim — an unmet condition uses up no once-only fire. A real run that
   // doesn't meet them records nothing (a nightly trigger would otherwise log the same "not met" every night); a test says why.
   const unmet = unmetCondition(a.trigger.when, { amount: deal.amount === null || deal.amount === undefined ? null : Number(deal.amount), rep_id: String(deal.rep_id), stage_label: deal.stage_label ?? null });
-  if (unmet) return test ? record(true, `Conditions not met: ${unmet}.`, []) : { ok: true, skipped: `Conditions not met: ${unmet}.`, results: [], acted: false };
+  // An approved run whose deal no longer meets the conditions is recorded (the owner asked for it), never silent.
+  if (unmet) return test || on?.approves ? record(!on?.approves, `Conditions not met: ${unmet}.`, []) : { ok: true, skipped: `Conditions not met: ${unmet}.`, results: [], acted: false };
   if (on?.claim && !test) {
     // A claim that fails (not "already taken") is recorded on this agent and stops only it (review 2026-11-28).
     let won: boolean;
@@ -577,10 +586,20 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
     if (!won) return { ok: true, skipped: "Already done by another run.", results: [], acted: false };
     claimed = true;
   }
+  // 0508 (C-AI-26): an agent that needs approval acts on nothing here. Its run says what it would do, and its owner is
+  // told; approving runs it then (approveRun), once.
+  if (a.needs_approval && !test && !on?.approves) {
+    const { error: nErr } = await admin.from("manager_notifications").insert({
+      company_id: a.company_id, recipient_id: a.owner_id, agent_id: deal.rep_id, session_id: null, type: "agent_ran",
+      payload: { agent_name: a.name, deal_id: deal.id, stage: deal.stage_label, status: deal.status, waiting: true },
+    });
+    if (nErr) console.error(`[agents] approval notice failed agent=${a.id}: ${nErr.message}`);
+    return record(true, WAITING, a.actions.map((act) => ({ kind: act.kind, ok: true, detail: wouldDo(act) })));
+  }
   const results: ActionResult[] = [];
   for (const act of a.actions) {
     if (test) {
-      results.push({ kind: act.kind, ok: true, detail: act.kind === "brief" ? "Would write the deal brief." : act.kind === "notify" ? `Would notify the ${act.to === "rep" ? "deal's rep" : "agent's owner"}.` : act.kind === "todo" ? `Would add the to-do “${act.title}”.` : act.kind === "playbook" ? "Would read the playbook from the deal's calls." : act.kind === "fields" ? "Would fill the AI fields from the deal's calls." : act.kind === "add_to_flow" ? `Would add the deal's ${act.role ? `${ROLE_WORD[act.role]} ` : ""}contacts to the flow.` : act.kind === "set_category" ? `Would put the deal in ${CATEGORY_WORD[act.category]} (${REASON_WORD[act.reason].toLowerCase()}).` : act.kind === "on_demand" ? "Would run the on-demand agent over the deal's calls and keep its answer as a note." : "Would send an agent.ran webhook." });
+      results.push({ kind: act.kind, ok: true, detail: wouldDo(act) });
       continue;
     }
     try {
@@ -728,4 +747,19 @@ async function addToFlow(admin: SupabaseClient, a: AgentRow, deal: { id: string;
   if (out.size) parts.push(`${out.size} asked not to be contacted`);
   if (failed) parts.push(`${failed} couldn't be added`);
   return { kind: "add_to_flow", ok: failed === 0, detail: `${parts.join("; ")}.` };
+}
+
+/**
+ * 0508 (C-AI-26): run a waiting run's actions after its owner approved it (their decision is recorded first, through
+ * their own client, which only the owner of a waiting run may write — so this runs once per run). Read with the service
+ * role; the agent's own checks (can see, conditions) run again on the deal as it is now. Returns the new run.
+ */
+export async function approveRun(admin: SupabaseClient, companyId: string, runId: number): Promise<{ ok: boolean; skipped: string | null; results: ActionResult[] } | "not_found" | "failed"> {
+  const { data: run, error } = await admin.from("agent_runs").select("id, agent_id, prospect_id, session_id, tracker_id, skipped, test").eq("company_id", companyId).eq("id", runId).maybeSingle();
+  if (error) return "failed";
+  if (!run || run.test || run.skipped !== WAITING || !run.prospect_id) return "not_found";
+  const { data: a, error: aErr } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", companyId).eq("id", run.agent_id).is("retired_at", null).maybeSingle();
+  if (aErr) return "failed";
+  if (!a) return "not_found";
+  return runAgent(admin, a as AgentRow, String(run.prospect_id), false, { approves: Number(run.id), sessionId: run.session_id ?? undefined, trackerId: run.tracker_id ?? undefined });
 }

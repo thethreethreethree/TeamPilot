@@ -238,6 +238,8 @@ const ALLOWLIST = new Map([
   ["agent_runs.insert", "0379 written only by the agent runner (service role, runAgent), after rss_agent_can_see confirms the owner may see the deal."],
   ["agent_runs.update", "0379 §3.1 append-only (DB rule)."],
   ["agent_runs.delete", "0379 §3.1 append-only (DB rule)."],
+  ["agent_run_decisions.update", "0508 §3.1 append-only (DB rule): an owner's decision on a waiting run is never changed."],
+  ["agent_run_decisions.delete", "0508 §3.1 append-only (DB rule): a decision is never removed."],
   ["agent_fires.select", "0383 the nightly job's claim, read only by the service role (revenue/daily.ts); nobody reads it through the API."],
   ["agent_fires.insert", "0383 written only by the nightly job (service role): the claim before a date trigger acts."],
   ["agent_fires.update", "0383 §3.1 append-only (DB rule)."],

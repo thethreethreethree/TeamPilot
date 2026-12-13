@@ -72,6 +72,10 @@ const DOC_MAX = 20_000;
 export function RemoteEngage() {
   const isLead = useIsSalesCoachManager();
   const [tab, setTab] = useState<"today" | "flows" | "templates" | "analytics" | "agents">("today");
+  // 0508: a "waiting for your approval" notice opens Engage on Agents (?tab=agents), for a manager.
+  useEffect(() => {
+    if (isLead && new URLSearchParams(window.location.search).get("tab") === "agents") setTab("agents");
+  }, [isLead]);
   return (
     <section aria-label="Engage" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -799,8 +803,11 @@ const whenWords = (w: AgentWhen | undefined, nameOf: (id: string) => string) => 
   const parts = [w.min_amount !== undefined ? `the deal's amount is at least ${w.min_amount.toLocaleString()}` : "", w.reps?.length ? `the deal's rep is ${w.reps.map(nameOf).join(" or ")}` : "", w.stages?.length ? `the deal is at ${w.stages.join(" or ")}` : ""].filter(Boolean);
   return parts.length ? ` Only when ${parts.join(" and ")}.` : "";
 };
-type AgentRow = { id: string; name: string; trigger: AgentTrigger; actions: AgentAction[]; enabled: boolean; trigger_stage_label_now?: string | null };
-type RunRow = { id: number; agent_id: string; prospect_id: string | null; test: boolean; ok: boolean; skipped: string | null; results: Array<{ kind: string; ok: boolean; detail: string }>; created_at: string };
+type AgentRow = { id: string; name: string; owner_id?: string; trigger: AgentTrigger; actions: AgentAction[]; enabled: boolean; trigger_stage_label_now?: string | null; needs_approval?: boolean };
+type RunRow = { id: number; agent_id: string; prospect_id: string | null; test: boolean; ok: boolean; skipped: string | null; results: Array<{ kind: string; ok: boolean; detail: string }>; created_at: string; approves_run?: number | null };
+/** 0508 (C-AI-26): the owner's decision on a waiting run. */
+type Decision = { run_id: number; decision: "approve" | "decline"; actor_id: string; created_at: string };
+const WAITING = "Waiting for approval";
 const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal brief" : a.kind === "playbook" ? "read the playbook from the deal's calls" : a.kind === "fields" ? "fill the AI fields from the deal's calls" : a.kind === "notify" ? (a.to === "rep" ? "notify the deal's rep" : "notify me") : a.kind === "todo" ? `add the to-do “${a.title}”${a.due_days ? ` due in ${a.due_days} days` : ""}` : a.kind === "add_to_flow" ? `add the deal's ${a.role ? `${ROLE_WORD[a.role]} ` : ""}contacts to a flow` : a.kind === "set_category" ? `put the deal in “${CATEGORY_WORD[a.category]}” (${REASON_WORD[a.reason].toLowerCase()})` : a.kind === "on_demand" ? "run an on-demand agent and keep its answer as a deal note" : "send an agent.ran webhook");
 
 /**
@@ -866,7 +873,7 @@ function Agents() {
   const trackerName = (id?: string) => trackers.find((t) => t.id === id)?.name ?? null;
   const members = useTeamMembers();
   const memberName = (id: string) => members?.find((m) => m.id === id)?.name ?? "a teammate";
-  const [data, setData] = useState<{ agents: AgentRow[]; runs: RunRow[] } | null>(null);
+  const [data, setData] = useState<{ agents: AgentRow[]; runs: RunRow[]; decisions?: Decision[]; viewerId?: string } | null>(null);
   const [failed, setFailed] = useState(false);
   const [deals, setDeals] = useState<Array<{ id: string; name: string | null }>>([]);
   const [editing, setEditing] = useState(false);
@@ -915,6 +922,8 @@ function Agents() {
     const j = (await r.json().catch(() => ({}))) as { error?: string; ok?: boolean; skipped?: string | null; results?: Array<{ detail: string }> };
     if (!r.ok) return setMsg(j.error ?? "Couldn't save that.");
     if ("test" in body) setMsg(j.skipped ? `Test: ${j.skipped}` : `Test: ${(j.results ?? []).map((x) => x.detail).join(" ")}`);
+    // 0508: what an approved run did, or that a declined one did nothing.
+    if ("decide" in body) setMsg(body.decision === "decline" ? "Declined — the agent did nothing on that deal." : j.skipped ? `Approved: ${j.skipped}` : `Approved: ${(j.results ?? []).map((x) => x.detail).join(" ")}`);
     void load();
   };
   if (failed) return <p className="text-xs text-secondary">Couldn&apos;t load agents. Refresh to try again.</p>;
@@ -946,7 +955,7 @@ function Agents() {
           {data.agents.map((a) => (
             <li key={a.id} className="rounded-xl border border-default bg-surface p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-primary">{a.name}{!a.enabled && <span className="ml-1 font-normal text-muted">(off)</span>}</span>
+                <span className="font-semibold text-primary">{a.name}{!a.enabled && <span className="ml-1 font-normal text-muted">(off)</span>}{a.needs_approval && <span className="ml-1 font-normal text-muted">· asks its owner before acting</span>}</span>
                 <span className="flex flex-wrap items-center gap-2">
                   <select defaultValue="" aria-label={`Test ${a.name} on a deal`} onChange={(e) => { if (e.currentTarget.value) void post({ test: a.id, prospectId: e.currentTarget.value }); e.currentTarget.value = ""; }} className={field}>
                     <option value="">Test on a deal…</option>
@@ -962,11 +971,25 @@ function Agents() {
                 {whenWords(a.trigger.when, memberName)}
               </p>
               <ul className="mt-1 space-y-0.5">
-                {data.runs.filter((r) => r.agent_id === a.id).slice(0, 5).map((r) => (
-                  <li key={r.id} className={r.ok ? "text-muted" : "text-amber-700 dark:text-amber-300"}>
-                    {new Date(r.created_at).toLocaleString()} · {r.test ? "test · " : ""}{r.skipped ?? r.results.map((x) => x.detail).join(" ")}
-                  </li>
-                ))}
+                {data.runs.filter((r) => r.agent_id === a.id).slice(0, 5).map((r) => {
+                  // 0508: a waiting run shows what it would do and, to its owner, Approve / Decline; once decided, the decision.
+                  const waiting = r.skipped === WAITING && !r.test;
+                  const decided = waiting ? data.decisions?.find((d) => d.run_id === r.id) : undefined;
+                  const deal = deals.find((d) => d.id === r.prospect_id)?.name;
+                  return (
+                    <li key={r.id} className={r.ok ? "text-muted" : "text-amber-700 dark:text-amber-300"}>
+                      {new Date(r.created_at).toLocaleString()} · {r.test ? "test · " : ""}{r.approves_run ? "approved run · " : ""}
+                      {waiting ? <>{decided ? (decided.decision === "approve" ? "Approved" : "Declined") : "Waiting for approval"}{deal ? ` on ${deal}` : ""}: {r.results.map((x) => x.detail).join(" ")}</> : (r.skipped ?? r.results.map((x) => x.detail).join(" "))}
+                      {waiting && !decided && a.owner_id && a.owner_id === data.viewerId && (
+                        <span className="ml-2 inline-flex gap-2">
+                          <button type="button" onClick={() => void post({ decide: r.id, decision: "approve" })} className="font-semibold text-primary hover:underline">Approve</button>
+                          <button type="button" onClick={() => void post({ decide: r.id, decision: "decline" })} className="text-secondary hover:text-primary">Decline</button>
+                        </span>
+                      )}
+                      {waiting && !decided && a.owner_id !== data.viewerId && <span className="ml-1">(its owner decides)</span>}
+                    </li>
+                  );
+                })}
               </ul>
             </li>
           ))}
@@ -1116,6 +1139,8 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   const [webhook, setWebhook] = useState(start ? !!has("webhook") : false);
   const [playbook, setPlaybook] = useState(start ? !!has("playbook") : false);
   const [fillFields, setFillFields] = useState(start ? !!has("fields") : false);
+  // 0508 (C-AI-26): each run waits for the owner's approval before it acts.
+  const [needsApproval, setNeedsApproval] = useState(false);
   const onDemandList = useOnDemandList();
   const startOnDemand = has("on_demand") as Extract<AgentAction, { kind: "on_demand" }> | undefined;
   const [onDemandId, setOnDemandId] = useState(startOnDemand?.agent_id ?? "");
@@ -1140,7 +1165,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   const whenBody = min !== undefined || repIds.length || onlyStages.length ? { when: { ...(min !== undefined ? { min_amount: min } : {}), ...(repIds.length ? { reps: repIds } : {}), ...(onlyStages.length ? { stages: onlyStages } : {}) } } : {};
   const save = async () => {
     setErr(null);
-    const r = await fetch("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), trigger: { ...(when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? { kind: "field_changed", field: fieldName } : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) }), ...whenBody }, actions }) });
+    const r = await fetch("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), trigger: { ...(when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? { kind: "field_changed", field: fieldName } : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) }), ...whenBody }, actions, ...(needsApproval ? { needs_approval: true } : {}) }) });
     const j = (await r.json().catch(() => ({}))) as { error?: string };
     if (!r.ok) return setErr(j.error ?? "Couldn't save the agent.");
     onSaved();
@@ -1261,6 +1286,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
         <label className="flex items-center gap-1"><input type="checkbox" checked={brief} onChange={(e) => setBrief(e.currentTarget.checked)} /> Write the deal brief</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={playbook} onChange={(e) => setPlaybook(e.currentTarget.checked)} /> Read the playbook from the deal&apos;s calls (the AI&apos;s evidence for each element; the rep validates it)</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={fillFields} onChange={(e) => setFillFields(e.currentTarget.checked)} /> Fill the AI fields from the deal&apos;s calls (each answer cites its lines; never over a value the team set)</label>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={needsApproval} onChange={(e) => setNeedsApproval(e.currentTarget.checked)} /> Ask me to approve each run before it acts (it says what it would do, and does it only when you approve)</label>
         {(onDemandList.length > 0 || onDemandId) && (
           <label className="flex flex-wrap items-center gap-1">
             Run the on-demand agent

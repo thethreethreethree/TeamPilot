@@ -1,0 +1,72 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+/**
+ * 0508 (C-AI-26): POST { decide, decision } records the owner's decision through their own client FIRST; a refused or
+ * repeated decision runs nothing; decline runs nothing; approve runs approveRun once. POST { name, …, needs_approval }
+ * saves it; GET returns the decisions on the waiting runs and the viewer, and a failed decisions read is a 500.
+ */
+const st = vi.hoisted(() => ({ decisionErr: null as { code?: string; message: string } | null, decisionsErr: false, inserts: [] as Array<{ table: string; row: Record<string, unknown> }>, approve: vi.fn() }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "mgr", companyId: "co1" })) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({ admin: true })) }));
+vi.mock("@/lib/coach/remote/engage/agents", async (orig) => ({ ...(await orig<typeof import("@/lib/coach/remote/engage/agents")>()), runAgent: vi.fn(), approveRun: (...a: unknown[]) => (st.approve(...a), Promise.resolve({ ok: true, skipped: null, results: [{ kind: "todo", ok: true, detail: "Added the to-do." }] })) }));
+const q = (table: string) => {
+  const b: Record<string, unknown> = {};
+  for (const m of ["select", "eq", "is", "order", "limit", "in"]) b[m] = () => b;
+  b.then = (r: (v: unknown) => unknown) => r(table === "agent_run_decisions" ? { data: st.decisionsErr ? null : [{ run_id: 7, decision: "approve", actor_id: "mgr", created_at: "x" }], error: st.decisionsErr ? { message: "boom" } : null }
+    : table === "agent_runs" ? { data: [{ id: 7, skipped: "Waiting for approval" }, { id: 8, skipped: null }], error: null } : { data: [], error: null });
+  b.insert = (row: Record<string, unknown>) => {
+    st.inserts.push({ table, row });
+    if (table === "agent_run_decisions") return Promise.resolve({ error: st.decisionErr });
+    return { select: () => ({ single: async () => ({ data: { id: "ag1" }, error: null }) }) };
+  };
+  return b;
+};
+vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({ from: q }) }));
+import { NextRequest } from "next/server";
+import { GET, POST } from "../route";
+const post = (body: unknown) => POST(new NextRequest("http://x/api", { method: "POST", body: JSON.stringify(body) }));
+beforeEach(() => {
+  st.decisionErr = null;
+  st.decisionsErr = false;
+  st.inserts = [];
+  st.approve.mockClear();
+});
+
+describe("agents route: approval (0508)", () => {
+  it("approve: the decision is recorded as the caller, then the run's actions run once", async () => {
+    const r = await post({ decide: 7, decision: "approve" });
+    expect(r.status).toBe(200);
+    expect(st.inserts).toEqual([{ table: "agent_run_decisions", row: { company_id: "co1", run_id: 7, decision: "approve", actor_id: "mgr" } }]);
+    expect(st.approve).toHaveBeenCalledTimes(1);
+    expect(st.approve.mock.calls[0]!.slice(1)).toEqual(["co1", 7]);
+  });
+  it("decline records the decision and runs nothing", async () => {
+    expect((await (await post({ decide: 7, decision: "decline" })).json()).declined).toBe(true);
+    expect(st.approve).not.toHaveBeenCalled();
+  });
+  it("refused: not the owner (403), already decided (409), bad body (400) — nothing runs", async () => {
+    st.decisionErr = { code: "42501", message: "rls" };
+    expect((await post({ decide: 7, decision: "approve" })).status).toBe(403);
+    st.decisionErr = { code: "23505", message: "dupe" };
+    expect((await post({ decide: 7, decision: "approve" })).status).toBe(409);
+    expect((await post({ decide: 7, decision: "maybe" })).status).toBe(400);
+    expect(st.approve).not.toHaveBeenCalled();
+  });
+  it("a new agent can ask for approval; without it nothing extra is sent", async () => {
+    await post({ name: "Gate", trigger: { kind: "deal_created" }, actions: [{ kind: "brief" }], needs_approval: true });
+    await post({ name: "Plain", trigger: { kind: "deal_created" }, actions: [{ kind: "brief" }] });
+    const agents = st.inserts.filter((i) => i.table === "agents").map((i) => i.row);
+    expect(agents[0]).toMatchObject({ needs_approval: true });
+    expect(agents[1]).not.toHaveProperty("needs_approval");
+  });
+  it("GET returns decisions on waiting runs and the viewer; a failed decisions read is a 500", async () => {
+    const j = await (await GET(new NextRequest("http://x/api"))).json();
+    expect(j.decisions).toEqual([{ run_id: 7, decision: "approve", actor_id: "mgr", created_at: "x" }]);
+    expect(j.viewerId).toBe("mgr");
+    st.decisionsErr = true;
+    expect((await GET(new NextRequest("http://x/api"))).status).toBe(500);
+  });
+});

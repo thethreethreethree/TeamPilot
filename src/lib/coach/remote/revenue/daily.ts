@@ -248,7 +248,7 @@ async function writeSnapshots(admin: SupabaseClient, companyId: string, day: str
 /** Runs the company's date agents (close date near; gone quiet, 0389; next call tomorrow, 0390); how many acted, or null when the agents or their claims couldn't be read. */
 async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, deals: ProspectRow[], day: string, limits: RiskLimits | null): Promise<number | null> {
   const { data: agents, error } = await fetchAllPagedResult<AgentRow & { created_at: string }>(
-    (f, t) => admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, created_at").eq("company_id", companyId).eq("enabled", true).is("retired_at", null).order("created_at").order("id").range(f, t),
+    (f, t) => admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval, created_at").eq("company_id", companyId).eq("enabled", true).is("retired_at", null).order("created_at").order("id").range(f, t),
     { label: "agents" },
   );
   if (error) {

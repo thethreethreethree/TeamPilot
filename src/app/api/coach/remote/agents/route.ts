@@ -7,7 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
-import { canUseFlow, runAgent, type Action, type Trigger } from "@/lib/coach/remote/engage/agents";
+import { approveRun, canUseFlow, runAgent, type Action, type Trigger } from "@/lib/coach/remote/engage/agents";
 
 export const maxDuration = 90;
 
@@ -17,12 +17,16 @@ export const maxDuration = 90;
  *   POST { name, trigger, actions } → a new agent (checked by the database's rss_valid_agent).
  *   POST { id, enabled } → on or off · POST { retire: id } → retired for good.
  *   POST { test: id, prospectId } → what it would do on that deal, recorded as a test run (nothing is changed).
+ *   0508 (C-AI-26): POST { name, …, needs_approval: true } → its runs wait for the owner's approval instead of acting.
+ *   POST { decide: runId, decision: "approve" | "decline" } → the owner's decision on a waiting run, recorded through
+ *   their own client (only the agent's owner, only a waiting run, only once); approving then runs its actions.
  */
 const Body = z.union([
-  z.object({ name: z.string().trim().min(1).max(80), trigger: TriggerZ, actions: z.array(ActionZ).min(1).max(5) }),
+  z.object({ name: z.string().trim().min(1).max(80), trigger: TriggerZ, actions: z.array(ActionZ).min(1).max(5), needs_approval: z.boolean().optional() }),
   z.object({ id: z.string().uuid(), enabled: z.boolean() }),
   z.object({ retire: z.string().uuid() }),
   z.object({ test: z.string().uuid(), prospectId: z.string().uuid() }),
+  z.object({ decide: z.number().int().positive(), decision: z.enum(["approve", "decline"]) }),
 ]);
 
 export async function GET(req: NextRequest) {
@@ -32,14 +36,25 @@ export async function GET(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
   const [agents, runs] = await Promise.all([
-    db.from("agents").select("id, name, owner_id, trigger, actions, enabled, created_at, trigger_stage_label_now").is("retired_at", null).order("created_at", { ascending: false }).limit(100),
-    db.from("agent_runs").select("id, agent_id, prospect_id, test, ok, skipped, results, created_at").order("id", { ascending: false }).limit(100),
+    db.from("agents").select("id, name, owner_id, trigger, actions, enabled, created_at, trigger_stage_label_now, needs_approval").is("retired_at", null).order("created_at", { ascending: false }).limit(100),
+    db.from("agent_runs").select("id, agent_id, prospect_id, test, ok, skipped, results, created_at, approves_run").order("id", { ascending: false }).limit(100),
   ]);
   if (agents.error || runs.error) {
     console.error(`[agents] read failed company=${ctx.companyId}: ${(agents.error ?? runs.error)?.message}`);
     return NextResponse.json({ error: "Couldn't load agents." }, { status: 500 });
   }
-  return NextResponse.json({ agents: agents.data ?? [], runs: runs.data ?? [] });
+  // 0508: the decisions on the waiting runs listed — a failed read is said, never shown as "still waiting".
+  const waitingIds = ((runs.data ?? []) as Array<{ id: number; skipped: string | null }>).filter((r) => r.skipped === "Waiting for approval").map((r) => r.id);
+  let decisions: Array<{ run_id: number; decision: string; actor_id: string; created_at: string }> = [];
+  if (waitingIds.length) {
+    const d = await db.from("agent_run_decisions").select("run_id, decision, actor_id, created_at").in("run_id", waitingIds).order("id").limit(200);
+    if (d.error) {
+      console.error(`[agents] decisions read failed company=${ctx.companyId}: ${d.error.message}`);
+      return NextResponse.json({ error: "Couldn't load agents." }, { status: 500 });
+    }
+    decisions = (d.data ?? []) as typeof decisions;
+  }
+  return NextResponse.json({ agents: agents.data ?? [], runs: runs.data ?? [], decisions, viewerId: ctx.userId });
 }
 
 export async function POST(req: NextRequest) {
@@ -62,7 +77,7 @@ export async function POST(req: NextRequest) {
       if (fErr) return NextResponse.json({ error: "Couldn't check the flow." }, { status: 500 });
       if (!canUseFlow(f as Parameters<typeof canUseFlow>[0], { company_id: ctx.companyId, owner_id: ctx.userId })) return NextResponse.json({ error: "Pick a live flow — a company flow or one of yours." }, { status: 400 });
     }
-    const { data, error } = await db.from("agents").insert({ company_id: ctx.companyId, owner_id: ctx.userId, name: body.name, trigger: body.trigger, actions: body.actions }).select("id").single();
+    const { data, error } = await db.from("agents").insert({ company_id: ctx.companyId, owner_id: ctx.userId, name: body.name, trigger: body.trigger, actions: body.actions, ...(body.needs_approval ? { needs_approval: true } : {}) }).select("id").single();
     if (error || !data) {
       if (error?.code === "42501") return NextResponse.json({ error: "Only a manager or admin can make agents." }, { status: 403 });
       if (error?.code === "23514") return NextResponse.json({ error: "Give the trigger a stage or status, and each to-do a title." }, { status: 400 });
@@ -78,6 +93,22 @@ export async function POST(req: NextRequest) {
     if (error) return NextResponse.json({ error: "Couldn't change that agent." }, { status: 500 });
     if (!data?.length) return NextResponse.json({ error: "Agent not found." }, { status: 404 });
     return NextResponse.json({ ok: true });
+  }
+  if ("decide" in body) {
+    // The decision first, through the caller's client: 0508's policy lets only the agent's owner decide, only on a waiting
+    // run, and only once (unique run_id) — so a second click, or anyone else, is refused before anything runs.
+    const { error } = await db.from("agent_run_decisions").insert({ company_id: ctx.companyId, run_id: body.decide, decision: body.decision, actor_id: ctx.userId });
+    if (error) {
+      if (error.code === "23505") return NextResponse.json({ error: "That run was already decided." }, { status: 409 });
+      if (error.code === "42501") return NextResponse.json({ error: "Only the agent's owner can decide on a waiting run." }, { status: 403 });
+      console.error(`[agents] decision failed company=${ctx.companyId}: ${error.message}`);
+      return NextResponse.json({ error: "Couldn't record your decision." }, { status: 500 });
+    }
+    if (body.decision === "decline") return NextResponse.json({ ok: true, declined: true });
+    const r = await approveRun(createAdminClient(), ctx.companyId, body.decide);
+    if (r === "failed") return NextResponse.json({ error: "Approved, but the agent couldn't be read to run — it was recorded; try again later." }, { status: 500 });
+    if (r === "not_found") return NextResponse.json({ error: "Approved, but the agent was retired, so nothing ran." }, { status: 409 });
+    return NextResponse.json(r);
   }
   // A test run: the agent (read through the caller's client, so only one they may see) on one deal, changing nothing.
   const { data: a } = await db.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("id", body.test).is("retired_at", null).maybeSingle();

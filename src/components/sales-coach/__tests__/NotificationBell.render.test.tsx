@@ -617,3 +617,21 @@ describe("needs-coaching alert (0495; C-ENAB-14)", () => {
     expect(container).toBeTruthy();
   });
 });
+
+describe("an agent waiting for approval (0508, C-AI-26)", () => {
+  const ran = (payload: Record<string, unknown>) => ({ id: "x-agent", agent_id: "rep1", session_id: null, type: "agent_ran", payload, created_at: new Date().toISOString(), read_at: null });
+  it("says it waits for you and opens Engage on Agents", async () => {
+    respond([ran({ agent_name: "Gate", deal_id: "d1", waiting: true })]);
+    render(<NotificationBell />);
+    await openBell();
+    expect(await screen.findByText(/Gate is waiting for your approval on a deal/)).toBeTruthy();
+    expect((await screen.findByRole("link")).getAttribute("href")).toBe("/dashboard/remote-sales/engage?tab=agents");
+  });
+  it("an agent that acted still opens the deal", async () => {
+    respond([ran({ agent_name: "Gate", deal_id: "d1" })]);
+    render(<NotificationBell />);
+    await openBell();
+    expect(await screen.findByText(/Gate acted on a deal/)).toBeTruthy();
+    expect((await screen.findByRole("link")).getAttribute("href")).toBe("/dashboard/remote-sales/pipeline?p=d1");
+  });
+});

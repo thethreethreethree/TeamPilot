@@ -90,6 +90,8 @@ type Notif = {
     due_day?: string;
     /** 0379 agent_ran: the deal the agent acted on. */
     deal_id?: string;
+    /** 0508 agent_ran: the run waits for the recipient's approval. */
+    waiting?: boolean;
     total?: number;
     band?: string;
     deal_value?: number | null;
@@ -240,6 +242,8 @@ function text(n: Notif): string {
   }
   if (n.type === "agent_ran") {
     const agent = typeof n.payload.agent_name === "string" ? n.payload.agent_name : "An agent";
+    // 0508 (C-AI-26): a run waiting for its owner's approval.
+    if (n.payload.waiting === true) return `${agent} is waiting for your approval on a deal — open Engage › Agents to approve or decline`;
     return `${agent} acted on a deal — open it to see what changed`;
   }
   // F15.13 (0332): the AI's score for the rep's own phone/video call has landed.
@@ -336,7 +340,7 @@ function destination(n: Notif): string | null {
   if (n.type === "renewal_due") return typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;
   if (n.type === "account_churn_risk") return typeof n.payload.account_id === "string" ? `/dashboard/remote-sales/accounts/${n.payload.account_id}` : null;
   if (n.type === "call_needs_voice") return n.session_id ? `/dashboard/remote-sales/calls/${n.session_id}` : null;
-  if (n.type === "agent_ran") return typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;
+  if (n.type === "agent_ran") return n.payload.waiting === true ? "/dashboard/remote-sales/engage?tab=agents" : typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;
   // A dispute answer on a pitch with no call (a door-log pitch): its report card shows the answer.
   if (n.type === "dispute_answered" && !n.session_id) {
     return n.payload.pitch_id ? `/dashboard/sales-coach/doors/report-card/${n.payload.pitch_id}` : null;

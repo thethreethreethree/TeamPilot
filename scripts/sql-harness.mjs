@@ -2167,6 +2167,60 @@ async function run() {
     })
   );
 
+  // ── CLAIM — agent runs that wait for their owner's approval (0508) ─────────────────────────────────────────
+  //
+  // C-AI-26: only the agent's owner decides, only on a waiting real run of their company, only once; decisions are
+  // append-only; another manager reads them but can't decide; an agent's needs_approval never changes after it is made.
+  results.push(
+    await claim(c, "0508: only the owner decides a waiting run, once; decisions are append-only; needs_approval is fixed", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000508${n}`;
+      const [C, C2, OWN, MGR2, REP, OUT, AG, DEAL] = ["c1", "c2", "a1", "a2", "a3", "a4", "b1", "d1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0508 Co'), ('${C2}','Claim 0508 Other')`);
+      await c.query(`insert into auth.users (id) values ('${OWN}'),('${MGR2}'),('${REP}'),('${OUT}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status, manager_id) values
+        ('${OWN}','${C}','Member','admin','active',null), ('${MGR2}','${C}','Member','admin','active',null),
+        ('${REP}','${C}','Member','staff','active','${OWN}'), ('${OUT}','${C2}','Member','admin','active',null)`);
+      await c.query(`insert into agents (id, company_id, owner_id, name, trigger, actions, needs_approval) values ('${AG}','${C}','${OWN}','Gate','{"kind":"deal_created"}','[{"kind":"brief"}]', true)`);
+      const run = async (skipped, test = false) => (await c.query(`insert into agent_runs (agent_id, company_id, prospect_id, test, ok, skipped, results) values ('${AG}','${C}','${DEAL}',${test},true,${skipped === null ? "null" : `'${skipped}'`},'[]') returning id`)).rows[0].id;
+      const [W1, W2, DONE, TEST] = [await run("Waiting for approval"), await run("Waiting for approval"), await run(null), await run("Waiting for approval", true)];
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      const as = async (u) => {
+        await c.query(`set local role authenticated`);
+        await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      };
+      const refusedAs = async (u, sql) => {
+        await c.query("savepoint k");
+        try { await as(u); await c.query(sql); await c.query("reset role"); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const decide = (u, run, d = "approve") => `insert into agent_run_decisions (company_id, run_id, decision, actor_id) values ('${C}', ${run}, '${d}', '${u}')`;
+      must(await refusedAs(MGR2, decide(MGR2, W1)), "another manager decided the owner's waiting run");
+      must(await refusedAs(REP, decide(REP, W1)), "a rep decided a waiting run");
+      must(await refusedAs(OUT, `insert into agent_run_decisions (company_id, run_id, decision, actor_id) values ('${C2}', ${W1}, 'approve', '${OUT}')`), "another company decided the run");
+      must(await refusedAs(OWN, decide(OWN, DONE)), "a run that wasn't waiting was decided");
+      must(await refusedAs(OWN, decide(OWN, TEST)), "a test run was decided");
+      must(await refusedAs(OWN, decide(MGR2, W1)), "the owner recorded a decision as someone else");
+      must(!(await refusedAs(OWN, decide(OWN, W1))), "the owner couldn't approve their waiting run");
+      must(await refusedAs(OWN, decide(OWN, W1, "decline")), "a run was decided twice");
+      must(!(await refusedAs(OWN, decide(OWN, W2, "decline"))), "the owner couldn't decline a waiting run");
+      const seen = async (u) => { await as(u); const n = (await c.query(`select count(*)::int n from agent_run_decisions where company_id = '${C}'`)).rows[0].n; await c.query("reset role"); return n; };
+      must((await seen(MGR2)) === 2, "another manager can't read the decisions");
+      must((await seen(REP)) === 0 && (await seen(OUT)) === 0, "a rep or another company read the decisions");
+      await c.query(`update agent_run_decisions set decision = 'decline' where run_id = ${W1}`);
+      await c.query(`delete from agent_run_decisions where run_id = ${W2}`);
+      must((await c.query(`select count(*)::int n from agent_run_decisions where run_id in (${W1}, ${W2}) and decision in ('approve','decline')`)).rows[0].n === 2
+        && (await c.query(`select decision from agent_run_decisions where run_id = ${W1}`)).rows[0].decision === "approve", "a decision was changed or deleted");
+      await c.query("savepoint g");
+      let changed = true;
+      try { await c.query(`update agents set needs_approval = false where id = '${AG}'`); } catch { changed = false; }
+      await c.query("rollback to savepoint g");
+      must(!changed, "an agent's needs_approval was changed after it was made");
+      must((await c.query(`select needs_approval from agents where id = '${AG}'`)).rows[0].needs_approval === true, "needs_approval wasn't kept");
+    })
+  );
+
   // ── CLAIM — course quizzes (0473) ───────────────────────────────────────────────────────────────────────────
   //
   // C-ENAB-22: a quiz step's questions are in shape and only on a quiz step; its answer key fits the quiz and is read

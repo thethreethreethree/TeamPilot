@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+
+/**
+ * Engage → Agents, 0508 (C-AI-26). Pinned: an agent that asks first says so; its waiting run shows what it would do
+ * and, to its owner only, Approve / Decline, which post the decision; a decided run shows the decision; the editor
+ * saves needs_approval only when ticked.
+ */
+vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => true }));
+import { RemoteEngage } from "../RemoteEngage";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+const AGENT = { id: "a1", name: "Gate", owner_id: "me", trigger: { kind: "call_linked" }, actions: [{ kind: "todo", title: "Send pricing" }], enabled: true, needs_approval: true };
+const run = (id: number) => ({ id, agent_id: "a1", prospect_id: "d1", test: false, ok: true, skipped: "Waiting for approval", results: [{ kind: "todo", ok: true, detail: "Would add the to-do “Send pricing”." }], created_at: "2026-12-14T10:00:00Z" });
+const stub = (data: Record<string, unknown>, posts: Array<Record<string, unknown>>) =>
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      posts.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ ok: true, skipped: null, results: [{ detail: "Added the to-do." }] }));
+    }
+    const u = String(url);
+    if (u.includes("/on-demand-agents")) return new Response(JSON.stringify({ agents: [] }));
+    if (u.includes("/agents")) return new Response(JSON.stringify(data));
+    if (u.includes("/prospects")) return new Response(JSON.stringify({ prospects: [{ id: "d1", name: "Acme" }] }));
+    if (u.includes("/deal-stages")) return new Response(JSON.stringify({ stages: [] }));
+    if (u.includes("/api/team")) return new Response(JSON.stringify({ members: [] }));
+    if (u.includes("/trackers")) return new Response(JSON.stringify({ trackers: [] }));
+    return new Response(JSON.stringify({ items: [], outcomes: [], flows: [], viewerId: "me" }));
+  }));
+
+describe("Engage → Agents, approval", () => {
+  it("the owner approves a waiting run; what it would do is shown first", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    stub({ agents: [AGENT], runs: [run(7)], decisions: [], viewerId: "me" }, posts);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/asks its owner before acting/)).toBeTruthy();
+    expect(await screen.findByText(/Waiting for approval on Acme: Would add the to-do “Send pricing”\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(posts.at(-1)).toEqual({ decide: 7, decision: "approve" }));
+    expect(await screen.findByText("Approved: Added the to-do.")).toBeTruthy();
+  });
+  it("another manager sees it waiting with no buttons; a decided run shows its decision", async () => {
+    stub({ agents: [{ ...AGENT, owner_id: "someone" }], runs: [run(7), run(8)], decisions: [{ run_id: 8, decision: "decline", actor_id: "someone", created_at: "x" }], viewerId: "me" }, []);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/\(its owner decides\)/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.getByText(/Declined on Acme/)).toBeTruthy();
+  });
+  it("the editor saves needs_approval only when ticked", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    stub({ agents: [], runs: [], decisions: [], viewerId: "me" }, posts);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
+    fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "Gate" } });
+    fireEvent.click(screen.getByRole("button", { name: "A new deal is added" }));
+    fireEvent.click(screen.getByLabelText(/Ask me to approve each run/));
+    fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
+    await waitFor(() => expect(posts.at(-1)).toMatchObject({ name: "Gate", needs_approval: true }));
+  });
+  it("?tab=agents (the waiting notice's link) opens Engage on Agents", async () => {
+    stub({ agents: [AGENT], runs: [run(7)], decisions: [], viewerId: "me" }, []);
+    window.history.pushState({}, "", "/dashboard/remote-sales/engage?tab=agents");
+    render(<RemoteEngage />);
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Agents" }).getAttribute("aria-selected")).toBe("true"));
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeTruthy();
+    window.history.pushState({}, "", "/");
+  });
+});
