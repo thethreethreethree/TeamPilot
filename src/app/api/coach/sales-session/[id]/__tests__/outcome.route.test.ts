@@ -6,6 +6,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * by the schema. getSession's RLS read is the access check (kept real-shaped via a mock returning a session).
  */
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// 0472: the call-outcome agents run after the answer — collected here, and the runner is a spy.
+const hooks = vi.hoisted(() => ({ afters: [] as Array<() => unknown>, fire: vi.fn(async () => {}) }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (f: () => unknown) => hooks.afters.push(f) }));
+vi.mock("@/lib/coach/remote/engage/agents", () => ({ fireRecordedCallOutcome: hooks.fire }));
+vi.mock("@/lib/coach/gamification/notify", () => ({ notifyDealClosed: vi.fn(async () => {}) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 // readBody is REAL — it validates with the route's zod schema and returns a NextResponse(400) on failure,
 // which is exactly what the route checks for. Mocking it would bypass the schema we want to lock.
@@ -28,7 +33,8 @@ beforeEach(() => {
   (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
   });
-  (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "s1" });
+  (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "s1", companyId: "co1" });
+  hooks.afters = [];
   (setSessionOutcome as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "s1", outcome: "sold", dealValue: 2500 });
 });
 
@@ -49,6 +55,16 @@ describe("POST /outcome", () => {
     expect(res.status).toBe(200);
     const arg = (setSessionOutcome as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { dealValue?: number };
     expect(arg.dealValue).toBeUndefined();
+  });
+
+  it("0472: a saved outcome runs the call-outcome agents after the answer; a refused one runs none", async () => {
+    expect((await call({ outcome: "no_sale" })).status).toBe(200);
+    expect(hooks.fire).not.toHaveBeenCalled();
+    for (const f of hooks.afters.splice(0)) await f();
+    expect(hooks.fire).toHaveBeenCalledWith(null, { companyId: "co1", sessionId: "s1", outcome: "no_sale" });
+    (setSessionOutcome as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    expect((await call({ outcome: "sold" })).status).toBe(500);
+    expect(hooks.afters).toEqual([]);
   });
 
   it("rejects a negative deal value (schema)", async () => {

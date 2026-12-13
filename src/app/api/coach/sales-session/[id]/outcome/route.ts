@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { fireRecordedCallOutcome } from "@/lib/coach/remote/engage/agents";
 import { z } from "zod";
 import { resolveApiUserId } from "@/lib/api/resolveApiAuth";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
@@ -83,6 +84,13 @@ export async function POST(
       sessionId: id,
       dealValue: body.dealValue ?? updated.dealValue ?? null,
     });
+  }
+
+  // 0472 (C-ENG-04): if this call is on a deal, agents whose trigger names this outcome run after the answer — once per
+  // call and outcome (re-saving the same outcome never fires again).
+  if (session.companyId) {
+    const e = { companyId: session.companyId, sessionId: id, outcome: body.outcome };
+    after(() => fireRecordedCallOutcome(null, e));
   }
 
   return NextResponse.json({ session: updated });

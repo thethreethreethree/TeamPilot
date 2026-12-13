@@ -1,5 +1,25 @@
 import { z } from "zod";
 import { CATEGORY_REASONS, DEAL_CATEGORIES } from "../revenue/dealCategory";
+import { DEFAULT_OUTCOMES } from "./flows";
+import { OUTCOME_LABELS, OUTCOME_ORDER } from "../../v5/outcomeLabels";
+
+/**
+ * 0472 (C-ENG-04): the call outcomes a "call ends with an outcome" trigger may name — Engage's dial outcomes (flows.ts
+ * DEFAULT_OUTCOMES) and a recorded call's outcome (outcomeLabels.ts). rss_valid_agent checks the same list; the test
+ * holds this copy to both sources, so a new outcome can't be added to one and not here.
+ */
+export const CALL_OUTCOME_KEYS = [
+  "no_voicemail", "left_voicemail", "not_in_service", "busy", "follow_up", "meeting_booked", "bad_timing", "has_solution",
+  "wrong_person", "wrong_number", "referral", "not_a_fit", "opt_out", "hung_up", "gatekeeper", "not_interested",
+  "sold", "no_sale", "no_contact", "undecided",
+] as const;
+export type CallOutcomeKey = (typeof CALL_OUTCOME_KEYS)[number];
+/** The words for an outcome: Engage's label first (follow_up is in both lists), then the recorded call's. */
+export function callOutcomeWord(key: string): string {
+  const dial = DEFAULT_OUTCOMES.find((o) => o.key === key);
+  if (dial) return dial.label;
+  return (OUTCOME_ORDER as string[]).includes(key) ? OUTCOME_LABELS[key as keyof typeof OUTCOME_LABELS] : key;
+}
 
 /**
  * What an agent's trigger and actions may be, as the agents route accepts them (and rss_valid_agent, 0389, checks again
@@ -32,6 +52,12 @@ export const TriggerZ = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("contact_added"), role: z.enum(["decision_maker", "champion", "user"]).optional(), ...when }),
   // 0469 (C-AI-19): the deal's amount or close date changes.
   z.object({ kind: z.literal("field_changed"), field: z.enum(["amount", "close_date"]), ...when }),
+  // 0472 (C-ENG-04): a call ends with one of these outcomes — an Engage dial's or a recorded call's.
+  z.object({
+    kind: z.literal("call_outcome"),
+    outcomes: z.array(z.enum(CALL_OUTCOME_KEYS)).min(1).max(20).refine((o) => new Set(o).size === o.length, { message: "Each outcome once." }),
+    ...when,
+  }),
 ]);
 export const ActionZ = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("brief") }),

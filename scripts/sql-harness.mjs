@@ -1452,6 +1452,21 @@ async function run() {
     })
   );
 
+  // ── CLAIM — the "a call ends with an outcome" agent trigger (0472) ───────────────────────────────────────────
+  results.push(
+    await claim(c, "0472: a call-outcome trigger takes 1-20 distinct known outcomes; earlier shapes stay valid", async () => {
+      const ok = async (t, a) => (await c.query(`select rss_valid_agent($1::jsonb, $2::jsonb) v`, [JSON.stringify(t), JSON.stringify(a)])).rows[0].v;
+      must(await ok({ kind: "call_outcome", outcomes: ["meeting_booked", "sold"] }, [{ kind: "brief" }]), "a dial and a recorded outcome were refused");
+      must(await ok({ kind: "call_outcome", outcomes: ["referral"], when: { min_amount: 1 } }, [{ kind: "fields" }]), "a condition on the trigger was refused");
+      must(!(await ok({ kind: "call_outcome", outcomes: [] }, [{ kind: "brief" }])), "no outcomes was accepted");
+      must(!(await ok({ kind: "call_outcome", outcomes: ["sold", "sold"] }, [{ kind: "brief" }])), "a repeated outcome was accepted");
+      must(!(await ok({ kind: "call_outcome", outcomes: ["won"] }, [{ kind: "brief" }])), "an unknown outcome was accepted");
+      must(!(await ok({ kind: "call_outcome", outcomes: "sold" }, [{ kind: "brief" }])), "a non-array was accepted");
+      must(!(await ok({ kind: "call_outcome", outcomes: ["sold"], extra: 1 }, [{ kind: "brief" }])), "an extra key was accepted");
+      must(await ok({ kind: "call_linked" }, [{ kind: "fields" }]), "a 0471 shape was refused");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

@@ -1,0 +1,75 @@
+-- 0472 — an agent trigger on a call's outcome (Gong gap C-ENG-04 "triggered follow-ups … on call outcome"; founder
+-- picker 2026-12-13 "Call-outcome follow-ups"). Re-runnable.
+--
+-- rss_valid_agent is 0471's exact body plus one trigger kind, "call_outcome": { outcomes: [...] } — the run starts when
+-- an Engage call step is done with one of them (the enrolment's deal), or when a rep records one of them on a call
+-- that is on a deal. "follow_up" is in both lists and means the same in both. A superset again: every saved agent
+-- stays valid. Once per event: the runner claims agent_fires with the activity (or the call and its outcome).
+
+create or replace function public.rss_valid_agent(p_trigger jsonb, p_actions jsonb) returns boolean
+  language sql immutable as $$
+  select case when jsonb_typeof(p_trigger) <> 'object' or jsonb_typeof(p_actions) <> 'array' then false else
+         (not p_trigger ? 'when' or public.rss_valid_agent_when(p_trigger -> 'when'))
+     and (
+       (coalesce(p_trigger ->> 'kind', '') = 'deal_stage'
+        and (p_trigger ->> 'status' is null or p_trigger ->> 'status' in ('open', 'won', 'lost'))
+        and (p_trigger ->> 'label' is null or length(btrim(p_trigger ->> 'label')) between 1 and 60)
+        and (p_trigger ? 'status' or p_trigger ? 'label'))
+       or
+       (coalesce(p_trigger ->> 'kind', '') = 'tracker_heard'
+        and coalesce(p_trigger ->> 'tracker_id', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+       or
+       (coalesce(p_trigger ->> 'kind', '') = 'close_date_near'
+        -- case, not and: SQL doesn't promise to test the pattern before the cast
+        and case when coalesce(p_trigger ->> 'days', '') ~ '^[0-9]{1,2}$' then (p_trigger ->> 'days')::int between 1 and 60 else false end)
+       or
+       -- 0389/0390/0392: nothing but the kind (and, since 0469, conditions).
+       ((p_trigger - 'when') = '{"kind": "deal_gone_quiet"}'::jsonb)
+       or
+       ((p_trigger - 'when') = '{"kind": "next_call_tomorrow"}'::jsonb)
+       or
+       ((p_trigger - 'when') = '{"kind": "call_linked"}'::jsonb)
+       or
+       -- 0469: a contact joins a deal, optionally only with one role.
+       (coalesce(p_trigger ->> 'kind', '') = 'contact_added'
+        and (p_trigger - 'when' - 'kind' - 'role') = '{}'::jsonb
+        and (not p_trigger ? 'role' or coalesce(p_trigger ->> 'role', '') in ('decision_maker', 'champion', 'user')))
+       or
+       -- 0469: the deal's amount or close date changes.
+       (coalesce(p_trigger ->> 'kind', '') = 'field_changed'
+        and (p_trigger - 'when' - 'kind' - 'field') = '{}'::jsonb
+        and coalesce(p_trigger ->> 'field', '') in ('amount', 'close_date'))
+       or
+       -- 0472: a call ends with one of these outcomes — an Engage call step's outcome (flows.ts DEFAULT_OUTCOMES) or
+       -- the outcome a rep records on a call on a deal (SALES_OUTCOMES). 1 to 20, each once, nothing else on the trigger.
+       (coalesce(p_trigger ->> 'kind', '') = 'call_outcome'
+        and (p_trigger - 'when' - 'kind' - 'outcomes') = '{}'::jsonb
+        and case when jsonb_typeof(p_trigger -> 'outcomes') <> 'array' then false else
+                 jsonb_array_length(p_trigger -> 'outcomes') between 1 and 20
+             and (select count(distinct o #>> '{}') from jsonb_array_elements(p_trigger -> 'outcomes') o) = jsonb_array_length(p_trigger -> 'outcomes')
+             and not exists (select 1 from jsonb_array_elements(p_trigger -> 'outcomes') o
+                              where jsonb_typeof(o) <> 'string'
+                                 or (o #>> '{}') not in ('no_voicemail', 'left_voicemail', 'not_in_service', 'busy', 'follow_up', 'meeting_booked',
+                                                         'bad_timing', 'has_solution', 'wrong_person', 'wrong_number', 'referral', 'not_a_fit',
+                                                         'opt_out', 'hung_up', 'gatekeeper', 'not_interested',
+                                                         'sold', 'no_sale', 'no_contact', 'undecided'))
+             end))
+     and jsonb_typeof(p_actions) = 'array'
+     and jsonb_array_length(p_actions) between 1 and 5
+     and not exists (
+       select 1 from jsonb_array_elements(p_actions) a
+        where case when jsonb_typeof(a) <> 'object' then true else
+              coalesce(a ->> 'kind', '') not in ('brief', 'notify', 'todo', 'webhook', 'playbook', 'add_to_flow', 'set_category', 'fields')
+           -- 0432: a flow by id, and optionally only the deal's contacts with one role.
+           or (a ->> 'kind' = 'add_to_flow' and (coalesce(a ->> 'flow_id', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                                 or (a ? 'role' and coalesce(a ->> 'role', '') not in ('decision_maker', 'champion', 'user'))))
+           or (a ->> 'kind' = 'notify' and coalesce(a ->> 'to', '') not in ('rep', 'owner'))
+           or (a ->> 'kind' = 'todo' and (length(btrim(coalesce(a ->> 'title', ''))) not between 1 and 200
+                                          or coalesce(a ->> 'due_days', '0') !~ '^[0-9]{1,3}$'))
+           -- 0469: the fixed category and reason lists of 0412 (dealCategory.ts), nothing else on the action.
+           or (a ->> 'kind' = 'set_category' and ((a - 'kind' - 'category' - 'reason') <> '{}'::jsonb
+                                                  or coalesce(a ->> 'category', '') not in ('commit', 'best_case', 'pipeline', 'omitted')
+                                                  or coalesce(a ->> 'reason', '') not in ('confirmed_timing', 'budget_approved', 'decision_maker_engaged', 'paperwork_started', 'slipped', 'lost_momentum', 'not_this_quarter', 'other')))
+              end)
+         end
+$$;

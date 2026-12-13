@@ -31,7 +31,9 @@ export type Trigger =
   // 0469 (C-AI-19): a contact joins a deal, optionally only with one role (once per agent, deal and contact).
   | { kind: "contact_added"; role?: ContactRole }
   // 0469 (C-AI-19): the deal's amount or close date changes (each change).
-  | { kind: "field_changed"; field: "amount" | "close_date" };
+  | { kind: "field_changed"; field: "amount" | "close_date" }
+  // 0472 (C-ENG-04): a call ends with one of these outcomes (an Engage dial's or a recorded call's).
+  | { kind: "call_outcome"; outcomes: string[] };
 /**
  * 0469 (C-AI-18): conditions any trigger may carry — the deal must meet them when the trigger fires, or the agent does
  * nothing (and uses up no once-only fire, so a later fire can still act).
@@ -293,10 +295,6 @@ export async function runAgentsForContactAdded(admin: SupabaseClient, e: { compa
 }
 
 /**
- * 0469 (C-AI-19): the deal's amount or close date just changed (the route compares before and after; saving the same
- * value isn't a change). Every change fires; each run is recorded. Never throws: the change has already been saved.
- */
-/**
  * 0469: whether a save really changed the amount or close date — the value the deal had (the view's column: numeric for
  * amount, which can arrive as a string; the date text for close_date) against the one just saved. A first value counts.
  */
@@ -310,6 +308,10 @@ export function fieldChanged(field: "amount" | "close_date", was: unknown, now: 
   const n = now === null || now === undefined ? null : String(now).slice(0, 10);
   return w !== n;
 }
+/**
+ * 0469 (C-AI-19): the deal's amount or close date just changed (the route compares before and after; saving the same
+ * value isn't a change). Every change fires; each run is recorded. Never throws: the change has already been saved.
+ */
 export async function runAgentsForFieldChanged(admin: SupabaseClient, e: { companyId: string; prospectId: string; field: "amount" | "close_date" }): Promise<void> {
   try {
     const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
@@ -326,8 +328,75 @@ export async function runAgentsForFieldChanged(admin: SupabaseClient, e: { compa
   }
 }
 
-/** Run one agent on one deal (test = say what would happen, without doing it). Returns the recorded result. */
 /**
+ * 0472: the once-only fire key of a call-outcome run. An Engage dial is one activity row (its outcome is set once); a
+ * recorded call's outcome can be changed, so its key carries the outcome — each different outcome fires once, re-saving
+ * the same one never does.
+ */
+export const outcomeFireKey = (on: { activityId: string } | { sessionId: string; outcome: string }) =>
+  "activityId" in on ? `outcome:a:${on.activityId}` : `outcome:s:${on.sessionId}:${on.outcome}`;
+
+/** Whether a call ending with `outcome` fires the trigger (0472). Pure. */
+export function outcomeTriggerMatches(t: Trigger, outcome: string): boolean {
+  return t.kind === "call_outcome" && Array.isArray(t.outcomes) && t.outcomes.includes(outcome);
+}
+
+/**
+ * 0472 (C-ENG-04): a call on a deal just ended with an outcome — an Engage dial logged with one, or a recorded call's
+ * outcome saved — so run the agents whose trigger names that outcome. Once per agent and fire key (agent_fires, 0383),
+ * claimed right before acting. A recorded call hidden from the agent's owner never fires it (0337's rule, as the
+ * call-added trigger). Never throws: the outcome has already been saved.
+ */
+export async function runAgentsForCallOutcome(admin: SupabaseClient, e: { companyId: string; prospectId: string; outcome: string; fireKey: string; sessionId?: string }): Promise<void> {
+  try {
+    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    if (error) {
+      console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
+      return;
+    }
+    for (const a of (agents ?? []) as AgentRow[]) {
+      if (!outcomeTriggerMatches(a.trigger, e.outcome)) continue;
+      if (e.sessionId) {
+        let hidden: Set<string>;
+        try {
+          hidden = await hiddenFrom(admin, [e.sessionId], a.owner_id);
+        } catch {
+          console.error(`[agents] hidden check failed session=${e.sessionId} agent=${a.id}`);
+          continue;
+        }
+        if (hidden.has(e.sessionId)) continue;
+      }
+      const claim = async () => {
+        const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: e.fireKey, company_id: e.companyId });
+        if (!cErr) return true;
+        if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
+        return false;
+      };
+      await runAgent(admin, a, e.prospectId, false, { ...(e.sessionId ? { sessionId: e.sessionId } : {}), fireKey: e.fireKey, claim });
+    }
+  } catch (err) {
+    console.error(`[agents] call-outcome trigger failed deal=${e.prospectId}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/**
+ * 0472: a recorded call's outcome was just saved — if the call is on a deal, run the call-outcome agents for it. Looks the
+ * link up with the service client, pinned to the company. Never throws: the outcome has already been saved.
+ */
+export async function fireRecordedCallOutcome(client: SupabaseClient | null, e: { companyId: string; sessionId: string; outcome: string }): Promise<void> {
+  try {
+    const admin = client ?? createAdminClient();
+    const { data: link, error } = await admin.from("remote_prospect_calls").select("prospect_id").eq("company_id", e.companyId).eq("session_id", e.sessionId).maybeSingle();
+    if (error || !link) return;
+    await runAgentsForCallOutcome(admin, { companyId: e.companyId, prospectId: String(link.prospect_id), outcome: e.outcome, sessionId: e.sessionId, fireKey: outcomeFireKey({ sessionId: e.sessionId, outcome: e.outcome }) });
+  } catch (err) {
+    console.error(`[agents] recorded-outcome trigger failed session=${e.sessionId}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/**
+ * Run one agent on one deal (test = say what would happen, without doing it). Returns the recorded result.
+ *
  * `on.claim` (0383, the nightly job's date triggers): called once the deal is read and the owner may see it, right before
  * any action. It returns false when another run already claimed this fire — then nothing is done or recorded. A failure
  * before the claim (a read) is recorded WITHOUT the fire key, so it doesn't use up the fire and the next night retries.

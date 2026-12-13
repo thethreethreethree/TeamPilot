@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { runAgentsForCallOutcome, outcomeFireKey } from "@/lib/coach/remote/engage/agents";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -87,7 +88,7 @@ export async function POST(req: NextRequest) {
   }
 
   // A step action: replay first, so the answer says when it doesn't apply (the replay would ignore it anyway).
-  const { data: en } = await db.from("engage_enrolments").select("id, company_id, flow_id, created_at").eq("id", body.enrolmentId).maybeSingle();
+  const { data: en } = await db.from("engage_enrolments").select("id, company_id, flow_id, prospect_id, created_at").eq("id", body.enrolmentId).maybeSingle();
   if (!en) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const [{ data: flow, error: fErr }, { data: acts, error: aErr }] = await Promise.all([
     db.from("engage_flows").select("steps").eq("id", en.flow_id).maybeSingle(),
@@ -99,8 +100,11 @@ export async function POST(req: NextRequest) {
   const now = replayEnrolment(steps, en.created_at, history);
   const step = steps[now.stepIndex];
   let kind: EnrolAction = body.kind;
+  // 0472: set only when a call step was logged with one of the outcomes — the one that fires call-outcome agents.
+  let callOutcome: string | null = null;
   if (body.kind === "complete_step" && step?.kind === "call") {
     if (!body.outcome || !DEFAULT_OUTCOMES.some((o) => o.key === body.outcome)) return NextResponse.json({ error: "Pick how the call went." }, { status: 400 });
+    callOutcome = body.outcome;
     kind = outcomeAction(body.outcome); // a booked meeting finishes the enrolment; an opt-out removes it
   }
   try {
@@ -111,14 +115,19 @@ export async function POST(req: NextRequest) {
     }
     throw e;
   }
-  const { error } = await db.from("engage_activities").insert({
+  const { data: saved, error } = await db.from("engage_activities").insert({
     company_id: en.company_id, enrolment_id: en.id, step_index: now.stepIndex, action: kind,
     outcome: body.outcome ?? null, note: body.note || null, actor_id: ctx.userId,
     ...(kind === "snooze" ? { snooze_until: new Date(Date.now() + body.days! * 86_400_000).toISOString() } : {}),
-  });
-  if (error) {
-    console.error(`[engage] step failed enrolment=${en.id}: ${error.message}`);
+  }).select("id").single();
+  if (error || !saved) {
+    console.error(`[engage] step failed enrolment=${en.id}: ${error?.message ?? "no row"}`);
     return NextResponse.json({ error: "Couldn't save that." }, { status: 500 });
+  }
+  // 0472 (C-ENG-04): agents whose trigger is "a call ends with this outcome" run after the answer, once per dial.
+  if (callOutcome && en.prospect_id) {
+    const e = { companyId: String(en.company_id), prospectId: String(en.prospect_id), outcome: callOutcome, fireKey: outcomeFireKey({ activityId: String(saved.id) }) };
+    after(() => runAgentsForCallOutcome(createAdminClient(), e));
   }
   return NextResponse.json({ ok: true });
 }

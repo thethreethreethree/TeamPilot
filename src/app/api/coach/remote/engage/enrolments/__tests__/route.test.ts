@@ -8,7 +8,7 @@ const st = vi.hoisted(() => ({
   deal: { id: "d1", rep_id: "rep-1", company_id: "co1" } as unknown,
   theirEnrolments: [] as unknown[],
   optOuts: 0,
-  enrolment: { id: "e1", company_id: "co1", flow_id: "f1", created_at: "2026-11-24T10:00:00Z" } as unknown,
+  enrolment: { id: "e1", company_id: "co1", flow_id: "f1", prospect_id: "d1", created_at: "2026-11-24T10:00:00Z" } as unknown,
   steps: [{ kind: "call", delay: { amount: 0, unit: "business_days" }, title: "Call" }, { kind: "email", delay: { amount: 1, unit: "business_days" }, title: "Mail" }] as unknown,
   acts: [] as unknown[],
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
@@ -16,6 +16,10 @@ const st = vi.hoisted(() => ({
   linkErr: false,
 }));
 vi.mock("server-only", () => ({}));
+// 0472: the call-outcome agents run after the answer — collected here, and the runner is a spy.
+const hooks = vi.hoisted(() => ({ afters: [] as Array<() => unknown>, run: vi.fn(async () => {}) }));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (f: () => unknown) => hooks.afters.push(f) }));
+vi.mock("@/lib/coach/remote/engage/agents", async (orig) => ({ ...(await orig<typeof import("@/lib/coach/remote/engage/agents")>()), runAgentsForCallOutcome: hooks.run }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -45,9 +49,23 @@ beforeEach(() => {
   st.inserts = [];
   st.link = { role: "champion" };
   st.linkErr = false;
+  hooks.afters = [];
+  hooks.run.mockClear();
 });
 
 describe("engage enrolments", () => {
+  it("0472: a call step logged with an outcome runs the call-outcome agents after the answer, keyed by the dial", async () => {
+    expect((await post({ action: "step", enrolmentId: U, kind: "complete_step", outcome: "follow_up" })).status).toBe(200);
+    expect(hooks.run).not.toHaveBeenCalled();
+    for (const f of hooks.afters.splice(0)) await f();
+    expect(hooks.run).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", prospectId: "d1", outcome: "follow_up", fireKey: "outcome:a:new" });
+  });
+  it("0472: a step without a call outcome runs no agents", async () => {
+    st.steps = [{ kind: "email", delay: { amount: 0, unit: "business_days" }, title: "Mail" }];
+    expect((await post({ action: "step", enrolmentId: U, kind: "complete_step", outcome: "sold" })).status).toBe(200);
+    expect(hooks.afters).toEqual([]);
+    st.steps = [{ kind: "call", delay: { amount: 0, unit: "business_days" }, title: "Call" }, { kind: "email", delay: { amount: 1, unit: "business_days" }, title: "Mail" }];
+  });
   it("enrols the deal's contact with the deal's rep", async () => {
     expect((await post({ action: "enrol", flowId: U, prospectId: U, contactId: U })).status).toBe(200);
     expect(st.inserts[0]).toMatchObject({ table: "engage_enrolments", row: { rep_id: "rep-1", created_by: "rep-1", company_id: "co1" } });
