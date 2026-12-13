@@ -7,9 +7,11 @@ import { listProspects } from "@/lib/coach/remote/prospects";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
- * GET /api/coach/remote/prospects/mentions?repId= — for the CLOSED deals in a pipeline, which trackers were heard on each
- * deal's calls (2026-11-26, Gong ledger F20.10 "competitor mentions / any tracker mentioned vs not"). Same pipeline
- * scope as /api/coach/remote/prospects (own by default, a report's id, or "team").
+ * GET /api/coach/remote/prospects/mentions?repId=&status= — for the CLOSED deals in a pipeline, which trackers were heard
+ * on each deal's calls (2026-11-26, Gong ledger F20.10 "competitor mentions / any tracker mentioned vs not"). Same
+ * pipeline scope as /api/coach/remote/prospects (own by default, a report's id, or "team"). `status=all` (gap C-DEAL-14,
+ * the deal board's Trackers column) reads every deal, open ones too, and adds `heard` (deal → tracker ids) and `names`
+ * (tracker id → name), so a saved board filter keeps working when a tracker is renamed.
  *
  * Every read goes through the CALLER's client: tracker hits follow the call's access (0276 rep or tree-allowed manager,
  * 0339 hidden calls), so a deal's mentions are only what this person may hear. Read on demand by the Sources view, not
@@ -34,8 +36,9 @@ export async function GET(req: NextRequest) {
 
   const prospects = await listProspects(db, repId);
   if (prospects === null) return fail("prospects", "listProspects");
-  const closedIds = prospects.filter((p) => p.status === "won" || p.status === "lost").map((p) => p.id);
-  if (closedIds.length === 0) return NextResponse.json({ mentions: {}, withCalls: [] });
+  const all = new URL(req.url).searchParams.get("status") === "all";
+  const closedIds = prospects.filter((p) => all || p.status === "won" || p.status === "lost").map((p) => p.id);
+  if (closedIds.length === 0) return NextResponse.json(all ? { mentions: {}, withCalls: [], heard: {}, names: {} } : { mentions: {}, withCalls: [] });
 
   // Deal → its calls.
   const sessionsOf = new Map<string, string[]>();
@@ -89,6 +92,7 @@ export async function GET(req: NextRequest) {
   }
 
   const mentions: Record<string, string[]> = {};
+  const heard: Record<string, string[]> = {};
   // Deals with at least one analyzed call this person may read — the only deals that COULD have a mention, so the
   // only ones compared (review 2026-11-26: a deal with no readable call is not "not mentioned").
   const withCalls: string[] = [];
@@ -96,8 +100,10 @@ export async function GET(req: NextRequest) {
     const calls = (sessionsOf.get(pid) ?? []).filter((s) => versionOf.has(s));
     if (calls.length) withCalls.push(pid);
     const names = new Set<string>();
-    for (const s of calls) for (const t of trackersOn.get(s) ?? []) if (nameOf.has(t)) names.add(nameOf.get(t)!);
+    const ids = new Set<string>();
+    for (const s of calls) for (const t of trackersOn.get(s) ?? []) if (nameOf.has(t)) (names.add(nameOf.get(t)!), ids.add(t));
     if (names.size) mentions[pid] = [...names].sort();
+    if (ids.size) heard[pid] = [...ids].sort((a, b) => nameOf.get(a)!.localeCompare(nameOf.get(b)!));
   }
-  return NextResponse.json({ mentions, withCalls });
+  return NextResponse.json(all ? { mentions, withCalls, heard, names: Object.fromEntries(nameOf) } : { mentions, withCalls });
 }

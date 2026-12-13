@@ -54,6 +54,18 @@ beforeEach(() => {
 });
 
 describe("GET /prospects/mentions", () => {
+  it("status=all (C-DEAL-14): open deals too, with tracker ids per deal and every name", async () => {
+    st.tables.remote_prospect_calls = [...st.tables.remote_prospect_calls!, { id: 3, prospect_id: "p-open", session_id: "s3" }];
+    st.tables.session_interaction_stats = [...st.tables.session_interaction_stats!, { session_id: "s3", transcript_version: 1 }];
+    st.tables.tracker_hits = [...st.tables.tracker_hits!, { id: 5, session_id: "s3", tracker_id: "t-spec", transcript_version: 1 }, { id: 6, session_id: "s3", tracker_id: "t-price", transcript_version: 1 }];
+    const body = await (await get("?status=all")).json();
+    expect(body.mentions["p-open"]).toEqual(["Pricing", "Spectrum"]);
+    expect(body.heard).toEqual({ "p-won": ["t-price"], "p-lost": ["t-spec"], "p-open": ["t-price", "t-spec"] });
+    expect(body.names).toEqual({ "t-price": "Pricing", "t-spec": "Spectrum" });
+    const closedOnly = await (await get()).json();
+    expect(closedOnly.mentions["p-open"]).toBeUndefined();
+    expect(closedOnly.heard).toBeUndefined();
+  });
   it("names the trackers heard on each closed deal's calls, once each", async () => {
     const body = await (await get()).json();
     expect(body.mentions).toEqual({ "p-won": ["Pricing"], "p-lost": ["Spectrum"] });

@@ -37,6 +37,11 @@ export type BoardDeal = {
   forecastLabel?: string | null;
   /** 0470 (C-AI-09): the deal's AI fields, by field id (aiFields.boardCell); absent = no value. */
   aiFields?: Record<string, BoardCell>;
+  /**
+   * Gap C-DEAL-14: the trackers heard on this deal's calls (ids, on each call's current transcript, only calls this
+   * reader may open — /prospects/mentions?status=all). Absent = not read yet or none heard.
+   */
+  trackers?: string[];
 };
 
 export type ClosePeriod = "overdue" | "this_month" | "next_month" | "this_quarter" | "next_quarter" | "none";
@@ -44,18 +49,19 @@ export type ClosePeriod = "overdue" | "this_month" | "next_month" | "this_quarte
  * Revenue line 15 (R15b, Gong F20.1 "columns"): the board's optional columns. The deal's own column is always shown.
  * A tab stores the columns it HIDES, so a tab saved before a column existed still shows that column.
  */
-export const BOARD_COLUMNS = ["account", "amount", "close", "category", "lastCall", "nextCall", "contacts", "risk", "playbook", "aiFields", "todo"] as const;
+export const BOARD_COLUMNS = ["account", "amount", "close", "category", "lastCall", "nextCall", "contacts", "risk", "playbook", "aiFields", "trackers", "todo"] as const;
 export type BoardColumn = (typeof BOARD_COLUMNS)[number];
 export const COLUMN_WORDS: Record<BoardColumn, string> = {
-  account: "Account", amount: "Amount", close: "Close", category: "Forecast", lastCall: "Last call", nextCall: "Next call", contacts: "Contacts", risk: "Risk", playbook: "Playbook", aiFields: "AI fields", todo: "To do",
+  account: "Account", amount: "Amount", close: "Close", category: "Forecast", lastCall: "Last call", nextCall: "Next call", contacts: "Contacts", risk: "Risk", playbook: "Playbook", aiFields: "AI fields", trackers: "Trackers", todo: "To do",
 };
 /**
  * The columns shown, in board order: every column not hidden; the playbook column only when some deal has a playbook;
- * the AI fields (one column per field, drawn by the board) only when the company has set some up. Pure.
+ * the AI fields (one column per field, drawn by the board) only when the company has set some up; the trackers only
+ * when some deal had one heard. Pure.
  */
-export function visibleColumns(hide: readonly string[] | undefined, withPlaybook: boolean, withAiFields = false): BoardColumn[] {
+export function visibleColumns(hide: readonly string[] | undefined, withPlaybook: boolean, withAiFields = false, withTrackers = false): BoardColumn[] {
   const h = new Set(hide ?? []);
-  return BOARD_COLUMNS.filter((c) => !h.has(c) && (c !== "playbook" || withPlaybook) && (c !== "aiFields" || withAiFields));
+  return BOARD_COLUMNS.filter((c) => !h.has(c) && (c !== "playbook" || withPlaybook) && (c !== "aiFields" || withAiFields) && (c !== "trackers" || withTrackers));
 }
 
 export type BoardFilters = {
@@ -74,6 +80,8 @@ export type BoardFilters = {
   maxAmount?: number;
   /** 0470 (C-AI-09): one AI field and a filter key (aiFields.FILTER_KEY: never a customer's words). */
   aiField?: { id: string; value: string };
+  /** C-DEAL-14: a tracker's id; only deals where it was heard on a call this reader may open. */
+  tracker?: string;
   q?: string;
   /** R15b: the columns this tab hides (not a filter: no deal is left out because of it). */
   hide?: BoardColumn[];
@@ -154,6 +162,7 @@ export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, to
       if (f.maxAmount !== undefined && d.amount > f.maxAmount) return false;
     }
     if (f.aiField && !aiFieldMatches(d.aiFields?.[f.aiField.id], f.aiField.value)) return false;
+    if (f.tracker && !d.trackers?.includes(f.tracker)) return false;
     if (f.risk) {
       const level = dealRisk(d, today, limits).level;
       if (f.risk === "flagged" ? level === "ok" : level !== f.risk) return false;

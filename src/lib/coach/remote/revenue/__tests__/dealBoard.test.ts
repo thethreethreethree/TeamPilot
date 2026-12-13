@@ -111,3 +111,17 @@ describe("sortDeals (C-DEAL-03)", () => {
     expect(ids(deals)).toEqual(["a", "b", "c", "e"]);
   });
 });
+
+describe("trackers (C-DEAL-14)", () => {
+  const base = { repId: "r", name: "D", status: "open" as const, stageLabel: null, amount: 1, nextCallDate: null, lastCallAt: null, createdAt: "2026-12-01T00:00:00Z", nextTodo: null };
+  it("the filter keeps only deals where that tracker was heard; a deal not read yet is not a match", () => {
+    const ds = [{ ...base, id: "a", trackers: ["t1", "t2"] }, { ...base, id: "b", trackers: [] }, { ...base, id: "c" }];
+    expect(filterDeals(ds, { tracker: "t2" }, "2026-12-13").map((d) => d.id)).toEqual(["a"]);
+    expect(filterDeals(ds, {}, "2026-12-13").map((d) => d.id)).toEqual(["a", "b", "c"]);
+  });
+  it("the column shows only when some deal had one heard, and can be hidden", () => {
+    expect(visibleColumns([], false, false, false)).not.toContain("trackers");
+    expect(visibleColumns([], false, false, true)).toContain("trackers");
+    expect(visibleColumns(["trackers"], false, false, true)).not.toContain("trackers");
+  });
+});

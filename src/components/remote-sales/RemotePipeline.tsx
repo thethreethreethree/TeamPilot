@@ -323,7 +323,7 @@ export function RemotePipeline() {
               </section>
             )}
             {stagesFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s stage list; stages are grouped by name.</p>}
-            <DealBoard key={whose} deals={data.prospects} stages={stages} categories={dealCats.categories} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={openFromBoard} repName={whose !== "mine" ? nameOf : null} today={today()} status={tab} statusNonce={tileNonce} onStatusChange={(st) => { setBoardStatus(st); if (st) setTab(st); }} />
+            <DealBoard key={whose} whose={whose} deals={data.prospects} stages={stages} categories={dealCats.categories} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={openFromBoard} repName={whose !== "mine" ? nameOf : null} today={today()} status={tab} statusNonce={tileNonce} onStatusChange={(st) => { setBoardStatus(st); if (st) setTab(st); }} />
             {/* 0395: deals you co-own, read only — on the Board now that the List is folded into it. */}
             {whose === "mine" && (data.coOwned?.length ?? 0) > 0 && (
               <section aria-label="Deals you co-own" className="rounded-xl border border-dashed border-default p-2">

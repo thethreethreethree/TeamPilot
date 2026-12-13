@@ -43,6 +43,7 @@ export function DealBoard({
   statusNonce,
   onStatusChange,
   categories = DEFAULT_CATEGORY_LIST,
+  whose = "mine",
 }: {
   deals: BoardDeal[];
   stages: Stage[] | null;
@@ -59,6 +60,8 @@ export function DealBoard({
   onStatusChange?: (s: "open" | "won" | "lost" | undefined) => void;
   /** 0462: the company's forecast categories (the four bases when it has set none). */
   categories?: CategoryDef[];
+  /** C-DEAL-14: whose pipeline this is ("mine", a report's id, or "team"), for the trackers heard on its deals. */
+  whose?: string;
 }) {
   const [f, setF] = useState<BoardFilters>({ status: status ?? "open" });
   // Layout effects, not passive ones (2026-12-06): a passive report queued when the board first renders could run AFTER
@@ -117,7 +120,36 @@ export function DealBoard({
   useEffect(() => {
     void loadAiFields();
   }, []);
-  const withCells = useMemo(() => (aiFields.length ? deals.map((d) => ({ ...d, aiFields: aiCells[d.id] })) : deals), [deals, aiFields, aiCells]);
+  // C-DEAL-14: the trackers heard on each deal's calls (only calls this person may open; current transcripts). Read once
+  // per pipeline; a failed read says so and the board works without the column.
+  const [heard, setHeard] = useState<Record<string, string[]>>({});
+  const [trackerNames, setTrackerNames] = useState<Record<string, string>>({});
+  const [trackersFailed, setTrackersFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const r = await fetch(`/api/coach/remote/prospects/mentions?status=all${whose === "mine" ? "" : `&repId=${encodeURIComponent(whose)}`}`, { cache: "no-store" });
+        if (!r.ok) throw new Error(String(r.status));
+        const j = (await r.json()) as { heard?: Record<string, string[]>; names?: Record<string, string> };
+        if (!live) return;
+        setHeard(j.heard ?? {});
+        setTrackerNames(j.names ?? {});
+        setTrackersFailed(false);
+      } catch {
+        if (live) setTrackersFailed(true);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [whose]);
+  const trackerList = useMemo(() => Object.entries(trackerNames).sort((a, b) => a[1].localeCompare(b[1])), [trackerNames]);
+  const withTrackers = trackerList.length > 0;
+  const withCells = useMemo(
+    () => (aiFields.length || withTrackers ? deals.map((d) => ({ ...d, ...(aiFields.length ? { aiFields: aiCells[d.id] } : {}), ...(withTrackers ? { trackers: heard[d.id] ?? [] } : {}) })) : deals),
+    [deals, aiFields, aiCells, withTrackers, heard],
+  );
   const aiPicked = f.aiField ? aiFields.find((x) => x.id === f.aiField!.id) : undefined;
 
   const risk0 = useRiskLimits();
@@ -125,7 +157,7 @@ export function DealBoard({
   const shown = useMemo(() => sortDeals(filterDeals(withCells, f, today, risk0.limits, categories), f.sort), [withCells, f, today, risk0.limits, categories]);
   const catOf = (d: BoardDeal) => shownCategory(categories, d.forecastCategory ? { category: d.forecastCategory, label: d.forecastLabel } : null);
   const withPlaybook = deals.some((d) => d.playbook?.length);
-  const shownCols = visibleColumns(f.hide, withPlaybook, aiFields.length > 0);
+  const shownCols = visibleColumns(f.hide, withPlaybook, aiFields.length > 0, withTrackers);
   const on = (c: BoardColumn) => shownCols.includes(c);
   // The AI fields column is one column per field.
   const cols = 1 + shownCols.length + (on("aiFields") ? aiFields.length - 1 : 0);
@@ -240,6 +272,14 @@ export function DealBoard({
             )}
           </>
         )}
+        {/* C-DEAL-14: deals where a tracker was heard (by id, so a renamed tracker keeps the saved view). */}
+        {(withTrackers || f.tracker) && (
+          <select aria-label="Tracker heard" value={f.tracker ?? ""} onChange={(e) => set("tracker", e.currentTarget.value)} className={field}>
+            <option value="">Any tracker</option>
+            {trackerList.map(([id, name]) => <option key={id} value={id}>Heard: {name}</option>)}
+            {f.tracker && !trackerNames[f.tracker] && <option value={f.tracker}>(a tracker not heard on these deals)</option>}
+          </select>
+        )}
         {/* Revenue line 15: an amount range; a deal with no amount isn't in any range (the roll-up still counts them). */}
         <input aria-label="Amount at least" inputMode="numeric" value={f.minAmount ?? ""} onChange={(e) => setAmount("minAmount", e.currentTarget.value)} placeholder="Amount from" className={`${field} w-24`} />
         <input aria-label="Amount at most" inputMode="numeric" value={f.maxAmount ?? ""} onChange={(e) => setAmount("maxAmount", e.currentTarget.value)} placeholder="to" className={`${field} w-20`} />
@@ -258,7 +298,7 @@ export function DealBoard({
         <fieldset className="flex flex-wrap items-center gap-3 rounded-xl border border-default bg-surface p-2 text-xs">
           <legend className="sr-only">Columns shown</legend>
           <span className="text-[11px] text-muted">Show:</span>
-          {BOARD_COLUMNS.filter((c) => (c !== "playbook" || withPlaybook) && (c !== "aiFields" || aiFields.length > 0)).map((c) => (
+          {BOARD_COLUMNS.filter((c) => (c !== "playbook" || withPlaybook) && (c !== "aiFields" || aiFields.length > 0) && (c !== "trackers" || withTrackers)).map((c) => (
             <label key={c} className="inline-flex items-center gap-1 text-secondary">
               <input type="checkbox" checked={!(f.hide ?? []).includes(c)} onChange={() => toggleCol(c)} /> {COLUMN_WORDS[c]}
             </label>
@@ -323,6 +363,7 @@ export function DealBoard({
       {editPlaybook && canEditStages && <PlaybookPicker onSaved={() => { setEditPlaybook(false); onStagesSaved(); }} />}
       {editAiFields && canEditStages && <AiFieldsEditor onSaved={() => { setEditAiFields(false); void loadAiFields(); }} />}
       {aiFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the AI fields; the board is shown without them.</p>}
+      {trackersFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load which trackers were heard; the board is shown without them.</p>}
       {editLimits && canEditStages && <WarningLimitsEditor onSaved={() => { setEditLimits(false); window.location.reload(); }} />}
       {editCategories && canEditStages && <CategoriesEditor categories={categories} onSaved={() => { setEditCategories(false); window.dispatchEvent(new Event(CATEGORIES_CHANGED)); }} />}
       {editStages && canEditStages && <StagesEditor stages={stages} onSaved={() => { setEditStages(false); onStagesSaved(); }} />}
@@ -430,6 +471,16 @@ export function DealBoard({
                             </td>
                           );
                         })}
+                        {on("trackers") && (
+                          <td className="px-3 py-2">
+                            {d.trackers?.length ? (
+                              <span className="flex flex-wrap gap-1" title={d.trackers.map((t) => trackerNames[t] ?? "").join(", ")}>
+                                {d.trackers.slice(0, 3).map((t) => <span key={t} className="rounded-full border border-default px-1.5 text-[10px] text-primary">{trackerNames[t] ?? "Tracker"}</span>)}
+                                {d.trackers.length > 3 && <span className="text-[10px] text-muted">+{d.trackers.length - 3}</span>}
+                              </span>
+                            ) : <span className="text-muted">—</span>}
+                          </td>
+                        )}
                         {on("todo") && <td className="px-3 py-2 text-secondary">{d.nextTodo?.title ? `${d.nextTodo.title}${d.nextTodo.due ? ` (${short(d.nextTodo.due)})` : ""}` : "—"}</td>}
                       </tr>
                     );

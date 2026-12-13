@@ -30,6 +30,8 @@ const Filters = z.object({
   q: z.string().max(80).optional(),
   // 0470 (C-AI-09): one AI field and a filter key — never a customer's words (aiFields.FILTER_KEY).
   aiField: z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/), value: z.string().regex(FILTER_KEY) }).strict().optional(),
+  // C-DEAL-14: a tracker's id (a name never stored: a tracker can be renamed).
+  tracker: z.string().uuid().optional(),
   // R15b: the columns the tab hides (dealBoard.BOARD_COLUMNS); unknown names are refused, not stored.
   hide: z.array(z.enum(BOARD_COLUMNS)).max(BOARD_COLUMNS.length).optional(),
   // C-DEAL-03: the order inside each group.
