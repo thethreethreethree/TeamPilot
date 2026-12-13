@@ -829,6 +829,11 @@ export function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
         notes written under the old one stay on record.
       </p>
       <div className="flex flex-wrap gap-2">
+        {forType && byType[forType] && (
+          <button type="button" disabled={busy} onClick={() => void save({ key: "default" })} className="rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">
+            Use the default{fallback ? ` (${fallback.name})` : ""} for {DEAL_TYPE_WORD[forType]} deals
+          </button>
+        )}
         {Object.entries(builtIns).map(([key, b]) => (
           <button key={key} type="button" disabled={busy || current?.key === key} onClick={() => void save({ key })} className="rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50" title={b.elements.map((e) => `${e.letter} — ${e.name}`).join("\n")}>
             {current?.key === key ? `${b.name} (in use)` : `Use ${b.name}`}

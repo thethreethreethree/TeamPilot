@@ -2243,6 +2243,38 @@ async function run() {
     })
   );
 
+  // C-ENAB-50 follow-up (0512): a deal type can go back to the company default — a new 'default' row, never a delete.
+  // Only a type may; it holds no elements; the set view then drops that type so the deal reads the default.
+  results.push(
+    await claim(c, "0512: a deal type goes back to the default by a new row; the set view drops it; only a type may", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000512${n}`;
+      const [C, MGR] = ["c1", "a1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0512 Co')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${MGR}','${C}','Member','admin','active')`);
+      const refused = async (sql) => {
+        await c.query("savepoint q");
+        try { await c.query(sql); await c.query("release savepoint q"); return false; } catch { await c.query("rollback to savepoint q"); return true; }
+      };
+      const el = `'[{"letter":"B","name":"Budget","question":"Money?"}]'`;
+      const pb = (key, els, type) => `insert into deal_playbooks (company_id, key, name, elements, actor_id, deal_type) values ('${C}','${key}','${key}',${els},'${MGR}',${type === null ? "null" : `'${type}'`})`;
+      must(!(await refused(pb("bant", el, null))), "a default was refused");
+      must(!(await refused(pb("spiced", el, "renewal"))), "a renewal playbook was refused");
+      must(await refused(pb("default", "'[]'", null)), "the default was allowed to point at itself");
+      must(await refused(pb("default", el, "renewal")), "a back-to-default row carried elements");
+      must(await refused(pb("bant", "'[]'", "upsell")), "a real playbook with no elements was accepted");
+      const types = async () => (await c.query(`select coalesce(deal_type, '-') t from deal_playbooks_current where company_id = '${C}' order by 1`)).rows.map((r) => r.t).join(",");
+      must((await types()) === "-,renewal", `before: ${await types()}`);
+      must(!(await refused(pb("default", "'[]'", "renewal"))), "going back to the default was refused");
+      must((await types()) === "-", `after going back the set view still had: ${await types()}`);
+      must(!(await refused(pb("meddicc", el, "renewal"))), "a new renewal playbook after going back was refused");
+      must((await types()) === "-,renewal", `a new renewal playbook didn't take: ${await types()}`);
+      must((await c.query(`select key from deal_playbook_current where company_id = '${C}'`)).rows[0]?.key === "bant", "the default view changed");
+      await c.query(`set local session_replication_role = origin`);
+    })
+  );
+
   // C-ENAB-50: a playbook per deal type (0511). The type is one of the fixed list; the default view never returns a
   // type's playbook; the set view gives the latest row per (company, type); both read through RLS (another company sees none).
   results.push(

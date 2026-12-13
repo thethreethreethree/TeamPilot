@@ -66,4 +66,10 @@ describe("POST", () => {
     st.insertError = { code: "42501", message: "rls" };
     expect((await post({ key: "bant", dealType: "renewal" })).status).toBe(403);
   });
+  it("a deal type can go back to the default (0512): a new row with no elements; the default itself can't", async () => {
+    expect((await post({ key: "default", dealType: "renewal" })).status).toBe(200);
+    expect(st.inserts[0]).toMatchObject({ key: "default", deal_type: "renewal", elements: [] });
+    expect((await post({ key: "default" })).status).toBe(400);
+    expect(st.inserts).toHaveLength(1);
+  });
 });

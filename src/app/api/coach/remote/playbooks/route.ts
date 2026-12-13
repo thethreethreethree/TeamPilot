@@ -16,12 +16,14 @@ import { DEAL_TYPES } from "@/lib/coach/remote/revenue/dealType";
  *   POST { key: "meddicc" | "bant" | "spiced" } or { key: "custom", name, elements }, optionally with dealType → the
  *        company's default, or that deal type's playbook, from now on.
  *        An admin or Sales Coach manager: 0373's insert policy is the gate; its CHECK (rss_valid_playbook) the rule.
+ *   POST { key: "default", dealType } → that deal type uses the company default again (0512; a new row, never a delete).
  */
 // 0511: dealType sets that type's playbook; absent, the company default (as before).
 const DealTypeZ = z.enum(DEAL_TYPES).optional();
 const Body = z.discriminatedUnion("key", [
   z.object({ key: z.enum(["meddicc", "bant", "spiced"]), dealType: DealTypeZ }),
   z.object({ key: z.literal("custom"), name: z.string().trim().min(1).max(40), elements: z.array(z.unknown()).min(1).max(10), dealType: DealTypeZ }),
+  z.object({ key: z.literal("default"), dealType: z.enum(DEAL_TYPES) }),
 ]);
 
 export async function GET(req: NextRequest) {
@@ -50,7 +52,10 @@ export async function POST(req: NextRequest) {
   if (body instanceof NextResponse) return body;
   let name: string;
   let elements: unknown;
-  if (body.key === "custom") {
+  if (body.key === "default") {
+    name = "Company default";
+    elements = [];
+  } else if (body.key === "custom") {
     const parsed = parseElements(body.elements);
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
     name = body.name;

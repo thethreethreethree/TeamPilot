@@ -51,4 +51,17 @@ describe("PlaybookPicker by deal type", () => {
     await waitFor(() => expect(posts[1]).toEqual({ key: "bant", dealType: "upsell" }));
     expect(saved).toHaveBeenCalledTimes(2);
   });
+  it("a type with its own playbook can go back to the default; the default and a type without one can't", async () => {
+    const posts: unknown[] = [];
+    stub(posts);
+    render(<PlaybookPicker onSaved={() => {}} />);
+    await screen.findByText(/Now: BANT/);
+    expect(screen.queryByText(/Use the default/)).toBeNull();
+    const pick = screen.getByLabelText("Playbook for");
+    fireEvent.change(pick, { target: { value: "upsell" } });
+    expect(screen.queryByText(/Use the default/)).toBeNull();
+    fireEvent.change(pick, { target: { value: "renewal" } });
+    fireEvent.click(screen.getByText(/Use the default \(BANT\) for .* deals/));
+    await waitFor(() => expect(posts).toEqual([{ key: "default", dealType: "renewal" }]));
+  });
 });
