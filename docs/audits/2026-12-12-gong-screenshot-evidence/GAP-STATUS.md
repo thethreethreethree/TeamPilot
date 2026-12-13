@@ -501,3 +501,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ENAB-41 peer coaching: teammates comment on a library call they may play (approved clips for Online Sales), append-only, erased with the call | MISSING | BUILT (time-stamped comments on a moment of the call are not built) | cb07004 |
 | C-ENAB-41 correction: the row above gave the original status as MISSING; gap-status.json records PARTIAL (comment route was managers only). Current status unchanged | PARTIAL | BUILT | cb07004 |
 | C-CI-64 talking speed: words per minute on the call page (with own average and team norms), in Team call stats, its CSV and the public stats read | PARTIAL | BUILT (calls stored before 0502 show a dash) | 6bf6be8 |
+| C-CI-52 track similar concept: each Theme Spotter theme says how many open deals it came up on, of the open deals behind the calls, before it is tracked | PARTIAL | BUILT | 17b974a |
