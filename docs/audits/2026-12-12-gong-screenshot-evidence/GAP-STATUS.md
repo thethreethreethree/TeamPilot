@@ -544,3 +544,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ACCT-18 Contact notes: a contact page has shared notes (SubjectNotes, subject contact), and a customer erasure blanks a note that names them | MISSING | BUILT earlier (0464) | f7c0ad5a5 |
 | C-DEAL-57 Alerts combining conversation and CRM events: any agent trigger can be limited to deals at chosen stages (migration 0506) | PARTIAL | BUILT (stage condition; no email events) | fe74e984d |
 | C-AI-29 Add context to an Assistant prompt: any Ask box takes your own notes (typed, pasted or a text file, up to 8000 characters) for the question, cited as your notes, not saved | PARTIAL | BUILT (notes and text files; no binary files) | a8d3f05d0 |
+| C-ENG-47 Engage seller workspace with built-in AI Assistant: each step card asks Ask Coach about its deal (calls, record, notes, team agents) without leaving Engage | PARTIAL | BUILT (per-deal Ask in each step) | 49034d630 |
