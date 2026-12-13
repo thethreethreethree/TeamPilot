@@ -55,6 +55,23 @@ describe("dealRisk", () => {
     expect(dealRisk(p({ signals: sig([]) }), TODAY).reasons).not.toContain("unhandled_objection");
     expect(dealRisk(p({ signals: sig() }), TODAY).reasons).not.toContain("unhandled_objection");
   });
+  it("champion quiet (0499, C-DEAL-60): calls continue but no champion on one in 21+ days; every guard holds", () => {
+    const sig = (contacts: Array<{ lastOnCall: string | null; role?: string | null }>) => ({ signals: { lastTwoWayAt: "2026-11-20T15:00:00Z", pricingMentioned: true, stageEnteredAt: null, contacts: contacts.map((c) => ({ rank: "manager" as const, ...c })) } });
+    // Champion last on a call 2026-10-20 (34 days); the deal's last call was 3 days ago.
+    expect(dealRisk(p(sig([{ role: "champion", lastOnCall: "2026-10-20T10:00:00Z" }])), TODAY).reasons).toContain("champion_quiet");
+    // Never on a call at all, on a deal with recent calls.
+    expect(dealRisk(p(sig([{ role: "champion", lastOnCall: null }])), TODAY).reasons).toContain("champion_quiet");
+    // On a call within 21 days → fine; one of two champions active is enough.
+    expect(dealRisk(p(sig([{ role: "champion", lastOnCall: "2026-11-20T15:00:00Z" }])), TODAY).reasons).not.toContain("champion_quiet");
+    expect(dealRisk(p(sig([{ role: "champion", lastOnCall: null }, { role: "champion", lastOnCall: "2026-11-20T15:00:00Z" }])), TODAY).reasons).not.toContain("champion_quiet");
+    // No champion, or roles not read (before 0499) → never raised.
+    expect(dealRisk(p(sig([{ role: "decision_maker", lastOnCall: null }])), TODAY).reasons).not.toContain("champion_quiet");
+    expect(dealRisk(p(sig([{ lastOnCall: null }])), TODAY).reasons).not.toContain("champion_quiet");
+    // No call on the deal in 21+ days → gone_quiet says it; champion_quiet doesn't pile on.
+    expect(dealRisk(p({ ...sig([{ role: "champion", lastOnCall: null }]), lastCallAt: "2026-10-25T00:00:00Z" }), TODAY).reasons).not.toContain("champion_quiet");
+    // A deal younger than 21 days: the champion hasn't had time.
+    expect(dealRisk(p({ ...sig([{ role: "champion", lastOnCall: null }]), createdAt: "2026-11-10T00:00:00Z" }), TODAY).reasons).not.toContain("champion_quiet");
+  });
   it("competitor mentioned (0461, C-DEAL-21): named on a call within 30 days; older, none, or not read raises nothing", () => {
     const sig = (competitors?: Array<{ name: string; at: string }>) => ({ signals: { lastTwoWayAt: "2026-11-20T15:00:00Z", pricingMentioned: true, stageEnteredAt: null, contacts: [{ rank: "vp" as const, lastOnCall: "2026-11-20T15:00:00Z" }, { rank: "manager" as const, lastOnCall: null }], ...(competitors ? { competitors } : {}) } });
     expect(dealRisk(p(sig([{ name: "Acme Rival", at: "2026-11-10T10:00:00Z" }])), TODAY).reasons).toEqual(["competitor_mentioned"]);

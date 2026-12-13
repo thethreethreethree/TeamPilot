@@ -933,6 +933,7 @@ async function run() {
       must(!(await refused(snap("competitor_mentioned,close_before_next_call", "2026-12-06"))), "a snapshot with the new warnings was refused");
       must(!(await refused(snap("no_todo", "2026-12-08"))), "0494: a snapshot with no_todo was refused");
       must(!(await refused(snap("unhandled_objection", "2026-12-09"))), "0496: a snapshot with unhandled_objection was refused");
+      must(!(await refused(snap("champion_quiet", "2026-12-10"))), "0499: a snapshot with champion_quiet was refused");
       must(await refused(snap("made_up_warning", "2026-12-07")), "a snapshot with an unknown warning was accepted");
     })
   );

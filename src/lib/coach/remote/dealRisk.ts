@@ -18,6 +18,8 @@ export type RiskReason =
   | "competitor_mentioned" | "close_before_next_call"
   // 0496 (gap C-DEAL-24; Gong "unaddressed objections"): an objection the rep didn't handle on a recent deal call.
   | "unhandled_objection"
+  // 0499 (gap C-DEAL-60; Gong "champion health"): the deal is being worked, but its champion hasn't been on a call lately.
+  | "champion_quiet"
   | "no_amount"
   // 0494 (gap C-DEAL-29; Gong "no action items"): an open deal with no open to-do. A data gap like no_amount.
   | "no_todo";
@@ -40,6 +42,8 @@ export const CLOSE_WINDOW_DAYS = 30; // "no power" and "no pricing" look at deal
 export const COMPETITOR_DAYS = 30;
 /** 0496: an objection not handled on a deal call within this many days is a warning. Same window as competitors. */
 export const OBJECTION_DAYS = 30;
+/** 0499: a champion off every call for this long, while the deal still has calls, is a warning. */
+export const CHAMPION_DAYS = 21;
 
 /**
  * A company's warning limits (R4, 0407; Gong F20.5): each is a company setting, these constants the defaults when it
@@ -79,6 +83,7 @@ export function riskWords(l: RiskLimits = DEFAULT_RISK_LIMITS): Record<RiskReaso
     competitor_mentioned: `A competitor came up on a call in the last ${COMPETITOR_DAYS} days`,
     close_before_next_call: "Close date is before the next booked call",
     unhandled_objection: `An objection went unanswered on a call in the last ${OBJECTION_DAYS} days`,
+    champion_quiet: `Your champion hasn't been on a call in ${CHAMPION_DAYS}+ days`,
     no_amount: "No deal amount",
     no_todo: "No open to-do",
   };
@@ -102,6 +107,7 @@ export const RISK_FIX: Record<RiskReason, string> = {
   competitor_mentioned: "Ask what they like about the other option, and show where you differ on what matters to them.",
   close_before_next_call: "Move the close date to after the next call, or bring the call forward.",
   unhandled_objection: "Open the call, hear the objection, and answer it on the next call or in writing.",
+  champion_quiet: "Call your champion before the next meeting: ask what changed, and bring them to it.",
   no_amount: "Add the amount so the forecast counts this deal.",
   no_todo: "Write down the next thing you'll do for this deal, with a date.",
 };
@@ -132,7 +138,7 @@ type P = {
     lastTwoWayAt: string | null;
     pricingMentioned: boolean;
     stageEnteredAt: string | null;
-    contacts: Array<{ rank: "c_level" | "vp" | "director" | "manager" | "individual" | "unknown"; lastOnCall: string | null }>;
+    contacts: Array<{ rank: "c_level" | "vp" | "director" | "manager" | "individual" | "unknown"; lastOnCall: string | null; role?: string | null }>;
     /** 0461: competitors named on the deal's calls, each with the last call it was named on. Undefined = not read. */
     competitors?: Array<{ name: string; at: string }>;
     /** 0496: objections not handled on the deal's calls (the tracker's counted rows), each with its call's start. Undefined = not read. */
@@ -194,6 +200,16 @@ export function dealRisk(p: P, today: string, limits: RiskLimits = DEFAULT_RISK_
     if (p.stallDays && sig.stageEnteredAt && daysSince(sig.stageEnteredAt) > p.stallDays) reasons.push("stalled");
     if (sig.competitors?.some((c) => daysSince(c.at) <= COMPETITOR_DAYS)) reasons.push("competitor_mentioned");
     if (sig.objections?.some((o) => daysSince(o.at) <= OBJECTION_DAYS)) reasons.push("unhandled_objection");
+    // 0499 (Gong champion health): calls keep happening, but no contact marked champion has been on one in CHAMPION_DAYS.
+    // Needs a champion (no role read = never raised), a call within the window (a deal with no recent calls is
+    // gone_quiet, not this), and a deal older than the window (a new deal's champion hasn't had time).
+    const champions = sig.contacts.filter((c) => c.role === "champion");
+    if (
+      champions.length > 0 &&
+      p.lastCallAt && daysSince(p.lastCallAt) <= CHAMPION_DAYS &&
+      daysSince(p.createdAt) > CHAMPION_DAYS &&
+      champions.every((c) => !c.lastOnCall || daysSince(c.lastOnCall) > CHAMPION_DAYS)
+    ) reasons.push("champion_quiet");
   }
   const serious = reasons.length;
   if (p.amount === null) reasons.push("no_amount");
