@@ -451,3 +451,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-DEAL-70 hidden detractor flagging: on request the coach reads a deal newest calls, checks the rep guess first, and names customer-side people who pushed back, with cited moments and whether they are on the contact list | MISSING | BUILT | b0c9dc398 |
 | C-CI-110 conversation power dynamics: the call page says who led, from who asked more questions, spoke more and held the longest turn (two of three decide) | MISSING | BUILT | 25838ee3d |
 | C-FCST-26 forecast heat map of the team | attainment numbers, past quarters only, unshaded | BUILT | c106ec08f |
+| C-DASH-16 activity by account tier: calls, emails or messages and meetings over 90 days per account, by tier derived from deal value (thirds; no value is Tier 3) | MISSING | BUILT | feefda302 |
