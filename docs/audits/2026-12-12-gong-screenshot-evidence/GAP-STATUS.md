@@ -531,3 +531,8 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-AI-35 Portfolio Ask with account filters: the Accounts Ask reads only the accounts the renewal due, won value and churned filters leave on screen | PARTIAL | BUILT (account filters; no industry segment in the model) | 416260a92 |
 | C-AI-61 Copy AI answer: call, deal, account, search, library, contact, pipeline and accounts Ask answers have Copy, with citations as call times or names | PARTIAL | BUILT | 204be772f |
 | C-AI-40 Ask Anything time window: deal and account Ask offer Calls from all time, 30 days, 90 days or 12 months | PARTIAL | BUILT (scope stays fixed by where you ask) | 204be772f |
+| C-AI-51 Prompt library messaging and business cases: business case in the customer words (refuses to estimate) and three follow-up touches | PARTIAL | BUILT | 65e928bf8 |
+| C-AI-52 Prompt library meetings and execution: mutual action plan prompt | PARTIAL | BUILT | 65e928bf8 |
+| C-AI-56 Prompt library revenue operations: records to fix and close dates to move, in a Clean-up group | PARTIAL | BUILT | 65e928bf8 |
+| C-AI-57 Prompt library customer and market intelligence: the customer words for the problem, and what customers keep raising | PARTIAL | BUILT | 65e928bf8 |
+| C-AI-58 Prompt library custom prompt guidance: a writing-your-own line in our words | PARTIAL | BUILT (own guidance, not the CLEAR acronym) | 65e928bf8 |
