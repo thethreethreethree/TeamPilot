@@ -51,6 +51,9 @@ describe("GET prospects/changes", () => {
     // C-FCST-15: the same weeks by category (the fixture's deal has no amount, so every part is 0).
     expect(j.trendByCategory.map((t: { at: string }) => t.at)).toEqual(j.trend.map((t: { at: string }) => t.at));
     expect(j.trendByCategory[0]).toMatchObject({ commit: 0, best_case: 0, pipeline: 0, omitted: 0, none: 0 });
+    // C-DASH-21: the same weeks' pipeline created.
+    expect(j.created.map((t: { at: string }) => t.at)).toEqual(j.trend.map((t: { at: string }) => t.at));
+    expect(j.created.every((t: { created: number }) => Number.isInteger(t.created))).toBe(true);
   });
   it("a bad period is refused; a failed read is a 500", async () => {
     expect((await GET(get("from=x&to=y"))).status).toBe(400);

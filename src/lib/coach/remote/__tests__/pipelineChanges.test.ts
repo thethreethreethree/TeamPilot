@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { categoryValueAt, openValueAt, pipelineChanges, stageFunnel, summarize, type ProspectEvent } from "../pipelineChanges";
+import { categoryValueAt, createdByWeek, openValueAt, pipelineChanges, stageFunnel, summarize, type ProspectEvent } from "../pipelineChanges";
 
 let n = 0;
 const ev = (prospectId: string, at: string, kind: string, value: Record<string, unknown>): ProspectEvent => ({ prospectId, kind, value, at, id: ++n });
@@ -74,6 +74,21 @@ describe("openValueAt and stageFunnel", () => {
     expect(w.map((x) => [x.none, x.pipeline, x.commit, x.best_case, x.omitted])).toEqual([[100, 0, 0, 0, 0], [0, 100, 0, 0, 0], [50, 0, 100, 0, 0], [50, 0, 0, 0, 0]]);
     const open = openValueAt(evs, ends);
     w.forEach((x, i) => expect(x.none + x.pipeline + x.commit + x.best_case + x.omitted).toBe(open[i]!.value));
+  });
+  it("C-DASH-21: pipeline created per week — deals added in each week, their value at its end; added-and-closed still counts", () => {
+    const evs = [
+      ev("a", "2026-11-03T10:00:00Z", "stage", { status: "open" }),
+      ev("a", "2026-11-03T10:00:01Z", "amount", { amount: 100 }),
+      ev("b", "2026-11-10T10:00:00Z", "stage", { status: "open" }),
+      ev("b", "2026-11-12T10:00:00Z", "amount", { amount: 300 }),
+      ev("b", "2026-11-20T10:00:00Z", "amount", { amount: 999 }),
+      ev("c", "2026-11-11T10:00:00Z", "stage", { status: "open" }),
+      ev("c", "2026-11-12T10:00:00Z", "stage", { status: "won" }),
+      ev("d", "2026-11-18T10:00:00Z", "stage", { status: "open" }),
+    ];
+    const w = createdByWeek(evs, ["2026-11-09T00:00:00Z", "2026-11-16T00:00:00Z", "2026-11-23T00:00:00Z"]);
+    expect(w.map((x) => [x.created, x.value, x.unpriced])).toEqual([[1, 100, 0], [2, 300, 1], [1, 0, 1]]);
+    expect(createdByWeek([], ["2026-11-23T00:00:00Z"])).toEqual([{ at: "2026-11-23T00:00:00Z", created: 0, value: 0, unpriced: 0 }]);
   });
   it("the funnel counts open deals per stage name, spelling-insensitive", () => {
     expect(stageFunnel([

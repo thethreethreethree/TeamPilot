@@ -196,6 +196,24 @@ describe("the pipeline", () => {
     expect(legend.textContent).toContain("Commit $2,000");
     expect(legend.textContent).toContain("Best case $0");
   });
+  it("C-DASH-21: the changes card shows pipeline created week by week; no deal added shows nothing", async () => {
+    respond({
+      "/api/coach/remote/prospects/changes": {
+        summary: { new: 0, newValue: 0, won: 0, wonValue: 0, lost: 0, lostValue: 0, moved: 0, slipped: 0 },
+        changes: [],
+        trend: [{ at: "2026-11-16T00:00:00Z", open: 1, value: 1000, unpriced: 0 }, { at: "2026-11-23T00:00:00Z", open: 2, value: 3000, unpriced: 0 }],
+        created: [{ at: "2026-11-16T00:00:00Z", created: 1, value: 1000, unpriced: 0 }, { at: "2026-11-23T00:00:00Z", created: 2, value: 2000, unpriced: 1 }],
+      },
+      "/api/coach/remote/prospects": MINE,
+    });
+    render(<RemotePipeline />);
+    await screen.findByText("Pat Prospect");
+    fireEvent.click(screen.getByRole("button", { name: "Forecast" }));
+    const bars = await screen.findByRole("list", { name: "Pipeline created by week" });
+    const labels = within(bars).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"));
+    expect(labels[1]).toMatch(/2 added, \$2,000, 1 with no amount/);
+    expect(screen.getByText(/Pipeline created, week by week: 3 deals, \$3,000 over 2 weeks/)).toBeTruthy();
+  });
   it("C-FCST-14: the changes card draws the week's value waterfall, each step with its amount in words", async () => {
     respond({
       "/api/coach/remote/prospects/changes": {

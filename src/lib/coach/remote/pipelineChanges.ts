@@ -151,6 +151,30 @@ export function categoryValueAt(events: ProspectEvent[], ends: string[]): Catego
   });
 }
 
+/**
+ * Pipeline created per week (Gong gap C-DASH-21 "pipeline generation"): for each week ending at `ends[i]` (the week is
+ * the 7 days before it), the deals whose first event falls inside it — the day they were added — and their value as of
+ * the week's end (the same replay as openValueAt; a deal added with no amount yet is counted as unpriced). A deal added
+ * and closed in the same week still counts: it was pipeline created. Pure.
+ */
+export type CreatedWeek = { at: string; created: number; value: number; unpriced: number };
+export function createdByWeek(events: ProspectEvent[], ends: string[]): CreatedWeek[] {
+  const byProspect = byProspectOf(events);
+  return ends.map((end) => {
+    const start = new Date(Date.parse(end) - 7 * 86_400_000).toISOString();
+    const w: CreatedWeek = { at: end, created: 0, value: 0, unpriced: 0 };
+    for (const list of byProspect.values()) {
+      const first = list[0];
+      if (!first || first.at < start || first.at >= end) continue;
+      w.created++;
+      const { amount } = stateAt(list, end);
+      if (amount === null) w.unpriced++;
+      else w.value += amount;
+    }
+    return w;
+  });
+}
+
 /** Open deals per stage name (the funnel), most first; no stage name counted as "No stage". */
 export function stageFunnel(prospects: Array<{ status: string; stageLabel: string | null; amount: number | null }>): Array<{ stage: string; count: number; value: number }> {
   const by = new Map<string, { stage: string; count: number; value: number }>();

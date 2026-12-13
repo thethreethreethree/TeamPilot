@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { listProspects } from "@/lib/coach/remote/prospects";
-import { categoryValueAt, openValueAt, pipelineChanges, summarize, valueWaterfall } from "@/lib/coach/remote/pipelineChanges";
+import { categoryValueAt, createdByWeek, openValueAt, pipelineChanges, summarize, valueWaterfall } from "@/lib/coach/remote/pipelineChanges";
 import { loadProspectEvents } from "@/lib/coach/remote/prospectEvents";
 
 /**
@@ -44,7 +44,9 @@ export async function GET(req: NextRequest) {
   const trend = weeks >= 2 ? openValueAt(events, ends) : undefined;
   // C-FCST-15: the same weeks split by the forecast category each deal held then.
   const trendByCategory = weeks >= 2 ? categoryValueAt(events, ends) : undefined;
+  // C-DASH-21: the deals added in each of those weeks, and their value as of the week's end.
+  const created = weeks >= 2 ? createdByWeek(events, ends) : undefined;
   // C-FCST-14: the period's open value, start to end, step by step (valueWaterfall; its ends are openValueAt's).
   const waterfall = valueWaterfall(events, new Date(from).toISOString(), new Date(to).toISOString());
-  return NextResponse.json({ summary: summarize(changes), changes: changes.map((c) => ({ ...c, name: nameOf.get(c.prospectId) ?? null })), waterfall, ...(trend ? { trend, trendByCategory } : {}) });
+  return NextResponse.json({ summary: summarize(changes), changes: changes.map((c) => ({ ...c, name: nameOf.get(c.prospectId) ?? null })), waterfall, ...(trend ? { trend, trendByCategory, created } : {}) });
 }

@@ -44,7 +44,7 @@ import { useDealCategories } from "@/lib/hooks/useDealCategories";
 import { dealVelocity, type Velocity } from "@/lib/coach/remote/revenue/dealVelocity";
 import { buyingSignals, buyingSignalWords, type BuyingSignal } from "@/lib/coach/remote/revenue/buyingSignals";
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, shownCategory, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
-import { stageFunnel, type CategoryWeek, type Waterfall } from "@/lib/coach/remote/pipelineChanges";
+import { stageFunnel, type CategoryWeek, type CreatedWeek, type Waterfall } from "@/lib/coach/remote/pipelineChanges";
 
 /**
  * Remote Sales → Pipeline (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303) — ELOSTATE's own simple CRM, so a rep does
@@ -1456,7 +1456,7 @@ type ChangeRow = { kind: string; prospectId: string; at: string; name: string | 
 const CHANGE_WORDS: Record<string, string> = { new: "New deal", won: "Won", lost: "Lost", stage: "Moved", amount: "Amount", close_slipped: "Close date pushed out", close_pulled_in: "Close date pulled in" };
 function PipelineChanges({ whose, onOpen }: { whose: string; onOpen: (id: string) => void }) {
   const [week, setWeek] = useState<0 | 1>(0);
-  const [res, setRes] = useState<{ summary: { new: number; newValue: number; won: number; wonValue: number; lost: number; lostValue: number; moved: number; slipped: number }; changes: ChangeRow[]; trend?: Array<{ at: string; open: number; value: number; unpriced: number }>; trendByCategory?: CategoryWeek[]; waterfall?: Waterfall } | null>(null);
+  const [res, setRes] = useState<{ summary: { new: number; newValue: number; won: number; wonValue: number; lost: number; lostValue: number; moved: number; slipped: number }; changes: ChangeRow[]; trend?: Array<{ at: string; open: number; value: number; unpriced: number }>; trendByCategory?: CategoryWeek[]; created?: CreatedWeek[]; waterfall?: Waterfall } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
@@ -1504,12 +1504,14 @@ function PipelineChanges({ whose, onOpen }: { whose: string; onOpen: (id: string
         <>
           <TrendStrip trend={res.trend} />
           <CategoryWeeks weeks={res.trendByCategory} />
+          <CreatedWeeks weeks={res.created} />
           <p className="mt-2 text-xs text-secondary">No changes {week === 0 ? "so far this week" : "last week"}.</p>
         </>
       ) : (
         <>
           <TrendStrip trend={res.trend} />
           <CategoryWeeks weeks={res.trendByCategory} />
+          <CreatedWeeks weeks={res.created} />
           <ValueWaterfall w={res.waterfall} week={week} />
           <p className="mt-1 text-[11px] text-secondary">
             {res.summary.new} new ({money(res.summary.newValue)}) · {res.summary.won} won ({money(res.summary.wonValue)}) · {res.summary.lost} lost ({money(res.summary.lostValue)}) · {res.summary.moved} moved · {res.summary.slipped} close dates pushed out
@@ -1646,6 +1648,25 @@ function CategoryWeeks({ weeks }: { weeks?: CategoryWeek[] }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** C-DASH-21: pipeline created, week by week — the deals added each week and their value now-as-of that week's end. */
+function CreatedWeeks({ weeks }: { weeks?: CreatedWeek[] }) {
+  if (!weeks || weeks.length < 2 || weeks.every((w) => w.created === 0)) return null;
+  const max = Math.max(1, ...weeks.map((w) => w.value));
+  const total = weeks.reduce((t, w) => ({ n: t.n + w.created, v: t.v + w.value }), { n: 0, v: 0 });
+  return (
+    <div className="mt-3">
+      <p className="text-[11px] text-secondary">Pipeline created, week by week: {total.n} deal{total.n === 1 ? "" : "s"}, {money(total.v)} over {weeks.length} weeks</p>
+      <ol aria-label="Pipeline created by week" className="mt-1 flex h-12 items-end gap-1">
+        {weeks.map((w) => (
+          <li key={w.at} aria-label={`Week ending ${shortDate(w.at)}: ${w.created} added, ${money(w.value)}${w.unpriced ? `, ${w.unpriced} with no amount` : ""}`} className="flex h-full flex-1 flex-col-reverse">
+            {w.value > 0 ? <span className="bg-emerald-500/60" style={{ height: `${(w.value / max) * 100}%` }} aria-hidden /> : w.created > 0 ? <span className="h-0.5 bg-emerald-500/60" aria-hidden /> : null}
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
