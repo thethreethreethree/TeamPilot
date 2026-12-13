@@ -4,7 +4,7 @@ import { withTeam } from "@/lib/coach/remote/teamQuery";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BarChart3, Loader2 } from "lucide-react";
-import { gapTo, type Averages, type RepStats, type StatKey, type WeekStats } from "@/lib/coach/remote/teamStats";
+import { gapTo, teamStatsCsv, type Averages, type RepStats, type StatKey, type WeekStats } from "@/lib/coach/remote/teamStats";
 
 /**
  * Remote Sales → Coaching → Team call stats (2026-11-25; ledger F10.9). For managers: the interaction stats every call
@@ -130,6 +130,11 @@ export function TeamCallStats({ team }: { team?: string } = {}) {
           <option value="top">Compare with: top performers</option>
           <option value="picked">Compare with: reps I pick</option>
         </select>
+        {state === "ok" && data && data.reps.length > 0 && (
+          <button type="button" onClick={() => downloadCsv(teamStatsCsv(data), `team-call-stats-${data.days}d.csv`)} className="rounded-lg border border-default px-2.5 py-1 text-xs text-secondary hover:text-primary">
+            Download CSV
+          </button>
+        )}
         <div role="group" aria-label="Period" className="inline-flex overflow-hidden rounded-lg border border-default">
           {([7, 30, 90] as const).map((d) => (
             <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} className={`px-2.5 py-1 text-xs ${days === d ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>
@@ -269,4 +274,14 @@ function WeekByWeek({ data, trendOf, setTrendOf }: { data: Resp; trendOf: string
       )}
     </details>
   );
+}
+
+/** C-CI-71: hand the browser a CSV file. */
+function downloadCsv(csv: string, name: string) {
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
 }

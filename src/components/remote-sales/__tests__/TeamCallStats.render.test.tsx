@@ -71,3 +71,18 @@ describe("TeamCallStats — week by week (C-CI-73)", () => {
     expect(table().textContent).not.toContain("50%");
   });
 });
+
+describe("TeamCallStats — CSV (C-CI-71)", () => {
+  it("Download CSV hands over a file named for the period", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => json({ days: 30, team: A({ calls: 1 }), reps: [{ repId: "a", name: "Ana", ...A({ calls: 1 }) }] })));
+    const made: Blob[] = [];
+    vi.stubGlobal("URL", Object.assign(Object.create(URL), { createObjectURL: (b: Blob) => (made.push(b), "blob:x"), revokeObjectURL: () => {} }));
+    const names: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+    render(<TeamCallStats />);
+    fireEvent.click(await screen.findByRole("button", { name: "Download CSV" }));
+    expect(names).toEqual(["team-call-stats-30d.csv"]);
+    expect(await made[0]!.text()).toContain("Ana,whole period,1");
+    click.mockRestore();
+  });
+});

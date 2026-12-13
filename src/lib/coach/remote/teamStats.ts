@@ -1,3 +1,5 @@
+import { toCsv } from "@/lib/export/toCsv";
+
 /**
  * Team call stats (2026-11-25; Gong ledger F10.9 "Team page controls": a team-level stats page with a period). Per rep
  * over a window of their phone/video calls: how many calls, and the average of each interaction stat (0277), counting
@@ -96,4 +98,30 @@ export function weeklyCallStats(rows: Array<StatRow & { startedAt: string }>, si
     out.push({ week: w, ...average(byWeek.get(w) ?? []) });
   }
   return out;
+}
+
+/**
+ * C-CI-71 (Gong "stats export"): what Team call stats shows, as CSV — the period rows (team, benchmark when on, each
+ * rep), then each one's weeks. Plain units a spreadsheet can sum: talk ratio in percent, times in seconds. A stat that
+ * couldn't be measured is an empty cell, never 0. Cells go through toCsv (formula-safe). Pure.
+ */
+export function teamStatsCsv(d: { reps: RepStats[]; team: Averages; benchmark?: Averages | null; weeks?: WeekStats[]; repWeeks?: Record<string, WeekStats[]> }): string {
+  const round = (x: number | null, k = 1) => (x == null ? null : Math.round(x * k * 10) / 10);
+  const line = (who: string, week: string, a: Averages) => ({
+    who, week, calls: a.calls,
+    talk_ratio_pct: round(a.talkRatioTime, 100),
+    longest_monologue_s: round(a.longestRepMonologueMs, 1 / 1000),
+    longest_customer_story_s: round(a.longestCustomerStoryMs, 1 / 1000),
+    patience_s: round(a.patienceMs, 1 / 1000),
+    questions_per_hour: round(a.repQuestionsPerHour),
+    interactivity: round(a.interactivity),
+  });
+  const rows = [
+    line("Team", "whole period", d.team),
+    ...(d.benchmark ? [line("Benchmark", "whole period", d.benchmark)] : []),
+    ...d.reps.map((r) => line(r.name, "whole period", r)),
+    ...(d.weeks ?? []).map((w) => line("Team", w.week, w)),
+    ...d.reps.flatMap((r) => (d.repWeeks?.[r.repId] ?? []).map((w) => line(r.name, w.week, w))),
+  ];
+  return toCsv(rows, ["who", "week", "calls", "talk_ratio_pct", "longest_monologue_s", "longest_customer_story_s", "patience_s", "questions_per_hour", "interactivity"]);
 }

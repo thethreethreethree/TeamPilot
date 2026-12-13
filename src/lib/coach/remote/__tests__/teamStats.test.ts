@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { gapTo, teamCallStats, weekOf, weeklyCallStats, type StatRow } from "../teamStats";
+import { gapTo, teamCallStats, teamStatsCsv, weekOf, weeklyCallStats, type StatRow } from "../teamStats";
 
 const row = (o: Partial<StatRow>): StatRow => ({ sessionId: "s", repId: "r", version: 1, talkRatioTime: null, longestRepMonologueMs: null, longestCustomerStoryMs: null, interactivity: null, patienceMs: null, repQuestionsPerHour: null, ...o });
 
@@ -71,5 +71,23 @@ describe("weeklyCallStats (C-CI-73)", () => {
   it("one rep", () => {
     const w = weeklyCallStats(rows, "2026-11-23T00:00:00Z", "2026-12-13T12:00:00Z", "ana");
     expect(w.map((x) => [x.calls, x.talkRatioTime])).toEqual([[1, 0.5], [0, null], [1, 0.7]]);
+  });
+});
+
+describe("teamStatsCsv (C-CI-71)", () => {
+  const A = (o: object) => ({ calls: 0, talkRatioTime: null, longestRepMonologueMs: null, longestCustomerStoryMs: null, interactivity: null, patienceMs: null, repQuestionsPerHour: null, ...o });
+  it("period rows then weeks, plain units, unmeasured left empty, formula cells neutralized", () => {
+    const csv = teamStatsCsv({
+      team: A({ calls: 2, talkRatioTime: 0.456, longestRepMonologueMs: 75_000 }),
+      reps: [{ repId: "a", name: "=HYPERLINK(1)", ...A({ calls: 2, patienceMs: 1234 }) }],
+      weeks: [{ week: "2026-12-07", ...A({ calls: 2, talkRatioTime: 0.5 }) }],
+      repWeeks: { a: [{ week: "2026-12-07", ...A({ calls: 2 }) }] },
+    });
+    const lines = csv.trim().split("\r\n");
+    expect(lines[0]).toBe("who,week,calls,talk_ratio_pct,longest_monologue_s,longest_customer_story_s,patience_s,questions_per_hour,interactivity");
+    expect(lines[1]).toBe("Team,whole period,2,45.6,75,,,,");
+    expect(lines[2]).toMatch(/^'=HYPERLINK\(1\),whole period,2,,,,1.2,,$/);
+    expect(lines[3]).toBe("Team,2026-12-07,2,50,,,,,");
+    expect(lines).toHaveLength(5);
   });
 });
