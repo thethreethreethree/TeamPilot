@@ -59,6 +59,27 @@ describe("GET /api/coach/remote/calendar", () => {
     expect((await GET(get("week=2026-11-23"))).status).toBe(500);
   });
 
+  it("C-CI-86: entries carry the deal's stage, amount and category; a call not ended is in progress", async () => {
+    vi.mocked(listProspects).mockResolvedValue([
+      P("d1", { nextCallDate: "2026-11-25", stageLabel: "Demo", amount: 5000, forecastCategory: "commit", forecastLabel: null }),
+      P("d2", { stageLabel: null, amount: null, forecastCategory: null }),
+    ] as never);
+    st.sessions = {
+      data: [
+        { id: "s1", agent_id: "u1", client_label: null, started_at: "2026-11-24T15:00:00Z", ended_at: null, outcome: null },
+        { id: "s2", agent_id: "u1", client_label: "x", started_at: "2026-11-24T16:00:00Z", ended_at: "2026-11-24T16:30:00Z", outcome: "sold" },
+      ],
+      error: null,
+    };
+    st.links = { data: [{ session_id: "s1", prospect_id: "d1" }], error: null };
+    const j = await (await GET(get("week=2026-11-23&tz=0"))).json();
+    const tue = j.days.find((d: { day: string }) => d.day === "2026-11-24");
+    expect(tue.held[0]).toMatchObject({ sessionId: "s1", inProgress: true, deal: { stage: "Demo", amount: 5000, category: { category: "commit", label: null } } });
+    expect(tue.held[1]).toMatchObject({ sessionId: "s2", inProgress: false, deal: null });
+    const wed = j.days.find((d: { day: string }) => d.day === "2026-11-25");
+    expect(wed.booked[0].deal).toEqual({ stage: "Demo", amount: 5000, category: { category: "commit", label: null } });
+  });
+
   it("'mine' reads only the caller; 'team' adds no person filter", async () => {
     vi.mocked(listProspects).mockResolvedValue([]);
     await GET(get("week=2026-11-23&scope=mine"));

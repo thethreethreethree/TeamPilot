@@ -359,7 +359,7 @@ export function RemotePipeline() {
           </>
         )
       ) : view === "calendar" ? (
-        <RemoteCalendar key={whose} scope={whose} nameOf={nameOf} onOpenProspect={goTo} />
+        <RemoteCalendar key={whose} scope={whose} nameOf={nameOf} onOpenProspect={goTo} categories={dealCats.categories} />
       ) : view === "forecast" ? (
         <>
           {data && (

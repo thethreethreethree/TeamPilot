@@ -7,7 +7,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { clampOffset, dayBounds } from "@/lib/coach/remote/macroMode";
 import { listProspects } from "@/lib/coach/remote/prospects";
-import { addDays, buildWeek, weekStart, type Held } from "@/lib/coach/remote/calendar";
+import { addDays, buildWeek, weekStart, type DealFacts, type Held } from "@/lib/coach/remote/calendar";
 
 /**
  * GET /api/coach/remote/calendar?week=YYYY-MM-DD&scope=mine|team|<repId>&tz=<getTimezoneOffset> — one week of calls
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
   const page = (from: number, to: number) => {
     let q = db
       .from("coaching_sessions")
-      .select("id, agent_id, client_label, started_at, outcome")
+      .select("id, agent_id, client_label, started_at, ended_at, outcome")
       .in("context", [...REMOTE_CONTEXTS])
       .gte("started_at", start)
       .lt("started_at", end)
@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
   };
   const [prospects, sessions] = await Promise.all([
     listProspects(db, repId),
-    fetchAllPagedResult<{ id: string; agent_id: string; client_label: string | null; started_at: string; outcome: string | null }>(page, { label: "calendar sessions" }),
+    fetchAllPagedResult<{ id: string; agent_id: string; client_label: string | null; started_at: string; ended_at: string | null; outcome: string | null }>(page, { label: "calendar sessions" }),
   ]);
   if (prospects === null || sessions.error) {
     console.error(`[calendar] read failed user=${ctx.userId}: ${sessions.error?.message ?? "prospects"}`);
@@ -70,13 +70,27 @@ export async function GET(req: NextRequest) {
     for (const l of (links ?? []) as Array<{ session_id: string; prospect_id: string }>) linkOf.set(l.session_id, l.prospect_id);
   }
 
+  // C-CI-86: each entry carries its deal's stage, amount and forecast category, as listProspects read them.
+  const dealOf = new Map<string, DealFacts>(
+    prospects.map((p) => [p.id, { stage: p.stageLabel, amount: p.amount, category: p.forecastCategory ? { category: p.forecastCategory, label: p.forecastLabel ?? null } : null }]),
+  );
   const booked = prospects
     .filter((p) => p.status === "open" && p.nextCallDate && p.nextCallDate >= from && p.nextCallDate <= to)
-    .map((p) => ({ day: p.nextCallDate as string, prospectId: p.id, repId: p.repId, name: p.name, organization: p.organization, time: p.nextCallTime }));
+    .map((p) => ({ day: p.nextCallDate as string, prospectId: p.id, repId: p.repId, name: p.name, organization: p.organization, time: p.nextCallTime, deal: dealOf.get(p.id) ?? null }));
   const nameOf = new Map(prospects.map((p) => [p.id, p.name]));
   const held: Held[] = rows.map((r) => {
     const prospectId = linkOf.get(r.id) ?? null;
-    return { sessionId: r.id, repId: r.agent_id, startedAt: r.started_at, label: r.client_label, outcome: r.outcome, prospectId, prospectName: prospectId ? (nameOf.get(prospectId) ?? null) : null };
+    return {
+      sessionId: r.id,
+      repId: r.agent_id,
+      startedAt: r.started_at,
+      label: r.client_label,
+      outcome: r.outcome,
+      prospectId,
+      prospectName: prospectId ? (nameOf.get(prospectId) ?? null) : null,
+      inProgress: !r.ended_at,
+      deal: prospectId ? (dealOf.get(prospectId) ?? null) : null,
+    };
   });
   return NextResponse.json({ from, to, days: buildWeek(from, booked, held, offset), viewerId: ctx.userId });
 }

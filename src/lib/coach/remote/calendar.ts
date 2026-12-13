@@ -3,9 +3,13 @@
  * across team members"). One week, day by day: the calls BOOKED (each open prospect's next call date) and the calls
  * HELD (remote coaching sessions that started that day, in the viewer's time zone). Pure, so the bucketing is tested.
  */
+import type { DealCategory } from "./revenue/dealCategory";
 
-export type Booked = { prospectId: string; repId: string; name: string | null; organization: string | null; time?: string | null };
-export type Held = { sessionId: string; repId: string; startedAt: string; label: string | null; outcome: string | null; prospectId: string | null; prospectName: string | null };
+/** C-CI-86: the deal behind an entry, as the pipeline holds it: stage, amount and forecast category (base + company label). */
+export type DealFacts = { stage: string | null; amount: number | null; category: { category: DealCategory; label?: string | null } | null };
+export type Booked = { prospectId: string; repId: string; name: string | null; organization: string | null; time?: string | null; deal?: DealFacts | null };
+/** inProgress: the session has not ended (no ended_at yet); the auto-close job ends an abandoned one after 6 hours. */
+export type Held = { sessionId: string; repId: string; startedAt: string; label: string | null; outcome: string | null; prospectId: string | null; prospectName: string | null; inProgress?: boolean; deal?: DealFacts | null };
 export type CalendarDay = { day: string; booked: Booked[]; held: Held[] };
 
 /** YYYY-MM-DD plus n days (noon-based, so no offset moves it across a date). */

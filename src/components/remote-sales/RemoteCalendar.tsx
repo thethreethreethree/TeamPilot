@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, ChevronLeft, ChevronRight, Loader2, PhoneCall } from "lucide-react";
-import { addDays, weekStart, type CalendarDay } from "@/lib/coach/remote/calendar";
+import { addDays, weekStart, type CalendarDay, type DealFacts } from "@/lib/coach/remote/calendar";
+import { DEFAULT_CATEGORY_LIST, shownCategory, type CategoryDef } from "@/lib/coach/remote/revenue/dealCategory";
 
 /**
  * Remote Sales → Pipeline → Calendar (2026-11-23; Gong's Activity Calendar). One week of customer calls: booked (an
- * open prospect's next call date) and held (recorded calls, at the viewer's local time). Follows "Whose pipeline", so
+ * open prospect's next call date) and held (recorded calls, at the viewer's local time), each with its deal's stage, amount and forecast category (C-CI-86), and a call not yet
+ * ended marked In progress. Follows "Whose pipeline", so
  * a manager sees one report or the whole team. A booked call opens the prospect; a held call opens the call.
  */
 const localToday = () => {
@@ -16,9 +18,16 @@ const localToday = () => {
 };
 const dayLabel = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+/** C-CI-86: the deal behind an entry in one line — stage, amount, forecast category (the company's name for it). */
+export function dealLine(d: DealFacts | null | undefined, categories: CategoryDef[]): string | null {
+  if (!d) return null;
+  const parts = [d.stage?.trim() || null, d.amount !== null ? money(d.amount) : null, shownCategory(categories, d.category)?.name ?? null].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
 const OUTCOME: Record<string, string> = { sold: "Sold", follow_up: "Follow-up", no_sale: "No sale", no_contact: "No contact", undecided: "Undecided" };
 
-export function RemoteCalendar({ scope, nameOf, onOpenProspect }: { scope: string; nameOf: (repId: string) => string | null; onOpenProspect: (id: string) => void }) {
+export function RemoteCalendar({ scope, nameOf, onOpenProspect, categories = DEFAULT_CATEGORY_LIST }: { scope: string; nameOf: (repId: string) => string | null; onOpenProspect: (id: string) => void; categories?: CategoryDef[] }) {
   const [week, setWeek] = useState(() => weekStart(localToday()));
   const [days, setDays] = useState<CalendarDay[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -106,6 +115,10 @@ export function RemoteCalendar({ scope, nameOf, onOpenProspect }: { scope: strin
                           <span className="block truncate font-medium">
                             {timeLabel(h.startedAt)} · {h.prospectName ?? h.label ?? "Call"}
                           </span>
+                          {h.inProgress && (
+                            <span className="mt-0.5 inline-block rounded bg-red-500/15 px-1 text-[10px] font-semibold text-red-700 dark:text-red-300">In progress</span>
+                          )}
+                          {dealLine(h.deal, categories) && <span className="block truncate text-secondary">{dealLine(h.deal, categories)}</span>}
                           <span className="block truncate text-muted">
                             {[showRep ? nameOf(h.repId) : null, h.outcome ? (OUTCOME[h.outcome] ?? h.outcome) : null].filter(Boolean).join(" · ") || "Held"}
                           </span>
@@ -122,6 +135,7 @@ export function RemoteCalendar({ scope, nameOf, onOpenProspect }: { scope: strin
                             {b.time ? `${new Date(`2000-01-01T${b.time}:00`).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} · ` : ""}
                             {b.name ?? "Unnamed prospect"}
                           </span>
+                          {dealLine(b.deal, categories) && <span className="block truncate text-secondary">{dealLine(b.deal, categories)}</span>}
                           <span className="block truncate text-muted">{[b.organization, showRep ? nameOf(b.repId) : null].filter(Boolean).join(" · ") || "Booked"}</span>
                         </span>
                       </button>
