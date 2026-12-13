@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { extractMentions, stripMentionMarkup } from "./extract";
 
 /**
@@ -24,7 +24,6 @@ import { extractMentions, stripMentionMarkup } from "./extract";
  * than the lost mention event.
  */
 export async function emitMentionEvents(opts: {
-  supabase: SupabaseClient;
   companyId: string;
   actorId: string;
   bodyText: string;
@@ -51,7 +50,9 @@ export async function emitMentionEvents(opts: {
     },
   }));
 
-  const { error } = await opts.supabase.from("events").insert(rows);
+  // Server-written (review 2026-12-14): the notification inbox reads the target from this payload, so a member must not
+  // be able to insert mention.created by hand (migration 0524). Callers pass the caller's own company and id.
+  const { error } = await createAdminClient().from("events").insert(rows);
   if (error) {
     // Non-fatal — see comment above. Surface in logs so we notice if
     // mention emission is silently broken on a deploy.

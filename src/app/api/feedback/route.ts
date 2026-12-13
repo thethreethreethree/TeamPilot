@@ -86,7 +86,6 @@ export async function POST(req: NextRequest) {
   // surface can derive from the audit trail later. Non-fatal: if
   // this fails we keep the feedback row.
   await emitMentionEvents({
-    supabase: ctx.supabase,
     companyId: ctx.companyId,
     actorId: ctx.userId,
     bodyText: body.body ?? "",

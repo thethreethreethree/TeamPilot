@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -61,7 +62,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!isRemoteContext(session.context)) return NextResponse.json({ error: "Consent is recorded for phone and video calls." }, { status: 400 });
   // Only the person on the call can say the prospect was told.
   if (session.agentId !== ctx.userId) return NextResponse.json({ error: "Only the rep on this call can confirm consent." }, { status: 403 });
-  const { error } = await db.from("events").insert({
+  // Written by the server, after the rep-on-this-call check above (review 2026-12-14): the events policy would let any
+  // member insert this kind on a teammate's call; migration 0524 refuses it from a member session.
+  const { error } = await createAdminClient().from("events").insert({
     company_id: session.companyId,
     actor: ctx.userId,
     kind: CONSENT_KIND,

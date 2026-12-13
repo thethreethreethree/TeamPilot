@@ -104,7 +104,6 @@ export async function POST(req: NextRequest) {
   // @mentions in the notes become §3.1 chain events tying tester →
   // tagged teammate → this result row. Non-fatal on failure.
   await emitMentionEvents({
-    supabase,
     companyId: profile.company_id,
     actorId: auth.user.id,
     bodyText: body.notes ?? "",

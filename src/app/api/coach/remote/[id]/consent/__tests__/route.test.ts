@@ -9,6 +9,8 @@ vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn() }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: vi.fn(() => null) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
+// The consent row is written by the server after the rep check (2026-12-14); the same fake serves both clients.
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => db }));
 
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { createClient } from "@/lib/supabase/server";
