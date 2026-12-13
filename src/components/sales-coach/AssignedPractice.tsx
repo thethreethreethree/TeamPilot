@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ClipboardList } from "lucide-react";
+import { Award, ClipboardList } from "lucide-react";
+import { LEVEL_WORD, certificationsOf } from "@/lib/coach/remote/certifications";
 
 /**
  * "Assigned to you" — the practice scenarios a manager gave this rep, with due date and status in words (RSS Phase 7,
@@ -17,6 +18,7 @@ type Item = {
   assignedByName: string | null;
   selfStarted?: boolean;
   scenario: { title: string; channel: string; difficulty: string; pass_score: number | null } | null;
+  attempts?: Array<{ score: number; passed: boolean | null; createdAt: string }>;
 };
 const STATE: Record<Item["state"], string> = {
   due: "Due",
@@ -78,6 +80,20 @@ export function AssignedPractice() {
           </li>
         ))}
       </ul>
+      {/* C-ENAB-25: the scenarios this rep is certified on — the first attempt that passed each, kept on the record. */}
+      {certificationsOf(items).length > 0 && (
+        <div aria-label="Certified" className="border-t border-default pt-2">
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-primary"><Award className="h-3.5 w-3.5 text-brand" aria-hidden /> Certified</p>
+          <ul className="mt-1 space-y-1">
+            {certificationsOf(items).map((c) => (
+              <li key={c.assignmentId} className="flex flex-wrap items-baseline gap-2 text-xs">
+                <span className="text-primary">{c.title}</span>
+                <span className="text-muted">{c.difficulty ? `${LEVEL_WORD[c.difficulty] ?? c.difficulty} · ` : ""}{c.score}/100 (pass {c.passScore}) · {when(c.certifiedAt)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }

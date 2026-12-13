@@ -39,4 +39,19 @@ describe("assigned practice", () => {
     render(<AssignedPractice />);
     expect(await screen.findByText(/couldn.t load the practice assigned to you/i)).toBeTruthy();
   });
+  it("C-ENAB-25: a passed scenario shows under Certified with its level, score, pass mark and date; none passed shows no Certified", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ available: true, assignments: [
+      { ...ITEM, id: "a2", state: "passed", best: 82, scenario: { ...ITEM.scenario, title: "Budget talk", difficulty: "advanced" }, attempts: [{ score: 82, passed: true, createdAt: "2026-12-03T10:00:00Z" }] },
+      ITEM,
+    ] }) });
+    render(<AssignedPractice />);
+    const box = await screen.findByLabelText("Certified");
+    expect(box.textContent).toContain("Budget talk");
+    expect(box.textContent).toContain("Hard · 82/100 (pass 70)");
+    cleanup();
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ available: true, assignments: [ITEM] }) });
+    render(<AssignedPractice />);
+    await screen.findByText("Price pushback");
+    expect(screen.queryByLabelText("Certified")).toBeNull();
+  });
 });

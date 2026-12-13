@@ -1,5 +1,6 @@
 "use client";
 
+import { certificationsOf, certifiedByRep } from "@/lib/coach/remote/certifications";
 import { dayOf, dueEndOfDay } from "@/lib/coach/remote/dueDay";
 import { useCallback, useEffect, useState } from "react";
 import { ClipboardList, Loader2 } from "lucide-react";
@@ -19,8 +20,9 @@ type Scenario = {
   difficulty: string; length_min: number; pass_score: number | null; source_session_id: string | null; retired_at: string | null;
 };
 type Assignment = {
-  id: string; repName: string | null; dueAt: string; state: string; best: number | null; selfStarted?: boolean;
-  scenario: { title: string; pass_score: number | null } | null;
+  id: string; repId?: string; repName: string | null; dueAt: string; state: string; best: number | null; selfStarted?: boolean;
+  scenario: { title: string; pass_score: number | null; difficulty?: string } | null;
+  attempts?: Array<{ score: number; passed: boolean | null; createdAt: string }>;
 };
 type Member = { id: string; full_name: string | null };
 
@@ -328,6 +330,23 @@ export function TrainingManager() {
           </div>
         )}
       </section>
+
+      {/* C-ENAB-25: who is certified on what — the first passing attempt of each scenario, kept on the record. */}
+      {certifiedByRep(certificationsOf(assignments)).length > 0 && (
+        <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Certified">
+          <h2 className="text-sm font-semibold text-primary">Certified</h2>
+          <ul className="space-y-1.5">
+            {certifiedByRep(certificationsOf(assignments)).map((g) => (
+              <li key={g.repId ?? g.repName ?? ""} className="text-xs">
+                <span className="font-semibold text-primary">{g.repName ?? "A rep"}</span>
+                <span className="text-muted"> · {g.certs.length} certified: </span>
+                <span className="text-secondary">{g.certs.map((c) => `${c.title} (${c.score}/100, ${day(c.certifiedAt)})`).join(" · ")}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[11px] text-muted">A rep is certified on a scenario by their first attempt that reached its pass mark. Scenarios with no pass mark don&apos;t certify.</p>
+        </section>
+      )}
     </div>
   );
 }
