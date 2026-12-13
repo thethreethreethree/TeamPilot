@@ -21,11 +21,15 @@ const st = vi.hoisted(() => ({
   items: [] as unknown[],
   selects: [] as Array<[string, string]>,
   t: {} as Record<string, unknown[]>,
+  invisible: new Set<string>(),
+  viewer: null as unknown,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenInCompanyFrom: vi.fn(async () => st.hidden) }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    rpc: async (fn: string, args: { p_viewer: string; p_ids: string[] }) =>
+      fn === "rss_visible_pitch_ids" ? ((st.viewer = args.p_viewer), { data: args.p_ids.filter((id) => !st.invisible.has(id)), error: null }) : { data: null, error: null },
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       for (const m of ["order", "in", "neq"]) q[m] = () => q;
@@ -65,6 +69,8 @@ beforeEach(() => {
   st.items = [];
   st.selects = [];
   st.t = {};
+  st.invisible = new Set();
+  st.viewer = null;
 });
 
 describe("public API keys", () => {
@@ -223,6 +229,17 @@ describe("public API keys", () => {
     const asked = st.selects.filter(([t]) => t === "pitch_scores" || t === "pitch_score_elements").map(([, c]) => c).join(",");
     expect(asked).not.toMatch(/transcript|audio_url|evidence|not_qualifying_reason/);
     st.hidden = new Set();
+  });
+  it("scores keep each scorecard's visibility setting: only what the key's maker may see leaves (review 2026-12-14)", async () => {
+    st.key = { ...st.key!, id: "k-scores-vis" };
+    st.pitches = [
+      { id: "p-ok", session_id: "s1", rep_id: "r1", recorded_at: "t", outcome: "sale", total: 10, rubric_version: null, created_at: "t" },
+      { id: "p-admins-only", session_id: "s2", rep_id: "r1", recorded_at: "t", outcome: "sale", total: 9, rubric_version: null, created_at: "t" },
+    ];
+    st.invisible = new Set(["p-admins-only"]);
+    const j = await (await readResource(req("/api/v1/scores"), "scores")).json();
+    expect(j.data.map((p: { id: string }) => p.id)).toEqual(["p-ok"]);
+    expect(st.viewer).toBe("admin-1");
   });
   it("trusted addresses (E15): a key with a list works only from it; refused requests are recorded", async () => {
     st.key = { id: "k-ip-1", company_id: "co1", created_by: "admin-1", scopes: ["read"], revoked_at: null, allowed_ips: ["203.0.113.0/24"] };

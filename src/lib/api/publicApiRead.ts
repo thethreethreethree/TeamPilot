@@ -6,6 +6,7 @@ import { isAdminRole } from "@/lib/roles";
 import { fetchAllPagedResult, IN_CHUNK } from "@/lib/supabase/paginate";
 import { teamCallStats, type StatRow } from "@/lib/coach/remote/teamStats";
 import { rubricByVersion } from "@/lib/coach/pitchScore/rubricRegistry";
+import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 import { archivedFolderIds, underArchived } from "@/lib/coach/remote/library";
 import { replayEnrolment, type Activity, type Step } from "@/lib/coach/remote/engage/flows";
 import { authenticateApiKey, OUTSIDE_READER, paging, recordApiUsage } from "./publicApi";
@@ -161,7 +162,17 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
       .order("id", { ascending: false })
       .range(from, to);
     if (error) return done({ error: "Couldn't read scores." }, 500);
-    const shown = (data ?? []).filter((p) => !(p.session_id && hiddenS.has(String(p.session_id))));
+    const unhidden = (data ?? []).filter((p) => !(p.session_id && hiddenS.has(String(p.session_id))));
+    // Each scorecard's visibility setting holds here too (review 2026-12-14): the key reads as the person who made it,
+    // and the database decides which scores that person may see (rss_visible_pitch_ids, §2.2) — a key outlives a role
+    // change, so a maker no longer allowed "Company admins only" scores stops receiving them.
+    let visible: Set<string>;
+    try {
+      visible = await visiblePitchIds(admin, caller.createdBy, unhidden.map((p) => String(p.id)));
+    } catch {
+      return done({ error: "Couldn't read scores." }, 500);
+    }
+    const shown = unhidden.filter((p) => visible.has(String(p.id)));
     const ids = shown.map((p) => String(p.id));
     // Paged to the end (a page of scores can carry more item rows than one read returns, max_rows=1000).
     const { data: els, error: eErr } = ids.length
@@ -191,7 +202,7 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
       limit,
       // A page can hold fewer than `limit` once hidden ones are left out (review 2026-11-28): `more` says whether to read on.
       more: (data ?? []).length === limit,
-      note: "Scores on calls with an active hide are left out; evidence quotes are not sent. A page may hold fewer than `limit` rows: read on while `more` is true.",
+      note: "Scores on calls with an active hide, and scores the key maker may not see under the scorecard visibility setting, are left out; evidence quotes are not sent. A page may hold fewer than `limit` rows: read on while `more` is true.",
     });
   }
   if (resource === "activities") {
