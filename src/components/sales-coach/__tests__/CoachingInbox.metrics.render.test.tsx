@@ -192,8 +192,11 @@ describe("CoachingInbox — change against the 30 days before (F16.8)", () => {
     });
     render(<CoachingInbox team="m2" />);
     await screen.findByText("Coaching in the last 30 days");
-    const rowNames = () => screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td")?.textContent);
+    const rowNames = () => screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td [data-name]")?.textContent);
     expect(rowNames()).toEqual(["Rae Lead", "Max Manager", "Sam"]);
+    // C-ENAB-05: the written takeaway under a name, from the table's own numbers against its middle.
+    expect(screen.getByText("Gives more feedback than most (5; middle 2).")).toBeTruthy();
+    expect(screen.getByText("Gives less feedback than most (1; middle 2).")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Rae Lead" }));
     expect(rowNames()).toEqual(["Rae Lead"]);
     fireEvent.click(screen.getByRole("button", { name: "You" }));

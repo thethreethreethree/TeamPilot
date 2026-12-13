@@ -1,5 +1,6 @@
 "use client";
 
+import { coachingInsights } from "@/lib/coach/remote/coachingInsight";
 import { withTeam } from "@/lib/coach/remote/teamQuery";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -327,7 +328,8 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
           )}
           {metrics && (() => {
             // A manager who coached in the period before but not now still gets a row — their ▼ is the point (F16.8).
-            const ids = [...new Set([...Object.keys(metrics.feedbackGiven), ...Object.keys(metrics.callsListened), ...Object.keys(metrics.responseHours ?? {}), ...Object.keys(metrics.previous?.feedbackGiven ?? {}), ...Object.keys(metrics.previous?.callsListened ?? {}), ...Object.keys(metrics.previous?.responseHours ?? {})])]
+            const everyone = [...new Set([...Object.keys(metrics.feedbackGiven), ...Object.keys(metrics.callsListened), ...Object.keys(metrics.responseHours ?? {}), ...Object.keys(metrics.previous?.feedbackGiven ?? {}), ...Object.keys(metrics.previous?.callsListened ?? {}), ...Object.keys(metrics.previous?.responseHours ?? {})])];
+            const ids = everyone
               .filter((id) => coachedBy === "all" || (coachedBy === "theirs" ? id === team : id === me))
               .sort((a, b) => (metrics.feedbackGiven[b] ?? 0) - (metrics.feedbackGiven[a] ?? 0));
             if (ids.length === 0 && coachedBy !== "all") {
@@ -340,6 +342,9 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
                 </p>
               );
             }
+            // C-ENAB-05: a written takeaway per manager, from these same numbers against the table's middle.
+            // Against every manager in the period, not just the ones this filter shows, so the takeaway doesn't change with the filter.
+            const insights = coachingInsights(everyone.map((id) => ({ id, feedback: metrics.feedbackGiven[id] ?? 0, listened: metrics.callsListened[id] ?? 0, responseHours: metrics.responseHours?.[id]?.medianHours ?? null })));
             return (
               <div className="mt-2 overflow-x-auto">
               <table className="w-full min-w-[40rem] text-left text-xs">
@@ -358,7 +363,10 @@ export function CoachingInbox({ team }: { team?: string } = {}) {
                 <tbody>
                   {ids.map((id) => (
                     <tr key={id} className="border-t border-default">
-                      <td className="py-1.5 text-primary">{names[id] ?? "A teammate"}</td>
+                      <td className="py-1.5 text-primary">
+                        <span data-name>{names[id] ?? "A teammate"}</span>
+                        {insights.get(id) && <span className="block max-w-[16rem] text-[10px] text-secondary">{insights.get(id)!.line}</span>}
+                      </td>
                       <td className="py-1.5 tabular-nums text-primary">
                         {metrics.feedbackGiven[id] ?? 0}
                         {metrics.previous && <Delta now={metrics.feedbackGiven[id] ?? 0} before={metrics.previous.feedbackGiven[id] ?? 0} days={metrics.days ?? 30} />}
