@@ -112,6 +112,31 @@ export const RISK_FIX: Record<RiskReason, string> = {
   no_todo: "Write down the next thing you'll do for this deal, with a date.",
 };
 
+/**
+ * C-DEAL-74 (Gong "prescriptive actions": Nudge a Prospect, Confirm a Meeting, Engage the CFO): each warning's fix as a
+ * short to-do the rep can add in one click from the Warnings tab. The rep's words to keep or change (§3.3); no win-rate
+ * lift is claimed — nothing here has measured one (§3.4, §4).
+ */
+export const RISK_ACTION: Record<RiskReason, string> = {
+  no_next_call: "Book the next call",
+  missed_next_call: "Call them, or move the next call date",
+  gone_quiet: "Reach out with something new",
+  overdue_todo: "Do or re-date the overdue to-do",
+  cooled: "Review the last call before the next one",
+  past_close_date: "Ask what changed and reset the close date",
+  ghosted: "Try another contact on the account",
+  few_contacts: "Ask who else is involved",
+  no_power: "Find who signs off and get them on a call",
+  no_pricing: "Bring up price on the next call",
+  stalled: "Agree the step to the next stage, with a date",
+  competitor_mentioned: "Ask what they like about the other option",
+  close_before_next_call: "Line up the close date and the next call",
+  unhandled_objection: "Answer the open objection",
+  champion_quiet: "Call the champion",
+  no_amount: "Add the deal amount",
+  no_todo: "Write down the next step for this deal",
+};
+
 type P = {
   id: string;
   name: string | null;

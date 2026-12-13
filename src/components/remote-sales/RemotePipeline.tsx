@@ -38,7 +38,7 @@ import { RemoteCalendar } from "./RemoteCalendar";
 import { PromptLibrary } from "./PromptLibrary";
 import { sourcesInUse } from "@/lib/coach/remote/leadSource";
 import { valuesInUse } from "@/lib/coach/remote/revenue/dealGroups";
-import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, RISK_FIX, withMovedDates } from "@/lib/coach/remote/dealRisk";
+import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, RISK_ACTION, RISK_FIX, withMovedDates } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { useDealCategories } from "@/lib/hooks/useDealCategories";
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, shownCategory, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
@@ -985,7 +985,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
 
       {shown === "Warnings" && (
         <div className="space-y-2">
-          <DealWarnings risk={risk} dealId={p.id} competitors={listed?.signals?.competitors} />
+          <DealWarnings risk={risk} dealId={p.id} competitors={listed?.signals?.competitors} addTodo={(title, due) => post({ action: "todo", title, due })} />
           {/* 0480 (C-ENG-28): how this team's closed deals at the same warning level ended. Open deals only. */}
           {risk && listed?.status === "open" && <DealOdds level={risk.level} />}
         </div>
@@ -1260,8 +1260,11 @@ function StagePractice({ prospectId }: { prospectId: string }) {
 }
 
 /** The deal panel's Warnings tab: each warning in words, with what to do about it (RISK_FIX) and how long it has been on the nightly record (R17a). */
-function DealWarnings({ risk, dealId, competitors }: { risk: ReturnType<typeof dealRisk> | null; dealId: string; competitors?: Array<{ name: string; at: string }> }) {
+function DealWarnings({ risk, dealId, competitors, addTodo }: { risk: ReturnType<typeof dealRisk> | null; dealId: string; competitors?: Array<{ name: string; at: string }>; addTodo?: (title: string, due: string) => Promise<boolean> }) {
   const { words: RISK_WORDS } = useRiskLimits();
+  // C-DEAL-74: the warnings whose to-do was added this visit (the deal's to-dos list shows it once saved).
+  const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
+  const [adding, setAdding] = useState<string | null>(null);
   const since = useWarningSince(risk && risk.reasons.length ? dealId : null, risk?.reasons ?? []);
   if (!risk) return <p className="text-xs text-secondary">Open this deal from the pipeline list to see its warnings.</p>;
   if (risk.reasons.length === 0) return <p className="text-xs text-secondary">No warnings on this deal.</p>;
@@ -1280,6 +1283,29 @@ function DealWarnings({ risk, dealId, competitors }: { risk: ReturnType<typeof d
               <p className="text-secondary">Named: {competitors.slice(0, 5).map((c) => `${c.name} (${new Date(c.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })})`).join(", ")}</p>
             ) : null}
             <p className="text-secondary">{RISK_FIX[r]}</p>
+            {addTodo && (
+              added.has(r) ? (
+                <p className="mt-1 text-[11px] text-secondary">Added to this deal&apos;s to-dos, due tomorrow.</p>
+              ) : (
+                <button
+                  type="button"
+                  disabled={adding !== null}
+                  onClick={async () => {
+                    setAdding(r);
+                    // Due tomorrow (local): a dated next step, which is what clears "No open to-do".
+                    const t = new Date();
+                    t.setDate(t.getDate() + 1);
+                    const due = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+                    const ok = await addTodo(RISK_ACTION[r], due);
+                    setAdding(null);
+                    if (ok) setAdded((s0) => new Set([...s0, r]));
+                  }}
+                  className="mt-1 rounded-md border border-default px-2 py-0.5 text-[11px] text-secondary hover:border-brand/60 hover:text-primary disabled:opacity-50"
+                >
+                  {adding === r ? "Adding…" : `Add to-do: ${RISK_ACTION[r]}`}
+                </button>
+              )
+            )}
             <SinceLine since={since && since !== "failed" ? since[r] : undefined} />
           </li>
         ))}
