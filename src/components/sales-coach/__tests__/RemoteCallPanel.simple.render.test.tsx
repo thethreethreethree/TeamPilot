@@ -208,3 +208,37 @@ describe("RemoteCallPanel — talking speed (C-CI-64)", () => {
     expect(none.getAttribute("title")).toMatch(/Fewer than three/);
   });
 });
+
+describe("RemoteCallPanel — tracker mentions on the timeline (C-CI-108)", () => {
+  const HITS = { hits: [
+    { trackerId: "t1", name: "Competitors", atMs: 5_000, speaker: "customer", matched: "Acme" },
+    { trackerId: "t2", name: "Pricing", atMs: 15_000, speaker: "rep", matched: "discount" },
+    { trackerId: "t3", name: "Old", atMs: null, speaker: "rep", matched: "x" },
+  ] };
+  const stubHits = () =>
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(url.endsWith("/stats") ? WIRE : url.endsWith("/tracker-hits") ? HITS : { trims: [] }) })));
+
+  it("places each timed hit in the speaker's lane colour; an untimed hit isn't placed", async () => {
+    stubHits();
+    render(<RemoteCallPanel sessionId="s1" />);
+    const lane = await screen.findByRole("group", { name: "Tracker mentions on the timeline" });
+    const marks = lane.querySelectorAll("button");
+    expect(marks).toHaveLength(2);
+    const comp = screen.getByRole("button", { name: "Competitors at 0:05, Customer: Acme" });
+    expect(comp.className).toContain("bg-emerald-500");
+    expect(comp.getAttribute("style")).toContain("left: 25%");
+    expect(screen.getByRole("button", { name: "Pricing at 0:15, You: discount" }).className).toContain("bg-ember-400");
+  });
+
+  it("the simple player has no tracker lane, and a call with no hits shows none", async () => {
+    stubHits();
+    render(<RemoteCallPanel sessionId="s1" simple />);
+    await screen.findByLabelText("Talk-time lanes");
+    expect(screen.queryByRole("group", { name: "Tracker mentions on the timeline" })).toBeNull();
+    cleanup();
+    stub();
+    render(<RemoteCallPanel sessionId="s1" />);
+    await screen.findByText("Longest monologue");
+    expect(screen.queryByRole("group", { name: "Tracker mentions on the timeline" })).toBeNull();
+  });
+});

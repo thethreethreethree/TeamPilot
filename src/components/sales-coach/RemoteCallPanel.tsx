@@ -164,6 +164,29 @@ export function RemoteCallPanel({
     };
   }, [flushListen]);
 
+  // C-CI-108 (Gong "speaker-coded mention highlighting on the timeline"): the call's tracker hits, from the same route as
+  // the tracker chips, placed on the player's timeline in the speaker's lane colour. Hits with no time aren't placed.
+  // Not in Macro Mode's player. A failed read leaves the lane out; the chips below still say what was heard.
+  const [hits, setHits] = useState<Array<{ name: string; atMs: number; speaker: string; matched: string }>>([]);
+  useEffect(() => {
+    if (simple) return;
+    let live = true;
+    fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/tracker-hits`)
+      .then(async (r) => (r.ok ? ((await r.json()) as { hits?: unknown }) : null))
+      .then((j) => {
+        if (!live || !j || !Array.isArray(j.hits)) return;
+        setHits(
+          (j.hits as Array<{ name?: unknown; atMs?: unknown; speaker?: unknown; matched?: unknown }>)
+            .filter((h) => typeof h.atMs === "number" && Number.isFinite(h.atMs) && h.atMs >= 0)
+            .map((h) => ({ name: String(h.name ?? ""), atMs: h.atMs as number, speaker: String(h.speaker ?? "unknown"), matched: String(h.matched ?? "") })),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [sessionId, simple]);
+
   // Folder names already in use (yours, and the company's) for the save row's suggestions. Not in Macro Mode's player.
   useEffect(() => {
     if (simple) return;
@@ -701,6 +724,29 @@ export function RemoteCallPanel({
             </div>
           </div>
         ))}
+        {!simple && hits.length > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="w-24 shrink-0 text-xs text-muted">Trackers</span>
+            <div className="relative h-3.5 flex-1 rounded bg-surface-raised" role="group" aria-label="Tracker mentions on the timeline">
+              {hits.map((h, i) => {
+                const side = h.speaker === "rep" || h.speaker === "customer" ? h.speaker : "unknown";
+                const label = `${h.name} at ${mmss(h.atMs)}, ${LANE_LABEL[side]}: ${h.matched}`;
+                return (
+                  <button
+                    key={`${h.atMs}-${i}`}
+                    type="button"
+                    disabled={!wire.audioUrl}
+                    onClick={() => seek(h.atMs / 1000)}
+                    aria-label={label}
+                    title={label}
+                    className={`absolute top-0 h-full w-1 -translate-x-1/2 rounded-sm ${LANE_FILL[side]} hover:scale-x-150`}
+                    style={{ left: `${Math.min(100, (h.atMs / totalMs) * 100)}%` }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {!simple && <>
