@@ -25,6 +25,8 @@ export const AUDIT_ACTIONS = [
   // ...and fixed past calls with its "heard as" corrections (2026-11-26, founder picker; a new transcript version each).
   "vocabulary.reapply",
   "erasure.request",
+  // ...and downloaded a copy of one customer's data instead (C-SEC-07): the masked hint and counts only.
+  "erasure.export",
   "webhook.add",
   "webhook.off",
   // The public read API (Engage plan E3, 0378): an admin made or revoked a key.

@@ -44,6 +44,7 @@ const ACTION_WORDS: Record<string, string> = {
   "transcript.edit": "Corrected a transcript line",
   "transcript.refresh_notes": "Refreshed a call's AI notes after corrections",
   "erasure.request": "Asked for a customer's data to be erased",
+  "erasure.export": "Downloaded a copy of a customer's data",
   "webhook.add": "Added a webhook",
   "webhook.off": "Turned off a webhook",
   "recording.orphan_purge": "Removed recordings no call or file pointed to",
@@ -81,6 +82,8 @@ function detail(r: AuditRow): string {
     case "webhook.off":
       return String(m.url ?? "");
     case "erasure.request":
+      return `${String(m.hint ?? "")}, ${String(m.sessions ?? 0)} call${m.sessions === 1 ? "" : "s"}`;
+    case "erasure.export":
       return `${String(m.hint ?? "")}, ${String(m.sessions ?? 0)} call${m.sessions === 1 ? "" : "s"}`;
     case "recording.orphan_purge":
       return `${String(m.files ?? 0)} recording${m.files === 1 ? "" : "s"}, ${(Number(m.bytes ?? 0) / 1048576).toFixed(1)} MB`;
@@ -419,6 +422,34 @@ function ErasurePanel() {
     }
   };
 
+  // C-SEC-07: the same ticked items, copied instead of erased. The server searches again and refuses anything else.
+  const [copying, setCopying] = useState(false);
+  const copyData = async () => {
+    setCopying(true);
+    setMsg(null);
+    try {
+      const r = await fetch("/api/coach/remote/erasure/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, value, sessionIds: [...picked], prospectIds: [...pickedProspects], contactIds: [...pickedContacts], accountIds: [...pickedAccounts] }) });
+      if (!r.ok) {
+        const j = (await r.json().catch(() => ({}))) as { error?: string };
+        setMsg(j.error ?? "No file was made.");
+        return;
+      }
+      const name = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "customer-data.json";
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(url);
+      setMsg(`Downloaded ${name}: ${picked.size} call${picked.size === 1 ? "" : "s"} with their transcripts, notes and AI summaries, and the ticked pipeline, contact and account records. The file lists what it leaves out. Nothing was erased; the audit log records the copy.`);
+    } catch {
+      setMsg("Couldn't reach the server. No file was made.");
+    } finally {
+      setCopying(false);
+    }
+  };
+  const copyCount = picked.size + pickedProspects.size + pickedContacts.size + pickedAccounts.size;
+
   const toggle = (id: string) =>
     setPicked((prev) => {
       const next = new Set(prev);
@@ -433,7 +464,7 @@ function ErasurePanel() {
       <p className="mt-1 text-xs text-secondary">
         When a customer asks to be erased, find their calls here. What they said, the recordings and the AI&apos;s reads of
         those calls are deleted for good. That the call happened, who took it and its score stay. What you type is never
-        stored.
+        stored. When a customer asks for a copy of what you hold instead, find them the same way and download a copy.
       </p>
       {unfinished.length > 0 && (
         <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3" role="status">
@@ -631,10 +662,16 @@ function ErasurePanel() {
                   </div>
                 </div>
               ) : (
+                <div className="flex flex-wrap items-center gap-2">
                 <button type="button" disabled={picked.size + pickedPlans.size + pickedProspects.size + pickedContacts.size + pickedAccounts.size + (found.briefs?.length ?? 0) === 0} onClick={() => setConfirming(true)}
                   className="rounded-lg border border-default px-3 py-1.5 text-xs text-primary hover:bg-base disabled:opacity-50">
                   Erase {picked.size + pickedPlans.size + pickedProspects.size + pickedContacts.size + pickedAccounts.size + (found.briefs?.length ?? 0)} selected…
                 </button>
+                <button type="button" disabled={copying || copyCount === 0} onClick={() => void copyData()} title="When a customer asks what you hold about them: a file of the ticked calls and records. Nothing is erased."
+                  className="rounded-lg border border-default px-3 py-1.5 text-xs text-primary hover:bg-base disabled:opacity-50">
+                  {copying ? "Making the file…" : "Download a copy"}
+                </button>
+                </div>
               )}
             </>
           )}

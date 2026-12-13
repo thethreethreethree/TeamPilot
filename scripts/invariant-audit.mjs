@@ -2015,6 +2015,7 @@ const SERVICE_ROLE_TENANT_ALLOWLIST = new Map([
   ["src/app/api/team/accept/route.ts::team_invitations::code", "the invite page's pre-sign-up status check (2026-12-10): the caller holds no company yet; the lookup is by the unguessable 32-char invite code (0008), rate-limited, and returns only the link's status and, for a usable link, the invited email the code was sent to — never another row's data."],
   ["src/app/api/coach/sales-session/recording-purge-cron/route.ts::library_items::session_id", "the retention cron is cross-company by design (CRON_SECRET, no caller); it reads library items only by the session ids of its own purge candidates, to EXEMPT them (F33.2) — nothing is returned to anyone."],
   ["src/app/api/coach/sales-session/recording-purge-cron/route.ts::library_item_removals::item_id", "same cron: removals only by the item ids just read, to tell an active library item from a removed one."],
+  ["src/app/api/coach/remote/erasure/export/route.ts::coaching_transcript_segments_current::session_id", "the session ids are only ones rss_erasure_matches returned for the admin's company (p_company: ctx.companyId) — any other id refuses the request before this read; the view has no company column."],
   ["src/app/api/coach/remote/settings/vocabulary/reapply/route.ts::coaching_transcript_segments_current::session_id", "the session ids come from the coaching_sessions read just above it, pinned to the admin's company (.eq(\"company_id\", ctx.companyId)); the view has no company column."],
   // ── the caller's OWN row, not a tenant read ────────────────────────────────────────────────────────
   ...[
@@ -2949,6 +2950,7 @@ const HIDE_ROUTE_ALLOWLIST = new Map([
   ["src/app/api/coach/remote/usage/route.ts", "counts and talk time per person; names no call."],
   ["src/app/api/coach/remote/trackers/route.ts", "scan/backfill writes hits (read back through RLS, 0339); returns counts only."],
   ["src/app/api/coach/remote/erasure/route.ts", "company admins only — admins may see hidden calls (0337)."],
+  ["src/app/api/coach/remote/erasure/export/route.ts", "company admins only — admins may see hidden calls (0337); a copy of a customer's data includes every call they are on."],
   ["src/app/api/coach/remote/[id]/grants/route.ts", "company admins only; the granted view itself checks hiddenFrom."],
   ["src/app/api/coach/remote/coverage/route.ts", "reads calls through the caller's client; the service role only resolves ?team= (teamScope)."],
   // 2026-11-26 (review of 181b459f..19d07354): the check now covers every call table under the hide rules (0339/0341),
