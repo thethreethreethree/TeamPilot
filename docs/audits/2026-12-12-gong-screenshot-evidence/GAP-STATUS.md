@@ -472,3 +472,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-DEAL-32 Warning: close date in the past / before next call | PARTIAL | BUILT (close date before the next booked call was already raised by 0461; the gap file was stale) | 0461 |
 | C-ENAB-14 Manager notified when AI Call Reviewer scores fall below a threshold | PARTIAL | BUILT (a session in the rubric lowest band, under 40, sends its managers one bell line to the call; the line is the rubric band, not a company setting) | bd92b3080 |
 | C-CI-26 Key moments and buyer-question highlights | PARTIAL | BUILT (the customer questions are listed with their times beside the rep questions, each playable) | 0811fbe1b |
+| C-CI-73 Rep stats trends over time (progress tracking) | PARTIAL | BUILT (each interaction stat week by week for the team or one rep, on Team call stats) | 27e84713c |
