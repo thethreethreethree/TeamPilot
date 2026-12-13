@@ -443,3 +443,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ENAB-05 manager coaching insight callout: a one-line takeaway under each manager in the coaching table, from their feedback, listens and response time against the middle of at least three managers | MISSING | BUILT | 1d8011542 |
 | C-CS-11 churn root-cause analysis: lost renewals read against the risks their account last brief cited before the churn, on the accounts list | MISSING | BUILT | 6089329cc |
 | C-ENG-50 re-engaged contact alert ("is back"): a bell alert when a deal the nightly job saw gone quiet hears back by call or reply | MISSING | BUILT | 5c12ebdeb |
+| C-DEAL-65 deal activity heat map (most active deals): a 4-week heat badge per deal, relative to the board, and a Most active sort | MISSING | BUILT | 62210287b |
