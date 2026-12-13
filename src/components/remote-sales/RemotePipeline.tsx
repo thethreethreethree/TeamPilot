@@ -41,6 +41,7 @@ import { valuesInUse } from "@/lib/coach/remote/revenue/dealGroups";
 import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, RISK_ACTION, RISK_FIX, withMovedDates } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { useDealCategories } from "@/lib/hooks/useDealCategories";
+import { buyingSignals, buyingSignalWords, type BuyingSignal } from "@/lib/coach/remote/revenue/buyingSignals";
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, shownCategory, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
 import { stageFunnel, type CategoryWeek, type Waterfall } from "@/lib/coach/remote/pipelineChanges";
 
@@ -985,7 +986,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
 
       {shown === "Warnings" && (
         <div className="space-y-2">
-          <DealWarnings risk={risk} dealId={p.id} competitors={listed?.signals?.competitors} addTodo={(title, due) => post({ action: "todo", title, due })} />
+          <DealWarnings risk={risk} positive={listed ? buyingSignals(listed, today(), riskLimits.limits).positive : null} dealId={p.id} competitors={listed?.signals?.competitors} addTodo={(title, due) => post({ action: "todo", title, due })} />
           {/* 0480 (C-ENG-28): how this team's closed deals at the same warning level ended. Open deals only. */}
           {risk && listed?.status === "open" && <DealOdds level={risk.level} />}
         </div>
@@ -1260,16 +1261,26 @@ function StagePractice({ prospectId }: { prospectId: string }) {
 }
 
 /** The deal panel's Warnings tab: each warning in words, with what to do about it (RISK_FIX) and how long it has been on the nightly record (R17a). */
-function DealWarnings({ risk, dealId, competitors, addTodo }: { risk: ReturnType<typeof dealRisk> | null; dealId: string; competitors?: Array<{ name: string; at: string }>; addTodo?: (title: string, due: string) => Promise<boolean> }) {
-  const { words: RISK_WORDS } = useRiskLimits();
+function DealWarnings({ risk, positive, dealId, competitors, addTodo }: { risk: ReturnType<typeof dealRisk> | null; positive?: BuyingSignal[] | null; dealId: string; competitors?: Array<{ name: string; at: string }>; addTodo?: (title: string, due: string) => Promise<boolean> }) {
+  const { words: RISK_WORDS, limits } = useRiskLimits();
   // C-DEAL-74: the warnings whose to-do was added this visit (the deal's to-dos list shows it once saved).
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
   const [adding, setAdding] = useState<string | null>(null);
   const since = useWarningSince(risk && risk.reasons.length ? dealId : null, risk?.reasons ?? []);
   if (!risk) return <p className="text-xs text-secondary">Open this deal from the pipeline list to see its warnings.</p>;
-  if (risk.reasons.length === 0) return <p className="text-xs text-secondary">No warnings on this deal.</p>;
+  // C-DEAL-49: the positive buying signals, beside the warnings (which stay dealRisk's verdict).
+  const good = positive?.length ? (
+    <div aria-label="Buying signals" className="rounded-lg border border-default p-2 text-xs">
+      <p className="font-semibold text-emerald-700 dark:text-emerald-300">Buying signals ({positive.length})</p>
+      <ul className="mt-0.5 space-y-0.5 text-secondary">
+        {positive.map((g) => <li key={g}>✓ {buyingSignalWords(limits)[g]}</li>)}
+      </ul>
+    </div>
+  ) : null;
+  if (risk.reasons.length === 0) return <div className="space-y-1.5">{good}<p className="text-xs text-secondary">No warnings on this deal.</p></div>;
   return (
     <div className="space-y-1.5">
+      {good}
       <p className={`text-xs font-semibold ${risk.level === "at_risk" ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>
         {risk.level === "at_risk" ? "At risk" : risk.level === "watch" ? "Watch" : "Missing information"}
       </p>

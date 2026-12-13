@@ -46,6 +46,22 @@ describe("deal panel tabs", () => {
     expect(screen.getByText(/No calls linked yet/)).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Deal changes" })).toBeNull(); // no history → no Changes list
   });
+  it("C-DEAL-49: the Warnings tab lists the deal's buying signals above its warnings; none shows no signals box", async () => {
+    const warm = { ...PROSPECT, nextCallDate: "2026-12-01", lastCallAt: "2026-11-25T10:00:00Z", sentiment: { last: "warming" }, contract: "sent", contractAt: "2026-11-26T10:00:00Z" };
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (url.startsWith("/api/coach/remote/prospects/p1")) return json({ prospect: { id: "p1", name: "Acme", organization: null, status: "open", stage_label: null, amount: null, next_call_date: "2026-12-01" }, calls: [], todos: [] });
+      if (url.startsWith("/api/coach/remote/prospects")) return json({ prospects: [warm], totals: { open: { count: 1, amount: 0 }, won: { count: 0, amount: 0 }, lost: { count: 0, amount: 0 } }, viewerId: "r" });
+      return json({});
+    }));
+    render(<RemotePipeline />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Warnings/ }));
+    const box = screen.getByLabelText("Buying signals");
+    expect(box.textContent).toContain("Buying signals (4)");
+    expect(box.textContent).toContain("The customer warmed up over the last call");
+    expect(box.textContent).toContain("The next call is booked");
+    expect(box.textContent).toContain("The contract has been sent");
+    expect(screen.getByText(RISK_FIX.no_amount)).toBeTruthy(); // the warnings are still listed
+  });
   it("Activity lists the deal's changes (F23.11): from → to, who; none recorded shows no Changes list", async () => {
     vi.stubGlobal("fetch", vi.fn((url: string) => {
       if (url.startsWith("/api/coach/remote/prospects/p1")) return json({
