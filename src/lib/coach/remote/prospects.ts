@@ -1,4 +1,5 @@
 import { latestDealTypes, type DealType } from "./revenue/dealType";
+import { latestContracts, type ContractStatus } from "./revenue/dealContract";
 import "server-only";
 import { readDealSentiment, type DealSentiment } from "./dealSentiment";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
@@ -64,6 +65,8 @@ export type ProspectRow = {
   productLine?: string | null;
   /** 0476 (C-DEAL-13): new business, upsell or renewal; null when not set. */
   dealType?: DealType | null;
+  /** 0485 (C-DEAL-26): how far the deal's contract got; null = none recorded. */
+  contract?: ContractStatus | null;
 };
 
 type CurrentRow = {
@@ -275,7 +278,7 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
   const catEvents: Array<{ id: number; prospect_id: string; kind: string; value: unknown; created_at: string }> = [];
   for (let i = 0; i < ids.length; i += 150) {
     const { data: ce, error: cErr } = await fetchAllPagedResult<{ id: number; prospect_id: string; kind: string; value: unknown; created_at: string }>(
-      (from, to) => pin(db.from("remote_prospect_events").select("id, prospect_id, kind, value, created_at")).in("kind", ["forecast_category", "region", "product_line", "deal_type"]).in("prospect_id", ids.slice(i, i + 150)).order("id").range(from, to),
+      (from, to) => pin(db.from("remote_prospect_events").select("id, prospect_id, kind, value, created_at")).in("kind", ["forecast_category", "region", "product_line", "deal_type", "contract"]).in("prospect_id", ids.slice(i, i + 150)).order("id").range(from, to),
       { label: "deal categories", maxRows: 200_000 },
     );
     if (cErr) {
@@ -289,6 +292,7 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
   const regionOf = latestText(keyed, "region");
   const productOf = latestText(keyed, "product_line");
   const typeOf = latestDealTypes(keyed);
+  const contractOfDeal = latestContracts(keyed);
   // OFFSET paging can hand back a row twice when a deal changes mid-read; each deal appears once.
   const seen = new Set<string>();
   const unique = rows.filter((r) => (seen.has(String(r.id)) ? false : (seen.add(String(r.id)), true)));
@@ -307,5 +311,6 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
     region: regionOf.get(String(r.id)) ?? null,
     productLine: productOf.get(String(r.id)) ?? null,
     dealType: typeOf.get(String(r.id)) ?? null,
+    contract: contractOfDeal.get(String(r.id)) ?? null,
   }));
 }

@@ -6,6 +6,7 @@ import { listProspects, type ProspectRow } from "../prospects";
 import { runAgent, type AgentRow } from "../engage/agents";
 import { sendRenewalAlerts } from "./renewals";
 import { sendBackAlerts } from "./dealBack";
+import { sendContractAlerts } from "./contractAlerts";
 import { sendForecastReminders } from "./forecastReminders";
 import { readRiskLimits } from "./riskLimits";
 
@@ -20,7 +21,7 @@ import { readRiskLimits } from "./riskLimits";
  * Each company is dated by its own timezone.
  * Runs only from the cron route (CRON_SECRET). A company whose read fails is counted and skipped, never half-written.
  */
-export type DailyResult = { companies: number; snapshots: number; failedCompanies: number; fired: number; reminded?: number; remindersFailed?: number; renewals?: number; renewalsFailed?: number; back?: number; backFailed?: number; remaining?: number; lookupFailed?: boolean };
+export type DailyResult = { companies: number; snapshots: number; failedCompanies: number; fired: number; reminded?: number; remindersFailed?: number; renewals?: number; renewalsFailed?: number; back?: number; backFailed?: number; contracts?: number; contractsFailed?: number; remaining?: number; lookupFailed?: boolean };
 
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -164,6 +165,11 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
       const renewals = await sendRenewalAlerts(admin, co.id, deals, day);
       if (renewals === null) res.renewalsFailed = (res.renewalsFailed ?? 0) + 1;
       else res.renewals = (res.renewals ?? 0) + renewals;
+      // 0485 (C-DEAL-26): open deals at or past a stage that needs a contract, with none recorded — once per person,
+      // deal and stage. A failed send is logged and counted, never a reason to skip what follows.
+      const contracts = await sendContractAlerts(admin, co.id, deals);
+      if (contracts === null) res.contractsFailed = (res.contractsFailed ?? 0) + 1;
+      else res.contracts = (res.contracts ?? 0) + contracts;
       // The company's warning limits (R4, 0407). A failed read skips what depends on them — the warning snapshots and the
       // gone-quiet agents — and the company is counted as failed (a later slot retries it); the close-date and next-call
       // agents, which don't use the limits, still run (review 2026-11-30). Never warns at the defaults by mistake.

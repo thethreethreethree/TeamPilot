@@ -6,13 +6,14 @@
  */
 import { CATEGORY_WORD, REASON_WORD, categoryValue } from "./dealCategory";
 import { DEAL_TYPE_WORD, dealTypeOf } from "./dealType";
+import { CONTRACT_WORD, contractOf } from "./dealContract";
 export type HistoryEvent = { kind: string; value: Record<string, unknown> | null; actor_id: string | null; created_at: string };
 export type FieldChange = { at: string; who: string; field: string; from: string | null; to: string };
 export type Fmt = { money: (n: number) => string; date: (iso: string) => string; account?: (id: string) => string | undefined };
 
 const FIELD: Record<string, string> = {
   stage: "Stage", amount: "Amount", close_date: "Close date", next_call: "Next call", source: "Source", account: "Account", name: "Name", organization: "Organization",
-  forecast_category: "Forecast category", region: "Region", product_line: "Product line", deal_type: "Deal type",
+  forecast_category: "Forecast category", region: "Region", product_line: "Product line", deal_type: "Deal type", contract: "Contract",
 };
 
 export function valueWord(kind: string, v: Record<string, unknown> | null, fmt: Fmt): string {
@@ -30,6 +31,11 @@ export function valueWord(kind: string, v: Record<string, unknown> | null, fmt: 
   if (kind === "deal_type") {
     const t = dealTypeOf(x);
     return t ? DEAL_TYPE_WORD[t] : "none";
+  }
+  // 0485 (C-DEAL-26): how far the contract got.
+  if (kind === "contract") {
+    const c = contractOf(x);
+    return c ? CONTRACT_WORD[c] : "none";
   }
   if (kind === "close_date" || kind === "next_call") {
     if (typeof x.date !== "string") return "none";

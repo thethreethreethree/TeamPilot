@@ -4,6 +4,7 @@ import { DealOdds } from "./DealOdds";
 import { RenewalDraft } from "./RenewalDraft";
 import { StageChecklist } from "./StageChecklist";
 import { DEAL_TYPES, DEAL_TYPE_WORD, type DealType } from "@/lib/coach/remote/revenue/dealType";
+import { CONTRACT_STATUSES, CONTRACT_WORD, contractMissingAt, type ContractStatus } from "@/lib/coach/remote/revenue/dealContract";
 import { useWarningSince, SinceLine } from "./WarningSince";
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { DealAccountContacts, type DealContact, type SuggestedContact } from "./DealAccountContacts";
@@ -543,6 +544,7 @@ type Detail = {
   productLine?: string | null;
   // 0476 (C-DEAL-13): new business, upsell or renewal; null = not set.
   dealType?: DealType | null;
+  contract?: ContractStatus | null;
   actors?: Record<string, string>;
   accounts?: Record<string, string>;
   // Revenue phase 9 (F26.6): null = couldn't be read.
@@ -851,7 +853,26 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
             </select>
           </label>
         )}
+        {/* 0485 (C-DEAL-26): THAT a contract exists and how far it got — never its text or terms. */}
+        {!simple && (
+          <label className="flex items-center gap-2">
+            Contract
+            <select
+              value={d.contract ?? ""}
+              disabled={busy || d.readOnly}
+              onChange={(e) => void post({ action: "set", kind: "contract", value: e.currentTarget.value || null })}
+              aria-label="Contract"
+              className={field}
+            >
+              <option value="">None yet</option>
+              {CONTRACT_STATUSES.map((t) => <option key={t} value={t}>{CONTRACT_WORD[t]}</option>)}
+            </select>
+          </label>
+        )}
       </div>
+      {!simple && contractMissingAt({ status: p.status as "open" | "won" | "lost", stageLabel: p.stage_label ?? null, contract: d.contract ?? null }, stageList) && (
+        <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-primary">This deal is at a stage that needs a contract, and none is recorded. Set the Contract once one is drafted.</p>
+      )}
 
       {(p.next_call_date || d.todos.some((t) => !t.done && t.due)) && (
         <button

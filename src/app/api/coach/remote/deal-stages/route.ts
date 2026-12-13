@@ -27,6 +27,8 @@ const Body = z.object({
     stall_days: z.number().int().min(1).max(365).nullable().optional(),
     // 0482 (C-DEAL-77): trackers that must be heard on a deal's calls before a person moves it into this stage.
     requires: z.array(z.string().uuid()).max(10).optional(),
+    // 0485 (C-DEAL-26): from this stage on, a deal should have a contract (the nightly missing-contract alert).
+    needs_contract: z.boolean().optional(),
   })).min(1).max(20),
 });
 

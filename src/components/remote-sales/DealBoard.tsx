@@ -652,7 +652,7 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
     setBusy(true);
     setErr(null);
     try {
-      const r = await fetch("/api/coach/remote/deal-stages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stages: rows.map((x) => ({ name: x.name.trim(), kind: x.kind, ...(x.id ? { id: x.id } : {}), ...(x.kind === "open" && x.stall_days ? { stall_days: x.stall_days } : {}), ...(x.requires?.length ? { requires: x.requires } : {}) })) }) });
+      const r = await fetch("/api/coach/remote/deal-stages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stages: rows.map((x) => ({ name: x.name.trim(), kind: x.kind, ...(x.id ? { id: x.id } : {}), ...(x.kind === "open" && x.stall_days ? { stall_days: x.stall_days } : {}), ...(x.requires?.length ? { requires: x.requires } : {}), ...(x.needs_contract ? { needs_contract: true } : {}) })) }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the stages.");
       onSaved();
@@ -672,7 +672,7 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
   return (
     <div className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
       <p className="font-semibold text-primary">Your company&apos;s deal stages</p>
-      <p className="text-secondary">In the order a deal moves through them. Everyone picks from this list on a deal. Renaming a stage keeps its deals in it; a removed stage&apos;s name stays on its deals as it was. A limit on an open stage flags a deal that sits there longer (leave it empty for no limit). A checklist names trackers that must be heard on a deal&apos;s calls before anyone can move it into that stage.</p>
+      <p className="text-secondary">In the order a deal moves through them. Everyone picks from this list on a deal. Renaming a stage keeps its deals in it; a removed stage&apos;s name stays on its deals as it was. A limit on an open stage flags a deal that sits there longer (leave it empty for no limit). A checklist names trackers that must be heard on a deal&apos;s calls before anyone can move it into that stage. From the first stage that needs a contract on, an open deal with none recorded is flagged to its owners.</p>
       <ol className="space-y-1">
         {rows.map((s, i) => (
           <li key={i} className="flex flex-wrap items-center gap-2">
@@ -698,6 +698,11 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
                 days
               </label>
             )}
+            {/* 0485 (C-DEAL-26): from the first stage ticked here on, an open deal with no contract is flagged. */}
+            <label className="flex items-center gap-1 text-[11px] text-secondary">
+              <input type="checkbox" checked={s.needs_contract === true} aria-label={`Stage ${i + 1} needs a contract`} onChange={(e) => { const v = e.currentTarget.checked; setRows((cur) => cur.map((x, k) => (k === i ? { ...x, needs_contract: v } : x))); }} />
+              needs a contract
+            </label>
             {trackers && trackers.length > 0 && (
               <span className="flex flex-wrap items-center gap-1 text-[11px] text-secondary">
                 {(s.requires ?? []).map((t) => (

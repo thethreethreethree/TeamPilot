@@ -76,7 +76,7 @@ describe("listProspects", () => {
       ],
     });
     const rows = (await listProspects(client))!;
-    expect(seen.remote_prospect_events).toContainEqual(["in", "kind", ["forecast_category", "region", "product_line", "deal_type"]]);
+    expect(seen.remote_prospect_events).toContainEqual(["in", "kind", ["forecast_category", "region", "product_line", "deal_type", "contract"]]);
     expect(rows.find((r) => r.id === "p1")!.forecastCategory).toBe("commit");
     expect(rows.find((r) => r.id === "p2")!.forecastCategory).toBeNull();
     expect(rows.find((r) => r.id === "p1")).toMatchObject({ region: null, productLine: "Fiber 1G" });

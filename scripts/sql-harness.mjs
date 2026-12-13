@@ -1078,6 +1078,36 @@ async function run() {
     })
   );
 
+  // C-DEAL-26: a deal's contract is a fixed status on its log; a stage may need one; the bell tells once per deal and stage.
+  results.push(
+    await claim(c, "0485: contract statuses, needs_contract on a stage, and contract_missing once per person, deal and stage", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000008${n}`;
+      const [C, REP, P] = ["c1", "a1", "b1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0485 Co')`);
+      await c.query(`insert into auth.users (id) values ('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${REP}','${C}','Member','admin','active')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${REP}','${REP}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const ev = (v) => `insert into remote_prospect_events (prospect_id, company_id, kind, value, actor_id) values ('${P}','${C}','contract','${v}','${REP}')`;
+      must(!(await refused(ev('{"status":"drafted"}'))), "a drafted contract was refused");
+      must(!(await refused(ev('{"status":null}'))), "clearing the contract was refused");
+      must(await refused(ev('{"status":"approved"}')), "an unknown contract status was stored");
+      must(await refused(ev('{"status":"sent","file":"x.pdf"}')), "a contract event carried more than its status");
+      const list = (stages) => `insert into deal_stage_lists (company_id, stages, actor_id) values ('${C}','${JSON.stringify(stages)}','${REP}')`;
+      must(!(await refused(list([{ name: "Discovery", kind: "open" }, { name: "Contract", kind: "open", needs_contract: true }]))), "a stage needing a contract was refused");
+      must(await refused(list([{ name: "Contract", kind: "open", needs_contract: "yes" }])), "a non-boolean needs_contract was stored");
+      const bell = (deal, stage) => `insert into manager_notifications (company_id, recipient_id, agent_id, type, payload) values ('${C}','${REP}','${REP}','contract_missing','${JSON.stringify({ deal_id: deal, stage_id: stage })}')`;
+      must(!(await refused(bell("d1", "s2"))), "the contract alert type was refused");
+      must(await refused(bell("d1", "s2")), "the same deal and stage told the same person twice");
+      must(!(await refused(bell("d1", "s3"))), "a later stage couldn't tell them again");
+    })
+  );
+
   // C-CI-56: a manager titles a topic for the company; a rep can't; titles are append-only and the label lower-cased.
   results.push(
     await claim(c, "0484: managers give topics the company's titles; reps can't; append-only", async () => {

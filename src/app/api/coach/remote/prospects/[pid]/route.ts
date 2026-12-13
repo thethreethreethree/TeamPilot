@@ -1,4 +1,5 @@
 import { dealTypeOf } from "@/lib/coach/remote/revenue/dealType";
+import { contractOf } from "@/lib/coach/remote/revenue/dealContract";
 import { optedOutContacts } from "@/lib/coach/remote/engage/optOut";
 import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -40,10 +41,10 @@ export const maxDuration = 90;
  * refused insert for writes (0303's policies), never a confirmation that it exists.
  */
 /** The kinds read latest-first on their own (the history window is 100 events): index 0 is the forecast category. */
-const LATEST = ["forecast_category", "region", "product_line", "deal_type"] as const;
+const LATEST = ["forecast_category", "region", "product_line", "deal_type", "contract"] as const;
 const Set_ = z.object({
   action: z.literal("set"),
-  kind: z.enum(["name", "organization", "stage", "amount", "next_call", "source", "close_date", "forecast_category", "region", "product_line", "deal_type"]),
+  kind: z.enum(["name", "organization", "stage", "amount", "next_call", "source", "close_date", "forecast_category", "region", "product_line", "deal_type", "contract"]),
   value: z.union([
     z.string().max(120),
     z.number().min(0).max(1e10),
@@ -131,6 +132,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   const productLine = textOf(latestValue(2));
   // 0476 (C-DEAL-13): the deal's type, the latest event (a clear included).
   const dealType = dealTypeOf(latestValue(3));
+  // 0485 (C-DEAL-26): how far its contract got, the latest event (a clear included).
+  const contract = contractOf(latestValue(4));
   let sessionIds = ((calls.data ?? []) as Array<{ session_id: string }>).map((c) => c.session_id);
   if (readOnly && sessionIds.length) {
     // The service role sees every call: leave out the ones hidden from this co-owner (0337's rule, the verdict consumed).
@@ -208,6 +211,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     region,
     productLine,
     dealType,
+    contract,
     suggested,
     readOnly,
     // Revenue phase 10 (0394): the current split (null = the rep's whole deal); a failed read is said (splitFailed),

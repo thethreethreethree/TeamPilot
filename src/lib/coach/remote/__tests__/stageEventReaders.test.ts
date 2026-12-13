@@ -11,7 +11,7 @@ const RAW_OK: Record<string, string> = {
   "src/app/api/coach/remote/forecast/route.ts": "forecast_category events only",
   "src/app/api/coach/remote/usage/route.ts": "who acted when; no values read",
   "src/app/api/coach/remote/prospects/[pid]/route.ts": "the raw read is the latest forecast_category; its history read uses _now",
-  "src/lib/coach/remote/prospects.ts": "forecast_category, region, product_line and deal_type events only (C-DEAL-10, C-FCST-05, C-DEAL-13)",
+  "src/lib/coach/remote/prospects.ts": "forecast_category, region, product_line, deal_type and contract events only (C-DEAL-10, C-FCST-05, C-DEAL-13, C-DEAL-26)",
   "src/lib/coach/remote/engage/agents.ts": "the set-category action's latest forecast_category event only (0469)",
 };
 const walk = (d: string): string[] =>
@@ -34,7 +34,7 @@ describe("stage event readers use the resolved log (0446)", () => {
     expect(raws[0]).toContain('"forecast_category"');
     // The kinds it reads are named, and a stage is never one of them.
     const kinds = /\.in\("kind", \[([^\]]*)\]\)/.exec(src.slice(src.indexOf('from("remote_prospect_events")')));
-    expect(kinds?.[1]).toBe('"forecast_category", "region", "product_line", "deal_type"');
+    expect(kinds?.[1]).toBe('"forecast_category", "region", "product_line", "deal_type", "contract"');
   });
   it("in the agents the raw read is only the latest forecast category (0469)", () => {
     const src = readFileSync(join(process.cwd(), "src/lib/coach/remote/engage/agents.ts"), "utf8");
@@ -48,6 +48,6 @@ describe("stage event readers use the resolved log (0446)", () => {
     expect(raws.length).toBe(1);
     expect(raws[0]).toContain('.eq("kind", k)');
     // k walks LATEST, and LATEST names no stage.
-    expect(src).toContain('const LATEST = ["forecast_category", "region", "product_line", "deal_type"] as const;');
+    expect(src).toContain('const LATEST = ["forecast_category", "region", "product_line", "deal_type", "contract"] as const;');
   });
 });
