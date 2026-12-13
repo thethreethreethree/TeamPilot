@@ -12,6 +12,8 @@ const st = vi.hoisted(() => ({
   stored: null as unknown,
   inserted: [] as unknown[],
   aiCalls: 0,
+  titles: [] as unknown[],
+  titlesErr: null as unknown,
   ai: { text: JSON.stringify({ sections: [{ label: "Introductions", from: 1, to: 4 }, { label: "Pricing", from: 5, to: 8 }] }) } as { text: string; suppressed?: boolean },
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -20,12 +22,14 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(async () => st.session) }));
 vi.mock("@/lib/coach/remote/followThrough", () => ({ loadLines: vi.fn(async () => ({ lines: st.lines, version: 3 })), numberedTranscript: () => "T" }));
 vi.mock("@/lib/claude", () => ({ topicSectionsCoach: vi.fn(async () => (st.aiCalls++, st.ai)) }));
+vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => null) }));
 vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
 const q = () => {
   const b: Record<string, unknown> = {};
   for (const m of ["select", "eq", "order", "limit"]) b[m] = () => b;
   b.maybeSingle = async () => ({ data: st.stored ? { payload: st.stored } : null, error: null });
   b.insert = async (row: unknown) => (st.inserted.push(row), { error: null });
+  b.range = async (f: number) => ({ data: f > 0 ? [] : st.titles, error: st.titlesErr });
   return b;
 };
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({ from: q }) }));
@@ -37,6 +41,8 @@ beforeEach(() => {
   st.stored = null;
   st.inserted = [];
   st.aiCalls = 0;
+  st.titles = [];
+  st.titlesErr = null;
 });
 
 describe("topic sections route", () => {
@@ -64,5 +70,16 @@ describe("topic sections route", () => {
     st.lines = keep.slice(0, 3);
     expect((await POST(new NextRequest("http://x/api", { method: "POST" }), P)).status).toBe(409);
     st.lines = keep;
+  });
+  it("0484: a stored split shows the company's titles, the AI's label kept; a failed titles read shows the AI's and says so", async () => {
+    st.stored = { sections: [{ label: "Pricing", fromSeq: 1, toSeq: 8, startMs: 0, endMs: 1, share: 1 }], transcript_version: 3, lines: 8, of: 8 };
+    st.titles = [{ id: 1, ai_label: "pricing", title: "Commercials" }];
+    const j = await (await GET(new NextRequest("http://x/api"), P)).json();
+    expect(j.sections[0]).toMatchObject({ label: "Commercials", aiLabel: "Pricing" });
+    expect(j.canRename).toBe(false);
+    st.titlesErr = { message: "boom" };
+    const k = await (await GET(new NextRequest("http://x/api"), P)).json();
+    expect(k.sections[0].label).toBe("Pricing");
+    expect(k.titlesFailed).toBe(true);
   });
 });

@@ -2476,6 +2476,8 @@ for (const f of FILES) {
 // cannot reach another rep's data.
 const MANAGER_CHECK_RE = /requireSalesCoachManager\(|isSalesCoachManager\(|canManagerViewRepSkills\(/;
 const TREE_ROUTE_ALLOWLIST = new Map([
+  ["src/app/api/coach/remote/[id]/topic-sections/route.ts",
+    "0484: requireSalesCoachManager only decides whether the Rename control shows (the rename itself is /topic-titles, gated by 0484's insert policy as the caller). The call and its lines are opened through the CALLER's client (tree, hidden calls); the service role only INSERTS the AI split as an event of that call, after the caller's own read returned it."],
   ["src/app/api/coach/remote/themes/route.ts", "Phase 19b (0424): every read — the calls, their lines, the tracker hits, the analyses — goes through the CALLER's client (tree, hidden and private rules apply); the service role only INSERTS the analysis (company-pinned, the calls the caller's own read returned) and its result."],
   ["src/app/api/coach/remote/brief-templates/route.ts",
     "0364 brief templates are COMPANY content (a template's name and its questions), like 0282 scenarios and 0355 courses — no rep's data. The service role reads and inserts templates pinned to the manager's company; no rep is read or acted on. Running a template on a call is /[id]/custom-brief, which opens the call through the caller's own client first."],

@@ -7,8 +7,10 @@ import { Loader2, Rows3 } from "lucide-react";
  * Topic sections on the call page (Gong F11.11; founder picker 2026-11-27 "On request per call"; topicSections.ts).
  * Nothing runs until someone asks: "Show topic sections" makes one AI read of this call, kept for its transcript. The
  * bar shows each section's share of the call; each section plays the call from where it starts.
+ * 0484 (C-CI-56): a label shows the company's own title when a manager gave one, the AI's label beside it; a manager can
+ * rename a label here (for every call) or return it to the AI's.
  */
-type Section = { label: string; fromSeq: number; toSeq: number; startMs: number | null; endMs: number | null; share: number };
+type Section = { label: string; aiLabel?: string; fromSeq: number; toSeq: number; startMs: number | null; endMs: number | null; share: number };
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 // Brand tones only (theme rule: no red or green), alternating so neighbours read apart; each band also has its label.
 const BAND = ["bg-brand/70", "bg-brand/35", "bg-brand/55", "bg-brand/20"];
@@ -17,20 +19,43 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
   const [state, setState] = useState<{ sections: Section[] | null; lines: number | null; of: number | null; hasTranscript: boolean } | "loading" | "failed">("loading");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [canRename, setCanRename] = useState(false);
+  const [titlesFailed, setTitlesFailed] = useState(false);
+  const [editing, setEditing] = useState<{ aiLabel: string; title: string } | null>(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let live = true;
     fetch(`/api/coach/remote/${sessionId}/topic-sections`, { cache: "no-store" })
       .then(async (r) => {
         if (!r.ok) throw new Error(String(r.status));
-        const j = (await r.json()) as { sections?: Section[] | null; lines?: number | null; of?: number | null; hasTranscript?: boolean };
-        if (live) setState({ sections: Array.isArray(j.sections) ? j.sections : null, lines: j.lines ?? null, of: j.of ?? null, hasTranscript: j.hasTranscript !== false });
+        const j = (await r.json()) as { sections?: Section[] | null; lines?: number | null; of?: number | null; hasTranscript?: boolean; canRename?: boolean; titlesFailed?: boolean };
+        if (!live) return;
+        setState({ sections: Array.isArray(j.sections) ? j.sections : null, lines: j.lines ?? null, of: j.of ?? null, hasTranscript: j.hasTranscript !== false });
+        setCanRename(j.canRename === true);
+        setTitlesFailed(j.titlesFailed === true);
       })
       .catch(() => live && setState("failed"));
     return () => {
       live = false;
     };
-  }, [sessionId]);
+  }, [sessionId, reload]);
+
+  const saveTitle = async (aiLabel: string, title: string | null) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch("/api/coach/remote/topic-titles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aiLabel, title }) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      if (!r.ok) throw new Error(j.error ?? "Couldn't save that title.");
+      setEditing(null);
+      setReload((n) => n + 1);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Couldn't save that title.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const run = async () => {
     setBusy(true);
@@ -80,9 +105,23 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
                   <span className="font-medium text-primary">{x.label}</span>
                 )}
                 <span className="text-muted">{Math.round(x.share * 100)}%</span>
+                {x.aiLabel && x.aiLabel !== x.label && <span className="text-[11px] text-muted">AI: {x.aiLabel}</span>}
+                {canRename && x.aiLabel && editing?.aiLabel !== x.aiLabel && (
+                  <button type="button" onClick={() => setEditing({ aiLabel: x.aiLabel!, title: x.label })} aria-label={`Rename the topic ${x.label}`} className="text-[11px] text-muted underline-offset-2 hover:text-primary hover:underline">Rename</button>
+                )}
+                {editing && editing.aiLabel === x.aiLabel && (
+                  <span className="flex flex-wrap items-center gap-1">
+                    <input value={editing.title} maxLength={40} aria-label={`New title for ${x.aiLabel}`} onChange={(e) => { const v = e.currentTarget.value; setEditing((cur) => (cur ? { ...cur, title: v } : cur)); }} className="rounded border border-default bg-base px-1.5 py-0.5 text-xs text-primary" />
+                    <button type="button" disabled={busy || !editing.title.trim()} onClick={() => void saveTitle(editing.aiLabel, editing.title.trim())} className="rounded bg-brand px-1.5 py-0.5 text-[11px] font-semibold text-black disabled:opacity-50">Save</button>
+                    {x.label !== x.aiLabel && <button type="button" disabled={busy} onClick={() => void saveTitle(editing.aiLabel, null)} className="text-[11px] text-muted hover:text-primary">Use the AI&apos;s label</button>}
+                    <button type="button" onClick={() => setEditing(null)} className="text-[11px] text-muted hover:text-primary">Cancel</button>
+                  </span>
+                )}
               </li>
             ))}
           </ol>
+          {canRename && <p className="text-[11px] text-muted">A new title applies to this topic on every call.</p>}
+          {titlesFailed && <p className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s topic titles; these are the AI&apos;s labels.</p>}
           {state.lines !== null && state.of !== null && state.lines < state.of && (
             <p className="text-[11px] text-muted">These sections cover the first {state.lines} of the call&apos;s {state.of} lines.</p>
           )}

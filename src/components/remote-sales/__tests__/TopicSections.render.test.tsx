@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { TopicSections } from "../TopicSections";
 
 /** Topic sections on the call page: nothing runs until asked; each section plays the call from where it starts. */
@@ -27,6 +27,29 @@ describe("TopicSections", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Pricing/ }));
     expect(onSeek).toHaveBeenCalledWith(95);
     expect(screen.getByText("60%")).toBeTruthy();
+  });
+  it("0484: a renamed topic shows its title and the AI's label; a manager renames it for every call", async () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push([u, JSON.parse(String(init.body))]);
+        return new Response(JSON.stringify({ ok: true }));
+      }
+      return new Response(JSON.stringify({ sections: [{ ...SECTIONS[1], label: "Commercials", aiLabel: "Pricing" }, { ...SECTIONS[0], aiLabel: "Introductions" }], lines: 10, of: 10, hasTranscript: true, canRename: true }));
+    }));
+    render(<TopicSections sessionId="s1" />);
+    expect(await screen.findByText("Commercials")).toBeTruthy();
+    expect(screen.getByText("AI: Pricing")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Rename the topic Introductions" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "New title for Introductions" }), { target: { value: "Rapport" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posts).toEqual([["/api/coach/remote/topic-titles", { aiLabel: "Introductions", title: "Rapport" }]]));
+  });
+  it("someone who isn't a manager sees no Rename", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ sections: [{ ...SECTIONS[0], aiLabel: "Introductions" }], lines: 10, of: 10, hasTranscript: true, canRename: false }))));
+    render(<TopicSections sessionId="s1" />);
+    expect(await screen.findByText("Introductions")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Rename/ })).toBeNull();
   });
   it("no transcript yet: nothing shown", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ sections: null, hasTranscript: false }))));

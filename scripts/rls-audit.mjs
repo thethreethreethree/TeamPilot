@@ -335,6 +335,8 @@ const ALLOWLIST = new Map([
   ["deal_activities.delete", "0438 §3.1 append-only (DB rule): facts only, no customer words, so erasure has nothing to remove."],
   ["tracker_hit_reviews.update", "0483 §3.1 append-only (DB rule): a changed mind is a new row."],
   ["tracker_hit_reviews.delete", "0483 §3.1 append-only (DB rule): facts only, no words, so erasure has nothing to remove."],
+  ["topic_titles.update", "0484 §3.1 append-only (DB rule): a new title or a revert is a new row."],
+  ["topic_titles.delete", "0484 §3.1 append-only (DB rule): topic labels, never a customer's words."],
   ["deal_step_decisions.update", "0444 §3.1 append-only (DB rule): a decision is changed by appending a newer one (reopened), never by editing."],
   ["deal_step_decisions.delete", "0444 §3.1 append-only (DB rule): only a step's position and who decided, no text, so erasure has nothing to remove."],
   ["forecast_submissions.update", "0376 §3.1 append-only (DB rule): every submission is kept; the latest is the forecast and the earlier ones are its snapshots."],

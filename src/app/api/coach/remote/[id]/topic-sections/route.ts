@@ -11,6 +11,9 @@ import { loadLines, numberedTranscript } from "@/lib/coach/remote/followThrough"
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { topicSectionsCoach } from "@/lib/claude";
+import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { currentTitles, withTitles } from "@/lib/coach/remote/topicTitles";
 import { coveredLines, parseSections, SECTION_LINES, TOPIC_SECTIONS_SYSTEM, type TopicSection } from "@/lib/coach/remote/topicSections";
 
 export const maxDuration = 60;
@@ -20,6 +23,7 @@ export const maxDuration = 60;
  * "On request per call"; topicSections.ts).
  *   GET  → { sections | null, lines, of } — the stored split for the call's CURRENT transcript (an older one may point
  *          at lines a trim or correction changed, so it isn't shown).
+ *          0484: each label shows the company's own title when a manager gave one (`aiLabel` keeps the AI's).
  *   POST → split it now (once per transcript version; a stored split is returned as is). One paid AI read.
  * The call and its lines are opened through the CALLER's client (calls' and transcripts' RLS: the rep, a manager the
  * tree allows, hidden calls refused), so a person can only split a call they could open. The result is an event on the
@@ -35,6 +39,24 @@ async function open(req: NextRequest, id: string) {
   if (!session) return null;
   const loaded = await loadLines(db, id, audioBaseIso(session.startedAt, session.audioStartedAt) ?? session.startedAt);
   return { db, session, loaded };
+}
+
+/**
+ * 0484 (C-CI-56): the sections as the company names them — each label its manager-given title when it has one, the AI's
+ * label kept as `aiLabel`. A failed read of the titles shows the AI's labels and says so (`titlesFailed`), never blank.
+ */
+async function titled(req: NextRequest, db: Awaited<ReturnType<typeof createClient>>, sections: TopicSection[] | null) {
+  const canRename = !!(await requireSalesCoachManager(req));
+  if (!sections) return { sections: null, canRename };
+  const { data, error } = await fetchAllPagedResult<{ id: number; ai_label: string; title: string | null }>(
+    (f, t) => db.from("topic_titles").select("id, ai_label, title").order("id").range(f, t),
+    { label: "topic titles", maxRows: 20_000 },
+  );
+  if (error) {
+    console.error(`[topic-sections] titles read failed: ${error.message}`);
+    return { sections: withTitles(sections, new Map()), canRename, titlesFailed: true };
+  }
+  return { sections: withTitles(sections, currentTitles(data ?? [])), canRename };
 }
 
 async function stored(db: Awaited<ReturnType<typeof createClient>> | ReturnType<typeof createAdminClient>, id: string, version: number): Promise<Stored | null | "failed"> {
@@ -63,7 +85,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!o.loaded || !o.loaded.lines.length) return NextResponse.json({ sections: null, hasTranscript: false });
   const s = await stored(o.db, id, o.loaded.version);
   if (s === "failed") return NextResponse.json({ error: "Couldn't read this call's topic sections." }, { status: 500 });
-  return NextResponse.json({ sections: s?.sections ?? null, lines: s?.lines ?? null, of: s?.of ?? null, hasTranscript: true });
+  return NextResponse.json({ ...(await titled(req, o.db, s?.sections ?? null)), lines: s?.lines ?? null, of: s?.of ?? null, hasTranscript: true });
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -79,7 +101,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!o.loaded || o.loaded.lines.length < 6) return NextResponse.json({ error: "This call's transcript is too short to split into topics." }, { status: 409 });
   const already = await stored(o.db, id, o.loaded.version);
   if (already === "failed") return NextResponse.json({ error: "Couldn't read this call's topic sections." }, { status: 500 });
-  if (already) return NextResponse.json({ sections: already.sections, lines: already.lines, of: already.of, stored: true });
+  if (already) return NextResponse.json({ ...(await titled(req, o.db, already.sections)), lines: already.lines, of: already.of, stored: true });
   const lines = o.loaded.lines.slice(0, SECTION_LINES).map((l) => ({ ...l, text: l.text.slice(0, 240) }));
   const ai = await topicSectionsCoach({
     companyId: ctx.companyId,
@@ -103,5 +125,5 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     console.error(`[topic-sections] store failed session=${id}: ${error.message}`);
     return NextResponse.json({ error: "The topic split couldn't be saved — try again." }, { status: 500 });
   }
-  return NextResponse.json({ sections, lines: payload.lines, of: payload.of, stored: false });
+  return NextResponse.json({ ...(await titled(req, o.db, sections)), lines: payload.lines, of: payload.of, stored: false });
 }

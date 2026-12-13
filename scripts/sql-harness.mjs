@@ -1078,6 +1078,45 @@ async function run() {
     })
   );
 
+  // C-CI-56: a manager titles a topic for the company; a rep can't; titles are append-only and the label lower-cased.
+  results.push(
+    await claim(c, "0484: managers give topics the company's titles; reps can't; append-only", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000007${n}`;
+      const [C, C2, MGR, REP, X] = ["c1", "c2", "a1", "a2", "a3"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0484 Co'),('${C2}','Claim 0484 Other')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'),('${REP}'),('${X}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values
+        ('${MGR}','${C}','Member','admin','active'), ('${REP}','${C}','Member','staff','active'), ('${X}','${C2}','Member','admin','active')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      const as = (u) => c.query(`set local "request.jwt.claim.sub" = '${u}'`);
+      const refused = async (sql) => {
+        await c.query("savepoint t");
+        try { await c.query(sql); await c.query("release savepoint t"); return false; } catch { await c.query("rollback to savepoint t"); return true; }
+      };
+      const title = (who, label, t) => `insert into topic_titles (company_id, ai_label, title, created_by) values ('${C}','${label}',${t === null ? "null" : `'${t}'`},'${who}')`;
+      await as(MGR);
+      must(!(await refused(title(MGR, "pricing", "Commercials"))), "a manager couldn't title a topic");
+      must(!(await refused(title(MGR, "pricing", null))), "a manager couldn't return a topic to the AI's label");
+      must(await refused(title(MGR, "Pricing", "X")), "a label not lower-cased was stored");
+      must(await refused(title(REP, "pricing", "X")), "a manager wrote a title as someone else");
+      await c.query(`update topic_titles set title = 'Changed' where ai_label = 'pricing'`);
+      const n = (await c.query(`select count(*)::int n from topic_titles where company_id = '${C}' and title = 'Changed'`)).rows[0].n;
+      must(n === 0, "a title was changed in place");
+      await as(REP);
+      must(await refused(title(REP, "pricing", "Mine")), "a rep titled a topic");
+      const seen = (await c.query(`select count(*)::int n from topic_titles where company_id = '${C}'`)).rows[0].n;
+      must(seen === 2, `the company should read its titles: ${seen}`);
+      await as(X);
+      const other = (await c.query(`select count(*)::int n from topic_titles where company_id = '${C}'`)).rows[0].n;
+      must(other === 0, "another company read these titles");
+      await c.query(`reset role`);
+    })
+  );
+
   // C-CI-53: a manager reviews a hit they may read; a rep can't; a hit is reviewed only under its own tracker; append-only.
   results.push(
     await claim(c, "0483: managers review hits they may read, under the hit's tracker; reviews are append-only", async () => {
