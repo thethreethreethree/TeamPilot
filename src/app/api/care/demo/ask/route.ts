@@ -93,7 +93,8 @@ export async function POST(req: NextRequest) {
     // a human (billing/account actions). Detect it, then STRIP the sentinel before the customer sees it.
     const handoff = detectHandoffSignal(r.text);
     // A link the AI wasn't given never reaches the prospect (text/links.ts), as on the real widget.
-    const reply = withoutUngivenLinks(stripHandoffSentinel(r.text).trim(), `${systemPrompt}\n${userMessage}`).text;
+    // The demo's history comes from the browser, so only the system prompt counts as given here.
+    const reply = withoutUngivenLinks(stripHandoffSentinel(r.text).trim(), systemPrompt).text;
     return NextResponse.json({
       reply: reply || "Let me connect you with a teammate who can help with that.",
       handoff,

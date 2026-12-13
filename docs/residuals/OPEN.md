@@ -1078,3 +1078,9 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       seen in production (0 call_outcome agents on 2026-12-13 [ASSUMED]: not probed).
       next-action: when a recording is linked to a deal, offer to attach it to that day's Engage dial; then one key
       (the dial's) covers both. Until then the double is visible and harmless beyond a duplicate to-do.
+- [ ] 2026-12-13 · call-outcome-half-claim · a call-outcome agent's two claims (its own key, then the deal-outcome-day key)
+      are two inserts, not one transaction. If the first succeeds and the second fails with a database error (not a
+      duplicate), the first key stays taken and that outcome never fires for that agent. Found by the 2026-12-13 review
+      of e7e0ace9b. [INFERRED] rare: it needs a non-duplicate insert error between two inserts on the same table; nothing
+      retries an after() run anyway, so the loss is the same as any failed run.
+      next-action: if it is ever seen (agent_runs with no row for a saved outcome), take both keys in one SQL function.

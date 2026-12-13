@@ -39,11 +39,13 @@ export function parseFollowUp(raw: string, channel: "email" | "text", source?: s
   if (!body) return null;
   // A leftover template slot means the model guessed at a fact it did not have; refuse rather than send it to a rep.
   if (/\[(name|company|date|price|first name|your name)\]/i.test(body)) return null;
-  // A link nobody gave it (a guessed booking page or website) is the same guess, sent under the rep's name.
-  if (source !== undefined && newLinks(body, source).length) return null;
-  if (channel === "text") return { subject: null, body: body.slice(0, 480) };
+  // A link nobody gave it (a guessed booking page or website) is the same guess, sent under the rep's name. Checked on
+  // the text as it will be stored — after the cut — so a link cut short is caught too (review 2026-12-13).
+  const kept = body.slice(0, channel === "text" ? 480 : 4000);
+  if (source !== undefined && newLinks(kept, source).length) return null;
+  if (channel === "text") return { subject: null, body: kept };
   const subject = typeof o.subject === "string" && o.subject.trim() ? o.subject.trim().slice(0, 140) : null;
-  return { subject, body: body.slice(0, 4000) };
+  return { subject, body: kept };
 }
 
 export const DAY_PLAN_SYSTEM = `A sales rep is planning their day. They wrote what is on it in their own words. Organize it, as JSON only.

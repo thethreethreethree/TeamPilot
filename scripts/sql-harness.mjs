@@ -1122,7 +1122,7 @@ async function run() {
   // C-CI-81: a feature request from a call's transcript line — filed by who can open the call, as themselves, never
   // edited; erasure's delete of the call's lines blanks its requests (§3.1.1), and a plain delete blanks nothing.
   results.push(
-    await claim(c, "0488: feature requests follow the call, are append-only, and erasure blanks them", async () => {
+    await claim(c, "0488/0490: feature requests sit on a real line, follow the call, are append-only, and erasure blanks them", async () => {
       const id = (n) => `fe000000-0000-4000-8000-000000000a${n}`;
       const [C, C2, REP, X, S1, R1] = ["c1", "c2", "a1", "a2", "b1", "e1"].map(id);
       await c.query(`set local session_replication_role = replica`);
@@ -1149,6 +1149,9 @@ async function run() {
       must(await refused(file("   ")), "a blank request was accepted");
       must(await refused(file("x".repeat(121))), "a request over 120 characters was accepted");
       must(await refused(file("as someone else", X)), "a request was filed as someone else");
+      // 0490: only on a real line of the call, and never the literal "[erased]".
+      must(await refused(`insert into feature_requests (company_id, session_id, seq, at_ms, title, actor_id) values ('${C}','${S1}',99,null,'On no line','${REP}')`), "a request on a line the call doesn't have was accepted");
+      must(await refused(file(" [Erased] ")), "the literal [erased] title was accepted");
       must((await c.query(`select 1 from feature_requests where session_id = '${S1}'`)).rowCount === 1, "the rep couldn't read their request");
       await c.query(`update feature_requests set title = 'edited' where session_id = '${S1}'`);
       await c.query(`delete from feature_requests where session_id = '${S1}'`);

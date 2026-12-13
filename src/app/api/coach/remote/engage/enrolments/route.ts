@@ -124,9 +124,11 @@ export async function POST(req: NextRequest) {
     console.error(`[engage] step failed enrolment=${en.id}: ${error?.message ?? "no row"}`);
     return NextResponse.json({ error: "Couldn't save that." }, { status: 500 });
   }
-  // 0472 (C-ENG-04): agents whose trigger is "a call ends with this outcome" run after the answer, once per dial.
+  // 0472 (C-ENG-04): agents whose trigger is "a call ends with this outcome" run after the answer — once per dial, and
+  // (2026-12-13) once per deal, outcome and the company's day, so the same call logged here and on its recording acts
+  // once. A dial is logged as it ends, so its day is now.
   if (callOutcome && en.prospect_id) {
-    const e = { companyId: String(en.company_id), prospectId: String(en.prospect_id), outcome: callOutcome, fireKey: outcomeFireKey({ activityId: String(saved.id) }) };
+    const e = { companyId: String(en.company_id), prospectId: String(en.prospect_id), outcome: callOutcome, fireKey: outcomeFireKey({ activityId: String(saved.id) }), at: Date.now() };
     after(() => runAgentsForCallOutcome(createAdminClient(), e));
   }
   return NextResponse.json({ ok: true });

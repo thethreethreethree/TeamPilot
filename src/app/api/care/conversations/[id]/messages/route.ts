@@ -22,6 +22,7 @@ import {
   buildCareUserMessage,
   detectHandoffSignal,
   stripHandoffSentinel,
+  businessGivenText,
 } from "@/lib/care/prompt";
 import { HANDOFF_NOTICE } from "@/lib/care/handoverNotice";
 import { buildRecentTurns } from "@/lib/care/recentTurns";
@@ -330,7 +331,7 @@ export async function POST(
   const isHandoff = detectHandoffSignal(aiText);
   aiText = stripHandoffSentinel(aiText);
   // A link the AI wasn't given (knowledge, product context, the thread) never reaches the customer (text/links.ts).
-  const linked = withoutUngivenLinks(aiText, `${systemPrompt}\n${userMessage}`);
+  const linked = withoutUngivenLinks(aiText, businessGivenText(systemPrompt, recentTurns));
   if (linked.removed.length) console.warn(`[care.messages] removed ${linked.removed.length} link(s) the AI wasn't given conversation=${conversation.id}`);
   aiText = linked.text;
 

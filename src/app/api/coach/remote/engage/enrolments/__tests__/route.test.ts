@@ -58,7 +58,7 @@ describe("engage enrolments", () => {
     expect((await post({ action: "step", enrolmentId: U, kind: "complete_step", outcome: "follow_up" })).status).toBe(200);
     expect(hooks.run).not.toHaveBeenCalled();
     for (const f of hooks.afters.splice(0)) await f();
-    expect(hooks.run).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", prospectId: "d1", outcome: "follow_up", fireKey: "outcome:a:new" });
+    expect(hooks.run).toHaveBeenCalledWith(expect.anything(), { companyId: "co1", prospectId: "d1", outcome: "follow_up", fireKey: "outcome:a:new", at: expect.any(Number) });
   });
   it("0472: a step without a call outcome runs no agents", async () => {
     st.steps = [{ kind: "email", delay: { amount: 0, unit: "business_days" }, title: "Mail" }];

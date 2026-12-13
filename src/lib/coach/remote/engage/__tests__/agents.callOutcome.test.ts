@@ -14,6 +14,7 @@ import path from "node:path";
 const st = vi.hoisted(() => ({
   agents: [] as unknown[],
   link: { prospect_id: "d1" } as unknown,
+  call: null as unknown,
   hidden: new Set<string>(),
   claimed: new Set<string>(),
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
@@ -33,7 +34,7 @@ const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
     for (const m of ["select", "eq", "neq", "in", "is", "limit", "contains", "order"]) q[m] = () => q;
-    q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? { id: "d1", name: "Acme", rep_id: "rep-1", status: "open", stage_label: null, amount: 10 } : table === "remote_prospect_calls" ? st.link : null, error: null });
+    q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? { id: "d1", name: "Acme", rep_id: "rep-1", status: "open", stage_label: null, amount: 10 } : table === "remote_prospect_calls" ? st.link : table === "coaching_sessions" ? st.call : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r({ data: table === "agents" ? st.agents : [], error: null });
     q.insert = (row: Record<string, unknown>) => {
       st.inserts.push({ table, row });
@@ -55,6 +56,7 @@ const fires = () => st.inserts.filter((i) => i.table === "agent_fires");
 beforeEach(() => {
   st.agents = [];
   st.link = { prospect_id: "d1" };
+  st.call = null;
   st.hidden = new Set();
   st.claimed = new Set();
   st.inserts = [];
@@ -166,5 +168,15 @@ describe("one conversation logged twice (residual call-outcome-double-fire)", ()
     expect(localDay(Date.parse("2026-12-14T02:00:00Z"), "UTC")).toBe("2026-12-14");
     expect(localDay(Date.parse("2026-12-14T02:00:00Z"), "Not/AZone")).toBe("2026-12-14");
     expect(outcomeDayKey("d1", "sold", "2026-12-13")).toBe("outcome:d:d1:sold:2026-12-13");
+  });
+});
+
+describe("the recording's day is the call's day (review 2026-12-13)", () => {
+  it("an outcome saved today on a call from January acts once with that day's dial", async () => {
+    st.agents = [agent("a1", ["follow_up"])];
+    st.call = { started_at: "2026-01-05T15:00:00Z" };
+    await runAgentsForCallOutcome(admin, { companyId: "co1", prospectId: "d1", outcome: "follow_up", fireKey: outcomeFireKey({ activityId: "7" }), at: Date.parse("2026-01-05T15:20:00Z") });
+    await fireRecordedCallOutcome(admin, { companyId: "co1", sessionId: "s1", outcome: "follow_up" });
+    expect(st.inserts.filter((i) => i.table === "agent_runs")).toHaveLength(1);
   });
 });

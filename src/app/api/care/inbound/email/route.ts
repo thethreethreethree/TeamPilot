@@ -14,6 +14,7 @@ import {
   buildCareUserMessage,
   detectHandoffSignal,
   stripHandoffSentinel,
+  businessGivenText,
 } from "@/lib/care/prompt";
 import { generateCareReply } from "@/lib/claude";
 import { buildRecentTurns } from "@/lib/care/recentTurns";
@@ -705,7 +706,7 @@ export async function runAiFirstResponder(args: {
     // ai_responding, so the AI kept auto-replying to the next email instead of ceding to a human (§3.3).
     const aiHandsOff = detectHandoffSignal(reply.text);
     // A link the AI wasn't given never reaches the customer (text/links.ts), as on the widget.
-    const linked = withoutUngivenLinks(stripHandoffSentinel(reply.text), `${systemPrompt}\n${userMessage}`);
+    const linked = withoutUngivenLinks(stripHandoffSentinel(reply.text), businessGivenText(systemPrompt, recentTurns));
     if (linked.removed.length) console.warn(`[care.email] removed ${linked.removed.length} link(s) the AI wasn't given`);
     const body = linked.text;
 

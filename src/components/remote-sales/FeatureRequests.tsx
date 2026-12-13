@@ -57,8 +57,9 @@ export function FeatureRequests() {
               </button>
               {open === g.title && (
                 <ul className="mt-1 space-y-0.5">
-                  {g.moments.map((m) => (
-                    <li key={`${m.sessionId}-${m.seq}`}>
+                  {g.moments.map((m, k) => (
+                    // Two people can flag the same line with the same words: the position keeps keys unique.
+                    <li key={`${m.sessionId}-${m.seq}-${k}`}>
                       <Link href={`/dashboard/remote-sales/calls/${m.sessionId}${m.atMs !== null ? `?t=${Math.floor(m.atMs / 1000)}` : ""}`} className="text-brand hover:underline">
                         Flagged {new Date(m.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}{m.atMs !== null ? ` at ${Math.floor(m.atMs / 60000)}:${String(Math.floor((m.atMs / 1000) % 60)).padStart(2, "0")}` : ""}
                       </Link>

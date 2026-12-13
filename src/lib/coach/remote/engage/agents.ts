@@ -446,7 +446,11 @@ export async function fireRecordedCallOutcome(client: SupabaseClient | null, e: 
     const admin = client ?? createAdminClient();
     const { data: link, error } = await admin.from("remote_prospect_calls").select("prospect_id").eq("company_id", e.companyId).eq("session_id", e.sessionId).maybeSingle();
     if (error || !link) return;
-    await runAgentsForCallOutcome(admin, { companyId: e.companyId, prospectId: String(link.prospect_id), outcome: e.outcome, sessionId: e.sessionId, fireKey: outcomeFireKey({ sessionId: e.sessionId, outcome: e.outcome }) });
+    // The day of the CALL, not of saving its outcome (review 2026-12-13): an outcome saved after midnight on a call
+    // from the evening is still that evening's call, the same day as its Engage dial. Unknown → now.
+    const { data: call } = await admin.from("coaching_sessions").select("started_at").eq("company_id", e.companyId).eq("id", e.sessionId).maybeSingle();
+    const started = call?.started_at ? Date.parse(String(call.started_at)) : NaN;
+    await runAgentsForCallOutcome(admin, { companyId: e.companyId, prospectId: String(link.prospect_id), outcome: e.outcome, sessionId: e.sessionId, fireKey: outcomeFireKey({ sessionId: e.sessionId, outcome: e.outcome }), ...(Number.isFinite(started) ? { at: started } : {}) });
   } catch (err) {
     console.error(`[agents] recorded-outcome trigger failed session=${e.sessionId}: ${err instanceof Error ? err.message : String(err)}`);
   }

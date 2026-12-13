@@ -1,41 +1,82 @@
 /**
  * Links in text the AI wrote for a customer (2026-12-13, with {my_booking_link}; shared by Engage, the post-call
- * follow-up and C.A.R.E.). A link sent under the rep's name must
- * be one the rep put there: an invented or altered link (a guessed booking page, a typo'd domain) sends the customer
- * somewhere nobody chose. Both AI paths — the tone rewrite and the step draft — say this in their prompt, and this code
- * holds it: every link in the AI's text must appear, character for character, in the rep's own text. Pure.
+ * follow-up and C.A.R.E.). A link sent under the rep's or the business's name must be one somebody put there: an
+ * invented or altered link (a guessed booking page, a look-alike domain) sends the customer somewhere nobody chose. The
+ * prompts say this; this code holds it. Pure.
+ *
+ * What counts as a link (review 2026-12-13): anything starting http(s):// or www., and a bare domain followed by a path
+ * ("acme-reset.com/password") — models often drop the scheme. Two links are the same when they lead to the same place:
+ * the host compared without scheme, "www." or case, the path compared exactly (a path or token can be case-sensitive),
+ * a trailing slash ignored.
  */
-const LINK = /\bhttps?:\/\/[^\s<>"'()[\]{}]+/gi;
+const STOP = `\\s<>"'()[\\]{}“”‘’*`;
+// A bare domain counts only with a common web ending, so "Node.js/React" or "v1.2/beta" in a sentence isn't a link.
+const TLDS = "com|net|org|io|co|ai|app|dev|us|uk|ca|au|de|fr|es|it|nl|be|ch|me|info|biz|xyz|link|ly|gl|to|so|site|online|store|tech|page|cloud|live|world|email|ph|in|sg|nz|ie|mx|br|gov|edu";
+const LINK = new RegExp(`\\b(?:https?:\\/\\/|www\\.)[^${STOP}]+|\\b[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:${TLDS})\\/[^${STOP}]*`, "gi");
 
 /** Each link in the text, trailing sentence punctuation taken off. */
 export function linksIn(text: string): string[] {
-  return (text.match(LINK) ?? []).map((l) => l.replace(/[.,;:!?]+$/, ""));
+  return (text.match(LINK) ?? []).map((l) => l.replace(/[.,;:!?_]+$/, ""));
 }
 
-/** Links in `written` that `source` doesn't contain — invented or altered. */
+/** Where a link leads: host lower-cased without scheme or "www.", the path exactly, no trailing slash. */
+export function canonLink(l: string): string {
+  const bare = l.replace(/^https?:\/\//i, "").replace(/^www\./i, "");
+  const cut = bare.search(/[/?#]/);
+  const host = (cut < 0 ? bare : bare.slice(0, cut)).toLowerCase();
+  const rest = cut < 0 ? "" : bare.slice(cut);
+  return (host + rest).replace(/\/+$/, "");
+}
+
+/** Links in `written` that lead somewhere no link in `source` does — invented or altered. */
 export function newLinks(written: string, source: string): string[] {
-  const have = new Set(linksIn(source));
-  return linksIn(written).filter((l) => !have.has(l));
+  const have = new Set(linksIn(source).map(canonLink));
+  return linksIn(written).filter((l) => !have.has(canonLink(l)));
 }
 
 /** Links in `source` that `written` dropped. */
 export function droppedLinks(written: string, source: string): string[] {
-  const kept = new Set(linksIn(written));
-  return [...new Set(linksIn(source))].filter((l) => !kept.has(l));
+  const kept = new Set(linksIn(written).map(canonLink));
+  const seen = new Set<string>();
+  return linksIn(source).filter((l) => {
+    const c = canonLink(l);
+    if (kept.has(c) || seen.has(c)) return false;
+    seen.add(c);
+    return true;
+  });
 }
 
-/** A link compared loosely: no scheme, no "www.", no trailing slash, lower case. */
-const loose = (l: string) => l.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, "").toLowerCase();
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * C.A.R.E. replies (2026-12-13): a reply goes straight to a customer, so a link it holds must have been GIVEN to it —
- * in the business's knowledge, the product context or the conversation. Matched loosely (the knowledge may write
- * "acme.com/help" and the reply "https://acme.com/help/"), so only a link nobody gave is taken out. The rest of the reply
- * stands: dropping or handing off the whole answer would leave the customer waiting over one bad link.
+ * Whether `given` holds this link: as a link (same place), or written out with nothing glued to either end — so the
+ * knowledge saying "acme.com" allows "https://acme.com", while "acme.co" (a different domain) or "acme.com/he" (a cut
+ * path) are not inside "acme.com/help". The host matches in any case, the path only exactly.
+ */
+function givenHas(link: string, given: string, givenLinks: Set<string>): boolean {
+  const c = canonLink(link);
+  if (givenLinks.has(c)) return true;
+  const cut = c.search(/[/?#]/);
+  const host = cut < 0 ? c : c.slice(0, cut);
+  const rest = cut < 0 ? "" : c.slice(cut);
+  const re = new RegExp(`(?:^|[^a-z0-9.\\-/@])(?:https?:\\/\\/)?(?:www\\.)?${escapeRe(host)}(?=[^a-z0-9.\\-]|\\.(?![a-z0-9])|$)`, "gi");
+  for (const m of given.matchAll(re)) {
+    const after = given.slice((m.index ?? 0) + m[0].length);
+    if (!rest) return true; // the domain itself (its home page) when the business named the domain
+    if (after.startsWith(rest) && !/^[a-z0-9\-_~%]/i.test(after.slice(rest.length))) return true;
+  }
+  return false;
+}
+
+/**
+ * C.A.R.E. replies (2026-12-13): a reply goes straight to a customer, so a link it holds must have been GIVEN to it by
+ * the business — its knowledge or product context (the system prompt; never the customer's own message or a forwarded
+ * thread). Only a link nobody gave is taken out; the rest of the reply stands — dropping or handing off the whole answer
+ * would leave the customer waiting over one bad link.
  */
 export function withoutUngivenLinks(reply: string, given: string): { text: string; removed: string[] } {
-  const source = given.toLowerCase().replace(/https?:\/\/(www\.)?/g, "").replace(/(^|[\s(])www\./g, "$1");
-  const removed = linksIn(reply).filter((l) => !source.includes(loose(l)));
+  const givenLinks = new Set(linksIn(given).map(canonLink));
+  const removed = linksIn(reply).filter((l) => !givenHas(l, given, givenLinks));
   if (!removed.length) return { text: reply, removed };
   let text = reply;
   for (const l of removed) text = text.split(l).join("");

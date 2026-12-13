@@ -426,3 +426,13 @@ export function detectHandoffSignal(aiResponse: string): boolean {
   const normalized = aiResponse.toLowerCase();
   return HANDOFF_PHRASES.some((p) => normalized.includes(p));
 }
+
+/**
+ * What the BUSINESS gave the AI, for the reply link check (text/links.ts withoutUngivenLinks; review 2026-12-13): the
+ * system prompt (knowledge, product context) and what the business itself already said in the thread — a human agent's
+ * or the AI's earlier replies, read from the database. Never the customer's own words or a forwarded thread: a link a
+ * customer pasted is not one the business chose to send. A thread the client supplies (the public demo) is not passed.
+ */
+export function businessGivenText(systemPrompt: string, recentTurns: Array<{ role: string; body: string }> = []): string {
+  return [systemPrompt, ...recentTurns.filter((t) => t.role === "agent" || t.role === "ai").map((t) => t.body)].join("\n");
+}
