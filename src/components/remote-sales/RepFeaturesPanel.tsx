@@ -6,7 +6,7 @@ import { REP_FEATURE_KEYS, REP_FEATURE_LABEL, type RepFeature } from "@/lib/coac
 
 /**
  * "What reps see" (0497; founder "Online sales coach revision", 2026-12-13). In Coaching mode a rep sees Recordings,
- * Library, Role-play and Leaderboard; every other feature is hidden, never deleted. On the onboarding call the admin
+ * Library, Objections, Role-play and Leaderboard; every other feature is hidden, never deleted. On the onboarding call the admin
  * asks "what's missing?" and ticks it here — it appears in that company's reps' Coaching tabs. Managers and admins
  * always see everything. The server decides who may change it (`canManage`); a failed load or save says so.
  */
@@ -58,7 +58,7 @@ export function RepFeaturesPanel() {
         <EyeOff className="h-4 w-4 text-brand" aria-hidden /> What reps see
       </h2>
       <p className="mt-1 text-xs text-secondary">
-        In Coaching mode reps see Recordings, Library, Role-play and Leaderboard. Everything else is hidden from them, not deleted. Tick a feature to show it to your reps; managers and admins always see everything.
+        In Coaching mode reps see Recordings, Library, Objections, Role-play and Leaderboard. Everything else is hidden from them, not deleted. Tick a feature to show it to your reps; managers and admins always see everything.
       </p>
       {failed ? (
         <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load this setting. Reload to try again.</p>

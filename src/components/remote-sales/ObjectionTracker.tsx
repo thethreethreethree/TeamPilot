@@ -1,5 +1,6 @@
 "use client";
 
+import { MIN_RAISED, objectionSplit } from "@/lib/coach/remote/objectionSplit";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2, ShieldAlert } from "lucide-react";
@@ -111,6 +112,7 @@ export function ObjectionTracker() {
         </p>
       ) : (
         <>
+          <SplitCards types={wire.types} who={isManager ? "The team" : "You"} />
           <ul className="mt-3 space-y-2">
             {wire.types.map((t) => (
               <li key={t.type} className="rounded-lg border border-default p-2.5">
@@ -175,5 +177,31 @@ export function ObjectionTracker() {
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * The two cards the 2026-12-13 revision asks for — what they struggle with most, and what they handle well
+ * (objectionSplit's stated rule). Green is earned: only a type handled at least 80% of the time, raised twice or more.
+ */
+function SplitCards({ types, who }: { types: Type[]; who: "You" | "The team" }) {
+  const { struggle, well } = objectionSplit(types);
+  const row = (t: Type) => (
+    <li key={t.type} className="flex items-baseline justify-between gap-2 text-xs">
+      <span className="text-primary">{t.label}</span>
+      <span className="tabular-nums text-secondary">{pct(t.rate)} <span className="text-muted">({t.handled} of {t.raised})</span></span>
+    </li>
+  );
+  return (
+    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+      <div className="rounded-lg border border-rose-300/60 bg-rose-50/40 p-2.5 dark:border-rose-900 dark:bg-rose-950/20">
+        <p className="text-[11px] font-bold uppercase tracking-wide text-rose-700 dark:text-rose-300">{who} struggle{who === "You" ? "" : "s"} with most</p>
+        {struggle.length ? <ul className="mt-1 space-y-1">{struggle.map(row)}</ul> : <p className="mt-1 text-xs text-muted">Nothing handled under 60% of the time (counting objections raised {MIN_RAISED}+ times).</p>}
+      </div>
+      <div className="rounded-lg border border-emerald-300/60 bg-emerald-50/40 p-2.5 dark:border-emerald-900 dark:bg-emerald-950/20">
+        <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">{who} handle{who === "You" ? "" : "s"} well</p>
+        {well.length ? <ul className="mt-1 space-y-1">{well.map(row)}</ul> : <p className="mt-1 text-xs text-muted">Nothing handled 80%+ of the time yet (counting objections raised {MIN_RAISED}+ times).</p>}
+      </div>
+    </div>
   );
 }

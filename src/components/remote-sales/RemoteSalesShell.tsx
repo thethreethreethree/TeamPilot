@@ -97,7 +97,7 @@ export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
                   ? pathname === t.href
                   : t.href === "/dashboard/remote-sales/recordings"
                     ? pathname.startsWith(t.href) || onCall
-                    : pathname.startsWith(t.href) || (t.label === "Training" && pathname.startsWith("/dashboard/remote-sales/practice"));
+                    : pathname.startsWith(t.href) || (t.href === "/dashboard/remote-sales/training" && pathname.startsWith("/dashboard/remote-sales/practice"));
               return (
                 <Link
                   key={t.href}

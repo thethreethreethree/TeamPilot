@@ -21,7 +21,7 @@ describe("tabsFor", () => {
   });
   it("Coaching: a rep gets the Coaching tabs, then what the company shows", () => {
     expect(tabsFor({ action: false, leads: false, isAdmin: false, shown: [], full, actionTabs })).toEqual(REP_COACHING_TABS);
-    expect(tabsFor({ action: false, leads: false, isAdmin: false, shown: ["engage"], full, actionTabs }).map((t) => t.label)).toEqual(["Recordings", "Library", "Role-play", "Leaderboard", "Engage"]);
+    expect(tabsFor({ action: false, leads: false, isAdmin: false, shown: ["engage"], full, actionTabs }).map((t) => t.label)).toEqual(["Recordings", "Library", "Objections", "Role-play", "Leaderboard", "Engage"]);
   });
 });
 

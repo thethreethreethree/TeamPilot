@@ -49,3 +49,26 @@ describe("ObjectionTracker", () => {
     expect(await screen.findByText(/caught up when a manager reads recent calls/)).toBeTruthy();
   });
 });
+
+describe("ObjectionTracker — struggle and handle-well cards (2026-12-13 revision)", () => {
+  const type = (t: string, raised: number, handled: number) => ({ type: t, label: t, calls: raised, raised, handled, rate: handled / raised, examples: [] });
+  const wire = { available: true, days: 30, calls: 9, callsRead: 9, callsUnusable: 0, types: [type("Price", 5, 1), type("Spouse", 4, 3), type("Trust", 5, 5)] };
+  it("a rep sees what they struggle with and what they handle well, in their own words", async () => {
+    role.manager = false;
+    vi.stubGlobal("fetch", vi.fn(async () => ok(wire)));
+    render(<ObjectionTracker />);
+    const struggle = (await screen.findByText("You struggle with most")).parentElement!;
+    expect(struggle.textContent).toContain("Price");
+    expect(struggle.textContent).not.toContain("Trust");
+    const well = screen.getByText("You handle well").parentElement!;
+    expect(well.textContent).toContain("Trust");
+    expect(well.textContent).toContain("100%");
+    expect(well.textContent).not.toContain("Spouse"); // 75%: neither card
+  });
+  it("a manager reads it as the team's", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ok(wire)));
+    render(<ObjectionTracker />);
+    expect(await screen.findByText("The team struggles with most")).toBeTruthy();
+    expect(screen.getByText("The team handles well")).toBeTruthy();
+  });
+});

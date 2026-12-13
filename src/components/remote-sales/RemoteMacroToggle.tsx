@@ -54,7 +54,7 @@ export function RemoteMacroToggle({ compact = false }: { compact?: boolean } = {
             <p className="mt-0.5 text-[11px] text-muted">
               {enabled
                 ? "Action: your day, your pipeline and your calls — each call as Highlights, Coaching and Next Meeting."
-                : "Coaching: your recordings, the library, role-play and the leaderboard. Switch to Action when you're making calls."}
+                : "Coaching: your recordings, the library, objections, role-play and the leaderboard. Switch to Action when you're making calls."}
             </p>
           )}
         </div>
