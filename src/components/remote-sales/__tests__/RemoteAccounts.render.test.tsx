@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 
 /** The accounts list: near-duplicate names are suggested to a person (never merged); no suggestion when none collide. */
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false }));
@@ -135,5 +135,21 @@ describe("RemoteAccounts — disengaging (C-ACCT-10)", () => {
     fireEvent.click(screen.getByLabelText("Disengaging"));
     expect(screen.getByText("Acme")).toBeTruthy();
     expect(screen.queryByText("Globex")).toBeNull();
+  });
+});
+
+describe("RemoteAccounts — work first (C-ACCT-14)", () => {
+  it("Work first orders by the stated points and says why; Most recent keeps the server order", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ accounts: [
+      { ...row("1", "Calm Co"), openAmount: 900 },
+      { ...row("2", "Risky Co"), wonDeals: 1, health: { verdict: "at_risk", at: "2026-12-12T10:00:00Z" } },
+    ], capped: false }))));
+    render(<RemoteAccounts />);
+    await screen.findByText("Calm Co");
+    const names = () => screen.getAllByRole("link").map((l) => l.textContent).filter((t) => t === "Calm Co" || t === "Risky Co");
+    expect(names()).toEqual(["Calm Co", "Risky Co"]);
+    fireEvent.click(screen.getByRole("button", { name: "Work first" }));
+    expect(names()).toEqual(["Risky Co", "Calm Co"]);
+    expect(screen.getByText(/5 · Customer at risk · Open deals, health at risk/)).toBeTruthy();
   });
 });

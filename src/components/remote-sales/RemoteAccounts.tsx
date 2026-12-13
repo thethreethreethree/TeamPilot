@@ -4,6 +4,7 @@ import { ChurnReasons } from "./ChurnReasons";
 import { ActivityByTier } from "./ActivityByTier";
 import { isChurnRisk } from "@/lib/coach/remote/revenue/churnRisk";
 import { isTarget, targetReasons } from "@/lib/coach/remote/revenue/targetAccounts";
+import { accountPriority, byPriority } from "@/lib/coach/remote/revenue/accountPriority";
 import type { HealthVerdict } from "@/lib/coach/remote/revenue/accountBrief";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -56,6 +57,8 @@ export function RemoteAccounts() {
   const [healthFailed, setHealthFailed] = useState(false);
   const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
   const [f, setF] = useState<Filters>({});
+  // C-ACCT-14: the list as the server orders it, or work-first (accountPriority's stated points).
+  const [sort, setSort] = useState<"recent" | "priority">("recent");
   const [views, setViews] = useState<Array<{ name: string; filters: Filters }> | null>(null);
   const [viewName, setViewName] = useState("");
   const [viewMsg, setViewMsg] = useState<string | null>(null);
@@ -214,6 +217,15 @@ export function RemoteAccounts() {
             <p className="mt-1 text-[11px] text-muted">If they are, open each deal on one of them and set its account to the other.</p>
           </div>
         )}
+        <div role="group" aria-label="Order accounts" className="flex flex-wrap items-center gap-1 text-[11px] text-secondary">
+          Order
+          {(["recent", "priority"] as const).map((k) => (
+            <button key={k} type="button" aria-pressed={sort === k} onClick={() => setSort(k)} className={`rounded-md border border-default px-2 py-0.5 ${sort === k ? "bg-brand/15 font-semibold text-primary" : "hover:text-primary"}`}>
+              {k === "recent" ? "Most recent" : "Work first"}
+            </button>
+          ))}
+          {sort === "priority" && <span className="text-muted">Churn risk 3 · open deals with weak health 2 · disengaging 2 · ready for a deal 2 · openings to sell more 1</span>}
+        </div>
         <div className="overflow-x-auto rounded-xl border border-default bg-surface">
           <table className="w-full text-xs">
             <thead>
@@ -229,9 +241,14 @@ export function RemoteAccounts() {
               </tr>
             </thead>
             <tbody>
-              {applyAccountFilters(rows ?? [], f).map((a) => (
+              {(sort === "priority" ? byPriority(applyAccountFilters(rows ?? [], f)) : applyAccountFilters(rows ?? [], f)).map((a) => (
                 <tr key={a.id} className="border-b border-default last:border-0 hover:bg-base/60">
-                  <td className="px-3 py-2"><Link href={`/dashboard/remote-sales/accounts/${a.id}`} className="font-medium text-primary hover:underline">{a.name}</Link></td>
+                  <td className="px-3 py-2"><Link href={`/dashboard/remote-sales/accounts/${a.id}`} className="font-medium text-primary hover:underline">{a.name}</Link>
+                    {sort === "priority" && (() => {
+                      const pr = accountPriority(a);
+                      return pr.points > 0 ? <span className="block text-[10px] text-secondary">{pr.points} · {pr.reasons.join(" · ")}</span> : null;
+                    })()}
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums text-primary">
                     {a.openDeals}
                     {/* C-DASH-17: no open deal here — start one, with the company filled in. */}
