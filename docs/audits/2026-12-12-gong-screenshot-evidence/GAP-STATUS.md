@@ -476,3 +476,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-CI-71 Stats export and filters (rep/team, date range, call type) | PARTIAL | BUILT (Team call stats download as CSV for the current period, team and category, with weeks) | 95099cffe |
 | C-CI-100 Question and objection markers on the call timeline | PARTIAL | BUILT (the call page lists its objections, handled or not, each playable from its moment, beside the timed question lists) | 22ba33a27 |
 | C-DEAL-24 Warning: negative sentiment / unaddressed objections | PARTIAL | BUILT (an objection not handled on a deal call in the last 30 days is a deal warning, from the tracker counted rows) | c78b1103f |
+| C-ENG-10 To-dos by Accounts / Pipeline | PARTIAL | BUILT (by deal: a By deal order on Engage Today groups the due steps under each deal; by account not built, the steps do not carry it) | 1447f49b0 |
