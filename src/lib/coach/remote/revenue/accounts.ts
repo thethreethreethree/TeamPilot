@@ -187,9 +187,10 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
   const timeline: TimelineItem[] = [];
   if (dealIds.length) {
     const [calls, evs, links, acts] = await Promise.all([
-      db.from("remote_prospect_calls").select("prospect_id, session_id").in("prospect_id", dealIds).order("id").limit(1000),
+      // Newest links first (review 2026-12-14): ascending kept the OLDEST 1000, so a busy account lost its latest calls.
+      db.from("remote_prospect_calls").select("prospect_id, session_id").in("prospect_id", dealIds).order("id", { ascending: false }).limit(1000),
       db.from("remote_prospect_events_now").select("prospect_id, kind, value, created_at").in("prospect_id", dealIds).in("kind", ["stage", "amount", "close_date", "next_call"]).order("id", { ascending: false }).limit(500),
-      db.from("remote_prospect_tasks").select("prospect_id, task_id").in("prospect_id", dealIds).order("id").limit(1000),
+      db.from("remote_prospect_tasks").select("prospect_id, task_id").in("prospect_id", dealIds).order("id", { ascending: false }).limit(1000),
       db.from("deal_activities").select("prospect_id, kind, occurred_at, source").in("prospect_id", dealIds).order("occurred_at", { ascending: false }).limit(300),
     ]);
     if (calls.error || evs.error || links.error || acts.error) throw new AccountReadError(`timeline: ${(calls.error ?? evs.error ?? links.error ?? acts.error)?.message}`);

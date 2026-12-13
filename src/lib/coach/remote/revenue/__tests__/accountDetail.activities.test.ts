@@ -8,6 +8,7 @@ import { AccountReadError, accountDetail } from "../accounts";
  */
 const fake = (opts: { actsFail?: boolean; acts?: unknown[]; tasks?: unknown[]; links?: unknown[]; people?: unknown[] } = {}) => {
   const ins: Array<[string, string, unknown]> = [];
+  const orders: Array<[string, string, unknown]> = [];
   const data: Record<string, unknown> = {
     accounts_current: { id: "a1", name: "Acme", created_at: "2026-11-01T00:00:00Z" },
     remote_prospects_current: [{ id: "d1", rep_id: "r1" }, { id: "d2", rep_id: "r1" }],
@@ -25,16 +26,23 @@ const fake = (opts: { actsFail?: boolean; acts?: unknown[]; tasks?: unknown[]; l
   };
   const from = (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "order", "limit", "is", "range"]) q[m] = () => q;
+    for (const m of ["select", "eq", "limit", "is", "range"]) q[m] = () => q;
+    q.order = (c: string, o?: unknown) => (orders.push([table, c, o]), q);
     q.in = (c: string, v: unknown) => (ins.push([table, c, v]), q);
     q.maybeSingle = async () => ({ data: data[table], error: null });
     q.then = (r: (v: unknown) => unknown) => r(table === "deal_activities" && opts.actsFail ? { data: null, error: { message: "boom" } } : { data: data[table], error: null });
     return q;
   };
-  return { db: { from } as never, ins };
+  return { db: { from } as never, ins, orders };
 };
 
 describe("account timeline · activities", () => {
+  it("keeps the NEWEST 1000 call and to-do links, not the oldest (review 2026-12-14)", async () => {
+    const { db, orders } = fake();
+    await accountDetail(db, "a1");
+    expect(orders).toContainEqual(["remote_prospect_calls", "id", { ascending: false }]);
+    expect(orders).toContainEqual(["remote_prospect_tasks", "id", { ascending: false }]);
+  });
   it("puts each logged activity on the timeline by when it happened, with its deal and tool", async () => {
     const { db, ins } = fake();
     const r = await accountDetail(db, "a1");

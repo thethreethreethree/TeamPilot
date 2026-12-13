@@ -16,8 +16,16 @@ export type CrmCall = {
 const texts = (v: unknown): string[] =>
   Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : x && typeof x === "object" && typeof (x as { text?: unknown }).text === "string" ? (x as { text: string }).text : "")).filter(Boolean) : [];
 
+/** A read failed while assembling the payload: the send must fail and retry, never go out with parts silently empty. */
+export class CrmReadError extends Error {}
+
+const must = <T extends { error: { message: string } | null }>(r: T, what: string): T => {
+  if (r.error) throw new CrmReadError(`${what} read failed: ${r.error.message}`);
+  return r;
+};
+
 export async function buildCrmCall(admin: SupabaseClient, companyId: string, sessionId: string, origin: string): Promise<CrmCall | null> {
-  const { data: s } = await admin.from("coaching_sessions").select("id, agent_id, started_at, context, client_label, outcome").eq("company_id", companyId).eq("id", sessionId).maybeSingle();
+  const { data: s } = must(await admin.from("coaching_sessions").select("id, agent_id, started_at, context, client_label, outcome").eq("company_id", companyId).eq("id", sessionId).maybeSingle(), "call");
   if (!s) return null;
   const [rep, summary, brief, drafts, link] = await Promise.all([
     admin.from("profiles").select("full_name").eq("company_id", companyId).eq("id", s.agent_id).maybeSingle(),
@@ -26,12 +34,13 @@ export async function buildCrmCall(admin: SupabaseClient, companyId: string, ses
     admin.from("remote_followup_drafts").select("channel, subject, body, created_at").eq("company_id", companyId).eq("session_id", sessionId).order("created_at", { ascending: false }).limit(20),
     admin.from("remote_prospect_calls").select("prospect_id").eq("company_id", companyId).eq("session_id", sessionId).maybeSingle(),
   ]);
+  must(rep, "rep"); must(summary, "summary"); must(brief, "brief"); must(drafts, "follow-up drafts"); must(link, "prospect link");
   const d = (drafts.data ?? []) as Array<{ channel: string; subject: string | null; body: string }>;
   const email = d.find((x) => x.channel === "email");
   const text = d.find((x) => x.channel === "text");
   let prospect: CrmCall["prospect"] = null;
   if (link.data?.prospect_id) {
-    const { data: p } = await admin.from("remote_prospects_current").select("name, organization, stage_label, status, amount, next_call_date").eq("company_id", companyId).eq("id", link.data.prospect_id).maybeSingle();
+    const { data: p } = must(await admin.from("remote_prospects_current").select("name, organization, stage_label, status, amount, next_call_date").eq("company_id", companyId).eq("id", link.data.prospect_id).maybeSingle(), "prospect");
     if (p) prospect = { name: p.name, organization: p.organization, stage: p.stage_label, status: p.status, amount: p.amount === null ? null : Number(p.amount), nextCallDate: p.next_call_date };
   }
   const sum = (summary.data?.payload as { summary?: unknown } | null)?.summary;

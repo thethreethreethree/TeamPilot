@@ -118,30 +118,40 @@ function toRow(r: CurrentRow, todos: TaskRow[]): ProspectRow {
  * which all come from the pinned deal list. A user's client never passes it; RLS is its boundary.
  */
 export async function listProspects(db: SupabaseClient, repId?: string, opts: { sentiment?: boolean; companyId?: string; ids?: string[] } = {}): Promise<ProspectRow[] | null> {
-  // ids (0395): only these deals (a co-owner's, up to 150 — read pinned to the company by the caller).
+  // ids (0395): only these deals (a co-owner's — read pinned to the company by the caller). Read in chunks of 150 so the
+  // request URL stays short; the first version kept only the first 150 ids, which cut a co-owner's pipeline and forecast
+  // share without a word (review 2026-12-14).
   if (opts.ids && opts.ids.length === 0) return [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pin = <Q,>(q: Q): Q => (opts.companyId ? ((q as any).eq("company_id", opts.companyId) as Q) : q);
   // Every prospect, paged (2026-11-26): the read stopped at 500, so a pipeline past 500 deals lost its oldest without a
   // word — and every page, total, forecast and win rate built on it with them. Ordered by a unique key last.
-  const { data, error } = await fetchAllPagedResult<CurrentRow>(
-    (from, to) => {
-      let q = pin(db
-        .from("remote_prospects_current")
-        .select("id, rep_id, name, organization, status, stage_label, amount, next_call_date, last_call_at, call_count, created_at, source, close_date, next_call_time, account_id, last_reply_at, last_meeting_at"))
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false });
-      if (repId) q = q.eq("rep_id", repId);
-      if (opts.ids) q = q.in("id", opts.ids.slice(0, 150));
-      return q.range(from, to);
-    },
-    { label: "prospects", maxRows: 50_000 },
-  );
-  if (error) {
-    console.error(`[prospects] list failed: ${error.message}`);
-    return null;
+  const idChunks: Array<string[] | undefined> = [];
+  if (opts.ids) for (let i = 0; i < opts.ids.length; i += 150) idChunks.push(opts.ids.slice(i, i + 150));
+  else idChunks.push(undefined);
+  const rows: CurrentRow[] = [];
+  for (const chunk of idChunks) {
+    const { data, error } = await fetchAllPagedResult<CurrentRow>(
+      (from, to) => {
+        let q = pin(db
+          .from("remote_prospects_current")
+          .select("id, rep_id, name, organization, status, stage_label, amount, next_call_date, last_call_at, call_count, created_at, source, close_date, next_call_time, account_id, last_reply_at, last_meeting_at"))
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false });
+        if (repId) q = q.eq("rep_id", repId);
+        if (chunk) q = q.in("id", chunk);
+        return q.range(from, to);
+      },
+      { label: "prospects", maxRows: 50_000 },
+    );
+    if (error) {
+      console.error(`[prospects] list failed: ${error.message}`);
+      return null;
+    }
+    rows.push(...((data ?? []) as CurrentRow[]));
   }
-  const rows = (data ?? []) as CurrentRow[];
+  // Chunks each come back newest-first; merged, they keep the same order the single read had.
+  if (idChunks.length > 1) rows.sort((a, b) => (a.created_at === b.created_at ? (a.id < b.id ? 1 : -1) : a.created_at < b.created_at ? 1 : -1));
   if (!rows.length) return [];
   // In chunks of 150 ids, so a large pipeline never builds a request URL the API refuses.
   const linkRows: Array<{ prospect_id: string; task_id: string }> = [];

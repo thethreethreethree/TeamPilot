@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-import { buildCrmCall } from "../crmExport";
+import { buildCrmCall, CrmReadError } from "../crmExport";
 
 /** What "Send to CRM" delivers (0330), assembled at send time, company-pinned; missing parts are null. */
 const DATA: Record<string, unknown> = {
@@ -13,13 +13,15 @@ const DATA: Record<string, unknown> = {
   remote_prospects_current: { name: "Betty Ross", organization: "Ross Bakery", stage_label: "Proposal", status: "open", amount: "900", next_call_date: "2026-12-01" },
 };
 const eqs: Array<[string, string, unknown]> = [];
+const broken = new Set<string>();
 const admin = {
   from: (t: string) => {
     const b: Record<string, unknown> = {};
     for (const m of ["select", "order", "limit"]) b[m] = () => b;
     b.eq = (c: string, v: unknown) => (eqs.push([t, c, v]), b);
-    b.maybeSingle = async () => ({ data: DATA[t] ?? null, error: null });
-    b.then = (r: (v: unknown) => unknown) => r({ data: DATA[t] ?? [], error: null });
+    const error = broken.has(t) ? { message: "boom" } : null;
+    b.maybeSingle = async () => ({ data: error ? null : DATA[t] ?? null, error });
+    b.then = (r: (v: unknown) => unknown) => r({ data: error ? null : DATA[t] ?? [], error });
     return b;
   },
 };
@@ -34,5 +36,14 @@ describe("buildCrmCall", () => {
       prospect: { name: "Betty Ross", organization: "Ross Bakery", stage: "Proposal", status: "open", amount: 900, nextCallDate: "2026-12-01" },
     });
     for (const t of ["coaching_sessions", "events", "remote_call_briefs", "remote_followup_drafts", "remote_prospect_calls", "remote_prospects_current"]) expect(eqs).toContainEqual([t, "company_id", "co1"]);
+  });
+
+  it("a failed read of any part throws, so the send retries instead of going out with that part empty", async () => {
+    for (const t of ["coaching_sessions", "events", "remote_call_briefs", "remote_followup_drafts", "remote_prospect_calls", "remote_prospects_current", "profiles"]) {
+      broken.clear();
+      broken.add(t);
+      await expect(buildCrmCall(admin as never, "co1", "s1", "https://elostate.com")).rejects.toBeInstanceOf(CrmReadError);
+    }
+    broken.clear();
   });
 });

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { buildCrmCall } from "@/lib/coach/remote/crmExport";
+import { buildCrmCall, CrmReadError } from "@/lib/coach/remote/crmExport";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { constantTimeEqual } from "@/lib/api/constantTime";
 import { OUTSIDE_READER } from "@/lib/api/publicApi";
@@ -81,13 +81,23 @@ export async function GET(req: NextRequest) {
     // call.to_crm (0330): the queue holds only the call's id; the content is assembled now, so it is current and an
     // erased call sends only what is left.
     let payload = d.payload;
+    let readFailed: string | null = null;
     if (d.event === "call.to_crm") {
       const sid = (d.payload as { sessionId?: unknown } | null)?.sessionId;
-      const built = typeof sid === "string" ? await buildCrmCall(admin, d.company_id, sid, origin) : null;
-      payload = built ?? { call: { id: sid ?? null }, missing: true };
+      try {
+        const built = typeof sid === "string" ? await buildCrmCall(admin, d.company_id, sid, origin) : null;
+        payload = built ?? { call: { id: sid ?? null }, missing: true };
+      } catch (e) {
+        // A read failed: sending now would deliver a call with its summary or follow-up silently empty, and a CRM that
+        // accepts it would close the delivery for good. Record a failed attempt without sending, so it retries.
+        if (!(e instanceof CrmReadError)) throw e;
+        console.error(`[webhooks/send-cron] payload not assembled delivery=${d.delivery_id}: ${e.message}`);
+        readFailed = "Couldn't assemble the call; will retry.";
+      }
     }
-    const body = webhookBody({ deliveryId: d.delivery_id, event: d.event, createdAt: d.created_at, payload });
-    const r = await sendSigned(d.url, endpointSecret(d.endpoint_id), body);
+    const r = readFailed
+      ? { ok: false, status: null, error: readFailed }
+      : await sendSigned(d.url, endpointSecret(d.endpoint_id), webhookBody({ deliveryId: d.delivery_id, event: d.event, createdAt: d.created_at, payload }));
     const { error: aErr } = await admin.from("webhook_attempts").insert({
       company_id: d.company_id,
       delivery_id: d.delivery_id,

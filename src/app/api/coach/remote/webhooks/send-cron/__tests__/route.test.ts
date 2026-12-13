@@ -29,7 +29,16 @@ vi.mock("@/lib/coach/remote/webhooks", async (orig) => ({
   sendSigned: vi.fn(async (url: string) => (url.includes("down") ? { ok: false, status: 503, error: "HTTP 503" } : { ok: true, status: 200, error: null })),
 }));
 
-vi.mock("@/lib/coach/remote/crmExport", () => ({ buildCrmCall: vi.fn(async (_a: unknown, _c: string, sid: string) => ({ call: { id: sid }, brief: { summary: "built at send time" } })) }));
+vi.mock("@/lib/coach/remote/crmExport", () => {
+  class CrmReadError extends Error {}
+  return {
+    CrmReadError,
+    buildCrmCall: vi.fn(async (_a: unknown, _c: string, sid: string) => {
+      if (sid === "s-broken") throw new CrmReadError("summary read failed: boom");
+      return { call: { id: sid }, brief: { summary: "built at send time" } };
+    }),
+  };
+});
 
 import { GET } from "../route";
 import { sendSigned } from "@/lib/coach/remote/webhooks";
@@ -75,6 +84,15 @@ describe("webhook send cron", () => {
     await GET(req("Bearer c"));
     const sent = vi.mocked(sendSigned).mock.calls.at(-1)![2] as string;
     expect(JSON.parse(sent)).toMatchObject({ event: "call.to_crm", data: { call: { id: "s1" }, brief: { summary: "built at send time" } } });
+  });
+  it("a call.to_crm whose parts can't be read is not sent; a failed try is recorded so it retries", async () => {
+    db.due = [{ ...due(11, "https://crm.example.com"), event: "call.to_crm", payload: { sessionId: "s-broken" } }];
+    vi.mocked(sendSigned).mockClear();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const body = await (await GET(req("Bearer c"))).json();
+    expect(sendSigned).not.toHaveBeenCalled();
+    expect(body).toMatchObject({ tried: 1, delivered: 0, failed: 1 });
+    expect(db.attempts).toEqual([{ company_id: "co1", delivery_id: 11, attempt_no: 1, ok: false, status: null, error: "Couldn't assemble the call; will retry." }]);
   });
   it("a delivery about a hidden call is held back, recorded as a failed try; others still go (review 2026-12-14)", async () => {
     db.due = [

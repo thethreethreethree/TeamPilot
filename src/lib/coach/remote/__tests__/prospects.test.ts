@@ -16,7 +16,12 @@ function db(opts: { prospects: unknown[]; links: unknown[]; tasks: unknown[]; ac
     (q as { then: unknown }).then = (res: (v: unknown) => unknown) => {
       if (opts.fail === table || (opts.fail === "prospects" && table === "remote_prospects_current")) return Promise.resolve(res({ data: null, error: { message: "boom" } }));
       const data =
-        table === "remote_prospects_current" ? opts.prospects
+        table === "remote_prospects_current"
+          ? (() => {
+              // Honour an id filter, so a chunked read is tested as chunked.
+              const inIds = calls.find((c) => c[0] === "in" && c[1] === "id")?.[2] as string[] | undefined;
+              return inIds ? opts.prospects.filter((p) => inIds.includes((p as { id: string }).id)) : opts.prospects;
+            })()
         : table === "remote_prospect_tasks" ? opts.links
         : table === "accounts_current" ? (opts.accounts ?? [])
         : table === "deal_contacts_current" ? (opts.dealContacts ?? [])
@@ -48,6 +53,15 @@ function db(opts: { prospects: unknown[]; links: unknown[]; tasks: unknown[]; ac
 const P = { id: "p1", rep_id: "r1", name: "Betty", organization: null, status: "open", stage_label: null, amount: "1500", next_call_date: null, last_call_at: null, call_count: 1, created_at: "2026-11-22T00:00:00Z" };
 
 describe("listProspects", () => {
+  it("reads every requested deal, past 150 ids, newest first (review 2026-12-14)", async () => {
+    const many = Array.from({ length: 320 }, (_, i) => ({ ...P, id: `p${String(i).padStart(3, "0")}`, created_at: `2026-11-${String(1 + (i % 28)).padStart(2, "0")}T00:00:00Z` }));
+    const { client } = db({ prospects: many, links: [], tasks: [] });
+    const rows = await listProspects(client, undefined, { companyId: "co1", ids: many.map((p) => p.id) });
+    expect(rows).toHaveLength(320);
+    const stamps = rows!.map((r) => r.createdAt);
+    expect([...stamps].sort().reverse()).toEqual(stamps);
+  });
+
   it("reads to-dos without soft-deleted tasks, and picks the earliest open one as next", async () => {
     const { client, seen } = db({
       prospects: [P],
