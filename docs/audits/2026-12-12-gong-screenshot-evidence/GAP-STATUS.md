@@ -470,3 +470,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ENG-02 Engage Flows (LinkedIn step) | PARTIAL | BUILT (manual LinkedIn message step: message, people search, mark sent; auto-sent email still needs a sending service) | 7a31adaaa |
 | C-DEAL-29 Warning: no or incomplete action items | PARTIAL | BUILT (an open deal with no open to-do is named on the deal with its fix; a gap in the record, so the level is unchanged) | c00657cb8 |
 | C-DEAL-32 Warning: close date in the past / before next call | PARTIAL | BUILT (close date before the next booked call was already raised by 0461; the gap file was stale) | 0461 |
+| C-ENAB-14 Manager notified when AI Call Reviewer scores fall below a threshold | PARTIAL | BUILT (a session in the rubric lowest band, under 40, sends its managers one bell line to the call; the line is the rubric band, not a company setting) | bd92b3080 |
