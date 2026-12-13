@@ -490,3 +490,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ENG-25 Engage Accounts / Contacts views | PARTIAL | BUILT (contacts list across accounts with account, deals, calls and last call; account score sort and enrol from account not built) | c6fb89d25 |
 | C-CS-03 Top themes report (share of accounts) | PARTIAL | BUILT (each theme: came up on N of M calls with the share, and K of L accounts) | 72d9f0410 |
 | C-DEAL-53 Share and assign tasks and notes on deals | PARTIAL | BUILT (assign: a deal to-do can go to a teammate and is tagged for them; shared deal notes not built) | 13fcfdd7c |
+| C-CI-77 Activity stats (calls, emails, meetings per rep) | PARTIAL | BUILT (Team usage: emails and meetings per person from deal activity logs and Engage) | 6a1b5ccfa |
