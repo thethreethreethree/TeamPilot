@@ -42,6 +42,8 @@ export function buildAccountsContext(accounts: AccountRow[], deals: Map<string, 
       `[A${n}] ${a.name} — open deals: ${a.openDeals}${a.openDeals ? ` ($${a.openAmount})` : ""} · won: ${a.wonDeals} · lost: ${a.lostDeals} · contacts: ${a.contacts}`,
       `   last call: ${day(a.lastCallAt)}${a.lastReplyAt ? ` · last customer reply or meeting (logged by another tool): ${day(a.lastReplyAt)}` : ""} · activity (90 days): ${a.activity.level}, ${a.activity.calls90} two-way call${a.activity.calls90 === 1 ? "" : "s"}`,
     ];
+    // C-ACCT-10: the list's own disengaging verdict, consumed (never re-derived by the model).
+    if (a.disengaging) lines.push(`   disengaging: ${a.disengaging.callsBefore} two-way calls in the 30 to 120 days before, none and no reply in the last ${a.disengaging.quietDays} days`);
     const open = deals.get(a.id) ?? [];
     for (const d of open.slice(0, DEALS_PER_ACCOUNT)) {
       const amt = d.amount === null || d.amount === "" ? null : Number(d.amount);

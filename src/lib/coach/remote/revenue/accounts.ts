@@ -3,7 +3,7 @@ import { isTaskClosed } from "@/lib/tasks/statusLabels";
 import { lastContactAt } from "../dealRisk";
 import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { rankOf, type Rank } from "./rank";
-import { activityLevel, activityScore, type Level } from "./activity";
+import { activityLevel, activityScore, disengaging, type Disengaging, type Level } from "./activity";
 
 /**
  * Accounts and contacts (revenue Phase 1, 0370; Gong M21). Every read here goes through the CALLER's client, so 0370's
@@ -27,6 +27,8 @@ export type AccountRow = {
   reps: string[];
   /** Revenue Phase 4 (0375; Gong F21.4): engagement over the last 90 days, from two-way calls. */
   activity: { level: Level; score: number; calls90: number };
+  /** C-ACCT-10: was engaged and has gone quiet (activity.disengaging's stated rule), or null. */
+  disengaging: Disengaging | null;
 };
 
 export type ContactRow = { id: string; name: string; title: string | null; rank: Rank; accountId: string | null; email?: string | null; phone?: string | null };
@@ -113,6 +115,7 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
         const score = activityScore(calls, todayIso, 90);
         return { level: activityLevel(score), score, calls90: calls.filter((c) => Date.parse(todayIso) - Date.parse(c) < 90 * 86_400_000).length };
       })(),
+      disengaging: disengaging({ twoWayCallsIso: callsOf.get(a.id) ?? [], lastReplyAt: lastReply, openDeals: open.length, wonDeals: mine.filter((d) => d.status === "won").length }, todayIso),
     };
   });
   // Most recent contact first — a call, or a reply/meeting another tool logged (E36; the deals' quiet rule, E29).

@@ -122,3 +122,18 @@ describe("RemoteAccounts — ready for a deal (C-ENG-29)", () => {
     expect(screen.queryByText("Initech")).toBeNull();
   });
 });
+
+describe("RemoteAccounts — disengaging (C-ACCT-10)", () => {
+  it("a flagged account carries the badge with its reason; the filter keeps only flagged ones", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ accounts: [{ ...row("1", "Acme"), disengaging: { quietDays: 41, callsBefore: 3 } }, { ...row("2", "Globex"), disengaging: null }], capped: false }))));
+    render(<RemoteAccounts />);
+    await screen.findByText("Acme");
+    const { within, fireEvent } = await import("@testing-library/react");
+    const badges = within(screen.getByRole("table")).getAllByText("Disengaging");
+    expect(badges).toHaveLength(1);
+    expect(badges[0]!.getAttribute("title")).toBe("3 two-way calls 30 to 120 days ago; no call or reply in the last 41 days");
+    fireEvent.click(screen.getByLabelText("Disengaging"));
+    expect(screen.getByText("Acme")).toBeTruthy();
+    expect(screen.queryByText("Globex")).toBeNull();
+  });
+});

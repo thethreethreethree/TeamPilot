@@ -28,3 +28,30 @@ export function activityLevel(score: number): Level {
   if (score > 0) return "low";
   return "inactive";
 }
+
+/**
+ * Disengaging (Gong gap C-ACCT-10: "flags accounts showing signs of disengagement"). THE RULE, stated so it can be
+ * checked — a drop against the account's OWN recent past, not a fixed bar a small account could never meet:
+ *   · it is a live relationship: an open deal, or a customer (a won deal) — a lost-only account is not disengaging;
+ *   · it WAS engaged: at least DISENGAGE_MIN_BEFORE two-way calls between DISENGAGE_QUIET_DAYS and
+ *     DISENGAGE_BEFORE_DAYS ago;
+ *   · it has gone quiet: no two-way call and no logged customer reply or meeting in the last DISENGAGE_QUIET_DAYS.
+ * Returns the days since the last contact and the calls in the earlier window, or null. Pure.
+ */
+export const DISENGAGE_QUIET_DAYS = 30;
+export const DISENGAGE_BEFORE_DAYS = 120;
+export const DISENGAGE_MIN_BEFORE = 2;
+export type Disengaging = { quietDays: number; callsBefore: number };
+
+export function disengaging(a: { twoWayCallsIso: string[]; lastReplyAt: string | null; openDeals: number; wonDeals: number }, todayIso: string): Disengaging | null {
+  if (a.openDeals <= 0 && a.wonDeals <= 0) return null;
+  const today = Date.parse(todayIso);
+  const ago = (iso: string) => (today - Date.parse(iso)) / DAY;
+  const calls = a.twoWayCallsIso.filter((c) => Number.isFinite(Date.parse(c)));
+  const before = calls.filter((c) => ago(c) >= DISENGAGE_QUIET_DAYS && ago(c) < DISENGAGE_BEFORE_DAYS).length;
+  if (before < DISENGAGE_MIN_BEFORE) return null;
+  const recent = [...calls, ...(a.lastReplyAt && Number.isFinite(Date.parse(a.lastReplyAt)) ? [a.lastReplyAt] : [])];
+  if (recent.some((c) => ago(c) < DISENGAGE_QUIET_DAYS)) return null;
+  const last = Math.min(...recent.map(ago));
+  return { quietDays: Math.floor(last), callsBefore: before };
+}

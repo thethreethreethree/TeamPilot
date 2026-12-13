@@ -22,19 +22,19 @@ import { AskAccounts } from "./AskAccounts";
  * own; the search box is never kept with a tab (0388).
  */
 type HealthFilter = "at_risk" | "watch" | "healthy" | "unknown" | "none";
-type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; health?: HealthFilter; openOnly?: boolean; quietDays?: number; expansion?: boolean; churn?: boolean; target?: boolean };
+type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; health?: HealthFilter; openOnly?: boolean; quietDays?: number; expansion?: boolean; churn?: boolean; target?: boolean; disengaging?: boolean };
 const DAY_MS = 86_400_000;
 /** The rows a tab's filters keep (pure; the list's own fields). */
-export function applyAccountFilters<T extends { openDeals: number; wonDeals?: number; lastCallAt: string | null; lastReplyAt?: string | null; activity?: { level: string; calls90?: number }; health?: { verdict: string; expansion?: number | null } | null }>(rows: T[], f: Filters, now = Date.now()): T[] {
+export function applyAccountFilters<T extends { openDeals: number; wonDeals?: number; lastCallAt: string | null; lastReplyAt?: string | null; activity?: { level: string; calls90?: number }; health?: { verdict: string; expansion?: number | null } | null; disengaging?: { quietDays: number; callsBefore: number } | null }>(rows: T[], f: Filters, now = Date.now()): T[] {
   // "No call or reply in N days" (E36): the deals' quiet rule (dealRisk lastContactAt) — a logged customer reply or
   // meeting counts as contact; never contacted counts as quiet.
   return rows.filter((a) => {
     const last = lastContactAt({ lastCallAt: a.lastCallAt, lastReplyAt: a.lastReplyAt ?? null });
     const health = a.health?.verdict ?? "none";
-    return (!f.activity || a.activity?.level === f.activity) && (!f.health || health === f.health) && (!f.openOnly || a.openDeals > 0) && (!f.quietDays || !last || now - Date.parse(last) > f.quietDays * DAY_MS) && (!f.expansion || (a.health?.expansion ?? 0) > 0) && (!f.target || isTarget(a, now)) && (!f.churn || isChurnRisk({ wonDeals: a.wonDeals ?? 0, verdict: (a.health?.verdict ?? null) as HealthVerdict | null }));
+    return (!f.activity || a.activity?.level === f.activity) && (!f.health || health === f.health) && (!f.openOnly || a.openDeals > 0) && (!f.quietDays || !last || now - Date.parse(last) > f.quietDays * DAY_MS) && (!f.expansion || (a.health?.expansion ?? 0) > 0) && (!f.target || isTarget(a, now)) && (!f.disengaging || !!a.disengaging) && (!f.churn || isChurnRisk({ wonDeals: a.wonDeals ?? 0, verdict: (a.health?.verdict ?? null) as HealthVerdict | null }));
   });
 }
-type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number }; health?: { verdict: "at_risk" | "watch" | "healthy" | "unknown"; at: string; expansion?: number | null } | null };
+type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number }; disengaging?: { quietDays: number; callsBefore: number } | null; health?: { verdict: "at_risk" | "watch" | "healthy" | "unknown"; at: string; expansion?: number | null } | null };
 const LEVEL_WORD = { high: "High", medium: "Medium", low: "Low", inactive: "Inactive" } as const;
 const HEALTH_WORD = { at_risk: "At risk", watch: "Watch", healthy: "Healthy", unknown: "Not enough to tell" } as const;
 const HEALTH_CLS = {
@@ -80,7 +80,7 @@ export function RemoteAccounts() {
     await loadViews();
   };
   const applyView = (v: Filters) => {
-    setF({ activity: v.activity, health: v.health, openOnly: v.openOnly, quietDays: v.quietDays, expansion: v.expansion, churn: v.churn, target: v.target });
+    setF({ activity: v.activity, health: v.health, openOnly: v.openOnly, quietDays: v.quietDays, expansion: v.expansion, churn: v.churn, target: v.target, disengaging: v.disengaging });
     if (v.scope && (v.scope === "mine" || isManager)) setScope(v.scope);
   };
 
@@ -162,6 +162,7 @@ export function RemoteAccounts() {
         </select>
         {/* C-ACCT-07: customers (a won deal) whose health reads At risk. */}
         <label className="inline-flex items-center gap-1 text-secondary" title="Accounts with a won deal whose newest brief reads At risk"><input type="checkbox" checked={!!f.churn} onChange={(e) => setF({ ...f, churn: e.currentTarget.checked || undefined })} /> Customers at churn risk</label>
+        <label className="inline-flex items-center gap-1 text-secondary" title="Open-deal or customer accounts with 2 or more two-way calls 30 to 120 days ago and no call or reply in the last 30 days"><input type="checkbox" checked={!!f.disengaging} onChange={(e) => setF({ ...f, disengaging: e.currentTarget.checked || undefined })} /> Disengaging</label>
         {/* C-ENG-29: no open deal, and a live signal on record (targetAccounts.ts). */}
         <label className="inline-flex items-center gap-1 text-secondary" title="No open deal, not At risk, and a signal on record: an opening in its brief, a reply in the last 30 days, or Medium/High call activity"><input type="checkbox" checked={!!f.target} onChange={(e) => setF({ ...f, target: e.currentTarget.checked || undefined })} /> Ready for a deal</label>
         {/* C-ACCT-09: accounts whose newest brief cites an opening to sell more. */}
@@ -260,6 +261,12 @@ export function RemoteAccounts() {
                     {/* C-ACCT-07: a customer whose health reads At risk. */}
                     {isChurnRisk({ wonDeals: a.wonDeals, verdict: a.health?.verdict ?? null }) && (
                       <span title="A customer (a won deal) whose newest brief reads At risk" className="ml-1 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">Churn risk</span>
+                    )}
+                    {/* C-ACCT-10: was engaged, has gone quiet (activity.disengaging's stated rule). */}
+                    {a.disengaging && (
+                      <span title={`${a.disengaging.callsBefore} two-way calls 30 to 120 days ago; no call or reply in the last ${a.disengaging.quietDays} days`} className="ml-1 rounded-full border border-amber-400 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-700 dark:text-amber-300">
+                        Disengaging
+                      </span>
                     )}
                     {/* C-ACCT-09: cited openings to sell more, from the same brief. */}
                     {a.health && (a.health.expansion ?? 0) > 0 && (

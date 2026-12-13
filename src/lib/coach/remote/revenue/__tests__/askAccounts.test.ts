@@ -19,7 +19,7 @@ import { ACCOUNTS_CAP, askAccounts, buildAccountsContext, resolveAccountCitation
 const mock = (f: unknown) => f as ReturnType<typeof vi.fn>;
 const acc = (id: string, over: Partial<AccountRow> = {}): AccountRow => ({
   id, name: `Acct ${id}`, createdAt: "2026-11-01T00:00:00Z", openDeals: 1, openAmount: 5000, wonDeals: 2, lostDeals: 1,
-  lastCallAt: "2026-12-01T10:00:00Z", lastReplyAt: null, contacts: 1, reps: ["r1"], activity: { level: "low", score: 3, calls90: 1 }, ...over,
+  lastCallAt: "2026-12-01T10:00:00Z", lastReplyAt: null, contacts: 1, reps: ["r1"], activity: { level: "low", score: 3, calls90: 1 }, disengaging: null, ...over,
 });
 function db(deals: { data?: unknown[]; error?: unknown }) {
   const q: Record<string, unknown> = {};
@@ -30,6 +30,11 @@ function db(deals: { data?: unknown[]; error?: unknown }) {
 beforeEach(() => vi.clearAllMocks());
 
 describe("buildAccountsContext / resolveAccountCitations", () => {
+  it("C-ACCT-10: carries the list's disengaging verdict, and nothing when there is none", () => {
+    const { text } = buildAccountsContext([acc("a1", { disengaging: { quietDays: 41, callsBefore: 3 } }), acc("a2")], new Map());
+    expect(text).toContain("disengaging: 3 two-way calls in the 30 to 120 days before, none and no reply in the last 41 days");
+    expect(text.match(/disengaging:/g)).toHaveLength(1);
+  });
   it("numbers each account with its facts and open deals; more than five deals are counted, not listed", () => {
     const deals = new Map([["a1", Array.from({ length: 7 }, (_, i) => ({ account_id: "a1", name: `Deal ${i}`, stage_label: "Demo", amount: "1200", close_date: null }))]]);
     const { text, refs } = buildAccountsContext([acc("a1"), acc("a2", { openDeals: 0, lastReplyAt: "2026-12-05T00:00:00Z" })], deals);

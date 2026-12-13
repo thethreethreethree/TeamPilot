@@ -25,6 +25,8 @@ const AccountFilters = z.object({
   churn: z.boolean().optional(),
   // C-ENG-29: no open deal and a live signal on record (targetAccounts.ts).
   target: z.boolean().optional(),
+  // C-ACCT-10: was engaged and has gone quiet (activity.disengaging).
+  disengaging: z.boolean().optional(),
 }).strict();
 const Body = z.union([
   z.object({ name: z.string().trim().min(1).max(40), filters: AccountFilters }),
