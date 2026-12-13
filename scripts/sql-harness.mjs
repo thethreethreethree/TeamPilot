@@ -1061,7 +1061,7 @@ async function run() {
   // auth_company_id() is the tenant key behind nearly every RLS policy. Before 0458 it ignored profiles.status, so a
   // removed member kept their company's data. Run as an active member and a removed one of the same company.
   results.push(
-    await claim(c, "a removed member reads nothing of their former company, not even their own profile (0458, 0459)", async () => {
+    await claim(c, "a removed member reads nothing of their former company, not even their own profile or scores (0458, 0459, 0519)", async () => {
       const C = "a0000000-0000-4000-8000-000000000458", ACT = "d0000000-0000-4000-8000-000000000458", GONE = "d0000000-0000-4000-8000-000000000459";
       await c.query(`set local session_replication_role = replica`);
       await c.query(`insert into auth.users (id) values ('${ACT}'),('${GONE}')`);
@@ -1080,7 +1080,10 @@ async function run() {
       must((await c.query(`select 1 from companies where id='${C}'`)).rowCount === 0, "a removed member can still read their former company");
       // 0459: not even their own profile row (routes read the caller's company from it, then use the service role).
       must((await c.query(`select company_id from profiles where id='${GONE}'`)).rowCount === 0, "a removed member can still read their own profile (and its company_id)");
+      // 0519: nor their own coaching data through rss_can_view_rep's self branch.
+      must((await c.query(`select rss_can_view_rep('${GONE}','${GONE}') v`)).rows[0].v === false, "a removed member can still view their own rep data (0519)");
       await as(ACT);
+      must((await c.query(`select rss_can_view_rep('${ACT}','${ACT}') v`)).rows[0].v === true, "an active member can't view their own rep data");
       must((await c.query(`select company_id from profiles where id='${ACT}'`)).rows[0]?.company_id === C, "an active member can't read their own profile");
       await c.query(`reset role`);
     })
