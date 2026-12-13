@@ -65,3 +65,14 @@ describe("DealAccountContacts", () => {
     expect(screen.getByText(/Couldn.t check who else was on this account.s calls/)).toBeTruthy();
   });
 });
+
+describe("C-DEAL-73: who was on the deal's calls", () => {
+  const att = { on: 1, of: 2, last: "2026-11-20T10:00:00Z", marks: [{ sessionId: "s1", at: "2026-11-01T10:00:00Z", on: false }, { sessionId: "s2", at: "2026-11-20T10:00:00Z", on: true }] };
+  it("shows each contact's calls out of the deal's, and says when it couldn't check", () => {
+    const { unmount } = render(<DealAccountContacts dealId="d1" account={null} contacts={[C]} busy={false} post={vi.fn()} reload={vi.fn()} attendance={{ [C.id]: att }} />);
+    expect(screen.getByLabelText(`${C.name} was on 1 of 2 calls`).textContent).toMatch(/on 1 of 2 calls · last/);
+    unmount();
+    render(<DealAccountContacts dealId="d1" account={null} contacts={[C]} busy={false} post={vi.fn()} reload={vi.fn()} attendance={null} />);
+    expect(screen.getByText(/Couldn.t check who was on this deal.s calls/)).toBeTruthy();
+  });
+});

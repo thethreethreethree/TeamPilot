@@ -74,6 +74,17 @@ describe("one prospect", () => {
     dnc.out = new Set(["c1"]);
   });
 
+  it("C-DEAL-73: which of the deal's calls each contact was on; a failed read is null, never 'on no call'", async () => {
+    answers.call_contacts_current = { data: [{ contact_id: "c1", session_id: "s1" }], error: null };
+    const j = await (await call()).json();
+    expect(j.attendance).toEqual({ c1: { on: 1, of: 1, last: "2026-11-20", marks: [{ sessionId: "s1", at: "2026-11-20", on: true }] } });
+    expect(j.contacts).toHaveLength(1);
+    answers.call_contacts_current = boom;
+    const k = await (await call()).json();
+    expect(k.attendance).toBeNull();
+    expect(k.contacts).toHaveLength(1);
+  });
+
   for (const table of ["accounts_current", "deal_contacts_current"]) {
     it(`says it couldn't load — not 'no account / no contacts' — when ${table} fails`, async () => {
       answers[table] = boom;

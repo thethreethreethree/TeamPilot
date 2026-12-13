@@ -1,5 +1,6 @@
 "use client";
 
+import type { Attendance } from "@/lib/coach/remote/revenue/dealAttendance";
 import { OffDealFlows } from "./OffDealFlows";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -31,7 +32,10 @@ export function DealAccountContacts({
   post,
   reload,
   suggested = [],
+  attendance,
 }: {
+  /** C-DEAL-73: which of the deal's calls each contact was on (undefined = an older server; null = couldn't read). */
+  attendance?: Record<string, Attendance> | null;
   /** null = the suggestions couldn't be read (said, not hidden). */
   suggested?: SuggestedContact[] | null;
   dealId: string;
@@ -161,9 +165,11 @@ export function DealAccountContacts({
                 <X className="h-3.5 w-3.5" aria-hidden />
               </button>
               <ContactReach dealId={dealId} contact={c} onSaved={reload} />
+              {attendance && attendance[c.id] && <CallMarks name={c.name} a={attendance[c.id]!} />}
             </li>
           ))}
         </ul>
+        {attendance === null && contacts.length > 0 && <p className="mt-1 text-[11px] text-muted">Couldn&apos;t check who was on this deal&apos;s calls.</p>}
         {/* E39: re-read whenever the deal's contacts change (a removal is the moment it matters). */}
         <OffDealFlows key={contacts.map((c) => `${c.id}:${c.role}`).join(",")} dealId={dealId} />
         {suggested === null ? (
@@ -382,5 +388,29 @@ function ContactReach({ dealId, contact, onSaved }: { dealId: string; contact: D
       <button type="button" onClick={() => setOpen(false)} className="px-1 text-[11px] text-muted hover:text-primary">Close</button>
       {msg && <span className="w-full text-[11px] text-secondary">{msg}</span>}
     </div>
+  );
+}
+
+const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+/**
+ * C-DEAL-73 (Gong people timeline): one mark per deal call, oldest first (the latest 20), filled when this person was on
+ * it, and how many of the calls that is. Only calls someone linked them to ("Who was this?") count; a voice no one
+ * linked isn't guessed.
+ */
+function CallMarks({ name, a }: { name: string; a: Attendance }) {
+  if (!a.of) return null;
+  return (
+    <span className="flex w-full items-center gap-1.5 pl-0.5 text-[10px] text-muted" aria-label={`${name} was on ${a.on} of ${a.of} calls`}>
+      <span className="flex gap-0.5" aria-hidden>
+        {a.marks.slice(-20).map((m) => (
+          <span key={m.sessionId} title={`${day(m.at)}: ${m.on ? "on the call" : "not on the call"}`} className={`inline-block h-2 w-2 rounded-sm ${m.on ? "bg-brand" : "border border-default"}`} />
+        ))}
+      </span>
+      <span>
+        on {a.on} of {a.of} call{a.of === 1 ? "" : "s"}
+        {a.last ? ` · last ${day(a.last)}` : ""}
+      </span>
+    </span>
   );
 }

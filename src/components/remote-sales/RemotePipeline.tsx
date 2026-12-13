@@ -1,5 +1,6 @@
 "use client";
 
+import type { Attendance } from "@/lib/coach/remote/revenue/dealAttendance";
 import { DealOdds } from "./DealOdds";
 import { RenewalDraft } from "./RenewalDraft";
 import { StageChecklist } from "./StageChecklist";
@@ -552,6 +553,8 @@ type Detail = {
   accounts?: Record<string, string>;
   // Revenue phase 9 (F26.6): null = couldn't be read.
   suggested?: SuggestedContact[] | null;
+  /** C-DEAL-73: which of the deal's calls each contact was on; null = couldn't read. */
+  attendance?: Record<string, Attendance> | null;
   // Revenue phase 10 (0394): the current split; null = the rep's whole deal; absent = couldn't be read.
   split?: Array<{ userId: string; pct: number }> | null;
   splitFailed?: boolean;
@@ -961,7 +964,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
           {risk && listed?.status === "open" && <DealOdds level={risk.level} />}
         </div>
       )}
-      {shown === "Contacts" && <DealAccountContacts dealId={p.id} account={d.account ?? null} contacts={d.contacts ?? []} suggested={d.suggested === undefined ? [] : d.suggested} busy={busy} post={post} reload={() => { void load(); onChanged(); }} />}
+      {shown === "Contacts" && <DealAccountContacts dealId={p.id} account={d.account ?? null} contacts={d.contacts ?? []} suggested={d.suggested === undefined ? [] : d.suggested} attendance={d.attendance === undefined ? undefined : d.attendance} busy={busy} post={post} reload={() => { void load(); onChanged(); }} />}
       {/* 0464 (C-DEAL-09): free-text notes on the deal, newest first. */}
       {shown === "Notes" && <SubjectNotes subject="deal" id={p.id} />}
       {shown === "Playbook" && <div className="space-y-4"><DealPlaybook dealId={p.id} /><DealAiFields dealId={p.id} /></div>}

@@ -13,6 +13,7 @@ import { readBody } from "@/lib/api/validate";
 import { isTaskClosed } from "@/lib/tasks/statusLabels";
 import { eventValue } from "@/lib/coach/remote/macroMode";
 import { AccountReadError, contactsOfDeal, DEAL_ROLES } from "@/lib/coach/remote/revenue/accounts";
+import { dealAttendance, type Attendance } from "@/lib/coach/remote/revenue/dealAttendance";
 import { recommendedContacts, type Suggested } from "@/lib/coach/remote/revenue/recommendedContacts";
 import { splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
@@ -171,6 +172,19 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     console.error(`[prospect] account/contacts read failed id=${pid}: ${e.message}`);
     return NextResponse.json({ error: "Couldn't load this prospect." }, { status: 500 });
   }
+  // C-DEAL-73: which of the deal's calls (the ones this reader can see) each contact was on. Company-pinned for the
+  // co-owner's service-role read. A failed read is said on the Contacts tab (null), never "on no call".
+  let attendance: Record<string, Attendance> | null = {};
+  const shownCalls = ((sess.data ?? []) as Array<{ id: string; started_at: string }>).map((s) => ({ id: String(s.id), startedAt: String(s.started_at) }));
+  if (contacts.length && shownCalls.length) {
+    const cc = await db.from("call_contacts_current").select("contact_id, session_id").eq("company_id", ctx.companyId).eq("linked", true).in("session_id", shownCalls.map((c) => c.id)).in("contact_id", contacts.map((c) => c.id)).limit(1000);
+    if (cc.error) {
+      console.error(`[prospect] attendance read failed id=${pid}: ${cc.error.message}`);
+      attendance = null;
+    } else {
+      attendance = dealAttendance(contacts.map((c) => c.id), shownCalls, ((cc.data ?? []) as Array<{ contact_id: string; session_id: string }>).map((l) => ({ contactId: String(l.contact_id), sessionId: String(l.session_id) })));
+    }
+  }
   // Revenue phase 9 (F26.6): the account's people heard on its calls who aren't on this deal. A failed read is said on
   // the Contacts tab (null), never "no one to suggest", and doesn't take the deal down with it.
   let suggested: Suggested[] | null = [];
@@ -213,6 +227,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     dealType,
     contract,
     suggested,
+    attendance,
     readOnly,
     // Revenue phase 10 (0394): the current split (null = the rep's whole deal); a failed read is said (splitFailed),
     // never shown as "no split" (JSON would drop an undefined).
