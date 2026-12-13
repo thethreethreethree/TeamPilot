@@ -493,3 +493,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-CI-77 Activity stats (calls, emails, meetings per rep) | PARTIAL | BUILT (Team usage: emails and meetings per person from deal activity logs and Engage) | 6a1b5ccfa |
 | C-ACCT-10 disengagement flag: a live account (open deal or customer) with 2+ two-way calls 30 to 120 days ago and no call or logged reply in the last 30 days is flagged Disengaging on the accounts list, with a filter saved tabs keep, and the flag reaches Ask across accounts | MISSING | BUILT | 45a32c691 |
 | C-ACCT-17 activity timeline filters: by person (the calls a contact was linked to) and by date range, beside the kind and deal filters and the account call search | PARTIAL | BUILT | cd58ed04d |
+| C-DEAL-60 champion health (champion quiet warning) | PARTIAL | BUILT (a quiet champion; identifying new champions from engagement still not built) | 137437465 |
