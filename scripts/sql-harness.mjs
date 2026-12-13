@@ -1042,6 +1042,42 @@ async function run() {
     })
   );
 
+  // C-ENG-28: each deal's last nightly warning, one row per deal, through the snapshots' own visibility.
+  results.push(
+    await claim(c, "0480: deal_last_warning is each deal's newest record, seen only as the snapshots allow", async () => {
+      const id = (n) => `fd000000-0000-4000-8000-0000000004${n}`;
+      const [C, CEO, MGR, REP, PEER, P1, P2] = ["cb", "b1", "b2", "b3", "b4", "e8", "e9"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0480 Co')`);
+      await c.query(`insert into auth.users (id) values ('${CEO}'),('${MGR}'),('${REP}'),('${PEER}')`);
+      await c.query(
+        `insert into profiles (id, company_id, role, sales_coach_role, status, manager_id) values
+         ('${CEO}','${C}','CEO',null,'active',null), ('${MGR}','${C}','Member','admin','active','${CEO}'),
+         ('${REP}','${C}','Member','staff','active','${MGR}'), ('${PEER}','${C}','Member','staff','active','${CEO}')`
+      );
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P1}','${C}','${REP}','${REP}'), ('${P2}','${C}','${PEER}','${PEER}')`);
+      await c.query(`insert into deal_warning_snapshots (company_id, day, prospect_id, rep_id, level, reasons) values
+        ('${C}','2026-12-01','${P1}','${REP}','ok','{}'), ('${C}','2026-12-03','${P1}','${REP}','at_risk','{gone_quiet,no_next_call}'),
+        ('${C}','2026-12-02','${P1}','${REP}','watch','{gone_quiet}'), ('${C}','2026-12-02','${P2}','${PEER}','ok','{}')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema auth to authenticated`);
+      // As Supabase grants by default (the deal-drivers route already reads the snapshots as the caller).
+      await c.query(`grant select on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      const as = (u) => c.query(`set local "request.jwt.claim.sub" = '${u}'`);
+      await as(REP);
+      const mine = (await c.query(`select prospect_id, level, day::text from deal_last_warning where company_id='${C}'`)).rows;
+      must(mine.length === 1 && mine[0].prospect_id === P1 && mine[0].level === "at_risk" && mine[0].day === "2026-12-03", `the rep's view is not one newest row of their own deal: ${JSON.stringify(mine)}`);
+      await as(MGR);
+      const mgr = (await c.query(`select prospect_id from deal_last_warning where company_id='${C}'`)).rows.map((r) => r.prospect_id);
+      must(mgr.length === 1 && mgr[0] === P1, `the manager should see their rep's deal and not the peer's: ${JSON.stringify(mgr)}`);
+      await as(PEER);
+      const peer = (await c.query(`select prospect_id from deal_last_warning where company_id='${C}'`)).rows.map((r) => r.prospect_id);
+      must(peer.length === 1 && peer[0] === P2, `a peer saw another rep's record through the view: ${JSON.stringify(peer)}`);
+      await c.query(`reset role`);
+    })
+  );
+
   // C-ACCT-08: the renewal bell alert is a known type, and one deal and close date tells each person once.
   results.push(
     await claim(c, "0479: renewal_due is accepted once per person, deal and close date", async () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { DealOdds } from "./DealOdds";
 import { RenewalDraft } from "./RenewalDraft";
 import { DEAL_TYPES, DEAL_TYPE_WORD, type DealType } from "@/lib/coach/remote/revenue/dealType";
 import { useWarningSince, SinceLine } from "./WarningSince";
@@ -924,7 +925,13 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
       {!simple && d.prospect.status === "open" && d.prospect.stage_label && <StagePractice key={d.prospect.stage_label} prospectId={id} />}
       </>)}
 
-      {shown === "Warnings" && <DealWarnings risk={risk} dealId={p.id} competitors={listed?.signals?.competitors} />}
+      {shown === "Warnings" && (
+        <div className="space-y-2">
+          <DealWarnings risk={risk} dealId={p.id} competitors={listed?.signals?.competitors} />
+          {/* 0480 (C-ENG-28): how this team's closed deals at the same warning level ended. Open deals only. */}
+          {risk && listed?.status === "open" && <DealOdds level={risk.level} />}
+        </div>
+      )}
       {shown === "Contacts" && <DealAccountContacts dealId={p.id} account={d.account ?? null} contacts={d.contacts ?? []} suggested={d.suggested === undefined ? [] : d.suggested} busy={busy} post={post} reload={() => { void load(); onChanged(); }} />}
       {/* 0464 (C-DEAL-09): free-text notes on the deal, newest first. */}
       {shown === "Notes" && <SubjectNotes subject="deal" id={p.id} />}
