@@ -78,4 +78,23 @@ describe("businessGivenText (CARE): the business's words only", () => {
     expect(g).not.toContain("evil.example.com");
     expect(withoutUngivenLinks("Sure: https://evil.example.com/x", g).removed).toEqual(["https://evil.example.com/x"]);
   });
+  describe("second review 2026-12-13", () => {
+    it("a dash or backtick ends a link: a given link glued to a dash stays, and so do the words after it", () => {
+      expect(withoutUngivenLinks("See https://acme.com/help—it explains the steps.", "Help: https://acme.com/help").text).toBe("See https://acme.com/help—it explains the steps.");
+      expect(linksIn("see `https://acme.com/x` and https://acme.com/y–ok")).toEqual(["https://acme.com/x", "https://acme.com/y"]);
+    });
+    it("a link is taken out where it stands, never cutting into a kept one", () => {
+      expect(withoutUngivenLinks("Try https://acme.co or https://acme.com/help", "https://acme.com/help").text).toBe("Try or https://acme.com/help");
+      expect(withoutUngivenLinks("Use https://acme.com/help-center or https://acme.com/help.", "https://acme.com/help").text).toBe("Use or https://acme.com/help.");
+    });
+    it("a domain the source names allows its home page however written; a path on it is still new", () => {
+      expect(newLinks("Visit https://www.acme.com today", "our site is acme.com")).toEqual([]);
+      expect(newLinks("Visit acme.com/pricing", "our site is acme.com")).toEqual(["acme.com/pricing"]);
+    });
+    it("long runs without an ending are read in linear time", () => {
+      const t = Date.now();
+      for (const s of ["x-".repeat(100_000), "a.".repeat(100_000), "ab-cd.".repeat(30_000)]) linksIn(s);
+      expect(Date.now() - t).toBeLessThan(2000);
+    });
+  });
 });

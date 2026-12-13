@@ -107,7 +107,10 @@ type ActionResult = { kind: Action["kind"]; ok: boolean; detail: string; basis?:
  */
 async function readBefore(admin: SupabaseClient, a: AgentRow, dealId: string, kind: "fields" | "playbook", basis: string): Promise<boolean> {
   const { data, error } = await admin.from("agent_runs").select("id").eq("company_id", a.company_id).eq("agent_id", a.id).eq("prospect_id", dealId).eq("test", false)
-    .contains("results", [{ kind, ok: true, basis }]).limit(1);
+    // A JSON string, not an array: supabase-js joins an array into a Postgres array literal ("{a,b}"), which a jsonb
+    // column refuses — every lookup failed and every run read again (review 2026-12-13).
+    .contains("results", JSON.stringify([{ kind, ok: true, basis }])).limit(1);
+  if (error) console.error(`[agents] incremental lookup failed agent=${a.id}: ${error.message}`);
   return !error && (data?.length ?? 0) > 0;
 }
 const UNCHANGED = "Nothing new on the deal's calls since this agent last read them; the AI wasn't asked again.";
@@ -461,9 +464,11 @@ export async function fireRecordedCallOutcome(client: SupabaseClient | null, e: 
     const { data: link, error } = await admin.from("remote_prospect_calls").select("prospect_id").eq("company_id", e.companyId).eq("session_id", e.sessionId).maybeSingle();
     if (error || !link) return;
     // The day of the CALL, not of saving its outcome (review 2026-12-13): an outcome saved after midnight on a call
-    // from the evening is still that evening's call, the same day as its Engage dial. Unknown → now.
-    const { data: call } = await admin.from("coaching_sessions").select("started_at").eq("company_id", e.companyId).eq("id", e.sessionId).maybeSingle();
-    const started = call?.started_at ? Date.parse(String(call.started_at)) : NaN;
+    // from the evening is still that evening's call. Its END, as an Engage dial is logged as it ends — a call from
+    // 23:58 to 00:05 is one day on both paths (second review). No end → its start; neither → now.
+    const { data: call } = await admin.from("coaching_sessions").select("started_at, ended_at").eq("company_id", e.companyId).eq("id", e.sessionId).maybeSingle();
+    const when = call?.ended_at ?? call?.started_at;
+    const started = when ? Date.parse(String(when)) : NaN;
     await runAgentsForCallOutcome(admin, { companyId: e.companyId, prospectId: String(link.prospect_id), outcome: e.outcome, sessionId: e.sessionId, fireKey: outcomeFireKey({ sessionId: e.sessionId, outcome: e.outcome }), ...(Number.isFinite(started) ? { at: started } : {}) });
   } catch (err) {
     console.error(`[agents] recorded-outcome trigger failed session=${e.sessionId}: ${err instanceof Error ? err.message : String(err)}`);

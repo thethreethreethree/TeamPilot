@@ -172,6 +172,13 @@ describe("one conversation logged twice (residual call-outcome-double-fire)", ()
 });
 
 describe("the recording's day is the call's day (review 2026-12-13)", () => {
+  it("a call that ends after midnight has the day it ended on, as its Engage dial does", async () => {
+    st.agents = [agent("a1", ["follow_up"])];
+    st.call = { started_at: "2026-01-05T23:58:00Z", ended_at: "2026-01-06T00:05:00Z" };
+    await runAgentsForCallOutcome(admin, { companyId: "co1", prospectId: "d1", outcome: "follow_up", fireKey: outcomeFireKey({ activityId: "8" }), at: Date.parse("2026-01-06T00:05:30Z") });
+    await fireRecordedCallOutcome(admin, { companyId: "co1", sessionId: "s1", outcome: "follow_up" });
+    expect(st.inserts.filter((i) => i.table === "agent_runs")).toHaveLength(1);
+  });
   it("an outcome saved today on a call from January acts once with that day's dial", async () => {
     st.agents = [agent("a1", ["follow_up"])];
     st.call = { started_at: "2026-01-05T15:00:00Z" };

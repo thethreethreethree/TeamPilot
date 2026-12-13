@@ -33,7 +33,8 @@ describe("reviewPlaybook", () => {
   it("files a cited read once; the same read again files nothing but still counts as found", async () => {
     expect(await run()).toEqual({ found: 1, of: 2, calls: 1, playbookId: "7" });
     expect(st.inserts).toHaveLength(1);
-    st.notes = [{ id: 1, element: 0, action: "ai_suggest", note: null, ai: { answer: "20% saving", cites: [{ sessionId: "s1", seq: 1, atMs: 1000 }] }, actor_id: "u1", created_at: "x" }];
+    // As jsonb returns it: keys reordered (shorter first).
+    st.notes = [{ id: 1, element: 0, action: "ai_suggest", note: null, ai: { cites: [{ seq: 1, atMs: 1000, sessionId: "s1" }], answer: "20% saving" }, actor_id: "u1", created_at: "x" }];
     st.inserts = [];
     expect(await run()).toEqual({ found: 1, of: 2, calls: 1, playbookId: "7" });
     expect(st.inserts).toEqual([]);

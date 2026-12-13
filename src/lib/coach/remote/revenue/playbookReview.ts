@@ -4,7 +4,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { dealReviewCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { numberedTranscript } from "@/lib/coach/remote/followThrough";
-import { allowed, DEAL_REVIEW_SYSTEM, parseReview, replayNotes, reviewPrompt, type CallLines, type Element, type NoteEvent } from "./playbook";
+import { allowed, DEAL_REVIEW_SYSTEM, parseReview, replayNotes, reviewPrompt, type AiRead, type CallLines, type Element, type NoteEvent } from "./playbook";
 
 /**
  * The AI Deal Reviewer's one run (revenue Phase 3b, 0373; Gong F20.7; Engage E12 / F27.10 runs it from an agent). Given
@@ -13,6 +13,15 @@ import { allowed, DEAL_REVIEW_SYSTEM, parseReview, replayNotes, reviewPrompt, ty
  * store a read only where it cites a real line and the note's state allows one (a person's note is never overwritten).
  * Every read and write is pinned to the company: an agent runs this with the service role.
  */
+/**
+ * The same read: same answer, same cited lines in order. Field by field — a read stored in jsonb comes back with its
+ * keys reordered, so comparing JSON text never matched (review 2026-12-13).
+ */
+export function sameRead(a: AiRead | null, b: AiRead): boolean {
+  return !!a && a.answer === b.answer && a.cites.length === b.cites.length
+    && a.cites.every((c, i) => c.sessionId === b.cites[i]!.sessionId && c.seq === b.cites[i]!.seq && (c.atMs ?? null) === (b.cites[i]!.atMs ?? null));
+}
+
 export type ReviewResult = { found: number; of: number; calls: number; playbookId: string } | "no_playbook" | "unchanged" | "suppressed" | "unusable" | "failed";
 
 /** `unchanged`: as fillAiFields' (C-AI-27) — an agent skips the AI when these calls were already read against this playbook. */
@@ -45,7 +54,7 @@ export async function reviewPlaybook(admin: SupabaseClient, args: { companyId: s
   const rows = reads
     .map((read, element) => ({ read, element }))
     // The same read as the one already standing is not filed again (each run used to add an identical row).
-    .filter(({ read, element }) => read.cites.length > 0 && allowed(views[element]!.state, "ai_suggest") && JSON.stringify(views[element]!.ai) !== JSON.stringify(read))
+    .filter(({ read, element }) => read.cites.length > 0 && allowed(views[element]!.state, "ai_suggest") && !sameRead(views[element]!.ai, read))
     .map(({ read, element }) => ({ company_id: companyId, prospect_id: prospectId, playbook_id: pb.id, element, action: "ai_suggest", ai: read, actor_id: actorId }));
   if (rows.length) {
     const { error } = await admin.from("deal_element_notes").insert(rows);

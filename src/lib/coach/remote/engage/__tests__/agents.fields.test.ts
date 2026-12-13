@@ -69,7 +69,8 @@ describe("agent fields action", () => {
   it("C-AI-27: this agent's own earlier read of the same calls and list skips the AI; new calls or a failed lookup read", async () => {
     st.prior = [{ id: 9 }];
     const r = await runAgent(admin, agent, "d1", false);
-    expect(st.contains[0]).toEqual([{ kind: "fields", ok: true, basis: "set1|s1:3" }]);
+    // A JSON string: supabase-js would turn an array into a Postgres array literal, which a jsonb column refuses.
+    expect(st.contains[0]).toBe(JSON.stringify([{ kind: "fields", ok: true, basis: "set1|s1:3" }]));
     expect(r.results[0]).toEqual({ kind: "fields", ok: true, detail: "Nothing new on the deal's calls since this agent last read them; the AI wasn't asked again.", basis: "set1|s1:3" });
     st.prior = [];
     expect((await runAgent(admin, agent, "d1", false)).results[0]!.detail).toMatch(/^Filled/);

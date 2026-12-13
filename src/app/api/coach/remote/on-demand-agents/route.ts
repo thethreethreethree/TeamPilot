@@ -43,6 +43,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't load on-demand agents." }, { status: 500 });
   }
   // The list carries only the document's name and length: fifty 20,000-character texts would ride on every Ask box.
+  // (The count is taken here, not in a generated column: 0389's whole-row guard sees a generated column as NULL in a
+  // BEFORE trigger, so one would have refused every retire — second review, caught by the SQL claim.)
   const agents = (data ?? []).map(({ reference_name, reference_text, ...a }) => ({
     ...a,
     reference: reference_name && reference_text ? { name: String(reference_name), chars: String(reference_text).length } : null,

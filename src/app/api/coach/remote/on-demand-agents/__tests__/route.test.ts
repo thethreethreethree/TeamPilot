@@ -6,7 +6,7 @@ import { NextRequest } from "next/server";
  * run asks the SAVED instruction (never text from the request) of the given calls as the asker, with save: false; a
  * retired or unknown agent is 404; a non-manager's write is 403 (RLS 42501).
  */
-const st = vi.hoisted(() => ({ eqs: [] as Array<[string, string, unknown]>, agent: null as Record<string, unknown> | null, list: [] as unknown[], inserted: [] as unknown[], insertErr: null as { code: string; message: string } | null, asked: [] as unknown[], updated: [] as unknown[] }));
+const st = vi.hoisted(() => ({ eqs: [] as Array<[string, string, unknown]>, selects: [] as string[], agent: null as Record<string, unknown> | null, list: [] as unknown[], inserted: [] as unknown[], insertErr: null as { code: string; message: string } | null, asked: [] as unknown[], updated: [] as unknown[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1", isAdmin: false })) }));
@@ -16,7 +16,8 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "order", "is", "limit"]) q[m] = () => q;
+      for (const m of ["order", "is", "limit"]) q[m] = () => q;
+      q.select = (cols: string) => (st.selects.push(String(cols)), q);
       q.eq = (c: string, v: unknown) => (st.eqs.push([table, c, v]), q);
       q.maybeSingle = async () => ({ data: st.agent, error: null });
       q.then = (r: (v: unknown) => unknown) => r({ data: q.__update ? st.updated : st.list, error: null });

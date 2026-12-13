@@ -9,10 +9,13 @@
  * the host compared without scheme, "www." or case, the path compared exactly (a path or token can be case-sensitive),
  * a trailing slash ignored.
  */
-const STOP = `\\s<>"'()[\\]{}“”‘’*`;
+// Dashes and backticks end a link too: "https://acme.com/help—it explains" (second review 2026-12-13).
+const STOP = `\\s<>"'()[\\]{}“”‘’*—–\``;
 // A bare domain counts only with a common web ending, so "Node.js/React" or "v1.2/beta" in a sentence isn't a link.
 const TLDS = "com|net|org|io|co|ai|app|dev|us|uk|ca|au|de|fr|es|it|nl|be|ch|me|info|biz|xyz|link|ly|gl|to|so|site|online|store|tech|page|cloud|live|world|email|ph|in|sg|nz|ie|mx|br|gov|edu";
-const LINK = new RegExp(`\\b(?:https?:\\/\\/|www\\.)[^${STOP}]+|\\b[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:${TLDS})\\/[^${STOP}]*`, "gi");
+// Labels bounded (a DNS label is at most 63 characters, a name a handful of them): unbounded, a long run like
+// "x-x-x-…" with no ending was scanned again from every position — 200k characters took 21 s (second review).
+const LINK = new RegExp(`\\b(?:https?:\\/\\/|www\\.)[^${STOP}]+|\\b[a-z0-9-]{1,63}(?:\\.[a-z0-9-]{1,63}){0,8}\\.(?:${TLDS})\\/[^${STOP}]*`, "gi");
 
 /** Each link in the text, trailing sentence punctuation taken off. */
 export function linksIn(text: string): string[] {
@@ -28,10 +31,13 @@ export function canonLink(l: string): string {
   return (host + rest).replace(/\/+$/, "");
 }
 
-/** Links in `written` that lead somewhere no link in `source` does — invented or altered. */
+/**
+ * Links in `written` that lead somewhere `source` doesn't — invented or altered. A domain the source names without a
+ * path ("acme.com") allows its home page however it is written ("https://www.acme.com"), as in CARE (second review).
+ */
 export function newLinks(written: string, source: string): string[] {
   const have = new Set(linksIn(source).map(canonLink));
-  return linksIn(written).filter((l) => !have.has(canonLink(l)));
+  return linksIn(written).filter((l) => !givenHas(l, source, have));
 }
 
 /** Links in `source` that `written` dropped. */
@@ -76,10 +82,16 @@ function givenHas(link: string, given: string, givenLinks: Set<string>): boolean
  */
 export function withoutUngivenLinks(reply: string, given: string): { text: string; removed: string[] } {
   const givenLinks = new Set(linksIn(given).map(canonLink));
-  const removed = linksIn(reply).filter((l) => !givenHas(l, given, givenLinks));
+  const removed: string[] = [];
+  // Each link taken out where it stands — a text delete of "https://acme.co" also cut into "https://acme.com/help"
+  // (second review). Trailing sentence punctuation stays.
+  let text = reply.replace(LINK, (m) => {
+    const l = m.replace(/[.,;:!?_]+$/, "");
+    if (givenHas(l, given, givenLinks)) return m;
+    removed.push(l);
+    return m.slice(l.length);
+  });
   if (!removed.length) return { text: reply, removed };
-  let text = reply;
-  for (const l of removed) text = text.split(l).join("");
   text = text.replace(/[ \t]{2,}/g, " ").replace(/ +([.,;:!?])/g, "$1").replace(/[ \t]+\n/g, "\n").trim();
   return { text, removed };
 }
