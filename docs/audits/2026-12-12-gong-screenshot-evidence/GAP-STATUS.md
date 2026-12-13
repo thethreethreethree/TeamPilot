@@ -508,3 +508,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-CI-87 calls page: Recordings shows booked calls through next week above recorded and in-progress calls | PARTIAL | BUILT (Macro Mode keeps its bare list) | 6a40d39 |
 | C-DEAL-74 prescriptive actions: each deal warning adds its fix as a one-click to-do due tomorrow | PARTIAL | BUILT (no win-rate lift shown; none is measured) | 2846f71 |
 | C-CI-90 words trend: on Search, the share of each week's calls a phrase was said on, by anyone, the rep or the customer, over 8 to 26 weeks | PARTIAL | BUILT | 6437d87 |
+| C-FCST-14 pipeline value waterfall: start, added, won, lost, raised, lowered, end on the Forecast changes card | PARTIAL | BUILT (open pipeline for the chosen week; not quarter-scoped pushed-out/pulled-in) | c656f8e |
