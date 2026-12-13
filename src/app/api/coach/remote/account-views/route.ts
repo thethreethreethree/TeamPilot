@@ -27,6 +27,10 @@ const AccountFilters = z.object({
   target: z.boolean().optional(),
   // C-ACCT-10: was engaged and has gone quiet (activity.disengaging).
   disengaging: z.boolean().optional(),
+  // C-ACCT-02: segments — an open renewal due within N days (overdue included), churned, won value at least N.
+  renewalDays: z.number().int().min(1).max(365).optional(),
+  churned: z.boolean().optional(),
+  minWon: z.number().min(1).max(1_000_000_000).optional(),
 }).strict();
 const Body = z.union([
   z.object({ name: z.string().trim().min(1).max(40), filters: AccountFilters }),

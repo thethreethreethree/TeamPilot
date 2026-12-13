@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { AccountReadError, listAccounts } from "../accounts";
+import { AccountReadError, accountSegments, listAccounts } from "../accounts";
 
 /** The accounts list (0370, 0375): roll-ups from the deals in view, activity from two-way calls, a failed read throws. */
-function db(o: { deals: unknown[]; accounts: unknown[]; contacts?: unknown[]; activity?: unknown[]; fail?: string }) {
+function db(o: { deals: unknown[]; accounts: unknown[]; contacts?: unknown[]; activity?: unknown[]; events?: unknown[]; fail?: string }) {
   const from = (table: string) => {
     const q: Record<string, unknown> = {};
     for (const m of ["select", "not", "order", "limit", "eq", "in", "ilike"]) q[m] = () => q;
-    const data = table === "remote_prospects_current" ? o.deals : table === "accounts_current" ? o.accounts : table === "contacts_current" ? (o.contacts ?? []) : [];
+    const data = table === "remote_prospects_current" ? o.deals : table === "accounts_current" ? o.accounts : table === "contacts_current" ? (o.contacts ?? []) : table === "remote_prospect_events_now" ? (o.events ?? []) : [];
     const res = o.fail === table ? { data: null, error: { message: "boom" } } : { data, error: null };
     q.then = (r: (v: unknown) => unknown) => Promise.resolve(r(res));
     q.range = (fromRow: number) => Promise.resolve(fromRow > 0 ? { data: [], error: null } : res);
@@ -58,5 +58,29 @@ describe("listAccounts — logged replies (E36)", () => {
     expect(r.accounts.map((a) => a.id)).toEqual(["old", "mid"]);
     expect(r.accounts[0]).toMatchObject({ lastCallAt: "2026-08-01T00:00:00Z", lastReplyAt: "2026-12-05T00:00:00Z" });
     expect(r.accounts[1]!.lastReplyAt).toBeNull();
+  });
+});
+
+describe("accountSegments (C-ACCT-02)", () => {
+  const d = (id: string, status: string, o: Record<string, unknown> = {}) => ({ id, status, amount: null, close_date: null, created_at: "2026-01-01T00:00:00Z", ...o });
+  it("won value, the earliest open renewal date, and churned when the newest renewal was lost with nothing open", () => {
+    const types = new Map([["r1", "renewal"], ["r2", "renewal"], ["r3", "renewal"]]);
+    expect(accountSegments([d("w", "won", { amount: 700 }), d("w2", "won", { amount: 300 }), d("r1", "open", { close_date: "2027-03-01" }), d("r2", "open", { close_date: "2027-01-15" })], types))
+      .toEqual({ wonAmount: 1000, renewalDueOn: "2027-01-15", churned: false });
+    expect(accountSegments([d("r1", "won", { created_at: "2025-01-01T00:00:00Z" }), d("r3", "lost", { created_at: "2026-01-01T00:00:00Z" })], types).churned).toBe(true);
+    // A later renewal won, or an open deal of any kind, is not churned.
+    expect(accountSegments([d("r3", "lost", { created_at: "2025-01-01T00:00:00Z" }), d("r1", "won", { created_at: "2026-01-01T00:00:00Z" })], types).churned).toBe(false);
+    expect(accountSegments([d("r3", "lost"), d("x", "open")], types).churned).toBe(false);
+    // A lost deal that isn't a renewal is not churn; an undated open renewal has no due date.
+    expect(accountSegments([d("x", "lost"), d("r1", "open")], new Map([["r1", "renewal"]]))).toEqual({ wonAmount: 0, renewalDueOn: null, churned: false });
+  });
+  it("listAccounts reads each deal's type and a failed read throws", async () => {
+    const base = {
+      deals: [{ id: "r1", rep_id: "me", account_id: "a1", status: "open", amount: 100, close_date: "2027-01-10", last_call_at: null, created_at: recent }],
+      accounts: [{ id: "a1", name: "Acme", created_at: recent, created_by: "me" }],
+    };
+    const r = await listAccounts(db({ ...base, events: [{ id: 1, prospect_id: "r1", kind: "deal_type", value: { type: "renewal" }, created_at: recent }] }), "me", "mine");
+    expect(r.accounts[0]).toMatchObject({ renewalDueOn: "2027-01-10", churned: false, wonAmount: 0 });
+    await expect(listAccounts(db({ ...base, fail: "remote_prospect_events_now" }), "me", "mine")).rejects.toBeInstanceOf(AccountReadError);
   });
 });

@@ -153,3 +153,27 @@ describe("RemoteAccounts — work first (C-ACCT-14)", () => {
     expect(screen.getByText(/5 · Customer at risk · Open deals, health at risk/)).toBeTruthy();
   });
 });
+
+describe("RemoteAccounts — segments (C-ACCT-02)", () => {
+  it("renewal due, churned and won value narrow the list", async () => {
+    const soon = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
+    const later = new Date(Date.now() + 150 * 86_400_000).toISOString().slice(0, 10);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ accounts: [
+      { ...row("1", "Soon Co"), renewalDueOn: soon, wonAmount: 60000, churned: false },
+      { ...row("2", "Later Co"), renewalDueOn: later, wonAmount: 5000, churned: false },
+      { ...row("3", "Gone Co"), openDeals: 0, renewalDueOn: null, wonAmount: 20000, churned: true },
+    ], capped: false }))));
+    render(<RemoteAccounts />);
+    await screen.findByText("Soon Co");
+    const shown = () => ["Soon Co", "Later Co", "Gone Co"].filter((n) => screen.queryByText(n));
+    fireEvent.change(screen.getByLabelText("Renewal due"), { target: { value: "30" } });
+    expect(shown()).toEqual(["Soon Co"]);
+    fireEvent.change(screen.getByLabelText("Renewal due"), { target: { value: "180" } });
+    expect(shown()).toEqual(["Soon Co", "Later Co"]);
+    fireEvent.change(screen.getByLabelText("Renewal due"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Won value"), { target: { value: "10000" } });
+    expect(shown()).toEqual(["Soon Co", "Gone Co"]);
+    fireEvent.click(screen.getByLabelText("Churned"));
+    expect(shown()).toEqual(["Gone Co"]);
+  });
+});

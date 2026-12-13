@@ -23,19 +23,23 @@ import { AskAccounts } from "./AskAccounts";
  * own; the search box is never kept with a tab (0388).
  */
 type HealthFilter = "at_risk" | "watch" | "healthy" | "unknown" | "none";
-type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; health?: HealthFilter; openOnly?: boolean; quietDays?: number; expansion?: boolean; churn?: boolean; target?: boolean; disengaging?: boolean };
+type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; health?: HealthFilter; openOnly?: boolean; quietDays?: number; expansion?: boolean; churn?: boolean; target?: boolean; disengaging?: boolean; renewalDays?: number; churned?: boolean; minWon?: number };
 const DAY_MS = 86_400_000;
 /** The rows a tab's filters keep (pure; the list's own fields). */
-export function applyAccountFilters<T extends { openDeals: number; wonDeals?: number; lastCallAt: string | null; lastReplyAt?: string | null; activity?: { level: string; calls90?: number }; health?: { verdict: string; expansion?: number | null } | null; disengaging?: { quietDays: number; callsBefore: number } | null }>(rows: T[], f: Filters, now = Date.now()): T[] {
+export function applyAccountFilters<T extends { openDeals: number; wonDeals?: number; lastCallAt: string | null; lastReplyAt?: string | null; activity?: { level: string; calls90?: number }; health?: { verdict: string; expansion?: number | null } | null; disengaging?: { quietDays: number; callsBefore: number } | null; renewalDueOn?: string | null; churned?: boolean; wonAmount?: number }>(rows: T[], f: Filters, now = Date.now()): T[] {
   // "No call or reply in N days" (E36): the deals' quiet rule (dealRisk lastContactAt) — a logged customer reply or
   // meeting counts as contact; never contacted counts as quiet.
   return rows.filter((a) => {
     const last = lastContactAt({ lastCallAt: a.lastCallAt, lastReplyAt: a.lastReplyAt ?? null });
     const health = a.health?.verdict ?? "none";
-    return (!f.activity || a.activity?.level === f.activity) && (!f.health || health === f.health) && (!f.openOnly || a.openDeals > 0) && (!f.quietDays || !last || now - Date.parse(last) > f.quietDays * DAY_MS) && (!f.expansion || (a.health?.expansion ?? 0) > 0) && (!f.target || isTarget(a, now)) && (!f.disengaging || !!a.disengaging) && (!f.churn || isChurnRisk({ wonDeals: a.wonDeals ?? 0, verdict: (a.health?.verdict ?? null) as HealthVerdict | null }));
+    return (!f.activity || a.activity?.level === f.activity) && (!f.health || health === f.health) && (!f.openOnly || a.openDeals > 0) && (!f.quietDays || !last || now - Date.parse(last) > f.quietDays * DAY_MS) && (!f.expansion || (a.health?.expansion ?? 0) > 0) && (!f.target || isTarget(a, now)) && (!f.disengaging || !!a.disengaging) && (!f.churn || isChurnRisk({ wonDeals: a.wonDeals ?? 0, verdict: (a.health?.verdict ?? null) as HealthVerdict | null }))
+      // C-ACCT-02 segments (accountSegments' stated rule): an open renewal due within N days, overdue included.
+      && (!f.renewalDays || (!!a.renewalDueOn && Date.parse(`${a.renewalDueOn}T12:00:00Z`) - now <= f.renewalDays * DAY_MS))
+      && (!f.churned || !!a.churned)
+      && (!f.minWon || (a.wonAmount ?? 0) >= f.minWon);
   });
 }
-type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number }; disengaging?: { quietDays: number; callsBefore: number } | null; health?: { verdict: "at_risk" | "watch" | "healthy" | "unknown"; at: string; expansion?: number | null } | null };
+type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number }; disengaging?: { quietDays: number; callsBefore: number } | null; wonAmount?: number; renewalDueOn?: string | null; churned?: boolean; health?: { verdict: "at_risk" | "watch" | "healthy" | "unknown"; at: string; expansion?: number | null } | null };
 const LEVEL_WORD = { high: "High", medium: "Medium", low: "Low", inactive: "Inactive" } as const;
 const HEALTH_WORD = { at_risk: "At risk", watch: "Watch", healthy: "Healthy", unknown: "Not enough to tell" } as const;
 const HEALTH_CLS = {
@@ -83,7 +87,7 @@ export function RemoteAccounts() {
     await loadViews();
   };
   const applyView = (v: Filters) => {
-    setF({ activity: v.activity, health: v.health, openOnly: v.openOnly, quietDays: v.quietDays, expansion: v.expansion, churn: v.churn, target: v.target, disengaging: v.disengaging });
+    setF({ activity: v.activity, health: v.health, openOnly: v.openOnly, quietDays: v.quietDays, expansion: v.expansion, churn: v.churn, target: v.target, disengaging: v.disengaging, renewalDays: v.renewalDays, churned: v.churned, minWon: v.minWon });
     if (v.scope && (v.scope === "mine" || isManager)) setScope(v.scope);
   };
 
@@ -170,6 +174,20 @@ export function RemoteAccounts() {
         <label className="inline-flex items-center gap-1 text-secondary" title="No open deal, not At risk, and a signal on record: an opening in its brief, a reply in the last 30 days, or Medium/High call activity"><input type="checkbox" checked={!!f.target} onChange={(e) => setF({ ...f, target: e.currentTarget.checked || undefined })} /> Ready for a deal</label>
         {/* C-ACCT-09: accounts whose newest brief cites an opening to sell more. */}
         <label className="inline-flex items-center gap-1 text-secondary" title="The newest account brief cites something the account said that could mean more business"><input type="checkbox" checked={!!f.expansion} onChange={(e) => setF({ ...f, expansion: e.currentTarget.checked || undefined })} /> Expansion openings</label>
+        {/* C-ACCT-02: segments — renewal timing, churned, and value brought. */}
+        <select value={f.renewalDays ?? ""} onChange={(e) => setF({ ...f, renewalDays: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} aria-label="Renewal due" className="rounded-lg border border-default bg-base px-1.5 py-1 text-primary">
+          <option value="">Any renewal</option>
+          <option value="30">Renewal due in 30 days</option>
+          <option value="90">Renewal due in 90 days</option>
+          <option value="180">Renewal due in 180 days</option>
+        </select>
+        <select value={f.minWon ?? ""} onChange={(e) => setF({ ...f, minWon: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} aria-label="Won value" className="rounded-lg border border-default bg-base px-1.5 py-1 text-primary">
+          <option value="">Any won value</option>
+          <option value="10000">Won $10,000 or more</option>
+          <option value="50000">Won $50,000 or more</option>
+          <option value="100000">Won $100,000 or more</option>
+        </select>
+        <label className="inline-flex items-center gap-1 text-secondary" title="No open deal, and its most recently added renewal deal was lost"><input type="checkbox" checked={!!f.churned} onChange={(e) => setF({ ...f, churned: e.currentTarget.checked || undefined })} /> Churned</label>
         <label className="inline-flex items-center gap-1 text-secondary"><input type="checkbox" checked={!!f.openOnly} onChange={(e) => setF({ ...f, openOnly: e.currentTarget.checked || undefined })} /> Open deals only</label>
         <input value={viewName} onChange={(e) => setViewName(e.currentTarget.value)} maxLength={40} placeholder="Name this tab" aria-label="Tab name" className="w-32 rounded-lg border border-default bg-base px-2 py-1 text-primary" />
         <button type="button" disabled={!viewName.trim()} onClick={() => void saveView({ name: viewName.trim(), filters: { ...f, scope } })} title="Saves the filters and Mine/Team; the search box isn't kept (a search is often a customer's name)" className="rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">Save tab</button>

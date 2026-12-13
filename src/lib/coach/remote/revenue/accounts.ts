@@ -4,6 +4,7 @@ import { lastContactAt } from "../dealRisk";
 import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { rankOf, type Rank } from "./rank";
 import { activityLevel, activityScore, disengaging, type Disengaging, type Level } from "./activity";
+import { latestDealTypes } from "./dealType";
 
 /**
  * Accounts and contacts (revenue Phase 1, 0370; Gong M21). Every read here goes through the CALLER's client, so 0370's
@@ -29,7 +30,26 @@ export type AccountRow = {
   activity: { level: Level; score: number; calls90: number };
   /** C-ACCT-10: was engaged and has gone quiet (activity.disengaging's stated rule), or null. */
   disengaging: Disengaging | null;
-};
+} & AccountSegments;
+
+/**
+ * C-ACCT-02 (Gong account boards by segment: renewals, churned, by value). From the account's deals and their deal type
+ * (0476), stated so it can be checked:
+ *   · wonAmount: the summed amount of its won deals (the value it has brought);
+ *   · renewalDueOn: the earliest close date of its open renewal deals (null = no open renewal, or none dated);
+ *   · churned: no open deal, and its most recently added renewal deal was lost.
+ */
+export type AccountSegments = { wonAmount: number; renewalDueOn: string | null; churned: boolean };
+export function accountSegments(deals: Array<{ id: string; status: string; amount: number | null; close_date: string | null; created_at: string }>, typeOf: Map<string, string>): AccountSegments {
+  const renewals = deals.filter((d) => typeOf.get(d.id) === "renewal");
+  const due = renewals.filter((d) => d.status === "open" && d.close_date).map((d) => d.close_date!.slice(0, 10)).sort()[0] ?? null;
+  const newestRenewal = [...renewals].sort((x, y) => y.created_at.localeCompare(x.created_at) || y.id.localeCompare(x.id))[0];
+  return {
+    wonAmount: deals.filter((d) => d.status === "won").reduce((s, d) => s + Number(d.amount ?? 0), 0),
+    renewalDueOn: due,
+    churned: !deals.some((d) => d.status === "open") && newestRenewal?.status === "lost",
+  };
+}
 
 export type ContactRow = { id: string; name: string; title: string | null; rank: Rank; accountId: string | null; email?: string | null; phone?: string | null };
 
@@ -91,6 +111,20 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
     if (actErr) throw new AccountReadError(`activity: ${actErr.message}`);
     for (const x of (act ?? []) as Array<{ account_id: string; call_at: string }>) callsOf.set(x.account_id, [...(callsOf.get(x.account_id) ?? []), x.call_at]);
   }
+  // C-ACCT-02: each deal's type (0476) for the renewal and churned segments; a failed read throws, never a guessed segment.
+  let typeOf = new Map<string, string>();
+  if (deals.length) {
+    try {
+      const evs = await fetchAllPagedIn<{ id: number; prospect_id: string; kind: string; value: unknown; created_at: string }>(
+        deals.map((d) => d.id),
+        (chunk, from, to) => db.from("remote_prospect_events_now").select("id, prospect_id, kind, value, created_at").eq("kind", "deal_type").in("prospect_id", chunk).order("id").range(from, to),
+        { label: "account deal types" },
+      );
+      typeOf = latestDealTypes(evs.map((e) => ({ ...e, prospect_id: String(e.prospect_id) })));
+    } catch (e) {
+      throw new AccountReadError(e instanceof Error ? e.message : String(e));
+    }
+  }
   const todayIso = new Date().toISOString();
   const accounts = rows.map((a) => {
     const mine = deals.filter((d) => d.account_id === a.id);
@@ -116,6 +150,7 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
         return { level: activityLevel(score), score, calls90: calls.filter((c) => Date.parse(todayIso) - Date.parse(c) < 90 * 86_400_000).length };
       })(),
       disengaging: disengaging({ twoWayCallsIso: callsOf.get(a.id) ?? [], lastReplyAt: lastReply, openDeals: open.length, wonDeals: mine.filter((d) => d.status === "won").length }, todayIso),
+      ...accountSegments(mine, typeOf),
     };
   });
   // Most recent contact first — a call, or a reply/meeting another tool logged (E36; the deals' quiet rule, E29).
