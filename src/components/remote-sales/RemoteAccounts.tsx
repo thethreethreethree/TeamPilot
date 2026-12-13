@@ -1,6 +1,7 @@
 "use client";
 
 import { ChurnReasons } from "./ChurnReasons";
+import { ActivityByTier } from "./ActivityByTier";
 import { isChurnRisk } from "@/lib/coach/remote/revenue/churnRisk";
 import type { HealthVerdict } from "@/lib/coach/remote/revenue/accountBrief";
 import { useCallback, useEffect, useState } from "react";
@@ -185,6 +186,8 @@ export function RemoteAccounts() {
         <>
         {/* C-CS-11: why customers churned, from their last account brief before it. Hidden until one has. */}
         <ChurnReasons />
+        {/* C-DASH-16: calls, emails and meetings by account tier, for the same Mine/Team scope. */}
+        <ActivityByTier scope={scope} />
         {/* Near matches are a suggestion for a person, never merged automatically (revenue plan: "Acme" and "Acme Inc"
             can be two companies). Moving a deal to the other account is done from the deal. */}
         {nearMatches(rows ?? []).length > 0 && (
