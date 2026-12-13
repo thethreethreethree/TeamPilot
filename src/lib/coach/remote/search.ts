@@ -263,6 +263,18 @@ function narrow(current: Set<string> | null, ids: Set<string>): Set<string> {
   return current ? new Set([...current].filter((id) => ids.has(id))) : ids;
 }
 
+/**
+ * The ONE "words said" match (§2.2): full-text over the current transcript lines (simple config, websearch syntax), and
+ * with `saidBy` only the rep's ('agent') or the customer's lines. Search and the words trend (searchTrend) both use it,
+ * so a phrase matches the same lines in both.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the PostgREST builder's generic type is unwieldy here
+export function wordMatch<Q extends { textSearch: any; eq: any }>(query: Q, q: string, saidBy?: "rep" | "customer"): Q {
+  let w = query.textSearch("text", q, { config: "simple", type: "websearch" }) as Q;
+  if (saidBy) w = w.eq("speaker", saidBy === "rep" ? "agent" : "customer") as Q;
+  return w;
+}
+
 export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): Promise<CallSearchResult> {
   // Remote Sales searches its own calls only; an in-person channel there matches nothing.
   if (f.remoteOnly && f.channel && !isRemoteContext(f.channel)) return { ok: true, rows: [], truncated: false };
@@ -272,11 +284,7 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
   let narrower = false; // PostgREST returns at most 1000 rows; a full page means there may be more matches
   const READ_CAP = 1000;
   if (f.q) {
-    let words = db
-      .from("coaching_transcript_segments_current")
-      .select("session_id, seq, speaker, text, spoken_at")
-      .textSearch("text", f.q, { config: "simple", type: "websearch" });
-    if (f.saidBy) words = words.eq("speaker", f.saidBy === "rep" ? "agent" : "customer");
+    const words = wordMatch(db.from("coaching_transcript_segments_current").select("session_id, seq, speaker, text, spoken_at"), f.q, f.saidBy);
     const { data, error } = await words.order("seq", { ascending: true }).limit(READ_CAP);
     if (error) {
       console.error(`[callSearch] transcript search failed: ${error.message}`);

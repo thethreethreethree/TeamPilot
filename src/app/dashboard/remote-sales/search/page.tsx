@@ -7,6 +7,7 @@ import { Bell, BellRing, Download, Loader2, Search, Share2, Star, X } from "luci
 import TopBar from "@/components/layout/TopBar";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { AskCalls } from "@/components/remote-sales/AskCalls";
+import { WordsTrend } from "@/components/remote-sales/WordsTrend";
 import { ELEMENTS } from "@/lib/coach/pitchScore/rubric";
 import { REMOTE_ELEMENTS } from "@/lib/coach/pitchScore/rubricRemote";
 
@@ -418,6 +419,10 @@ export default function SearchCallsPage() {
             <Link href="/dashboard/remote-sales/library" className="block pt-2 text-xs text-brand hover:underline">Open the library</Link>
           </form>
 
+          {/* C-CI-90: how often these words were said, week by week (on a click; keyed so new words start fresh). */}
+          {f.q.trim() && (
+            <WordsTrend key={`${f.q.trim()}|${f.saidBy}`} q={f.q.trim()} saidBy={f.saidBy === "rep" || f.saidBy === "customer" ? f.saidBy : "all"} />
+          )}
           <section aria-label="Results" className="space-y-2">
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted">
