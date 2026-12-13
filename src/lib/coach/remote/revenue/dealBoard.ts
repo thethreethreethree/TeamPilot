@@ -102,15 +102,15 @@ export type BoardFilters = {
  * Gap C-DEAL-03 (Gong's board sort: amount, close date, engagement, to-dos). "Last contact" is EloState's engagement
  * signal — the latest call or customer reply (dealRisk's lastContactAt, consumed) — and is named as what it is.
  */
-export const BOARD_SORTS = ["amount", "close", "lastContact", "todo", "active"] as const;
+export const BOARD_SORTS = ["amount", "close", "lastContact", "todo", "active", "expected"] as const;
 export type BoardSort = (typeof BOARD_SORTS)[number];
-export const SORT_WORDS: Record<BoardSort, string> = { amount: "Biggest amount", close: "Closing soonest", lastContact: "Most recent contact", todo: "Next to-do due", active: "Most active (4 weeks)" };
+export const SORT_WORDS: Record<BoardSort, string> = { amount: "Biggest amount", close: "Closing soonest", lastContact: "Most recent contact", todo: "Next to-do due", active: "Most active (4 weeks)", expected: "Highest expected value" };
 
 /**
  * The deals in the chosen order; a copy, the input untouched. A deal without the value sorts last (unknown is never read
  * as zero or as "now"); ties keep the list's order. Pure.
  */
-export function sortDeals<T extends BoardDeal>(deals: T[], sort: BoardSort | undefined): T[] {
+export function sortDeals<T extends BoardDeal>(deals: T[], sort: BoardSort | undefined, expectedOf?: (d: T) => number | null): T[] {
   if (!sort) return deals;
   const key = (d: T): number | string | null =>
     sort === "amount" ? d.amount
@@ -118,8 +118,10 @@ export function sortDeals<T extends BoardDeal>(deals: T[], sort: BoardSort | und
     : sort === "lastContact" ? (() => { const at = lastContactAt(d); return at ? Date.parse(at) : null; })()
     // C-DEAL-65: touches in the last 4 weeks; not loaded is unknown (last), never "nothing happened".
     : sort === "active" ? (d.activity ? recentTouches(d.activity) : null)
+    // C-DEAL-55: amount × the team's own odds at the deal's warning level (expectedValue); unknown sorts last.
+    : sort === "expected" ? (expectedOf ? expectedOf(d) : null)
     : d.nextTodo ? d.nextTodo.due ?? "9999-12-31" : null;
-  const desc = sort === "amount" || sort === "lastContact" || sort === "active";
+  const desc = sort === "amount" || sort === "lastContact" || sort === "active" || sort === "expected";
   return deals
     .map((d, i) => ({ d, i, k: key(d) }))
     .sort((a, b) => {

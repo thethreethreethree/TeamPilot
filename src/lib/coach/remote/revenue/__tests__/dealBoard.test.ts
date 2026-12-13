@@ -105,6 +105,11 @@ describe("sortDeals (C-DEAL-03)", () => {
     d("e", { amount: 100, closeDate: "2026-12-05", nextTodo: { due: "2026-12-01" } }),
   ];
   it("biggest amount first, ties keep list order, no amount last", () => expect(ids(sortDeals(deals, "amount"))).toEqual(["c", "a", "e", "b"]));
+  it("C-DEAL-55: highest expected value first; unknown last; without odds yet the list order", () => {
+    const ev: Record<string, number | null> = { a: 90, b: null, c: 45, e: 60 };
+    expect(ids(sortDeals(deals, "expected", (x) => ev[x.id] ?? null))).toEqual(["a", "e", "c", "b"]);
+    expect(ids(sortDeals(deals, "expected"))).toEqual(["a", "b", "c", "e"]);
+  });
   it("closing soonest first; no close date last", () => expect(ids(sortDeals(deals, "close"))).toEqual(["c", "e", "a", "b"]));
   it("most recent contact first, a reply counting as contact; never contacted last, in list order", () => expect(ids(sortDeals(deals, "lastContact"))).toEqual(["c", "a", "b", "e"]));
   it("next to-do due first; a to-do with no date after dated ones; no to-do last", () => expect(ids(sortDeals(deals, "todo"))).toEqual(["e", "a", "c", "b"]));

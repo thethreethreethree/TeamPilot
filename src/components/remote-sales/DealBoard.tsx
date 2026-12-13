@@ -1,5 +1,7 @@
 "use client";
 
+import { expectedValue, MIN_CLOSED, oddsFor, type OddsTable } from "@/lib/coach/remote/revenue/dealOdds";
+import { loadTable } from "./DealOdds";
 import { DEAL_TYPES, DEAL_TYPE_WORD } from "@/lib/coach/remote/revenue/dealType";
 import { emptyWeeks, heatScale, HEAT_WEEKS, HEAT_WORDS, recentTouches, weekWords, type DealActivity } from "@/lib/coach/remote/revenue/dealActivity";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
@@ -177,8 +179,21 @@ export function DealBoard({
   const aiPicked = f.aiField ? aiFields.find((x) => x.id === f.aiField!.id) : undefined;
 
   const risk0 = useRiskLimits();
+  // C-DEAL-55: the team's own odds table, read only when the expected-value order is picked (shared with the deal panel).
+  const [odds, setOdds] = useState<OddsTable | null>(null);
+  const [oddsFailed, setOddsFailed] = useState(false);
+  useEffect(() => {
+    if (f.sort !== "expected" || odds) return;
+    let live = true;
+    setOddsFailed(false);
+    loadTable().then((t) => live && setOdds(t), () => live && setOddsFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [f.sort, odds]);
+  const expectedOf = useMemo(() => (odds ? (d: BoardDeal) => expectedValue(d.amount, oddsFor(odds, dealRisk(d, today, risk0.limits).level)) : undefined), [odds, today, risk0.limits]);
   // C-DEAL-03: sorted once here; grouping keeps this order inside each stage.
-  const shown = useMemo(() => sortDeals(filterDeals(withCells, f, today, risk0.limits, categories), f.sort), [withCells, f, today, risk0.limits, categories]);
+  const shown = useMemo(() => sortDeals(filterDeals(withCells, f, today, risk0.limits, categories), f.sort, expectedOf), [withCells, f, today, risk0.limits, categories, expectedOf]);
   // C-DEAL-65: each deal's heat against the deals on the board now — the board reads as a heat map of the most active.
   const heatOf = useMemo(() => heatScale(activity ? shown.map((d) => recentTouches(d.activity)) : []), [shown, activity]);
   const catOf = (d: BoardDeal) => shownCategory(categories, d.forecastCategory ? { category: d.forecastCategory, label: d.forecastLabel } : null);
@@ -325,6 +340,17 @@ export function DealBoard({
           <option value="">List order</option>
           {BOARD_SORTS.map((k) => <option key={k} value={k}>{SORT_WORDS[k]}</option>)}
         </select>
+        {f.sort === "expected" && (
+          <p className="w-full text-[11px] text-muted">
+            {oddsFailed
+              ? "Couldn't read how your closed deals ended, so the deals keep their list order."
+              : !odds
+                ? "Reading how your closed deals ended…"
+                : odds.closed < MIN_CLOSED
+                  ? `Expected value needs ${MIN_CLOSED} closed deals on the nightly record (${odds.closed} so far); until then the deals keep their list order.`
+                  : "Expected value: each deal's amount × how often your closed deals at its warning level were won. Deals without an amount, or at a level with too few closed deals, come last."}
+          </p>
+        )}
         <button type="button" onClick={() => setF((cur) => ({ status: "open", hide: cur.hide, sort: cur.sort }))} className="px-1 text-[11px] text-muted hover:text-primary">Clear</button>
         <button type="button" aria-expanded={pickCols} onClick={() => setPickCols((v) => !v)} className="px-1 text-[11px] text-secondary hover:text-primary">
           Columns{f.hide?.length ? ` (${f.hide.length} hidden)` : ""}

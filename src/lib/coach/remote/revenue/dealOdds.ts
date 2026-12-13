@@ -40,6 +40,15 @@ export function oddsFor(t: OddsTable, level: RiskLevel): Odds {
   return { pct: Math.round((100 * (b.won + 1)) / (atLevel + 2)), won: b.won, closed: atLevel };
 }
 
+/**
+ * A deal's expected value (Gong data-driven prioritisation; gap C-DEAL-55): its amount × how often this team's closed
+ * deals at its warning level were won (oddsFor). Null without an amount or without enough closed deals to say — never
+ * a guessed rate. Pure.
+ */
+export function expectedValue(amount: number | null, odds: Odds): number | null {
+  return amount === null || odds.pct === null ? null : (amount * odds.pct) / 100;
+}
+
 export const LEVEL_WORD: Record<RiskLevel, string> = { at_risk: "At risk", watch: "Watch", ok: "no warnings" };
 
 /** The sentence under the deal's warnings. Pure. */
