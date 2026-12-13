@@ -80,4 +80,6 @@ export const ActionZ = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("add_to_flow"), flow_id: z.string().uuid(), role: z.enum(["decision_maker", "champion", "user"]).optional() }),
   // 0469 (C-AI-20): put the deal in a forecast category, with a reason — the fixed lists (dealCategory.ts, 0412).
   z.object({ kind: z.literal("set_category"), category: z.enum(DEAL_CATEGORIES), reason: z.enum(CATEGORY_REASONS) }),
+  // 0507 (C-AI-24): run one of the company's on-demand agents over the deal's calls; its answer becomes a deal note.
+  z.object({ kind: z.literal("on_demand"), agent_id: z.string().uuid() }),
 ]);

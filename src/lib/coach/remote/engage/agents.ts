@@ -9,6 +9,7 @@ import { fillAiFields } from "../revenue/aiFieldsRun";
 import { REVIEW_CALLS, REVIEW_LINES } from "../revenue/playbook";
 import { basisKey } from "../revenue/dealBrief";
 import { hiddenFrom } from "../hidePhrases";
+import { askCoach } from "../askCoach";
 import { webhooksConfigured } from "../webhooks";
 import { optedOutContacts } from "./optOut";
 import { CATEGORY_WORD, REASON_WORD, categoryValue, type CategoryReason, type DealCategory } from "../revenue/dealCategory";
@@ -49,7 +50,9 @@ export type TriggerWithWhen = Trigger & { when?: When };
 // "playbook" (0392, E12; Gong F27.10): run the AI Deal Reviewer over the deal's calls the owner may hear.
 export type Action = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "fields" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole }
   // 0469 (C-AI-20): put the deal in a forecast category, with a reason from the fixed list (dealCategory.ts).
-  | { kind: "set_category"; category: DealCategory; reason: CategoryReason };
+  | { kind: "set_category"; category: DealCategory; reason: CategoryReason }
+  // 0507 (C-AI-24): run an on-demand agent over the deal's calls; its answer becomes a deal note.
+  | { kind: "on_demand"; agent_id: string };
 
 /**
  * Whether a deal meets an agent's conditions (0469). Pure. No conditions → met. min_amount: the deal's amount is at least
@@ -114,13 +117,20 @@ type ActionResult = { kind: Action["kind"]; ok: boolean; detail: string; basis?:
  * list or playbook (its own run log, agent_runs.results)? Then the AI isn't asked again. A failed lookup says no: the
  * run reads, as before.
  */
-async function readBefore(admin: SupabaseClient, a: AgentRow, dealId: string, kind: "fields" | "playbook", basis: string): Promise<boolean> {
+async function readBefore(admin: SupabaseClient, a: AgentRow, dealId: string, kind: "fields" | "playbook" | "on_demand", basis: string): Promise<boolean> {
   const { data, error } = await admin.from("agent_runs").select("id").eq("company_id", a.company_id).eq("agent_id", a.id).eq("prospect_id", dealId).eq("test", false)
     // A JSON string, not an array: supabase-js joins an array into a Postgres array literal ("{a,b}"), which a jsonb
     // column refuses — every lookup failed and every run read again (review 2026-12-13).
     .contains("results", JSON.stringify([{ kind, ok: true, basis }])).limit(1);
   if (error) console.error(`[agents] incremental lookup failed agent=${a.id}: ${error.message}`);
   return !error && (data?.length ?? 0) > 0;
+}
+/** 0507: an on-demand agent run reads the deal's newest calls, as many as the Ask box asks at once. */
+export const ON_DEMAND_CALLS = 10;
+/** The note an on-demand run leaves: the agent's name, then its answer without line numbers (a note can't open a line). */
+export function onDemandNote(name: string, answer: string): string {
+  const text = `${name}: ${answer.replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/g, "").trim()}`;
+  return text.length > 2000 ? `${text.slice(0, 1999)}…` : text;
 }
 const UNCHANGED = "Nothing new on the deal's calls since this agent last read them; the AI wasn't asked again.";
 
@@ -570,7 +580,7 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   const results: ActionResult[] = [];
   for (const act of a.actions) {
     if (test) {
-      results.push({ kind: act.kind, ok: true, detail: act.kind === "brief" ? "Would write the deal brief." : act.kind === "notify" ? `Would notify the ${act.to === "rep" ? "deal's rep" : "agent's owner"}.` : act.kind === "todo" ? `Would add the to-do “${act.title}”.` : act.kind === "playbook" ? "Would read the playbook from the deal's calls." : act.kind === "fields" ? "Would fill the AI fields from the deal's calls." : act.kind === "add_to_flow" ? `Would add the deal's ${act.role ? `${ROLE_WORD[act.role]} ` : ""}contacts to the flow.` : act.kind === "set_category" ? `Would put the deal in ${CATEGORY_WORD[act.category]} (${REASON_WORD[act.reason].toLowerCase()}).` : "Would send an agent.ran webhook." });
+      results.push({ kind: act.kind, ok: true, detail: act.kind === "brief" ? "Would write the deal brief." : act.kind === "notify" ? `Would notify the ${act.to === "rep" ? "deal's rep" : "agent's owner"}.` : act.kind === "todo" ? `Would add the to-do “${act.title}”.` : act.kind === "playbook" ? "Would read the playbook from the deal's calls." : act.kind === "fields" ? "Would fill the AI fields from the deal's calls." : act.kind === "add_to_flow" ? `Would add the deal's ${act.role ? `${ROLE_WORD[act.role]} ` : ""}contacts to the flow.` : act.kind === "set_category" ? `Would put the deal in ${CATEGORY_WORD[act.category]} (${REASON_WORD[act.reason].toLowerCase()}).` : act.kind === "on_demand" ? "Would run the on-demand agent over the deal's calls and keep its answer as a note." : "Would send an agent.ran webhook." });
       continue;
     }
     try {
@@ -630,6 +640,28 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     if (r === "suppressed") return { kind: "playbook", ok: true, detail: "The AI is off for this company; the playbook wasn't read." };
     if (typeof r === "string") return { kind: "playbook", ok: false, detail: "The playbook couldn't be read." };
     return { kind: "playbook", ok: true, detail: `Read the playbook: evidence for ${r.found} of ${r.of} element${r.of === 1 ? "" : "s"}.`, ...(basis ? { basis } : {}) };
+  }
+  if (act.kind === "on_demand") {
+    // 0507 (C-AI-24): the on-demand agent's saved instruction over the newest calls its owner may hear (hidden ones left
+    // out first), as the deal's Ask box runs it; the answer is kept as a note on the deal, written as the agent's owner,
+    // so erasure reaches it like any note. The same calls aren't asked again by this agent (its run log).
+    const { data: od, error: oErr } = await admin.from("on_demand_agents").select("id, name, instruction, reference_name, reference_text").eq("company_id", a.company_id).eq("id", act.agent_id).is("retired_at", null).maybeSingle();
+    if (oErr) return { kind: "on_demand", ok: false, detail: "Couldn't open the on-demand agent." };
+    if (!od) return { kind: "on_demand", ok: false, detail: "That on-demand agent was retired; nothing was asked." };
+    const dc = await loadDealCalls(admin, deal.id, { maxCalls: ON_DEMAND_CALLS, exclude: (ids) => hiddenFrom(admin, ids, a.owner_id) });
+    if (dc === "failed") return { kind: "on_demand", ok: false, detail: "Couldn't read the deal's calls." };
+    if (!dc.calls.length) return { kind: "on_demand", ok: true, detail: "No call transcripts yet; nothing to ask." };
+    const basis = `${od.id}|${basisKey(dc.calls)}`;
+    if (await readBefore(admin, a, deal.id, "on_demand", basis)) return { kind: "on_demand", ok: true, detail: UNCHANGED, basis };
+    const r = await askCoach({
+      db: admin, companyId: a.company_id, userId: a.owner_id, sessionIds: dc.calls.map((c) => c.sessionId), question: String(od.instruction), chatId: null, save: false,
+      ...(od.reference_name && od.reference_text ? { reference: { name: String(od.reference_name), text: String(od.reference_text) } } : {}),
+    });
+    if (!r.ok) return { kind: "on_demand", ok: false, detail: `“${od.name}” couldn't answer.` };
+    if (r.suppressed || !r.answer) return { kind: "on_demand", ok: true, detail: "The AI is off for this company; nothing was asked." };
+    const { error: nErr } = await admin.from("subject_notes").insert({ company_id: a.company_id, subject: "deal", subject_id: deal.id, action: "write", body: onDemandNote(String(od.name), r.answer), actor_id: a.owner_id });
+    if (nErr) return { kind: "on_demand", ok: false, detail: `“${od.name}” answered, but the note couldn't be saved.` };
+    return { kind: "on_demand", ok: true, detail: `Ran “${od.name}” and kept its answer as a note on the deal.`, basis };
   }
   if (act.kind === "notify") {
     const to = act.to === "rep" ? deal.rep_id : a.owner_id;

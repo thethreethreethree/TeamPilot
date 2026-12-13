@@ -788,7 +788,7 @@ function Analytics() {
   );
 }
 
-type AgentAction = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "fields" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole } | { kind: "set_category"; category: DealCategory; reason: CategoryReason };
+type AgentAction = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "fields" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole } | { kind: "set_category"; category: DealCategory; reason: CategoryReason } | { kind: "on_demand"; agent_id: string };
 type ContactRole = "decision_maker" | "champion" | "user";
 const ROLE_WORD: Record<ContactRole, string> = { decision_maker: "decision maker", champion: "champion", user: "user" };
 type AgentWhen = { min_amount?: number; reps?: string[]; stages?: string[] };
@@ -801,7 +801,7 @@ const whenWords = (w: AgentWhen | undefined, nameOf: (id: string) => string) => 
 };
 type AgentRow = { id: string; name: string; trigger: AgentTrigger; actions: AgentAction[]; enabled: boolean; trigger_stage_label_now?: string | null };
 type RunRow = { id: number; agent_id: string; prospect_id: string | null; test: boolean; ok: boolean; skipped: string | null; results: Array<{ kind: string; ok: boolean; detail: string }>; created_at: string };
-const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal brief" : a.kind === "playbook" ? "read the playbook from the deal's calls" : a.kind === "fields" ? "fill the AI fields from the deal's calls" : a.kind === "notify" ? (a.to === "rep" ? "notify the deal's rep" : "notify me") : a.kind === "todo" ? `add the to-do “${a.title}”${a.due_days ? ` due in ${a.due_days} days` : ""}` : a.kind === "add_to_flow" ? `add the deal's ${a.role ? `${ROLE_WORD[a.role]} ` : ""}contacts to a flow` : a.kind === "set_category" ? `put the deal in “${CATEGORY_WORD[a.category]}” (${REASON_WORD[a.reason].toLowerCase()})` : "send an agent.ran webhook");
+const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal brief" : a.kind === "playbook" ? "read the playbook from the deal's calls" : a.kind === "fields" ? "fill the AI fields from the deal's calls" : a.kind === "notify" ? (a.to === "rep" ? "notify the deal's rep" : "notify me") : a.kind === "todo" ? `add the to-do “${a.title}”${a.due_days ? ` due in ${a.due_days} days` : ""}` : a.kind === "add_to_flow" ? `add the deal's ${a.role ? `${ROLE_WORD[a.role]} ` : ""}contacts to a flow` : a.kind === "set_category" ? `put the deal in “${CATEGORY_WORD[a.category]}” (${REASON_WORD[a.reason].toLowerCase()})` : a.kind === "on_demand" ? "run an on-demand agent and keep its answer as a deal note" : "send an agent.ran webhook");
 
 /**
  * Engage → Agents (plan E5, 0379; Gong M27): when a deal reaches a stage (or is won or lost), do these things in order.
@@ -823,6 +823,19 @@ function useTrackers() {
  * with the caller (0436) is visible to them but left out here — an agent works for the company, a share is personal.
  */
 /** 0506: the company's open deal stages by name (deal-stages); null when they couldn't be read, [] when none are set up. */
+/** 0507 (C-AI-24): the company's live on-demand agents, for an agent's "run an on-demand agent" action. */
+function useOnDemandList() {
+  const [list, setList] = useState<Array<{ id: string; name: string }>>([]);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/coach/remote/on-demand-agents", { cache: "no-store" })
+      .then(async (r) => (r.ok ? ((await r.json()) as { agents?: Array<{ id: string; name: string }> }) : null))
+      .then((j) => { if (live && Array.isArray(j?.agents)) setList(j.agents.map((a) => ({ id: a.id, name: a.name }))); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
+  return list;
+}
 function useOpenStageNames() {
   const [names, setNames] = useState<string[] | null>([]);
   useEffect(() => {
@@ -959,7 +972,7 @@ function Agents() {
           ))}
         </ul>
       )}
-      <OnDemandAgents />
+      <OnDemandAgents onAutomate={(od) => { setStart({ key: `od-${od.id}-${Date.now()}`, name: `${od.name} (automatic)`.slice(0, 80), why: od.name, trigger: { kind: "call_linked" }, actions: [{ kind: "on_demand", agent_id: od.id }] }); setEditing(true); }} />
     </div>
   );
 }
@@ -968,7 +981,7 @@ function Agents() {
  * On-demand agents (Engage plan E9, 0389; Gong F27.2): a named instruction the team runs from a deal's Ask box over that
  * deal's calls. Nothing is acted on and answers aren't saved. Never edited — retire it and add a new wording.
  */
-function OnDemandAgents() {
+function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: string }) => void }) {
   const [list, setList] = useState<Array<{ id: string; name: string; instruction: string; reference?: { name: string; chars: number } | null }> | "failed" | null>(null);
   const [name, setName] = useState("");
   const [instruction, setInstruction] = useState("");
@@ -1051,7 +1064,11 @@ function OnDemandAgents() {
                   <button type="button" onClick={() => setConfirmRetire(null)} className="text-muted hover:text-primary">Keep it</button>
                 </span>
               ) : (
-                <button type="button" onClick={() => setConfirmRetire(a.id)} className="text-muted hover:text-primary">Retire…</button>
+                <span className="flex items-center gap-2">
+                  {/* C-AI-24: the same instruction, run by itself on a trigger the manager picks (opens the agent editor). */}
+                  {onAutomate && <button type="button" onClick={() => onAutomate({ id: a.id, name: a.name })} className="text-secondary hover:text-primary">Run it by itself…</button>}
+                  <button type="button" onClick={() => setConfirmRetire(a.id)} className="text-muted hover:text-primary">Retire…</button>
+                </span>
               )}
             </li>
           ))}
@@ -1099,6 +1116,9 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   const [webhook, setWebhook] = useState(start ? !!has("webhook") : false);
   const [playbook, setPlaybook] = useState(start ? !!has("playbook") : false);
   const [fillFields, setFillFields] = useState(start ? !!has("fields") : false);
+  const onDemandList = useOnDemandList();
+  const startOnDemand = has("on_demand") as Extract<AgentAction, { kind: "on_demand" }> | undefined;
+  const [onDemandId, setOnDemandId] = useState(startOnDemand?.agent_id ?? "");
   const flows = useUsableFlows();
   const startFlow = has("add_to_flow") as Extract<AgentAction, { kind: "add_to_flow" }> | undefined;
   const [flowId, setFlowId] = useState(startFlow?.flow_id ?? "");
@@ -1108,6 +1128,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
     ...(brief ? [{ kind: "brief" } as const] : []),
     ...(playbook ? [{ kind: "playbook" } as const] : []),
     ...(fillFields ? [{ kind: "fields" } as const] : []),
+    ...(onDemandId ? [{ kind: "on_demand", agent_id: onDemandId } as const] : []),
     ...(notify ? [{ kind: "notify", to: notify } as const] : []),
     ...(todo.trim() ? [{ kind: "todo", title: todo.trim(), due_days: days } as const] : []),
     ...(flowId ? [{ kind: "add_to_flow", flow_id: flowId, ...(flowRole ? { role: flowRole } : {}) } as const] : []),
@@ -1240,6 +1261,17 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
         <label className="flex items-center gap-1"><input type="checkbox" checked={brief} onChange={(e) => setBrief(e.currentTarget.checked)} /> Write the deal brief</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={playbook} onChange={(e) => setPlaybook(e.currentTarget.checked)} /> Read the playbook from the deal&apos;s calls (the AI&apos;s evidence for each element; the rep validates it)</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={fillFields} onChange={(e) => setFillFields(e.currentTarget.checked)} /> Fill the AI fields from the deal&apos;s calls (each answer cites its lines; never over a value the team set)</label>
+        {(onDemandList.length > 0 || onDemandId) && (
+          <label className="flex flex-wrap items-center gap-1">
+            Run the on-demand agent
+            <select value={onDemandId} onChange={(e) => setOnDemandId(e.currentTarget.value)} aria-label="On-demand agent to run" className={field}>
+              <option value="">none</option>
+              {onDemandId && !onDemandList.some((o) => o.id === onDemandId) && <option value={onDemandId}>the chosen agent</option>}
+              {onDemandList.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </select>
+            over the deal&apos;s newest calls and keep its answer as a note on the deal
+          </label>
+        )}
         <label className="flex items-center gap-1">
           Notify
           <select value={notify} onChange={(e) => setNotify(e.currentTarget.value as "" | "rep" | "owner")} aria-label="Who to notify" className={field}>

@@ -58,4 +58,9 @@ describe("0505 comment_tagged (C-CI-85)", () => {
     expect(TriggerZ.parse({ kind: "tracker_heard", tracker_id: T, when: { stages: [" Proposal "] } })).toEqual({ kind: "tracker_heard", tracker_id: T, when: { stages: ["Proposal"] } });
     for (const stages of [[], ["  "], ["x".repeat(61)], Array.from({ length: 21 }, (_, i) => `S${i}`)]) expect(TriggerZ.safeParse({ kind: "call_linked", when: { stages } }).success).toBe(false);
   });
+  it("0507: an on-demand action names an agent by id and nothing else", () => {
+    expect(ActionZ.safeParse({ kind: "on_demand", agent_id: "22222222-2222-4222-8222-222222222222" }).success).toBe(true);
+    expect(ActionZ.safeParse({ kind: "on_demand" }).success).toBe(false);
+    expect(ActionZ.safeParse({ kind: "on_demand", agent_id: "nope" }).success).toBe(false);
+  });
 });

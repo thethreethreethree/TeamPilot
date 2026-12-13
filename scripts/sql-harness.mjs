@@ -2151,6 +2151,22 @@ async function run() {
     })
   );
 
+  // ── CLAIM — an agent action that runs an on-demand agent (0507) ────────────────────────────────────────────
+  results.push(
+    await claim(c, "0507: an agent action may run an on-demand agent by id and nothing else; earlier actions stay valid", async () => {
+      const ok = async (t, a) => (await c.query(`select rss_valid_agent($1::jsonb, $2::jsonb) v`, [JSON.stringify(t), JSON.stringify(a)])).rows[0].v;
+      const T = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+      must(await ok({ kind: "deal_created" }, [{ kind: "on_demand", agent_id: T }]), "an on-demand action was refused");
+      must(await ok({ kind: "call_linked", when: { stages: ["Demo"] } }, [{ kind: "on_demand", agent_id: T }, { kind: "notify", to: "rep" }]), "an on-demand action beside a notify was refused");
+      must(!(await ok({ kind: "deal_created" }, [{ kind: "on_demand" }])), "an on-demand action with no agent was accepted");
+      must(!(await ok({ kind: "deal_created" }, [{ kind: "on_demand", agent_id: "nope" }])), "a non-uuid agent was accepted");
+      must(!(await ok({ kind: "deal_created" }, [{ kind: "on_demand", agent_id: T, question: "x" }])), "an extra key was accepted");
+      must(!(await ok({ kind: "deal_created" }, [{ kind: "ask", agent_id: T }])), "an unknown action kind was accepted");
+      must(await ok({ kind: "deal_created" }, [{ kind: "set_category", category: "commit", reason: "other" }]), "a 0469 action was refused");
+      must(await ok({ kind: "call_linked", when: { stages: ["Demo"] } }, [{ kind: "brief" }]), "a 0506 shape was refused");
+    })
+  );
+
   // ── CLAIM — course quizzes (0473) ───────────────────────────────────────────────────────────────────────────
   //
   // C-ENAB-22: a quiz step's questions are in shape and only on a quiz step; its answer key fits the quiz and is read
