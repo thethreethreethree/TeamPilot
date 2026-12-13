@@ -1,6 +1,7 @@
 "use client";
 
 import { BestTimes } from "./BestTimes";
+import { WinningEmails } from "./WinningEmails";
 import type { BestTimes as BestTimesData } from "@/lib/coach/remote/engage/bestTime";
 import { priorityReasons, rankSteps, REPLY_DAYS } from "@/lib/coach/remote/engage/priority";
 import { TONES, TONE_WORDS, type Tone } from "@/lib/coach/remote/engage/rephrase";
@@ -539,6 +540,8 @@ function FlowEditor({ canCompany, onSaved, onCancel }: { canCompany: boolean; on
             </div>
             <input value={s.title} onChange={(e) => set(i, { title: e.currentTarget.value })} maxLength={120} placeholder={s.kind === "email" ? "Subject" : "What to do"} aria-label={`Step ${i + 1} title`} className={`${field} w-full`} />
             {s.kind !== "task" && <textarea value={s.body ?? ""} onChange={(e) => set(i, { body: e.currentTarget.value })} maxLength={4000} rows={s.kind === "email" ? 4 : 2} placeholder={s.kind === "email" ? "Email text" : "Talking points"} aria-label={`Step ${i + 1} text`} className={`${field} w-full`} />}
+            {/* C-ENG-48: start from the team's own emails that drew replies and went on to won deals. */}
+            {s.kind === "email" && <WinningEmails onUse={(e) => set(i, { title: e.title.slice(0, 120), body: e.body.slice(0, 4000) })} />}
           </li>
         ))}
       </ol>
