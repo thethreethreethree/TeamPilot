@@ -3,7 +3,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { askCoach, askCoachDeep, DEEP_BATCH, DEEP_MAX, listChats, listRecentChats } from "@/lib/coach/remote/askCoach";
+import { ASK_NOTES_MAX, askCoach, askCoachDeep, DEEP_BATCH, DEEP_MAX, listChats, listRecentChats } from "@/lib/coach/remote/askCoach";
 import { loadAccountRecord, loadDealRecord } from "@/lib/coach/remote/revenue/dealRecord";
 import type { RecordLabel } from "@/lib/coach/remote/askCoach";
 
@@ -17,6 +17,7 @@ import type { RecordLabel } from "@/lib/coach/remote/askCoach";
  * messages / meetings, to-dos, the team's playbook notes), read through the same client. A record the caller can't
  * see (a split co-owner) is left out and said: `recordIncluded: false`. A failed read stops before any AI call.
  * R25b: `accountId` does the same with the account's record (dealRecord.loadAccountRecord). One or the other, not both.
+ * C-AI-29: `notes` (1 to 8000 characters) adds the asker's own notes to this one question, beside the calls; not stored.
  */
 // A deep question is up to six AI calls in a row (E18).
 export const maxDuration = 120;
@@ -43,7 +44,7 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  let body: { sessionIds?: unknown; question?: unknown; chatId?: unknown; deep?: unknown; prospectId?: unknown; accountId?: unknown };
+  let body: { sessionIds?: unknown; question?: unknown; chatId?: unknown; deep?: unknown; prospectId?: unknown; accountId?: unknown; notes?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -51,6 +52,9 @@ export async function POST(req: NextRequest) {
   }
   const question = typeof body.question === "string" ? body.question.trim() : "";
   if (question.length < 3 || question.length > 2000) return NextResponse.json({ error: "Ask a question (3 to 2000 characters)." }, { status: 400 });
+  // C-AI-29: notes the asker adds to this one question (pasted, or a text file read in the browser); never stored.
+  const notes = typeof body.notes === "string" ? body.notes.trim() : undefined;
+  if (body.notes !== undefined && (notes === undefined || notes.length < 1 || notes.length > ASK_NOTES_MAX)) return NextResponse.json({ error: `Notes are 1 to ${ASK_NOTES_MAX} characters.` }, { status: 400 });
   const sessionIds = Array.isArray(body.sessionIds) ? body.sessionIds.filter((x): x is string => typeof x === "string") : [];
   const chatId = typeof body.chatId === "string" ? body.chatId : null;
   // Validate the call count (and spend the deep limit) before reading any record (review fix): a refused request costs
@@ -79,12 +83,12 @@ export async function POST(req: NextRequest) {
   }
   // Engage plan E18 (Gong F13.12): deep — 11 to 50 calls, 10 at a time, combined; not saved.
   if (body.deep === true) {
-    const r = await askCoachDeep({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, record, recordLabel });
+    const r = await askCoachDeep({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, record, recordLabel, notes });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
     return NextResponse.json({ answer: r.answer, citations: r.citations, batches: r.batches, skipped: r.skipped ?? 0, recordIncluded });
   }
-  const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, chatId, record, recordLabel });
+  const r = await askCoach({ db, companyId: ctx.companyId, userId: ctx.userId, sessionIds, question, chatId, record, recordLabel, notes });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
   return NextResponse.json({ answer: r.answer, chatId: r.chatId, citations: r.citations, recordIncluded });

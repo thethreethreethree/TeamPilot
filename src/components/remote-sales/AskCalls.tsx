@@ -23,6 +23,13 @@ import { CopyAnswer } from "@/components/sales-coach/CopyAnswer";
  * same with the account's record. Pass one or the other.
  */
 /**
+ * Notes (C-AI-29, Gong: add context to an Assistant prompt): the asker can add their own notes to the question — typed,
+ * pasted (an email, a document) or read from a text file in the browser — up to 8000 characters. They go with each
+ * question while they are there, never with an on-demand agent, and are not saved. A longer file is cut and said.
+ */
+export const NOTES_MAX = 8000;
+export const NOTES_FILE_TYPES = ".txt,.md,.csv,text/plain,text/markdown,text/csv";
+/**
  * `at` (C-AI-40, Gong Ask Anything's time window): when the calls carry their start time, a "Calls from" choice narrows
  * the question to the last 30 days, 90 days or 12 months. A call without a time is left out of a window, never guessed in.
  */
@@ -57,6 +64,20 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
     return () => { live = false; };
   }, [onDemand]);
   const [win, setWin] = useState<number>(0);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [notesMsg, setNotesMsg] = useState<string | null>(null);
+  const notesSent = notes.trim();
+  const readNotesFile = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const text = await f.text();
+      setNotes(text.slice(0, NOTES_MAX));
+      setNotesMsg(text.length > NOTES_MAX ? `${f.name}: only the first ${NOTES_MAX} characters were kept.` : `Read ${f.name}.`);
+    } catch {
+      setNotesMsg(`Couldn't read ${f.name}.`);
+    }
+  };
   const all = [...new Map(calls.map((c) => [c.sessionId, c])).values()];
   const dated = all.some((c) => !!c.at);
   const unique = inWindow(all, dated ? win : 0);
@@ -76,7 +97,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
       const askedIds = (deep && deepCalls.length > 10 ? deepCalls : asked).map((c) => c.sessionId);
       const r = agentId
         ? await fetch("/api/coach/remote/on-demand-agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run: agentId, sessionIds: asked.map((c) => c.sessionId) }) })
-        : await fetch("/api/coach/remote/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: question.trim(), sessionIds: askedIds, ...(deep && deepCalls.length > 10 ? { deep: true } : {}), ...(dealId ? { prospectId: dealId } : accountId ? { accountId } : {}) }) });
+        : await fetch("/api/coach/remote/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: question.trim(), sessionIds: askedIds, ...(deep && deepCalls.length > 10 ? { deep: true } : {}), ...(dealId ? { prospectId: dealId } : accountId ? { accountId } : {}), ...(notesSent ? { notes: notesSent } : {}) }) });
       const j = (await r.json().catch(() => ({}))) as { answer?: string | null; citations?: Citation[]; error?: string; skipped?: number; recordIncluded?: boolean };
       if (!r.ok) setErr(j.error ?? "The coach couldn't answer.");
       // Deep (E18): calls that couldn't be opened are said, not silently dropped.
@@ -104,6 +125,7 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
         <span className="inline-flex items-center gap-1"><Sparkles className="h-3 w-3 text-brand" aria-hidden /> {title}</span>
         {deep && unique.length > 10 ? ` (deep: ${deepCalls.length} of ${unique.length} calls, read 10 at a time)` : unique.length > asked.length ? ` (the ${asked.length} most recent of ${unique.length} calls)` : ` (${asked.length} call${asked.length === 1 ? "" : "s"})`}
         {dealId ? " and the deal's record" : accountId ? " and the account's record" : ""}
+        {notesSent ? " and your notes" : ""}
         <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={2000} placeholder="e.g. What did they say about budget?" className="mt-1 w-full rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary" />
       </label>
       <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -115,6 +137,25 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
             {s}
           </button>
         ))}
+      </div>
+      <div className="mt-1 text-[11px] text-secondary">
+        <button type="button" disabled={busy} aria-expanded={notesOpen} onClick={() => setNotesOpen((o) => !o)} className="underline-offset-2 hover:text-primary hover:underline disabled:opacity-50">
+          {notesOpen ? "Hide notes" : notesSent ? "Your notes (added)" : "Add notes"}
+        </button>
+        {notesOpen && (
+          <div className="mt-1 space-y-1">
+            <textarea aria-label="Your notes for this question" value={notes} maxLength={NOTES_MAX} disabled={busy} rows={4} onChange={(e) => { setNotes(e.currentTarget.value); setNotesMsg(null); }} placeholder="Paste an email, your notes or a document — the coach reads them with the calls." className="w-full rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary" />
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="cursor-pointer hover:text-primary">
+                Load a text file
+                <input type="file" accept={NOTES_FILE_TYPES} disabled={busy} className="sr-only" onChange={(e) => { void readNotesFile(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }} />
+              </label>
+              {notes && <button type="button" disabled={busy} onClick={() => { setNotes(""); setNotesMsg(null); }} className="hover:text-primary">Remove notes</button>}
+              <span className="text-muted">{notes.length}/{NOTES_MAX} · sent with each question, not saved{agents.length > 0 ? ", not given to agents" : ""}</span>
+            </div>
+            {notesMsg && <p role="status" className="text-muted">{notesMsg}</p>}
+          </div>
+        )}
       </div>
       {dated && (
         <label className="mt-1 flex items-center gap-1 text-[11px] text-secondary">

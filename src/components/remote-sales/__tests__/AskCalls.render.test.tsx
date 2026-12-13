@@ -172,4 +172,32 @@ describe("AskCalls — save as document (Phase 22b)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Copy answer" }));
     expect(writeText).toHaveBeenCalledWith("Budget is March (Call 0, 1:05).");
   });
+  it("C-AI-29: added notes go with the question and are said; removed notes send none", async () => {
+    const bodies: Array<{ notes?: string }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => (bodies.push(JSON.parse(String(init!.body))), new Response(JSON.stringify({ answer: "40k.", citations: [] })))));
+    render(<AskCalls title="Ask" calls={calls.slice(0, 2)} starters={["Budget?"]} />);
+    expect(screen.queryByLabelText("Your notes for this question")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add notes" }));
+    fireEvent.change(screen.getByLabelText("Your notes for this question"), { target: { value: "  CFO email: 40k.  " } });
+    expect(screen.getByText(/and your notes/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Budget?" }));
+    await screen.findByText(/40k\./);
+    expect(bodies[0]!.notes).toBe("CFO email: 40k.");
+    fireEvent.click(screen.getByRole("button", { name: "Remove notes" }));
+    expect(screen.queryByText(/and your notes/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Budget?" }));
+    await waitFor(() => expect(bodies.length).toBe(2));
+    expect(bodies[1]!.notes).toBeUndefined();
+  });
+  it("C-AI-29: a text file is read into the notes; a longer one is cut and said", async () => {
+    render(<AskCalls title="Ask" calls={calls.slice(0, 2)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add notes" }));
+    const input = screen.getByLabelText("Load a text file") as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["Agenda: pricing."], "agenda.txt", { type: "text/plain" })] } });
+    expect(await screen.findByText("Read agenda.txt.")).toBeTruthy();
+    expect((screen.getByLabelText("Your notes for this question") as HTMLTextAreaElement).value).toBe("Agenda: pricing.");
+    fireEvent.change(input, { target: { files: [new File(["y".repeat(9000)], "long.txt", { type: "text/plain" })] } });
+    expect(await screen.findByText(/long.txt: only the first 8000 characters were kept/)).toBeTruthy();
+    expect((screen.getByLabelText("Your notes for this question") as HTMLTextAreaElement).value.length).toBe(8000);
+  });
 });

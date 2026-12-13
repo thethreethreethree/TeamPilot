@@ -16,6 +16,7 @@ vi.mock("@/lib/coach/remote/revenue/dealRecord", () => ({
   loadAccountRecord: (...a: unknown[]) => (st.load("account", ...a), Promise.resolve(st.rec)),
 }));
 vi.mock("@/lib/coach/remote/askCoach", () => ({
+  ASK_NOTES_MAX: 8000,
   DEEP_BATCH: 10,
   DEEP_MAX: 50,
   listChats: vi.fn(),
@@ -92,5 +93,22 @@ describe("ask route with a deal's record (R25a)", () => {
     expect((await get("recent=1&q=a")).status).toBe(400);
     expect((await get(`recent=1&q=${"x".repeat(101)}`)).status).toBe(400);
     expect(st.load).not.toHaveBeenCalled();
+  });
+});
+
+describe("ask route with the asker's notes (C-AI-29)", () => {
+  it("allowed: trimmed notes reach the coach, normal and deep; no notes sends none", async () => {
+    expect((await post({ question: "Budget?", sessionIds: ["s1"], notes: "  Their CFO emailed: budget is 40k.  " })).status).toBe(200);
+    expect(st.ask.mock.calls[0]![0]).toMatchObject({ notes: "Their CFO emailed: budget is 40k." });
+    const ids = Array.from({ length: 12 }, (_, i) => `s${i}`);
+    expect((await post({ question: "Budget?", sessionIds: ids, deep: true, notes: "Budget 40k." })).status).toBe(200);
+    expect(st.deep.mock.calls[0]![0]).toMatchObject({ notes: "Budget 40k." });
+    await post({ question: "Budget?", sessionIds: ["s1"] });
+    expect(st.ask.mock.calls[1]![0]).toMatchObject({ notes: undefined });
+  });
+  it("refused: blank, too long or not text is 400 before any AI call", async () => {
+    for (const notes of ["   ", "x".repeat(8001), 42, ["a"]]) expect((await post({ question: "Budget?", sessionIds: ["s1"], notes })).status).toBe(400);
+    expect((await post({ question: "Budget?", sessionIds: ["s1"], notes: "x".repeat(8000) })).status).toBe(200);
+    expect(st.ask).toHaveBeenCalledTimes(1);
   });
 });

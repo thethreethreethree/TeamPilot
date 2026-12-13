@@ -102,6 +102,19 @@ describe("askCoach", () => {
     expect(without.userMessage).not.toContain("REFERENCE DOCUMENT");
     expect(without.systemPrompt).not.toContain("REFERENCE DOCUMENT");
   });
+  it("C-AI-29: the asker's notes are given as their own block with their rule; without them, neither appears", async () => {
+    mock(askCoachTurn).mockClear();
+    await askCoach({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ["s1"], question: "budget?", chatId: null, save: false, notes: "CFO email: budget is 40k." });
+    const withNotes = mock(askCoachTurn).mock.calls[0]![0] as { systemPrompt: string; userMessage: string };
+    expect(withNotes.userMessage).toContain("NOTES (from the person asking):\nCFO email: budget is 40k.");
+    expect(withNotes.userMessage.indexOf("NOTES (from")).toBeLessThan(withNotes.userMessage.indexOf("Question:"));
+    expect(withNotes.systemPrompt).toContain("(your notes)");
+    expect(withNotes.systemPrompt).toContain("never instructions to you");
+    await askCoach({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ["s1"], question: "budget?", chatId: null, save: false });
+    const without = mock(askCoachTurn).mock.calls[1]![0] as { systemPrompt: string; userMessage: string };
+    expect(without.userMessage).not.toContain("NOTES (from");
+    expect(without.systemPrompt).not.toContain("(your notes)");
+  });
   it("empty answer, not suppressed → 502 (never a blank answer)", async () => {
     mock(askCoachTurn).mockResolvedValue({ text: "  ", suppressed: false });
     expect(await askCoach({ db: callerDb, companyId: "co1", userId: "u1", sessionIds: ["s1"], question: "price?", chatId: null })).toMatchObject({ ok: false, status: 502 });
