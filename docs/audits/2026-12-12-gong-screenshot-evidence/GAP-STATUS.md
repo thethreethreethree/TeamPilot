@@ -467,3 +467,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-AI-27 Incremental agent updates | MISSING | BUILT (fields and playbook agents skip the AI when the same calls were already read against the same list; no duplicate playbook reads) | d140686e8 |
 | C-AI-25 Agent files (documents as execution context) | MISSING | BUILT (an on-demand agent carries a reference document, pasted or loaded from a text file, read beside the calls) | 4c8154bfb |
 | C-PLAT-17 Automatic activity mapping | PARTIAL | BUILT (a call suggests its deal from the client name or the deal's booked next call; the rep confirms, by design) | f0fd7d36a |
+| C-ENG-02 Engage Flows (LinkedIn step) | PARTIAL | BUILT (manual LinkedIn message step: message, people search, mark sent; auto-sent email still needs a sending service) | 7a31adaaa |
