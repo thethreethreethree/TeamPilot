@@ -3,6 +3,7 @@
 import { RemoteToday } from "@/components/remote-sales/RemoteToday";
 import { UnscoredCallsNotice } from "@/components/remote-sales/UnscoredCallsNotice";
 import { HomeAsk } from "@/components/remote-sales/HomeAsk";
+import { TeamActivity } from "@/components/remote-sales/TeamActivity";
 
 /**
  * Remote Sales → Today (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303): the rep's brain dump, their pipeline's day,
@@ -14,6 +15,8 @@ export default function RemoteSalesTodayPage() {
       <UnscoredCallsNotice />
       <HomeAsk />
       <RemoteToday />
+      {/* C-CI-88: calls, deal changes and flow steps in one feed; a manager can switch to the team. */}
+      <TeamActivity />
     </div>
   );
 }

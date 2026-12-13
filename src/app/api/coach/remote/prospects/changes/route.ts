@@ -3,9 +3,9 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { listProspects } from "@/lib/coach/remote/prospects";
-import { categoryValueAt, openValueAt, pipelineChanges, summarize, valueWaterfall, type ProspectEvent } from "@/lib/coach/remote/pipelineChanges";
+import { categoryValueAt, openValueAt, pipelineChanges, summarize, valueWaterfall } from "@/lib/coach/remote/pipelineChanges";
+import { loadProspectEvents } from "@/lib/coach/remote/prospectEvents";
 
 /**
  * GET /api/coach/remote/prospects/changes?repId=<id|team>&from=<ISO>&to=<ISO> — what changed in the pipeline in the period
@@ -35,20 +35,8 @@ export async function GET(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
   const prospects = await listProspects(db, repId);
   if (prospects === null) return NextResponse.json({ error: "Couldn't load the pipeline." }, { status: 500 });
-  const events: ProspectEvent[] = [];
-  const ids = prospects.map((p) => p.id);
-  for (let i = 0; i < ids.length; i += 100) {
-    const chunk = ids.slice(i, i + 100);
-    const r = await fetchAllPagedResult<{ id: number; prospect_id: string; kind: string; value: Record<string, unknown> | null; created_at: string }>(
-      (a, b) => db.from("remote_prospect_events_now").select("id, prospect_id, kind, value, created_at").in("prospect_id", chunk).order("id").range(a, b),
-      { label: "prospect events" },
-    );
-    if (r.error) {
-      console.error(`[prospect-changes] events read failed user=${ctx.userId}: ${r.error.message}`);
-      return NextResponse.json({ error: "Couldn't load the pipeline's changes." }, { status: 500 });
-    }
-    for (const e of r.data ?? []) events.push({ id: Number(e.id), prospectId: String(e.prospect_id), kind: e.kind, value: e.value, at: e.created_at });
-  }
+  const events = await loadProspectEvents(db, prospects.map((p) => p.id));
+  if (events === null) return NextResponse.json({ error: "Couldn't load the pipeline's changes." }, { status: 500 });
   const changes = pipelineChanges(events, new Date(from).toISOString(), new Date(to).toISOString());
   const nameOf = new Map(prospects.map((p) => [p.id, p.name]));
   const weeks = Math.min(12, Math.max(0, Number(sp.get("weeks")) || 0));
