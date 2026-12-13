@@ -3,6 +3,7 @@
 import { SuggestedForecast } from "./SuggestedForecast";
 import { PathToTarget } from "./PathToTarget";
 import { KeyDeals } from "./KeyDeals";
+import { forecastAlerts, type ForecastAlert } from "@/lib/coach/remote/revenue/forecastAlerts";
 import { RenewalForecastPanel } from "./RenewalForecastPanel";
 import { commitPattern, patternWords, quarterCalls } from "@/lib/coach/remote/revenue/commitPattern";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -324,6 +325,8 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
         </table>
         {outsideWon > 0 && <p className="mt-1 text-[10px] text-muted">{money(outsideWon)} of Closed won here is credited by deal splits to people not on this board.</p>}
       </div>
+      {/* C-FCST-23: the board's own numbers, raised as alerts when they cross a plain line. */}
+      <ForecastAlerts alerts={forecastAlerts({ deals, categories: data.categories ?? {}, period, today, people: rows, targetOf: target })} who={(u) => (u === data.viewerId ? "You" : nameOf(u) ?? "A rep")} />
       {/* C-FCST-18: which deals closing this quarter would cover what is left to the target — yours, and the team's. */}
       <PathToTarget
         deals={deals}
@@ -586,3 +589,21 @@ function Attainment({ rows, deals, targets, period, who }: { rows: string[]; dea
   );
 }
 
+/** C-FCST-23: the forecast alerts, each in words with its number; nothing shown when none is raised. */
+function ForecastAlerts({ alerts, who }: { alerts: ForecastAlert[]; who: (userId: string) => string }) {
+  if (alerts.length === 0) return null;
+  const words = (a: ForecastAlert) =>
+    a.kind === "behind_pace"
+      ? `${who(a.userId)}: ${money(a.behind)} behind pace (a straight line to the target would be at ${money(a.expected)} today)`
+      : a.kind === "pipeline_short"
+        ? `${who(a.userId)}: ${money(a.remaining)} still needed, ${money(a.open)} open closing this quarter — ${money(a.needed)} more pipeline needed`
+        : `${a.count} ${a.count === 1 ? "renewal is" : "renewals are"} past the close date and still open`;
+  return (
+    <section aria-label="Forecast alerts" className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-3">
+      <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">Forecast alerts</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-primary">
+        {alerts.map((a, i) => <li key={i}>{words(a)}</li>)}
+      </ul>
+    </section>
+  );
+}
