@@ -518,3 +518,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ACCT-02 account segments: filters and saved tabs for renewal due in N days, churned (newest renewal lost, nothing open) and won value at least N | PARTIAL | BUILT (segments from the deals own type and amounts; no ARR field) | 05c1713 |
 | C-CI-88 team activity feed: calls started, deal changes and flow steps, replies and meetings booked over 7 days on Today; managers switch to Team | PARTIAL | BUILT (emails counted as Engage steps done; no inbox sync) | 80c57a5 |
 | C-DEAL-28 warning outcomes: beside the limits, each warning win rate on deals closed in the last year, with it vs without it (5-deal minimum) | PARTIAL | BUILT (shown to the manager; limits are not tuned automatically) | 3b3c4d9 |
+| C-DEAL-76 weekly focus deals for sales leaders | PARTIAL | BUILT (the manager weekly routine names the open deals at risk, biggest first, with the total) | e75a29706 |
