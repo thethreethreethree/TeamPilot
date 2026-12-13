@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
@@ -111,6 +112,19 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   // …and to the shape the sign step mints (buildStoragePath), so it can't name a colleague's recording or file.
   if (!isMintedFilePath(body.storagePath, companyId)) {
     return NextResponse.json({ error: "Invalid upload path." }, { status: 400 });
+  }
+  // …and to a fresh upload: a path another prep document or a file already holds is someone else's object.
+  {
+    const admin = createAdminClient();
+    const [docs, files] = await Promise.all([
+      admin.from("meeting_prep_documents").select("id").eq("company_id", companyId).eq("storage_path", body.storagePath).limit(1),
+      admin.from("files").select("id").eq("company_id", companyId).eq("storage_path", body.storagePath).limit(1),
+    ]);
+    if (docs.error || files.error) {
+      console.error(`[meeting-prep doc] path check failed: ${(docs.error ?? files.error)?.message}`);
+      return NextResponse.json({ error: "Couldn't check the upload. Try again." }, { status: 503 });
+    }
+    if ((docs.data ?? []).length > 0 || (files.data ?? []).length > 0) return NextResponse.json({ error: "Invalid upload path." }, { status: 400 });
   }
 
   // Re-validate against the REAL uploaded object (D2): read its actual size + content-type from storage BEFORE

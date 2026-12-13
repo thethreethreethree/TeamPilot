@@ -16,6 +16,18 @@ import type { NextRequest } from "next/server";
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: vi.fn(async () => "co1") }));
+const held = vi.hoisted(() => ({ doc: false }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: (t: string) => {
+      const q: Record<string, unknown> = {};
+      q.select = () => q;
+      q.eq = () => q;
+      q.limit = async () => ({ data: t === "meeting_prep_documents" && held.doc ? [{ id: "d-other" }] : [], error: null });
+      return q;
+    },
+  }),
+}));
 vi.mock("@/lib/storage/assets", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/storage/assets")>();
   return {
@@ -90,6 +102,15 @@ describe("POST meeting-prep document", () => {
     expect(await res.json()).toMatchObject({ storagePath: "co1/2026/08/f.png", token: "tok" });
   });
 
+  it("400 on a path another prep document already holds (review 2026-12-14)", async () => {
+    held.doc = true;
+    try {
+      const res = await POST(req({ kind: "confirm", storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.png", filename: "x.png", mimeType: "image/png" }), ctx);
+      expect(res.status).toBe(400);
+    } finally {
+      held.doc = false;
+    }
+  });
   it("400 on a cross-company storagePath (no client-controlled read)", async () => {
     const res = await POST(req({ kind: "confirm", storagePath: "OTHERCO/x.png", filename: "x.png", mimeType: "image/png" }), ctx);
     expect(res.status).toBe(400);
