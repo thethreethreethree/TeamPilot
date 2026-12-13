@@ -238,6 +238,20 @@ export function coverage(
   return { ratio: open / remaining, open, remaining, reached: false, unpriced, omitted };
 }
 
+export type TargetRow = { userId: string; period: string; amount: number; team?: boolean };
+
+/**
+ * The target a group of people is measured against in a quarter (one rule for the forecast board's team row and the
+ * deal board's quarter line, C-DEAL-75): the viewer's own team target when the view is their team and one is set, else
+ * the sum of the people's own targets; null when none is set. Pure.
+ */
+export function scopeTarget(targets: TargetRow[], viewerId: string, period: string, people: string[], teamView: boolean): number | null {
+  const team = targets.find((t) => t.team && t.userId === viewerId && t.period === period)?.amount ?? null;
+  if (teamView && team !== null) return team;
+  const sum = people.reduce((s, u) => s + (targets.find((t) => t.userId === u && t.period === period && !t.team)?.amount ?? 0), 0);
+  return sum || null;
+}
+
 /** The order a deal is counted toward the target: what its rep already stands behind first. No category sorts after Pipeline. */
 const PATH_ORDER: Record<string, number> = { commit: 0, best_case: 1, pipeline: 2 };
 

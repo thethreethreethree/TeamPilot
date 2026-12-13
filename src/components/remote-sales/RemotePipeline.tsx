@@ -1,5 +1,6 @@
 "use client";
 
+import { QuarterTarget } from "./QuarterTarget";
 import type { Attendance } from "@/lib/coach/remote/revenue/dealAttendance";
 import { DealOdds } from "./DealOdds";
 import { RenewalDraft } from "./RenewalDraft";
@@ -327,6 +328,8 @@ export function RemotePipeline() {
             {/* P1: the List's Open / Closed Won / Closed Lost on top of the Board (a tile sets the board's status), then
                 the Ask box, then the deal you opened, then the board. */}
             {tiles}
+            {/* C-DEAL-75: the quarter's closed won against the target, and coverage — the Forecast view's own numbers. */}
+            <QuarterTarget key={`q-${whose}`} deals={whose === "mine" ? [...data.prospects, ...(data.coOwned ?? [])] : data.prospects} whose={whose} today={today()} onOpenForecast={() => setView("forecast")} />
             {data.prospects.length > 0 && <AskPipeline key={whose} scope={whose} onOpen={goTo} />}
             {boardSelected && (
               <section ref={panelRef} aria-label="Deal" className="scroll-mt-4 rounded-xl border border-brand bg-surface p-1">

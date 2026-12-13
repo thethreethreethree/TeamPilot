@@ -40,3 +40,19 @@ describe("pathToTarget", () => {
     expect(p.deals[0]?.amount).toBe(50);
   });
 });
+
+describe("scopeTarget (C-DEAL-75: one rule for both boards)", () => {
+  const t = [
+    { userId: "me", period: "2026-Q4", amount: 100 },
+    { userId: "ana", period: "2026-Q4", amount: 50 },
+    { userId: "me", period: "2026-Q4", amount: 400, team: true },
+    { userId: "me", period: "2026-Q3", amount: 999 },
+  ];
+  it("the team target in the team view, else the sum of the people's own targets, else null", async () => {
+    const { scopeTarget } = await import("../forecast");
+    expect(scopeTarget(t, "me", "2026-Q4", ["me", "ana"], true)).toBe(400);
+    expect(scopeTarget(t, "me", "2026-Q4", ["me", "ana"], false)).toBe(150);
+    expect(scopeTarget(t, "me", "2026-Q4", ["ana"], false)).toBe(50);
+    expect(scopeTarget(t, "me", "2027-Q1", ["me"], true)).toBeNull();
+  });
+});

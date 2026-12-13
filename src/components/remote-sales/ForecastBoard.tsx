@@ -6,7 +6,7 @@ import { RenewalForecastPanel } from "./RenewalForecastPanel";
 import { commitPattern, patternWords, quarterCalls } from "@/lib/coach/remote/revenue/commitPattern";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { accuracyBand, accuracyOverQuarter, attainment, heatBand, HEAT_BANDS, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, pipelineCreated, rollUp, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
+import { accuracyBand, accuracyOverQuarter, attainment, heatBand, HEAT_BANDS, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, pipelineCreated, rollUp, scopeTarget, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
 import { toCsv } from "@/lib/export/toCsv";
 import { GROUP_WORD, NOT_SET, groupRollUp, type GroupKind } from "@/lib/coach/remote/revenue/dealGroups";
 import { dealRisk } from "@/lib/coach/remote/dealRisk";
@@ -168,7 +168,8 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
         {[w.atRisk.length ? `${w.atRisk.length} at risk` : "", w.watch.length ? `${w.watch.length} watch` : ""].filter(Boolean).join(" · ")}
       </span>
     );
-  const teamCoverTarget = teamView && teamTarget !== null ? teamTarget : targetTeam || null;
+  // The one rule shared with the deal board's quarter line (C-DEAL-75): team target in the team view, else the sum.
+  const teamCoverTarget = scopeTarget(data.targets, data.viewerId, period, rows, teamView);
 
   return (
     <section aria-label="Forecast board" className="space-y-2 rounded-xl border border-default bg-surface p-3">
