@@ -457,3 +457,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ENG-21 best time to call: connect rate by day and time from the team's own logged call outcomes, recommended only from 5 calls | MISSING | BUILT (time; channel and message not built) | be02688f5 |
 | C-FCST-21 forecast recommendation: a suggested forecast (closed won plus open deals at the team's own odds by warning level), beside the Commit, never filled in | MISSING | BUILT | de58cd669 |
 | C-AI-59 accelerate pipeline agent: a new deal is added agent trigger (0486), once per agent and deal, with a Follow up a new lead template | MISSING | BUILT | cf190eb3a |
+| C-DASH-17 create pipeline from a dashboard: Start a deal on accounts with no open deal opens the new-deal form with the company filled in | MISSING | BUILT | 827fe9206 |
