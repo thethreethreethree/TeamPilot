@@ -26,7 +26,7 @@ import { GET } from "../route";
 const ID = "11111111-1111-4111-8111-111111111111";
 const P = { params: Promise.resolve({ id: ID }) };
 const get = () => new Request("http://x/api") as never;
-const session = (over: Record<string, unknown> = {}) => ({ id: ID, agentId: "rep1", context: "phone", status: "completed", clientLabel: "Betty – Acme", ...over });
+const session = (over: Record<string, unknown> = {}) => ({ id: ID, agentId: "rep1", context: "phone", status: "completed", clientLabel: "Betty – Acme", startedAt: "2026-12-14T01:30:00Z", ...over });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -65,5 +65,21 @@ describe("GET pipeline-link", () => {
     expect((await GET(get(), P)).status).toBe(404);
     vi.mocked(getSession).mockResolvedValueOnce(session({ context: "in_person" }) as never);
     expect(await (await GET(get(), P)).json()).toEqual({ remote: false });
+  });
+  it("C-PLAT-17: suggests the open deal the call's name names, or whose next call was booked for the rep's day", async () => {
+    expect((await (await GET(get(), P)).json()).suggested).toEqual({ id: "p1", why: ["name"] });
+    // 01:30 UTC on the 14th is still the 13th in Los Angeles (offset +480): the day is the rep's.
+    vi.mocked(getSession).mockResolvedValue(session({ clientLabel: "Quarterly sync" }) as never);
+    vi.mocked(listProspects).mockResolvedValue([
+      { id: "p2", name: "Zed", organization: null, status: "open", nextCallDate: "2026-12-13" },
+      { id: "p1", name: "Acme", organization: null, status: "open", nextCallDate: "2026-12-14" },
+      { id: "p3", name: "Won one", organization: null, status: "won", nextCallDate: "2026-12-13" },
+    ] as never);
+    const at = (tz: string) => GET(new Request(`http://x/api?tz=${tz}`) as never, P).then((r) => r.json());
+    expect((await at("480")).suggested).toEqual({ id: "p2", why: ["next_call"] });
+    expect((await at("-480")).suggested).toEqual({ id: "p1", why: ["next_call"] });
+    // A manager gets no suggestion (nothing to add); nor does a linked call.
+    vi.mocked(resolveApiAuth).mockResolvedValue({ userId: "mgr", companyId: "co1" } as never);
+    expect((await at("0")).suggested).toBeNull();
   });
 });

@@ -10,7 +10,10 @@ import { Plus } from "lucide-react";
  * prospect's last call, its call summaries in Ask Coach, its sentiment and its calendar entries — and production had
  * no linked calls, because this control existed only in Macro Mode and could only create a new prospect.
  */
-type Res = { remote: boolean; live?: boolean; isOwner?: boolean; label?: string | null; prospect?: { id: string; name: string | null; status: string } | null; options?: Array<{ id: string; name: string; organization: string | null }> };
+type Res = { remote: boolean; live?: boolean; isOwner?: boolean; label?: string | null; prospect?: { id: string; name: string | null; status: string } | null; options?: Array<{ id: string; name: string; organization: string | null }>; suggested?: { id: string; why: Array<"name" | "next_call"> } | null };
+
+/** Why a deal is suggested, in the rep's words (C-PLAT-17). */
+const WHY: Record<"name" | "next_call", string> = { name: "the call's name matches the deal", next_call: "the deal's next call was booked for this day" };
 
 export function CallPipelineLink({ sessionId, onLinked }: { sessionId: string; onLinked?: () => void }) {
   const [res, setRes] = useState<Res | null>(null);
@@ -22,11 +25,13 @@ export function CallPipelineLink({ sessionId, onLinked }: { sessionId: string; o
   const load = useCallback(async () => {
     setFailed(false);
     try {
-      const r = await fetch(`/api/coach/remote/${sessionId}/pipeline-link`, { cache: "no-store" });
+      // tz: the rep's day, for "the deal's next call was booked for this day" (C-PLAT-17).
+      const r = await fetch(`/api/coach/remote/${sessionId}/pipeline-link?tz=${new Date().getTimezoneOffset()}`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
       const j = (await r.json()) as Res;
       setRes(j);
-      setChoice(j.options?.[0] ? "" : "new");
+      // A suggestion is pre-selected, never added: the rep still presses Add (§3.3).
+      setChoice(j.suggested && j.options?.some((o) => o.id === j.suggested!.id) ? j.suggested.id : j.options?.[0] ? "" : "new");
     } catch {
       setFailed(true);
     }
@@ -69,6 +74,7 @@ export function CallPipelineLink({ sessionId, onLinked }: { sessionId: string; o
     }
   };
   const options = res.options ?? [];
+  const suggestion = res.suggested && options.some((o) => o.id === res.suggested!.id) ? res.suggested : null;
   return (
     <div className="space-y-2 rounded-lg border border-dashed border-default px-3 py-2 text-xs">
       <p className="text-secondary">Which prospect was this call with? Adding it fills the prospect&apos;s last call, summary and sentiment.</p>
@@ -87,6 +93,9 @@ export function CallPipelineLink({ sessionId, onLinked }: { sessionId: string; o
           <Plus className="h-3.5 w-3.5" aria-hidden /> {busy ? "Adding…" : "Add to pipeline"}
         </button>
       </div>
+      {suggestion && choice === suggestion.id && (
+        <p className="text-muted">Suggested: {suggestion.why.map((w) => WHY[w]).join(" and ")}. Check it, then add.</p>
+      )}
       {err && <p className="text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );
