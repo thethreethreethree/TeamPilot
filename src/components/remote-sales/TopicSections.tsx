@@ -10,7 +10,7 @@ import { Loader2, Rows3 } from "lucide-react";
  * 0484 (C-CI-56): a label shows the company's own title when a manager gave one, the AI's label beside it; a manager can
  * rename a label here (for every call) or return it to the AI's.
  */
-type Section = { label: string; aiLabel?: string; fromSeq: number; toSeq: number; startMs: number | null; endMs: number | null; share: number };
+type Section = { label: string; aiLabel?: string; fromSeq: number; toSeq: number; startMs: number | null; endMs: number | null; share: number; points?: string[] };
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 // Brand tones only (theme rule: no red or green), alternating so neighbours read apart; each band also has its label.
 const BAND = ["bg-brand/70", "bg-brand/35", "bg-brand/55", "bg-brand/20"];
@@ -106,6 +106,11 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
                 )}
                 <span className="text-muted">{Math.round(x.share * 100)}%</span>
                 {x.aiLabel && x.aiLabel !== x.label && <span className="text-[11px] text-muted">AI: {x.aiLabel}</span>}
+                {x.points && x.points.length > 0 && (
+                  <ul aria-label={`What ${x.label} covered`} className="basis-full list-disc space-y-0.5 pl-8 text-[11px] text-secondary">
+                    {x.points.map((p, k) => <li key={k}>{p}</li>)}
+                  </ul>
+                )}
                 {canRename && x.aiLabel && editing?.aiLabel !== x.aiLabel && (
                   <button type="button" onClick={() => setEditing({ aiLabel: x.aiLabel!, title: x.label })} aria-label={`Rename the topic ${x.label}`} className="text-[11px] text-muted underline-offset-2 hover:text-primary hover:underline">Rename</button>
                 )}

@@ -884,7 +884,8 @@ export async function topicSectionsCoach(args: { companyId?: string; systemPromp
   return call({
     companyId: args.companyId,
     expectJson: true,
-    maxTokens: 900,
+    // C-CI-16: up to 3 outline points per section ride in the same answer (was 900 for labels alone).
+    maxTokens: 2000,
     systemPrompt: args.systemPrompt,
     userContent: args.userMessage,
     controlExempt: true,

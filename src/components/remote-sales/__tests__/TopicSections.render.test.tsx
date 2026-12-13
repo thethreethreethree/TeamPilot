@@ -51,6 +51,14 @@ describe("TopicSections", () => {
     expect(await screen.findByText("Introductions")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Rename/ })).toBeNull();
   });
+  it("C-CI-16: each section lists its outline points; a section stored before points shows none", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ sections: [{ ...SECTIONS[0], points: ["Asked how renewals work today", "Agreed to a demo"] }, SECTIONS[1]], lines: 10, of: 10, hasTranscript: true, canRename: false }))));
+    render(<TopicSections sessionId="s1" />);
+    const list = await screen.findByRole("list", { name: "What Introductions covered" });
+    expect(list.textContent).toContain("Asked how renewals work today");
+    expect(list.textContent).toContain("Agreed to a demo");
+    expect(screen.queryByRole("list", { name: "What Pricing covered" })).toBeNull();
+  });
   it("no transcript yet: nothing shown", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ sections: null, hasTranscript: false }))));
     const { container } = render(<TopicSections sessionId="s1" />);

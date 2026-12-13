@@ -26,4 +26,13 @@ describe("parseSections", () => {
     expect(parseSections(j([{ label: "\"I'll take it\"", from: 1, to: 5 }, { label: "B", from: 6, to: 10 }]), lines)).toBeNull();
     expect(parseSections("not json", lines)).toBeNull();
   });
+  it("C-CI-16: up to 3 outline points per section; a quote, a too-long or non-text point is dropped alone, never the section", () => {
+    const s = parseSections(j([
+      { label: "Introductions", from: 1, to: 5, points: ["Asked how renewals work today", "  Agreed   to a demo ", "\u201cWe love it\u201d", "x".repeat(121), 7, "Covered the team size", "A fourth note"] },
+      { label: "Pricing", from: 6, to: 10 },
+    ]), lines)!;
+    expect(s[0]!.points).toEqual(["Asked how renewals work today", "Agreed to a demo", "Covered the team size"]);
+    expect(s[1]).not.toHaveProperty("points");
+    expect(parseSections(j([{ label: "A", from: 1, to: 5, points: "not a list" }, { label: "B", from: 6, to: 10, points: ["\"quoted\""] }]), lines)!.every((x) => !x.points)).toBe(true);
+  });
 });
