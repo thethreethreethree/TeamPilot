@@ -29,7 +29,8 @@ describe("accountHealthFor", () => {
       { id: 5, account_id: "a2", basis: "s2:1,#health-v1", created_at: "2026-12-10", signals: [risk("timing")] },
     ];
     const m = await accountHealthFor(db, db, "u", ["a1", "a2"]);
-    expect(Object.fromEntries(m)).toEqual({ a1: { verdict: "at_risk", at: "2026-12-12" }, a2: { verdict: "watch", at: "2026-12-10" } });
+    // v1 briefs were never asked about expansion: null, not 0 (C-ACCT-09).
+    expect(Object.fromEntries(m)).toEqual({ a1: { verdict: "at_risk", at: "2026-12-12", expansion: null }, a2: { verdict: "watch", at: "2026-12-10", expansion: null } });
     expect(st.bases).toEqual([["s1"], ["s2"]]);
   });
   it("refused: a newest brief this reader may not see gives no health — never an older one in its place", async () => {
@@ -39,6 +40,16 @@ describe("accountHealthFor", () => {
     ];
     st.verdicts = [false];
     expect((await accountHealthFor(db, db, "u", ["a1"])).size).toBe(0);
+  });
+  it("C-ACCT-09: a v2 brief counts its cited expansion openings; none found is 0, not unknown", async () => {
+    const pos = (kind: string) => ({ ...risk(kind), direction: "positive" });
+    st.briefs = [
+      { id: 9, account_id: "a1", basis: "s1:1,#health-v2", created_at: "2026-12-13", signals: [pos("expansion"), pos("expansion"), risk("budget")] },
+      { id: 5, account_id: "a2", basis: "s2:1,#health-v2", created_at: "2026-12-13", signals: [pos("sentiment")] },
+    ];
+    const m = await accountHealthFor(db, db, "u", ["a1", "a2"]);
+    expect(m.get("a1")).toMatchObject({ verdict: "watch", expansion: 2 });
+    expect(m.get("a2")).toMatchObject({ verdict: "healthy", expansion: 0 });
   });
   it("a brief written before health existed gives no verdict", async () => {
     st.briefs = [{ id: 1, account_id: "a1", basis: "s1:1", created_at: "2026-11-01", signals: null }];

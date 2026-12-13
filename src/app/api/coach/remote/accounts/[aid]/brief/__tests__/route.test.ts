@@ -77,7 +77,7 @@ describe("the account brief", () => {
   it("writes once per basis; stores the calls it read; drops an uncited point", async () => {
     const j = await (await run()).json();
     expect(j.brief.happened.map((p: { text: string }) => p.text)).toEqual(["Wants lower cost."]);
-    expect(st.inserts[0]).toMatchObject({ account_id: "11111111-1111-4111-8111-111111111111", basis: "s1:2,#health-v1", session_ids: ["s1"] });
+    expect(st.inserts[0]).toMatchObject({ account_id: "11111111-1111-4111-8111-111111111111", basis: "s1:2,#health-v2", session_ids: ["s1"] });
     await run();
     expect(st.aiCalls).toBe(1);
   });

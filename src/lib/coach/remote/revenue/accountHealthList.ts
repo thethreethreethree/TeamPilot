@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { newestPerAccount, type AccountBriefRow } from "../pulseAccounts";
-import { accountHealth, basisSessions, type HealthVerdict, type Signal } from "./accountBrief";
+import { accountHealth, basisSessions, expansionAsked, expansionSignals, type HealthVerdict, type Signal } from "./accountBrief";
 import { briefVerdicts } from "./briefAccess";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
@@ -11,7 +11,8 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
  * The verdict is accountHealth()'s rule over the brief's cited signals; a brief written before health existed gives none.
  * Throws on a failed read — the route says health couldn't be read rather than showing every account as unassessed.
  */
-export type ListHealth = { verdict: HealthVerdict; at: string };
+/** C-ACCT-09: `expansion` is how many cited openings the brief found; null when that brief was never asked (v1). */
+export type ListHealth = { verdict: HealthVerdict; at: string; expansion: number | null };
 
 export async function accountHealthFor(db: SupabaseClient, admin: SupabaseClient, viewerId: string, accountIds: string[]): Promise<Map<string, ListHealth>> {
   const rows: AccountBriefRow[] = [];
@@ -33,7 +34,8 @@ export async function accountHealthFor(db: SupabaseClient, admin: SupabaseClient
     if (verdicts[i] !== true) return;
     const signals = (r.brief as { signals?: unknown }).signals;
     const h = accountHealth({ signals: Array.isArray(signals) ? (signals as Signal[]) : undefined });
-    if (h) out.set(String(r.account_id), { verdict: h.verdict, at: r.created_at });
+    const sigs = { signals: Array.isArray(signals) ? (signals as Signal[]) : undefined };
+    if (h) out.set(String(r.account_id), { verdict: h.verdict, at: r.created_at, expansion: expansionAsked(r.basis) ? expansionSignals(sigs).length : null });
   });
   return out;
 }

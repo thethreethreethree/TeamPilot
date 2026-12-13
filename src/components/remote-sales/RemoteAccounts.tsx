@@ -17,19 +17,19 @@ import { AskAccounts } from "./AskAccounts";
  * own; the search box is never kept with a tab (0388).
  */
 type HealthFilter = "at_risk" | "watch" | "healthy" | "unknown" | "none";
-type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; health?: HealthFilter; openOnly?: boolean; quietDays?: number };
+type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; health?: HealthFilter; openOnly?: boolean; quietDays?: number; expansion?: boolean };
 const DAY_MS = 86_400_000;
 /** The rows a tab's filters keep (pure; the list's own fields). */
-export function applyAccountFilters<T extends { openDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; activity?: { level: string }; health?: { verdict: string } | null }>(rows: T[], f: Filters, now = Date.now()): T[] {
+export function applyAccountFilters<T extends { openDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; activity?: { level: string }; health?: { verdict: string; expansion?: number | null } | null }>(rows: T[], f: Filters, now = Date.now()): T[] {
   // "No call or reply in N days" (E36): the deals' quiet rule (dealRisk lastContactAt) — a logged customer reply or
   // meeting counts as contact; never contacted counts as quiet.
   return rows.filter((a) => {
     const last = lastContactAt({ lastCallAt: a.lastCallAt, lastReplyAt: a.lastReplyAt ?? null });
     const health = a.health?.verdict ?? "none";
-    return (!f.activity || a.activity?.level === f.activity) && (!f.health || health === f.health) && (!f.openOnly || a.openDeals > 0) && (!f.quietDays || !last || now - Date.parse(last) > f.quietDays * DAY_MS);
+    return (!f.activity || a.activity?.level === f.activity) && (!f.health || health === f.health) && (!f.openOnly || a.openDeals > 0) && (!f.quietDays || !last || now - Date.parse(last) > f.quietDays * DAY_MS) && (!f.expansion || (a.health?.expansion ?? 0) > 0);
   });
 }
-type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number }; health?: { verdict: "at_risk" | "watch" | "healthy" | "unknown"; at: string } | null };
+type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number }; health?: { verdict: "at_risk" | "watch" | "healthy" | "unknown"; at: string; expansion?: number | null } | null };
 const LEVEL_WORD = { high: "High", medium: "Medium", low: "Low", inactive: "Inactive" } as const;
 const HEALTH_WORD = { at_risk: "At risk", watch: "Watch", healthy: "Healthy", unknown: "Not enough to tell" } as const;
 const HEALTH_CLS = {
@@ -75,7 +75,7 @@ export function RemoteAccounts() {
     await loadViews();
   };
   const applyView = (v: Filters) => {
-    setF({ activity: v.activity, health: v.health, openOnly: v.openOnly, quietDays: v.quietDays });
+    setF({ activity: v.activity, health: v.health, openOnly: v.openOnly, quietDays: v.quietDays, expansion: v.expansion });
     if (v.scope && (v.scope === "mine" || isManager)) setScope(v.scope);
   };
 
@@ -153,6 +153,8 @@ export function RemoteAccounts() {
           <option value="60">No call or reply in 60 days</option>
           <option value="90">No call or reply in 90 days</option>
         </select>
+        {/* C-ACCT-09: accounts whose newest brief cites an opening to sell more. */}
+        <label className="inline-flex items-center gap-1 text-secondary" title="The newest account brief cites something the account said that could mean more business"><input type="checkbox" checked={!!f.expansion} onChange={(e) => setF({ ...f, expansion: e.currentTarget.checked || undefined })} /> Expansion openings</label>
         <label className="inline-flex items-center gap-1 text-secondary"><input type="checkbox" checked={!!f.openOnly} onChange={(e) => setF({ ...f, openOnly: e.currentTarget.checked || undefined })} /> Open deals only</label>
         <input value={viewName} onChange={(e) => setViewName(e.currentTarget.value)} maxLength={40} placeholder="Name this tab" aria-label="Tab name" className="w-32 rounded-lg border border-default bg-base px-2 py-1 text-primary" />
         <button type="button" disabled={!viewName.trim()} onClick={() => void saveView({ name: viewName.trim(), filters: { ...f, scope } })} title="Saves the filters and Mine/Team; the search box isn't kept (a search is often a customer's name)" className="rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">Save tab</button>
@@ -231,7 +233,14 @@ export function RemoteAccounts() {
                       <span title={`From the brief written ${day(a.health.at)}`} className={`rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${HEALTH_CLS[a.health.verdict]}`}>
                         {HEALTH_WORD[a.health.verdict]}
                       </span>
-                    ) : (
+                    ) : null}
+                    {/* C-ACCT-09: cited openings to sell more, from the same brief. */}
+                    {a.health && (a.health.expansion ?? 0) > 0 && (
+                      <span title="Openings to sell more cited in the newest account brief — open the account to read them" className="ml-1 rounded-full border border-sky-300 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 dark:border-sky-800 dark:text-sky-300">
+                        ▲ {a.health.expansion} expansion
+                      </span>
+                    )}
+                    {a.health ? null : (
                       <span className="text-[10px] text-muted" title="No account brief that assessed health yet — open the account to write one">—</span>
                     )}
                   </td>

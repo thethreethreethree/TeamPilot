@@ -125,7 +125,7 @@ const VERDICT: Record<HealthVerdict, { word: string; cls: string }> = {
   healthy: { word: "Healthy", cls: "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" },
   unknown: { word: "Not enough to tell", cls: "border-default bg-surface text-secondary" },
 };
-const KIND_WORD: Record<Signal["kind"], string> = { sentiment: "Sentiment", competitor: "Competitor", budget: "Budget", timing: "Timing", champion: "Champion", engagement: "Engagement" };
+const KIND_WORD: Record<Signal["kind"], string> = { sentiment: "Sentiment", competitor: "Competitor", budget: "Budget", timing: "Timing", champion: "Champion", engagement: "Engagement", expansion: "Expansion" };
 
 /**
  * Account health (C-ACCT-06): the verdict accountHealth() derives from the brief's cited signals, the rule in one line,

@@ -28,3 +28,16 @@ describe("accounts quiet filter — a logged reply counts (E36)", () => {
     expect(applyAccountFilters(r, { quietDays: 30 }, NOW).map((a) => a.id)).toEqual(["y"]);
   });
 });
+
+describe("expansion filter (C-ACCT-09)", () => {
+  it("keeps accounts with at least one cited opening; 0 and not-asked are left out", () => {
+    const r = [
+      { id: "a", openDeals: 0, lastCallAt: null, health: { verdict: "healthy", expansion: 1 } },
+      { id: "b", openDeals: 0, lastCallAt: null, health: { verdict: "healthy", expansion: 0 } },
+      { id: "c", openDeals: 0, lastCallAt: null, health: { verdict: "watch", expansion: null } },
+      { id: "d", openDeals: 0, lastCallAt: null, health: null },
+    ];
+    expect(applyAccountFilters(r, { expansion: true }, NOW).map((x) => x.id)).toEqual(["a"]);
+  });
+});
+

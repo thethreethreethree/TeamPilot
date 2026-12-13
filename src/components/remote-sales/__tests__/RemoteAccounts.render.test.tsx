@@ -54,3 +54,25 @@ describe("RemoteAccounts — health (C-ACCT-06)", () => {
     expect(await screen.findByText(/Couldn.t read account health just now/)).toBeTruthy();
   });
 });
+
+describe("RemoteAccounts — expansion openings (C-ACCT-09)", () => {
+  const withHealth = (id: string, name: string, health: unknown) => ({ ...row(id, name), health });
+  it("a chip with the count; the filter keeps only accounts with an opening; an unasked brief has none", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ accounts: [
+      withHealth("1", "Acme", { verdict: "healthy", at: "2026-12-13T10:00:00Z", expansion: 2 }),
+      withHealth("2", "Globex", { verdict: "watch", at: "2026-12-13T10:00:00Z", expansion: 0 }),
+      withHealth("3", "Initech", { verdict: "watch", at: "2026-12-01T10:00:00Z", expansion: null }),
+    ], capped: false }))));
+    render(<RemoteAccounts />);
+    await screen.findByText("Acme");
+    const { within, fireEvent } = await import("@testing-library/react");
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByText(/expansion$/)).toHaveLength(1);
+    expect(within(table).getByText("▲ 2 expansion")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Expansion openings"));
+    expect(screen.getByText("Acme")).toBeTruthy();
+    expect(screen.queryByText("Globex")).toBeNull();
+    expect(screen.queryByText("Initech")).toBeNull();
+  });
+});
+

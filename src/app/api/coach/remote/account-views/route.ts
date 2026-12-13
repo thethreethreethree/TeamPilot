@@ -19,6 +19,8 @@ const AccountFilters = z.object({
   health: z.enum(["at_risk", "watch", "healthy", "unknown", "none"]).optional(),
   openOnly: z.boolean().optional(),
   quietDays: z.number().int().min(1).max(365).optional(),
+  // C-ACCT-09: only accounts whose newest brief cites an expansion opening.
+  expansion: z.boolean().optional(),
 }).strict();
 const Body = z.union([
   z.object({ name: z.string().trim().min(1).max(40), filters: AccountFilters }),

@@ -21,7 +21,11 @@ describe("saved account tabs", () => {
   it("saves your own; removes by a row", async () => {
     expect((await post({ name: "Quiet", filters: { quietDays: 30, openOnly: true, scope: "team" } })).status).toBe(200);
     expect(st.inserts[0]).toEqual({ company_id: "co1", user_id: "u1", name: "Quiet", filters: { quietDays: 30, openOnly: true, scope: "team" }, removed: false });
+    // C-ACCT-09: the expansion filter is kept with the tab; a non-boolean is refused.
+    expect((await post({ name: "Grow", filters: { expansion: true } })).status).toBe(200);
+    expect(st.inserts[1]).toMatchObject({ name: "Grow", filters: { expansion: true } });
+    expect((await post({ name: "Grow", filters: { expansion: "yes" } })).status).toBe(400);
     expect((await post({ name: "Quiet", removed: true })).status).toBe(200);
-    expect(st.inserts[1]).toMatchObject({ removed: true, filters: {} });
+    expect(st.inserts[2]).toMatchObject({ removed: true, filters: {} });
   });
 });

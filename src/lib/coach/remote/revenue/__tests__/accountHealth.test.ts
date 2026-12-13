@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { accountBasisKey, accountHealth, basisSessions, HEALTH_MARK, parseAccountBrief, type Signal } from "../accountBrief";
+import { accountBasisKey, accountHealth, basisSessions, expansionAsked, expansionSignals, HEALTH_MARK, parseAccountBrief, type Signal } from "../accountBrief";
 import type { CallLines } from "../playbook";
 
 /** Account health (Gong gap C-ACCT-06): cited signals only, and a stated rule — never the model's own verdict. */
@@ -31,6 +31,28 @@ describe("parseAccountBrief — signals", () => {
   });
   it("no cited signal and no point: the standing line goes, as in the deal brief", () => {
     expect(parseAccountBrief(JSON.stringify({ standing: "Great!", happened: [], risks: [], next: [], signals: [] }), calls)).toMatchObject({ standing: "", signals: [] });
+  });
+});
+
+describe("expansion openings (C-ACCT-09)", () => {
+  it("kept when positive and cited; one sent as a risk is dropped (the kind was mixed up)", () => {
+    const raw = JSON.stringify({
+      standing: "Growing.", happened: [], risks: [], next: [],
+      signals: [
+        { kind: "expansion", direction: "positive", text: "Support wants it too.", cites: [{ call: "C2", seq: 4 }] },
+        { kind: "expansion", direction: "risk", text: "Wrong way round.", cites: [{ call: "C1", seq: 2 }] },
+        { kind: "expansion", direction: "positive", text: "Uncited.", cites: [] },
+      ],
+    });
+    const b = parseAccountBrief(raw, calls)!;
+    expect(expansionSignals(b).map((x) => x.text)).toEqual(["Support wants it too."]);
+    expect(accountHealth(b)?.verdict).toBe("healthy");
+  });
+  it("only a v2 brief was asked: a v1 brief's silence is not 'no opening'", () => {
+    expect(expansionAsked(`s1:1,${HEALTH_MARK}`)).toBe(true);
+    expect(expansionAsked("s1:1,#health-v1")).toBe(false);
+    expect(expansionAsked("s1:1")).toBe(false);
+    expect(expansionAsked("s1:1,#health-v12")).toBe(true);
   });
 });
 
