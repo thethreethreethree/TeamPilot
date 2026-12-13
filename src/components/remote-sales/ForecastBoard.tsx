@@ -1,6 +1,7 @@
 "use client";
 
 import { RenewalForecastPanel } from "./RenewalForecastPanel";
+import { commitPattern, patternWords, quarterCalls } from "@/lib/coach/remote/revenue/commitPattern";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { accuracyBand, accuracyOverQuarter, attainment, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, pipelineCreated, rollUp, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
@@ -269,6 +270,14 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
                   <td className="px-2 py-1.5 text-right">{cell(u, "target")}</td>
                   <td className="px-2 py-1.5 text-right">
                     {acc ? <span title={weekly || undefined} className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${BAND[acc.band]}`}>{Math.round(acc.ratio * 100)}% · {BAND_WORD[acc.band]}</span> : <span className="text-muted">—</span>}
+                    {/* C-FCST-28: the same side quarter after quarter (sandbagging / hero commits), from their own record. */}
+                    {(() => {
+                      const calls = quarterCalls(data.submissions, deals, u, period);
+                      const pat = commitPattern(calls);
+                      if (!pat) return null;
+                      const w = patternWords(pat, calls.length);
+                      return <span title={w.detail} className="mt-0.5 block text-[10px] font-semibold text-amber-700 dark:text-amber-300">{w.label}</span>;
+                    })()}
                   </td>
                 </tr>
               );
