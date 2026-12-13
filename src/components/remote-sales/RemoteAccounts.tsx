@@ -13,6 +13,7 @@ import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { nearMatches } from "@/lib/coach/remote/revenue/accountMatch";
 import { lastContactAt } from "@/lib/coach/remote/dealRisk";
 import { AskAccounts } from "./AskAccounts";
+import { AccountCoverage } from "./AccountCoverage";
 
 /**
  * Remote Sales → Accounts (revenue Phase 1, 0370; Gong F21.1 account boards). Every account the caller can see: their
@@ -215,6 +216,8 @@ export function RemoteAccounts() {
         </div>
       ) : (
         <>
+        {/* C-DASH-15: how much of what is on screen we are working — follows the filters and scope. */}
+        <AccountCoverage rows={applyAccountFilters(rows ?? [], f)} capped={capped} />
         {/* C-CS-11: why customers churned, from their last account brief before it. Hidden until one has. */}
         <ChurnReasons />
         {/* C-DASH-16: calls, emails and meetings by account tier, for the same Mine/Team scope. */}
