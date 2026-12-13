@@ -56,7 +56,7 @@ export interface AgentPointLedgerRow {
   created_at: string;
 }
 
-export type NotificationType = "strong_session" | "deal_closed";
+export type NotificationType = "strong_session" | "deal_closed" | "session_needs_coaching";
 
 /** A row of manager_notifications. Recipient = a company admin (no per-agent manager FK exists — fan out). */
 export interface ManagerNotification {

@@ -45,7 +45,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-const { notifyStrongSession, notifyDealClosed, notifyScoreDisputed, notifyDisputeAnswered } = await import("../notify");
+const { notifyStrongSession, notifySessionNeedsCoaching, notifyDealClosed, notifyScoreDisputed, notifyDisputeAnswered } = await import("../notify");
 
 beforeEach(() => {
   state.profiles = [
@@ -99,6 +99,17 @@ describe("gamification notify", () => {
     expect(opts).toMatchObject({ onConflict: "recipient_id,type,session_id", ignoreDuplicates: true });
     expect((rows as Array<{ type: string; payload: { total: number } }>)[0]!.type).toBe("strong_session");
     expect((rows as Array<{ payload: { total: number } }>)[0]!.payload.total).toBe(88);
+  });
+
+  it("needs coaching (0495, C-ENAB-14): the same managers, once per session, with the points and band", async () => {
+    await notifySessionNeedsCoaching({ companyId: "c1", agentId: "agent", sessionId: "s1", points: 31 });
+    expect(state.upserts).toHaveLength(1);
+    const { rows, opts } = state.upserts[0]!;
+    expect((rows as Array<{ recipient_id: string }>).map((r) => r.recipient_id).sort()).toEqual(["ceo", "mgr"]);
+    expect(opts).toMatchObject({ onConflict: "recipient_id,type,session_id", ignoreDuplicates: true });
+    const row = (rows as Array<{ type: string; payload: { total: number; band: string } }>)[0]!;
+    expect(row.type).toBe("session_needs_coaching");
+    expect(row.payload).toMatchObject({ total: 31, band: "needs_coaching" });
   });
 
   it("deal closed: notifies managers with the deal payload", async () => {

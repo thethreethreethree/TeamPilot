@@ -11,6 +11,12 @@ export const POINTS_SCALE_MAX = 100;
 /** Manager "strong session" alert fires at/above this (RUBRIC-SPEC 8 — the 80% band the founder described). */
 export const STRONG_SESSION_THRESHOLD = 80;
 
+/**
+ * 0495 (gap C-ENAB-14; Gong "notify the manager when an AI Call Reviewer score is low"): a session scored in this band
+ * tells the rep's managers. The rubric's own lowest band, not a new number.
+ */
+export const NEEDS_COACHING_BAND = "needs_coaching" as const;
+
 /** Bands (RUBRIC-SPEC 6, scaled to 0–100). Stored on the ledger row's detail so changing boundaries later never
  *  silently rewrites past rows. */
 export type PointsBand = "elite" | "strong" | "solid" | "developing" | "needs_coaching";

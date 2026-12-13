@@ -64,7 +64,8 @@ type Notif = {
     | "renewal_due"
     | "deal_back"
     | "contract_missing"
-    | "contact_changed";
+    | "contact_changed"
+    | "session_needs_coaching";
   pattern_id?: string | null;
   payload: {
     agent_name?: string | null;
@@ -259,6 +260,8 @@ function text(n: Notif): string {
     return `${who} asked for your feedback on a call${n.payload.excerpt ? `: “${n.payload.excerpt}”` : ""}`;
   }
   if (n.type === "strong_session") return `${who} ran a strong session — ${n.payload.total ?? ""} points`;
+  // 0495 (C-ENAB-14): a session scored in the rubric's lowest band.
+  if (n.type === "session_needs_coaching") return `${who} had a session that needs coaching — ${n.payload.total ?? ""} points`;
   if (n.type === "deal_closed") {
     const v = n.payload.deal_value;
     return `${who} closed a deal${v ? ` ($${Number(v).toLocaleString()})` : ""}`;
@@ -349,7 +352,8 @@ function destination(n: Notif): string | null {
   // Remote Sales).
   // feedback_requested (pre-Zoom review 2026-12-01): the call page, where the manager answers — the default After-Pitch is
   // the in-person rep's debrief, with no way to reply, so the request stayed open.
-  return n.type === "pitch_score_corrected" || n.type === "call_ready" || n.type === "call_scored" || n.type === "comment_mention" || n.type === "dispute_answered" || n.type === "feedback_requested"
+  // session_needs_coaching (0495): the call page, where the manager comments and coaches.
+  return n.type === "session_needs_coaching" || n.type === "pitch_score_corrected" || n.type === "call_ready" || n.type === "call_scored" || n.type === "comment_mention" || n.type === "dispute_answered" || n.type === "feedback_requested"
     ? `/dashboard/sales-coach/${n.session_id}`
     : `/dashboard/sales-coach/${n.session_id}/after-pitch`;
 }
@@ -627,7 +631,8 @@ export function NotificationBell({
                     available here. A token-coloured dot is styling, carries the same severity
                     signal, and is inspectable in the two theme blocks it uses.
                   */}
-                  {REP_ADDRESSED.has(n.type) ? (
+                  {/* session_needs_coaching (0495) takes the dot too: a trophy would celebrate a low score. */}
+                  {REP_ADDRESSED.has(n.type) || n.type === "session_needs_coaching" ? (
                     <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brand" aria-hidden />
                   ) : (
                     <span className={`mt-0.5 ${n.type === "deal_closed" ? "text-emerald-500" : "text-amber-500"}`}>

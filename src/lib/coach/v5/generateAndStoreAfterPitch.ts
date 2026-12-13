@@ -4,7 +4,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { generateAfterPitchSummary, type AfterPitchSummary } from "@/lib/coach/v5/afterPitch";
 import { saveAfterPitchSummary, type SalesContext } from "@/lib/data/salesCoach";
 import { bankSessionPoints } from "@/lib/coach/gamification/bankPoints";
-import { notifyStrongSession } from "@/lib/coach/gamification/notify";
+import { notifySessionNeedsCoaching, notifyStrongSession } from "@/lib/coach/gamification/notify";
+import { NEEDS_COACHING_BAND } from "@/lib/coach/gamification/bands";
 import type { ExperienceMode } from "@/lib/experience/mode";
 
 /**
@@ -62,6 +63,10 @@ export async function generateAndStoreAfterPitch(args: {
         points: banked.points,
         band: banked.band,
       });
+    }
+    // 0495 (C-ENAB-14): a session in the rubric's lowest band tells the same managers. Best-effort + idempotent.
+    if (banked.banked && banked.band === NEEDS_COACHING_BAND) {
+      await notifySessionNeedsCoaching({ companyId: args.companyId, agentId: args.agentId, sessionId: args.sessionId, points: banked.points });
     }
   } catch (e) {
     // eslint-disable-next-line no-console

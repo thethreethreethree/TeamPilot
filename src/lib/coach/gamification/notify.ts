@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { NotificationType } from "./rubric";
+import { NEEDS_COACHING_BAND } from "./bands";
 import { managerChain, type Person } from "@/lib/coach/remote/access";
 import { repMaySeeScore } from "@/lib/coach/pitchScore/scoreVisibility";
 import { PITCH_FAILURE_GENERIC, pitchFailureMessage } from "@/lib/coach/doorlog/pitchFailureMessage";
@@ -125,6 +126,31 @@ export async function notifyStrongSession(args: {
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error("[gamification-notify] notifyStrongSession threw:", e instanceof Error ? e.message : e);
+  }
+}
+
+/**
+ * 0495 (gap C-ENAB-14): a session scored in the rubric's lowest band (NEEDS_COACHING_BAND) tells the rep's managers —
+ * the same recipients and the same once-per-session upsert as a strong session. Asks a manager to act, so it is not
+ * one of the mutable notices. Best-effort (caught) — never breaks the after-pitch flow.
+ */
+export async function notifySessionNeedsCoaching(args: {
+  companyId: string;
+  agentId: string;
+  sessionId: string;
+  points: number;
+}): Promise<void> {
+  try {
+    await insertForManagers({
+      companyId: args.companyId,
+      agentId: args.agentId,
+      sessionId: args.sessionId,
+      type: "session_needs_coaching",
+      payload: { agent_name: null, total: args.points, band: NEEDS_COACHING_BAND },
+    });
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.error("[gamification-notify] notifySessionNeedsCoaching threw:", e instanceof Error ? e.message : e);
   }
 }
 

@@ -1225,6 +1225,29 @@ async function run() {
     })
   );
 
+  // C-ENAB-14: a session scored in the lowest band tells each manager once per session.
+  results.push(
+    await claim(c, "0495: session_needs_coaching is a bell type, once per manager and session", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000010${n}`;
+      const [C, MGR, REP, S1, S2] = ["c1", "a1", "a2", "b1", "b2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0495 Co')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'), ('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${MGR}','${C}','Member','admin','active'), ('${REP}','${C}','Member','staff','active')`);
+      const refused = async (sql) => {
+        await c.query("savepoint n");
+        try { await c.query(sql); await c.query("release savepoint n"); return false; } catch { await c.query("rollback to savepoint n"); return true; }
+      };
+      const bell = (type, session) => `insert into manager_notifications (company_id, recipient_id, agent_id, session_id, type, payload) values ('${C}','${MGR}','${REP}','${session}','${type}','{"total":31,"band":"needs_coaching"}')`;
+      must(!(await refused(bell("session_needs_coaching", S1))), "the needs-coaching type was refused");
+      must(await refused(bell("session_needs_coaching", S1)), "the same session told the same manager twice");
+      must(!(await refused(bell("session_needs_coaching", S2))), "another session couldn't tell them");
+      must(!(await refused(bell("strong_session", S1))), "an earlier type was refused");
+      must(await refused(bell("session_needs_help", S2)), "an unknown type was accepted");
+      await c.query(`set local session_replication_role = origin`);
+    })
+  );
+
   // C-DEAL-54 / C-DEAL-27: a contact change on a deal tells each person once per deal and contact event.
   results.push(
     await claim(c, "0487: contact_changed is a bell type, once per person, deal and contact event", async () => {

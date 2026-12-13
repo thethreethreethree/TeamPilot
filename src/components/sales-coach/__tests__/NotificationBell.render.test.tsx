@@ -604,3 +604,16 @@ describe("contact changes on a deal (0487; C-DEAL-54, C-DEAL-27)", () => {
     expect(await screen.findByText(/has a new title — check they still play the same part/)).toBeTruthy();
   });
 });
+
+describe("needs-coaching alert (0495; C-ENAB-14)", () => {
+  it("names the rep and points, opens the call page, and shows no trophy", async () => {
+    respond([{ id: "n30", agent_id: "r1", session_id: "s9", type: "session_needs_coaching", payload: { agent_name: "Dana", total: 31, band: "needs_coaching" }, created_at: new Date().toISOString(), read_at: null }]);
+    const { container } = render(<NotificationBell />);
+    await openBell();
+    const line = await screen.findByText("Dana had a session that needs coaching — 31 points");
+    const link = line.closest("a");
+    expect(link?.getAttribute("href")).toBe("/dashboard/sales-coach/s9");
+    expect(link?.querySelector("svg")).toBeNull();
+    expect(container).toBeTruthy();
+  });
+});
