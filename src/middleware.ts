@@ -4,6 +4,7 @@ import { SUPABASE_ANON_KEY, SUPABASE_URL, supabaseEnabled } from "@/lib/supabase
 import { decideAuthRedirect } from "@/lib/auth/routeGuard";
 import { lockFromPilotModule, redirectForLock } from "@/lib/auth/moduleAccess";
 import { isMfaExempt, mfaHold, mfaVerdict, MFA_REQUIRED_MESSAGE } from "@/lib/auth/mfa";
+import { frameAncestorsFor } from "@/lib/care/frameAncestors";
 
 /**
  * Redirect while carrying over any auth cookies Supabase rotated onto `response` this request.
@@ -37,6 +38,7 @@ export function redirectPreservingCookies(response: NextResponse, url: URL): Nex
  */
 export async function middleware(request: NextRequest) {
   if (!supabaseEnabled) return NextResponse.next({ request });
+  if (request.nextUrl.pathname.startsWith("/widget/care/")) return widgetFrameRule(request);
 
   const path = request.nextUrl.pathname;
   const isApi = path.startsWith("/api/");
@@ -131,8 +133,37 @@ export async function middleware(request: NextRequest) {
   return response;
 }
 
+/**
+ * The embeddable C.A.R.E widget page: no session work, only the tenant's allowed sites as a browser-enforced
+ * frame-ancestors rule (frameAncestorsFor; outside C.A.R.E review 2026-12-14). A tenant with no list, an unknown
+ * token, or a failed lookup gets no rule — today's behaviour, so a lookup hiccup never blanks a customer's widget.
+ * Read by the embed token only (the token is what the page is for); nothing but the origins list is read.
+ */
+async function widgetFrameRule(request: NextRequest): Promise<NextResponse> {
+  const res = NextResponse.next({ request });
+  const token = request.nextUrl.pathname.split("/")[3] ?? "";
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!token || !key || !/^[A-Za-z0-9_-]{8,128}$/.test(token)) return res;
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/care_tenant_config?select=allowed_origins&embed_token=eq.${encodeURIComponent(token)}&limit=1`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(1500),
+      cache: "no-store",
+    });
+    if (!r.ok) return res;
+    const rows = (await r.json()) as Array<{ allowed_origins?: unknown }>;
+    const rule = frameAncestorsFor(rows[0]?.allowed_origins ?? null);
+    if (rule) res.headers.set("Content-Security-Policy", rule);
+  } catch {
+    /* lookup failed: no rule, as before */
+  }
+  return res;
+}
+
 export const config = {
   matcher: [
+    // The embeddable C.A.R.E widget page: its tenant's frame-ancestors rule (widgetFrameRule).
+    "/widget/care/:path*",
     "/dashboard/:path*",
     "/onboarding/:path*",
     "/login",
