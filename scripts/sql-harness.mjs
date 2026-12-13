@@ -1467,6 +1467,80 @@ async function run() {
     })
   );
 
+  // ── CLAIM — course quizzes (0473) ───────────────────────────────────────────────────────────────────────────
+  //
+  // C-ENAB-22: a quiz step's questions are in shape and only on a quiz step; its answer key fits the quiz and is read
+  // by the company's managers only — never by a rep; a rep's tries are theirs and their manager's to read, kept as
+  // written.
+  results.push(
+    await claim(c, "0473: quizzes in shape; the answer key fits its quiz and only managers read it; tries are append-only and private", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000473${n}`;
+      const [C, C2, MGR, REP, PEER, OUT, CO, AS] = ["c1", "c2", "a1", "a2", "a3", "a4", "e1", "f1"].map(id);
+      const [Q, L] = ["0a000000-0000-4000-8000-000000000001", "0a000000-0000-4000-8000-000000000002"];
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0473 Co'), ('${C2}','Claim 0473 Other')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'),('${REP}'),('${PEER}'),('${OUT}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status, manager_id) values
+        ('${MGR}','${C}','Member','admin','active',null), ('${REP}','${C}','Member','staff','active','${MGR}'),
+        ('${PEER}','${C}','Member','staff','active',null), ('${OUT}','${C2}','Member','staff','active',null)`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`insert into training_courses (id, company_id, title, created_by) values ('${CO}','${C}','Discovery','${MGR}')`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const QUIZ = { pass: 80, questions: [{ q: "What comes first?", choices: ["Pitch", "Discovery", "Close"] }, { q: "Ask open questions?", choices: ["Yes", "No"] }] };
+      const step = (uid, pos, kind, quiz, extra = "") => `insert into training_course_steps (company_id, course_id, version, position, step_uid, kind, title, body, quiz, created_by${extra ? ", link_url" : ""}) values ('${C}','${CO}',1,${pos},'${uid}','${kind}','Step','${kind === "lesson" ? "Read this" : ""}',${quiz === null ? "null" : `'${JSON.stringify(quiz)}'::jsonb`},'${MGR}'${extra ? `, '${extra}'` : ""})`;
+      for (const [bad, why] of [
+        [{ ...QUIZ, pass: 40 }, "a pass mark under 50"],
+        [{ ...QUIZ, questions: [] }, "no questions"],
+        [{ ...QUIZ, questions: [{ q: "Q", choices: ["A"] }] }, "one choice"],
+        [{ ...QUIZ, questions: [{ q: "Q", choices: ["A", "a"] }] }, "a choice listed twice"],
+        [{ ...QUIZ, questions: [{ q: "Q", choices: ["A", "B"], answer: 0 }] }, "the answer on the question"],
+        [{ ...QUIZ, extra: 1 }, "an unknown key"],
+      ]) must(await refused(step(Q, 1, "quiz", bad)), `a quiz with ${why} was accepted`);
+      must(await refused(step(Q, 1, "quiz", null)), "a quiz step without questions was accepted");
+      must(await refused(step(L, 1, "lesson", QUIZ)), "a lesson carrying questions was accepted");
+      must(await refused(step(Q, 1, "quiz", QUIZ, "https://example.com")), "a quiz with a link was accepted");
+      must(!(await refused(step(Q, 1, "quiz", QUIZ))), "a good quiz step was refused");
+      must(!(await refused(step(L, 2, "lesson", null))), "a lesson was refused");
+      const key = (uid, answers) => `insert into training_quiz_keys (company_id, course_id, version, step_uid, answers, created_by) values ('${C}','${CO}',1,'${uid}','${JSON.stringify(answers)}'::jsonb,'${MGR}')`;
+      must(await refused(key(Q, [1])), "a key with too few answers was accepted");
+      must(await refused(key(Q, [1, 2])), "a key naming a choice the question doesn't have was accepted");
+      must(await refused(key(Q, [1, 0.5])), "a key with a fraction was accepted");
+      must(await refused(key(L, [0])), "a key for a lesson was accepted");
+      must(!(await refused(key(Q, [1, 0]))), "a fitting key was refused");
+      await c.query(`insert into training_course_assignments (id, company_id, course_id, rep_id, assigned_by, due_at) values ('${AS}','${C}','${CO}','${REP}','${MGR}', now() + interval '7 days')`);
+      await c.query(`insert into training_quiz_attempts (company_id, assignment_id, step_uid, version, rep_id, answers, total, correct, passed) values ('${C}','${AS}','${Q}',1,'${REP}','[1,1]',2,1,false)`);
+      must(await refused(`insert into training_quiz_attempts (company_id, assignment_id, step_uid, version, rep_id, answers, total, correct, passed) values ('${C}','${AS}','${Q}',1,'${REP}','[1,1]',2,3,true)`), "a try with more right than asked was accepted");
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      const as = async (u) => {
+        await c.query(`set local role authenticated`);
+        await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      };
+      const count = async (u, sql) => { await as(u); const n = (await c.query(sql)).rows[0].n; await c.query(`reset role`); return n; };
+      const keys = `select count(*)::int n from training_quiz_keys where course_id = '${CO}'`;
+      must((await count(MGR, keys)) === 1, "the manager can't read the answer key");
+      must((await count(REP, keys)) === 0 && (await count(PEER, keys)) === 0 && (await count(OUT, keys)) === 0, "a rep or another company read the answer key");
+      must((await count(REP, `select count(*)::int n from training_course_steps where course_id = '${CO}' and kind = 'quiz'`)) === 1, "the rep can't read the quiz's questions");
+      const tries = `select count(*)::int n from training_quiz_attempts where assignment_id = '${AS}'`;
+      must((await count(REP, tries)) === 1 && (await count(MGR, tries)) === 1, "the rep or their manager can't read the tries");
+      must((await count(PEER, tries)) === 0 && (await count(OUT, tries)) === 0, "someone else read the rep's tries");
+      await as(REP);
+      must(await refused(`insert into training_quiz_attempts (company_id, assignment_id, step_uid, version, rep_id, answers, total, correct, passed) values ('${C}','${AS}','${Q}',1,'${REP}','[1,0]',2,2,true)`), "a rep wrote their own passing try");
+      must(await refused(key(Q, [0, 0])), "a rep wrote an answer key");
+      await c.query(`reset role`);
+      await c.query(`update training_quiz_attempts set passed = true where assignment_id = '${AS}'`);
+      await c.query(`update training_quiz_keys set answers = '[0,0]' where course_id = '${CO}'`);
+      await c.query(`delete from training_quiz_attempts where assignment_id = '${AS}'`);
+      const t = (await c.query(`select passed from training_quiz_attempts where assignment_id = '${AS}'`)).rows;
+      const k = (await c.query(`select answers from training_quiz_keys where course_id = '${CO}'`)).rows;
+      must(t.length === 1 && t[0].passed === false, "a try was changed or removed");
+      must(k.length === 1 && JSON.stringify(k[0].answers) === "[1,0]", "an answer key was changed");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

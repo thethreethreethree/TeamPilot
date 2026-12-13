@@ -4,7 +4,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { courseProgress, currentSteps, type StepRow } from "@/lib/coach/remote/courses";
+import { courseProgress, currentSteps, quizSummary, type StepRow } from "@/lib/coach/remote/courses";
 import { assignPractice, movePracticeDue, practiceStates, retiredScenarios } from "@/lib/coach/remote/coursePractice";
 import { currentDue } from "@/lib/coach/remote/training";
 import { listenedThrough } from "@/lib/coach/remote/lessonListen";
@@ -18,6 +18,7 @@ import { treeAllowsRepChecked, treeFilterRepsChecked } from "@/lib/api/treeAcces
  *   PUT  { assignmentId, stepUid }       (the rep) → marks one lesson of the CURRENT version done; a must-listen lesson
  *                                         (0428) only after it has been heard through (see ./listen).
  *   PATCH { assignmentId, dueAt }        (managers) → a new due date, as a row (0358); current = the latest.
+ *   A quiz step (0473) is done by passing it (./quiz), never by PUT; its answers are never in this route's answers.
  * Progress is derived by courseProgress (§2.2). Company-pinned (INV29); manager reach asked of the tree (INV36), and a
  * tree check that can't be answered is a 503, never an empty team. Courses hold no call or customer data.
  */
@@ -31,7 +32,7 @@ async function stepsFor(admin: Admin, companyId: string, courseIds: string[]) {
   const by = new Map<string, StepRow[]>();
   for (let i = 0; i < courseIds.length; i += 150) {
     const { data, error } = await fetchAllPagedResult<StepRow & { course_id: string; id: number }>(
-      (from, to) => admin.from("training_course_steps").select("course_id, version, position, step_uid, title, body, kind, scenario_id, library_item_id, link_url, must_watch, id").eq("company_id", companyId).in("course_id", courseIds.slice(i, i + 150)).order("id", { ascending: true }).range(from, to),
+      (from, to) => admin.from("training_course_steps").select("course_id, version, position, step_uid, title, body, kind, scenario_id, library_item_id, link_url, must_watch, quiz, id").eq("company_id", companyId).in("course_id", courseIds.slice(i, i + 150)).order("id", { ascending: true }).range(from, to),
       { label: "course steps", maxRows: 200_000 },
     );
     if (error) return null;
@@ -108,6 +109,19 @@ export async function GET(req: NextRequest) {
       doneBy.get(k)!.add(String(d.step_uid));
     }
   }
+  // 0473: every try at the courses' quizzes — the rep sees their own score and tries; the manager's table, each quiz's.
+  const triesBy = new Map<string, Array<{ correct: number; total: number; passed: boolean }>>();
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data: tr, error: tErr } = await fetchAllPagedResult<{ assignment_id: string; step_uid: string; correct: number; total: number; passed: boolean; id: number }>(
+      (from, to) => admin.from("training_quiz_attempts").select("assignment_id, step_uid, correct, total, passed, id").eq("company_id", ctx.companyId).in("assignment_id", ids.slice(i, i + 150)).order("id", { ascending: true }).range(from, to),
+      { label: "quiz tries", maxRows: 200_000 },
+    );
+    if (tErr) return fail("quiz tries", tErr.message);
+    for (const t of tr ?? []) {
+      const k = `${t.assignment_id}|${t.step_uid}`;
+      triesBy.set(k, [...(triesBy.get(k) ?? []), t]);
+    }
+  }
   const people = [...new Set(rows.flatMap((r) => [String(r.rep_id), String(r.assigned_by)]))];
   // Practice steps (0357): each rep's practice of each scenario the current courses name — done by its own verdict.
   const currentOf = new Map(courseIds.map((id) => [id, currentSteps(steps.get(id) ?? [])]));
@@ -151,10 +165,11 @@ export async function GET(req: NextRequest) {
         repName: nameOf.get(String(r.rep_id)) ?? null,
         assignedByName: nameOf.get(String(r.assigned_by)) ?? null,
         dueAt,
-        // The rep sees the lessons; the manager's table needs only the progress.
+        // The rep sees the lessons; the manager's table needs only the progress (and each quiz's result, 0473).
         steps: team
           ? undefined
-          : list.map((s) => ({ ...s, done: done.has(s.uid), practiceAssignmentId: pOf(s.scenarioId)?.assignmentId ?? null, practiceState: pOf(s.scenarioId)?.state ?? null, retired: lapsed(s) })),
+          : list.map((s) => ({ ...s, done: done.has(s.uid), practiceAssignmentId: pOf(s.scenarioId)?.assignmentId ?? null, practiceState: pOf(s.scenarioId)?.state ?? null, retired: lapsed(s), ...(s.kind === "quiz" ? { quizResult: quizSummary(triesBy.get(`${r.id}|${s.uid}`) ?? []) } : {}) })),
+        quizzes: team ? list.filter((s) => s.kind === "quiz").map((s) => ({ uid: s.uid, title: s.title, ...quizSummary(triesBy.get(`${r.id}|${s.uid}`) ?? []) })) : undefined,
         ...courseProgress({ steps: counted, doneUids: done, dueAt }),
       };
     }),
@@ -258,6 +273,7 @@ export async function PUT(req: NextRequest) {
   const step = currentSteps(steps.get(String(a.course_id)) ?? []).find((s) => s.uid === b.stepUid);
   if (!step) return NextResponse.json({ error: "That lesson isn't in this course any more. Reload it." }, { status: 409 });
   if (step.kind === "practice") return NextResponse.json({ error: "A practice step is done when you practice it." }, { status: 400 });
+  if (step.kind === "quiz") return NextResponse.json({ error: "A quiz is done when you pass it." }, { status: 400 });
   // A must-listen lesson (0428) is done only after a start of it has been open long enough to hear it — the verdict is
   // listenedThrough's, read from the rep's own listen rows (§2.2). The browser can't skip this.
   if (step.mustWatch) {

@@ -15,6 +15,8 @@ import { itemListenNeed } from "@/lib/coach/remote/lessonListenServer";
  *   POST  { title, summary?, steps[] }      (managers) → a new course, version 1.
  *   PUT   { courseId, steps[] }             (managers) → a new VERSION of the lessons (§3.1: rows appended, never edited).
  *   PATCH { courseId, retire: true }        (managers) → retired: no new assignments; reps keep theirs.
+ * 0473: a step may be a quiz ({ kind: "quiz", quiz: { pass, questions }, answers }); its answers go to training_quiz_keys,
+ * which only managers read, and come back here (GET) for the editor — never in a rep's read.
  * Company-pinned on every statement (service role, INV29). Courses hold no call or customer data, so no hide check.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
@@ -51,7 +53,7 @@ export async function GET(req: NextRequest) {
   const ids = list.map((c) => c.id);
   for (let i = 0; i < ids.length; i += 150) {
     const { data, error: sErr } = await fetchAllPagedResult<StepRow & { course_id: string; id: number }>(
-      (from, to) => admin.from("training_course_steps").select("course_id, version, position, step_uid, title, body, kind, scenario_id, library_item_id, link_url, must_watch, id").eq("company_id", mgr.companyId).in("course_id", ids.slice(i, i + 150)).order("id", { ascending: true }).range(from, to),
+      (from, to) => admin.from("training_course_steps").select("course_id, version, position, step_uid, title, body, kind, scenario_id, library_item_id, link_url, must_watch, quiz, id").eq("company_id", mgr.companyId).in("course_id", ids.slice(i, i + 150)).order("id", { ascending: true }).range(from, to),
       { label: "course steps", maxRows: 200_000 },
     );
     if (sErr) {
@@ -64,6 +66,18 @@ export async function GET(req: NextRequest) {
   const allSteps = list.map((c) => currentSteps(stepsBy.get(c.id) ?? []));
   const retired = await retiredScenarios(admin, mgr.companyId, allSteps.flat().flatMap((x) => (x.scenarioId ? [x.scenarioId] : [])));
   if (!retired) return NextResponse.json({ error: "Couldn't load courses." }, { status: 500 });
+  // 0473: each current quiz's answer key, for the manager's editor. A quiz with no key (its save broke between the two
+  // writes) says so, instead of looking like a quiz nobody can pass.
+  const keyOf = new Map<string, number[]>();
+  const quizCourses = list.filter((c, i) => allSteps[i]!.some((x) => x.kind === "quiz"));
+  for (let i = 0; i < quizCourses.length; i += 150) {
+    const { data: keys, error: kErr } = await admin.from("training_quiz_keys").select("course_id, version, step_uid, answers").eq("company_id", mgr.companyId).in("course_id", quizCourses.slice(i, i + 150).map((c) => c.id)).limit(10_000);
+    if (kErr) {
+      console.error(`[courses] quiz keys read failed: ${kErr.message}`);
+      return NextResponse.json({ error: "Couldn't load courses." }, { status: 500 });
+    }
+    for (const k of (keys ?? []) as Array<{ course_id: string; version: number; step_uid: string; answers: number[] }>) keyOf.set(`${k.course_id}|${k.version}|${k.step_uid}`, k.answers);
+  }
   return NextResponse.json({
     available: true,
     courses: list.map((c) => ({
@@ -73,15 +87,26 @@ export async function GET(req: NextRequest) {
       retired: !!c.retired_at,
       createdAt: c.created_at,
       version: currentVersion(stepsBy.get(c.id) ?? []),
-      steps: currentSteps(stepsBy.get(c.id) ?? []).map((x) => ({ ...x, scenarioRetired: !!x.scenarioId && retired.has(x.scenarioId) })),
+      steps: currentSteps(stepsBy.get(c.id) ?? []).map((x) => {
+        const v = currentVersion(stepsBy.get(c.id) ?? []);
+        const answers = x.kind === "quiz" ? keyOf.get(`${c.id}|${v}|${x.uid}`) : undefined;
+        return { ...x, scenarioRetired: !!x.scenarioId && retired.has(x.scenarioId), ...(x.kind === "quiz" ? { answers: answers ?? null, keyMissing: !answers } : {}) };
+      }),
     })),
   });
 }
 
 async function insertVersion(admin: ReturnType<typeof createAdminClient>, companyId: string, courseId: string, version: number, steps: Step[], by: string) {
   return admin.from("training_course_steps").insert(
-    steps.map((s, i) => ({ company_id: companyId, course_id: courseId, version, position: i + 1, step_uid: s.uid, kind: s.kind, scenario_id: s.scenarioId, library_item_id: s.libraryItemId ?? null, link_url: s.linkUrl ?? null, must_watch: s.mustWatch === true, title: s.title, body: s.body, created_by: by })),
+    steps.map((s, i) => ({ company_id: companyId, course_id: courseId, version, position: i + 1, step_uid: s.uid, kind: s.kind, scenario_id: s.scenarioId, library_item_id: s.libraryItemId ?? null, link_url: s.linkUrl ?? null, must_watch: s.mustWatch === true, title: s.title, body: s.body, quiz: s.kind === "quiz" ? s.quiz ?? null : null, created_by: by })),
   );
+}
+
+/** 0473: the answer keys of this version's quizzes, written right after its steps (the key must find its quiz step). */
+async function insertKeys(admin: ReturnType<typeof createAdminClient>, companyId: string, courseId: string, version: number, steps: Step[], by: string) {
+  const quizzes = steps.filter((s) => s.kind === "quiz");
+  if (!quizzes.length) return { error: null };
+  return admin.from("training_quiz_keys").insert(quizzes.map((s) => ({ company_id: companyId, course_id: courseId, version, step_uid: s.uid, answers: s.answers ?? [], created_by: by })));
 }
 
 /** A practice step must name a live scenario of this company (0357). Null = fine; else the response to send. */
@@ -143,6 +168,13 @@ export async function POST(req: NextRequest) {
     await admin.from("training_courses").update({ retired_at: new Date().toISOString() }).eq("company_id", mgr.companyId).eq("id", course.id);
     return NextResponse.json({ error: "Couldn't save the course." }, { status: 500 });
   }
+  const { error: kErr } = await insertKeys(admin, mgr.companyId, course.id, 1, parsed.steps, mgr.userId);
+  if (kErr) {
+    // A quiz no one could pass must not be assignable: retired, as a course without lessons is.
+    console.error(`[courses] quiz keys insert failed: ${kErr.message}`);
+    await admin.from("training_courses").update({ retired_at: new Date().toISOString() }).eq("company_id", mgr.companyId).eq("id", course.id);
+    return NextResponse.json({ error: "Couldn't save the course." }, { status: 500 });
+  }
   return NextResponse.json({ id: course.id, version: 1 });
 }
 
@@ -172,6 +204,13 @@ export async function PUT(req: NextRequest) {
   if (error) {
     console.error(`[courses] new version failed: ${error.message}`);
     return NextResponse.json({ error: "Couldn't save the course." }, { status: 500 });
+  }
+  // 0473: the version is saved; a quiz whose key didn't save can't be graded until the next save — said, not hidden
+  // (§1.5.3): the rep's quiz answers "can't be checked" and the editor flags the quiz.
+  const { error: kErr } = await insertKeys(admin, mgr.companyId, course.id, version, parsed.steps, mgr.userId);
+  if (kErr) {
+    console.error(`[courses] quiz keys insert failed: ${kErr.message}`);
+    return NextResponse.json({ error: "The lessons saved, but a quiz's answers didn't. Save the course again so reps can take the quiz." }, { status: 502 });
   }
   // A practice step added in this version reaches the reps already taking the course, due with their course and assigned
   // by the manager who gave them the course — whose tree was checked then — not by whoever edits it. Nothing about

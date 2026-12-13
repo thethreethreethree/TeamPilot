@@ -10,11 +10,14 @@ import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
  * (each save is a new version — reps keep the lessons they've done), assign it with a due date, retire it, and see each
  * rep's progress. Saving a new course opens its Assign step (§1.5.1: the next action is in front of the manager).
  */
-type Step = { uid?: string; title: string; body: string; kind: "lesson" | "practice"; scenarioId: string | null; libraryItemId?: string | null; linkUrl?: string | null; mustWatch?: boolean };
+type QuizQ = { q: string; choices: string[] };
+type Step = { uid?: string; title: string; body: string; kind: "lesson" | "practice" | "quiz"; scenarioId: string | null; libraryItemId?: string | null; linkUrl?: string | null; mustWatch?: boolean;
+  /** 0473: a quiz's questions, pass mark and right choices (by place; -1 = not marked yet). */
+  quiz?: { pass: number; questions: QuizQ[] } | null; answers?: number[] | null; keyMissing?: boolean };
 type LibItem = { id: string; label: string };
-type Course = { id: string; title: string; summary: string | null; retired: boolean; version: number; steps: Array<{ uid: string; title: string; body: string; kind: "lesson" | "practice"; scenarioId: string | null; libraryItemId?: string | null; linkUrl?: string | null; mustWatch?: boolean; scenarioRetired?: boolean }> };
+type Course = { id: string; title: string; summary: string | null; retired: boolean; version: number; steps: Array<{ uid: string; title: string; body: string; kind: "lesson" | "practice" | "quiz"; scenarioId: string | null; libraryItemId?: string | null; linkUrl?: string | null; mustWatch?: boolean; scenarioRetired?: boolean; quiz?: { pass: number; questions: QuizQ[] } | null; answers?: number[] | null; keyMissing?: boolean }> };
 type Scenario = { id: string; title: string; retired_at: string | null };
-type Progress = { id: string; title: string; repName: string | null; dueAt: string; done: number; total: number; state: string };
+type Progress = { id: string; title: string; repName: string | null; dueAt: string; done: number; total: number; state: string; quizzes?: Array<{ uid: string; title: string; tries: number; best: number | null; passed: boolean }> };
 type Member = { id: string; full_name: string | null };
 const STATE: Record<string, string> = { not_started: "Not started", in_progress: "In progress", done: "Done", overdue: "Overdue" };
 const input = "w-full rounded-lg border border-default bg-base px-2 py-1.5 text-xs text-primary";
@@ -51,8 +54,13 @@ function dropDraft(id: string | null) {
     /* nothing to drop */
   }
 }
-/** A step is ready to save: a lesson has text; a practice names a scenario (its note is optional). */
-const ready = (s: Step) => !!s.title.trim() && (s.kind === "practice" ? !!s.scenarioId : !!s.body.trim());
+/** A step is ready to save: a lesson has text; a practice names a scenario (its note is optional); a quiz (0473) has
+ *  every question written, 2-6 distinct choices each, and its right choice marked. */
+const quizReady = (s: Step) =>
+  !!s.quiz && Number.isInteger(s.quiz.pass) && s.quiz.pass >= 50 && s.quiz.pass <= 100 && s.quiz.questions.length > 0 &&
+  s.quiz.questions.every((q, i) => !!q.q.trim() && q.choices.length >= 2 && q.choices.every((c) => !!c.trim()) && new Set(q.choices.map((c) => c.trim().toLowerCase())).size === q.choices.length && (s.answers?.[i] ?? -1) >= 0 && (s.answers?.[i] ?? -1) < q.choices.length);
+const ready = (s: Step) => !!s.title.trim() && (s.kind === "practice" ? !!s.scenarioId : s.kind === "quiz" ? quizReady(s) : !!s.body.trim());
+const blankQuestion = (): QuizQ => ({ q: "", choices: ["", ""] });
 
 /** What an assign actually did (review 2026-11-26: it always said "Assigned."). */
 function assignedSentence(j: Record<string, unknown>): string {
@@ -247,11 +255,11 @@ export function CourseManager() {
                     <button type="button" aria-label={`Remove lesson ${i + 1}`} disabled={editing.steps.length === 1} onClick={() => setEditing({ ...editing, steps: editing.steps.filter((_, k) => k !== i) })} className="p-1 text-muted disabled:opacity-30"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                   <div className="flex gap-1 text-[11px]" role="group" aria-label={`Step ${i + 1} kind`}>
-                    {(["lesson", "practice"] as const).map((k) => (
+                    {(["lesson", "practice", "quiz"] as const).map((k) => (
                       <button key={k} type="button" aria-pressed={s.kind === k} disabled={k === "practice" && scenarios.length === 0}
-                        onClick={() => setStep(i, { kind: k, scenarioId: k === "practice" ? s.scenarioId : null })}
+                        onClick={() => setStep(i, { kind: k, scenarioId: k === "practice" ? s.scenarioId : null, ...(k === "quiz" && !s.quiz ? { quiz: { pass: 80, questions: [blankQuestion()] }, answers: [-1] } : {}) })}
                         className={`rounded-full border px-2 py-0.5 disabled:opacity-40 ${s.kind === k ? "border-strong font-semibold text-primary" : "border-default text-muted"}`}>
-                        {k === "lesson" ? "Lesson" : "Practice"}
+                        {k === "lesson" ? "Lesson" : k === "practice" ? "Practice" : "Quiz"}
                       </button>
                     ))}
                     {scenariosFailed && <span className="text-muted">Couldn&apos;t load your practice scenarios. Reopen the editor to try again.</span>}
@@ -282,7 +290,8 @@ export function CourseManager() {
                       )}
                     </div>
                   )}
-                  <textarea aria-label={`Lesson ${i + 1} text`} placeholder={s.kind === "practice" ? "A note before they practice (optional)" : "What the rep reads"} value={s.body} maxLength={4000} rows={s.kind === "practice" ? 2 : 4} onChange={(e) => setStep(i, { body: e.target.value })} className={input} />
+                  {s.kind === "quiz" && s.quiz && <QuizEditor n={i + 1} step={s} onChange={(patch) => setStep(i, patch)} />}
+                  <textarea aria-label={`Lesson ${i + 1} text`} placeholder={s.kind === "practice" ? "A note before they practice (optional)" : s.kind === "quiz" ? "A note before the questions (optional)" : "What the rep reads"} value={s.body} maxLength={4000} rows={s.kind === "lesson" ? 4 : 2} onChange={(e) => setStep(i, { body: e.target.value })} className={input} />
                 </li>
               ))}
             </ol>
@@ -294,7 +303,7 @@ export function CourseManager() {
                 type="button"
                 disabled={busy || !editing.title.trim() || !editing.steps.every(ready)}
                 onClick={async () => {
-                  const steps = editing.steps.map((s) => ({ uid: s.uid, title: s.title, body: s.body, kind: s.kind, scenarioId: s.scenarioId, libraryItemId: s.kind === "lesson" ? s.libraryItemId ?? null : null, linkUrl: s.kind === "lesson" ? s.linkUrl ?? null : null, mustWatch: s.kind === "lesson" && !!s.libraryItemId && s.mustWatch === true }));
+                  const steps = editing.steps.map((s) => ({ uid: s.uid, title: s.title, body: s.body, kind: s.kind, scenarioId: s.scenarioId, libraryItemId: s.kind === "lesson" ? s.libraryItemId ?? null : null, linkUrl: s.kind === "lesson" ? s.linkUrl ?? null : null, mustWatch: s.kind === "lesson" && !!s.libraryItemId && s.mustWatch === true, ...(s.kind === "quiz" ? { quiz: s.quiz, answers: s.answers } : {}) }));
                   const j = editing.id
                     ? await send("PUT", "/api/coach/remote/courses", { courseId: editing.id, steps }, "Saved. Reps keep the steps they've already done.")
                     : await send("POST", "/api/coach/remote/courses", { title: editing.title, summary: editing.summary, steps }, "Course saved — now pick who takes it.");
@@ -322,8 +331,9 @@ export function CourseManager() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-primary">{c.title}</span>
                 <span className="text-muted">
-                  {c.steps.filter((x) => x.kind !== "practice").length} lesson{c.steps.filter((x) => x.kind !== "practice").length === 1 ? "" : "s"}
+                  {c.steps.filter((x) => x.kind === "lesson").length} lesson{c.steps.filter((x) => x.kind === "lesson").length === 1 ? "" : "s"}
                   {c.steps.some((x) => x.kind === "practice") ? ` · ${c.steps.filter((x) => x.kind === "practice").length} practice` : ""}
+                  {c.steps.some((x) => x.kind === "quiz") ? ` · ${c.steps.filter((x) => x.kind === "quiz").length} quiz${c.steps.filter((x) => x.kind === "quiz").length === 1 ? "" : "zes"}` : ""}
                 </span>
                 <span className="ml-auto flex gap-2">
                   <button type="button" onClick={() => { setAssignFor(assignFor === c.id ? null : c.id); setPicked([]); }} className="text-brand hover:underline">Assign</button>
@@ -331,6 +341,11 @@ export function CourseManager() {
                   <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Retire “${c.title}”? Reps who have it keep it; it can't be assigned again.`)) void send("PATCH", "/api/coach/remote/courses", { courseId: c.id, retire: true }, "Retired."); }} className="text-muted hover:text-primary">Retire</button>
                 </span>
               </div>
+              {c.steps.some((x) => x.keyMissing) && (
+                <p className="mt-1 text-[11px] text-secondary">
+                  A quiz&apos;s answers didn&apos;t save, so reps can&apos;t take it yet. Edit lessons, mark its right answers and save.
+                </p>
+              )}
               {c.steps.some((x) => x.scenarioRetired) && (
                 <p className="mt-1 text-[11px] text-secondary">
                   A practice step&apos;s scenario was retired, so reps who get this course from now on skip it. Edit lessons to replace or remove it.
@@ -365,13 +380,21 @@ export function CourseManager() {
         {progress && progress.length === 0 && <p className="text-xs text-muted">No courses assigned yet.</p>}
         {progress && progress.length > 0 && (
           <table className="w-full text-xs">
-            <thead><tr className="text-left text-muted"><th className="py-1">Rep</th><th>Course</th><th>Steps</th><th>Due</th><th>Status</th></tr></thead>
+            <thead><tr className="text-left text-muted"><th className="py-1">Rep</th><th>Course</th><th>Steps</th><th>Quizzes</th><th>Due</th><th>Status</th></tr></thead>
             <tbody>
               {progress.map((p) => (
                 <tr key={p.id} className="border-t border-default">
                   <td className="py-1 text-primary">{p.repName ?? "Unnamed"}</td>
                   <td className="text-secondary">{p.title}</td>
                   <td className="text-secondary">{p.done} of {p.total}</td>
+                  <td className="text-secondary">
+                    {/* 0473: each quiz's best score and tries — a rep stuck on one shows here before the due date does. */}
+                    {(p.quizzes ?? []).length === 0 ? "—" : (p.quizzes ?? []).map((q) => (
+                      <span key={q.uid} className="block" title={q.title}>
+                        {q.title}: {q.tries === 0 ? "not taken" : `${q.passed ? "passed" : "not passed"}, best ${q.best}% (${q.tries} tr${q.tries === 1 ? "y" : "ies"})`}
+                      </span>
+                    ))}
+                  </td>
                   <td>
                     {/* Moving a due date is a new row (0358); the rep sees it at once. */}
                     <input type="date" key={p.dueAt} defaultValue={dayOf(p.dueAt)} aria-label={`Due date for ${p.repName ?? "rep"}, ${p.title}`}
@@ -385,6 +408,59 @@ export function CourseManager() {
           </table>
         )}
       </section>
+    </div>
+  );
+}
+
+/**
+ * A quiz's questions in the course editor (0473): each question, its 2-6 choices with the right one marked, and the
+ * pass mark. The right choices go to the server with the course and are kept where only managers can read them.
+ */
+function QuizEditor({ n, step, onChange }: { n: number; step: Step; onChange: (patch: Partial<Step>) => void }) {
+  const quiz = step.quiz!;
+  const answers = step.answers ?? quiz.questions.map(() => -1);
+  const setQ = (qi: number, q: QuizQ, answer?: number) =>
+    onChange({ quiz: { ...quiz, questions: quiz.questions.map((x, k) => (k === qi ? q : x)) }, answers: answers.map((a, k) => (k === qi ? (answer ?? a) : a)) });
+  return (
+    <div className="space-y-2 rounded-lg border border-default p-2" aria-label={`Quiz ${n} questions`}>
+      {step.keyMissing && <p className="text-[11px] text-secondary">This quiz&apos;s answers didn&apos;t save. Mark the right choice of each question and save again.</p>}
+      <label className="flex items-center gap-1.5 text-[11px] text-muted">
+        Pass at
+        <input type="number" min={50} max={100} step={1} aria-label={`Quiz ${n} pass mark`} value={quiz.pass} onChange={(e) => onChange({ quiz: { ...quiz, pass: Math.round(Number(e.target.value) || 0) } })} className="w-16 rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
+        % right
+      </label>
+      {(quiz.pass < 50 || quiz.pass > 100) && <p className="text-[11px] text-secondary">The pass mark must be from 50 to 100.</p>}
+      <ol className="space-y-2">
+        {quiz.questions.map((q, qi) => (
+          <li key={qi} className="space-y-1">
+            <div className="flex items-center gap-1">
+              <input aria-label={`Quiz ${n}, question ${qi + 1}`} placeholder={`Question ${qi + 1}`} value={q.q} maxLength={300} onChange={(e) => setQ(qi, { ...q, q: e.target.value })} className={input} />
+              <button type="button" aria-label={`Remove question ${qi + 1}`} disabled={quiz.questions.length === 1}
+                onClick={() => onChange({ quiz: { ...quiz, questions: quiz.questions.filter((_, k) => k !== qi) }, answers: answers.filter((_, k) => k !== qi) })}
+                className="p-1 text-muted disabled:opacity-30"><Trash2 className="h-3.5 w-3.5" /></button>
+            </div>
+            <div className="space-y-1 pl-3" role="radiogroup" aria-label={`Right answer to question ${qi + 1}`}>
+              {q.choices.map((c, ci) => (
+                <div key={ci} className="flex items-center gap-1.5">
+                  <input type="radio" name={`quiz-${n}-${qi}`} aria-label={`Choice ${ci + 1} is right`} checked={answers[qi] === ci} onChange={() => setQ(qi, q, ci)} />
+                  <input aria-label={`Question ${qi + 1}, choice ${ci + 1}`} placeholder={`Choice ${ci + 1}`} value={c} maxLength={200} onChange={(e) => setQ(qi, { ...q, choices: q.choices.map((x, k) => (k === ci ? e.target.value : x)) })} className={input} />
+                  <button type="button" aria-label={`Remove choice ${ci + 1} of question ${qi + 1}`} disabled={q.choices.length <= 2}
+                    onClick={() => setQ(qi, { ...q, choices: q.choices.filter((_, k) => k !== ci) }, answers[qi] === ci ? -1 : (answers[qi] ?? -1) > ci ? (answers[qi] ?? 0) - 1 : answers[qi])}
+                    className="p-1 text-muted disabled:opacity-30"><Trash2 className="h-3 w-3" /></button>
+                </div>
+              ))}
+              <div className="flex flex-wrap gap-2 text-[11px]">
+                <button type="button" disabled={q.choices.length >= 6} onClick={() => setQ(qi, { ...q, choices: [...q.choices, ""] })} className="text-brand hover:underline disabled:opacity-40">Add choice</button>
+                {(answers[qi] ?? -1) < 0 && <span className="text-secondary">Mark the right choice.</span>}
+                {new Set(q.choices.map((c) => c.trim().toLowerCase())).size !== q.choices.length && q.choices.every((c) => c.trim()) && <span className="text-secondary">Two choices say the same thing.</span>}
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <button type="button" disabled={quiz.questions.length >= 20} onClick={() => onChange({ quiz: { ...quiz, questions: [...quiz.questions, blankQuestion()] }, answers: [...answers, -1] })} className="rounded-lg border border-default px-2 py-1 text-xs text-secondary disabled:opacity-40">
+        Add question
+      </button>
     </div>
   );
 }

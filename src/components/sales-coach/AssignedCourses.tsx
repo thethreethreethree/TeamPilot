@@ -12,7 +12,10 @@ import { clampSeek, listenSecondsLeft } from "@/lib/coach/remote/lessonListen";
  * assigned; a failed read is said.
  */
 type Step = {
-  uid: string; title: string; body: string; done: boolean; kind?: "lesson" | "practice";
+  uid: string; title: string; body: string; done: boolean; kind?: "lesson" | "practice" | "quiz";
+  /** 0473: a quiz's questions (never its answers) and this rep's tries so far. */
+  quiz?: { pass: number; questions: Array<{ q: string; choices: string[] }> } | null;
+  quizResult?: { tries: number; best: number | null; passed: boolean };
   /** Practice steps (0357): the practice to open, and its state in words. */
   practiceAssignmentId?: string | null; practiceState?: string | null;
   /** 0359: a call in the company library, and/or an outside page. */
@@ -63,6 +66,20 @@ export function AssignedCourses() {
   if (!items || items.length === 0) return null;
   const order = [...items.filter((c) => c.state !== "done"), ...items.filter((c) => c.state === "done")];
 
+  // A step just finished (marked done, or a quiz passed): refresh and open the next step not done (§1.5.1).
+  const advance = async (c: Course) => {
+    const list = await load();
+    // The save worked but the refresh didn't (review 2026-11-26): say that, never "You finished".
+    if (!list) {
+      setMsg("Saved. Couldn't refresh your course — reload the page to see your next step.");
+      return;
+    }
+    const fresh = list.find((x) => x.id === c.id);
+    const next = fresh?.steps?.find((x) => !x.done && !x.retired);
+    setOpenStep(next?.uid ?? null);
+    if (!next && fresh?.state === "done") setMsg(`You finished “${c.title}”.`);
+  };
+
   const markDone = async (c: Course, s: Step) => {
     setBusy(true);
     setMsg(null);
@@ -74,16 +91,7 @@ export function AssignedCourses() {
         if (r.status === 409) await load(); // the course changed: show its current lessons
         return;
       }
-      const list = await load();
-      // The save worked but the refresh didn't (review 2026-11-26): say that, never "You finished".
-      if (!list) {
-        setMsg("Saved. Couldn't refresh your course — reload the page to see your next step.");
-        return;
-      }
-      const fresh = list.find((x) => x.id === c.id);
-      const next = fresh?.steps?.find((x) => !x.done && !x.retired);
-      setOpenStep(next?.uid ?? null);
-      if (!next && fresh?.state === "done") setMsg(`You finished “${c.title}”.`);
+      await advance(c);
     } catch {
       setMsg("Couldn't reach the server.");
     } finally {
@@ -161,7 +169,10 @@ export function AssignedCourses() {
                               )}
                             </p>
                           )}
-                          {s.kind !== "practice" && !s.done && !s.mustWatch && (
+                          {s.kind === "quiz" && s.quiz && (
+                            <QuizTake key={s.uid} assignmentId={c.id} step={s} onPassed={() => void advance(c)} onChanged={() => void load()} />
+                          )}
+                          {s.kind !== "practice" && s.kind !== "quiz" && !s.done && !s.mustWatch && (
                             <button type="button" disabled={busy} onClick={() => void markDone(c, s)} className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-60">
                               {busy ? "Saving…" : "Mark done"}
                             </button>
@@ -299,6 +310,85 @@ export function MustListen({ assignmentId, stepUid, busy, onDone }: { assignment
       <button type="button" disabled={busy || !finished || (left ?? 1) > 0} onClick={onDone} className="rounded-lg bg-ember-400 px-3 py-1 font-semibold text-ink-950 disabled:opacity-60">
         {busy ? "Saving…" : "Mark done"}
       </button>
+    </div>
+  );
+}
+
+type Graded = { correct: number; total: number; passed: boolean; right: boolean[]; pass: number };
+
+/**
+ * A quiz step (0473; Gong C-ENAB-22): one choice per question, then Check answers. The server grades it — this screen
+ * never has the answers — and keeps every try. A pass finishes the step and opens the next one; a miss says the score,
+ * which questions were wrong (not what the right choice was), and offers another try.
+ */
+export function QuizTake({ assignmentId, step, onPassed, onChanged }: { assignmentId: string; step: Step; onPassed: () => void; onChanged: () => void }) {
+  const quiz = step.quiz!;
+  const [picked, setPicked] = useState<Array<number | null>>(() => quiz.questions.map(() => null));
+  const [graded, setGraded] = useState<Graded | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const r = step.quizResult;
+  const submit = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch("/api/coach/remote/course-assignments/quiz", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignmentId, stepUid: step.uid, answers: picked }) });
+      const j = (await res.json().catch(() => ({}))) as Partial<Graded> & { error?: string };
+      if (!res.ok) {
+        setErr(j.error ?? "Couldn't check your answers — try again.");
+        if (res.status === 409) onChanged();
+        return;
+      }
+      setGraded(j as Graded);
+      if (j.passed) onPassed();
+      else onChanged();
+    } catch {
+      setErr("Couldn't reach the server.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2 text-xs" aria-label="Quiz">
+      <p className="text-secondary">
+        {quiz.questions.length} question{quiz.questions.length === 1 ? "" : "s"} · pass at {quiz.pass}%
+        {r && r.tries > 0 ? ` · ${r.tries} tr${r.tries === 1 ? "y" : "ies"}, best ${r.best}%${r.passed ? " — passed" : ""}` : ""}
+      </p>
+      {step.done && !graded ? (
+        <p className="font-semibold text-primary">Passed. You can take it again any time to practise; it stays done.</p>
+      ) : null}
+      <ol className="space-y-2">
+        {quiz.questions.map((q, qi) => {
+          const wrong = graded && !graded.passed && graded.right[qi] === false;
+          return (
+            <li key={qi}>
+              <fieldset className={`space-y-1 rounded-lg border p-2 ${wrong ? "border-strong" : "border-default"}`}>
+                <legend className="px-1 font-semibold text-primary">{qi + 1}. {q.q}</legend>
+                {q.choices.map((ch, ci) => (
+                  <label key={ci} className="flex items-center gap-1.5 text-primary">
+                    <input type="radio" name={`${step.uid}-${qi}`} checked={picked[qi] === ci} disabled={busy || graded?.passed === true}
+                      onChange={() => { setPicked(picked.map((p, k) => (k === qi ? ci : p))); if (graded && !graded.passed) setGraded({ ...graded, right: graded.right.map((x, k) => (k === qi ? true : x)) }); }} />
+                    {ch}
+                  </label>
+                ))}
+                {wrong && <p className="text-secondary">Not right — have another look.</p>}
+              </fieldset>
+            </li>
+          );
+        })}
+      </ol>
+      {graded && (
+        <p role="status" className={graded.passed ? "font-semibold text-primary" : "text-secondary"}>
+          {graded.correct} of {graded.total} right ({Math.round((graded.correct * 100) / graded.total)}%).{" "}
+          {graded.passed ? "Passed." : `You need ${graded.pass}% to pass — change your answers and check again.`}
+        </p>
+      )}
+      {err && <p role="alert" className="text-secondary">{err}</p>}
+      {!graded?.passed && (
+        <button type="button" disabled={busy || picked.some((p) => p === null)} onClick={() => void submit()} className="rounded-lg bg-ember-400 px-3 py-1 font-semibold text-ink-950 disabled:opacity-60">
+          {busy ? "Checking…" : "Check answers"}
+        </button>
+      )}
     </div>
   );
 }
