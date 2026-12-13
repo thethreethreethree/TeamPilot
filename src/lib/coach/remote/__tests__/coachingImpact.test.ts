@@ -56,3 +56,17 @@ describe("practice and win rate", () => {
     expect(out).toEqual([{ scenarioId: "s", reps: 1, before: { won: 0, lost: 1, rate: null }, after: { won: 2, lost: 0, rate: null } }]);
   });
 });
+
+describe("coached months inside the window (review 2026-12-14)", () => {
+  it("a plan that began before the window counts only its months inside it; one that ended before counts none", () => {
+    const m = coachedMonths({
+      plans: [{ repId: "a", createdAt: "2025-04-10T00:00:00Z", endedAt: null }, { repId: "b", createdAt: "2025-01-01T00:00:00Z", endedAt: "2025-02-01T00:00:00Z" }],
+      coachedMarks: [],
+      now: "2026-12-14T00:00:00Z",
+      since: "2025-12-14T00:00:00Z",
+    });
+    expect(m.get("a")!.size).toBe(13);
+    expect([...m.get("a")!][0]).toBe("2025-12");
+    expect(m.has("b")).toBe(false);
+  });
+});

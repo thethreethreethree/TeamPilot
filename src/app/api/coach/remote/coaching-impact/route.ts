@@ -72,6 +72,7 @@ export async function GET(req: NextRequest) {
     plans: planRows.map((p) => ({ repId: String(p.rep_id), createdAt: String(p.created_at), endedAt: endOf.get(String(p.id)) ?? null })),
     coachedMarks: marks.flatMap((x) => { const rep = repOfPattern.get(String(x.pattern_id)); return rep ? [{ repId: rep, at: String(x.created_at) }] : []; }),
     now: new Date().toISOString(),
+    since,
   });
   const impact = coachingImpact(closed, coached);
   const ids = impact.reps.map((r) => r.repId);

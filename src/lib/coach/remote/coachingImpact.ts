@@ -35,15 +35,24 @@ export function monthsBetween(startIso: string, endIso: string): string[] {
   return out;
 }
 
-/** The months each rep was coached: plans span created → ended (or now); a coached mark is its own month. */
+/**
+ * The months each rep was coached: plans span created → ended (or now); a coached mark is its own month. `since`
+ * clips a plan to the window the deals come from, so "months coached" counts only months on screen (review 2026-12-14:
+ * a plan open 20 months read "20" beside a one-year window).
+ */
 export function coachedMonths(args: {
   plans: Array<{ repId: string; createdAt: string; endedAt: string | null }>;
   coachedMarks: Array<{ repId: string; at: string }>;
   now: string;
+  since?: string;
 }): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   const add = (rep: string, ms: string[]) => { const s = out.get(rep) ?? new Set<string>(); for (const m of ms) s.add(m); out.set(rep, s); };
-  for (const p of args.plans) add(p.repId, monthsBetween(p.createdAt, p.endedAt ?? args.now));
+  for (const p of args.plans) {
+    const end = p.endedAt ?? args.now;
+    if (args.since && end < args.since) continue;
+    add(p.repId, monthsBetween(args.since && p.createdAt < args.since ? args.since : p.createdAt, end));
+  }
   for (const c of args.coachedMarks) add(c.repId, [month(c.at)]);
   return out;
 }

@@ -799,6 +799,15 @@ export function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
       })
       .catch(() => setErr("Couldn't load the playbook."));
   }, []);
+  // "Write your own" starts from the chosen type's own custom playbook, else the default's, else blank — so editing a
+  // renewal playbook never starts from (and saves over it with) the default's elements.
+  const pickType = (t: DealType | "") => {
+    setForType(t);
+    const own = t ? byType[t] ?? null : fallback ?? null;
+    const base = own?.key === "custom" ? own : fallback?.key === "custom" ? fallback : null;
+    setCustom(base ? base.elements : [{ letter: "", name: "", question: "" }]);
+    setCustomName(base ? base.name : "Our playbook");
+  };
   const save = async (body: Record<string, unknown>) => {
     setBusy(true);
     setErr(null);
@@ -818,7 +827,7 @@ export function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
     <div className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-semibold text-primary">Your company&apos;s deal playbook</p>
-        <select value={forType} onChange={(e) => setForType(e.currentTarget.value as DealType | "")} aria-label="Playbook for" className={field}>
+        <select value={forType} onChange={(e) => pickType(e.currentTarget.value as DealType | "")} aria-label="Playbook for" className={field}>
           <option value="">for every deal (the default)</option>
           {DEAL_TYPES.map((t) => <option key={t} value={t}>for {DEAL_TYPE_WORD[t]} deals</option>)}
         </select>

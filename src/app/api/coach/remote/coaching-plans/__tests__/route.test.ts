@@ -48,7 +48,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (t: string) => {
-      const b = chain(() => t === "profiles" ? { data: [{ id: REP, full_name: "Ana" }, { id: "m1", full_name: "Mo" }], error: null }
+      const b = chain((f) => t === "profiles" ? { data: [{ id: REP, full_name: "Ana" }, { id: "m1", full_name: "Mo" }].filter((p) => !f.id || (Array.isArray(f.id) ? f.id.includes(p.id) : p.id === f.id)), error: null }
         : t === "coaching_plans" ? { data: st.repPlans, error: null } : t === "coaching_plan_ends" ? { data: [], error: null } : { data: [], error: null });
       b.insert = (row: Record<string, unknown>) => {
         st.inserts.push({ table: t, row });
@@ -83,7 +83,7 @@ describe("coaching plans route", () => {
     expect(r.status).toBe(200);
     expect(st.inserts).toEqual([
       { table: "coaching_plans", row: { company_id: "co1", rep_id: REP, author_id: "m1", goal: "Ask for the sale", element_id: "intro.who", due_on: due } },
-      { table: "manager_notifications", row: { company_id: "co1", recipient_id: REP, agent_id: "m1", session_id: null, type: "coaching_plan_set", payload: { plan_id: "new", goal: "Ask for the sale" } } },
+      { table: "manager_notifications", row: { company_id: "co1", recipient_id: REP, agent_id: "m1", session_id: null, type: "coaching_plan_set", payload: { plan_id: "new", goal: "Ask for the sale", agent_name: "Mo" } } },
     ]);
   });
   it("POST: a long goal is cut on the rep's bell, kept whole on the plan", async () => {
@@ -117,5 +117,10 @@ describe("coaching plans route", () => {
     expect((await post({ end: PLAN })).status).toBe(409);
     st.plans = [];
     expect((await post({ end: PLAN })).status).toBe(404);
+  });
+  it("POST end: a coached manager can read their own plan but can't end it (403)", async () => {
+    st.plans = [{ id: PLAN, rep_id: "m1" }];
+    expect((await post({ end: PLAN })).status).toBe(403);
+    expect(st.inserts).toEqual([]);
   });
 });

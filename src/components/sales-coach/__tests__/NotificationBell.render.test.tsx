@@ -641,7 +641,14 @@ describe("a coaching plan set for you (0510, C-ENAB-40)", () => {
     respond([{ id: "x-plan", agent_id: "rep1", session_id: null, type: "coaching_plan_set", payload: { plan_id: "p1", goal: "Ask for the sale" }, created_at: new Date().toISOString(), read_at: null }]);
     render(<NotificationBell />);
     await openBell();
-    expect(await screen.findByText(/set you a coaching plan: “Ask for the sale” — open Training to see it/)).toBeTruthy();
+    // No name in the payload reads "Your manager", never the rep fallback "A rep" (review 2026-12-14).
+    expect(await screen.findByText(/^Your manager set you a coaching plan: “Ask for the sale” — open Training to see it/)).toBeTruthy();
     expect((await screen.findByRole("link")).getAttribute("href")).toBe("/dashboard/remote-sales/training");
+  });
+  it("names the manager when the notice carries their name", async () => {
+    respond([{ id: "x-plan2", agent_id: "m1", session_id: null, type: "coaching_plan_set", payload: { plan_id: "p2", goal: "Ask for the sale", agent_name: "Mo Diaz" }, created_at: new Date().toISOString(), read_at: null }]);
+    render(<NotificationBell />);
+    await openBell();
+    expect(await screen.findByText(/^Mo Diaz set you a coaching plan/)).toBeTruthy();
   });
 });

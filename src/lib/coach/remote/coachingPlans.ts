@@ -32,11 +32,15 @@ export function planProgress(before: string[], since: string[]): Progress {
   return { before: b, since: s, trend };
 }
 
-/** YYYY-MM-DD, a real day, not before today (UTC) and within a year. */
+/**
+ * YYYY-MM-DD, a real day, not before today and within a year. "Today" is the manager's own day, which the server
+ * doesn't know: every place on Earth is within a day of UTC, so yesterday (UTC) is allowed too — a manager in the
+ * Americas picking their today after 00:00 UTC is not refused (review 2026-12-14).
+ */
 export function validDueOn(v: unknown, now = Date.now()): v is string {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const t = Date.parse(`${v}T00:00:00Z`);
   if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== v) return false;
   const today = Date.parse(new Date(now).toISOString().slice(0, 10) + "T00:00:00Z");
-  return t >= today && t <= today + 366 * 86_400_000;
+  return t >= today - 86_400_000 && t <= today + 366 * 86_400_000;
 }

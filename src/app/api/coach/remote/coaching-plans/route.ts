@@ -119,9 +119,12 @@ export async function POST(req: NextRequest) {
   if ("end" in body) {
     if (typeof body.end !== "string" || !UUID.test(body.end)) return NextResponse.json({ error: "Which plan?" }, { status: 400 });
     const db = (callerScopedDb(req) ?? (await createClient())) as Db;
-    const { data: plan, error } = await db.from("coaching_plans").select("id").eq("company_id", mgr.companyId).eq("id", body.end).maybeSingle();
+    const { data: plan, error } = await db.from("coaching_plans").select("id, rep_id").eq("company_id", mgr.companyId).eq("id", body.end).maybeSingle();
     if (error) return NextResponse.json({ error: "Couldn't read that plan." }, { status: 500 });
     if (!plan) return NextResponse.json({ error: "Plan not found." }, { status: 404 });
+    // A manager who is coached can READ their own plan (0509: the rep reads theirs) but never end it: the plan is their
+    // coach's to close, as it was their coach's to set (review 2026-12-14).
+    if (String((plan as { rep_id: string }).rep_id) === mgr.userId) return NextResponse.json({ error: "Your own plan is ended by the manager who set it." }, { status: 403 });
     const { error: iErr } = await admin.from("coaching_plan_ends").insert({ company_id: mgr.companyId, plan_id: body.end, ended_by: mgr.userId });
     if (iErr?.code === "23505") return NextResponse.json({ error: "That plan was already ended." }, { status: 409 });
     if (iErr) {
@@ -164,9 +167,12 @@ export async function POST(req: NextRequest) {
   }
   const planId = (made as { id: string }).id;
   // 0510: the rep is told on their bell. The plan is saved either way; a failed notice is logged, not a failed plan.
+  // The bell names the sender from payload.agent_name (review 2026-12-14: without it the rep read "A rep set you…").
+  const { data: me } = await admin.from("profiles").select("full_name").eq("company_id", mgr.companyId).eq("id", mgr.userId).maybeSingle();
+  const myName = ((me as { full_name?: string | null } | null)?.full_name ?? "").trim() || null;
   const { error: nErr } = await admin.from("manager_notifications").insert({
     company_id: mgr.companyId, recipient_id: body.repId, agent_id: mgr.userId, session_id: null, type: "coaching_plan_set",
-    payload: { plan_id: planId, goal: goal.length > NOTICE_GOAL ? `${goal.slice(0, NOTICE_GOAL - 1)}…` : goal },
+    payload: { plan_id: planId, goal: goal.length > NOTICE_GOAL ? `${goal.slice(0, NOTICE_GOAL - 1)}…` : goal, ...(myName ? { agent_name: myName } : {}) },
   });
   if (nErr) console.error(`[coaching-plans] notice failed company=${mgr.companyId}: ${nErr.message}`);
   return NextResponse.json({ ok: true, id: planId });

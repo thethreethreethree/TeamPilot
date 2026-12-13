@@ -269,7 +269,8 @@ function text(n: Notif): string {
   if (n.type === "strong_session") return `${who} ran a strong session — ${n.payload.total ?? ""} points`;
   // 0495 (C-ENAB-14): a session scored in the rubric's lowest band.
   // 0510 (C-ENAB-40): a manager set this rep a coaching plan.
-  if (n.type === "coaching_plan_set") return `${who} set you a coaching plan${n.payload.goal ? `: “${n.payload.goal}”` : ""} — open Training to see it`;
+  // A manager sets the plan, so a missing name reads "Your manager", never the rep fallback (review 2026-12-14).
+  if (n.type === "coaching_plan_set") return `${n.payload.agent_name || "Your manager"} set you a coaching plan${n.payload.goal ? `: “${n.payload.goal}”` : ""} — open Training to see it`;
   if (n.type === "session_needs_coaching") return `${who} had a session that needs coaching — ${n.payload.total ?? ""} points`;
   if (n.type === "deal_closed") {
     const v = n.payload.deal_value;

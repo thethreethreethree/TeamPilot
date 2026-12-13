@@ -25,7 +25,9 @@ describe("coaching plan progress", () => {
     const now = Date.parse("2026-12-14T12:00:00Z");
     expect(validDueOn("2026-12-14", now)).toBe(true);
     expect(validDueOn("2027-06-01", now)).toBe(true);
-    expect(validDueOn("2026-12-13", now)).toBe(false);
+    // The manager's own today may be UTC's yesterday (the Americas after 00:00 UTC); two days back never is.
+    expect(validDueOn("2026-12-13", now)).toBe(true);
+    expect(validDueOn("2026-12-12", now)).toBe(false);
     expect(validDueOn("2028-01-01", now)).toBe(false);
     expect(validDueOn("2026-02-30", now)).toBe(false);
     expect(validDueOn("tomorrow", now)).toBe(false);

@@ -64,4 +64,16 @@ describe("PlaybookPicker by deal type", () => {
     fireEvent.click(screen.getByText(/Use the default \(BANT\) for .* deals/));
     await waitFor(() => expect(posts).toEqual([{ key: "default", dealType: "renewal" }]));
   });
+  it("writing your own for a type starts from that type's own custom playbook, not the default's", async () => {
+    const custom = { key: "custom", name: "Renewal check", elements: [{ letter: "R", name: "Renewal date", question: "When?" }] };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ...GET, playbook: { key: "custom", name: "Ours", elements: el }, byType: { renewal: custom } }))));
+    render(<PlaybookPicker onSaved={() => {}} />);
+    await screen.findByText(/Now: Ours/);
+    expect((screen.getByLabelText("Playbook name") as HTMLInputElement).value).toBe("Ours");
+    fireEvent.change(screen.getByLabelText("Playbook for"), { target: { value: "renewal" } });
+    expect((screen.getByLabelText("Playbook name") as HTMLInputElement).value).toBe("Renewal check");
+    expect((screen.getByLabelText("Element 1 name") as HTMLInputElement).value).toBe("Renewal date");
+    fireEvent.change(screen.getByLabelText("Playbook for"), { target: { value: "" } });
+    expect((screen.getByLabelText("Playbook name") as HTMLInputElement).value).toBe("Ours");
+  });
 });
