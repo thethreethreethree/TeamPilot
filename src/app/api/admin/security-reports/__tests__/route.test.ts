@@ -4,12 +4,14 @@ import { NextResponse } from "next/server";
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/crm/vendorAuth", () => ({ requireVendorAdmin: vi.fn() }));
 type Res = { data: unknown; error: unknown };
-const st = vi.hoisted(() => ({ reads: {} as Record<string, Res>, inserted: [] as unknown[], insertErr: null as unknown }));
+const st = vi.hoisted(() => ({ reads: {} as Record<string, Res>, inserted: [] as unknown[], insertErr: null as unknown, ins: [] as unknown[] }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (t: string) => {
       const b: Record<string, unknown> = {};
       for (const m of ["select", "order", "limit", "eq"]) b[m] = () => b;
+      b.in = (_c: string, v: unknown) => (st.ins.push(v), b);
+      b.range = async (from: number) => (from > 0 ? { data: [], error: null } : st.reads[t]);
       b.maybeSingle = async () => st.reads[t];
       b.then = (r: (v: unknown) => unknown) => r(st.reads[t]);
       b.insert = async (row: unknown) => (st.inserted.push(row), { error: st.insertErr });
@@ -30,6 +32,7 @@ beforeEach(() => {
   };
   st.inserted = [];
   st.insertErr = null;
+  st.ins = [];
 });
 
 describe("security reports inbox", () => {
@@ -40,6 +43,14 @@ describe("security reports inbox", () => {
   });
   it("lists reports, 'received' until someone acts", async () => {
     expect(await (await GET()).json()).toMatchObject({ reports: [{ reference: "ABCDEF12", status: "received" }] });
+  });
+  it("reads the listed reports' own events, every page, and shows the latest status (review 2026-12-14)", async () => {
+    st.reads.security_report_events = { data: [
+      { id: 2, report_id: "abcdef12-x", status: "fixed", note: "patched", created_at: "2026-11-25T00:00:00Z" },
+      { id: 1, report_id: "abcdef12-x", status: "triaged", note: null, created_at: "2026-11-24T00:00:00Z" },
+    ], error: null };
+    expect(await (await GET()).json()).toMatchObject({ reports: [{ status: "fixed", note: "patched" }] });
+    expect(st.ins).toEqual([["abcdef12-x"]]);
   });
   it("a failed read is a 500, not an empty inbox", async () => {
     st.reads.security_report_events = { data: null, error: { message: "x" } };

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireVendorAdmin } from "@/lib/crm/vendorAuth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { currentStatus, REPORT_STATUSES, type ReportStatus } from "@/lib/security/report";
 
 /**
@@ -17,16 +18,28 @@ export async function GET() {
   const gate = await requireVendorAdmin();
   if (gate instanceof NextResponse) return gate;
   const admin = createAdminClient();
-  const [reports, events] = await Promise.all([
-    admin.from("security_reports").select("id, summary, details, affected, reporter_name, reporter_contact, received_at").order("received_at", { ascending: false }).limit(500),
-    admin.from("security_report_events").select("report_id, status, note, created_at").order("id", { ascending: true }).limit(1000),
-  ]);
+  const reports = await admin.from("security_reports").select("id, summary, details, affected, reporter_name, reporter_contact, received_at").order("received_at", { ascending: false }).limit(500);
   if (reports.error && MISSING.has(String(reports.error.code))) return NextResponse.json({ reports: [], notReady: "Waiting on database migration 0312." });
-  if (reports.error || events.error) {
-    console.error(`[security-reports] read failed: ${reports.error?.message ?? events.error?.message}`);
+  if (reports.error) {
+    console.error(`[security-reports] read failed: ${reports.error.message}`);
     return NextResponse.json({ error: "Couldn't load the security reports." }, { status: 500 });
   }
-  const st = currentStatus((events.data ?? []) as Array<{ report_id: string; status: string; note: string | null; created_at: string }>);
+  // Every status event of the reports listed, paged (review 2026-12-14): one read of the first 1000 events overall, oldest
+  // first, dropped the newest once the table grew past that — and a report showed an older status, or "received".
+  type Ev = { report_id: string; status: string; note: string | null; created_at: string; id: number };
+  let events: Ev[];
+  try {
+    events = await fetchAllPagedIn<Ev>(
+      ((reports.data ?? []) as Array<{ id: string }>).map((r) => r.id),
+      (chunk, from, to) => admin.from("security_report_events").select("id, report_id, status, note, created_at").in("report_id", chunk).order("id", { ascending: true }).range(from, to),
+      { label: "security report events" },
+    );
+  } catch (e) {
+    console.error(`[security-reports] events read failed: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't load the security reports." }, { status: 500 });
+  }
+  // Replayed in id order across chunks (each chunk is ordered; the merge must be too).
+  const st = currentStatus(events.sort((a, b) => a.id - b.id));
   type Row = { id: string; summary: string; details: string; affected: string | null; reporter_name: string | null; reporter_contact: string | null; received_at: string };
   return NextResponse.json({
     reports: ((reports.data ?? []) as Row[]).map((r) => {
