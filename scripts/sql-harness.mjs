@@ -1441,6 +1441,17 @@ async function run() {
     })
   );
 
+  // ── CLAIM — the "fill AI fields" agent action (0471) ────────────────────────────────────────────────────────
+  results.push(
+    await claim(c, "0471: agents take a fields action; 0469's shapes stay valid; an unknown action is still refused", async () => {
+      const ok = async (t, a) => (await c.query(`select rss_valid_agent($1::jsonb, $2::jsonb) v`, [JSON.stringify(t), JSON.stringify(a)])).rows[0].v;
+      must(await ok({ kind: "call_linked" }, [{ kind: "fields" }]), "the fields action was refused");
+      must(await ok({ kind: "contact_added", when: { min_amount: 5 } }, [{ kind: "fields" }, { kind: "set_category", category: "commit", reason: "other" }]), "a 0469 shape with the fields action was refused");
+      must(await ok({ kind: "deal_stage", label: "Proposal" }, [{ kind: "brief" }]), "a shape valid before 0471 was refused");
+      must(!(await ok({ kind: "call_linked" }, [{ kind: "fill_everything" }])), "an unknown action was accepted");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

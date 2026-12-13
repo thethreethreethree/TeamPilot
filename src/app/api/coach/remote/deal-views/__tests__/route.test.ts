@@ -95,3 +95,12 @@ describe("0452: a saved view's stage follows a rename", () => {
     expect(withStageNow({ stage: "Proposal" }, null)).toEqual({ stage: "Proposal" });
   });
 });
+
+describe("saved views with an AI field (0470)", () => {
+  it("a field and a key are saved; a key with a customer's words is refused", async () => {
+    expect((await post({ name: "No budget", filters: { status: "open", aiField: { id: "budget", value: "no" } } })).status).toBe(200);
+    expect((await post({ name: "Big", filters: { aiField: { id: "size", value: "c:large" } } })).status).toBe(200);
+    expect((await post({ name: "Words", filters: { aiField: { id: "pain", value: "Orders get lost" } } })).status).toBe(400);
+    expect((await post({ name: "Bad id", filters: { aiField: { id: "Bad Id", value: "(set)" } } })).status).toBe(400);
+  });
+});

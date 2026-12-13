@@ -207,3 +207,33 @@ export function parseFields(raw: string, fields: AiField[], calls: CallLines[]):
 export function sameValue(a: FieldValue | null, b: FieldValue | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
+
+// ── The Board ──────────────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * One deal's field on the Board: the value shown (a person's, else the AI's answer, marked fromAi) and the key a filter
+ * matches on. The key never carries a customer's words: a yes/no is "yes"/"no", a choice is "c:" + the company's own
+ * choice, anything else is "(set)" — so a saved view stores no text from a call.
+ */
+export type BoardCell = { word: string; key: string; fromAi: boolean; validated: boolean };
+export const FILTER_KEY = /^(\(set\)|\(none\)|yes|no|c:.{1,40})$/;
+
+export function boardCell(f: AiField, v: FieldView): BoardCell | null {
+  const shown = v.value ?? v.ai?.value ?? null;
+  if (!shown) return null;
+  const key = "yes" in shown ? (shown.yes ? "yes" : "no") : "choice" in shown ? `c:${shown.choice.toLowerCase()}` : "(set)";
+  const word = valueWord(shown);
+  return { word: word.length > 60 ? `${word.slice(0, 59)}…` : word, key, fromAi: !v.value, validated: v.state === "validated" };
+}
+
+/** Whether a deal's cell matches a filter key: "(none)" = no value, "(set)" = any value, else the key itself. */
+export function aiFieldMatches(cell: BoardCell | undefined, want: string): boolean {
+  if (want === "(none)") return !cell;
+  if (want === "(set)") return !!cell;
+  return cell?.key === want;
+}
+
+/** The filter's choices for a field, in words. */
+export function filterChoices(f: AiField): Array<{ key: string; word: string }> {
+  const base = f.type === "yes_no" ? [{ key: "yes", word: "Yes" }, { key: "no", word: "No" }] : f.type === "choice" ? (f.options ?? []).map((o) => ({ key: `c:${o.toLowerCase()}`, word: o })) : [];
+  return [{ key: "(set)", word: "Has a value" }, ...base, { key: "(none)", word: "No value" }];
+}

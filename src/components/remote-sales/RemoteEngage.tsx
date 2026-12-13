@@ -651,7 +651,7 @@ function Analytics() {
   );
 }
 
-type AgentAction = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole } | { kind: "set_category"; category: DealCategory; reason: CategoryReason };
+type AgentAction = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "fields" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole } | { kind: "set_category"; category: DealCategory; reason: CategoryReason };
 type ContactRole = "decision_maker" | "champion" | "user";
 const ROLE_WORD: Record<ContactRole, string> = { decision_maker: "decision maker", champion: "champion", user: "user" };
 type AgentWhen = { min_amount?: number; reps?: string[] };
@@ -664,7 +664,7 @@ const whenWords = (w: AgentWhen | undefined, nameOf: (id: string) => string) => 
 };
 type AgentRow = { id: string; name: string; trigger: AgentTrigger; actions: AgentAction[]; enabled: boolean; trigger_stage_label_now?: string | null };
 type RunRow = { id: number; agent_id: string; prospect_id: string | null; test: boolean; ok: boolean; skipped: string | null; results: Array<{ kind: string; ok: boolean; detail: string }>; created_at: string };
-const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal brief" : a.kind === "playbook" ? "read the playbook from the deal's calls" : a.kind === "notify" ? (a.to === "rep" ? "notify the deal's rep" : "notify me") : a.kind === "todo" ? `add the to-do “${a.title}”${a.due_days ? ` due in ${a.due_days} days` : ""}` : a.kind === "add_to_flow" ? `add the deal's ${a.role ? `${ROLE_WORD[a.role]} ` : ""}contacts to a flow` : a.kind === "set_category" ? `put the deal in “${CATEGORY_WORD[a.category]}” (${REASON_WORD[a.reason].toLowerCase()})` : "send an agent.ran webhook");
+const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal brief" : a.kind === "playbook" ? "read the playbook from the deal's calls" : a.kind === "fields" ? "fill the AI fields from the deal's calls" : a.kind === "notify" ? (a.to === "rep" ? "notify the deal's rep" : "notify me") : a.kind === "todo" ? `add the to-do “${a.title}”${a.due_days ? ` due in ${a.due_days} days` : ""}` : a.kind === "add_to_flow" ? `add the deal's ${a.role ? `${ROLE_WORD[a.role]} ` : ""}contacts to a flow` : a.kind === "set_category" ? `put the deal in “${CATEGORY_WORD[a.category]}” (${REASON_WORD[a.reason].toLowerCase()})` : "send an agent.ran webhook");
 
 /**
  * Engage → Agents (plan E5, 0379; Gong M27): when a deal reaches a stage (or is won or lost), do these things in order.
@@ -876,6 +876,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   const [days, setDays] = useState(startTodo?.due_days ?? 2);
   const [webhook, setWebhook] = useState(start ? !!has("webhook") : false);
   const [playbook, setPlaybook] = useState(start ? !!has("playbook") : false);
+  const [fillFields, setFillFields] = useState(start ? !!has("fields") : false);
   const flows = useUsableFlows();
   const startFlow = has("add_to_flow") as Extract<AgentAction, { kind: "add_to_flow" }> | undefined;
   const [flowId, setFlowId] = useState(startFlow?.flow_id ?? "");
@@ -884,6 +885,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   const actions: AgentAction[] = [
     ...(brief ? [{ kind: "brief" } as const] : []),
     ...(playbook ? [{ kind: "playbook" } as const] : []),
+    ...(fillFields ? [{ kind: "fields" } as const] : []),
     ...(notify ? [{ kind: "notify", to: notify } as const] : []),
     ...(todo.trim() ? [{ kind: "todo", title: todo.trim(), due_days: days } as const] : []),
     ...(flowId ? [{ kind: "add_to_flow", flow_id: flowId, ...(flowRole ? { role: flowRole } : {}) } as const] : []),
@@ -986,6 +988,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
       <div className="space-y-1 text-secondary">
         <label className="flex items-center gap-1"><input type="checkbox" checked={brief} onChange={(e) => setBrief(e.currentTarget.checked)} /> Write the deal brief</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={playbook} onChange={(e) => setPlaybook(e.currentTarget.checked)} /> Read the playbook from the deal&apos;s calls (the AI&apos;s evidence for each element; the rep validates it)</label>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={fillFields} onChange={(e) => setFillFields(e.currentTarget.checked)} /> Fill the AI fields from the deal&apos;s calls (each answer cites its lines; never over a value the team set)</label>
         <label className="flex items-center gap-1">
           Notify
           <select value={notify} onChange={(e) => setNotify(e.currentTarget.value as "" | "rep" | "owner")} aria-label="Who to notify" className={field}>

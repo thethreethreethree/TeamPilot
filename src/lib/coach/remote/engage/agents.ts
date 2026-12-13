@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { loadDealCalls } from "../revenue/dealCalls";
 import { writeDealBrief } from "../revenue/dealBriefRun";
 import { reviewPlaybook } from "../revenue/playbookReview";
+import { fillAiFields } from "../revenue/aiFieldsRun";
 import { REVIEW_CALLS, REVIEW_LINES } from "../revenue/playbook";
 import { hiddenFrom } from "../hidePhrases";
 import { webhooksConfigured } from "../webhooks";
@@ -38,7 +39,7 @@ export type Trigger =
 export type When = { min_amount?: number; reps?: string[] };
 export type TriggerWithWhen = Trigger & { when?: When };
 // "playbook" (0392, E12; Gong F27.10): run the AI Deal Reviewer over the deal's calls the owner may hear.
-export type Action = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole }
+export type Action = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "fields" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole }
   // 0469 (C-AI-20): put the deal in a forecast category, with a reason from the fixed list (dealCategory.ts).
   | { kind: "set_category"; category: DealCategory; reason: CategoryReason };
 
@@ -363,7 +364,7 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   const results: ActionResult[] = [];
   for (const act of a.actions) {
     if (test) {
-      results.push({ kind: act.kind, ok: true, detail: act.kind === "brief" ? "Would write the deal brief." : act.kind === "notify" ? `Would notify the ${act.to === "rep" ? "deal's rep" : "agent's owner"}.` : act.kind === "todo" ? `Would add the to-do “${act.title}”.` : act.kind === "playbook" ? "Would read the playbook from the deal's calls." : act.kind === "add_to_flow" ? `Would add the deal's ${act.role ? `${ROLE_WORD[act.role]} ` : ""}contacts to the flow.` : act.kind === "set_category" ? `Would put the deal in ${CATEGORY_WORD[act.category]} (${REASON_WORD[act.reason].toLowerCase()}).` : "Would send an agent.ran webhook." });
+      results.push({ kind: act.kind, ok: true, detail: act.kind === "brief" ? "Would write the deal brief." : act.kind === "notify" ? `Would notify the ${act.to === "rep" ? "deal's rep" : "agent's owner"}.` : act.kind === "todo" ? `Would add the to-do “${act.title}”.` : act.kind === "playbook" ? "Would read the playbook from the deal's calls." : act.kind === "fields" ? "Would fill the AI fields from the deal's calls." : act.kind === "add_to_flow" ? `Would add the deal's ${act.role ? `${ROLE_WORD[act.role]} ` : ""}contacts to the flow.` : act.kind === "set_category" ? `Would put the deal in ${CATEGORY_WORD[act.category]} (${REASON_WORD[act.reason].toLowerCase()}).` : "Would send an agent.ran webhook." });
       continue;
     }
     try {
@@ -397,6 +398,17 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     if (r === "suppressed") return { kind: "brief", ok: true, detail: "The AI is off for this company; no brief written." };
     if (typeof r === "string") return { kind: "brief", ok: false, detail: "The brief couldn't be written." };
     return { kind: "brief", ok: true, detail: r.stored ? "The brief for these calls already existed." : "Wrote the deal brief." };
+  }
+  if (act.kind === "fields") {
+    // 0471: the deal panel's run, over the calls the agent's owner may hear (their hidden calls left out first).
+    const dc = await loadDealCalls(admin, deal.id, { maxCalls: REVIEW_CALLS, maxLines: REVIEW_LINES, exclude: (ids) => hiddenFrom(admin, ids, a.owner_id) });
+    if (dc === "failed") return { kind: "fields", ok: false, detail: "Couldn't read the deal's calls." };
+    if (!dc.calls.length) return { kind: "fields", ok: true, detail: "No call transcripts yet; nothing to read." };
+    const r = await fillAiFields(admin, { companyId: a.company_id, prospectId: deal.id, actorId: a.owner_id, calls: dc.calls });
+    if (r === "no_fields") return { kind: "fields", ok: true, detail: "The company has no AI fields yet; nothing to fill." };
+    if (r === "suppressed") return { kind: "fields", ok: true, detail: "The AI is off for this company; the fields weren't filled." };
+    if (typeof r === "string") return { kind: "fields", ok: false, detail: "The AI fields couldn't be filled." };
+    return { kind: "fields", ok: true, detail: `Filled the AI fields: answers for ${r.found} of ${r.of} field${r.of === 1 ? "" : "s"}.` };
   }
   if (act.kind === "playbook") {
     const dc = await loadDealCalls(admin, deal.id, { maxCalls: REVIEW_CALLS, maxLines: REVIEW_LINES, exclude: (ids) => hiddenFrom(admin, ids, a.owner_id) });

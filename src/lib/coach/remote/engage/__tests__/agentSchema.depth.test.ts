@@ -38,4 +38,7 @@ describe("agent schema depth", () => {
     expect(ActionZ.safeParse({ kind: "set_category", category: "commit", reason: "gut_feel" }).success).toBe(false);
     expect(ActionZ.safeParse({ kind: "set_category", category: "commit" }).success).toBe(false);
   });
+  it("0471: the fields action is its kind alone", () => {
+    expect(ActionZ.parse({ kind: "fields" })).toEqual({ kind: "fields" });
+  });
 });

@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, BookOpen, Bookmark, Plus, Settings2, Sparkles, Trash2, X } from "lucide-react";
 import { AiFieldsEditor } from "@/components/remote-sales/AiFieldsEditor";
+import { filterChoices, type AiField, type BoardCell } from "@/lib/coach/remote/revenue/aiFields";
 import { parseElements, type Element } from "@/lib/coach/remote/revenue/playbook";
 import { BOARD_COLUMNS, BOARD_RECIPES, BOARD_SORTS, COLUMN_WORDS, SORT_WORDS, sameFilters, byStage, filterDeals, rollUp, sortDeals, visibleColumns, type BoardColumn, type BoardDeal, type BoardFilters, type ClosePeriod, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
 import { dealRisk } from "@/lib/coach/remote/dealRisk";
@@ -96,14 +97,38 @@ export function DealBoard({
     void loadViews();
   }, []);
 
+  // 0470 (C-AI-09): the company's AI fields and each deal's values, read once for the board (RLS: the deals you see).
+  // A failed read says so; the board still works without the columns.
+  const [aiFields, setAiFields] = useState<AiField[]>([]);
+  const [aiCells, setAiCells] = useState<Record<string, Record<string, BoardCell>>>({});
+  const [aiFailed, setAiFailed] = useState(false);
+  const loadAiFields = async () => {
+    try {
+      const r = await fetch("/api/coach/remote/ai-fields/board", { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      const j = (await r.json()) as { fields: AiField[] | null; cells: Record<string, Record<string, BoardCell>> };
+      setAiFields(j.fields ?? []);
+      setAiCells(j.cells ?? {});
+      setAiFailed(false);
+    } catch {
+      setAiFailed(true);
+    }
+  };
+  useEffect(() => {
+    void loadAiFields();
+  }, []);
+  const withCells = useMemo(() => (aiFields.length ? deals.map((d) => ({ ...d, aiFields: aiCells[d.id] })) : deals), [deals, aiFields, aiCells]);
+  const aiPicked = f.aiField ? aiFields.find((x) => x.id === f.aiField!.id) : undefined;
+
   const risk0 = useRiskLimits();
   // C-DEAL-03: sorted once here; grouping keeps this order inside each stage.
-  const shown = useMemo(() => sortDeals(filterDeals(deals, f, today, risk0.limits, categories), f.sort), [deals, f, today, risk0.limits, categories]);
+  const shown = useMemo(() => sortDeals(filterDeals(withCells, f, today, risk0.limits, categories), f.sort), [withCells, f, today, risk0.limits, categories]);
   const catOf = (d: BoardDeal) => shownCategory(categories, d.forecastCategory ? { category: d.forecastCategory, label: d.forecastLabel } : null);
   const withPlaybook = deals.some((d) => d.playbook?.length);
-  const shownCols = visibleColumns(f.hide, withPlaybook);
+  const shownCols = visibleColumns(f.hide, withPlaybook, aiFields.length > 0);
   const on = (c: BoardColumn) => shownCols.includes(c);
-  const cols = 1 + shownCols.length;
+  // The AI fields column is one column per field.
+  const cols = 1 + shownCols.length + (on("aiFields") ? aiFields.length - 1 : 0);
   const [pickCols, setPickCols] = useState(false);
   const toggleCol = (c: BoardColumn) =>
     setF((cur) => {
@@ -200,6 +225,21 @@ export function DealBoard({
           )}
           <option value="(none)">No category set</option>
         </select>
+        {/* 0470 (C-AI-09): one AI field and what it holds (yes/no, a choice, has a value, no value — never free text). */}
+        {aiFields.length > 0 && (
+          <>
+            <select aria-label="AI field" value={f.aiField?.id ?? ""} onChange={(e) => { const id = e.currentTarget.value; setF((cur) => ({ ...cur, aiField: id ? { id, value: "(set)" } : undefined })); }} className={field}>
+              <option value="">Any AI field</option>
+              {aiFields.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              {f.aiField && !aiPicked && <option value={f.aiField.id}>(a field no longer on the list)</option>}
+            </select>
+            {f.aiField && aiPicked && (
+              <select aria-label="AI field value" value={f.aiField.value} onChange={(e) => { const value = e.currentTarget.value; setF((cur) => ({ ...cur, aiField: cur.aiField ? { id: cur.aiField.id, value } : undefined })); }} className={field}>
+                {filterChoices(aiPicked).map((c) => <option key={c.key} value={c.key}>{c.word}</option>)}
+              </select>
+            )}
+          </>
+        )}
         {/* Revenue line 15: an amount range; a deal with no amount isn't in any range (the roll-up still counts them). */}
         <input aria-label="Amount at least" inputMode="numeric" value={f.minAmount ?? ""} onChange={(e) => setAmount("minAmount", e.currentTarget.value)} placeholder="Amount from" className={`${field} w-24`} />
         <input aria-label="Amount at most" inputMode="numeric" value={f.maxAmount ?? ""} onChange={(e) => setAmount("maxAmount", e.currentTarget.value)} placeholder="to" className={`${field} w-20`} />
@@ -218,7 +258,7 @@ export function DealBoard({
         <fieldset className="flex flex-wrap items-center gap-3 rounded-xl border border-default bg-surface p-2 text-xs">
           <legend className="sr-only">Columns shown</legend>
           <span className="text-[11px] text-muted">Show:</span>
-          {BOARD_COLUMNS.filter((c) => c !== "playbook" || withPlaybook).map((c) => (
+          {BOARD_COLUMNS.filter((c) => (c !== "playbook" || withPlaybook) && (c !== "aiFields" || aiFields.length > 0)).map((c) => (
             <label key={c} className="inline-flex items-center gap-1 text-secondary">
               <input type="checkbox" checked={!(f.hide ?? []).includes(c)} onChange={() => toggleCol(c)} /> {COLUMN_WORDS[c]}
             </label>
@@ -281,7 +321,8 @@ export function DealBoard({
       </div>
       {msg && <p className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
       {editPlaybook && canEditStages && <PlaybookPicker onSaved={() => { setEditPlaybook(false); onStagesSaved(); }} />}
-      {editAiFields && canEditStages && <AiFieldsEditor onSaved={() => setEditAiFields(false)} />}
+      {editAiFields && canEditStages && <AiFieldsEditor onSaved={() => { setEditAiFields(false); void loadAiFields(); }} />}
+      {aiFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the AI fields; the board is shown without them.</p>}
       {editLimits && canEditStages && <WarningLimitsEditor onSaved={() => { setEditLimits(false); window.location.reload(); }} />}
       {editCategories && canEditStages && <CategoriesEditor categories={categories} onSaved={() => { setEditCategories(false); window.dispatchEvent(new Event(CATEGORIES_CHANGED)); }} />}
       {editStages && canEditStages && <StagesEditor stages={stages} onSaved={() => { setEditStages(false); onStagesSaved(); }} />}
@@ -324,9 +365,13 @@ export function DealBoard({
             <thead>
               <tr className="border-b border-default text-[10px] uppercase tracking-wide text-muted">
                 <th className="px-3 py-2 font-medium">Deal</th>
-                {shownCols.map((c) => (
-                  <th key={c} className={`px-3 py-2 font-medium${c === "amount" || c === "contacts" ? " text-right" : ""}`}>{COLUMN_WORDS[c]}</th>
-                ))}
+                {shownCols.map((c) =>
+                  c === "aiFields" ? (
+                    aiFields.map((x) => <th key={`ai-${x.id}`} title={x.question} className="px-3 py-2 font-medium">{x.name}</th>)
+                  ) : (
+                    <th key={c} className={`px-3 py-2 font-medium${c === "amount" || c === "contacts" ? " text-right" : ""}`}>{COLUMN_WORDS[c]}</th>
+                  ),
+                )}
               </tr>
             </thead>
             {groups.map((g) => {
@@ -377,6 +422,14 @@ export function DealBoard({
                             </span>
                           </td>
                         )}
+                        {on("aiFields") && aiFields.map((x) => {
+                          const cell = d.aiFields?.[x.id];
+                          return (
+                            <td key={`ai-${x.id}`} className="px-3 py-2" title={cell ? `${cell.fromAi ? "From the calls, not yet confirmed" : cell.validated ? "Validated" : "Set by the team"}` : undefined}>
+                              {cell ? <span className={cell.fromAi ? "italic text-secondary" : "text-primary"}>{cell.word}{cell.validated ? " ✓" : ""}</span> : <span className="text-muted">—</span>}
+                            </td>
+                          );
+                        })}
                         {on("todo") && <td className="px-3 py-2 text-secondary">{d.nextTodo?.title ? `${d.nextTodo.title}${d.nextTodo.due ? ` (${short(d.nextTodo.due)})` : ""}` : "—"}</td>}
                       </tr>
                     );

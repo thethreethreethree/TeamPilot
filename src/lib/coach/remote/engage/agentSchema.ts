@@ -40,6 +40,8 @@ export const ActionZ = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("webhook") }),
   // 0392 (E12): read the playbook from the deal's calls (the AI Deal Reviewer).
   z.object({ kind: z.literal("playbook") }),
+  // 0471 (C-AI-09): answer the company's AI fields from the deal's calls, as the deal panel's "Fill from calls".
+  z.object({ kind: z.literal("fields") }),
   // 0432 (E24, F27.4): enrol the deal's contacts (or only those with one role) in a flow, as the deal's rep.
   z.object({ kind: z.literal("add_to_flow"), flow_id: z.string().uuid(), role: z.enum(["decision_maker", "champion", "user"]).optional() }),
   // 0469 (C-AI-20): put the deal in a forecast category, with a reason — the fixed lists (dealCategory.ts, 0412).

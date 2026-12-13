@@ -1,5 +1,6 @@
 import { dealRisk, DEFAULT_RISK_LIMITS, lastContactAt, type RiskLevel, type RiskLimits } from "../dealRisk";
 import { shownCategory, type CategoryDef, type DealCategory } from "./dealCategory";
+import { aiFieldMatches, type BoardCell } from "./aiFields";
 
 /**
  * The deal board (revenue Phase 2; Gong F20.1: filters segment, tabs group with roll-ups, columns show fields, activity,
@@ -34,6 +35,8 @@ export type BoardDeal = {
   forecastCategory?: DealCategory | null;
   /** 0462: the company entry picked with it. */
   forecastLabel?: string | null;
+  /** 0470 (C-AI-09): the deal's AI fields, by field id (aiFields.boardCell); absent = no value. */
+  aiFields?: Record<string, BoardCell>;
 };
 
 export type ClosePeriod = "overdue" | "this_month" | "next_month" | "this_quarter" | "next_quarter" | "none";
@@ -41,15 +44,18 @@ export type ClosePeriod = "overdue" | "this_month" | "next_month" | "this_quarte
  * Revenue line 15 (R15b, Gong F20.1 "columns"): the board's optional columns. The deal's own column is always shown.
  * A tab stores the columns it HIDES, so a tab saved before a column existed still shows that column.
  */
-export const BOARD_COLUMNS = ["account", "amount", "close", "category", "lastCall", "nextCall", "contacts", "risk", "playbook", "todo"] as const;
+export const BOARD_COLUMNS = ["account", "amount", "close", "category", "lastCall", "nextCall", "contacts", "risk", "playbook", "aiFields", "todo"] as const;
 export type BoardColumn = (typeof BOARD_COLUMNS)[number];
 export const COLUMN_WORDS: Record<BoardColumn, string> = {
-  account: "Account", amount: "Amount", close: "Close", category: "Forecast", lastCall: "Last call", nextCall: "Next call", contacts: "Contacts", risk: "Risk", playbook: "Playbook", todo: "To do",
+  account: "Account", amount: "Amount", close: "Close", category: "Forecast", lastCall: "Last call", nextCall: "Next call", contacts: "Contacts", risk: "Risk", playbook: "Playbook", aiFields: "AI fields", todo: "To do",
 };
-/** The columns shown, in board order: every column not hidden; the playbook column only when some deal has a playbook. Pure. */
-export function visibleColumns(hide: readonly string[] | undefined, withPlaybook: boolean): BoardColumn[] {
+/**
+ * The columns shown, in board order: every column not hidden; the playbook column only when some deal has a playbook;
+ * the AI fields (one column per field, drawn by the board) only when the company has set some up. Pure.
+ */
+export function visibleColumns(hide: readonly string[] | undefined, withPlaybook: boolean, withAiFields = false): BoardColumn[] {
   const h = new Set(hide ?? []);
-  return BOARD_COLUMNS.filter((c) => !h.has(c) && (c !== "playbook" || withPlaybook));
+  return BOARD_COLUMNS.filter((c) => !h.has(c) && (c !== "playbook" || withPlaybook) && (c !== "aiFields" || withAiFields));
 }
 
 export type BoardFilters = {
@@ -66,6 +72,8 @@ export type BoardFilters = {
   /** Amount bounds, inclusive (Revenue line 15). With either set, a deal with no amount is left out: unknown isn't in range. */
   minAmount?: number;
   maxAmount?: number;
+  /** 0470 (C-AI-09): one AI field and a filter key (aiFields.FILTER_KEY: never a customer's words). */
+  aiField?: { id: string; value: string };
   q?: string;
   /** R15b: the columns this tab hides (not a filter: no deal is left out because of it). */
   hide?: BoardColumn[];
@@ -145,6 +153,7 @@ export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, to
       if (f.minAmount !== undefined && d.amount < f.minAmount) return false;
       if (f.maxAmount !== undefined && d.amount > f.maxAmount) return false;
     }
+    if (f.aiField && !aiFieldMatches(d.aiFields?.[f.aiField.id], f.aiField.value)) return false;
     if (f.risk) {
       const level = dealRisk(d, today, limits).level;
       if (f.risk === "flagged" ? level === "ok" : level !== f.risk) return false;
