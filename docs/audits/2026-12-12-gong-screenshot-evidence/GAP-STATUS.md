@@ -449,3 +449,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-CI-56 customer-editable topic titles: a manager gives an AI topic label the company title, shown on every call with the AI label beside it, and can restore it | MISSING | BUILT | 0538d5807 |
 | C-DEAL-26 missing-contract alert: deals record how far their contract got; from the first stage that needs one, an open deal with none is flagged on the deal and in its owners bell | MISSING | BUILT | 39e37b63e |
 | C-DEAL-70 hidden detractor flagging: on request the coach reads a deal newest calls, checks the rep guess first, and names customer-side people who pushed back, with cited moments and whether they are on the contact list | MISSING | BUILT | b0c9dc398 |
+| C-CI-110 conversation power dynamics: the call page says who led, from who asked more questions, spoke more and held the longest turn (two of three decide) | MISSING | BUILT | 25838ee3d |
