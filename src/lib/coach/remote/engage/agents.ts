@@ -7,6 +7,7 @@ import { writeDealBrief } from "../revenue/dealBriefRun";
 import { reviewPlaybook } from "../revenue/playbookReview";
 import { fillAiFields } from "../revenue/aiFieldsRun";
 import { REVIEW_CALLS, REVIEW_LINES } from "../revenue/playbook";
+import { basisKey } from "../revenue/dealBrief";
 import { hiddenFrom } from "../hidePhrases";
 import { webhooksConfigured } from "../webhooks";
 import { optedOutContacts } from "./optOut";
@@ -96,7 +97,20 @@ export function stageChanged(before: { status: string; stage_label: string | nul
 }
 
 export type AgentRow = { id: string; company_id: string; owner_id: string; name: string; trigger: TriggerWithWhen; actions: Action[] };
-type ActionResult = { kind: Action["kind"]; ok: boolean; detail: string };
+/** `basis` (fields and playbook): what the AI read — the list's or playbook's id and the calls' versions (C-AI-27). */
+type ActionResult = { kind: Action["kind"]; ok: boolean; detail: string; basis?: string };
+
+/**
+ * C-AI-27 — an agent's incremental run: has THIS agent already read exactly these calls on this deal against this field
+ * list or playbook (its own run log, agent_runs.results)? Then the AI isn't asked again. A failed lookup says no: the
+ * run reads, as before.
+ */
+async function readBefore(admin: SupabaseClient, a: AgentRow, dealId: string, kind: "fields" | "playbook", basis: string): Promise<boolean> {
+  const { data, error } = await admin.from("agent_runs").select("id").eq("company_id", a.company_id).eq("agent_id", a.id).eq("prospect_id", dealId).eq("test", false)
+    .contains("results", [{ kind, ok: true, basis }]).limit(1);
+  return !error && (data?.length ?? 0) > 0;
+}
+const UNCHANGED = "Nothing new on the deal's calls since this agent last read them; the AI wasn't asked again.";
 
 /** Run every enabled agent whose trigger this stage change fires. Never throws: a failure is recorded on the run. */
 export async function runAgentsForStage(admin: SupabaseClient, e: StageEvent): Promise<void> {
@@ -535,22 +549,26 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     const dc = await loadDealCalls(admin, deal.id, { maxCalls: REVIEW_CALLS, maxLines: REVIEW_LINES, exclude: (ids) => hiddenFrom(admin, ids, a.owner_id) });
     if (dc === "failed") return { kind: "fields", ok: false, detail: "Couldn't read the deal's calls." };
     if (!dc.calls.length) return { kind: "fields", ok: true, detail: "No call transcripts yet; nothing to read." };
-    const r = await fillAiFields(admin, { companyId: a.company_id, prospectId: deal.id, actorId: a.owner_id, calls: dc.calls });
+    let basis = "";
+    const r = await fillAiFields(admin, { companyId: a.company_id, prospectId: deal.id, actorId: a.owner_id, calls: dc.calls, unchanged: (id) => readBefore(admin, a, deal.id, "fields", (basis = `${id}|${basisKey(dc.calls)}`)) });
+    if (r === "unchanged") return { kind: "fields", ok: true, detail: UNCHANGED, basis };
     if (r === "no_fields") return { kind: "fields", ok: true, detail: "The company has no AI fields yet; nothing to fill." };
     if (r === "suppressed") return { kind: "fields", ok: true, detail: "The AI is off for this company; the fields weren't filled." };
     if (typeof r === "string") return { kind: "fields", ok: false, detail: "The AI fields couldn't be filled." };
-    return { kind: "fields", ok: true, detail: `Filled the AI fields: answers for ${r.found} of ${r.of} field${r.of === 1 ? "" : "s"}.` };
+    return { kind: "fields", ok: true, detail: `Filled the AI fields: answers for ${r.found} of ${r.of} field${r.of === 1 ? "" : "s"}.`, ...(basis ? { basis } : {}) };
   }
   if (act.kind === "playbook") {
     const dc = await loadDealCalls(admin, deal.id, { maxCalls: REVIEW_CALLS, maxLines: REVIEW_LINES, exclude: (ids) => hiddenFrom(admin, ids, a.owner_id) });
     if (dc === "failed") return { kind: "playbook", ok: false, detail: "Couldn't read the deal's calls." };
     const calls = dc.calls;
     if (!calls.length) return { kind: "playbook", ok: true, detail: "No call transcripts yet; nothing to read." };
-    const r = await reviewPlaybook(admin, { companyId: a.company_id, prospectId: deal.id, actorId: a.owner_id, calls });
+    let basis = "";
+    const r = await reviewPlaybook(admin, { companyId: a.company_id, prospectId: deal.id, actorId: a.owner_id, calls, unchanged: (id) => readBefore(admin, a, deal.id, "playbook", (basis = `${id}|${basisKey(calls)}`)) });
+    if (r === "unchanged") return { kind: "playbook", ok: true, detail: UNCHANGED, basis };
     if (r === "no_playbook") return { kind: "playbook", ok: true, detail: "The company has no playbook yet; nothing to read." };
     if (r === "suppressed") return { kind: "playbook", ok: true, detail: "The AI is off for this company; the playbook wasn't read." };
     if (typeof r === "string") return { kind: "playbook", ok: false, detail: "The playbook couldn't be read." };
-    return { kind: "playbook", ok: true, detail: `Read the playbook: evidence for ${r.found} of ${r.of} element${r.of === 1 ? "" : "s"}.` };
+    return { kind: "playbook", ok: true, detail: `Read the playbook: evidence for ${r.found} of ${r.of} element${r.of === 1 ? "" : "s"}.`, ...(basis ? { basis } : {}) };
   }
   if (act.kind === "notify") {
     const to = act.to === "rep" ? deal.rep_id : a.owner_id;

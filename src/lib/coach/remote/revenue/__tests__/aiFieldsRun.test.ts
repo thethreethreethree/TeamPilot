@@ -30,8 +30,10 @@ const admin = {
 } as never;
 const calls = [{ sessionId: "s1", startedAt: "2026-12-01T10:00:00Z", lines: [{ seq: 1, speaker: "C", text: "We have budget", atMs: 1000 }, { seq: 2, speaker: "C", text: "40 seats", atMs: 2000 }] }];
 const reply = (fields: unknown[]) => ({ text: JSON.stringify({ fields }), suppressed: false });
+const SET = st.set;
 const run = () => fillAiFields(admin, { companyId: "co1", prospectId: "d1", actorId: "u1", calls });
 beforeEach(() => {
+  st.set = SET;
   st.events = [];
   st.failOn = "";
   st.inserts = [];
@@ -41,7 +43,7 @@ beforeEach(() => {
 
 describe("fillAiFields", () => {
   it("stores only answers resting on a cited line, pinned to the company", async () => {
-    expect(await run()).toEqual({ found: 2, of: 3, calls: 1 });
+    expect(await run()).toEqual({ found: 2, of: 3, calls: 1, setId: "1" });
     expect(st.inserts).toEqual([
       { company_id: "co1", prospect_id: "d1", field_id: "budget", field_type: "yes_no", action: "ai_suggest", value: { yes: true }, cites: [{ sessionId: "s1", seq: 1, atMs: 1000 }], actor_id: "u1" },
       { company_id: "co1", prospect_id: "d1", field_id: "seats", field_type: "number", action: "ai_suggest", value: { number: 40 }, cites: [{ sessionId: "s1", seq: 2, atMs: 2000 }], actor_id: "u1" },
@@ -71,5 +73,14 @@ describe("fillAiFields", () => {
     st.set = null;
     expect(await run()).toBe("no_fields");
     expect(st.aiCalls).toBe(0);
+  });
+  it("C-AI-27: when these calls were already read against this list, the AI isn't asked; otherwise it reads", async () => {
+    const asked: string[] = [];
+    expect(await fillAiFields(admin, { companyId: "co1", prospectId: "d1", actorId: "u1", calls, unchanged: async (id) => (asked.push(id), true) })).toBe("unchanged");
+    expect(asked).toEqual(["1"]);
+    expect(st.aiCalls).toBe(0);
+    expect(st.inserts).toEqual([]);
+    expect(await fillAiFields(admin, { companyId: "co1", prospectId: "d1", actorId: "u1", calls, unchanged: async () => false })).toMatchObject({ found: 2 });
+    expect(st.aiCalls).toBe(1);
   });
 });

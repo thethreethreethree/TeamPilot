@@ -13,14 +13,16 @@ import { allowed, DEAL_REVIEW_SYSTEM, parseReview, replayNotes, reviewPrompt, ty
  * store a read only where it cites a real line and the note's state allows one (a person's note is never overwritten).
  * Every read and write is pinned to the company: an agent runs this with the service role.
  */
-export type ReviewResult = { found: number; of: number; calls: number } | "no_playbook" | "suppressed" | "unusable" | "failed";
+export type ReviewResult = { found: number; of: number; calls: number; playbookId: string } | "no_playbook" | "unchanged" | "suppressed" | "unusable" | "failed";
 
-export async function reviewPlaybook(admin: SupabaseClient, args: { companyId: string; prospectId: string; actorId: string; calls: CallLines[] }): Promise<ReviewResult> {
+/** `unchanged`: as fillAiFields' (C-AI-27) — an agent skips the AI when these calls were already read against this playbook. */
+export async function reviewPlaybook(admin: SupabaseClient, args: { companyId: string; prospectId: string; actorId: string; calls: CallLines[]; unchanged?: (playbookId: string) => Promise<boolean> }): Promise<ReviewResult> {
   const { companyId, prospectId, actorId, calls } = args;
   const { data: pb, error: pErr } = await admin.from("deal_playbook_current").select("id, elements").eq("company_id", companyId).maybeSingle();
   if (pErr) return "failed";
   if (!pb) return "no_playbook";
   const elements = pb.elements as Element[];
+  if (args.unchanged && (await args.unchanged(String(pb.id)))) return "unchanged";
   // The whole history (review 2026-11-28: a 1,000-row cap could drop the newest notes, a person's validate among them).
   const { data: ev, error: eErr } = await fetchAllPagedResult<{ id: number; element: number; action: NoteEvent["action"]; note: string | null; ai: NoteEvent["ai"]; actor_id: string; created_at: string }>(
     (f, t) => admin.from("deal_element_notes").select("id, element, action, note, ai, actor_id, created_at").eq("company_id", companyId).eq("prospect_id", prospectId).eq("playbook_id", pb.id).order("id", { ascending: true }).range(f, t),
@@ -42,7 +44,8 @@ export async function reviewPlaybook(admin: SupabaseClient, args: { companyId: s
   if (!reads) return "unusable";
   const rows = reads
     .map((read, element) => ({ read, element }))
-    .filter(({ read, element }) => read.cites.length > 0 && allowed(views[element]!.state, "ai_suggest"))
+    // The same read as the one already standing is not filed again (each run used to add an identical row).
+    .filter(({ read, element }) => read.cites.length > 0 && allowed(views[element]!.state, "ai_suggest") && JSON.stringify(views[element]!.ai) !== JSON.stringify(read))
     .map(({ read, element }) => ({ company_id: companyId, prospect_id: prospectId, playbook_id: pb.id, element, action: "ai_suggest", ai: read, actor_id: actorId }));
   if (rows.length) {
     const { error } = await admin.from("deal_element_notes").insert(rows);
@@ -51,5 +54,5 @@ export async function reviewPlaybook(admin: SupabaseClient, args: { companyId: s
       return "failed";
     }
   }
-  return { found: rows.length, of: elements.length, calls: calls.length };
+  return { found: reads.filter((r) => r.cites.length > 0).length, of: elements.length, calls: calls.length, playbookId: String(pb.id) };
 }

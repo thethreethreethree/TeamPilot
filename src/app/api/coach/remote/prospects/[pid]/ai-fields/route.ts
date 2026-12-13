@@ -122,6 +122,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (fr === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
   if (fr === "unusable") return NextResponse.json({ error: "The AI's answer didn't come back usable — try again." }, { status: 502 });
   if (fr === "no_fields") return NextResponse.json({ error: "Your company hasn't set up AI fields yet." }, { status: 409 });
-  if (fr === "failed") return NextResponse.json({ error: "The fields were read but couldn't be saved — try again." }, { status: 500 });
+  if (fr === "failed" || fr === "unchanged") return NextResponse.json({ error: "The fields were read but couldn't be saved — try again." }, { status: 500 });
   return NextResponse.json({ ok: true, found: fr.found, of: fr.of, calls: fr.calls });
 }
