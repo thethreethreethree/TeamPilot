@@ -1,4 +1,4 @@
-import { dealRisk, DEFAULT_RISK_LIMITS, type RiskLimits, type RiskReason } from "../dealRisk";
+import { dealRisk, DATA_GAPS, DEFAULT_RISK_LIMITS, type RiskLimits, type RiskReason } from "../dealRisk";
 
 /**
  * Deal drivers (revenue Phase 4; Gong F20.11): for each rep, how many open deals they have and the share with each
@@ -32,7 +32,7 @@ function driversOf(open: Array<{ repId: string; reasons: RiskReason[] }>): Drive
   const rows: DriverRow[] = [...byRep.entries()].map(([repId, ds]) => {
     const counts = new Map<RiskReason, number>();
     for (const d of ds) for (const r of new Set(d.reasons)) {
-      if (r === "no_amount") continue; // a data gap, not a warning (dealRisk's own rule)
+      if (DATA_GAPS.has(r)) continue; // a data gap, not a warning (dealRisk's own list)
       counts.set(r, (counts.get(r) ?? 0) + 1);
       seen.add(r);
     }

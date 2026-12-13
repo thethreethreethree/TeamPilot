@@ -1,13 +1,21 @@
 import { describe, it, expect } from "vitest";
-import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, withMovedDates, DEFAULT_RISK_LIMITS } from "../dealRisk";
+import { byQuarter, DATA_GAPS, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, withMovedDates, DEFAULT_RISK_LIMITS } from "../dealRisk";
 
 const TODAY = "2026-11-23";
 const p = (over: Partial<Parameters<typeof dealRisk>[0]> = {}) => ({
   id: "p", name: "Acme", status: "open" as const, amount: 1000, nextCallDate: "2026-11-25",
-  lastCallAt: "2026-11-20T15:00:00Z", createdAt: "2026-11-01T00:00:00Z", nextTodo: null, ...over,
+  lastCallAt: "2026-11-20T15:00:00Z", createdAt: "2026-11-01T00:00:00Z", nextTodo: { due: "2026-12-01" }, ...over,
 });
 
 describe("dealRisk", () => {
+  it("no open to-do (0494, C-DEAL-29): named, but a data gap that never changes the level; not read raises nothing", () => {
+    expect(dealRisk(p({ nextTodo: null }), TODAY)).toEqual({ level: "ok", reasons: ["no_todo"] });
+    expect(dealRisk(p({ nextTodo: null, nextCallDate: null }), TODAY)).toEqual({ level: "watch", reasons: ["no_next_call", "no_todo"] });
+    expect(dealRisk(p({ nextTodo: undefined }), TODAY).reasons).toEqual([]);
+    expect(dealRisk(p({ nextTodo: { due: null } }), TODAY).reasons).toEqual([]);
+    expect(dealRisk(p({ nextTodo: null, status: "won" }), TODAY).reasons).toEqual([]);
+    expect([...DATA_GAPS].sort()).toEqual(["no_amount", "no_todo"]);
+  });
   it("a healthy deal: next call booked, recent call, no overdue to-do", () => {
     expect(dealRisk(p(), TODAY)).toEqual({ level: "ok", reasons: [] });
   });

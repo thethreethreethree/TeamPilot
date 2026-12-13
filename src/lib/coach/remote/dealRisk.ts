@@ -16,7 +16,14 @@ export type RiskReason =
   // 0461 (gap C-DEAL-21; Gong F20.5): a competitor named on one of the deal's calls lately; the close date set before
   // the next booked call (the call would come after the deal was meant to close).
   | "competitor_mentioned" | "close_before_next_call"
-  | "no_amount";
+  | "no_amount"
+  // 0494 (gap C-DEAL-29; Gong "no action items"): an open deal with no open to-do. A data gap like no_amount.
+  | "no_todo";
+/**
+ * Reasons that are gaps in the record, not evidence the deal will slip: shown on the deal, never counted toward its
+ * level. The ONE list every consumer reads (§2.2) — the drivers and Ask skip these by asking this set.
+ */
+export const DATA_GAPS: ReadonlySet<RiskReason> = new Set<RiskReason>(["no_amount", "no_todo"]);
 export type RiskLevel = "at_risk" | "watch" | "ok";
 
 export const QUIET_DAYS = 21;
@@ -68,6 +75,7 @@ export function riskWords(l: RiskLimits = DEFAULT_RISK_LIMITS): Record<RiskReaso
     competitor_mentioned: `A competitor came up on a call in the last ${COMPETITOR_DAYS} days`,
     close_before_next_call: "Close date is before the next booked call",
     no_amount: "No deal amount",
+    no_todo: "No open to-do",
   };
 }
 /** The words at the default limits (callers that don't have a company's). */
@@ -89,6 +97,7 @@ export const RISK_FIX: Record<RiskReason, string> = {
   competitor_mentioned: "Ask what they like about the other option, and show where you differ on what matters to them.",
   close_before_next_call: "Move the close date to after the next call, or bring the call forward.",
   no_amount: "Add the amount so the forecast counts this deal.",
+  no_todo: "Write down the next thing you'll do for this deal, with a date.",
 };
 
 type P = {
@@ -108,7 +117,8 @@ type P = {
   /** 0440: the last meeting held that another tool logged (0438). Clears a missed booked call like a call does. */
   lastMeetingAt?: string | null;
   createdAt: string;
-  nextTodo: { due: string | null } | null;
+  /** The deal's next open to-do; null = read, and none is open (no_todo); undefined = not read (never raises it). */
+  nextTodo?: { due: string | null } | null;
   /** dealSentiment.ts — the last call's net customer sentiment, when read. */
   sentiment?: { last: "warming" | "cooling" | "flat" } | null;
   /** rss_deal_signals (0372). Undefined = not read; each reason below needs its fact. */
@@ -178,6 +188,7 @@ export function dealRisk(p: P, today: string, limits: RiskLimits = DEFAULT_RISK_
   }
   const serious = reasons.length;
   if (p.amount === null) reasons.push("no_amount");
+  if (p.nextTodo === null) reasons.push("no_todo");
   return { level: serious >= 2 ? "at_risk" : serious === 1 ? "watch" : "ok", reasons };
 }
 

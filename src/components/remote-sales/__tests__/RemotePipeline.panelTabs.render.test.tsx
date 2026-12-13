@@ -37,9 +37,10 @@ describe("deal panel tabs", () => {
     const overview = await screen.findByRole("tab", { name: "Overview" });
     expect(overview.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByLabelText("Next call date")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: /Warnings \(2\)/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Warnings \(3\)/ }));
     expect(screen.getByText(RISK_FIX.no_next_call)).toBeTruthy();
     expect(screen.getByText(RISK_FIX.no_amount)).toBeTruthy();
+    expect(screen.getByText(RISK_FIX.no_todo)).toBeTruthy(); // 0494: no open to-do
     expect(screen.queryByLabelText("Next call date")).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
     expect(screen.getByText(/No calls linked yet/)).toBeTruthy();

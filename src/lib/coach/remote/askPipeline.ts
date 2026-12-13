@@ -4,7 +4,7 @@ import { askCoachTurn } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { listProspects, type ProspectRow } from "./prospects";
 import { readDealSentiment } from "./dealSentiment";
-import { dealRisk, DEFAULT_RISK_LIMITS, lastContactAt, riskWords, type RiskLimits } from "./dealRisk";
+import { dealRisk, DATA_GAPS, DEFAULT_RISK_LIMITS, lastContactAt, riskWords, type RiskLimits } from "./dealRisk";
 import { readRiskLimits } from "./revenue/riskLimits";
 
 /**
@@ -48,7 +48,7 @@ export function buildPipelineContext(prospects: ProspectRow[], briefs: Map<strin
     // The same risk rule the Pipeline shows (dealRisk.ts), so the answer and the screen agree (§2.2).
     const risk = dealRisk(p, today, limits);
     if (p.sentiment) lines.push(`   customer sentiment on the last call: ${p.sentiment.last}${p.sentiment.trend ? ` (${p.sentiment.trend === "steady" ? "same as" : p.sentiment.trend === "warming" ? "better than" : "worse than"} the call before)` : ""}`);
-    if (risk.level !== "ok") lines.push(`   risk: ${risk.level === "at_risk" ? "AT RISK" : "watch"} — ${risk.reasons.filter((x) => x !== "no_amount").map((x) => words[x]).join("; ")}`);
+    if (risk.level !== "ok") lines.push(`   risk: ${risk.level === "at_risk" ? "AT RISK" : "watch"} — ${risk.reasons.filter((x) => !DATA_GAPS.has(x)).map((x) => words[x]).join("; ")}`);
     if (b?.keyPoints.length) lines.push(`   latest call — key points: ${b.keyPoints.slice(0, 5).join(" | ")}`);
     if (b?.nextSteps.length) lines.push(`   latest call — agreed next steps: ${b.nextSteps.slice(0, 5).join(" | ")}`);
     return lines.join("\n");

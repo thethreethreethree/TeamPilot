@@ -931,6 +931,7 @@ async function run() {
       };
       const snap = (reasons, day) => `insert into deal_warning_snapshots (company_id, day, prospect_id, rep_id, level, reasons) values ('${C}','${day}','${P}','${REP}','at_risk','{${reasons}}')`;
       must(!(await refused(snap("competitor_mentioned,close_before_next_call", "2026-12-06"))), "a snapshot with the new warnings was refused");
+      must(!(await refused(snap("no_todo", "2026-12-08"))), "0494: a snapshot with no_todo was refused");
       must(await refused(snap("made_up_warning", "2026-12-07")), "a snapshot with an unknown warning was accepted");
     })
   );
