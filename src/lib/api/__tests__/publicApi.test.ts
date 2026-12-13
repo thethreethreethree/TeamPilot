@@ -154,6 +154,23 @@ describe("public API keys", () => {
     expect(JSON.stringify(j)).not.toContain("card number");
     st.hidden = new Set();
   });
+  it("a score override on a hidden call is left out of the audit log too: its pitch is mapped to its call (review 2026-12-14)", async () => {
+    st.key = { ...st.key!, id: "k-audit-6" };
+    st.hidden = new Set(["hidden-call"]);
+    st.t = { pitch_scores: [{ id: "p-hidden", session_id: "hidden-call" }, { id: "p-open", session_id: "open-call" }] };
+    st.audit = [
+      { id: 12, actor_id: "a", action: "score.override", object_type: "pitch_score", object_id: "p-hidden", meta: { itemId: "x", newValue: 1, total: 7 }, created_at: "t" },
+      { id: 11, actor_id: "a", action: "score.override", object_type: "pitch_score", object_id: "p-open", meta: { itemId: "y", newValue: 2, total: 8 }, created_at: "t" },
+    ];
+    const j = await (await readResource(req("/api/v1/audit"), "audit")).json();
+    expect(j.data.map((r: { id: number }) => r.id)).toEqual([11]);
+    expect(st.eqs).toContainEqual(["pitch_scores", "company_id", "co1"]);
+    st.hidden = new Set();
+  });
+  it("a fractional ?limit is a whole number, never sent to the database as 2.5 (review 2026-12-14)", () => {
+    expect(paging(new URL("http://x/?limit=2.5"))).toMatchObject({ limit: 2, from: 0, to: 1 });
+    expect(paging(new URL("http://x/?limit=0.4"))).toMatchObject({ limit: 50 });
+  });
   it("the audit log pages by ?before=<id>, so a growing log never repeats rows", async () => {
     st.key = { ...st.key!, id: "k-audit-5" };
     await readResource(req("/api/v1/audit?before=100&limit=10"), "audit");
@@ -244,6 +261,15 @@ describe("public API keys", () => {
     expect(st.eqs).toContainEqual(["library_folders_current", "is_company", true]);
     expect(st.selects.filter(([t]) => t === "library_items").map(([, c]) => c).join()).not.toMatch(/note/);
     st.hidden = new Set();
+  });
+  it("library: a company with more live folders than one request can name is read in slices, not a 500 (review 2026-12-14)", async () => {
+    st.key = { ...st.key!, id: "k-lib-many" };
+    const folders = Array.from({ length: 450 }, (_, k) => ({ id: `f${String(k).padStart(3, "0")}`, name: `F${k}`, current_parent_id: null, created_at: "t" }));
+    st.t = { library_folders_current: folders, library_folder_events: [], library_item_removals: [], library_items: [] };
+    const res = await readResource(req("/api/v1/library"), "library");
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toHaveLength(450);
+    expect(st.selects.filter(([t]) => t === "library_items").length).toBe(5);
   });
   it("flows (E16): company flows and enrolments, pinned", async () => {
     st.key = { ...st.key!, id: "k-flows" };

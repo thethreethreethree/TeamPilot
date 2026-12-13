@@ -88,7 +88,7 @@ export async function recordApiUsage(caller: ApiCaller, route: string, status: n
 export const API_MAX_PAGE = 100_000;
 /** ?limit (1–100, default 50) and ?page (0 to API_MAX_PAGE) for a list endpoint. */
 export function paging(url: URL): { from: number; to: number; limit: number; page: number } {
-  const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 50));
+  const limit = Math.min(100, Math.max(1, Math.floor(Number(url.searchParams.get("limit"))) || 50));
   const page = Math.min(API_MAX_PAGE, Math.max(0, Math.floor(Number(url.searchParams.get("page")) || 0)));
   return { from: page * limit, to: page * limit + limit - 1, limit, page };
 }

@@ -33,6 +33,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 import { POST } from "@/app/api/mcp/route";
 import { resolveCallRefs } from "../mcpTools";
+import { recordApiUsage } from "@/lib/api/publicApi";
 const rpc = (method: string, params?: unknown, id = 1) => POST(new Request("http://x/api/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id, method, params }) }));
 beforeEach(() => {
   st.eqs = [];
@@ -78,6 +79,18 @@ describe("MCP server", () => {
   });
   it("an unknown method is -32601", async () => {
     expect((await (await rpc("resources/list")).json()).error.code).toBe(-32601);
+  });
+  it("usage is recorded with the outcome: a refused tool call or an unknown method is not a 200 (review 2026-12-14)", async () => {
+    const rec = vi.mocked(recordApiUsage);
+    rec.mockClear();
+    await rpc("tools/call", { name: "get_deal", arguments: { deal_id: "11111111-1111-4111-8111-111111111111" } });
+    await rpc("resources/list");
+    await rpc("ping");
+    expect(rec.mock.calls.map((c) => [c[1], c[2]])).toEqual([
+      ["/api/mcp tools/call", 400],
+      ["/api/mcp resources/list", 404],
+      ["/api/mcp ping", 200],
+    ]);
   });
   it("references point only at real lines", () => {
     const calls = [{ sessionId: "s1", startedAt: "2026-11-20", lines: [{ seq: 4, speaker: "customer", text: "x", atMs: 1000 }] }];

@@ -33,9 +33,16 @@ export async function POST(req: Request) {
     return fail(null, -32600, "Send one request at a time.");
   }
   const method = msg.method ?? "";
-  await recordApiUsage(caller, `/api/mcp ${method}`.slice(0, 80), 200);
-  if (method === "notifications/initialized" || method.startsWith("notifications/")) return new NextResponse(null, { status: 202 });
+  // Recorded with the outcome (review 2026-12-14): a failed tool call or an unknown method is not a 200 in the usage
+  // report. JSON-RPC answers stay HTTP 200 either way; only the record says what happened.
+  const route = `/api/mcp ${method}`.slice(0, 80);
+  const record = (status: number) => recordApiUsage(caller, route, status);
+  if (method === "notifications/initialized" || method.startsWith("notifications/")) {
+    await record(202);
+    return new NextResponse(null, { status: 202 });
+  }
   if (method === "initialize") {
+    await record(200);
     return reply(msg.id, {
       protocolVersion: PROTOCOL,
       capabilities: { tools: { listChanged: false } },
@@ -43,20 +50,32 @@ export async function POST(req: Request) {
       instructions: "EloState sales data: deals, accounts, contacts, AI deal briefs, and answers from call transcripts. Read-only, except generate_brief saves the brief it writes on the deal.",
     });
   }
-  if (method === "ping") return reply(msg.id, {});
-  if (method === "tools/list") return reply(msg.id, { tools: MCP_TOOLS });
+  if (method === "ping") {
+    await record(200);
+    return reply(msg.id, {});
+  }
+  if (method === "tools/list") {
+    await record(200);
+    return reply(msg.id, { tools: MCP_TOOLS });
+  }
   if (method === "tools/call") {
     const name = String(msg.params?.name ?? "");
     const args = (msg.params?.arguments ?? {}) as Record<string, unknown>;
     try {
       const text = await runTool(createAdminClient(), caller.companyId, name, args, caller.createdBy);
+      await record(200);
       return reply(msg.id, { content: [{ type: "text", text }] });
     } catch (e) {
-      if (e instanceof ToolError) return reply(msg.id, { content: [{ type: "text", text: e.message }], isError: true });
+      if (e instanceof ToolError) {
+        await record(400);
+        return reply(msg.id, { content: [{ type: "text", text: e.message }], isError: true });
+      }
+      await record(500);
       console.error(`[mcp] tool ${name} failed key=${caller.keyId}: ${e instanceof Error ? e.message : String(e)}`);
       return reply(msg.id, { content: [{ type: "text", text: "EloState couldn't read that just now. Try again." }], isError: true });
     }
   }
+  await record(404);
   return fail(msg.id, -32601, `Method not found: ${method}`);
 }
 

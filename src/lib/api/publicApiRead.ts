@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hiddenInCompanyFrom } from "@/lib/coach/remote/hidePhrases";
 import { isAdminRole } from "@/lib/roles";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedResult, IN_CHUNK } from "@/lib/supabase/paginate";
 import { teamCallStats, type StatRow } from "@/lib/coach/remote/teamStats";
 import { rubricByVersion } from "@/lib/coach/pitchScore/rubricRegistry";
 import { archivedFolderIds, underArchived } from "@/lib/coach/remote/library";
@@ -247,10 +247,18 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
     const live = nodes.filter((f) => !archived.has(f.id) && !inside.has(f.id));
     const ids = live.map((f) => String(f.id));
     const removed = new Set((removals.data ?? []).map((r) => String(r.item_id)));
-    const items = ids.length
-      ? await fetchAllPagedResult<{ id: string; folder_id: string; session_id: string | null; snippet_id: string | null; rep_id: string | null; created_at: string }>((f, t) => admin.from("library_items").select("id, folder_id, session_id, snippet_id, rep_id, created_at").eq("company_id", caller.companyId).in("folder_id", ids).order("id").range(f, t), { label: "api library items", maxRows: 50_000 })
-      : { data: [], error: null };
+    // Folder ids go out in slices of IN_CHUNK: one .in() of every live folder outgrew the gateway URL limit (about 400
+    // uuids) and turned the whole endpoint into a 500 for a company with many folders (review 2026-12-14).
+    type ItemRow = { id: string; folder_id: string; session_id: string | null; snippet_id: string | null; rep_id: string | null; created_at: string };
+    const items: { data: ItemRow[]; error: unknown } = { data: [], error: null };
+    for (let i = 0; i < ids.length && !items.error; i += IN_CHUNK) {
+      const slice = ids.slice(i, i + IN_CHUNK);
+      const part = await fetchAllPagedResult<ItemRow>((f, t) => admin.from("library_items").select("id, folder_id, session_id, snippet_id, rep_id, created_at").eq("company_id", caller.companyId).in("folder_id", slice).order("id").range(f, t), { label: "api library items", maxRows: 50_000 });
+      if (part.error) items.error = part.error;
+      else items.data.push(...(part.data ?? []));
+    }
     if (items.error) return done({ error: "Couldn't read the library." }, 500);
+    items.data.sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
     const byFolder = new Map<string, Array<{ id: string; callId: string | null; snippetId: string | null; repId: string | null; addedAt: string }>>();
     for (const it of items.data ?? []) {
       if (removed.has(String(it.id)) || (it.session_id && hiddenS.has(String(it.session_id)))) continue;
@@ -265,7 +273,8 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
     // Company flows and every enrolment (Engage plan E16; Gong F24.7). A person's own flows are theirs; an enrolment
     // in one is listed with its flow id. Steps are the manager's text (subjects and bodies of email steps).
     const [flows, enrolments] = await Promise.all([
-      admin.from("engage_flows").select("id, name, steps, owner_id, created_at").eq("company_id", caller.companyId).eq("is_company", true).is("retired_at", null).order("created_at", { ascending: false }).limit(200),
+      // Every live company flow (review 2026-12-14): a 200 cap with no flag read as the whole list.
+      fetchAllPagedResult<{ id: string; name: string; steps: unknown; owner_id: string; created_at: string }>((f, t) => admin.from("engage_flows").select("id, name, steps, owner_id, created_at").eq("company_id", caller.companyId).eq("is_company", true).is("retired_at", null).order("created_at", { ascending: false }).order("id", { ascending: false }).range(f, t), { label: "api flows", maxRows: 5000 }),
       admin.from("engage_enrolments").select("id, flow_id, prospect_id, contact_id, rep_id, created_at").eq("company_id", caller.companyId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to),
     ]);
     if (flows.error || enrolments.error) return done({ error: "Couldn't read flows." }, 500);
@@ -320,7 +329,24 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
     } catch {
       return done({ error: "Couldn't read the audit log." }, 500);
     }
-    const rows = (data ?? []).filter((r) => !(r.object_type === "coaching_session" && hidden.has(String(r.object_id))));
+    // A score override names the pitch, not the call (review 2026-12-14): map this page's pitch ids to their call so an
+    // override on a hidden call is left out too.
+    const pitchIds = [...new Set((data ?? []).filter((r) => r.object_type === "pitch_score" && r.object_id).map((r) => String(r.object_id)))];
+    const callOfPitch = new Map<string, string | null>();
+    if (pitchIds.length) {
+      const { data: pitches, error: pErr } = await admin.from("pitch_scores").select("id, session_id").eq("company_id", caller.companyId).in("id", pitchIds);
+      if (pErr) return done({ error: "Couldn't read the audit log." }, 500);
+      for (const p of pitches ?? []) callOfPitch.set(String(p.id), p.session_id ? String(p.session_id) : null);
+    }
+    const onHiddenCall = (r: { object_type: string | null; object_id: string | null }) => {
+      if (r.object_type === "coaching_session") return hidden.has(String(r.object_id));
+      if (r.object_type === "pitch_score") {
+        const call = callOfPitch.get(String(r.object_id));
+        return call ? hidden.has(call) : false;
+      }
+      return false;
+    };
+    const rows = (data ?? []).filter((r) => !onHiddenCall(r));
     const last = (data ?? []).at(-1);
     return done({
       data: rows.map((r) => ({ id: r.id, at: r.created_at, action: r.action, actorId: r.actor_id, objectType: r.object_type, objectId: r.object_id, meta: auditMetaForApi(r.meta) })),
