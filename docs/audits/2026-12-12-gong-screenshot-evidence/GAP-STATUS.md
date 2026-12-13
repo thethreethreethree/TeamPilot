@@ -461,3 +461,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ENG-48 outreach snippets from historical wins: Emails that worked under each flow email step, the team's own emails ranked by deals won and replies after them (10+ sends) | MISSING | BUILT | 740ea88ed |
 | C-DEAL-54 contact role-change reminder: a new title on a contact of an open deal tells its rep (0487) | MISSING | BUILT (from recorded changes; no enrichment) | 1fb359b5a |
 | C-DEAL-27 champion left the company: a contact moving off the deal's account tells the rep, champion said first (0487) | MISSING | BUILT (from recorded changes; no enrichment) | 1fb359b5a |
+| C-CI-81 Add a feature request from a transcript | no way to file one | BUILT | 5cf7b0942 |
