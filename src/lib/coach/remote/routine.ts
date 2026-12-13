@@ -1,3 +1,5 @@
+import { dealRisk, DATA_GAPS, DEFAULT_RISK_LIMITS, type RiskLimits } from "./dealRisk";
+
 /**
  * The manager's weekly coaching routine (2026-11-23; ledger F16.12 "Coaching routines", graded LACK). Gong publishes a
  * guided weekly routine; ours is built from what is actually waiting for this manager right now, so each step is a
@@ -83,4 +85,23 @@ export function repRoutineSteps(c: RepCounts): RepStep[] {
       detail: c.notes === null ? unknown : c.notes > 0 ? `${plural(c.notes, "call", "calls")} this week ${c.notes === 1 ? "has" : "have"} no note from you.` : "Every call this week has a note.",
     },
   ];
+}
+
+/**
+ * C-DEAL-76 (Gong's weekly focus for sales leaders): which deals to review with their reps this week — the open deals
+ * dealRisk calls at risk, biggest amount first (an unpriced one last), the top FOCUS_TOP named with their reasons.
+ * dealRisk is the one verdict (§2.2); this only orders what it found. Pure.
+ */
+export const FOCUS_TOP = 3;
+export function focusDeals(deals: Array<Parameters<typeof dealRisk>[0] & { repId: string }>, today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS) {
+  const atRisk = deals
+    .filter((d) => d.status === "open")
+    .map((d) => ({ d, r: dealRisk(d, today, limits) }))
+    .filter((x) => x.r.level === "at_risk")
+    .sort((a, b) => (b.d.amount ?? -1) - (a.d.amount ?? -1) || String(a.d.name ?? "").localeCompare(String(b.d.name ?? "")));
+  return {
+    count: atRisk.length,
+    amount: atRisk.reduce((s, x) => s + (x.d.amount ?? 0), 0),
+    top: atRisk.slice(0, FOCUS_TOP).map((x) => ({ id: x.d.id, name: x.d.name, repId: x.d.repId, amount: x.d.amount, reasons: x.r.reasons.filter((k) => !DATA_GAPS.has(k)) })),
+  };
 }

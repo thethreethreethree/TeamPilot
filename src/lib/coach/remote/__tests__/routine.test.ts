@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { repRoutineSteps, routineProgress, routineSteps } from "../routine";
+import { FOCUS_TOP, focusDeals, repRoutineSteps, routineProgress, routineSteps } from "../routine";
 
 describe("routineSteps", () => {
   it("a waiting item is a to-do with its count; zero is done; an unread count is unknown, never done", () => {
@@ -40,5 +40,24 @@ describe("repRoutineSteps", () => {
       "No new answers to read.",
       "1 call this week has no note from you.",
     ]);
+  });
+});
+
+describe("focusDeals (C-DEAL-76)", () => {
+  const TODAY = "2026-11-23";
+  const d = (id: string, amount: number | null, over: Record<string, unknown> = {}) => ({
+    id, name: id, repId: "r1", status: "open" as const, amount, nextCallDate: null, lastCallAt: "2026-11-20T15:00:00Z",
+    createdAt: "2026-11-01T00:00:00Z", nextTodo: { due: "2026-11-20" }, ...over,
+  });
+  it("only at-risk open deals, biggest first, the top named; data gaps are not listed as reasons", () => {
+    const f = focusDeals([d("a", 100), d("b", 900), d("c", null), d("e", 400), d("w", 5000, { status: "won" }), d("ok", 7000, { nextCallDate: "2026-11-25", nextTodo: { due: "2026-12-01" } })], TODAY);
+    expect(f.count).toBe(4);
+    expect(f.amount).toBe(1400);
+    expect(f.top.map((x) => x.id)).toEqual(["b", "e", "a"]);
+    expect(f.top).toHaveLength(FOCUS_TOP);
+    expect(f.top.flatMap((x) => x.reasons)).not.toContain("no_amount");
+  });
+  it("nothing at risk is a zero, not an empty failure", () => {
+    expect(focusDeals([], TODAY)).toEqual({ count: 0, amount: 0, top: [] });
   });
 });
