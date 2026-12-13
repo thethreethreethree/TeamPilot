@@ -99,12 +99,23 @@ describe("resolveApiAuth — the mobile Bearer branch fails closed exactly as th
     expect(await resolveApiAuth(noHeader())).toBeNull();
   });
 
-  it("the cookie session wins and short-circuits the Bearer path", async () => {
-    // The web path must stay byte-identical: if a cookie context exists it is returned before any token work.
+  it("a cookie session with no Bearer header is returned before any token work (the web path)", async () => {
     vi.mocked(getCurrentAuthContext).mockResolvedValue({ userId: "web", companyId: "c9", role: "CEO", isAdmin: true } as never);
-    const ctx = await resolveApiAuth(bearer());
+    const ctx = await resolveApiAuth(noHeader());
     expect(ctx?.userId).toBe("web");
     expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("a cookie and a Bearer token for the SAME person -> that person (2026-12-14)", async () => {
+    vi.mocked(getCurrentAuthContext).mockResolvedValue({ userId: "web", companyId: "c9", role: "CEO", isAdmin: true } as never);
+    mockAdmin({ user: { id: "web" }, profile: { status: "active", company_id: "c9" } });
+    expect((await resolveApiAuth(bearer()))?.userId).toBe("web");
+  });
+
+  it("a cookie and a Bearer token for DIFFERENT people -> null, so data is never read as one and filed as the other", async () => {
+    vi.mocked(getCurrentAuthContext).mockResolvedValue({ userId: "web", companyId: "c9", role: "CEO", isAdmin: true } as never);
+    mockAdmin({ user: { id: "mobile" }, profile: { status: "active", company_id: "c1" } });
+    expect(await resolveApiAuth(bearer())).toBeNull();
   });
 });
 
@@ -126,9 +137,20 @@ describe("resolveApiUserId — identity only, and it fails closed on the same te
     expect(await resolveApiUserId(bearer())).toBe("u");
   });
 
-  it("the cookie session wins and short-circuits the Bearer path", async () => {
+  it("a cookie session with no Bearer header -> the cookie user", async () => {
+    mockCookieUser({ id: "web" });
+    expect(await resolveApiUserId(noHeader())).toBe("web");
+  });
+
+  it("a cookie and a Bearer token for different people -> null (2026-12-14)", async () => {
     mockCookieUser({ id: "web" });
     mockAdmin({ user: { id: "mobile" }, profile: { status: "active" } });
+    expect(await resolveApiUserId(bearer())).toBeNull();
+  });
+
+  it("a cookie and a Bearer token for the same person -> that person", async () => {
+    mockCookieUser({ id: "web" });
+    mockAdmin({ user: { id: "web" }, profile: { status: "active" } });
     expect(await resolveApiUserId(bearer())).toBe("web");
   });
 });

@@ -72,11 +72,13 @@ export async function POST(
   // returns a clear 403 instead of relying on silent row drop.
   const { data: participation } = await supabase
     .from("chat_participants")
-    .select("user_id")
+    .select("user_id, left_at")
     .eq("topic_id", row.topic_id)
     .eq("user_id", auth.user.id)
     .maybeSingle();
-  if (!participation) {
+  // A participant who left is refused here, as the open route does (review 2026-12-14): the update rule requires
+  // left_at is null, so without this a leaver ran the paid model and then failed to save.
+  if (!participation || participation.left_at) {
     return NextResponse.json(
       {
         error:

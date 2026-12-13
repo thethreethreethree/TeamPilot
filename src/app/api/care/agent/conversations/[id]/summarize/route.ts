@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { newestPart } from "@/lib/text/newestPart";
 import { rateLimit } from "@/lib/api/rateLimit";
 import {
   fetchAgentConversation,
@@ -28,6 +29,7 @@ import { SUMMARIZE_SYSTEM } from "@/lib/care/toolPrompts";
  * summarize endpoint runs the identical prompt — no drift between the two surfaces (§3.4).
  */
 const SYSTEM = SUMMARIZE_SYSTEM;
+const SUMMARY_SOURCE_CHARS = 40_000;
 
 // LLM route: allow a longer LLM/stream budget than Vercel's short default (class-swept
 // 2026-07-09 — 50e4ba1 declared maxDuration on finalize/summarize only; this closes the class).
@@ -74,7 +76,9 @@ export async function POST(
 
   // Shared thread formatter (A13 author-once) — same "Role: body" transcript the Dissect
   // routes use. `visible` is kept below for the prior-resolutions match.
-  const turns = formatVisibleThreadForPrompt(detail.messages);
+  // Bounded to the newest 40k characters (review 2026-12-14): the thread is written by an anonymous customer, so
+  // without a cap one long chat made every Summarize click bill the whole thread, or fail past the model's window.
+  const turns = newestPart(formatVisibleThreadForPrompt(detail.messages), SUMMARY_SOURCE_CHARS);
 
   const productContext = await getProductContextForTenant(
     detail.conversation.companyId

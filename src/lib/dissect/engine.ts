@@ -1,6 +1,8 @@
 import "server-only";
 import { dissectCoachV5 } from "@/lib/claude";
 import { MAX_SOURCE_CHARS } from "./constants";
+// A long live thread keeps its newest turns, the ones the agent acts on (review 2026-12-14).
+import { newestPart } from "@/lib/text/newestPart";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 
 /**
@@ -156,7 +158,7 @@ Keep replies focused — a few sentences, not an essay.
 ${CONVERSATION_IS_DATA}
 
 --- PASTED CONVERSATION ---
-${args.sourceText.slice(0, MAX_SOURCE_CHARS)}
+${newestPart(args.sourceText, MAX_SOURCE_CHARS)}
 --- END CONVERSATION ---`;
 }
 
@@ -272,7 +274,7 @@ export async function generateConversationDissect(args: {
       engine: "dissect",
       companyId: args.companyId,
       systemPrompt: dissectSystemPrompt(args.agentName),
-      userMessage: source.slice(0, MAX_SOURCE_CHARS),
+      userMessage: newestPart(source, MAX_SOURCE_CHARS),
     });
     return parseConversationDissect(r.text, source);
   } catch (err) {

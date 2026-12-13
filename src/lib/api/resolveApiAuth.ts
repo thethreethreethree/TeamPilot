@@ -26,11 +26,19 @@ import { mfaVerdict, unverifiedClaims } from "@/lib/auth/mfa";
 export async function resolveApiAuth(req: Request): Promise<AuthContext | null> {
   // 1) Web path — the existing cookie session. Unchanged for every current caller.
   const cookieCtx = await getCurrentAuthContext();
-  if (cookieCtx) return cookieCtx;
-
-  // 2) Mobile path — a Bearer access token, validated exactly like the extension does.
   const header = req.headers.get("authorization") || "";
   const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+
+  if (cookieCtx) {
+    if (!token) return cookieCtx;
+    // Both a cookie session AND a Bearer token (review 2026-12-14): callerScopedDb reads data with the Bearer token,
+    // so the caller resolved here must be that same person, or a route would bill and file under one account what it
+    // read as another. The web app never sends a Bearer header, so this only refuses a mixed request.
+    const { data: bearer, error: bearerErr } = await createAdminClient().auth.getUser(token);
+    return !bearerErr && bearer.user?.id === cookieCtx.userId ? cookieCtx : null;
+  }
+
+  // 2) Mobile path — a Bearer access token, validated exactly like the extension does.
   if (!token) return null;
 
   const admin = createAdminClient();
@@ -79,10 +87,15 @@ export async function resolveApiUserId(req: Request): Promise<string | null> {
   const { createClient } = await import("@/lib/supabase/server");
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getUser();
-  if (auth?.user) return auth.user.id;
-
   const header = req.headers.get("authorization") || "";
   const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+  if (auth?.user) {
+    if (!token) return auth.user.id;
+    // Same rule as resolveApiAuth (review 2026-12-14): a cookie and a Bearer token must be the same person.
+    const { data: bearer, error: bearerErr } = await createAdminClient().auth.getUser(token);
+    return !bearerErr && bearer.user?.id === auth.user.id ? auth.user.id : null;
+  }
+
   if (!token) return null;
 
   const admin = createAdminClient();
