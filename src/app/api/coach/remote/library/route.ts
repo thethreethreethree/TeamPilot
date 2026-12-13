@@ -4,6 +4,8 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { activeTrimsBySession } from "@/lib/coach/remote/trimRead";
+import { trimTouches, type TrimRow } from "@/lib/coach/remote/trim";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
@@ -194,6 +196,16 @@ export async function GET(req: NextRequest) {
     console.error(`[library] hidden check failed: ${e instanceof Error ? e.message : String(e)}`);
     return NextResponse.json({ error: "Couldn't load the library." }, { status: 500 });
   }
+  // Trims (0284) are a privacy promise and this list's player can't skip them, so a recording a trim touches (the whole
+  // call, or the clip's stretch) is listed without its audio — as the download route and the embed do. A failed trims
+  // read fails the list rather than hand out what a manager cut.
+  let trimsBy: Map<string, TrimRow[]>;
+  try {
+    trimsBy = await activeTrimsBySession(admin, ctx.companyId, sessionIds);
+  } catch (e) {
+    console.error(`[library] trims read failed: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't load the library." }, { status: 500 });
+  }
   // Folder usage (F12.9, 2026-11-26): for a manager looking at the company library, how many people other than the call's
   // rep have played each call — distinct listeners from listen_events, a count only (never who). Paged and chunked; a
   // failed read leaves the counts out (null) rather than showing zero.
@@ -264,12 +276,14 @@ export async function GET(req: NextRequest) {
       heardBy: heardBy ? heardBy.get(String(i.session_id)) ?? 0 : null,
       canRemove: String(i.added_by) === ctx.userId || folder?.owner_id === ctx.userId || (inCompanyFolder && isManager && viewerCanViewRep),
       audioUrl: null as string | null,
+      // Cut by a trim: no audio handed out; the call's own page plays it with the cut skipped.
+      trimmed: trimTouches(snip ? { startMs: snip.start_ms, endMs: snip.end_ms } : { startMs: 0, endMs: null }, trimsBy.get(String(i.session_id)) ?? []),
       audioAsset: s?.audio_asset_url ?? null,
       addedAt: i.created_at,
     });
   }
-  const links = await signedAudioAll(out.map((o) => o.audioAsset));
-  const shown = out.map(({ audioAsset: _asset, ...o }, i) => ({ ...o, audioUrl: links[i] ?? null }));
+  const links = await signedAudioAll(out.map((o) => (o.trimmed ? null : o.audioAsset)));
+  const shown = out.map(({ audioAsset: _asset, ...o }, i) => ({ ...o, audioUrl: o.trimmed ? null : links[i] ?? null }));
   return NextResponse.json({
     available: true,
     scope,

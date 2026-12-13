@@ -33,6 +33,8 @@ const admin = {
     const q: Record<string, unknown> = {};
     q.select = () => q;
     q.limit = () => q;
+    q.order = () => q;
+    q.range = async (from: number) => ({ data: from > 0 ? [] : (st.tables[t] ?? []).filter((r) => filters.every((f) => f(r))), error: null });
     q.eq = (k: string, v: unknown) => (filters.push((r) => r[k] === v), q);
     q.in = (k: string, v: unknown[]) => (filters.push((r) => v.includes(r[k])), q);
     const rows = () => (st.tables[t] ?? []).filter((r) => filters.every((f) => f(r)));
@@ -61,6 +63,8 @@ beforeEach(() => {
     ],
     library_folders: [{ id: "f1", company_id: "co1", is_company: true }, { id: "f2", company_id: "co1", is_company: false }],
     library_item_removals: [],
+    recording_trims: [],
+    recording_trim_restores: [],
   };
 });
 
@@ -98,5 +102,20 @@ describe("itemListenNeed", () => {
   it("each item's length: a clip's span, a call's audio length, null when unknown", async () => {
     const m = await itemListenNeed(admin, "co1", ["li1", "li2", "li3"]);
     expect(m && Object.fromEntries(m)).toEqual({ li1: 60000, li2: null, li3: 900000 });
+  });
+});
+
+describe("openListenItem — trims (0284)", () => {
+  const trim = (id: string, start_ms: number, end_ms: number) => ({ id, company_id: "co1", session_id: "s1", start_ms, end_ms, created_at: "2026-12-01T00:00:00Z", trimmed_by: "m" });
+  it("a trim inside the clip: not handed out, and said", async () => {
+    st.tables.recording_trims = [trim("t1", 10_000, 20_000)];
+    expect(await open()).toMatchObject({ ok: false, status: 409, error: expect.stringMatching(/cut by a manager/) });
+  });
+  it("a trim outside the clip, or one restored, still plays", async () => {
+    st.tables.recording_trims = [trim("t1", 70_000, 80_000)];
+    expect(await open()).toMatchObject({ ok: true });
+    st.tables.recording_trims = [trim("t2", 10_000, 20_000)];
+    st.tables.recording_trim_restores = [{ trim_id: "t2", company_id: "co1" }];
+    expect(await open()).toMatchObject({ ok: true });
   });
 });

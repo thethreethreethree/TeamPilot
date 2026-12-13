@@ -114,6 +114,9 @@ export function RemoteCallPanel({
   const [folderNames, setFolderNames] = useState<string[]>([]);
   // Trims (RSS Phase 8, 0284): sections cut from this call. Playback skips them; managers can trim and restore.
   const [trims, setTrims] = useState<Array<{ id: string; startMs: number; endMs: number }>>([]);
+  // Trims are a privacy promise (download/route.ts) and the file still holds the cut sections, so the player stays off
+  // until the trims are known: never playable while loading, and a failed read says so instead of playing everything.
+  const [trimsKnown, setTrimsKnown] = useState<"loading" | "ok" | "failed">("loading");
   const [trimNote, setTrimNote] = useState<string | null>(null);
   const [trimBusy, setTrimBusy] = useState(false);
   const [confirmTrim, setConfirmTrim] = useState(false);
@@ -196,11 +199,18 @@ export function RemoteCallPanel({
   useEffect(() => {
     let live = true;
     fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/trim`)
-      .then(async (r) => (r.ok ? ((await r.json()) as { trims?: Array<{ id: string; startMs: number; endMs: number }> }) : null))
-      .then((j) => {
-        if (live && j?.trims) setTrims(j.trims);
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const j = (await r.json()) as { trims?: unknown };
+        if (!Array.isArray(j.trims)) throw new Error("shape");
+        return j.trims as Array<{ id: string; startMs: number; endMs: number }>;
       })
-      .catch(() => {});
+      .then((t) => {
+        if (!live) return;
+        setTrims(t);
+        setTrimsKnown("ok");
+      })
+      .catch(() => live && setTrimsKnown("failed"));
     return () => {
       live = false;
     };
@@ -307,7 +317,11 @@ export function RemoteCallPanel({
 
   return (
     <section className="rounded-2xl border border-default bg-base p-4 space-y-3" aria-label="Call">
-      {wire.audioUrl ? (
+      {wire.audioUrl && trimsKnown !== "ok" ? (
+        <p role="status" className="rounded-lg border border-default bg-surface px-3 py-2 text-xs text-secondary">
+          {trimsKnown === "loading" ? "Loading the recording…" : "Couldn't check this recording for cut sections, so it won't play until it can. Refresh to try again — the transcript below is unaffected."}
+        </p>
+      ) : wire.audioUrl ? (
         <div>
           {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the transcript below is the caption. */}
           <audio

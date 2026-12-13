@@ -148,3 +148,19 @@ describe("RemoteCallPanel — filler words (F9.6, 2026-11-26)", () => {
     expect(screen.queryByText(/Filler words by the rep/)).toBeNull();
   });
 });
+
+describe("RemoteCallPanel — trims are a privacy promise (fails closed)", () => {
+  it("no player when the cut sections can't be read; it says why", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(url.endsWith("/trim") ? { ok: false, status: 500, json: () => Promise.resolve({}) } : { ok: true, json: () => Promise.resolve(url.endsWith("/stats") ? WIRE : {}) })));
+    const { container } = render(<RemoteCallPanel sessionId="s1" />);
+    expect(await screen.findByText(/won't play until it can/)).toBeTruthy();
+    expect(container.querySelector("audio")).toBeNull();
+  });
+  it("the player appears once the trims are known", async () => {
+    stub();
+    const { container } = render(<RemoteCallPanel sessionId="s1" />);
+    await screen.findByRole("button", { name: "Back 10 seconds" });
+    expect(container.querySelector("audio")?.getAttribute("src")).toBe("https://example.test/a.mp3");
+    expect(screen.queryByText(/won't play until it can/)).toBeNull();
+  });
+});

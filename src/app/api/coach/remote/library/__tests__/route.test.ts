@@ -73,6 +73,18 @@ describe("GET company library", () => {
     expect(vi.mocked(signAssetUrls)).toHaveBeenCalledTimes(1);
     expect(body.items[0]).not.toHaveProperty("audioAsset");
   });
+  it("a call a manager trimmed is listed without its audio (trims, 0284); a restored trim plays again", async () => {
+    DATA.recording_trims = [{ id: "t1", session_id: "s2", start_ms: 1000, end_ms: 2000, created_at: "x", trimmed_by: "mgr1" }];
+    try {
+      const cut = (await get()).items[0];
+      expect(cut).toMatchObject({ id: "i2", trimmed: true, audioUrl: null });
+      DATA.recording_trim_restores = [{ trim_id: "t1" }];
+      expect((await get()).items[0]).toMatchObject({ id: "i2", trimmed: false, audioUrl: "https://signed/a" });
+    } finally {
+      delete DATA.recording_trims;
+      delete DATA.recording_trim_restores;
+    }
+  });
   it("the rep sees their own unapproved item, marked as waiting", async () => {
     who.userId = "rep1";
     const body = await get();

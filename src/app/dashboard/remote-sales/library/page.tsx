@@ -35,6 +35,8 @@ type Item = {
   canOpenCall: boolean;
   canRemove: boolean;
   audioUrl: string | null;
+  /** 0284: a manager's trim touches this recording, so its audio isn't handed out here (library route). */
+  trimmed?: boolean;
 };
 // name is the folder's full path ("Objections / Pricing", 0353); insideArchived = a folder above it is archived.
 type Folder = { id: string; name: string; parentId?: string | null; archived?: boolean; insideArchived?: boolean; canArchive?: boolean };
@@ -71,6 +73,9 @@ function ClipDownload({ sessionId, startMs, endMs }: { sessionId: string; startM
 function ItemPlayer({ item }: { item: Item }) {
   const el = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
+  if (!item.audioUrl && item.trimmed) {
+    return <span className="text-[11px] text-muted">{item.canOpenCall ? "Part of this call was cut — play it on the call's page, where the cut is skipped." : "Part of this recording was cut by a manager, so it doesn't play here."}</span>;
+  }
   if (!item.audioUrl) return <span className="text-[11px] text-muted">No recording saved</span>;
   const startS = (item.clip?.startMs ?? 0) / 1000;
   const endS = item.clip ? item.clip.endMs / 1000 : null;

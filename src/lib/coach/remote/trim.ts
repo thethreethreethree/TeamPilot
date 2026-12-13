@@ -38,3 +38,14 @@ export function skipTo(atMs: number, active: Array<Pick<TrimRow, "start_ms" | "e
   }
   return to;
 }
+
+/**
+ * Whether a trim takes something out of what would be played: a whole call (endMs null) is touched by any active trim;
+ * a clip only by one that overlaps it. Where the player can't skip (the library list, a must-listen lesson), a touched
+ * recording is not handed out — the promise the download route and the embed already keep. Pure.
+ */
+export function trimTouches(range: { startMs: number; endMs: number | null }, active: Array<Pick<TrimRow, "start_ms" | "end_ms">>): boolean {
+  if (range.endMs === null) return active.length > 0;
+  const end = range.endMs;
+  return active.some((t) => t.start_ms < end && t.end_ms > range.startMs);
+}

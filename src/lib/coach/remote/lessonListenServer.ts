@@ -7,6 +7,8 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterReps } from "@/lib/api/treeAccess";
 import { assetUrlToStoragePath, signAssetUrl } from "@/lib/storage/assets";
 import { listenNeedMs } from "./lessonListen";
+import { activeTrimsBySession } from "./trimRead";
+import { trimTouches } from "./trim";
 
 /**
  * Must-listen lessons, the server half (RSS Phase 24; migration 0428). Two reads:
@@ -78,6 +80,17 @@ export async function openListenItem(args: { req: Request; admin: SupabaseClient
   const viewerCanViewRep = !viewerIsRep && (await requireSalesCoachManager(args.req)) !== null ? (await treeFilterReps(args.req, [String(f.row.rep_id)])).includes(String(f.row.rep_id)) : false;
   if (!canPlay({ viewerIsRep, viewerCanViewRep, inCompanyFolder: true, shareable: share.get(sessionId)?.share.shareable ?? false })) return unavailable;
   if (f.needMs === null) return { ok: false, status: 409, error: "This recording's length isn't known, so it can't be a must-listen lesson. Ask your manager." };
+  // Trims (0284): the lesson player can't skip a cut, so a recording a trim touches isn't handed out. A failed read
+  // refuses too — never "no trims".
+  let trims: Awaited<ReturnType<typeof activeTrimsBySession>>;
+  try {
+    trims = await activeTrimsBySession(admin, companyId, [sessionId]);
+  } catch {
+    return { ok: false, status: 500, error: "Couldn't open the recording — try again." };
+  }
+  if (trimTouches({ startMs: f.clip?.startMs ?? 0, endMs: f.clip?.endMs ?? null }, trims.get(sessionId) ?? [])) {
+    return { ok: false, status: 409, error: "Part of this recording was cut by a manager, so it can't play as a lesson. Ask your manager to pick another." };
+  }
   const path = assetUrlToStoragePath(f.audioAssetUrl);
   // Signed for the lesson's length plus half an hour, so a long lesson with pauses doesn't lose its audio midway.
   const expiresInSeconds = Math.ceil(f.needMs / 1000) + 1800;

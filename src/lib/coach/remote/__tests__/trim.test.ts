@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { activeTrims, skipTo, TrimError, validateTrim } from "../trim";
+import { activeTrims, skipTo, TrimError, trimTouches, validateTrim } from "../trim";
 
 describe("validateTrim", () => {
   it("accepts a section of at least a second inside the call", () => {
@@ -24,5 +24,17 @@ describe("activeTrims / skipTo", () => {
     expect(skipTo(1000, act)).toBe(5000);
     expect(skipTo(4000, act)).toBe(5000);
     expect(skipTo(5000, act)).toBeNull();
+  });
+});
+
+describe("trimTouches (library and lessons can't skip, so a touched recording isn't handed out)", () => {
+  const t = (start_ms: number, end_ms: number) => ({ start_ms, end_ms });
+  it("a whole call is touched by any active trim", () => {
+    expect(trimTouches({ startMs: 0, endMs: null }, [t(5000, 6000)])).toBe(true);
+    expect(trimTouches({ startMs: 0, endMs: null }, [])).toBe(false);
+  });
+  it("a clip only by a trim that overlaps it; touching ends don't count", () => {
+    expect(trimTouches({ startMs: 10_000, endMs: 20_000 }, [t(15_000, 25_000)])).toBe(true);
+    expect(trimTouches({ startMs: 10_000, endMs: 20_000 }, [t(20_000, 25_000), t(0, 10_000)])).toBe(false);
   });
 });
