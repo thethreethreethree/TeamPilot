@@ -4,6 +4,8 @@ import { certificationsOf, certifiedByRep } from "@/lib/coach/remote/certificati
 import { dayOf, dueEndOfDay } from "@/lib/coach/remote/dueDay";
 import { useCallback, useEffect, useState } from "react";
 import { ClipboardList, Loader2 } from "lucide-react";
+import { suggestPractice } from "@/lib/coach/remote/practiceSuggestions";
+import type { Need } from "@/lib/coach/remote/repNeeds";
 
 /**
  * The manager's training screen (RSS Phase 7; docs/rss/docs/06-UI-SPEC.md "Training"; Gong F17.3, F17.10, F17.11).
@@ -21,7 +23,7 @@ type Scenario = {
 };
 type Assignment = {
   id: string; repId?: string; repName: string | null; dueAt: string; state: string; best: number | null; selfStarted?: boolean;
-  scenario: { title: string; pass_score: number | null; difficulty?: string } | null;
+  scenario: { id?: string; title: string; pass_score: number | null; difficulty?: string } | null;
   attempts?: Array<{ score: number; passed: boolean | null; createdAt: string }>;
 };
 type Member = { id: string; full_name: string | null };
@@ -55,6 +57,9 @@ export function TrainingManager() {
   const [itemTags, setItemTags] = useState<Array<{ scenarioId: string; elementId: string }>>([]);
   const [items, setItems] = useState<Array<{ id: string; label: string }>>([]);
   const [itemsReady, setItemsReady] = useState(true);
+  // C-ENAB-44: what each rep misses most (rep-needs), for suggested practice. null = not read yet.
+  const [needs, setNeeds] = useState<Map<string, Need[]> | null>(null);
+  const [needsFailed, setNeedsFailed] = useState(false);
 
   const load = useCallback(async () => {
     const ok = (r: Response) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))));
@@ -87,6 +92,10 @@ export function TrainingManager() {
       .then((j: { members?: Member[] } | null) => setMembers(j?.members ?? []))
       // The Assign picker is empty without the team; say why (2026-11-23).
       .catch(() => setMembersFailed(true));
+    fetch("/api/coach/remote/rep-needs")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((j: { reps?: Array<{ repId: string; needs: Need[] }> } | null) => setNeeds(new Map((j?.reps ?? []).map((r) => [r.repId, r.needs]))))
+      .catch(() => setNeedsFailed(true));
     const from = new URLSearchParams(window.location.search).get("fromSession");
     if (from) setForm((f) => ({ ...f, sourceSessionId: from }));
   }, [load]);
@@ -300,6 +309,44 @@ export function TrainingManager() {
           ))}
         </ul>
       </section>
+
+      {/* C-ENAB-44: practice suggested from what each rep misses most; the manager assigns it (never made by itself). */}
+      {(needsFailed || (needs && itemTags.length > 0)) && (() => {
+        const suggested = needs ? suggestPractice({
+          needsByRep: needs,
+          tags: itemTags,
+          scenarios: active,
+          assigned: assignments.flatMap((a) => (a.repId && a.scenario?.id ? [{ repId: a.repId, scenarioId: a.scenario.id }] : [])),
+        }) : [];
+        const nameOf = (id: string) => members.find((m) => m.id === id)?.full_name ?? "A rep";
+        const labelOf = (id: string) => items.find((i) => i.id === id)?.label ?? id;
+        const titleOf = (id: string) => active.find((x) => x.id === id)?.title ?? "a scenario";
+        const inAWeek = dueEndOfDay(dayOf(new Date(Date.now() + 7 * 86_400_000).toISOString()));
+        return (
+          <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Suggested practice">
+            <h2 className="text-sm font-semibold text-primary">Suggested practice</h2>
+            {needsFailed ? (
+              <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t read your team&apos;s scored calls, so there are no suggestions right now.</p>
+            ) : suggested.length === 0 ? (
+              <p className="text-xs text-muted">No suggestions: no rep misses a rubric item that a scenario is tagged to train, on at least half of 3 or more scored calls, without already having that scenario.</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {suggested.map((sg) => (
+                  <li key={sg.repId} className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-semibold text-primary">{nameOf(sg.repId)}</span>
+                    <span className="text-secondary">misses “{labelOf(sg.need.elementId)}” on {sg.need.misses} of {sg.need.graded} scored calls{sg.need.rate * sg.need.graded - sg.need.misses > 0.01 ? " (and partly on others)" : ""} →</span>
+                    <span className="text-primary">{titleOf(sg.scenarioId)}</span>
+                    <button type="button" disabled={busy} onClick={() => void send("/api/coach/remote/assignments", "POST", { scenarioId: sg.scenarioId, repIds: [sg.repId], dueAt: inAWeek }, `Assigned “${titleOf(sg.scenarioId)}” to ${nameOf(sg.repId)}, due in a week.`)} className="rounded-lg border border-default px-2 py-0.5 text-[11px] text-primary hover:bg-base disabled:opacity-50">
+                      Assign, due in a week
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-[11px] text-muted">From each rep&apos;s last 10 scored phone and video calls and the rubric items each scenario is tagged to train. Nothing is assigned until you choose.</p>
+          </section>
+        );
+      })()}
 
       <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Assignments">
         <h2 className="text-sm font-semibold text-primary">Assigned practice</h2>

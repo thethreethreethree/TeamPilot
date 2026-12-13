@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { REMOTE_RUBRIC } from "@/lib/coach/pitchScore/rubricRegistry";
-import { missRates, rankByNeeds, type Need } from "@/lib/coach/remote/repNeeds";
+import { missRates, rankByNeeds, RECENT_SCORED, type Need } from "@/lib/coach/remote/repNeeds";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -47,7 +47,6 @@ async function matching(req: NextRequest, ctx: Ctx, prospectId: string) {
  * manager in the tree). Best-effort: if tags or grades can't be read, the list keeps its order without needs — the
  * ranking is a hint, never a reason to hide practice.
  */
-const RECENT_SCORED = 10;
 async function rankForRep(db: Awaited<ReturnType<typeof createClient>>, repId: string, scenarios: Scen[]) {
   const plain = scenarios.map((s) => ({ ...s, need: null as Need | null }));
   if (scenarios.length < 1) return plain;

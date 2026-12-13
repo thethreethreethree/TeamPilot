@@ -7,6 +7,8 @@
  * their order after the tagged ones that match a need. Pure, so the arithmetic is tested.
  */
 export const MIN_GRADED = 3;
+/** How many of a rep's newest scored phone/video calls their needs are read from (stage practice; C-ENAB-44 suggestions). */
+export const RECENT_SCORED = 10;
 export type Grade = { elementId: string; grade: "hit" | "partial" | "missed" | string };
 export type Need = { elementId: string; rate: number; misses: number; graded: number };
 
