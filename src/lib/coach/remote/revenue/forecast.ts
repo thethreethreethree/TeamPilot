@@ -327,3 +327,23 @@ export function warnedDeals<T extends FDeal>(deals: T[], period: string, judge: 
   }
   return { atRisk, watch };
 }
+
+/**
+ * Key deals (Gong forecast "Key deals" tab; gap C-FCST-22): the quarter's largest open deals — open, closing in the
+ * period, priced, not omitted from the forecast — biggest first (then the earliest close), at most `limit`. The same
+ * deal filter as pathToTarget, without a target: the deals a leader reviews whatever the number. Pure.
+ */
+export function keyDeals<T extends FDeal>(
+  deals: T[],
+  categories: Record<string, string>,
+  period: string,
+  limit = 10,
+): { deals: Array<{ deal: T; amount: number; category: string | null }>; outOf: number; total: number } {
+  const r = periodRange(period);
+  const open = deals
+    .filter((d) => d.status === "open" && inPeriod(d.closeDate, r) && d.amount !== null && d.amount > 0 && !(d.id && categories[d.id] === "omitted"))
+    .map((d) => ({ deal: d, amount: d.amount as number, category: (d.id && categories[d.id]) || null }))
+    .sort((a, b) => b.amount - a.amount || String(a.deal.closeDate).localeCompare(String(b.deal.closeDate)));
+  const picked = open.slice(0, Math.max(0, limit));
+  return { deals: picked, outOf: open.length, total: picked.reduce((s, x) => s + x.amount, 0) };
+}

@@ -2,6 +2,7 @@
 
 import { SuggestedForecast } from "./SuggestedForecast";
 import { PathToTarget } from "./PathToTarget";
+import { KeyDeals } from "./KeyDeals";
 import { RenewalForecastPanel } from "./RenewalForecastPanel";
 import { commitPattern, patternWords, quarterCalls } from "@/lib/coach/remote/revenue/commitPattern";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -332,6 +333,8 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
         judge={judge}
         who={[...(rows.includes(data.viewerId) ? [{ label: "You", target: target(data.viewerId), userId: data.viewerId }] : []), ...(team ? [{ label: teamView ? "Team" : "Everyone shown", target: teamCoverTarget }] : [])]}
       />
+      {/* C-FCST-22: the quarter's largest open deals, the forecast call's review list. */}
+      <KeyDeals deals={deals} categories={data.categories ?? {}} period={period} today={today} judge={judge} nameOf={nameOf} />
       {/* C-FCST-21: what the deals suggest, from the team's own closed-deal odds — for you, and the team when it's shown. */}
       <SuggestedForecast
         deals={deals}
