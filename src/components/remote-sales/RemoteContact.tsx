@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Building2, Loader2, Pencil, Phone, TrendingUp, User } from "lucide-react";
 import { SubjectNotes } from "./SubjectNotes";
+import { ContactFlows } from "./ContactFlows";
 import { AskCalls } from "./AskCalls";
 import { ContactBrief } from "./DealBrief";
 
@@ -231,6 +232,8 @@ export function RemoteContact({ id }: { id: string }) {
               </ul>
             )}
           </section>
+          {/* C-ENG-44: their flows and the step each is at (the to-do). */}
+          <ContactFlows contactId={c.id} />
           <section aria-label="Notes" className="rounded-xl border border-default bg-surface p-4">
             <h3 className="mb-2 text-sm font-semibold text-primary">Notes</h3>
             <SubjectNotes subject="contact" id={c.id} />

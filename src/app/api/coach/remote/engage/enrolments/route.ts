@@ -15,7 +15,9 @@ import { isOnDeal } from "@/lib/coach/remote/engage/onDeal";
 
 /**
  * /api/coach/remote/engage/enrolments — people in flows and their steps (plan E1, 0377; Gong F26.3 to-dos, F25.7–F25.9).
- *   GET ?scope=mine|team|<repId>&prospectId= → { items } — every enrolment the caller can see, at its current step.
+ *   GET ?scope=mine|team|<repId>&prospectId=&contactId= → { items } — every enrolment the caller can see, at its current
+ *        step. contactId (C-ENG-44): one person's flows across every deal, for their contact page; any scope's rep filter
+ *        is dropped then, as it is for prospectId.
  *   POST { action: "enrol", flowId, prospectId, contactId } — the deal's rep becomes the enrolment's rep. Refused when
  *        the contact asked not to be contacted on any flow (an opt-out ends all outreach, plan E2), or isn't on the deal
  *        now (E38, onDeal.ts).
@@ -42,10 +44,11 @@ export async function GET(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const scope = req.nextUrl.searchParams.get("scope") || "mine";
   const prospectId = req.nextUrl.searchParams.get("prospectId");
-  if ((scope !== "mine" && scope !== "team" && !UUID.test(scope)) || (prospectId && !UUID.test(prospectId))) return NextResponse.json({ error: "Unknown scope." }, { status: 400 });
+  const contactId = req.nextUrl.searchParams.get("contactId");
+  if ((scope !== "mine" && scope !== "team" && !UUID.test(scope)) || (prospectId && !UUID.test(prospectId)) || (contactId && !UUID.test(contactId))) return NextResponse.json({ error: "Unknown scope." }, { status: 400 });
   const db = callerScopedDb(req) ?? (await createClient());
   try {
-    const items = await listEngage(db, { repId: prospectId ? undefined : scope === "team" ? undefined : scope === "mine" ? ctx.userId : scope, prospectId: prospectId ?? undefined, managerEmails: (ids) => managerEmails(ctx.companyId, ids) });
+    const items = await listEngage(db, { repId: prospectId || contactId ? undefined : scope === "team" ? undefined : scope === "mine" ? ctx.userId : scope, prospectId: prospectId ?? undefined, contactId: contactId ?? undefined, managerEmails: (ids) => managerEmails(ctx.companyId, ids) });
     // 0465 (C-ENG-23): a person flagged do-not-contact after they were enrolled — the verdict (optOut.ts), consumed. The
     // screen holds back the send and call links; null = couldn't be checked, said on the step.
     const ids = [...new Set(items.map((i) => i.contactId))];

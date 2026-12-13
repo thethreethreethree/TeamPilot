@@ -58,7 +58,7 @@ export type TodayItem = {
 
 export async function listEngage(
   db: SupabaseClient,
-  opts: { repId?: string; prospectId?: string; managerEmails?: (ids: string[]) => Promise<Map<string, string> | "failed"> } = {},
+  opts: { repId?: string; prospectId?: string; /** C-ENG-44: one person's flows, for their contact page. */ contactId?: string; managerEmails?: (ids: string[]) => Promise<Map<string, string> | "failed"> } = {},
 ): Promise<TodayItem[]> {
   let enrolments: Array<{ id: string; flow_id: string; prospect_id: string; contact_id: string; rep_id: string; created_at: string }>;
   try {
@@ -66,6 +66,7 @@ export async function listEngage(
       let q = db.from("engage_enrolments").select("id, flow_id, prospect_id, contact_id, rep_id, created_at").order("created_at").order("id");
       // opts.repId is "whose steps": the deal's CURRENT rep (0457), so it's applied after the deals are read, below.
       if (opts.prospectId) q = q.eq("prospect_id", opts.prospectId);
+      if (opts.contactId) q = q.eq("contact_id", opts.contactId);
       return q.range(from, to);
     }, { label: "enrolments", maxRows: 20_000 });
   } catch (e) {

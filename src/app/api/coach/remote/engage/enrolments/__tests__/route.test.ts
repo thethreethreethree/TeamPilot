@@ -39,7 +39,8 @@ const q = (table: string) => {
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({ from: q }) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: q }) }));
 import { NextRequest } from "next/server";
-import { POST } from "../route";
+import { GET, POST } from "../route";
+import { listEngage } from "@/lib/coach/remote/engage/today";
 const U = "11111111-1111-4111-8111-111111111111";
 const post = (b: unknown) => POST(new NextRequest("http://x/api", { method: "POST", body: JSON.stringify(b) }));
 beforeEach(() => {
@@ -119,3 +120,20 @@ describe("engage enrolments", () => {
   });
 });
 
+
+// C-ENG-44: one person's flows for their contact page.
+describe("GET ?contactId=", () => {
+  const C = "11111111-1111-4111-8111-111111111111";
+  it("passes the contact through and drops the rep filter, as prospectId does", async () => {
+    const res = await GET(new NextRequest(`https://x.test/api/coach/remote/engage/enrolments?contactId=${C}`));
+    expect(res.status).toBe(200);
+    const opts = (listEngage as unknown as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1] as { contactId?: string; repId?: string };
+    expect(opts.contactId).toBe(C);
+    expect(opts.repId).toBeUndefined();
+  });
+  it("refuses a malformed contact id before reading", async () => {
+    (listEngage as unknown as ReturnType<typeof vi.fn>).mockClear();
+    expect((await GET(new NextRequest("https://x.test/api/coach/remote/engage/enrolments?contactId=nope"))).status).toBe(400);
+    expect(listEngage).not.toHaveBeenCalled();
+  });
+});
