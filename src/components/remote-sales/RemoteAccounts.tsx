@@ -226,7 +226,15 @@ export function RemoteAccounts() {
               {applyAccountFilters(rows ?? [], f).map((a) => (
                 <tr key={a.id} className="border-b border-default last:border-0 hover:bg-base/60">
                   <td className="px-3 py-2"><Link href={`/dashboard/remote-sales/accounts/${a.id}`} className="font-medium text-primary hover:underline">{a.name}</Link></td>
-                  <td className="px-3 py-2 text-right tabular-nums text-primary">{a.openDeals}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-primary">
+                    {a.openDeals}
+                    {/* C-DASH-17: no open deal here — start one, with the company filled in. */}
+                    {a.openDeals === 0 && (
+                      <Link href={`/dashboard/remote-sales/pipeline?new=1&org=${encodeURIComponent(a.name)}`} className="ml-1.5 text-[10px] font-normal text-brand hover:underline" title={`Add a deal at ${a.name}`}>
+                        Start a deal
+                      </Link>
+                    )}
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums text-primary">{money(a.openAmount)}</td>
                   <td className="px-3 py-2 text-right tabular-nums text-secondary">{a.wonDeals} · {a.lostDeals}</td>
                   <td className="px-3 py-2 text-secondary">{day(a.lastCallAt)}{a.lastReplyAt && (!a.lastCallAt || Date.parse(a.lastReplyAt) > Date.parse(a.lastCallAt)) ? <span className="text-muted"> · replied {day(a.lastReplyAt)}</span> : null}</td>

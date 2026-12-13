@@ -91,3 +91,13 @@ describe("RemoteAccounts — churn risk (C-ACCT-07)", () => {
   });
 });
 
+
+describe("RemoteAccounts — start a deal (C-DASH-17)", () => {
+  it("an account with no open deal links to a new deal with its company filled in; one with a deal doesn't", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ accounts: [{ ...row("1", "Acme & Co"), openDeals: 0 }, row("2", "Globex")], capped: false }))));
+    render(<RemoteAccounts />);
+    const link = await screen.findByText("Start a deal");
+    expect(link.getAttribute("href")).toBe("/dashboard/remote-sales/pipeline?new=1&org=Acme%20%26%20Co");
+    expect(screen.getAllByText("Start a deal")).toHaveLength(1);
+  });
+});

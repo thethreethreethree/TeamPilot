@@ -163,7 +163,9 @@ export function RemotePipeline() {
   const [peopleFailed, setPeopleFailed] = useState(false);
   const [data, setData] = useState<{ prospects: Prospect[]; coOwned?: Prospect[]; totals: Totals; totalsByShare?: boolean; viewerId: string } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [adding, setAdding] = useState(false);
+  // C-DASH-17: ?new=1&org=Acme (from an account with no open deal) opens the new-deal form with the company filled in.
+  const startOrg = params.get("new") === "1" ? (params.get("org") ?? "").slice(0, 120) : null;
+  const [adding, setAdding] = useState(startOrg !== null);
 
   const load = useCallback(async () => {
     setFailed(false);
@@ -304,7 +306,7 @@ export function RemotePipeline() {
         </div>
       </div>
 
-      {adding && whose === "mine" && <NewProspect onDone={(id) => { setAdding(false); void load(); if (id) open(id); }} />}
+      {adding && whose === "mine" && <NewProspect org0={startOrg ?? ""} onDone={(id) => { setAdding(false); void load(); if (id) open(id); }} />}
 
       {/* One datalist of the sources already used in this pipeline, for every source box on the page. */}
       <datalist id="lead-sources">{sourcesInUse(data?.prospects ?? []).map((s) => <option key={s} value={s} />)}</datalist>
@@ -469,10 +471,10 @@ export function RemotePipeline() {
   );
 }
 
-function NewProspect({ onDone }: { onDone: (id: string | null) => void }) {
+function NewProspect({ onDone, org0 = "" }: { onDone: (id: string | null) => void; org0?: string }) {
   const simpleNew = useContext(SimpleView);
   const [name, setName] = useState("");
-  const [org, setOrg] = useState("");
+  const [org, setOrg] = useState(org0);
   const [amount, setAmount] = useState("");
   const [next, setNext] = useState("");
   const [source, setSource] = useState("");
