@@ -15,7 +15,9 @@ type Citation = { ref: number; accountId: string; name: string };
 type Turn = { question: string; answer: string; citations: Citation[]; accounts: number; capped: boolean };
 export const ACCOUNT_STARTERS = ["Which accounts are going quiet?", "Where is the biggest open money, and what's next on it?", "Which accounts have only one contact?"];
 
-export function AskAccounts({ scope }: { scope: "mine" | "team" }) {
+/** `ids` (C-AI-35): when filters are on, the accounts they leave on screen — the question is about those only. */
+export function AskAccounts({ scope, ids }: { scope: "mine" | "team"; ids?: string[] }) {
+  const idsKey = ids ? ids.join(",") : "";
   const router = useRouter();
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
@@ -24,7 +26,7 @@ export function AskAccounts({ scope }: { scope: "mine" | "team" }) {
   useEffect(() => {
     setThread([]);
     setNote(null);
-  }, [scope]);
+  }, [scope, idsKey]);
 
   const ask = async (question: string) => {
     const text = question.trim();
@@ -36,7 +38,7 @@ export function AskAccounts({ scope }: { scope: "mine" | "team" }) {
       const r = await fetch("/api/coach/remote/ask-accounts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: text, scope, history: thread.map((t) => ({ question: t.question, answer: t.answer })) }),
+        body: JSON.stringify({ question: text, scope, ...(ids ? { ids } : {}), history: thread.map((t) => ({ question: t.question, answer: t.answer })) }),
       });
       const j = (await r.json().catch(() => ({}))) as { answer?: string | null; suppressed?: boolean; citations?: Citation[]; accounts?: number; capped?: boolean; error?: string };
       if (!r.ok) setNote(j.error ?? "Couldn't get an answer. Try again.");
@@ -86,7 +88,7 @@ export function AskAccounts({ scope }: { scope: "mine" | "team" }) {
           value={q}
           onChange={(e) => setQ(e.currentTarget.value)}
           maxLength={1000}
-          placeholder={thread.length ? "Ask a follow-up…" : "Ask about these accounts — e.g. which ones are going quiet?"}
+          placeholder={thread.length ? "Ask a follow-up…" : ids ? `Ask about the ${ids.length} filtered account${ids.length === 1 ? "" : "s"} — e.g. which ones are going quiet?` : "Ask about these accounts — e.g. which ones are going quiet?"}
           aria-label="Question about these accounts"
           className="min-w-0 flex-1 rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary"
         />

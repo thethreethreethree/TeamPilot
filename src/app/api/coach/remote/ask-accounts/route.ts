@@ -7,6 +7,7 @@ import { cleanHistory } from "@/lib/coach/remote/askPipeline";
 import { askAccounts } from "@/lib/coach/remote/revenue/askAccounts";
 
 export const maxDuration = 60;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * POST /api/coach/remote/ask-accounts { question, scope: "mine" | "team", history? } — Ask across the accounts list
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  let body: { question?: unknown; scope?: unknown; history?: unknown };
+  let body: { question?: unknown; scope?: unknown; history?: unknown; ids?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -28,8 +29,16 @@ export async function POST(req: NextRequest) {
   if (question.length < 3 || question.length > 1000) return NextResponse.json({ error: "Ask a question (3 to 1000 characters)." }, { status: 400 });
   const scope = body.scope === "team" ? "team" : body.scope === undefined || body.scope === "mine" ? "mine" : null;
   if (!scope) return NextResponse.json({ error: "Whose accounts?" }, { status: 400 });
+  // C-AI-35: the accounts the filters left on screen (narrows only; askAccounts reads through the caller's client).
+  let only: string[] | undefined;
+  if (body.ids !== undefined) {
+    if (!Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > 2000 || !body.ids.every((x) => typeof x === "string" && UUID.test(x))) {
+      return NextResponse.json({ error: "Which accounts?" }, { status: 400 });
+    }
+    only = [...new Set(body.ids as string[])];
+  }
 
-  const r = await askAccounts({ db: callerScopedDb(req) ?? (await createClient()), companyId: ctx.companyId, me: ctx.userId, scope, question, history: cleanHistory(body.history) });
+  const r = await askAccounts({ db: callerScopedDb(req) ?? (await createClient()), companyId: ctx.companyId, me: ctx.userId, scope, question, history: cleanHistory(body.history), only });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   if (r.suppressed) return NextResponse.json({ answer: null, suppressed: true });
   return NextResponse.json({ answer: r.answer, citations: r.citations, accounts: r.accounts, capped: r.capped });

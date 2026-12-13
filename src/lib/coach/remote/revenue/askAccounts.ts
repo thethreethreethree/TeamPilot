@@ -74,7 +74,11 @@ export type AccountsAnswer =
   | { ok: true; suppressed: false; answer: string; citations: AccountCitation[]; accounts: number; capped: boolean }
   | { ok: false; status: 400 | 500 | 502; error: string };
 
-export async function askAccounts(args: { db: SupabaseClient; companyId: string; me: string; scope: "mine" | "team"; question: string; history?: Turn[] }): Promise<AccountsAnswer> {
+/**
+ * `only` (C-AI-35, Gong's portfolio questions with account/segment filters): the accounts the person's filters left on
+ * screen. It only narrows what listAccounts read through their own client — an id they can't see isn't added.
+ */
+export async function askAccounts(args: { db: SupabaseClient; companyId: string; me: string; scope: "mine" | "team"; question: string; history?: Turn[]; only?: string[] }): Promise<AccountsAnswer> {
   const { db, question } = args;
   let all: AccountRow[];
   let listCapped: boolean;
@@ -87,6 +91,11 @@ export async function askAccounts(args: { db: SupabaseClient; companyId: string;
     return { ok: false, status: 500, error: "Couldn't read the accounts — try again." };
   }
   if (all.length === 0) return { ok: false, status: 400, error: "There are no accounts here yet." };
+  if (args.only) {
+    const keep = new Set(args.only);
+    all = all.filter((a) => keep.has(a.id));
+    if (all.length === 0) return { ok: false, status: 400, error: "None of the filtered accounts can be read — clear the filters and try again." };
+  }
   const accounts = all.slice(0, ACCOUNTS_CAP);
   // Their open deals, through the caller's client (a deal they can't see isn't listed). A failed read stops before the
   // paid AI call.

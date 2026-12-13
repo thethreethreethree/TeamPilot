@@ -77,4 +77,17 @@ describe("askAccounts", () => {
     expect(r).toMatchObject({ accounts: ACCOUNTS_CAP, capped: true });
     expect(String(mock(askCoachTurn).mock.calls.at(-1)![0].userMessage)).toContain(`the ${ACCOUNTS_CAP} with the most recent contact`);
   });
+  it("C-AI-35: only the filtered accounts are asked about; an id the caller cannot read is not added", async () => {
+    mock(listAccounts).mockResolvedValue({ accounts: [acc("a1"), acc("a2"), acc("a3")], capped: false });
+    mock(askCoachTurn).mockResolvedValue({ text: "This one [A1].", suppressed: false });
+    const r = await askAccounts({ db: db({}), companyId: "co", me: "u1", scope: "team", question: "Which?", only: ["a3", "zz"] });
+    expect(r).toMatchObject({ ok: true, accounts: 1, citations: [{ ref: 1, accountId: "a3", name: "Acct a3" }] });
+    const msg = String(mock(askCoachTurn).mock.calls.at(-1)![0].userMessage);
+    expect(msg).toContain("Acct a3");
+    expect(msg).not.toContain("Acct a1");
+    vi.clearAllMocks();
+    mock(listAccounts).mockResolvedValue({ accounts: [acc("a1")], capped: false });
+    expect(await askAccounts({ db: db({}), companyId: "co", me: "u1", scope: "team", question: "Which?", only: ["zz"] })).toMatchObject({ ok: false, status: 400 });
+    expect(askCoachTurn).not.toHaveBeenCalled();
+  });
 });

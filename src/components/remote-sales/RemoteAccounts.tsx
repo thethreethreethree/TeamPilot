@@ -195,7 +195,11 @@ export function RemoteAccounts() {
       </div>
 
       {/* C-AI-34: Ask across these accounts — shown once there are accounts to ask about. */}
-      {rows && rows.length > 0 && <AskAccounts scope={scope} />}
+      {/* C-AI-35: with filters on, the question is about the accounts they leave on screen. */}
+      {rows && rows.length > 0 && (() => {
+        const kept = applyAccountFilters(rows, f);
+        return kept.length > 0 ? <AskAccounts scope={scope} ids={kept.length < rows.length ? kept.map((a) => a.id) : undefined} /> : null;
+      })()}
 
       {state === "loading" && !rows ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>

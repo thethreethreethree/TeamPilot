@@ -48,5 +48,13 @@ describe("AskAccounts", () => {
     expect((screen.getByLabelText("Question about these accounts") as HTMLInputElement).value).toMatch(/^Which accounts have won deals but no open deal/);
     expect(f).not.toHaveBeenCalled();
   });
+  it("C-AI-35: with filters on, the ids go with the question and the box says how many", async () => {
+    const f = vi.fn(async (_u: string, _i?: RequestInit) => new Response(JSON.stringify({ answer: "None.", citations: [], accounts: 2, capped: false })));
+    vi.stubGlobal("fetch", f);
+    render(<AskAccounts scope="team" ids={["a1", "a2"]} />);
+    expect(screen.getByPlaceholderText(/Ask about the 2 filtered accounts/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: ACCOUNT_STARTERS[0] }));
+    await screen.findByText(/Based on 2 accounts/);
+    expect(JSON.parse(String(f.mock.calls[0]![1]!.body)).ids).toEqual(["a1", "a2"]);
+  });
 });
-
