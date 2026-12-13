@@ -9,9 +9,10 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { teamCallStats, type StatRow } from "@/lib/coach/remote/teamStats";
+import { topPerformerIds } from "@/lib/coach/remote/teamNorms";
 
 /**
- * GET /api/coach/remote/team-stats?days=7|30|90 — per rep and team-wide averages of the interaction stats over the
+ * GET /api/coach/remote/team-stats?days=7|30|90[&bench=<rep ids>] — per rep and team-wide averages of the interaction stats over the
  * period's phone/video calls (2026-11-25; ledger F10.9). Managers only. Read through the manager's OWN client:
  * session_interaction_stats' RLS (0277) lets a manager see reps in their reporting tree only, so the table can't list
  * anyone they couldn't open. Paged (a capped read would undercount silently).
@@ -35,6 +36,14 @@ export async function GET(req: NextRequest) {
   const category = new URL(req.url).searchParams.get("category");
   if (category && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(category)) return NextResponse.json({ error: "Unknown category." }, { status: 400 });
 
+  // ?bench= (C-ENAB-39 readiness benchmarking): what the others are measured against. "top" — the top performers by
+  // the one rule the call page uses (teamNorms' topPerformerIds); or a list of rep ids the manager picked. Only reps
+  // already in the rows (the caller's own reach) can count, so naming someone outside the tree adds nothing.
+  const benchRaw = new URL(req.url).searchParams.get("bench") ?? "";
+  const benchTop = benchRaw === "top";
+  const picked = benchTop ? [] : benchRaw.split(",").filter(Boolean);
+  if (picked.length > 50 || picked.some((b) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b))) return NextResponse.json({ error: "Unknown benchmark reps." }, { status: 400 });
+
   const db = callerScopedDb(req) ?? (await createClient());
   type R = {
     session_id: string; rep_id: string; transcript_version: number; talk_ratio_time: number | null; longest_rep_monologue_ms: number | null;
@@ -57,15 +66,15 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't load team call stats." }, { status: 500 });
   }
   const num = (v: unknown) => (v == null ? null : Number(v));
-  let picked: Map<string, string | null> | null = null;
+  let inCategory: Map<string, string | null> | null = null;
   if (category) {
-    picked = await categoriesOf(db, (data ?? []).map((r) => String(r.session_id)));
-    if (!picked) {
+    inCategory = await categoriesOf(db, (data ?? []).map((r) => String(r.session_id)));
+    if (!inCategory) {
       console.error(`[team-stats] category read failed company=${mgr.companyId}`);
       return NextResponse.json({ error: "Couldn't load team call stats." }, { status: 500 });
     }
   }
-  const rows: StatRow[] = (data ?? []).filter((r) => inTeam(String(r.rep_id)) && (!picked || picked.get(String(r.session_id)) === category)).map((r) => ({
+  const rows: StatRow[] = (data ?? []).filter((r) => inTeam(String(r.rep_id)) && (!inCategory || inCategory.get(String(r.session_id)) === category)).map((r) => ({
     sessionId: String(r.session_id),
     repId: String(r.rep_id),
     version: Number(r.transcript_version),
@@ -86,5 +95,31 @@ export async function GET(req: NextRequest) {
     }
     for (const p of (profs ?? []) as Array<{ id: string; full_name: string | null }>) names.set(String(p.id), p.full_name ?? "Unnamed teammate");
   }
-  return NextResponse.json({ days, category: category ?? null, ...teamCallStats(rows, names) });
+  let bench = new Set(picked);
+  if (benchTop) {
+    // The period's phone/video call scores, through the caller's client (pitch_scores_by_channel is security_invoker:
+    // the manager's tree decides, as for the stats). Every category counts: who is "top" doesn't change with the filter.
+    const scores = await fetchAllPagedResult<{ rep_id: string; total: number | string }>(
+      (from, to) =>
+        db
+          .from("pitch_scores_by_channel")
+          .select("rep_id, total")
+          .eq("company_id", mgr.companyId)
+          .in("channel", ["phone", "video"])
+          .gte("recorded_at", since)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "team-stats scores", maxRows: 50_000 },
+    );
+    if (scores.error) {
+      console.error(`[team-stats] scores read failed company=${mgr.companyId}: ${scores.error.message}`);
+      return NextResponse.json({ error: "Couldn't load team call stats." }, { status: 500 });
+    }
+    const withCalls = new Set(rows.map((r) => r.repId));
+    bench = topPerformerIds(withCalls, (scores.data ?? []).filter((x) => inTeam(String(x.rep_id))).map((x) => ({ repId: String(x.rep_id), total: Number(x.total) }))) ?? new Set();
+  }
+  const out = teamCallStats(rows, names, bench);
+  // Who is in the benchmark (only reps with calls in the period), so the screen can mark them.
+  const benchmarkReps = out.reps.filter((x) => bench.has(x.repId)).map((x) => x.repId);
+  return NextResponse.json({ days, category: category ?? null, ...out, benchmarkReps, benchmarkRule: benchTop ? "top" : picked.length ? "picked" : null });
 }

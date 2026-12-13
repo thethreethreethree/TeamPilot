@@ -31,7 +31,12 @@ function average(rows: StatRow[]): Averages {
   return out;
 }
 
-export function teamCallStats(rows: StatRow[], names: Map<string, string>): { reps: RepStats[]; team: Averages } {
+/**
+ * C-ENAB-39 readiness benchmarking: the manager names the reps to measure others against (their own judgment of who
+ * is ready — the System doesn't pick "top performers"). The benchmark averages those reps' calls, as the team row does;
+ * null when none were named or none of them has a call in the period.
+ */
+export function teamCallStats(rows: StatRow[], names: Map<string, string>, benchmark: ReadonlySet<string> = new Set()): { reps: RepStats[]; team: Averages; benchmark: Averages | null } {
   const latest = new Map<string, StatRow>();
   for (const r of rows) {
     const had = latest.get(r.sessionId);
@@ -43,5 +48,17 @@ export function teamCallStats(rows: StatRow[], names: Map<string, string>): { re
   const reps = [...byRep.entries()]
     .map(([repId, rs]) => ({ repId, name: names.get(repId) ?? "Unnamed teammate", ...average(rs) }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  return { reps, team: average(calls) };
+  const benchCalls = calls.filter((c) => benchmark.has(c.repId));
+  return { reps, team: average(calls), benchmark: benchCalls.length ? average(benchCalls) : null };
+}
+
+/**
+ * A rep's distance from the benchmark on one stat, in the stat's own unit (rep minus benchmark); null when either side
+ * couldn't be measured. Said as a difference, never as better or worse: a lower talk ratio or a longer pause isn't good
+ * or bad on its own, and the manager reads it against what the benchmark reps do.
+ */
+export function gapTo(rep: Averages, bench: Averages | null, k: StatKey): number | null {
+  const a = rep[k];
+  const b = bench?.[k];
+  return a == null || b == null ? null : a - b;
 }

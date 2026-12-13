@@ -3,7 +3,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-const st = vi.hoisted(() => ({ filters: [] as Array<[string, string, unknown]> }));
+const ROW = { session_id: "s1", rep_id: "r1", transcript_version: 1, talk_ratio_time: 0.4, longest_rep_monologue_ms: 1000, longest_customer_story_ms: 0, interactivity: 5, patience_ms: 900, rep_questions_per_hour: 12 };
+const st = vi.hoisted(() => ({ filters: [] as Array<[string, string, unknown]>, stats: null as unknown[] | null, scores: [] as unknown[], scoresError: null as null | { message: string } }));
 vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({
     from: (table: string) => {
@@ -12,8 +13,8 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
       for (const m of ["eq", "gte", "in"]) q[m] = (k: string, v: unknown) => (st.filters.push([m, k, v]), q);
       q.then = (res: (v: unknown) => unknown) =>
         res({
-          data: table === "profiles" ? [{ id: "r1", full_name: "Ana" }] : [{ session_id: "s1", rep_id: "r1", transcript_version: 1, talk_ratio_time: 0.4, longest_rep_monologue_ms: 1000, longest_customer_story_ms: 0, interactivity: 5, patience_ms: 900, rep_questions_per_hour: 12 }],
-          error: null,
+          data: table === "profiles" ? [{ id: "r1", full_name: "Ana" }, { id: "r2", full_name: "Ben" }, { id: "r3", full_name: "Cy" }] : table === "pitch_scores_by_channel" ? (st.scoresError ? null : st.scores) : st.stats ?? [ROW],
+          error: table === "pitch_scores_by_channel" ? st.scoresError : null,
         });
       return q;
     },
@@ -32,6 +33,9 @@ import { GET } from "../route";
 const get = (q = "") => GET(new Request(`http://x/api/coach/remote/team-stats${q}`) as never);
 beforeEach(() => {
   st.filters = [];
+  st.stats = null;
+  st.scores = [];
+  st.scoresError = null;
   scope.result = { ok: true, members: null };
 });
 
@@ -67,5 +71,42 @@ describe("GET team-stats", () => {
     cat.map = null;
     expect((await get(`?days=7&category=${C}`)).status).toBe(500);
     expect((await get("?days=7&category=nope")).status).toBe(400);
+  });
+  describe("readiness benchmark (C-ENAB-39)", () => {
+    const three = () => [
+      { ...ROW, session_id: "a", rep_id: "r1", talk_ratio_time: 0.4 },
+      { ...ROW, session_id: "b", rep_id: "r2", talk_ratio_time: 0.6 },
+      { ...ROW, session_id: "c", rep_id: "r3", talk_ratio_time: 0.8 },
+    ];
+    it("no benchmark asked: none returned", async () => {
+      const j = await (await get("?days=30")).json();
+      expect(j.benchmark).toBeNull();
+      expect(j.benchmarkReps).toEqual([]);
+      expect(j.benchmarkRule).toBeNull();
+    });
+    it("picked reps: the average of their calls, and who they are", async () => {
+      st.stats = three();
+      const j = await (await get("?days=30&bench=00000000-0000-4000-8000-000000000001")).json();
+      expect(j.benchmark).toBeNull(); // not a rep with calls here
+      st.stats = three().map((x) => ({ ...x, rep_id: x.rep_id === "r1" ? "00000000-0000-4000-8000-000000000001" : x.rep_id }));
+      const k = await (await get("?days=30&bench=00000000-0000-4000-8000-000000000001")).json();
+      expect(k.benchmark.talkRatioTime).toBeCloseTo(0.4);
+      expect(k.benchmarkRule).toBe("picked");
+      expect((await get("?days=30&bench=nope")).status).toBe(400);
+    });
+    it("top: the call page's rule (top quarter by score, at least 2 people), from the period's scores", async () => {
+      st.stats = [...three(), ...["r4", "r5", "r6", "r7", "r8"].map((id, i) => ({ ...ROW, session_id: `x${i}`, rep_id: id, talk_ratio_time: 0.5 }))];
+      const sc = (rep: string, total: number) => Array.from({ length: 3 }, () => ({ rep_id: rep, total }));
+      st.scores = [...sc("r1", 90), ...sc("r2", 85), ...sc("r3", 40), ...sc("r4", 50), ...sc("r5", 50), ...sc("r6", 50), ...sc("r7", 50), ...sc("r8", 50)];
+      const j = await (await get("?days=30&bench=top")).json();
+      expect(new Set(j.benchmarkReps)).toEqual(new Set(["r1", "r2"]));
+      expect(j.benchmark.talkRatioTime).toBeCloseTo(0.5);
+      expect(j.benchmarkRule).toBe("top");
+      expect(st.filters).toContainEqual(["in", "channel", ["phone", "video"]]);
+      st.scores = sc("r1", 90);
+      expect((await (await get("?days=30&bench=top")).json()).benchmark).toBeNull();
+      st.scoresError = { message: "boom" };
+      expect((await get("?days=30&bench=top")).status).toBe(500);
+    });
   });
 });

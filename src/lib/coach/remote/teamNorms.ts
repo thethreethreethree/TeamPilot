@@ -20,18 +20,26 @@ export const NORM_DAYS = 30;
 
 export type Norms = { team: Averages | null; top: Averages | null; teamReps: number; topReps: number };
 
-export function teamNorms(rows: StatRow[], scores: Array<{ repId: string; total: number }>): Norms {
-  const { reps, team } = teamCallStats(rows, new Map());
-  const teamReps = reps.length;
+/**
+ * Who the top performers are — the ONE rule, used by the call page's norms (C-CI-72) and the managers' readiness
+ * benchmark (C-ENAB-39) alike, so the two can't drift: the top quarter by average call score among people with calls
+ * in the period and at least MIN_SCORED scored calls; null when that group would be smaller than MIN_TOP_REPS.
+ */
+export function topPerformerIds(withCalls: ReadonlySet<string>, scores: Array<{ repId: string; total: number }>): Set<string> | null {
   const byRep = new Map<string, number[]>();
   for (const s of scores) if (Number.isFinite(s.total)) byRep.set(s.repId, [...(byRep.get(s.repId) ?? []), s.total]);
-  const withCalls = new Set(reps.map((r) => r.repId));
   const ranked = [...byRep.entries()]
     .filter(([repId, xs]) => xs.length >= MIN_SCORED && withCalls.has(repId))
     .map(([repId, xs]) => ({ repId, avg: xs.reduce((a, b) => a + b, 0) / xs.length }))
     .sort((a, b) => b.avg - a.avg || a.repId.localeCompare(b.repId));
   const size = Math.ceil(ranked.length / 4);
-  const topIds = size >= MIN_TOP_REPS ? new Set(ranked.slice(0, size).map((r) => r.repId)) : null;
+  return size >= MIN_TOP_REPS ? new Set(ranked.slice(0, size).map((r) => r.repId)) : null;
+}
+
+export function teamNorms(rows: StatRow[], scores: Array<{ repId: string; total: number }>): Norms {
+  const { reps, team } = teamCallStats(rows, new Map());
+  const teamReps = reps.length;
+  const topIds = topPerformerIds(new Set(reps.map((r) => r.repId)), scores);
   const top = topIds ? teamCallStats(rows.filter((r) => topIds.has(r.repId)), new Map()).team : null;
   return {
     team: teamReps >= MIN_TEAM_REPS ? team : null,
