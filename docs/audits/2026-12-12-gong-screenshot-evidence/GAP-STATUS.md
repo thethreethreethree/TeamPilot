@@ -459,3 +459,5 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-AI-59 accelerate pipeline agent: a new deal is added agent trigger (0486), once per agent and deal, with a Follow up a new lead template | MISSING | BUILT | cf190eb3a |
 | C-DASH-17 create pipeline from a dashboard: Start a deal on accounts with no open deal opens the new-deal form with the company filled in | MISSING | BUILT | 827fe9206 |
 | C-ENG-48 outreach snippets from historical wins: Emails that worked under each flow email step, the team's own emails ranked by deals won and replies after them (10+ sends) | MISSING | BUILT | 740ea88ed |
+| C-DEAL-54 contact role-change reminder: a new title on a contact of an open deal tells its rep (0487) | MISSING | BUILT (from recorded changes; no enrichment) | 1fb359b5a |
+| C-DEAL-27 champion left the company: a contact moving off the deal's account tells the rep, champion said first (0487) | MISSING | BUILT (from recorded changes; no enrichment) | 1fb359b5a |
