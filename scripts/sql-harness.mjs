@@ -1339,6 +1339,53 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a C.A.R.E tenant's plan, quota and trial are server-managed (0521) ─────────────────────────────────
+  // A company admin may still edit their widget, but not the billing facts in the same row, and may not delete and
+  // re-insert the row to restart the extension trial. The service role still writes them.
+  results.push(
+    await claim(c, "0521: a company admin can edit the widget but not the plan, quota or trial, and cannot reset the row", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000521${n}`;
+      const [A, ADM] = ["a1", "e1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${A}','Claim 0521 A')`);
+      await c.query(`insert into auth.users (id, email) values ('${ADM}','adm@c521.test')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${ADM}','${A}','CEO','active')`);
+      await c.query(`delete from care_tenant_config where company_id = '${A}'`);
+      await c.query(`insert into care_tenant_config (company_id, plan) values ('${A}','pilot')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema public to authenticated`);
+      await c.query(`grant select on all tables in schema public to authenticated`);
+      await c.query(`grant select, insert, update, delete on care_tenant_config to authenticated`);
+      const as = async (sql) => {
+        await c.query("savepoint t");
+        await c.query(`set local role authenticated`);
+        await c.query(`set local "request.jwt.claim.sub" = '${ADM}'`);
+        let err = null;
+        try { await c.query(sql); } catch (e) { err = String(e?.message ?? e); }
+        if (err) await c.query("rollback to savepoint t");
+        await c.query(`reset role`);
+        if (!err) await c.query("release savepoint t");
+        return err;
+      };
+      const row = async () => (await c.query(`select plan, monthly_conversation_quota q, extension_trial_started_at t, widget_color w from care_tenant_config where company_id = '${A}'`)).rows[0];
+      const ok = await as(`update care_tenant_config set widget_color = '#123456' where company_id = '${A}'`);
+      must(!ok && (await row()).w === "#123456", `the admin could not edit their widget (err=${ok})`);
+      const e1 = await as(`update care_tenant_config set plan = 'enterprise' where company_id = '${A}'`);
+      must(e1 && /plan is server-managed/.test(e1), `the admin set their own plan (err=${e1})`);
+      const e2 = await as(`update care_tenant_config set monthly_conversation_quota = 100000 where company_id = '${A}'`);
+      must(e2 && /quota is server-managed/.test(e2), `the admin raised their quota (err=${e2})`);
+      const e3 = await as(`update care_tenant_config set extension_trial_started_at = now() where company_id = '${A}'`);
+      must(e3 && /trial_started_at is server-managed/.test(e3), `the admin restarted their trial (err=${e3})`);
+      const e4 = await as(`delete from care_tenant_config where company_id = '${A}'`);
+      must(e4 && /delete is not allowed/.test(e4), `the admin deleted their row (err=${e4})`);
+      const r = await row();
+      must(r && r.plan === "pilot" && r.t === null, "billing facts changed");
+      // The service role (the harness's own role) still writes them, as extensionEntitlement and the settings route do.
+      await c.query(`update care_tenant_config set extension_trial_started_at = now(), plan = 'pro' where company_id = '${A}'`);
+      must((await row()).plan === "pro", "the server could not set the plan");
+    })
+  );
+
   // ── CLAIM — a call's recording pointer is server-set only; members can't write into the assets bucket (0520) ───
   results.push(
     await claim(c, "0520: a rep can't set or change their call's audio pointer; no policy lets a member write the assets bucket", async () => {
