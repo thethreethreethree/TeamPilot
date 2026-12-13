@@ -1341,13 +1341,18 @@ async function run() {
 
   // ── CLAIM — the AI coach's verdict events are server-written only (0522) ─────────────────────────────────────────
   results.push(
-    await claim(c, "0522/0523: a member cannot insert a server-only event kind (verdicts, AI call output, dispute answers, care notices); other kinds and the server still can", async () => {
+    await claim(c, "0522/0523/0524: a member cannot insert a server-only event kind or write about a call they cannot open; other kinds, their own calls and the server still can", async () => {
       const id = (n) => `fa000000-0000-4000-8000-0000000522${n}`;
       const [A, U] = ["a1", "e1"].map(id);
       await c.query(`set local session_replication_role = replica`);
       await c.query(`insert into companies (id, name) values ('${A}','Claim 0522 A')`);
       await c.query(`insert into auth.users (id, email) values ('${U}','u@c522.test')`);
       await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${A}','Member','active')`);
+      // 0524: one call of the member's own, one call and one score in another company (not readable to them).
+      const [B, OWN, FOREIGN, FP, OTHER] = ["b1", "51", "52", "53", "e2"].map(id);
+      await c.query(`insert into companies (id, name) values ('${B}','Claim 0524 B')`);
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at) values ('${OWN}','${A}','${U}','phone','2026-12-01T10:00:00Z'),('${FOREIGN}','${B}','${OTHER}','phone','2026-12-01T10:00:00Z')`);
+      await c.query(`insert into pitch_scores (id, company_id, rep_id, session_id, recorded_at, rubric_version, qualifying, not_qualifying_reason) values ('${FP}','${B}','${OTHER}','${FOREIGN}', now(), 'attfiber-v1', true, null)`);
       await c.query(`set local session_replication_role = origin`);
       await c.query(`grant usage on schema public to authenticated`);
       await c.query(`grant select on all tables in schema public to authenticated`);
@@ -1375,6 +1380,19 @@ async function run() {
       }
       const ok = await as(ins("task.step_completed"));
       must(!ok, `a member could not insert an ordinary event (err=${ok})`);
+      // 0524: consent and mentions are server-only; a call subject must name a call or score the member can open.
+      for (const k of ["coach.recording_consent_confirmed", "mention.created"]) {
+        const e = await as(ins(k));
+        must(e && /written by the server only/.test(e), `a member inserted ${k} (err=${e})`);
+      }
+      const onCall = (subject) => `insert into events (company_id, actor, kind, subject, payload) values ('${A}','${U}','coach.session_decision','${subject}','{}')`;
+      const own = await as(onCall(`sales_session:${OWN}`));
+      must(!own, `a member could not write about their own call (err=${own})`);
+      for (const subj of [`sales_session:${FOREIGN}`, `pitch:${FP}`, "sales_session:adhoc", `pitch:not-a-uuid`]) {
+        const e = await as(onCall(subj));
+        must(e && /a call you can open/.test(e), `a member wrote about ${subj} (err=${e})`);
+      }
+      await c.query(onCall(`sales_session:${FOREIGN}`)); // the server is not held to the member's reach
       await c.query(ins("coach.message_graded")); // the server (the harness's own role) still writes it
       const n = (await c.query(`select count(*)::int n from events where company_id = '${A}' and kind = 'coach.message_graded'`)).rows[0].n;
       must(n === 1, `expected exactly the server's one grade event, got ${n}`);
