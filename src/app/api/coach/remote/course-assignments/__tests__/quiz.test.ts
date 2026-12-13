@@ -87,9 +87,9 @@ describe("POST quiz", () => {
     expect(of("training_quiz_attempts")).toEqual([{ company_id: "co1", assignment_id: "a1", step_uid: "q1", version: 2, rep_id: "rep1", answers: [1, 0], total: 2, correct: 2, passed: true }]);
     expect(of("training_step_completions")).toEqual([{ company_id: "co1", assignment_id: "a1", step_uid: "q1", rep_id: "rep1" }]);
   });
-  it("a miss keeps the try, writes no completion, and says which questions were wrong", async () => {
+  it("a miss keeps the try, writes no completion, and gives the score only — never which questions were right", async () => {
     const body = await (await take({ assignmentId: "a1", stepUid: "q1", answers: [0, 0] })).json();
-    expect(body).toMatchObject({ correct: 1, total: 2, passed: false, right: [false, true] });
+    expect(body).toEqual({ correct: 1, total: 2, passed: false, pass: expect.any(Number) });
     expect(of("training_quiz_attempts")).toHaveLength(1);
     expect(of("training_step_completions")).toEqual([]);
   });

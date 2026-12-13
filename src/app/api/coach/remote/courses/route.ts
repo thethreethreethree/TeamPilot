@@ -71,7 +71,11 @@ export async function GET(req: NextRequest) {
   const keyOf = new Map<string, number[]>();
   const quizCourses = list.filter((c, i) => allSteps[i]!.some((x) => x.kind === "quiz"));
   for (let i = 0; i < quizCourses.length; i += 150) {
-    const { data: keys, error: kErr } = await admin.from("training_quiz_keys").select("course_id, version, step_uid, answers").eq("company_id", mgr.companyId).in("course_id", quizCourses.slice(i, i + 150).map((c) => c.id)).limit(10_000);
+    // Paged (review 2026-12-13): keys pile up one per quiz per saved version, and a single read stops at 1,000 rows.
+    const { data: keys, error: kErr } = await fetchAllPagedResult<{ course_id: string; version: number; step_uid: string; answers: number[] }>(
+      (f, t) => admin.from("training_quiz_keys").select("id, course_id, version, step_uid, answers").eq("company_id", mgr.companyId).in("course_id", quizCourses.slice(i, i + 150).map((c) => c.id)).order("id").range(f, t),
+      { label: "course quiz keys" },
+    );
     if (kErr) {
       console.error(`[courses] quiz keys read failed: ${kErr.message}`);
       return NextResponse.json({ error: "Couldn't load courses." }, { status: 500 });

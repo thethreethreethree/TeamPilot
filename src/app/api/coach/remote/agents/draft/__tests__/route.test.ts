@@ -54,7 +54,7 @@ describe("agent draft", () => {
   it("offers only the flows this manager may use, numbered; named reps only; returns the draft, writes nothing", async () => {
     const r = await post({ description: "When a competitor is mentioned, tell me." });
     expect(r.status).toBe(200);
-    expect((await r.json()).draft).toEqual({ name: "Alert", trigger: { kind: "tracker_heard", tracker_id: "11111111-1111-4111-8111-111111111111" }, actions: [{ kind: "notify", to: "owner" }], dropped: 0 });
+    expect((await r.json()).draft).toEqual({ name: "Alert", trigger: { kind: "tracker_heard", tracker_id: "11111111-1111-4111-8111-111111111111" }, actions: [{ kind: "notify", to: "owner" }], dropped: 0, repsMissing: 0 });
     expect(st.prompts[0]).toContain("Flows:\nF1: Company flow\nF2: My flow\n\nReps:\nR1: Dana\n\n");
     expect(st.prompts[0]).not.toContain("Their flow");
     expect(st.inserts).toBe(0);

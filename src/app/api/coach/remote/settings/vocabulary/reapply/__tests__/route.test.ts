@@ -12,10 +12,12 @@ const st = vi.hoisted(() => ({
   rpcs: [] as unknown[],
   rpcResult: 3 as number,
   audits: [] as unknown[],
+  terms: [] as string[] | null,
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "a1", companyId: "co1", isAdmin: st.admin })) }));
 vi.mock("@/lib/coach/remote/vocabulary", async (orig) => ({ ...(await orig<typeof import("@/lib/coach/remote/vocabulary")>()), readCompanyCorrections: vi.fn(async () => st.corrections) }));
+vi.mock("@/lib/coach/remote/redactionSettings", () => ({ redactionTerms: vi.fn(async () => { if (st.terms === null) throw new Error("down"); return st.terms; }) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async (_db: unknown, a: unknown) => st.audits.push(a)) }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(async () => null), getSessionTranscript: vi.fn(async () => []) }));
 vi.mock("@/lib/coach/v5/generateSessionArtifacts", () => ({ generateSessionArtifacts: vi.fn() }));
@@ -40,6 +42,7 @@ beforeEach(() => {
   st.rpcs = [];
   st.rpcResult = 3;
   st.audits = [];
+  st.terms = [];
 });
 
 describe("vocabulary re-apply", () => {
@@ -62,5 +65,17 @@ describe("vocabulary re-apply", () => {
     expect((await post({})).status).toBe(500);
     st.admin = false;
     expect((await post({})).status).toBe(403);
+  });
+  it("custom redaction terms go again after the corrections (0474); an unreadable list changes nothing", async () => {
+    st.corrections = [{ term: "Spectrum", heard: ["spec trum"] }];
+    st.terms = ["Spectrum"];
+    await post({ apply: true });
+    expect(st.rpcs).toEqual([{ p_session_id: "s1", p_from_version: 2, p_texts: { "1": "we left [term removed]" } }]);
+    st.rpcs = [];
+    st.terms = null;
+    const r = await post({ apply: true });
+    expect(r.status).toBe(500);
+    expect((await r.json()).error).toMatch(/redaction terms, so no calls were changed/);
+    expect(st.rpcs).toEqual([]);
   });
 });

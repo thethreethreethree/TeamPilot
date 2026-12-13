@@ -1070,12 +1070,13 @@ const FALSE_LIMIT_ALLOWLIST = new Map([
   // blind spot (a re-introduced false limit would be silently skipped) — the self-cleaning check below flags
   // exactly that. Only care.ts remains (the founder KEEP/REVERT), so it is the sole genuine exception left.
 ]);
-const FALSE_LIMIT_RE = /\.limit\(\s*(\d+)\s*\)/g;
+// Digits with numeric separators too (2026-12-13): `.limit(10_000)` passed the digits-only pattern in two files.
+const FALSE_LIMIT_RE = /\.limit\(\s*(\d[\d_]*)\s*\)/g;
 // The same bound behind a file-level constant (added 2026-12-10): salesCoach.ts's `const CUE_ROW_CAP = 5000` +
 // `.limit(CUE_ROW_CAP)` cut a rep's cue rows at 1000 for months while this rule, matching digits only, passed it.
 const NAMED_LIMIT_RE = /\.limit\(\s*([A-Z][A-Z0-9_]*)\s*\)/g;
 const falseLimitValues = (sql) => {
-  const out = [...sql.matchAll(FALSE_LIMIT_RE)].map((m) => [m[1], Number(m[1])]);
+  const out = [...sql.matchAll(FALSE_LIMIT_RE)].map((m) => [m[1], Number(m[1].replace(/_/g, ""))]);
   for (const m of sql.matchAll(NAMED_LIMIT_RE)) {
     const def = sql.match(new RegExp(`const\\s+${m[1]}\\s*(?::\\s*number\\s*)?=\\s*([\\d_]+)\\b`));
     if (def) out.push([m[1], Number(def[1].replace(/_/g, ""))]);
@@ -1856,9 +1857,10 @@ st("INV20 accepts the single helper redirect", inv20Count("  const redirect = Ne
 st("INV20 ignores a redirect named in a JSDoc comment", inv20Count(" * a bare NextResponse.redirect(url) drops cookies") === 0);
 // INV21 false-limit: exercise the ACTUAL FALSE_LIMIT_RE (matchAll is stateless, so it's safe to reuse the /g
 // regex here). It must flag a literal > 1000, accept <= 1000, and accept the max_rows-exact 1000.
-const inv21Bad = (s) => [...s.matchAll(FALSE_LIMIT_RE)].some((m) => Number(m[1]) > 1000);
+const inv21Bad = (s) => [...s.matchAll(FALSE_LIMIT_RE)].some((m) => Number(m[1].replace(/_/g, "")) > 1000);
 st("INV21 flags .limit(5000) as a false bound", inv21Bad(".limit(5000)"));
 st("INV21 accepts .limit(500)", !inv21Bad(".limit( 500 )"));
+st("INV21 flags .limit(10_000) (numeric separators)", inv21Bad(".limit(10_000)"));
 st("INV21 accepts .limit(1000) (matches max_rows exactly)", !inv21Bad(".limit(1000)"));
 // INV3 finance-reachability (added 2026-08-02 — this guard shipped WITHOUT a self-test, the only one that
 // had none). Its two extraction matchers are the fragile part: if a SQL-syntax change made ADD_COL_RE or

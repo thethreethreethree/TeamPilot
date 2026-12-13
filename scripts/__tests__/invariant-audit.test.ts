@@ -158,13 +158,14 @@ describe("invariant-audit.mjs", () => {
   // INVARIANT 21 (.limit(N) > 1000 is a false bound). The detector must capture a literal N and the caller
   // flags only N > 1000; a variable limit or a <=1000 literal must not fire.
   it("the false-limit detector captures a literal N and the > 1000 threshold, not a variable or a small limit", () => {
-    const FALSE_LIMIT_RE = /\.limit\(\s*(\d+)\s*\)/g;
-    const grab = (s: string) => [...s.matchAll(FALSE_LIMIT_RE)].map((m) => Number(m[1]));
+    const FALSE_LIMIT_RE = /\.limit\(\s*(\d[\d_]*)\s*\)/g;
+    const grab = (s: string) => [...s.matchAll(FALSE_LIMIT_RE)].map((m) => Number(m[1].replace(/_/g, "")));
     expect(grab(".limit(5000)").some((n) => n > 1000)).toBe(true); // false bound
     expect(grab(".limit(50)").some((n) => n > 1000)).toBe(false); // real, small bound
     expect(grab(".limit(pageSize)")).toEqual([]); // variable — not a literal false bound
-    expect(SCRIPT).toContain("const FALSE_LIMIT_RE = /\\.limit\\(\\s*(\\d+)\\s*\\)/g");
-    expect(SCRIPT).toContain("Number(m[1]) > 1000");
+    expect(grab(".limit(10_000)").some((n) => n > 1000)).toBe(true); // numeric separators (2026-12-13)
+    expect(SCRIPT).toContain("const FALSE_LIMIT_RE = /\\.limit\\(\\s*(\\d[\\d_]*)\\s*\\)/g");
+    expect(SCRIPT).toContain('Number(m[1].replace(/_/g, "")) > 1000');
   });
 
   // INVARIANT 7 (admin route needs an admin gate). Matches each admin-gate reference; a bare authenticated

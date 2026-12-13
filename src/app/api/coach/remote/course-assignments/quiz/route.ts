@@ -10,7 +10,8 @@ import { currentSteps, currentVersion, gradeQuiz, type StepRow } from "@/lib/coa
  * (Gong C-ENAB-22; migration 0473). Checks: the assignment is the caller's own and the step is a quiz in the course's
  * CURRENT version. Grades against that version's key (training_quiz_keys — never sent to the rep), keeps the try
  * (training_quiz_attempts, every one), and on a pass writes the step's completion, so progress is courseProgress's as
- * for any step (§2.2). Answers: the score, pass or not, and which questions were right — never which choice was.
+ * for any step (§2.2). Answers: the score and pass or not — never which choice was, and which questions were right only
+ * after a pass: with tries unlimited, per-question flags on a failed try gave the key away in a few tries (review 2026-12-13).
  * Company-pinned (INV29). Courses hold no call or customer data.
  */
 export async function POST(req: NextRequest) {
@@ -58,6 +59,7 @@ export async function POST(req: NextRequest) {
       console.error(`[course-quiz] completion failed: ${cErr.message}`);
       return NextResponse.json({ ...g, pass: step.quiz.pass, error: "You passed, but it didn't save as done. Submit again to retry." }, { status: 500 });
     }
+    return NextResponse.json({ ...g, pass: step.quiz.pass });
   }
-  return NextResponse.json({ ...g, pass: step.quiz.pass });
+  return NextResponse.json({ correct: g.correct, total: g.total, passed: false, pass: step.quiz.pass });
 }

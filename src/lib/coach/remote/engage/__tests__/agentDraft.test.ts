@@ -37,6 +37,7 @@ describe("parseAgentDraft", () => {
       trigger: { kind: "tracker_heard", tracker_id: T1, when: { min_amount: 5000, reps: [R2] } },
       actions: [{ kind: "notify", to: "rep" }, { kind: "add_to_flow", flow_id: F1, role: "champion" }],
       dropped: 0,
+      repsMissing: 1,
     });
   });
   it("a tracker not on the list: no agent (never a guessed id)", () => {
@@ -48,8 +49,10 @@ describe("parseAgentDraft", () => {
     expect(parse({ name: "x", trigger: { kind: "email_opened" }, actions: [{ kind: "brief" }] })).toBeNull();
     expect(parse({ name: "x", trigger: { kind: "deal_stage", label: "Proposal" }, actions: [{ kind: "brief" }] })?.trigger).toEqual({ kind: "deal_stage", label: "Proposal" });
   });
-  it("reps none of which are on the list leave no reps condition", () => {
-    expect(parse({ name: "x", trigger: { kind: "call_linked", when: { reps: ["R7"] } }, actions: [{ kind: "brief" }] })?.trigger).toEqual({ kind: "call_linked" });
+  it("reps none of which are on the list leave no reps condition, and are counted so the editor says so", () => {
+    const d = parse({ name: "x", trigger: { kind: "call_linked", when: { reps: ["R7", "Dana"] } }, actions: [{ kind: "brief" }] });
+    expect(d?.trigger).toEqual({ kind: "call_linked" });
+    expect(d?.repsMissing).toBe(2);
   });
   it("bad, repeated or unknown-flow actions are dropped and counted; at most 5", () => {
     const d = parse({

@@ -7,6 +7,7 @@ import { recordAudit } from "@/lib/audit/recordAudit";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
 import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifacts";
 import { readCompanyCorrections } from "@/lib/coach/remote/vocabulary";
+import { redactionTerms } from "@/lib/coach/remote/redactionSettings";
 import { APPLY_BATCH, planReapply, type Line } from "@/lib/coach/remote/vocabularyReapply";
 
 export const maxDuration = 300;
@@ -41,6 +42,15 @@ export async function POST(req: NextRequest) {
   const corrections = await readCompanyCorrections(admin, ctx.companyId);
   if (corrections === null) return NextResponse.json({ error: "Couldn't read your vocabulary." }, { status: 500 });
   if (corrections.length === 0) return NextResponse.json({ error: "Add what a word is heard as first — there's nothing to fix past calls with." }, { status: 400 });
+  // 0474: the custom redaction terms go again after the corrections (vocabularyReapply.ts). Read strictly: if the list
+  // can't be read, nothing is planned or written — a correction must never store a listed term.
+  let terms: string[];
+  try {
+    terms = await redactionTerms(admin, ctx.companyId);
+  } catch (e) {
+    console.error(`[vocabulary-reapply] redaction terms read failed company=${ctx.companyId}: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't read your redaction terms, so no calls were changed." }, { status: 500 });
+  }
 
   const { data: calls, error: cErr } = await admin
     .from("coaching_sessions")
@@ -72,7 +82,7 @@ export async function POST(req: NextRequest) {
       versionOf.set(String(l.session_id), Math.max(versionOf.get(String(l.session_id)) ?? 0, Number(l.version)));
     }
   }
-  const plan = planReapply(lines, corrections);
+  const plan = planReapply(lines, corrections, terms);
   const lineCount = plan.reduce((n, c) => n + Object.keys(c.texts).length, 0);
   const counts = { calls: plan.length, lines: lineCount, scanned: ids.length, capped: ids.length >= SCAN };
   if (!apply) return NextResponse.json({ ...counts, batch: Math.min(APPLY_BATCH, plan.length) });

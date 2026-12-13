@@ -118,7 +118,7 @@ describe("CourseManager — draft from my material", () => {
 });
 
 describe("AssignedCourses — quiz", () => {
-  it("a miss says the score and the wrong question; a pass moves to the next step", async () => {
+  it("a miss says the score only — never which question was wrong; a pass moves to the next step", async () => {
     let passed = false;
     const sent: unknown[] = [];
     const course = () => ({
@@ -136,7 +136,7 @@ describe("AssignedCourses — quiz", () => {
         const right = [b.answers[0] === 1, b.answers[1] === 0];
         const correct = right.filter(Boolean).length;
         passed = correct === 2;
-        return ok({ correct, total: 2, passed, right, pass: 100 });
+        return ok(passed ? { correct, total: 2, passed, right, pass: 100 } : { correct, total: 2, passed, pass: 100 });
       }
       return ok({ available: true, assignments: [course()] });
     }));
@@ -149,7 +149,7 @@ describe("AssignedCourses — quiz", () => {
     fireEvent.click(screen.getByLabelText("Yes"));
     fireEvent.click(check());
     expect(await screen.findByText(/1 of 2 right \(50%\)\. You need 100% to pass/)).toBeTruthy();
-    expect(screen.getAllByText("Not right — have another look.")).toHaveLength(1);
+    expect(screen.queryByText(/Not right/)).toBeNull();
     expect(sent[0]).toEqual({ assignmentId: "a1", stepUid: "q1", answers: [0, 0] });
     fireEvent.click(screen.getByLabelText("Discovery"));
     fireEvent.click(check());

@@ -153,7 +153,8 @@ export function parseQuiz(raw: unknown, rawAnswers: unknown, n: number): { ok: t
 
 /**
  * 0473: grade a rep's answers against the key — how many are right, whether that reaches the pass mark, and which
- * questions were right (never which choice was). Answers of the wrong length are not graded (null). Pure.
+ * questions were right (never which choice was; the quiz route sends that only after a pass). Answers of the wrong
+ * length are not graded (null). Pure.
  */
 export function gradeQuiz(quiz: Quiz, key: number[], answers: unknown): { correct: number; total: number; passed: boolean; right: boolean[] } | null {
   const total = quiz.questions.length;

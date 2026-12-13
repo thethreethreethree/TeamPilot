@@ -314,7 +314,7 @@ export function MustListen({ assignmentId, stepUid, busy, onDone }: { assignment
   );
 }
 
-type Graded = { correct: number; total: number; passed: boolean; right: boolean[]; pass: number };
+type Graded = { correct: number; total: number; passed: boolean; pass: number };
 
 /**
  * A quiz step (0473; Gong C-ENAB-22): one choice per question, then Check answers. The server grades it — this screen
@@ -359,19 +359,17 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: { assignme
       ) : null}
       <ol className="space-y-2">
         {quiz.questions.map((q, qi) => {
-          const wrong = graded && !graded.passed && graded.right[qi] === false;
           return (
             <li key={qi}>
-              <fieldset className={`space-y-1 rounded-lg border p-2 ${wrong ? "border-strong" : "border-default"}`}>
+              <fieldset className="space-y-1 rounded-lg border border-default p-2">
                 <legend className="px-1 font-semibold text-primary">{qi + 1}. {q.q}</legend>
                 {q.choices.map((ch, ci) => (
                   <label key={ci} className="flex items-center gap-1.5 text-primary">
                     <input type="radio" name={`${step.uid}-${qi}`} checked={picked[qi] === ci} disabled={busy || graded?.passed === true}
-                      onChange={() => { setPicked(picked.map((p, k) => (k === qi ? ci : p))); if (graded && !graded.passed) setGraded({ ...graded, right: graded.right.map((x, k) => (k === qi ? true : x)) }); }} />
+                      onChange={() => setPicked(picked.map((p, k) => (k === qi ? ci : p)))} />
                     {ch}
                   </label>
                 ))}
-                {wrong && <p className="text-secondary">Not right — have another look.</p>}
               </fieldset>
             </li>
           );

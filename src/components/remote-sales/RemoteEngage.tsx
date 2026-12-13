@@ -715,12 +715,13 @@ function Agents() {
     setMsg(null);
     try {
       const r = await fetch("/api/coach/remote/agents/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ description: describe }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; draft?: { name: string; trigger: AgentTemplate["trigger"]; actions: AgentTemplate["actions"]; dropped: number } };
+      const j = (await r.json().catch(() => ({}))) as { error?: string; draft?: { name: string; trigger: AgentTemplate["trigger"]; actions: AgentTemplate["actions"]; dropped: number; repsMissing?: number } };
       if (!r.ok || !j.draft) return setMsg(j.error ?? "Couldn't draft that agent — try again.");
       setStart({ key: `draft-${Date.now()}`, name: j.draft.name, why: describe, trigger: j.draft.trigger, actions: j.draft.actions });
       setEditing(true);
       setDescribe("");
-      setMsg(`Drafted from what you wrote${j.draft.dropped ? ` — ${j.draft.dropped} step${j.draft.dropped === 1 ? "" : "s"} it couldn't make valid ${j.draft.dropped === 1 ? "was" : "were"} left out` : ""}. Check when it runs and each action, then save.`);
+      const missing = j.draft.repsMissing ?? 0;
+      setMsg(`Drafted from what you wrote${j.draft.dropped ? ` — ${j.draft.dropped} step${j.draft.dropped === 1 ? "" : "s"} it couldn't make valid ${j.draft.dropped === 1 ? "was" : "were"} left out` : ""}.${missing ? ` ${missing} rep${missing === 1 ? "" : "s"} you named ${missing === 1 ? "isn't" : "aren't"} on your team list, so it isn't limited to ${missing === 1 ? "that rep" : "them"}: pick the reps before saving.` : ""} Check when it runs and each action, then save.`);
     } catch {
       setMsg("Couldn't reach the server.");
     } finally {

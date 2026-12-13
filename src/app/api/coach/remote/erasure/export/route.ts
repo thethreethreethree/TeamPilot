@@ -52,18 +52,19 @@ export async function POST(req: NextRequest) {
 
   const admin = createAdminClient();
   const args = { p_company: ctx.companyId, p_kind: kind, p_value: normalised };
-  const [calls, plans, prospects, people] = await Promise.all([
+  const [calls, plans, prospects, people, briefHits] = await Promise.all([
     admin.rpc("rss_erasure_matches", args),
     admin.rpc("rss_erasure_day_plan_matches", args),
     admin.rpc("rss_erasure_prospect_matches", args),
     admin.rpc("rss_erasure_contact_matches", args),
+    admin.rpc("rss_erasure_brief_matches", args),
   ]);
   if (calls.error) {
     console.error(`[erasure-export] search failed company=${ctx.companyId}: ${calls.error.message}`);
     return MISSING.has(String(calls.error.code)) ? fail("Erasure isn't set up on this database yet.", 503) : fail("The search failed. Nothing was copied.");
   }
   // The other searches came later (0322, 0323, 0370); one that isn't there yet finds nothing, as in the erasure.
-  for (const r of [plans, prospects, people]) {
+  for (const r of [plans, prospects, people, briefHits]) {
     if (r.error && !MISSING.has(String(r.error.code))) {
       console.error(`[erasure-export] search failed company=${ctx.companyId}: ${r.error.message}`);
       return fail("The search failed. Nothing was copied.");
@@ -73,6 +74,7 @@ export async function POST(req: NextRequest) {
   const prospectRows = ((prospects.error ? [] : prospects.data) ?? []) as Array<{ prospect_id: string; name: string | null; organization: string | null }>;
   const peopleRows = ((people.error ? [] : people.data) ?? []) as Array<{ entity: "contact" | "account"; id: string; name: string | null; detail: string | null }>;
   const dayPlans = ((plans.error ? [] : plans.data) ?? []) as unknown[];
+  const briefRows = ((briefHits.error ? [] : briefHits.data) ?? []) as Array<{ entity: ExportInput["briefsAndNotes"][number]["entity"]; brief_id: number | string; subject_name: string | null }>;
 
   const allowed = (rows: string[]) => new Set(rows);
   const okCalls = allowed(callRows.map((c) => String(c.session_id)));
@@ -86,6 +88,22 @@ export async function POST(req: NextRequest) {
 
   const S = asked.sessions;
   const none = { data: [], error: null };
+  // Every brief and note naming them (0456/0464): their text, read by the ids the search returned, pinned to the company.
+  const idsOf = (...kinds: string[]) => briefRows.filter((b) => kinds.includes(b.entity)).map((b) => Number(b.brief_id));
+  const [dealBriefs, accountBriefs, subjectNotes] = await Promise.all([
+    idsOf("deal").length ? admin.from("deal_briefs").select("id, brief, created_at").eq("company_id", ctx.companyId).in("id", idsOf("deal")) : none,
+    idsOf("account").length ? admin.from("account_briefs").select("id, brief, created_at").eq("company_id", ctx.companyId).in("id", idsOf("account")) : none,
+    idsOf("deal_note", "contact_note").length ? admin.from("subject_notes").select("id, body, created_at").eq("company_id", ctx.companyId).in("id", idsOf("deal_note", "contact_note")) : none,
+  ]);
+  for (const r of [dealBriefs, accountBriefs, subjectNotes]) {
+    if (r.error) {
+      console.error(`[erasure-export] brief read failed company=${ctx.companyId}: ${r.error.message}`);
+      return fail("Part of their data couldn't be read, so no file was made. Try again.");
+    }
+  }
+  type BriefText = { id: number | string; brief?: unknown; body?: string; created_at: string };
+  const textOf = (rows: unknown, field: "brief" | "body") => new Map(((rows ?? []) as BriefText[]).map((r) => [Number(r.id), { content: r[field], at: r.created_at }]));
+  const briefText = { deal: textOf(dealBriefs.data, "brief"), account: textOf(accountBriefs.data, "brief"), note: textOf(subjectNotes.data, "body") };
   const [sessions, lines, notes, summaries, briefs] = await Promise.all([
     S.length ? admin.from("coaching_sessions").select("id, audio_asset_url").eq("company_id", ctx.companyId).in("id", S) : none,
     S.length
@@ -126,6 +144,10 @@ export async function POST(req: NextRequest) {
     prospects: prospectRows.filter((p) => asked.prospects.includes(String(p.prospect_id))),
     contacts: peopleRows.filter((p) => p.entity === "contact" && asked.contacts.includes(String(p.id))).map((p) => ({ name: p.name, title: p.detail })),
     accounts: peopleRows.filter((p) => p.entity === "account" && asked.accounts.includes(String(p.id))).map((p) => ({ name: p.name })),
+    briefsAndNotes: briefRows.flatMap((b) => {
+      const t = (b.entity === "deal" ? briefText.deal : b.entity === "account" ? briefText.account : briefText.note).get(Number(b.brief_id));
+      return t ? [{ entity: b.entity, about: b.subject_name, content: t.content, at: t.at }] : [];
+    }),
     dayPlansMentioning: dayPlans.length,
   });
 
@@ -135,7 +157,7 @@ export async function POST(req: NextRequest) {
     action: "erasure.export",
     objectType: "erasure_export",
     objectId: hint,
-    meta: { hint, kind, sessions: S.length, prospects: asked.prospects.length, contacts: asked.contacts.length, accounts: asked.accounts.length },
+    meta: { hint, kind, sessions: S.length, prospects: asked.prospects.length, contacts: asked.contacts.length, accounts: asked.accounts.length, briefsAndNotes: briefRows.length },
   });
   return new NextResponse(JSON.stringify(file, null, 2), {
     headers: { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": `attachment; filename="${exportFileName(generatedAt)}"`, "Cache-Control": "no-store" },

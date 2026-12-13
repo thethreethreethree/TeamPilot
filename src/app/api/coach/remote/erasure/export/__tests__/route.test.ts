@@ -17,6 +17,7 @@ const db = vi.hoisted(() => ({
   prospects: [] as unknown[],
   people: [] as unknown[],
   plans: [] as unknown[],
+  briefs: [] as unknown[],
   failTable: "" as string,
   reads: [] as Array<{ table: string; inIds: unknown }>,
   writes: 0,
@@ -28,6 +29,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       if (fn === "rss_erasure_day_plan_matches") return { data: db.plans, error: null };
       if (fn === "rss_erasure_prospect_matches") return { data: db.prospects, error: null };
       if (fn === "rss_erasure_contact_matches") return { data: db.people, error: null };
+      if (fn === "rss_erasure_brief_matches") return { data: db.briefs, error: null };
       return { data: null, error: { message: "unexpected" } };
     },
     from: (table: string) => {
@@ -49,6 +51,8 @@ vi.mock("@/lib/supabase/admin", () => ({
           after_pitch_summaries: [{ session_id: "s1", payload: { summary: "old" }, created_at: "2026-12-01" }, { session_id: "s1", payload: { summary: "new" }, created_at: "2026-12-02" }],
           remote_call_briefs: [{ session_id: "s1", key_points: ["v1"], next_steps: [], transcript_version: 1 }, { session_id: "s1", key_points: ["v2"], next_steps: ["send"], transcript_version: 2 }],
           profiles: [{ id: "rep1", full_name: "Dana Rep" }],
+          deal_briefs: [{ id: 7, brief: { summary: "Betty wants fiber" }, created_at: "2026-12-03" }],
+          subject_notes: [{ id: 9, body: "Betty prefers mornings", created_at: "2026-12-04" }],
         };
         return res({ data: rows[table] ?? [], error: null });
       };
@@ -73,6 +77,7 @@ beforeEach(() => {
   db.prospects = [{ prospect_id: "p1", name: "Betty Ross", organization: "Ross Bakery" }];
   db.people = [{ entity: "contact", id: "c1", name: "Betty Ross", detail: "Owner" }, { entity: "account", id: "a1", name: "Ross Bakery", detail: null }];
   db.plans = [{ plan_id: 4 }];
+  db.briefs = [{ entity: "deal", brief_id: 7, subject_id: "p1", subject_name: "Ross Bakery deal" }, { entity: "contact_note", brief_id: 9, subject_id: "c1", subject_name: "Betty Ross" }];
 });
 
 describe("customer data export", () => {
@@ -112,9 +117,14 @@ describe("customer data export", () => {
     expect(f.contacts).toEqual([{ name: "Betty Ross", title: "Owner" }]);
     expect(f.accounts).toEqual([]);
     expect(f.notIncluded.join(" ")).toMatch(/1 mention this customer/);
+    expect(f.briefsAndNotes).toEqual([
+      { kind: "AI deal brief", about: "Ross Bakery deal", written: "2026-12-03", content: { summary: "Betty wants fiber" } },
+      { kind: "Note on a contact", about: "Betty Ross", written: "2026-12-04", content: "Betty prefers mornings" },
+    ]);
+    expect(db.reads.find((x) => x.table === "deal_briefs")?.inIds).toEqual([7]);
     expect(db.reads.find((x) => x.table === "coaching_transcript_segments_current")?.inIds).toEqual(["s1"]);
     expect(db.writes).toBe(0);
-    expect(audits).toEqual([expect.objectContaining({ action: "erasure.export", meta: { hint: "client B•••", kind: "client_label", sessions: 1, prospects: 1, contacts: 1, accounts: 0 } })]);
+    expect(audits).toEqual([expect.objectContaining({ action: "erasure.export", meta: { hint: "client B•••", kind: "client_label", sessions: 1, prospects: 1, contacts: 1, accounts: 0, briefsAndNotes: 2 } })]);
     expect(JSON.stringify(audits)).not.toContain("Betty");
   });
   it("a failed read makes no file and records nothing", async () => {

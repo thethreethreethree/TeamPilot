@@ -7,7 +7,8 @@ import { speakerName } from "@/lib/coach/v5/speakerName";
  *
  * WHAT IT HOLDS — the same things an erasure deletes, read before anything is deleted: each confirmed call's words (the
  * current transcript, every line, each speaker named), the notes typed on it, the AI's summary and brief of it; and the
- * confirmed pipeline prospects, contacts and accounts as stored. WHAT IT DOESN'T, said in the file itself so a reader
+ * confirmed pipeline prospects, contacts and accounts as stored; and every deal or account brief and deal or contact
+ * note that names them (the erasure takes all of these too, so they aren't ticked one by one). WHAT IT DOESN'T, said in the file itself so a reader
  * never mistakes it for everything: recordings (downloaded one call at a time from the call), reps' day plans (the
  * rep's own words; how many mention the customer is given), scores, and older transcript versions.
  *
@@ -32,8 +33,11 @@ export type ExportInput = {
   prospects: Array<{ name: string | null; organization: string | null }>;
   contacts: Array<{ name: string | null; title: string | null }>;
   accounts: Array<{ name: string | null }>;
+  /** Briefs and notes naming the customer (rss_erasure_brief_matches), each with its stored text. */
+  briefsAndNotes: Array<{ entity: "deal" | "account" | "deal_note" | "contact_note"; about: string | null; content: unknown; at: string | null }>;
   dayPlansMentioning: number;
 };
+const BRIEF_KIND = { deal: "AI deal brief", account: "AI account brief", deal_note: "Note on a deal", contact_note: "Note on a contact" } as const;
 
 const CHANNEL: Record<string, string> = { phone: "Phone", video: "Video", in_person: "In person" };
 
@@ -75,6 +79,7 @@ export function buildPersonExport(i: ExportInput) {
     pipelineProspects: i.prospects.map((p) => ({ name: p.name, organization: p.organization })),
     contacts: i.contacts.map((c) => ({ name: c.name, title: c.title })),
     accounts: i.accounts.map((a) => ({ name: a.name })),
+    briefsAndNotes: i.briefsAndNotes.map((b) => ({ kind: BRIEF_KIND[b.entity], about: b.about, written: b.at, content: b.content })),
     notIncluded: [
       "Call recordings: each is downloaded from its call.",
       i.dayPlansMentioning

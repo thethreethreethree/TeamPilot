@@ -441,7 +441,7 @@ function ErasurePanel() {
       a.download = name;
       a.click();
       URL.revokeObjectURL(url);
-      setMsg(`Downloaded ${name}: ${picked.size} call${picked.size === 1 ? "" : "s"} with their transcripts, notes and AI summaries, and the ticked pipeline, contact and account records. The file lists what it leaves out. Nothing was erased; the audit log records the copy.`);
+      setMsg(`Downloaded ${name}: ${picked.size} call${picked.size === 1 ? "" : "s"} with their transcripts, notes and AI summaries, the ticked pipeline, contact and account records, and every AI brief or note that names them. The file lists what it leaves out. Nothing was erased; the audit log records the copy.`);
     } catch {
       setMsg("Couldn't reach the server. No file was made.");
     } finally {

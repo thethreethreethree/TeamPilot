@@ -64,7 +64,7 @@ const ref = (v: unknown, p: string, xs: Array<{ id: string }>): string | null =>
  * couldn't tell when the agent should run); actions that fail ActionZ or name an unknown flow are dropped and counted;
  * at least one action must survive.
  */
-export function parseAgentDraft(text: string, refs: DraftRefs): { name: string; trigger: TriggerWithWhen; actions: Action[]; dropped: number } | null {
+export function parseAgentDraft(text: string, refs: DraftRefs): { name: string; trigger: TriggerWithWhen; actions: Action[]; dropped: number; repsMissing: number } | null {
   let j: unknown;
   try {
     j = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
@@ -77,10 +77,14 @@ export function parseAgentDraft(text: string, refs: DraftRefs): { name: string; 
     t.tracker_id = ref(t.tracker, "T", refs.trackers);
     delete t.tracker;
   }
+  // Reps named but not on the list are counted, never silently dropped: with none left, the agent would run for every
+  // rep (review 2026-12-13), so the editor says so and the manager picks them.
+  let repsMissing = 0;
   if (t.when && typeof t.when === "object") {
     const w = { ...(t.when as Record<string, unknown>) };
     if (Array.isArray(w.reps)) {
       const ids = w.reps.map((r) => ref(r, "R", refs.reps)).filter((x): x is string => !!x);
+      repsMissing = w.reps.length - ids.length;
       if (ids.length) w.reps = [...new Set(ids)];
       else delete w.reps;
     }
@@ -107,5 +111,5 @@ export function parseAgentDraft(text: string, refs: DraftRefs): { name: string; 
   }
   if (!actions.length) return null;
   const name = typeof o.name === "string" && o.name.trim() ? o.name.trim().slice(0, 80) : "New agent";
-  return { name, trigger: trig.data as TriggerWithWhen, actions, dropped };
+  return { name, trigger: trig.data as TriggerWithWhen, actions, dropped, repsMissing };
 }

@@ -1068,3 +1068,12 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       Security is not affected: every policy pairs these with auth_company_id(), which now returns null for them.
       next-action (founder): decide whether a removed person may start their own company (then both functions treat a
       removed profile as having none) and whether sign-in shows a "removed from <company>" notice.
+
+- [ ] 2026-12-13 · call-outcome-double-fire · one call can run a call-outcome agent twice
+      why-unresolved: review of c4499b766. A dial logged on an Engage call step fires with key `outcome:a:<activity>`;
+      a recorded call's outcome fires with `outcome:s:<session>:<outcome>`. Nothing links an Engage dial to the recording
+      of the same conversation, so a rep who logs "follow up" on the step AND on the recording of that call (linked to
+      the same deal) gets the agent's actions twice (two to-dos, two notifications). [INFERRED] from the two keys; not
+      seen in production (0 call_outcome agents on 2026-12-13 [ASSUMED]: not probed).
+      next-action: when a recording is linked to a deal, offer to attach it to that day's Engage dial; then one key
+      (the dial's) covers both. Until then the double is visible and harmless beyond a duplicate to-do.

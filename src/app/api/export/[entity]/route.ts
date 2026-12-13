@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { toCsv } from "@/lib/export/toCsv";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/export/[entity]?format=csv|json
@@ -25,72 +26,32 @@ const SUPPORTED = new Set([
   "dialogues",
 ]);
 
-type EntityFetcher = (
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  companyId: string
-) => Promise<Array<Record<string, unknown>>>;
-
-const FETCHERS: Record<string, EntityFetcher> = {
-  tasks: async (supabase, companyId) => {
-    const { data } = await supabase
-      .from("tasks")
-      .select(
-        "id, title, description, department, assignee, status, priority, ai_priority_score, impact_level, blocker_reason, due_date, created_at"
-      )
-      .eq("company_id", companyId)
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false });
-    return data ?? [];
-  },
-  problems: async (supabase, companyId) => {
-    const { data } = await supabase
-      .from("problems")
-      .select(
-        "id, kind, title, diagnosis, status, surfaced_at, resolved_at, dismissed_at, dismissal_reason, created_at"
-      )
-      .eq("company_id", companyId)
-      .order("created_at", { ascending: false });
-    return data ?? [];
-  },
-  resolutions: async (supabase, companyId) => {
-    const { data } = await supabase
-      .from("resolutions")
-      .select(
-        "id, problem_id, action_taken, reasoning, expected_outcome, observed_outcome, durability, decided_at, reviewed_at"
-      )
-      .eq("company_id", companyId)
-      .order("decided_at", { ascending: false });
-    return data ?? [];
-  },
-  signals: async (supabase, companyId) => {
-    const { data } = await supabase
-      .from("signals")
-      .select("id, kind, source, payload, observed_at, created_at")
-      .eq("company_id", companyId)
-      .order("observed_at", { ascending: false })
-      .limit(10_000);
-    return data ?? [];
-  },
-  events: async (supabase, companyId) => {
-    const { data } = await supabase
-      .from("events")
-      .select("id, kind, subject, actor, payload, occurred_at, created_at")
-      .eq("company_id", companyId)
-      .order("occurred_at", { ascending: false })
-      .limit(10_000);
-    return data ?? [];
-  },
-  dialogues: async (supabase, companyId) => {
-    const { data } = await supabase
-      .from("decision_dialogues")
-      .select(
-        "id, decision_id, situation, user_diagnosis, user_proposal, system_engagement, system_added_perspective, system_suggestion_action, system_suggestion_why, system_comparison, chosen_path, chosen_note, decided_at, created_at"
-      )
-      .eq("company_id", companyId)
-      .order("created_at", { ascending: false });
-    return data ?? [];
-  },
+/**
+ * What each entity exports: its columns and its order (newest first, then id, so pages never repeat or skip a row).
+ * Every row is read, page by page (review 2026-12-13): a plain select stopped at PostgREST's 1,000 rows, and so did
+ * a 10,000-row limit, so a long-running company's export was silently cut short. A failed read is a 500, never
+ * an empty file that reads as "no data".
+ */
+type Spec = { table: string; cols: string; by: string; notDeleted?: boolean };
+const SPECS: Record<string, Spec> = {
+  tasks: { table: "tasks", cols: "id, title, description, department, assignee, status, priority, ai_priority_score, impact_level, blocker_reason, due_date, created_at", by: "created_at", notDeleted: true },
+  problems: { table: "problems", cols: "id, kind, title, diagnosis, status, surfaced_at, resolved_at, dismissed_at, dismissal_reason, created_at", by: "created_at" },
+  resolutions: { table: "resolutions", cols: "id, problem_id, action_taken, reasoning, expected_outcome, observed_outcome, durability, decided_at, reviewed_at", by: "decided_at" },
+  signals: { table: "signals", cols: "id, kind, source, payload, observed_at, created_at", by: "observed_at" },
+  events: { table: "events", cols: "id, kind, subject, actor, payload, occurred_at, created_at", by: "occurred_at" },
+  dialogues: { table: "decision_dialogues", cols: "id, decision_id, situation, user_diagnosis, user_proposal, system_engagement, system_added_perspective, system_suggestion_action, system_suggestion_why, system_comparison, chosen_path, chosen_note, decided_at, created_at", by: "created_at" },
 };
+
+async function readAll(supabase: Awaited<ReturnType<typeof createClient>>, companyId: string, spec: Spec) {
+  return fetchAllPagedResult<Record<string, unknown>>(
+    (from, to) => {
+      let q = supabase.from(spec.table).select(spec.cols).eq("company_id", companyId);
+      if (spec.notDeleted) q = q.is("deleted_at", null);
+      return q.order(spec.by, { ascending: false }).order("id", { ascending: false }).range(from, to) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>;
+    },
+    { label: `export ${spec.table}` },
+  );
+}
 
 export async function GET(
   req: NextRequest,
@@ -133,8 +94,12 @@ export async function GET(
   }
 
   const supabase = await createClient();
-  const fetcher = FETCHERS[entity]!;
-  const rows = await fetcher(supabase, companyId);
+  const { data, error } = await readAll(supabase, companyId, SPECS[entity]!);
+  if (error) {
+    console.error(`[export] ${entity} failed company=${companyId}: ${error.message}`);
+    return NextResponse.json({ error: `Couldn't export your ${entity}. Nothing was downloaded; try again.` }, { status: 500 });
+  }
+  const rows = data ?? [];
 
   const stamp = new Date().toISOString().slice(0, 10);
   const filename = `execos-${entity}-${stamp}.${format}`;

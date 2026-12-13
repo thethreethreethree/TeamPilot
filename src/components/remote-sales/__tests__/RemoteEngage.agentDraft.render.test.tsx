@@ -35,7 +35,7 @@ const stub = (draft: { status: number; body: unknown }, posts: Array<{ url: stri
 describe("Engage → Agents describe it", () => {
   it("a draft fills the editor, tracker included; only Save writes", async () => {
     const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
-    stub({ status: 200, body: { draft: { name: "Competitor alert", trigger: { kind: "tracker_heard", tracker_id: TR }, actions: [{ kind: "notify", to: "owner" }], dropped: 1 } } }, posts);
+    stub({ status: 200, body: { draft: { name: "Competitor alert", trigger: { kind: "tracker_heard", tracker_id: TR }, actions: [{ kind: "notify", to: "owner" }], dropped: 1, repsMissing: 1 } } }, posts);
     render(<RemoteEngage />);
     fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
     const box = await screen.findByLabelText("Describe an agent");
@@ -43,7 +43,7 @@ describe("Engage → Agents describe it", () => {
     expect((screen.getByRole("button", { name: "Draft it" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(box, { target: { value: "When a competitor is mentioned, tell me." } });
     fireEvent.click(screen.getByRole("button", { name: "Draft it" }));
-    expect(await screen.findByText(/Drafted from what you wrote — 1 step it couldn't make valid was left out/)).toBeTruthy();
+    expect(await screen.findByText(/Drafted from what you wrote — 1 step it couldn't make valid was left out\. 1 rep you named isn't on your team list, so it isn't limited to that rep: pick the reps before saving\./)).toBeTruthy();
     expect((screen.getByLabelText("Agent name") as HTMLInputElement).value).toBe("Competitor alert");
     await waitFor(() => expect((screen.getByLabelText("Tracker") as HTMLSelectElement).value).toBe(TR));
     expect(posts.map((p) => p.url)).toEqual(["/api/coach/remote/agents/draft"]);
