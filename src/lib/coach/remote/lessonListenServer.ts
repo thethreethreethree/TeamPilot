@@ -99,9 +99,11 @@ export async function openListenItem(args: { req: Request; admin: SupabaseClient
   const active = trims.get(sessionId) ?? [];
   const asset = await playableAsset({ companyId, sessionId, audioAssetUrl: f.audioAssetUrl, active });
   if (active.length && !asset) {
-    // Make it after answering (ffmpeg; the listen route's function traces it), so the next try plays.
     const sourcePath = assetUrlToStoragePath(f.audioAssetUrl);
-    if (sourcePath) after(() => makeMissingCopies([{ companyId, sessionId, sourcePath, active }]));
+    // An outside link can't be copied (review 2026-12-13): "try again" would never come true, so say what to do instead.
+    if (!sourcePath) return { ok: false, status: 409, error: "Part of this recording was cut, and it is stored outside EloState, so it can't play as a lesson. Ask your manager to pick another." };
+    // Make it after answering (ffmpeg; the listen route's function traces it), so the next try plays.
+    after(() => makeMissingCopies([{ companyId, sessionId, sourcePath, active }]));
     return { ok: false, status: 409, error: "This recording is being prepared without its cut sections. Try again in a few minutes." };
   }
   const path = assetUrlToStoragePath(asset);

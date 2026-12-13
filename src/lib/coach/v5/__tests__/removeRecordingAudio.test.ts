@@ -30,6 +30,8 @@ function fakeStorage(opts: {
         },
         async list(prefix: string) {
           calls.push({ op: "list", arg: prefix });
+          // The silenced-copy folder is its own (strict) step, tested below; these options are about the chunks.
+          if (prefix.endsWith("/trimmed")) return { data: [], error: null };
           if (opts.listThrows) throw new Error("storage list blew up");
           return { data: (opts.chunkNames ?? []).map((name) => ({ name })), error: null };
         },
@@ -220,5 +222,18 @@ describe("silenced copies of a trimmed call (review 2026-12-13)", () => {
     const { storage, held } = bucketWith(["comp-1/sess-1/recording.webm", ...copies]);
     expect(await removeRecordingAudio(storage, { audioAssetUrl: `${ASSETS_BUCKET}/comp-1/sess-1/recording.webm`, ...ids })).toMatchObject({ ok: true });
     expect([...held]).toEqual([]);
+  });
+
+  it("deleting a recording is NOT reported done when its copies can't be listed or removed (review 2026-12-13)", async () => {
+    const failing = (how: "list" | "remove"): RecordingStorage => ({
+      from: () => ({
+        remove: async (paths: string[]) => (how === "remove" && paths.some((p) => p.includes("/trimmed/")) ? { error: { message: "denied" } } : { error: null }),
+        list: async (prefix: string) =>
+          prefix.endsWith("/trimmed") ? (how === "list" ? { data: null, error: { message: "denied" } } : { data: [{ name: "aaa.mp3" }], error: null }) : { data: [], error: null },
+      }),
+    });
+    const args = { audioAssetUrl: `${ASSETS_BUCKET}/comp-1/sess-1/recording.webm`, ...ids };
+    expect(await removeRecordingAudio(failing("list"), args)).toMatchObject({ ok: false, reason: "storage-failed", message: expect.stringContaining("listing silenced copies") });
+    expect(await removeRecordingAudio(failing("remove"), args)).toMatchObject({ ok: false, reason: "storage-failed", message: expect.stringContaining("removing silenced copies") });
   });
 });

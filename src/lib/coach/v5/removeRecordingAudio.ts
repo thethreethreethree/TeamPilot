@@ -94,15 +94,22 @@ export async function removeRecordingAudio(
     } catch {
       /* best-effort — see above */
     }
-    // The silenced copies of a trimmed call (trimmedAudioRules.ts, review 2026-12-13): the same voice, minus the cuts.
-    // Best-effort here for the same reason as the chunks; erasure uses removeSessionChunks, which fails if they stay.
+    // The silenced copies of a trimmed call (trimmedAudioRules.ts): the same customer's voice, minus the cuts — not
+    // waste like a chunk, so NOT best-effort (review 2026-12-13: a swallowed failure reported "deleted" while a copy
+    // stayed). A failure leaves the pointer for a retry, and the retry is safe: removing the already-removed main object
+    // returns no error (see above), so the next run gets straight to the copies.
+    const folder = trimmedFolder(companyId, sessionId);
+    let listed: { data: { name: string }[] | null; error?: { message: string } | null };
     try {
-      const folder = trimmedFolder(companyId, sessionId);
-      const { data: copies } = await storage.from(ASSETS_BUCKET).list(folder, { limit: 1000 });
-      const names = (copies ?? []).map((o) => `${folder}/${o.name}`);
-      if (names.length > 0) await storage.from(ASSETS_BUCKET).remove(names);
-    } catch {
-      /* best-effort */
+      listed = await storage.from(ASSETS_BUCKET).list(folder, { limit: 1000 });
+    } catch (e) {
+      return { ok: false, reason: "storage-failed", message: `listing silenced copies: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    if (listed.error) return { ok: false, reason: "storage-failed", message: `listing silenced copies: ${listed.error.message}` };
+    const copies = (listed.data ?? []).map((o) => `${folder}/${o.name}`);
+    if (copies.length > 0) {
+      const { error: cErr } = await storage.from(ASSETS_BUCKET).remove(copies);
+      if (cErr && !isAlreadyGone(cErr.message)) return { ok: false, reason: "storage-failed", message: `removing silenced copies: ${cErr.message}` };
     }
   }
 

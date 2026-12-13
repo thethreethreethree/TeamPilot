@@ -127,6 +127,15 @@ describe("openListenItem — trims (0284)", () => {
     cp.copy = true;
     expect(await open()).toMatchObject({ ok: true, audioUrl: expect.stringContaining("/trimmed/") });
   });
+  it("an outside recording with a cut: a permanent answer, never \"try again\", and no copy asked for (review 2026-12-13)", async () => {
+    cp.copy = false;
+    cp.made = [];
+    st.tables.coaching_sessions = [{ id: "s1", company_id: "co1", audio_duration_seconds: 900, audio_asset_url: "https://elsewhere.example/s1.mp3" }];
+    st.tables.recording_trims = [trim("t1", 70_000, 80_000)];
+    const r = await open();
+    expect(r).toMatchObject({ ok: false, status: 409, error: expect.stringMatching(/stored outside EloState/) });
+    expect(cp.made).toEqual([]);
+  });
   it("a restored trim plays the recording itself", async () => {
     st.tables.recording_trims = [trim("t2", 10_000, 20_000)];
     st.tables.recording_trim_restores = [{ trim_id: "t2", company_id: "co1" }];

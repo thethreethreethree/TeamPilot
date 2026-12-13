@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { ASSETS_BUCKET, signAssetUrl } from "@/lib/storage/assets";
+import { ASSETS_BUCKET, getAssetObjectInfo, signAssetUrl } from "@/lib/storage/assets";
 import { cutClip } from "@/lib/audio/cutClip";
 import { COPY_MAX_BYTES, silenceArgs, trimmedPath, type TrimRange } from "./trimmedAudioRules";
 
@@ -16,9 +16,20 @@ export async function renderTrimmedAudio(args: { companyId: string; sessionId: s
   const input = await signAssetUrl({ storagePath: args.sourcePath, expiresInSeconds: 600 });
   if (!input) throw new Error("couldn't sign the recording for the copy");
   const bytes = await cutClip(silenceArgs(input, args.active), { timeoutMs: RENDER_TIMEOUT_MS, maxBytes: COPY_MAX_BYTES });
+  // Review 2026-12-13: the recording may be deleted or erased while ffmpeg runs (up to 4 minutes, and a download already
+  // under way finishes). Never store a copy of a recording that is gone: check before the upload, and again after it —
+  // erasure removes the source first and the copies second, so a copy written after erasure listed the copies is caught
+  // here and removed. A failed existence read counts as gone in both checks (the safe direction: at worst the copy is
+  // made again on the next open).
+  if (!(await getAssetObjectInfo(args.sourcePath))) throw new Error("the recording is gone; no copy stored");
   const path = trimmedPath(args.companyId, args.sessionId, args.active);
-  const { error } = await createAdminClient().storage.from(ASSETS_BUCKET).upload(path, bytes, { contentType: "audio/mpeg", upsert: true });
+  const store = createAdminClient().storage.from(ASSETS_BUCKET);
+  const { error } = await store.upload(path, bytes, { contentType: "audio/mpeg", upsert: true });
   if (error) throw new Error(`upload failed: ${error.message}`);
+  if (!(await getAssetObjectInfo(args.sourcePath))) {
+    const { error: rmErr } = await store.remove([path]);
+    throw new Error(`the recording was removed during the copy; copy ${rmErr ? `NOT removed: ${rmErr.message}` : "removed"}`);
+  }
   return path;
 }
 
@@ -27,12 +38,22 @@ export async function renderTrimmedAudio(args: { companyId: string; sessionId: s
  * (`after()`), at most `limit` calls per request, so the next open plays it. Never throws — a failure is logged and the
  * audio stays withheld (closed), never handed out raw.
  */
-export async function makeMissingCopies(items: Array<{ companyId: string; sessionId: string; sourcePath: string; active: TrimRange[] }>, limit = 2): Promise<void> {
-  for (const it of items.slice(0, limit)) {
+/** Copies being made by this server right now, by path: a page loaded twice doesn't make the same copy twice at once. */
+const IN_FLIGHT = new Set<string>();
+
+// Review 2026-12-13: ONE copy per background run — a copy may take RENDER_TIMEOUT_MS, and a second one after it would
+// outrun the route's 300 s and be cut off part-way. The next open asks for the next one.
+export async function makeMissingCopies(items: Array<{ companyId: string; sessionId: string; sourcePath: string; active: TrimRange[] }>, limit = 1): Promise<void> {
+  const todo = items.filter((it) => !IN_FLIGHT.has(trimmedPath(it.companyId, it.sessionId, it.active))).slice(0, limit);
+  for (const it of todo) {
+    const key = trimmedPath(it.companyId, it.sessionId, it.active);
+    IN_FLIGHT.add(key);
     try {
       await renderTrimmedAudio(it);
     } catch (e) {
       console.error(`[trimmed-audio] background copy failed session=${it.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      IN_FLIGHT.delete(key);
     }
   }
 }
