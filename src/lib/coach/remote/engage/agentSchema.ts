@@ -32,10 +32,12 @@ export function callOutcomeWord(key: string): string {
  * only certain reps' deals. At least one when present. Declared on EVERY trigger below — zod drops a key an object
  * doesn't declare, which would save an agent without the conditions its maker set.
  */
+// 0506 (C-DEAL-57): and/or the deal is at one of these stages (names, 1 to 20) — so a conversation trigger (a tracker
+// heard, a comment tag, a call outcome) can be combined with where the deal stands.
 export const WhenZ = z
-  .object({ min_amount: z.number().min(0).max(1_000_000_000_000).optional(), reps: z.array(z.string().uuid()).min(1).max(50).optional() })
+  .object({ min_amount: z.number().min(0).max(1_000_000_000_000).optional(), reps: z.array(z.string().uuid()).min(1).max(50).optional(), stages: z.array(z.string().trim().min(1).max(60)).min(1).max(20).optional() })
   .strict()
-  .refine((w) => w.min_amount !== undefined || w.reps !== undefined, { message: "A condition needs a minimum amount or reps." });
+  .refine((w) => w.min_amount !== undefined || w.reps !== undefined || w.stages !== undefined, { message: "A condition needs a minimum amount, reps or stages." });
 const when = { when: WhenZ.optional() };
 
 export const TriggerZ = z.discriminatedUnion("kind", [

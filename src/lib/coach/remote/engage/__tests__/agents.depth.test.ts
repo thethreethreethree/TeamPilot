@@ -68,6 +68,12 @@ describe("unmetCondition", () => {
     expect(unmetCondition({ reps: ["r", "s"] }, { amount: null, rep_id: "s" })).toBeNull();
     expect(unmetCondition({ reps: ["r"] }, { amount: null, rep_id: "x" })).toMatch(/rep/);
   });
+  it("0506 stages: the deal at a named stage (case and spaces ignored) is met; another stage, or none, is not", () => {
+    expect(unmetCondition({ stages: ["Proposal", "Demo"] }, { amount: null, rep_id: "r", stage_label: "  proposal " })).toBeNull();
+    expect(unmetCondition({ stages: ["Proposal"] }, { amount: null, rep_id: "r", stage_label: "Demo" })).toBe("the deal is at Demo, not Proposal");
+    expect(unmetCondition({ stages: ["Proposal"] }, { amount: null, rep_id: "r", stage_label: null })).toMatch(/no stage/);
+    expect(unmetCondition({ stages: ["Proposal"], min_amount: 10 }, { amount: 5, rep_id: "r", stage_label: "Proposal" })).toMatch(/under/);
+  });
   it("both: each must hold", () => {
     expect(unmetCondition({ min_amount: 10, reps: ["r"] }, { amount: 20, rep_id: "x" })).toMatch(/rep/);
     expect(unmetCondition({ min_amount: 10, reps: ["r"] }, { amount: 5, rep_id: "r" })).toMatch(/under/);

@@ -2131,6 +2131,26 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a deal-stage condition on any agent trigger (0506) ──────────────────────────────────────────────
+  results.push(
+    await claim(c, "0506: an agent condition may name 1 to 20 stages of 1 to 60 characters; earlier conditions stay valid", async () => {
+      const ok = async (t, a) => (await c.query(`select rss_valid_agent($1::jsonb, $2::jsonb) v`, [JSON.stringify(t), JSON.stringify(a)])).rows[0].v;
+      const T = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+      must(await ok({ kind: "tracker_heard", tracker_id: T, when: { stages: ["Proposal"] } }, [{ kind: "notify", to: "rep" }]), "a tracker agent at one stage was refused");
+      must(await ok({ kind: "deal_gone_quiet", when: { stages: ["Demo", "Proposal"], min_amount: 1000, reps: [T] } }, [{ kind: "brief" }]), "stages with amount and reps were refused");
+      must(!(await ok({ kind: "call_linked", when: { stages: [] } }, [{ kind: "brief" }])), "no stages was accepted");
+      must(!(await ok({ kind: "call_linked", when: { stages: ["  "] } }, [{ kind: "brief" }])), "a blank stage was accepted");
+      must(!(await ok({ kind: "call_linked", when: { stages: ["x".repeat(61)] } }, [{ kind: "brief" }])), "a 61-character stage was accepted");
+      must(!(await ok({ kind: "call_linked", when: { stages: Array.from({ length: 21 }, (_, i) => `S${i}`) } }, [{ kind: "brief" }])), "21 stages were accepted");
+      must(!(await ok({ kind: "call_linked", when: { stages: [5] } }, [{ kind: "brief" }])), "a number stage was accepted");
+      must(!(await ok({ kind: "call_linked", when: { stages: "Demo" } }, [{ kind: "brief" }])), "a string instead of a list was accepted");
+      must(!(await ok({ kind: "call_linked", when: { stage: ["Demo"] } }, [{ kind: "brief" }])), "an unknown condition key was accepted");
+      must(await ok({ kind: "call_linked", when: { min_amount: 1 } }, [{ kind: "brief" }]), "a 0469 condition was refused");
+      must(!(await ok({ kind: "call_linked", when: {} }, [{ kind: "brief" }])), "an empty condition was accepted");
+      must(await ok({ kind: "comment_tagged", tag: "ticket" }, [{ kind: "webhook" }]), "a 0505 shape was refused");
+    })
+  );
+
   // ── CLAIM — course quizzes (0473) ───────────────────────────────────────────────────────────────────────────
   //
   // C-ENAB-22: a quiz step's questions are in shape and only on a quiz step; its answer key fits the quiz and is read

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { agentDraftPrompt, parseAgentDraft, type DraftRefs } from "../agentDraft";
+import { AGENT_DRAFT_SYSTEM, agentDraftPrompt, parseAgentDraft, type DraftRefs } from "../agentDraft";
 
 /**
  * Natural-language agents (C-AI-18). Pinned: the model sees trackers, flows and reps as T/F/R numbers, never ids; its
@@ -71,5 +71,10 @@ describe("parseAgentDraft", () => {
     expect(parse({ name: "x", trigger: { kind: "call_linked" }, actions: [{ kind: "nope" }] })).toBeNull();
     expect(parseAgentDraft("not json", refs)).toBeNull();
     expect(parse({ trigger: { kind: "call_linked" }, actions: [{ kind: "brief" }] })?.name).toBe("New agent");
+  });
+  it("C-DEAL-57: a described stage condition is kept with the trigger it combines with", () => {
+    const d = parse({ name: "Competitor late", trigger: { kind: "tracker_heard", tracker: "T1", when: { stages: ["Proposal"] } }, actions: [{ kind: "notify", to: "owner" }] });
+    expect(d?.trigger).toEqual({ kind: "tracker_heard", tracker_id: T1, when: { stages: ["Proposal"] } });
+    expect(AGENT_DRAFT_SYSTEM).toMatch(/"stages": \["<stage name>"/);
   });
 });

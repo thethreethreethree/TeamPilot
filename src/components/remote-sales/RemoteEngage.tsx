@@ -782,12 +782,12 @@ function Analytics() {
 type AgentAction = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "fields" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole } | { kind: "set_category"; category: DealCategory; reason: CategoryReason };
 type ContactRole = "decision_maker" | "champion" | "user";
 const ROLE_WORD: Record<ContactRole, string> = { decision_maker: "decision maker", champion: "champion", user: "user" };
-type AgentWhen = { min_amount?: number; reps?: string[] };
+type AgentWhen = { min_amount?: number; reps?: string[]; stages?: string[] };
 type AgentTrigger = { kind?: string; status?: string; label?: string; tracker_id?: string; days?: number; role?: ContactRole; field?: "amount" | "close_date"; outcomes?: string[]; tag?: string; when?: AgentWhen };
 /** 0469: an agent's conditions in words, after its trigger sentence ("" when it has none). */
 const whenWords = (w: AgentWhen | undefined, nameOf: (id: string) => string) => {
   if (!w) return "";
-  const parts = [w.min_amount !== undefined ? `the deal's amount is at least ${w.min_amount.toLocaleString()}` : "", w.reps?.length ? `the deal's rep is ${w.reps.map(nameOf).join(" or ")}` : ""].filter(Boolean);
+  const parts = [w.min_amount !== undefined ? `the deal's amount is at least ${w.min_amount.toLocaleString()}` : "", w.reps?.length ? `the deal's rep is ${w.reps.map(nameOf).join(" or ")}` : "", w.stages?.length ? `the deal is at ${w.stages.join(" or ")}` : ""].filter(Boolean);
   return parts.length ? ` Only when ${parts.join(" and ")}.` : "";
 };
 type AgentRow = { id: string; name: string; trigger: AgentTrigger; actions: AgentAction[]; enabled: boolean; trigger_stage_label_now?: string | null };
@@ -813,6 +813,22 @@ function useTrackers() {
  * Flows an agent may use (0432's canUseFlow): company flows and the caller's own, live only. A flow a teammate shared
  * with the caller (0436) is visible to them but left out here — an agent works for the company, a share is personal.
  */
+/** 0506: the company's open deal stages by name (deal-stages); null when they couldn't be read, [] when none are set up. */
+function useOpenStageNames() {
+  const [names, setNames] = useState<string[] | null>([]);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/coach/remote/deal-stages", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d: { stages?: Array<{ name: string; kind: string }> | null }) => live && setNames((d.stages ?? []).filter((s) => s.kind === "open").map((s) => s.name)))
+      .catch(() => live && setNames(null));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return names;
+}
+
 function useUsableFlows() {
   const [flows, setFlows] = useState<Array<{ id: string; name: string; isCompany: boolean }> | null>(null);
   useEffect(() => {
@@ -1058,6 +1074,9 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   const members = useTeamMembers();
   const [minAmount, setMinAmount] = useState(t?.when?.min_amount !== undefined ? String(t.when.min_amount) : "");
   const [repIds, setRepIds] = useState<string[]>(t?.when?.reps ?? []);
+  // 0506 (C-DEAL-57): only when the deal is at one of these stages — the company's open stages to tick.
+  const stageNames = useOpenStageNames();
+  const [onlyStages, setOnlyStages] = useState<string[]>(t?.when?.stages ?? []);
   const startCat = start?.actions.find((a) => a.kind === "set_category") as Extract<AgentAction, { kind: "set_category" }> | undefined;
   const [category, setCategory] = useState<"" | DealCategory>(startCat?.category ?? "");
   const [reason, setReason] = useState<CategoryReason>(startCat?.reason ?? "other");
@@ -1088,7 +1107,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   ];
   const min = minAmount.trim() === "" ? undefined : Number(minAmount);
   const minBad = min !== undefined && !(Number.isFinite(min) && min >= 0 && min <= 1e12);
-  const whenBody = min !== undefined || repIds.length ? { when: { ...(min !== undefined ? { min_amount: min } : {}), ...(repIds.length ? { reps: repIds } : {}) } } : {};
+  const whenBody = min !== undefined || repIds.length || onlyStages.length ? { when: { ...(min !== undefined ? { min_amount: min } : {}), ...(repIds.length ? { reps: repIds } : {}), ...(onlyStages.length ? { stages: onlyStages } : {}) } } : {};
   const save = async () => {
     setErr(null);
     const r = await fetch("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), trigger: { ...(when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? { kind: "field_changed", field: fieldName } : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) }), ...whenBody }, actions }) });
@@ -1198,6 +1217,13 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
             <label key={m.id} className="flex items-center gap-1"><input type="checkbox" checked={repIds.includes(m.id)} disabled={!repIds.includes(m.id) && repIds.length >= 50} onChange={(e) => { const on = e.currentTarget.checked; setRepIds((r) => (on ? [...r, m.id] : r.filter((x) => x !== m.id))); }} /> {m.name}</label>
           ))}
           {repIds.length === 0 && members?.length ? <span className="text-[11px] text-muted">(none ticked: any rep)</span> : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span>the deal is at</span>
+          {stageNames === null ? <span className="text-muted">couldn&apos;t load your stages</span> : [...new Set([...stageNames, ...onlyStages])].length === 0 ? <span className="text-muted">no stages set up yet</span> : [...new Set([...stageNames, ...onlyStages])].map((s) => (
+            <label key={s} className="flex items-center gap-1"><input type="checkbox" checked={onlyStages.includes(s)} disabled={!onlyStages.includes(s) && onlyStages.length >= 20} onChange={(e) => { const on = e.currentTarget.checked; setOnlyStages((x) => (on ? [...x, s] : x.filter((y) => y !== s))); }} /> {s}</label>
+          ))}
+          {onlyStages.length === 0 && stageNames?.length ? <span className="text-[11px] text-muted">(none ticked: any stage)</span> : null}
         </div>
         <p className="text-[11px] text-muted">A deal that doesn&apos;t meet these is passed over without using up its once-only run; a test says which one it missed.</p>
       </fieldset>

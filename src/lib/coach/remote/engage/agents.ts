@@ -44,7 +44,7 @@ export type Trigger =
  * 0469 (C-AI-18): conditions any trigger may carry — the deal must meet them when the trigger fires, or the agent does
  * nothing (and uses up no once-only fire, so a later fire can still act).
  */
-export type When = { min_amount?: number; reps?: string[] };
+export type When = { min_amount?: number; reps?: string[]; stages?: string[] };
 export type TriggerWithWhen = Trigger & { when?: When };
 // "playbook" (0392, E12; Gong F27.10): run the AI Deal Reviewer over the deal's calls the owner may hear.
 export type Action = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "fields" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole }
@@ -56,12 +56,19 @@ export type Action = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" }
  * this (a deal with no amount doesn't meet it — an unknown amount isn't "at least"). reps: the deal's rep is one of them.
  * Returns the first condition not met, in words, for a test run to show.
  */
-export function unmetCondition(when: When | undefined, deal: { amount: number | null; rep_id: string }): string | null {
+export function unmetCondition(when: When | undefined, deal: { amount: number | null; rep_id: string; stage_label?: string | null }): string | null {
   if (!when) return null;
   if (when.min_amount !== undefined && (deal.amount === null || !(deal.amount >= when.min_amount))) {
     return deal.amount === null ? `the deal has no amount (needs at least ${when.min_amount})` : `the deal's amount is under ${when.min_amount}`;
   }
   if (when.reps?.length && !when.reps.includes(deal.rep_id)) return "the deal's rep isn't one the agent is limited to";
+  // 0506 (C-DEAL-57): stages — the deal's stage now, by name, ignoring case and surrounding spaces. No stage doesn't meet it.
+  if (when.stages?.length) {
+    const norm = (x: string | null | undefined) => (x ?? "").trim().toLowerCase();
+    if (!when.stages.some((s) => norm(s) === norm(deal.stage_label) && norm(s) !== "")) {
+      return deal.stage_label ? `the deal is at ${deal.stage_label}, not ${when.stages.join(" or ")}` : `the deal has no stage (needs ${when.stages.join(" or ")})`;
+    }
+  }
   return null;
 }
 export type ContactRole = "decision_maker" | "champion" | "user";
@@ -546,7 +553,7 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   if (canSee !== true) return record(false, "The agent's owner can't see this deal, so it didn't act.", []);
   // 0469: the agent's conditions, BEFORE any claim — an unmet condition uses up no once-only fire. A real run that
   // doesn't meet them records nothing (a nightly trigger would otherwise log the same "not met" every night); a test says why.
-  const unmet = unmetCondition(a.trigger.when, { amount: deal.amount === null || deal.amount === undefined ? null : Number(deal.amount), rep_id: String(deal.rep_id) });
+  const unmet = unmetCondition(a.trigger.when, { amount: deal.amount === null || deal.amount === undefined ? null : Number(deal.amount), rep_id: String(deal.rep_id), stage_label: deal.stage_label ?? null });
   if (unmet) return test ? record(true, `Conditions not met: ${unmet}.`, []) : { ok: true, skipped: `Conditions not met: ${unmet}.`, results: [], acted: false };
   if (on?.claim && !test) {
     // A claim that fails (not "already taken") is recorded on this agent and stops only it (review 2026-11-28).

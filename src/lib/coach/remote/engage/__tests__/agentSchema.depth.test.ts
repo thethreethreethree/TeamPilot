@@ -53,4 +53,9 @@ describe("0505 comment_tagged (C-CI-85)", () => {
       expect(TriggerZ.safeParse({ kind: "comment_tagged", tag }).success).toBe(false);
     }
   });
+  it("0506: stages are a condition on any trigger, trimmed; empty, blank, too many or too long are refused", () => {
+    const T = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    expect(TriggerZ.parse({ kind: "tracker_heard", tracker_id: T, when: { stages: [" Proposal "] } })).toEqual({ kind: "tracker_heard", tracker_id: T, when: { stages: ["Proposal"] } });
+    for (const stages of [[], ["  "], ["x".repeat(61)], Array.from({ length: 21 }, (_, i) => `S${i}`)]) expect(TriggerZ.safeParse({ kind: "call_linked", when: { stages } }).success).toBe(false);
+  });
 });

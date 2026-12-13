@@ -33,7 +33,7 @@ trigger — exactly one of:
   {"kind": "contact_added", "role": "decision_maker"|"champion"|"user" (optional)}
   {"kind": "field_changed", "field": "amount"|"close_date"}
   {"kind": "call_outcome", "outcomes": [<one or more of: ${CALL_OUTCOME_KEYS.join(", ")}>]}
-Any trigger may add "when": {"min_amount": <number>, "reps": ["<R number>", ...]} — only when the description asks for it.
+Any trigger may add "when": {"min_amount": <number>, "reps": ["<R number>", ...], "stages": ["<stage name>", ...]} — only when the description asks for it.
 
 actions — 1 to 5, in order, each one of:
   {"kind": "brief"}  write the deal brief
@@ -90,7 +90,7 @@ export function parseAgentDraft(text: string, refs: DraftRefs): { name: string; 
       if (ids.length) w.reps = [...new Set(ids)];
       else delete w.reps;
     }
-    t.when = w.min_amount === undefined && w.reps === undefined ? undefined : w;
+    t.when = w.min_amount === undefined && w.reps === undefined && w.stages === undefined ? undefined : w;
     if (t.when === undefined) delete t.when;
   }
   const trig = TriggerZ.safeParse(t);

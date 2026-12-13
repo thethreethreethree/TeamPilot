@@ -23,6 +23,7 @@ const stub = (agents: unknown[], posts: Array<Record<string, unknown>>) =>
       return new Response(JSON.stringify({ id: "a1" }));
     }
     const u = String(url);
+    if (u.includes("/deal-stages")) return new Response(JSON.stringify({ stages: [{ name: "Demo", kind: "open" }, { name: "Proposal", kind: "open" }, { name: "Won", kind: "won" }] }));
     if (u.includes("/api/team")) return new Response(JSON.stringify({ members: [{ id: REP, full_name: "Dana Rep" }] }));
     if (u.includes("/on-demand-agents")) return new Response(JSON.stringify({ agents: [] }));
     if (u.includes("/agents")) return new Response(JSON.stringify({ agents, runs: [] }));
@@ -77,5 +78,20 @@ describe("Engage → Agents depth", () => {
     fireEvent.click(screen.getByRole("button", { name: "A deal's amount or close date changes" }));
     fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
     await waitFor(() => expect(posts.at(-1)).toEqual({ name: "Amount moved", trigger: { kind: "field_changed", field: "amount" }, actions: [{ kind: "brief" }, { kind: "notify", to: "rep" }] }));
+  });
+  it("C-DEAL-57: a tracker agent only at Proposal saves the stage condition and reads it back in words", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    stub([{ id: "a3", name: "Competitor late", trigger: { kind: "call_linked", when: { stages: ["Proposal"] } }, actions: [{ kind: "notify", to: "owner" }], enabled: true }], posts);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/Only when the deal is at Proposal\./)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
+    fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "Late stage" } });
+    fireEvent.click(screen.getByRole("button", { name: "A call is added to a deal" }));
+    // Open stages only: a won stage is not offered.
+    expect(screen.queryByLabelText("Won")).toBeNull();
+    fireEvent.click(await screen.findByLabelText("Proposal"));
+    fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
+    await waitFor(() => expect((posts.at(-1) as { trigger: unknown }).trigger).toEqual({ kind: "call_linked", when: { stages: ["Proposal"] } }));
   });
 });
