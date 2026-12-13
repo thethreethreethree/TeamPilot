@@ -1341,7 +1341,7 @@ async function run() {
 
   // ── CLAIM — the AI coach's verdict events are server-written only (0522) ─────────────────────────────────────────
   results.push(
-    await claim(c, "0522: a member cannot insert a coach grade or analyze verdict; other kinds and the server still can", async () => {
+    await claim(c, "0522/0523: a member cannot insert a server-only event kind (verdicts, AI call output, dispute answers, care notices); other kinds and the server still can", async () => {
       const id = (n) => `fa000000-0000-4000-8000-0000000522${n}`;
       const [A, U] = ["a1", "e1"].map(id);
       await c.query(`set local session_replication_role = replica`);
@@ -1368,6 +1368,11 @@ async function run() {
       must(e1 && /written by the server only/.test(e1), `a member inserted a grade verdict (err=${e1})`);
       const e2 = await as(ins("coach.analyze_returned"));
       must(e2 && /written by the server only/.test(e2), `a member inserted an analyze verdict (err=${e2})`);
+      // 0523: every server-only kind is refused the same way.
+      for (const k of ["coach.session_summary_generated", "coach.dissect_generated", "coach.pitch_score_answered", "coach.practice_scored", "task.overran_due_date", "care.conversation.assigned"]) {
+        const e = await as(ins(k));
+        must(e && /written by the server only/.test(e), `a member inserted ${k} (err=${e})`);
+      }
       const ok = await as(ins("task.step_completed"));
       must(!ok, `a member could not insert an ordinary event (err=${ok})`);
       await c.query(ins("coach.message_graded")); // the server (the harness's own role) still writes it
