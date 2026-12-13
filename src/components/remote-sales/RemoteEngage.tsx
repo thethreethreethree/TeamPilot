@@ -7,7 +7,7 @@ import { priorityReasons, rankSteps, REPLY_DAYS } from "@/lib/coach/remote/engag
 import { TONES, TONE_WORDS, type Tone } from "@/lib/coach/remote/engage/rephrase";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, ListChecks, Loader2, Mail, Pause, Phone, Play, Plus, SkipForward, Trash2, X } from "lucide-react";
+import { Check, Copy, ExternalLink, ListChecks, Loader2, Mail, MessageSquare, Pause, Phone, Play, Plus, SkipForward, Trash2, X } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { fillTemplate, type Outcome, type Step } from "@/lib/coach/remote/engage/flows";
 import { scriptsForCall } from "@/lib/coach/remote/engage/scripts";
@@ -60,6 +60,11 @@ function useTeamMembers() {
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
 const field = "rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary";
+const STEP_WORD: Record<Step["kind"], string> = { email: "Email", call: "Call", task: "Task", linkedin: "LinkedIn" };
+/** A LinkedIn people search for this person (0492): their name and company, opened in the rep's own browser. */
+export function linkedInSearch(name: string, company: string | null): string {
+  return `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent([name, company].filter(Boolean).join(" "))}`;
+}
 /** 0491's bound on an on-demand agent's reference document. */
 const DOC_MAX = 20_000;
 
@@ -257,7 +262,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="min-w-0">
           <span className="inline-flex items-center gap-1 font-semibold text-primary">
-            {s?.kind === "email" ? <Mail className="h-3.5 w-3.5 text-brand" aria-hidden /> : s?.kind === "call" ? <Phone className="h-3.5 w-3.5 text-brand" aria-hidden /> : <Check className="h-3.5 w-3.5 text-brand" aria-hidden />}
+            {s?.kind === "email" ? <Mail className="h-3.5 w-3.5 text-brand" aria-hidden /> : s?.kind === "call" ? <Phone className="h-3.5 w-3.5 text-brand" aria-hidden /> : s?.kind === "linkedin" ? <MessageSquare className="h-3.5 w-3.5 text-brand" aria-label="LinkedIn" /> : <Check className="h-3.5 w-3.5 text-brand" aria-hidden />}
             {s?.subject ?? "—"}
           </span>
           <span className="block text-[11px] text-muted">
@@ -385,6 +390,17 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
             </>
           )}
           {s.kind === "task" && <button type="button" disabled={busy} onClick={() => void act("complete_step")} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">Done</button>}
+          {/* 0492 (C-ENG-02): a manual LinkedIn message — find the person, send the flow's text yourself, mark it sent.
+              Nothing is sent to or read from LinkedIn; the search opens in the rep's own browser. */}
+          {s.kind === "linkedin" && (
+            <>
+              {item.contactName ? (
+                <a href={linkedInSearch(item.contactName, vars.company)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary"><ExternalLink className="h-3.5 w-3.5" aria-hidden /> Find on LinkedIn</a>
+              ) : <span className="text-[11px] text-muted">No name on this contact — add one on the deal to search LinkedIn.</span>}
+              {bodyText.trim() && <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(bodyText); setCopied(true); } catch { setErr("Couldn't copy — select the text above instead."); } }} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary"><Copy className="h-3.5 w-3.5" aria-hidden /> {copied ? "Copied" : "Copy message"}</button>}
+              <button type="button" disabled={busy} onClick={() => void act("complete_step")} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">Mark sent</button>
+            </>
+          )}
           <input value={note} onChange={(e) => setNote(e.currentTarget.value)} maxLength={1000} placeholder="Note (optional)" aria-label="Note" className={`${field} min-w-0 flex-1`} />
           <select
             value=""
@@ -477,7 +493,7 @@ function Flows() {
                 </fieldset>
               )}
               <ol className="mt-1 space-y-0.5 text-secondary">
-                {f.steps.map((s, i) => <li key={i}>{i + 1}. {s.kind === "email" ? "Email" : s.kind === "call" ? "Call" : "Task"}: {s.title}{s.copy ? ` (${s.copy === "bcc_manager" ? "BCC" : "CC"} manager)` : ""} <span className="text-muted">— {s.delay.amount === 0 ? (i === 0 ? "right away" : "same day") : `after ${s.delay.amount} ${s.delay.unit === "hours" ? "hour" : "business day"}${s.delay.amount === 1 ? "" : "s"}`}</span></li>)}
+                {f.steps.map((s, i) => <li key={i}>{i + 1}. {STEP_WORD[s.kind]}: {s.title}{s.copy ? ` (${s.copy === "bcc_manager" ? "BCC" : "CC"} manager)` : ""} <span className="text-muted">— {s.delay.amount === 0 ? (i === 0 ? "right away" : "same day") : `after ${s.delay.amount} ${s.delay.unit === "hours" ? "hour" : "business day"}${s.delay.amount === 1 ? "" : "s"}`}</span></li>)}
               </ol>
             </li>
           ))}
@@ -524,6 +540,7 @@ function FlowEditor({ canCompany, onSaved, onCancel }: { canCompany: boolean; on
                 <option value="email">Email</option>
                 <option value="call">Call</option>
                 <option value="task">Task</option>
+                <option value="linkedin">LinkedIn message</option>
               </select>
               <span className="text-secondary">after</span>
               <input type="number" min={0} max={s.delay.unit === "hours" ? 720 : 30} value={s.delay.amount} aria-label={`Step ${i + 1} delay`} onChange={(e) => set(i, { delay: { ...s.delay, amount: Math.max(0, Math.round(Number(e.currentTarget.value) || 0)) } })} className={`${field} w-16`} />
@@ -540,8 +557,8 @@ function FlowEditor({ canCompany, onSaved, onCancel }: { canCompany: boolean; on
               )}
               <button type="button" onClick={() => setSteps((cur) => cur.filter((_, k) => k !== i))} aria-label={`Remove step ${i + 1}`} className="ml-auto text-muted hover:text-primary"><Trash2 className="h-3.5 w-3.5" aria-hidden /></button>
             </div>
-            <input value={s.title} onChange={(e) => set(i, { title: e.currentTarget.value })} maxLength={120} placeholder={s.kind === "email" ? "Subject" : "What to do"} aria-label={`Step ${i + 1} title`} className={`${field} w-full`} />
-            {s.kind !== "task" && <textarea value={s.body ?? ""} onChange={(e) => set(i, { body: e.currentTarget.value })} maxLength={4000} rows={s.kind === "email" ? 4 : 2} placeholder={s.kind === "email" ? "Email text" : "Talking points"} aria-label={`Step ${i + 1} text`} className={`${field} w-full`} />}
+            <input value={s.title} onChange={(e) => set(i, { title: e.currentTarget.value })} maxLength={120} placeholder={s.kind === "email" ? "Subject" : s.kind === "linkedin" ? "e.g. Connect with {first_name}" : "What to do"} aria-label={`Step ${i + 1} title`} className={`${field} w-full`} />
+            {s.kind !== "task" && <textarea value={s.body ?? ""} onChange={(e) => set(i, { body: e.currentTarget.value })} maxLength={4000} rows={s.kind === "email" ? 4 : 2} placeholder={s.kind === "email" ? "Email text" : s.kind === "linkedin" ? "Message to send (a connection note fits in 300 characters)" : "Talking points"} aria-label={`Step ${i + 1} text`} className={`${field} w-full`} />}
             {/* C-ENG-48: start from the team's own emails that drew replies and went on to won deals. */}
             {s.kind === "email" && <WinningEmails onUse={(e) => set(i, { title: e.title.slice(0, 120), body: e.body.slice(0, 4000) })} />}
           </li>

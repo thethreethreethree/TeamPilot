@@ -1119,6 +1119,18 @@ async function run() {
     })
   );
 
+  // C-ENG-02: a flow step can be a manual LinkedIn message; copying a manager stays email-only.
+  results.push(
+    await claim(c, "0492: a flow takes a LinkedIn step; unknown kinds and a copied manager off email are refused", async () => {
+      const ok = async (steps) => (await c.query(`select public.rss_valid_flow_steps($1::jsonb) as v`, [JSON.stringify(steps)])).rows[0].v;
+      const step = (kind, extra = {}) => ({ kind, title: "Connect", body: "Hi", delay: { amount: 1, unit: "business_days" }, ...extra });
+      must((await ok([step("email"), step("linkedin"), step("call"), step("task")])) === true, "a flow with a LinkedIn step was refused");
+      must((await ok([step("fax")])) === false, "an unknown step kind was accepted");
+      must((await ok([step("linkedin", { copy: "cc_manager" })])) === false, "a LinkedIn step copying the manager was accepted");
+      must((await ok([step("email", { copy: "bcc_manager" })])) === true, "an email step copying the manager was refused");
+    })
+  );
+
   // C-AI-25: an on-demand agent's reference document — both parts or neither, bounded, fixed with the agent.
   results.push(
     await claim(c, "0491: an on-demand agent's document is whole, bounded, and never changes after it is made", async () => {

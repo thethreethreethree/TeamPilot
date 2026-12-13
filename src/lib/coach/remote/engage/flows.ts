@@ -1,9 +1,12 @@
 /**
- * Engage flows (Gong M24 sequences, M25 call outcomes), as rules. A flow is ordered steps (email, call, task), each with
+ * Engage flows (Gong M24 sequences, M25 call outcomes), as rules. A flow is ordered steps (email, call, task, and a
+ * manual LinkedIn message, 0492), each with
  * a delay after the step before it (the first after enrolment), in hours or business days. An enrolment is one person
  * (a contact on a deal) going through one flow. Pure, so the schedule and the state rules are tested.
  */
-export type StepKind = "email" | "call" | "task";
+export type StepKind = "email" | "call" | "task" | "linkedin";
+/** Every step kind (0492 added "linkedin": the rep sends the flow's message on LinkedIn themselves). */
+export const STEP_KINDS: readonly StepKind[] = ["email", "call", "task", "linkedin"];
 /** Gong F24.3 preset recipients: an email step can copy the sending rep's manager (CC or BCC). Email steps only. */
 export const STEP_COPIES = ["cc_manager", "bcc_manager"] as const;
 export type StepCopy = (typeof STEP_COPIES)[number];
@@ -15,7 +18,7 @@ export class FlowError extends Error {}
 export function checkSteps(steps: Step[]): Step[] {
   if (!Array.isArray(steps) || steps.length < 1 || steps.length > 15) throw new FlowError("A flow has 1 to 15 steps.");
   for (const [i, s] of steps.entries()) {
-    if (!["email", "call", "task"].includes(s.kind)) throw new FlowError(`Step ${i + 1}: unknown kind.`);
+    if (!STEP_KINDS.includes(s.kind)) throw new FlowError(`Step ${i + 1}: unknown kind.`);
     const max = s.delay.unit === "hours" ? 720 : 30;
     if (!Number.isInteger(s.delay.amount) || s.delay.amount < 0 || s.delay.amount > max) throw new FlowError(`Step ${i + 1}: the delay must be 0–${max} ${s.delay.unit === "hours" ? "hours" : "business days"}.`);
     if (!s.title?.trim() || s.title.length > 120) throw new FlowError(`Step ${i + 1} needs a title of 1–120 characters.`);

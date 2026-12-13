@@ -7,6 +7,9 @@ test("steps: a valid flow passes; bad ones are refused", () => {
   assert.throws(() => checkSteps([]), FlowError);
   assert.throws(() => checkSteps([{ kind: "email", delay: { amount: 31, unit: "business_days" }, title: "x" }]), FlowError);
   assert.throws(() => checkSteps([{ kind: "fax" as never, delay: { amount: 1, unit: "hours" }, title: "x" }]), FlowError);
+  // 0492 (C-ENG-02): a manual LinkedIn message step; it can't copy a manager (email only).
+  assert.doesNotThrow(() => checkSteps([{ kind: "linkedin", delay: { amount: 1, unit: "business_days" }, title: "Connect with {first_name}", body: "Hi {first_name}" }]));
+  assert.throws(() => checkSteps([{ kind: "linkedin", delay: { amount: 1, unit: "hours" }, title: "x", copy: "cc_manager" }]), FlowError);
   assert.throws(() => checkSteps([{ kind: "call", delay: { amount: 1, unit: "hours" }, title: " " }]), FlowError);
 });
 

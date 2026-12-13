@@ -16,7 +16,7 @@ import { checkSteps, FlowError, STEP_COPIES, type Step } from "@/lib/coach/remot
  * GET also says who owns each flow and, for your own personal flows, who you've shared them with.
  */
 const StepZ = z.object({
-  kind: z.enum(["email", "call", "task"]),
+  kind: z.enum(["email", "call", "task", "linkedin"]),
   delay: z.object({ amount: z.number().int().min(0), unit: z.enum(["hours", "business_days"]) }),
   title: z.string().trim().min(1).max(120),
   body: z.string().max(4000).optional(),
