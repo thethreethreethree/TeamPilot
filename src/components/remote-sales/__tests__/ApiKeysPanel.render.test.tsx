@@ -13,7 +13,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const KEY = { id: "k1", name: "Warehouse", prefix: "els_abc123", scopes: ["read"], createdAt: "2026-11-27T00:00:00Z", revokedAt: null, requests24h: 3, lastUsedAt: null };
-function serve(status = 200, usage: unknown = { days: 7, lines: [], partial: false }) {
+function serve(status = 200, usage: unknown = { days: 7, lines: [], partial: false }, keys: unknown[] = [KEY]) {
   const posts: Array<Record<string, unknown>> = [];
   vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
     if (String(u).endsWith("/usage")) return usage === "fail" ? new Response("{}", { status: 500 }) : new Response(JSON.stringify(usage));
@@ -22,12 +22,18 @@ function serve(status = 200, usage: unknown = { days: 7, lines: [], partial: fal
       posts.push(b);
       return new Response(JSON.stringify(b.revoke ? { ok: true } : { key: "els_THE_SECRET_KEY_SHOWN_ONCE" }));
     }
-    return new Response(JSON.stringify({ keys: [KEY] }), { status });
+    return new Response(JSON.stringify({ keys }), { status });
   }));
   return posts;
 }
 
 describe("ApiKeysPanel", () => {
+  it("a key whose maker left the team says it stopped, not that it is in use (review 2026-12-14)", async () => {
+    serve(200, undefined, [{ ...KEY, makerLeft: true }]);
+    render(<ApiKeysPanel />);
+    expect(await screen.findByText(/stopped: the person who made it is no longer on the team/)).toBeTruthy();
+    expect(screen.queryByText(/requests? in 24 h/)).toBeNull();
+  });
   it("a new key is shown once, with MCP when asked", async () => {
     const posts = serve();
     render(<ApiKeysPanel />);

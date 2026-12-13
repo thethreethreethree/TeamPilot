@@ -9,7 +9,7 @@ import { API_REFERENCE, API_RULES } from "@/lib/api/apiReference";
  * "MCP", for AI assistants). A key is shown once; only its hash is kept. Each row says its use in the last 24 hours.
  */
 type UsageLine = { keyId: string; route: string; requests: number; errors: number; limited: number };
-type Key = { id: string; name: string; prefix: string; scopes: string[]; createdAt: string; revokedAt: string | null; requests24h: number; lastUsedAt: string | null; allowedIps?: string[] | null };
+type Key = { id: string; name: string; prefix: string; scopes: string[]; createdAt: string; revokedAt: string | null; requests24h: number; lastUsedAt: string | null; allowedIps?: string[] | null; makerLeft?: boolean };
 
 export function ApiKeysPanel() {
   const [keys, setKeys] = useState<Key[] | null>(null);
@@ -143,7 +143,7 @@ export function ApiKeysPanel() {
               <code className="text-muted">{k.prefix}…</code>
               <span className="text-muted">{k.scopes.join(" + ")}</span>
               {k.allowedIps && k.allowedIps.length > 0 && <span className="text-muted" title={k.allowedIps.join(", ")}>only from {k.allowedIps.length === 1 ? k.allowedIps[0] : `${k.allowedIps.length} addresses`}</span>}
-              <span className="text-secondary">{k.revokedAt ? `revoked ${new Date(k.revokedAt).toLocaleDateString()}` : `${k.requests24h} request${k.requests24h === 1 ? "" : "s"} in 24 h${k.lastUsedAt ? ` · last ${new Date(k.lastUsedAt).toLocaleString()}` : " · never used"}`}</span>
+              <span className="text-secondary">{k.revokedAt ? `revoked ${new Date(k.revokedAt).toLocaleDateString()}` : k.makerLeft ? "stopped: the person who made it is no longer on the team" : `${k.requests24h} request${k.requests24h === 1 ? "" : "s"} in 24 h${k.lastUsedAt ? ` · last ${new Date(k.lastUsedAt).toLocaleString()}` : " · never used"}`}</span>
               {!k.revokedAt && (confirmRevoke === k.id ? (
                 <span className="ml-auto flex items-center gap-2">
                   <span className="text-secondary">Revoke it? Anything using it stops working now.</span>

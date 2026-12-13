@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { buildCrmCall } from "@/lib/coach/remote/crmExport";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { constantTimeEqual } from "@/lib/api/constantTime";
+import { OUTSIDE_READER } from "@/lib/api/publicApi";
 import { endpointSecret, sendSigned, webhookBody, webhooksConfigured } from "@/lib/coach/remote/webhooks";
 
 /**
@@ -10,6 +11,10 @@ import { endpointSecret, sendSigned, webhookBody, webhooksConfigured } from "@/l
  * backoff (1, 2, 4, 8, 16 minutes), from the last 3 days, endpoint still on. Each try is a webhook_attempts row, and
  * is claimed first (0384 webhook_send_claims) so overlapping runs never send one attempt twice.
  * Fails LOUD (503) without CRON_SECRET or RSS_WEBHOOK_SIGNING_SECRET — an unsigned webhook is never sent.
+ * A delivery about a call (its payload names a sessionId) is held back while that call has an active hide — the same
+ * rule the public API applies (OUTSIDE_READER; outside review 2026-12-14). Checked at send time, so a hide made after
+ * the webhook was queued still holds it. A held try is recorded as a failed attempt, so the delivery runs out its
+ * attempts instead of blocking the queue; an unhide inside that window lets it go.
  */
 export const maxDuration = 300;
 const BATCH = 50;
@@ -37,7 +42,27 @@ export async function GET(req: NextRequest) {
   let failed = 0;
   let skipped = 0;
   let claimErrors = 0;
+  let held = 0;
   for (const d of due) {
+    const sid = (d.payload as { sessionId?: unknown } | null)?.sessionId;
+    if (typeof sid === "string") {
+      const { data: hidden, error: hErr } = await admin.rpc("rss_call_hidden_for", { p_session: sid, viewer: OUTSIDE_READER });
+      if (hErr) {
+        // Unknown is not "not hidden": nothing is sent, and the run reports it (§1.5.3). Tried again next run.
+        console.error(`[webhooks/send-cron] hide check failed delivery=${d.delivery_id}: ${hErr.message}`);
+        claimErrors += 1;
+        continue;
+      }
+      if (hidden === true) {
+        const { error: hAErr } = await admin.from("webhook_attempts").insert({
+          company_id: d.company_id, delivery_id: d.delivery_id, attempt_no: d.attempts + 1, ok: false, status: null,
+          error: "Held back: this call is hidden, so nothing about it is sent.",
+        });
+        if (hAErr && hAErr.code !== "23505") console.error(`[webhooks/send-cron] held attempt not recorded delivery=${d.delivery_id}: ${hAErr.message}`);
+        held += 1;
+        continue;
+      }
+    }
     // Claim this attempt before sending (0384): two overlapping runs both see it due, and only the claim's winner sends.
     const { error: cErr } = await admin.from("webhook_send_claims").insert({ delivery_id: d.delivery_id, attempt_no: d.attempts + 1, company_id: d.company_id });
     if (cErr) {
@@ -76,8 +101,8 @@ export async function GET(req: NextRequest) {
     if (r.ok) delivered += 1;
     else failed += 1;
   }
-  if (claimErrors) return NextResponse.json({ error: "Webhook sends couldn't be claimed, so they weren't sent.", tried: due.length, delivered, failed, skipped, claimErrors }, { status: 500 });
-  return NextResponse.json({ tried: due.length, delivered, failed, skipped, bounded: due.length >= BATCH });
+  if (claimErrors) return NextResponse.json({ error: "Some webhooks couldn't be checked or claimed, so they weren't sent.", tried: due.length, delivered, failed, skipped, held, claimErrors }, { status: 500 });
+  return NextResponse.json({ tried: due.length, delivered, failed, skipped, held, bounded: due.length >= BATCH });
 }
 
 /** Longer than a run's whole budget (maxDuration 300 s): a claim this old with no attempt belongs to a run that died. */

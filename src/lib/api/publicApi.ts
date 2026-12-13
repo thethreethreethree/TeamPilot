@@ -32,6 +32,12 @@ export async function authenticateApiKey(req: Request, scope: "read" | "mcp" | "
   const { data, error } = await admin.from("api_keys").select("id, company_id, created_by, scopes, revoked_at, allowed_ips").eq("key_hash", hashApiKey(key)).maybeSingle();
   if (error) return NextResponse.json({ error: "The API is unavailable. Try again." }, { status: 503 });
   if (!data || data.revoked_at) return NextResponse.json({ error: "That API key isn't valid." }, { status: 401 });
+  // A key lives only while the person who made it is still an active member of that company (outside review
+  // 2026-12-14): removing an admin from the team now stops their keys too. A role change alone keeps the key working,
+  // as documented; the audit-log route adds its own admin check on top.
+  const { data: maker, error: mErr } = await admin.from("profiles").select("status").eq("company_id", data.company_id).eq("id", data.created_by).maybeSingle();
+  if (mErr) return NextResponse.json({ error: "The API is unavailable. Try again." }, { status: 503 });
+  if (!maker || maker.status !== "active") return NextResponse.json({ error: "That API key isn't valid." }, { status: 401 });
   const scopes = (data.scopes as string[]) ?? [];
   const caller = { keyId: String(data.id), companyId: String(data.company_id), createdBy: String(data.created_by), scopes };
   // Throttled first (review 2026-11-28): a leaked key from an untrusted address can't flood the record either.
@@ -78,10 +84,12 @@ export async function recordApiUsage(caller: ApiCaller, route: string, status: n
   if (error) console.error(`[api] usage not recorded key=${caller.keyId}: ${error.message}`);
 }
 
-/** ?limit (1–100, default 50) and ?page (from 0) for a list endpoint. */
+/** Past this a page is answered empty-range, not sent to the database as an absurd offset (review 2026-12-14). */
+export const API_MAX_PAGE = 100_000;
+/** ?limit (1–100, default 50) and ?page (0 to API_MAX_PAGE) for a list endpoint. */
 export function paging(url: URL): { from: number; to: number; limit: number; page: number } {
   const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 50));
-  const page = Math.max(0, Math.floor(Number(url.searchParams.get("page")) || 0));
+  const page = Math.min(API_MAX_PAGE, Math.max(0, Math.floor(Number(url.searchParams.get("page")) || 0)));
   return { from: page * limit, to: page * limit + limit - 1, limit, page };
 }
 

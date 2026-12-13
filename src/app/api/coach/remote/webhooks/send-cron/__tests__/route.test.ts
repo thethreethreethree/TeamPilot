@@ -1,9 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const db = vi.hoisted(() => ({ due: [] as unknown[], attempts: [] as Array<Record<string, unknown>>, claims: new Set<string>(), claimAt: "2026-11-20T10:00:00Z", claimBroken: false }));
+const db = vi.hoisted(() => ({ due: [] as unknown[], attempts: [] as Array<Record<string, unknown>>, claims: new Set<string>(), claimAt: "2026-11-20T10:00:00Z", claimBroken: false, hidden: new Set<string>(), hideBroken: false, hideArgs: [] as unknown[] }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    rpc: async () => ({ data: db.due, error: null }),
+    rpc: async (fn: string, args: { p_session?: string }) => {
+      if (fn !== "rss_call_hidden_for") return { data: db.due, error: null };
+      db.hideArgs.push(args);
+      return db.hideBroken ? { data: null, error: { message: "boom" } } : { data: db.hidden.has(String(args.p_session)), error: null };
+    },
     from: (table: string) => ({
       select: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { created_at: db.claimAt }, error: null }) }) }) }) }),
       insert: async (row: Record<string, unknown>) => {
@@ -41,6 +45,9 @@ beforeEach(() => {
   db.claims = new Set();
   db.claimAt = new Date().toISOString();
   db.claimBroken = false;
+  db.hidden = new Set();
+  db.hideBroken = false;
+  db.hideArgs = [];
 });
 
 describe("webhook send cron", () => {
@@ -68,6 +75,29 @@ describe("webhook send cron", () => {
     await GET(req("Bearer c"));
     const sent = vi.mocked(sendSigned).mock.calls.at(-1)![2] as string;
     expect(JSON.parse(sent)).toMatchObject({ event: "call.to_crm", data: { call: { id: "s1" }, brief: { summary: "built at send time" } } });
+  });
+  it("a delivery about a hidden call is held back, recorded as a failed try; others still go (review 2026-12-14)", async () => {
+    db.due = [
+      { ...due(5, "https://a.example.com"), payload: { sessionId: "s-hidden", total: 80 } },
+      { ...due(6, "https://a.example.com"), event: "session.closed", payload: { sessionId: "s-open" } },
+    ];
+    db.hidden = new Set(["s-hidden"]);
+    vi.mocked(sendSigned).mockClear();
+    const body = await (await GET(req("Bearer c"))).json();
+    expect(body).toMatchObject({ tried: 2, delivered: 1, held: 1 });
+    expect(sendSigned).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(vi.mocked(sendSigned).mock.calls.at(0)![2] as string)).toMatchObject({ data: { sessionId: "s-open" } });
+    expect(db.attempts[0]).toMatchObject({ delivery_id: 5, attempt_no: 1, ok: false, status: null });
+    expect(db.hideArgs).toContainEqual({ p_session: "s-hidden", viewer: "00000000-0000-0000-0000-000000000000" });
+  });
+  it("a hide check that fails sends nothing and reports it (500)", async () => {
+    db.due = [{ ...due(7, "https://a.example.com"), payload: { sessionId: "s1" } }];
+    db.hideBroken = true;
+    vi.mocked(sendSigned).mockClear();
+    const res = await GET(req("Bearer c"));
+    expect(res.status).toBe(500);
+    expect(sendSigned).not.toHaveBeenCalled();
+    expect(db.attempts).toEqual([]);
   });
   it("an attempt another run already claimed is not sent again (0384)", async () => {
     db.due = [due(1, "https://a.example.com", 0)];

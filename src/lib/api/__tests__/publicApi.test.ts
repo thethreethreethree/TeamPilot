@@ -43,7 +43,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     },
   }),
 }));
-import { hashApiKey, newApiKey, underPerSecond } from "../publicApi";
+import { API_MAX_PAGE, hashApiKey, newApiKey, paging, underPerSecond } from "../publicApi";
 import { readCall, readResource } from "../publicApiRead";
 
 const KEY = `els_${"a".repeat(43)}`;
@@ -85,6 +85,21 @@ describe("public API keys", () => {
     st.key = { id: "k2", company_id: "co1", created_by: "a", scopes: ["mcp"], revoked_at: null };
     expect((await readResource(req("/api/v1/deals"), "deals")).status).toBe(403);
   });
+  it("a removed maker's key stops working; a role change alone keeps it (review 2026-12-14)", async () => {
+    st.key = { id: "k3", company_id: "co1", created_by: "a", scopes: ["read"], revoked_at: null };
+    st.maker = { role: "CEO", status: "removed" };
+    expect((await readResource(req("/api/v1/deals"), "deals")).status).toBe(401);
+    st.maker = null;
+    expect((await readResource(req("/api/v1/deals"), "deals")).status).toBe(401);
+    st.maker = { role: "Member", status: "active" };
+    expect((await readResource(req("/api/v1/deals"), "deals")).status).toBe(200);
+    expect(st.eqs.some(([t, col, v]) => t === "profiles" && col === "id" && v === "a")).toBe(true);
+    expect(st.eqs.some(([t, col, v]) => t === "profiles" && col === "company_id" && v === "co1")).toBe(true);
+  });
+  it("?page is capped, so an absurd page never reaches the database as an offset", () => {
+    expect(paging(new URL("http://x/?page=1e20&limit=100"))).toMatchObject({ page: API_MAX_PAGE, from: API_MAX_PAGE * 100 });
+    expect(paging(new URL("http://x/?page=-3"))).toMatchObject({ page: 0, from: 0, to: 49 });
+  });
   it("over the daily limit → 429", async () => {
     st.dayCount = 10_000;
     expect((await readResource(req("/api/v1/deals"), "deals")).status).toBe(429);
@@ -122,7 +137,7 @@ describe("public API keys", () => {
     expect((await readResource(req("/api/v1/audit"), "audit")).status).toBe(403);
     st.maker = { role: "CEO", status: "removed" };
     st.key = { ...st.key!, id: "k-audit-3" };
-    expect((await readResource(req("/api/v1/audit"), "audit")).status).toBe(403);
+    expect((await readResource(req("/api/v1/audit"), "audit")).status).toBe(401); // a removed maker's key is refused outright
   });
   it("the audit log keeps the API's own rule: hidden calls' rows are left out, free text and secrets are removed", async () => {
     st.key = { ...st.key!, id: "k-audit-4" };

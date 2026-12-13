@@ -10,7 +10,8 @@ import { normalizeEntry, validEntry } from "@/lib/api/ipAllow";
 
 /**
  * /api/coach/remote/settings/api-keys — the company's API keys (Engage plan E3, 0378). Company admins only.
- *   GET → { keys } — name, prefix, scopes, made, revoked, requests in the last 24 hours, last used.
+ *   GET → { keys } — name, prefix, scopes, made, revoked, requests in the last 24 hours, last used, and makerLeft:
+ *         the person who made it is no longer an active member, so the key no longer works (authenticateApiKey).
  *   POST { name, scopes } → { key } — the key, shown ONCE (only its hash is stored); recorded in the audit log.
  *   POST { revoke: id } → revoked for good; recorded.
  * Writes use the service role after the admin check, pinned to the admin's company (0378 has no write policy).
@@ -28,17 +29,25 @@ export async function GET(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   if (!ctx.isAdmin) return NextResponse.json({ error: "Only a company admin can manage API keys." }, { status: 403 });
   const admin = createAdminClient();
-  const { data, error } = await admin.from("api_keys").select("id, name, prefix, scopes, created_at, revoked_at, allowed_ips").eq("company_id", ctx.companyId).order("created_at", { ascending: false }).limit(100);
+  const { data, error } = await admin.from("api_keys").select("id, name, prefix, scopes, created_at, revoked_at, allowed_ips, created_by").eq("company_id", ctx.companyId).order("created_at", { ascending: false }).limit(100);
   if (error) return NextResponse.json({ error: "Couldn't load API keys." }, { status: 500 });
+  // Which makers are still active members: the same rule the key check applies, so the list never shows a dead key as live.
+  const makerIds = [...new Set((data ?? []).map((k) => String(k.created_by)))];
+  const active = new Set<string>();
+  if (makerIds.length) {
+    const { data: makers, error: mErr } = await admin.from("profiles").select("id, status").eq("company_id", ctx.companyId).in("id", makerIds);
+    if (mErr) return NextResponse.json({ error: "Couldn't load API keys." }, { status: 500 });
+    for (const m of makers ?? []) if (m.status === "active") active.add(String(m.id));
+  }
   const since = new Date(Date.now() - 86_400_000).toISOString();
   const keys = [];
-  for (const k of (data ?? []) as Array<{ id: string; name: string; prefix: string; scopes: string[]; created_at: string; revoked_at: string | null; allowed_ips: string[] | null }>) {
+  for (const k of (data ?? []) as Array<{ id: string; name: string; prefix: string; scopes: string[]; created_at: string; revoked_at: string | null; allowed_ips: string[] | null; created_by: string }>) {
     const [{ count, error: cErr }, { data: last, error: lErr }] = await Promise.all([
       admin.from("api_usage").select("id", { count: "exact", head: true }).eq("company_id", ctx.companyId).eq("key_id", k.id).gte("at", since),
       admin.from("api_usage").select("at").eq("company_id", ctx.companyId).eq("key_id", k.id).order("at", { ascending: false }).limit(1).maybeSingle(),
     ]);
     if (cErr || lErr) return NextResponse.json({ error: "Couldn't load API key usage." }, { status: 500 });
-    keys.push({ id: k.id, name: k.name, prefix: k.prefix, scopes: k.scopes, createdAt: k.created_at, revokedAt: k.revoked_at, requests24h: count ?? 0, lastUsedAt: last?.at ?? null, allowedIps: k.allowed_ips ?? null });
+    keys.push({ id: k.id, name: k.name, prefix: k.prefix, scopes: k.scopes, createdAt: k.created_at, revokedAt: k.revoked_at, requests24h: count ?? 0, lastUsedAt: last?.at ?? null, allowedIps: k.allowed_ips ?? null, makerLeft: !active.has(String(k.created_by)) });
   }
   return NextResponse.json({ keys });
 }
