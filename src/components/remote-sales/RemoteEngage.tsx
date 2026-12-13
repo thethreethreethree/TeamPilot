@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Check, Copy, ListChecks, Loader2, Mail, Pause, Phone, Play, Plus, SkipForward, Trash2, X } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { fillTemplate, type Outcome, type Step } from "@/lib/coach/remote/engage/flows";
+import { scriptsForCall } from "@/lib/coach/remote/engage/scripts";
 import { EngageTemplates, useTemplates, type Template } from "./EngageTemplates";
 import { EngageBriefAside } from "./EngageBriefAside";
 import { AGENT_TEMPLATES, type AgentTemplate } from "@/lib/coach/remote/engage/agentTemplates";
@@ -166,6 +167,8 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   const [beforeRephrase, setBeforeRephrase] = useState<string | null>(null);
   // C-ENG-17: the deal brief beside the draft, opened on demand (a read, never a new AI call).
   const [showBrief, setShowBrief] = useState(false);
+  // C-ENG-53 (0475): the call script open beside a call step, filled for this person. A read on screen only.
+  const [scriptId, setScriptId] = useState<string | null>(null);
   const s = item.step;
   const writeDraft = async () => {
     setDrafting(true);
@@ -242,6 +245,8 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
     setCopied(false);
   };
   const copyWord = item.copy?.how === "bcc" ? "BCC" : "CC";
+  const scripts = scriptsForCall(templates.filter((t) => t.kind === "script"), item.contactTitle);
+  const openScript = scriptId ? templates.find((t) => t.id === scriptId && t.kind === "script") ?? null : null;
   return (
     <li className={`rounded-xl border bg-surface p-3 text-xs ${item.overdue && item.state === "active" ? "border-amber-500/50" : "border-default"}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -299,6 +304,16 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
       )}
       {showBrief && s?.kind === "email" && <EngageBriefAside prospectId={item.prospectId} dealName={item.dealName} onUse={addLine} />}
       </div>
+      {s?.kind === "call" && openScript && (
+        <section aria-label="Call script" className="mt-2 rounded-lg border border-default bg-base p-2">
+          <p className="flex flex-wrap items-baseline gap-2">
+            <span className="font-semibold text-primary">{openScript.name}</span>
+            <span className="text-[11px] text-muted">For {openScript.persona || "anyone"}</span>
+            <button type="button" onClick={() => setScriptId(null)} className="ml-auto text-[11px] text-secondary hover:text-primary">Close the script</button>
+          </p>
+          <p className="mt-1 whitespace-pre-wrap text-secondary">{fillTemplate(openScript.body, vars)}</p>
+        </section>
+      )}
       {item.state === "active" && s && item.doNotContact !== true && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {s.kind === "email" && (
@@ -346,6 +361,22 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
                 {outcomes.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
               </select>
               <button type="button" disabled={busy || !outcome} onClick={() => void act("complete_step", { outcome })} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">Log the call</button>
+              {/* C-ENG-53: scripts written for this person's role first (every word of the persona in their title). */}
+              {scripts.forThem.length + scripts.others.length > 0 && (
+                <select value={scriptId ?? ""} onChange={(e) => setScriptId(e.currentTarget.value || null)} aria-label="Open a call script" className={field}>
+                  <option value="">{scripts.forThem.length > 0 ? `Open a script (${scripts.forThem.length} for ${item.contactTitle})…` : "Open a script…"}</option>
+                  {scripts.forThem.length > 0 && (
+                    <optgroup label={`For ${item.contactTitle}`}>
+                      {scripts.forThem.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    </optgroup>
+                  )}
+                  {scripts.others.length > 0 && (
+                    <optgroup label={scripts.forThem.length > 0 ? "Other scripts" : "Scripts"}>
+                      {scripts.others.map((t) => <option key={t.id} value={t.id}>{t.name}{t.persona ? ` — for ${t.persona}` : ""}</option>)}
+                    </optgroup>
+                  )}
+                </select>
+              )}
             </>
           )}
           {s.kind === "task" && <button type="button" disabled={busy} onClick={() => void act("complete_step")} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">Done</button>}

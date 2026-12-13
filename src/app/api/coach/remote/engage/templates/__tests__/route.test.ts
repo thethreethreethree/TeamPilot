@@ -50,7 +50,7 @@ describe("email templates", () => {
     const r = await post({ action: "save", kind: "snippet", name: "Sign-off", subject: "ignored", body: "Thanks, {my_name}", isCompany: false });
     expect(r.status).toBe(200);
     const { id } = await r.json();
-    expect(st.inserts[0]).toEqual({ template_id: id, company_id: "co1", owner_id: "u1", actor_id: "u1", kind: "snippet", is_company: false, name: "Sign-off", subject: null, body: "Thanks, {my_name}", removed: false });
+    expect(st.inserts[0]).toEqual({ template_id: id, company_id: "co1", owner_id: "u1", actor_id: "u1", kind: "snippet", is_company: false, name: "Sign-off", subject: null, persona: null, body: "Thanks, {my_name}", removed: false });
   });
   it("a new version keeps the first owner; kind or sharing can't change; unseen is 404", async () => {
     st.one = cur;
@@ -60,6 +60,18 @@ describe("email templates", () => {
     expect((await post({ action: "save", id: ID, kind: "template", name: "x", body: "y", isCompany: false })).status).toBe(400);
     st.one = null;
     expect((await post({ action: "save", id: ID, kind: "template", name: "x", body: "y", isCompany: true })).status).toBe(404);
+  });
+  it("0475: a call script keeps its persona and no subject; an email template never takes a persona", async () => {
+    expect((await post({ action: "save", kind: "script", name: "Ops opener", subject: "ignored", persona: "VP Operations", body: "Ask how {company} plans shifts", isCompany: false })).status).toBe(200);
+    expect(st.inserts[0]).toMatchObject({ kind: "script", subject: null, persona: "VP Operations", body: "Ask how {company} plans shifts" });
+    expect((await post({ action: "save", kind: "script", name: "Anyone", persona: "  ", body: "Hello", isCompany: false })).status).toBe(200);
+    expect(st.inserts[1]).toMatchObject({ kind: "script", persona: null });
+    expect((await post({ action: "save", kind: "template", name: "x", subject: "s", persona: "VP Operations", body: "y", isCompany: false })).status).toBe(200);
+    expect(st.inserts[2]).toMatchObject({ kind: "template", persona: null });
+    expect((await post({ action: "save", kind: "script", name: "x", persona: "p".repeat(81), body: "y", isCompany: false })).status).toBe(400);
+    st.list = { data: [{ ...cur, kind: "script", subject: null, persona: "Office manager" }], error: null };
+    const j = await (await GET(new Request("http://x") as never)).json();
+    expect(j.templates[0]).toMatchObject({ kind: "script", persona: "Office manager" });
   });
   it("a refused write says who may make it", async () => {
     st.insertError = { code: "42501", message: "rls" };

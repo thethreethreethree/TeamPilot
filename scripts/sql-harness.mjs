@@ -1167,6 +1167,15 @@ async function run() {
       must(await refused(row(T2, REP, REP, "template", true, "Hi")), "a rep made a company template");
       must(await refused(row(T1, REP, REP, "template", false, "Hi")), "a version changed the kind");
       must(await refused(row(T1, REP, REP, "snippet", false, " ")), "an empty body was accepted");
+      // 0475: a call script carries a persona; nothing else may, and a script has no subject.
+      const T3 = "00000000-0000-4000-8000-000000004753";
+      must(!(await refused(`insert into email_templates (template_id, company_id, owner_id, actor_id, kind, is_company, name, subject, body, persona)
+         values ('${T3}','${C}','${REP}','${REP}','script',false,'n',null,'Ask about {company}','VP Operations')`)), "a rep couldn't keep a call script");
+      must((await c.query(`select persona from email_templates_current where template_id = '${T3}'`)).rows[0]?.persona === "VP Operations", "the script's persona isn't on the current list");
+      must(await refused(`insert into email_templates (template_id, company_id, owner_id, actor_id, kind, is_company, name, subject, body, persona)
+         values (gen_random_uuid(),'${C}','${REP}','${REP}','template',false,'n','s','Hi','VP Operations')`), "an email template took a persona");
+      must(await refused(`insert into email_templates (template_id, company_id, owner_id, actor_id, kind, is_company, name, subject, body)
+         values (gen_random_uuid(),'${C}','${REP}','${REP}','script',false,'n','Subject','Hi')`), "a call script took a subject");
       await as(REP2);
       must((await c.query(`select 1 from email_templates_current where template_id = '${T1}'`)).rowCount === 0, "another rep saw a personal snippet");
       must(await refused(row(T1, REP, REP2, "snippet", false, "Mine now")), "another rep wrote a version of someone's snippet");

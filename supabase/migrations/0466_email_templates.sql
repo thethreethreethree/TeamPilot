@@ -65,9 +65,20 @@ create policy mfa_required on public.email_templates as restrictive for all to a
 create or replace rule email_templates_no_update as on update to public.email_templates do instead nothing;
 create or replace rule email_templates_no_delete as on delete to public.email_templates do instead nothing;
 
+-- RE-RUN GUARD (added 2026-12-13, A12; the 0370/0439 pattern). 0475 widens this view with `persona`, and `create or
+-- replace` cannot remove a column, so replaying this file would fail ("cannot drop columns from view"). The definition
+-- below is skipped exactly when `persona` already exists on the view — which only 0475 can have added — so a first
+-- apply always runs it, unchanged.
+do $rerun$ begin
+  if not exists (select 1 from information_schema.columns
+                 where table_schema = 'public' and table_name = 'email_templates_current' and column_name = 'persona') then
+    execute $view$
 create or replace view public.email_templates_current with (security_invoker = true) as
 select t.template_id, t.company_id, t.owner_id, t.kind, t.is_company, t.name, t.subject, t.body, t.created_at as updated_at
   from (select distinct on (e.template_id) e.* from email_templates e order by e.template_id, e.id desc) t
- where not t.removed;
+ where not t.removed
+$view$;
+  end if;
+end $rerun$;
 revoke all on public.email_templates_current from public, anon;
 grant select on public.email_templates_current to authenticated, service_role;

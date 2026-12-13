@@ -8,8 +8,12 @@ import { Loader2, Plus } from "lucide-react";
  * company's. Merge fields are filled when a template is used on a step ({first_name} and the rest, the same ones flow
  * steps use); a field with nothing to fill shows as [company] so the gap is seen before sending. Company templates are
  * made and changed by managers. Nothing here is sent.
+ *
+ * 0475 (C-ENG-53): call scripts live here too — what to say on a call, written for a persona (a role or title). A call
+ * step in Today offers the scripts for the contact's role first.
  */
-export type Template = { id: string; kind: "template" | "snippet"; name: string; subject: string | null; body: string; isCompany: boolean; mine: boolean; updatedAt: string };
+export type Kind = "template" | "snippet" | "script";
+export type Template = { id: string; kind: Kind; name: string; subject: string | null; body: string; persona?: string | null; isCompany: boolean; mine: boolean; updatedAt: string };
 export const MERGE_FIELDS = [
   ["{first_name}", "First name"], ["{name}", "Full name"], ["{company}", "Company"], ["{deal}", "Deal"], ["{my_name}", "My name"], ["{my_manager}", "My manager"],
 ] as const;
@@ -35,7 +39,13 @@ export function useTemplates(): { templates: Template[] | null | "failed"; reloa
 }
 
 const field = "rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary";
-type Draft = { id?: string; kind: "template" | "snippet"; name: string; subject: string; body: string; isCompany: boolean };
+type Draft = { id?: string; kind: Kind; name: string; subject: string; persona: string; body: string; isCompany: boolean };
+const KIND_WORDS: Record<Kind, { one: string; many: string }> = {
+  template: { one: "template", many: "Templates" },
+  snippet: { one: "snippet", many: "Snippets" },
+  script: { one: "call script", many: "Call scripts" },
+};
+const blank = (kind: Kind): Draft => ({ kind, name: "", subject: "", persona: "", body: "", isCompany: false });
 
 export function EngageTemplates({ isManager }: { isManager: boolean }) {
   const { templates, reload } = useTemplates();
@@ -62,7 +72,7 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
   };
   const save = async () => {
     if (!editing) return;
-    const ok = await send({ action: "save", ...(editing.id ? { id: editing.id } : {}), kind: editing.kind, name: editing.name, ...(editing.kind === "template" ? { subject: editing.subject } : {}), body: editing.body, isCompany: editing.isCompany });
+    const ok = await send({ action: "save", ...(editing.id ? { id: editing.id } : {}), kind: editing.kind, name: editing.name, ...(editing.kind === "template" ? { subject: editing.subject } : {}), ...(editing.kind === "script" ? { persona: editing.persona } : {}), body: editing.body, isCompany: editing.isCompany });
     if (ok) setEditing(null);
   };
   // Puts a merge field where the cursor is in the body.
@@ -81,20 +91,24 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-secondary">Reusable emails and snippets. Use them on an email step in Today; the fields fill in for the person.</p>
+        <p className="text-xs text-secondary">Reusable emails, snippets and call scripts. Use them on a step in Today; the fields fill in for the person.</p>
         {!editing && (
           <div className="flex gap-2">
-            <button type="button" onClick={() => { setEditing({ kind: "template", name: "", subject: "", body: "", isCompany: false }); setMsg(null); }} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-xs text-primary"><Plus className="h-3.5 w-3.5" aria-hidden /> New template</button>
-            <button type="button" onClick={() => { setEditing({ kind: "snippet", name: "", subject: "", body: "", isCompany: false }); setMsg(null); }} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-xs text-primary"><Plus className="h-3.5 w-3.5" aria-hidden /> New snippet</button>
+            {(["template", "snippet", "script"] as const).map((k) => (
+              <button key={k} type="button" onClick={() => { setEditing(blank(k)); setMsg(null); }} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-xs text-primary"><Plus className="h-3.5 w-3.5" aria-hidden /> New {KIND_WORDS[k].one}</button>
+            ))}
           </div>
         )}
       </div>
       {editing && (
         <div className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
-          <p className="font-semibold text-primary">{editing.id ? "Edit" : "New"} {editing.kind}</p>
+          <p className="font-semibold text-primary">{editing.id ? "Edit" : "New"} {KIND_WORDS[editing.kind].one}</p>
           <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.currentTarget.value })} maxLength={80} placeholder="Name, e.g. After the demo" aria-label="Template name" className={`${field} w-full`} />
+          {editing.kind === "script" && (
+            <input value={editing.persona} onChange={(e) => setEditing({ ...editing, persona: e.currentTarget.value })} maxLength={80} placeholder="Who it's for, by role or title, e.g. VP Operations (empty: anyone)" aria-label="Who it's for" className={`${field} w-full`} />
+          )}
           {editing.kind === "template" && <input value={editing.subject} onChange={(e) => setEditing({ ...editing, subject: e.currentTarget.value })} maxLength={200} placeholder="Subject" aria-label="Subject" className={`${field} w-full`} />}
-          <textarea ref={bodyRef} value={editing.body} onChange={(e) => setEditing({ ...editing, body: e.currentTarget.value })} maxLength={5000} rows={8} placeholder="Hi {first_name}," aria-label="Template text" className={`${field} w-full`} />
+          <textarea ref={bodyRef} value={editing.body} onChange={(e) => setEditing({ ...editing, body: e.currentTarget.value })} maxLength={5000} rows={8} placeholder={editing.kind === "script" ? "Opener, questions to ask, answers to the usual objections" : "Hi {first_name},"} aria-label="Template text" className={`${field} w-full`} />
           <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Insert a field">
             <span className="text-muted">Insert:</span>
             {MERGE_FIELDS.map(([f, w]) => <button key={f} type="button" onClick={() => insertField(f)} className="rounded-full border border-default px-2 py-0.5 text-[11px] text-secondary hover:text-primary">{w}</button>)}
@@ -113,22 +127,23 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
       )}
       {msg && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
       {templates.length === 0 ? (
-        <p className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">No templates yet. Make one for the email you write most.</p>
+        <p className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">No templates yet. Make one for the email you write most, or a call script for the people you call most.</p>
       ) : (
-        (["template", "snippet"] as const).map((k) => {
+        (["template", "snippet", "script"] as const).map((k) => {
           const list = templates.filter((t) => t.kind === k);
           return list.length === 0 ? null : (
-            <section key={k} aria-label={k === "template" ? "Templates" : "Snippets"} className="space-y-1.5">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{k === "template" ? "Templates" : "Snippets"}</p>
+            <section key={k} aria-label={KIND_WORDS[k].many} className="space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{KIND_WORDS[k].many}</p>
               <ul className="space-y-1.5">
                 {list.map((t) => (
                   <li key={t.id} className="rounded-xl border border-default bg-surface p-3 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-primary">{t.name}</span>
                       <span className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[10px] text-primary">{t.isCompany ? "Company" : "Mine"}</span>
+                      {t.kind === "script" && <span className="text-[11px] text-secondary">For {t.persona ? t.persona : "anyone"}</span>}
                       {canEdit(t) && (
                         <span className="ml-auto flex gap-2">
-                          <button type="button" onClick={() => { setEditing({ id: t.id, kind: t.kind, name: t.name, subject: t.subject ?? "", body: t.body, isCompany: t.isCompany }); setMsg(null); }} className="text-[11px] text-secondary hover:text-primary hover:underline">Edit</button>
+                          <button type="button" onClick={() => { setEditing({ id: t.id, kind: t.kind, name: t.name, subject: t.subject ?? "", persona: t.persona ?? "", body: t.body, isCompany: t.isCompany }); setMsg(null); }} className="text-[11px] text-secondary hover:text-primary hover:underline">Edit</button>
                           <button type="button" disabled={busy} onClick={() => void send({ action: "remove", id: t.id })} className="text-[11px] text-secondary hover:text-primary hover:underline">Remove</button>
                         </span>
                       )}
