@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { talkRecommendations } from "@/lib/coach/remote/talkRecommendations";
 import { coverageShare } from "@/lib/coach/remote/coverageShare";
 import { topPerformerIds } from "@/lib/coach/remote/teamNorms";
 import { stagesAtCalls } from "@/lib/coach/remote/trackerContext";
@@ -123,8 +124,8 @@ export async function GET(req: NextRequest) {
 
   // The top performers over the same scope and period: top quarter by phone/video call score (at least 3 scored calls,
   // at least 2 people), as team stats and the call page say. Their minutes per topic, over their own calls.
-  const scores = await fetchAllPagedResult<{ rep_id: string; total: number | string }>(
-    (from, to) => db.from("pitch_scores_by_channel").select("rep_id, total").eq("company_id", mgr.companyId).in("channel", ["phone", "video"]).gte("recorded_at", since).order("id", { ascending: true }).range(from, to),
+  const scores = await fetchAllPagedResult<{ rep_id: string; total: number | string; session_id: string | null; outcome: string | null }>(
+    (from, to) => db.from("pitch_scores_by_channel").select("rep_id, total, session_id, outcome").eq("company_id", mgr.companyId).in("channel", ["phone", "video"]).gte("recorded_at", since).order("id", { ascending: true }).range(from, to),
     { label: "coverage scores", maxRows: 50_000 },
   );
   if (scores.error) return fail("scores", scores.error.message);
@@ -132,5 +133,16 @@ export async function GET(req: NextRequest) {
   const top = topSet
     ? { reps: topSet.size, topics: coverageShare({ callIds: callsOf(topSet), callInfo, trackers: [], hits: [], intel }).topics.map((t) => ({ topic: t.topic, timed: t.timed, avgMs: t.avgMs })) }
     : null;
-  return NextResponse.json({ days, since, rep: rep ?? null, reps, top, ...out });
+  // C-CI-75: talk more / less about a tracker, from the same calls and the outcome the rep marked (sold or no sale; a
+  // follow-up isn't decided yet). The latest score of a call wins (ordered by id above).
+  const outcomeOf = new Map<string, string>();
+  for (const x of scores.data ?? []) if (x.session_id && (x.outcome === "sold" || x.outcome === "no_sale")) outcomeOf.set(String(x.session_id), x.outcome);
+  else if (x.session_id) outcomeOf.delete(String(x.session_id));
+  const judged = rep ? callsOf(new Set([rep])) : callIds;
+  const recommendations = talkRecommendations(
+    { callInfo, trackers: trackerInput, hits },
+    judged.filter((id) => outcomeOf.get(id) === "sold"),
+    judged.filter((id) => outcomeOf.get(id) === "no_sale"),
+  );
+  return NextResponse.json({ days, since, rep: rep ?? null, reps, top, recommendations, ...out });
 }

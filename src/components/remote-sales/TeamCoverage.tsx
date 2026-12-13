@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Loader2, Radar } from "lucide-react";
 import type { Coverage } from "@/lib/coach/remote/coverageShare";
 import { MIN_CALLS } from "@/lib/coach/remote/coverageShare";
+import { MIN_EACH, MIN_GAP, type TalkRecommendation } from "@/lib/coach/remote/talkRecommendations";
 
 /**
  * Remote Sales → Coaching → What the team's calls cover (2026-11-25; Gong ledger F10.11). For managers: over 7, 30 or 90
@@ -15,7 +16,7 @@ import { MIN_CALLS } from "@/lib/coach/remote/coverageShare";
  * calls says nothing. Renders nothing for a rep (the route is manager-only).
  */
 // C-CI-66: `rep` the person the shares are narrowed to; `reps` who can be picked; `top` the top performers' minutes per topic.
-type Resp = Coverage & { days: number; since: string; rep?: string | null; reps?: Array<{ id: string; name: string }>; top?: { reps: number; topics: Array<{ topic: string; timed: number; avgMs: number | null }> } | null };
+type Resp = Coverage & { recommendations?: TalkRecommendation[]; days: number; since: string; rep?: string | null; reps?: Array<{ id: string; name: string }>; top?: { reps: number; topics: Array<{ topic: string; timed: number; avgMs: number | null }> } | null };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 /** Phase 23 (F10.11): a topic's average time when discussed — "under 1 min", "2.5 min", "12 min". */
 export const minutes = (ms: number) => (ms < 60_000 ? "under 1 min" : ms < 600_000 ? `${(Math.round(ms / 6_000) / 10).toFixed(1).replace(/\.0$/, "")} min` : `${Math.round(ms / 60_000)} min`);
@@ -97,6 +98,26 @@ export function TeamCoverage({ team }: { team?: string } = {}) {
           Shares appear from {MIN_CALLS} calls — a percentage of fewer says little.
         </p>
       ) : (
+        <>
+        {/* C-CI-75: talk more / less, from which trackers came up on calls that sold. A pattern, said as one. */}
+        {data.recommendations && data.recommendations.length > 0 && (
+          <section aria-label="What goes with a sale" className="mt-3 rounded-lg border border-default bg-base p-3">
+            <h3 className="text-xs font-semibold text-primary">What goes with a sale</h3>
+            <ul className="mt-1.5 space-y-1 text-xs">
+              {data.recommendations.map((r) => (
+                <li key={r.trackerId}>
+                  <span className={`font-semibold ${r.direction === "more" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}`}>
+                    Talk {r.direction} about {r.name}.
+                  </span>{" "}
+                  <span className="text-secondary">
+                    Calls where it came up sold {pct(r.soldWith)}; without it, {pct(r.soldWithout)} ({r.withCalls} and {r.withoutCalls} calls with a sale or no sale marked).
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1.5 text-[11px] text-muted">A pattern in your team&apos;s calls, not proof of cause. Shown from {MIN_EACH} calls on each side and a {Math.round(MIN_GAP * 100)}-point gap.</p>
+          </section>
+        )}
         <div className="mt-3 grid gap-4 md:grid-cols-2">
           <div>
             <h3 className="text-xs font-semibold text-primary">Trackers</h3>
@@ -141,6 +162,7 @@ export function TeamCoverage({ team }: { team?: string } = {}) {
             )}
           </div>
         </div>
+        </>
       )}
       {state === "ok" && data?.enough && (
         <p className="mt-3 text-[11px] text-muted">

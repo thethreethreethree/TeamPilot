@@ -122,3 +122,28 @@ describe("GET coverage — one rep and the top performers' minutes (C-CI-66)", (
     expect((await (await get()).json()).top).toBeNull();
   });
 });
+
+// C-CI-75: talk more / less, from the outcome the rep marked on each call.
+describe("GET coverage — what goes with a sale", () => {
+  const sold = Array.from({ length: 6 }, (_, i) => `s${i}`);
+  const lost = Array.from({ length: 6 }, (_, i) => `l${i}`);
+  beforeEach(() => {
+    st.rows.coaching_sessions = [...sold, ...lost].map((id) => ({ id, agent_id: "r1", started_at: "2026-12-01T10:00:00Z", context: "phone" }));
+    st.rows.keyword_trackers = [{ id: "t1", name: "Benefits", active: true }];
+    // Benefits came up on 5 of 6 sold calls and 1 of 6 no-sale calls.
+    st.rows.tracker_hits = [...sold.slice(0, 5), lost[0]].map((session_id) => ({ tracker_id: "t1", session_id }));
+    st.rows.events = [];
+    st.rows.pitch_scores_by_channel = [
+      ...sold.map((session_id) => ({ rep_id: "r1", total: 60, session_id, outcome: "sold" })),
+      ...lost.map((session_id) => ({ rep_id: "r1", total: 40, session_id, outcome: "no_sale" })),
+    ];
+  });
+  it("recommends talking more about a tracker that comes up on calls that sell", async () => {
+    const body = await (await get()).json();
+    expect(body.recommendations).toEqual([{ trackerId: "t1", name: "Benefits", direction: "more", soldWith: 5 / 6, soldWithout: 1 / 6, withCalls: 6, withoutCalls: 6 }]);
+  });
+  it("a follow-up isn't a decided outcome, so too few calls are left to say anything", async () => {
+    st.rows.pitch_scores_by_channel = st.rows.pitch_scores_by_channel!.map((x, i) => (i % 2 ? { ...(x as object), outcome: "follow_up" } : x));
+    expect((await (await get()).json()).recommendations).toEqual([]);
+  });
+});

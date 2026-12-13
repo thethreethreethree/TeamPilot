@@ -100,3 +100,24 @@ describe("TeamCoverage — one rep and the top performers (C-CI-66)", () => {
     await waitFor(() => expect(screen.getByRole("link", { name: "Pricing" }).getAttribute("href")).toBe("/dashboard/remote-sales/search?topic=Pricing&from=2026-10-26&rep=r1"));
   });
 });
+
+// C-CI-75: what goes with a sale, said as a pattern.
+describe("TeamCoverage — what goes with a sale", () => {
+  it("says talk more (green) or less (amber), with the numbers and that it's a pattern", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => json({ days: 30, since: SINCE, calls: 12, enough: true, trackers: [], topics: [], recommendations: [
+      { trackerId: "t1", name: "Benefits", direction: "more", soldWith: 0.8, soldWithout: 0.2, withCalls: 6, withoutCalls: 6 },
+      { trackerId: "t2", name: "Competition", direction: "less", soldWith: 0.1, soldWithout: 0.5, withCalls: 5, withoutCalls: 7 },
+    ] })));
+    render(<TeamCoverage />);
+    expect((await screen.findByText("Talk more about Benefits.")).className).toContain("emerald");
+    expect(screen.getByText("Talk less about Competition.").className).toContain("amber");
+    expect(screen.getByText(/sold 80%; without it, 20% \(6 and 6 calls/)).toBeTruthy();
+    expect(screen.getByText(/not proof of cause/)).toBeTruthy();
+  });
+  it("no recommendations, no section", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => json({ days: 30, since: SINCE, calls: 12, enough: true, trackers: [], topics: [], recommendations: [] })));
+    render(<TeamCoverage />);
+    await screen.findByText("Trackers");
+    expect(screen.queryByLabelText("What goes with a sale")).toBeNull();
+  });
+});
