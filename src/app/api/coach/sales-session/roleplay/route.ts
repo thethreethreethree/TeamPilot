@@ -10,7 +10,7 @@ import { getCurrentSalesCorpus } from "@/lib/data/salesCoach";
 import { extractObjectionGuidance } from "@/lib/coach/v5/objectionGuidance";
 import { dissectCoachV5 } from "@/lib/claude";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { assignmentForRep, passedFor } from "@/lib/coach/remote/training";
+import { DIFFICULTIES, assignmentForRep, passedFor } from "@/lib/coach/remote/training";
 import { notifyTrainingAttempted } from "@/lib/coach/gamification/notify";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { readBody } from "@/lib/api/validate";
@@ -59,6 +59,12 @@ const Body = z.object({
    * never stored as the skill's name: the score is kept under a fixed label (DEAL_RUN_FOCUS), with no deal words.
    */
   dealRun: z.boolean().optional(),
+  /**
+   * C-ENAB-19 (Gong AI Trainer difficulty levels): how hard the prospect is to win. Absent = intermediate, the prompt
+   * as it always was. An assigned scenario's own difficulty is sent by the page (it was stored but never reached the
+   * prospect before).
+   */
+  difficulty: z.enum(DIFFICULTIES).optional(),
   messages: z.array(Message).max(80),
 });
 
@@ -70,6 +76,13 @@ function channelLine(context: "in_person" | "video" | "phone"): string {
   return context === "in_person"
     ? "an in-person, at-the-door / field conversation (body language, doorstep timing matter)"
     : "a remote video call (framing, pacing, screen presence matter)";
+}
+
+/** C-ENAB-19: the prospect's resistance per level. Intermediate adds nothing — the default behaviour is unchanged. */
+function difficultyLine(d: (typeof DIFFICULTIES)[number] | undefined): string {
+  if (d === "easy") return "\n\nDifficulty: easy. Be open and friendly, raise at most one mild objection, and warm up as soon as the rep answers it reasonably.";
+  if (d === "advanced") return "\n\nDifficulty: hard. Be busy and guarded, raise several real objections one after another, push back on vague or generic answers, and only warm up when the rep gives specific, credible reasons. Stay fair and civil, never hostile.";
+  return "";
 }
 
 function transcriptOf(messages: z.infer<typeof Body>["messages"]): string {
@@ -92,7 +105,7 @@ function prospectSystem(body: z.infer<typeof Body>, corpus?: string): string {
     : "";
   return `You are role-playing as a sales PROSPECT so a salesperson can practice their pitch. This is ${channelLine(body.context)}.
 
-Your persona: ${body.persona}.${custom}${focusLine}
+Your persona: ${body.persona}.${custom}${focusLine}${difficultyLine(body.difficulty)}
 
 Stay fully in character. Reply in 1-3 natural sentences as the prospect would actually speak. Raise the realistic objections, hesitations, and questions this persona has. Don't be a pushover, but be fair — if the rep genuinely earns trust or answers well, you can warm up; if they're pushy or vague, react like a real person would. NEVER coach, evaluate, narrate, or break character, and NEVER say you are an AI.${grounding}
 

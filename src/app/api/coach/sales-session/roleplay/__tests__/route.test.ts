@@ -73,4 +73,21 @@ describe("POST /roleplay", () => {
     expect(arg.userMessage).toContain(REP_LINE);
     expect(arg.systemPrompt).not.toContain(REP_LINE);
   });
+  it("C-ENAB-19: easy and hard change how the prospect plays; no difficulty (and intermediate) leaves the prompt as it was; a bad level is a 400", async () => {
+    setCaller("rep1", "co1");
+    const sys = async (extra: Record<string, unknown>) => {
+      vi.clearAllMocks();
+      (dissectCoachV5 as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ text: '{"reply":"Hm."}' });
+      expect((await POST(req({ ...validTurn, ...extra }))).status).toBe(200);
+      return String((dissectCoachV5 as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![0].systemPrompt);
+    };
+    const plain = await sys({});
+    expect(plain).not.toMatch(/Difficulty:/);
+    expect(await sys({ difficulty: "intermediate" })).toBe(plain);
+    expect(await sys({ difficulty: "easy" })).toMatch(/Difficulty: easy\. Be open/);
+    expect(await sys({ difficulty: "advanced" })).toMatch(/Difficulty: hard\. .*never hostile/);
+    vi.clearAllMocks();
+    expect((await POST(req({ ...validTurn, difficulty: "brutal" }))).status).toBe(400);
+    expect(dissectCoachV5).not.toHaveBeenCalled();
+  });
 });

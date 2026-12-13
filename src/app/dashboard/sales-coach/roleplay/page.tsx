@@ -50,6 +50,15 @@ type Review = {
 type Scorecard = { focus: string; applied: boolean; score: number; nextRep: string };
 type Phase = "setup" | "chat" | "review";
 
+/** C-ENAB-19: the three levels (the stored scenario values; "intermediate" is shown as Normal). */
+type Difficulty = "easy" | "intermediate" | "advanced";
+const DIFFICULTY_LEVELS: { value: Difficulty; label: string; hint: string }[] = [
+  { value: "easy", label: "Easy", hint: "Open, one mild objection" },
+  { value: "intermediate", label: "Normal", hint: "Realistic pushback" },
+  { value: "advanced", label: "Hard", hint: "Busy, several objections" },
+];
+const isDifficulty = (v: unknown): v is Difficulty => v === "easy" || v === "intermediate" || v === "advanced";
+
 const PERSONAS: { label: string; hint: string }[] = [
   { label: "Skeptical & guarded", hint: "Slow to trust, needs convincing" },
   { label: "Busy & rushed", hint: "Little time, wants it fast" },
@@ -76,6 +85,9 @@ export default function SalesCoachRoleplayPage() {
     PERSONAS[0]?.label ?? "Skeptical & guarded"
   );
   const [custom, setCustom] = useState("");
+  // C-ENAB-19: how hard the prospect is (Gong AI Trainer levels). A manager's scenario (assigned, or their own test run)
+  // sets its own level and it can't be changed here.
+  const [difficulty, setDifficulty] = useState<Difficulty>("intermediate");
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -125,6 +137,7 @@ export default function SalesCoachRoleplayPage() {
         persona?: string;
         custom?: string;
         focus?: string;
+        difficulty?: string;
         messages?: Msg[];
       };
       if (Array.isArray(s.messages) && s.messages.length > 0) {
@@ -132,6 +145,7 @@ export default function SalesCoachRoleplayPage() {
         if (s.persona) setPersona(s.persona);
         if (typeof s.custom === "string") setCustom(s.custom);
         if (typeof s.focus === "string" && s.focus) setPracticeFocus(s.focus);
+        if (isDifficulty(s.difficulty)) setDifficulty(s.difficulty);
         setMessages(s.messages);
         setPhase("chat");
       }
@@ -152,7 +166,7 @@ export default function SalesCoachRoleplayPage() {
         (j: {
           assignments?: Array<{
             id: string;
-            scenario: { title: string; persona: string; situation: string; focus: string; channel: "in_person" | "video" | "phone"; pass_score: number | null } | null;
+            scenario: { title: string; persona: string; situation: string; focus: string; channel: "in_person" | "video" | "phone"; pass_score: number | null; difficulty?: string } | null;
           }>;
         } | null) => {
           const a = j?.assignments?.[0];
@@ -164,6 +178,7 @@ export default function SalesCoachRoleplayPage() {
           setPersona(sc.persona);
           setCustom(sc.situation);
           setPracticeFocus(sc.focus);
+          if (isDifficulty(sc.difficulty)) setDifficulty(sc.difficulty);
           setScenario({ title: sc.title, persona: sc.persona, situation: sc.situation });
         },
       )
@@ -198,7 +213,7 @@ export default function SalesCoachRoleplayPage() {
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then(
         (j: {
-          scenarios?: Array<{ id: string; title: string; persona: string; situation: string; focus: string; channel: "in_person" | "video" | "phone"; pass_score: number | null }>;
+          scenarios?: Array<{ id: string; title: string; persona: string; situation: string; focus: string; channel: "in_person" | "video" | "phone"; pass_score: number | null; difficulty?: string }>;
         } | null) => {
           const sc = j?.scenarios?.find((s) => s.id === id);
           if (!sc) return setError("That scenario isn't available to test.");
@@ -208,6 +223,7 @@ export default function SalesCoachRoleplayPage() {
           setPersona(sc.persona);
           setCustom(sc.situation);
           setPracticeFocus(sc.focus);
+          if (isDifficulty(sc.difficulty)) setDifficulty(sc.difficulty);
           setScenario({ title: sc.title, persona: sc.persona, situation: sc.situation });
         },
       )
@@ -311,7 +327,7 @@ export default function SalesCoachRoleplayPage() {
       if (phase === "chat" && messages.length > 0) {
         sessionStorage.setItem(
           STORAGE_KEY,
-          JSON.stringify({ context, persona, custom, focus: practiceFocus ?? undefined, messages })
+          JSON.stringify({ context, persona, custom, focus: practiceFocus ?? undefined, difficulty, messages })
         );
       } else if (phase === "chat") {
         // messages.length === 0 while in chat = a failed FIRST turn just rolled the optimistic rep
@@ -324,7 +340,7 @@ export default function SalesCoachRoleplayPage() {
     } catch {
       /* ignore */
     }
-  }, [phase, messages, context, persona, custom, practiceFocus]);
+  }, [phase, messages, context, persona, custom, practiceFocus, difficulty]);
 
   const start = () => {
     try {
@@ -350,6 +366,7 @@ export default function SalesCoachRoleplayPage() {
         persona,
         customPrompt: custom.trim() || undefined,
         focus: practiceFocus ?? undefined,
+        difficulty,
         assignmentId: assignment?.id,
         ...(testRun ? { testRun: true } : {}),
         ...(dealRun ? { dealRun: true } : {}),
@@ -596,6 +613,27 @@ export default function SalesCoachRoleplayPage() {
               </div>
             </LearningHint>
 
+            <div>
+              <SectionLabel icon={Target}>How hard</SectionLabel>
+              <div role="radiogroup" aria-label="How hard" className="mt-2 grid grid-cols-3 gap-2">
+                {DIFFICULTY_LEVELS.map((d) => (
+                  <button
+                    key={d.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={difficulty === d.value}
+                    disabled={!!assignment || !!testRun}
+                    onClick={() => setDifficulty(d.value)}
+                    className={`rounded-xl border px-3 py-2 text-left transition-colors disabled:opacity-60 ${difficulty === d.value ? "border-ember-400/60 bg-ember-400/10" : "border-default bg-surface hover:border-strong"}`}
+                  >
+                    <span className="block text-sm font-medium text-primary">{d.label}</span>
+                    <span className="mt-0.5 block text-[11px] text-muted">{d.hint}</span>
+                  </button>
+                ))}
+              </div>
+              {(assignment || testRun) && <p className="mt-1 text-[11px] text-muted">Set by the scenario.</p>}
+            </div>
+
             <DeckButton
               onClick={start}
               icon={<ArrowRight className="w-4 h-4" aria-hidden />}
@@ -615,7 +653,7 @@ export default function SalesCoachRoleplayPage() {
             >
               <p className="text-[11px] text-muted text-center">
                 Playing: <span className="text-brand">{persona}</span> ·{" "}
-                {context === "in_person" ? "In-person" : "Video"}
+                {context === "in_person" ? "In-person" : context === "phone" ? "Phone" : "Video"} · {DIFFICULTY_LEVELS.find((d) => d.value === difficulty)?.label}
               </p>
               {messages.length === 0 && (
                 <p className="text-xs text-muted text-center py-8 leading-relaxed">
@@ -816,6 +854,16 @@ export default function SalesCoachRoleplayPage() {
               >
                 Practice again
               </DeckButton>
+              {/* C-ENAB-19: step up — the same practice, one level harder, straight into the conversation. */}
+              {!assignment && !testRun && difficulty !== "advanced" && (
+                <DeckButton
+                  onClick={() => { setDifficulty(difficulty === "easy" ? "intermediate" : "advanced"); start(); }}
+                  icon={<ArrowRight className="w-4 h-4" aria-hidden />}
+                  className="flex-1"
+                >
+                  Try it harder
+                </DeckButton>
+              )}
             </div>
           </div>
         )}
