@@ -234,6 +234,67 @@ export async function contactsOfCall(db: SupabaseClient, sessionId: string): Pro
   return ((cs ?? []) as Array<{ id: string; name: string | null; title: string | null; account_id: string | null }>).map(toContact);
 }
 
+/** A row of the contacts list (C-ENG-25): who, where, and how engaged — on how many deals and calls, and the last one. */
+export type ContactListRow = ContactRow & { accountName: string | null; deals: number; calls: number; lastCallAt: string | null };
+
+/** The most contacts the list shows at once; a search narrows past it (`capped` says so). */
+export const CONTACT_LIST_CAP = 200;
+
+/**
+ * Every contact the caller can see, across accounts (Gong Engage "Contacts"; gap C-ENG-25): name, title, account, how
+ * many open-or-closed deals they are on now, how many calls someone linked them to, and the last of those calls. All
+ * through the caller's client — a deal or call they can't see isn't counted. Sorted by last call (never-on-a-call last),
+ * then name. A failed read throws (AccountReadError), never a short list.
+ */
+export async function listContacts(db: SupabaseClient, q: string): Promise<{ contacts: ContactListRow[]; capped: boolean }> {
+  let query = db.from("contacts_current").select("id, name, title, account_id, email, phone").order("name").order("id").limit(CONTACT_LIST_CAP + 1);
+  if (q) query = query.ilike("name", `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`);
+  const { data, error } = await query;
+  if (error) throw new AccountReadError(`contacts: ${error.message}`);
+  const all = (data ?? []) as Array<{ id: string; name: string | null; title: string | null; account_id: string | null; email: string | null; phone: string | null }>;
+  const capped = all.length > CONTACT_LIST_CAP;
+  const rows = all.slice(0, CONTACT_LIST_CAP);
+  if (!rows.length) return { contacts: [], capped: false };
+  const ids = rows.map((c) => c.id);
+  const accountIds = [...new Set(rows.map((c) => c.account_id).filter((x): x is string => !!x))];
+  let accs: Array<{ id: string; name: string | null }>;
+  let deals: Array<{ contact_id: string; prospect_id: string; role: string }>;
+  let links: Array<{ contact_id: string; session_id: string }>;
+  try {
+    [accs, deals, links] = await Promise.all([
+      accountIds.length ? fetchAllPagedIn<{ id: string; name: string | null }>(accountIds, (chunk, from, to) => db.from("accounts_current").select("id, name").in("id", chunk).order("id").range(from, to), { label: "contact accounts" }) : Promise.resolve([]),
+      fetchAllPagedIn<{ contact_id: string; prospect_id: string; role: string }>(ids, (chunk, from, to) => db.from("deal_contacts_current").select("contact_id, prospect_id, role").in("contact_id", chunk).order("contact_id").order("prospect_id").range(from, to), { label: "contact deals" }),
+      fetchAllPagedIn<{ contact_id: string; session_id: string }>(ids, (chunk, from, to) => db.from("call_contacts_current").select("contact_id, session_id").eq("linked", true).in("contact_id", chunk).order("contact_id").order("session_id").range(from, to), { label: "contact calls" }),
+    ]);
+  } catch (e) {
+    throw new AccountReadError(`contact list: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  // Deals and calls the caller can see: the views' RLS hides a link row to a deal they can't open only through the
+  // contact, so the deal and call ids are read back through their own tables.
+  const dealIds = [...new Set(deals.filter((d) => d.role !== "removed").map((d) => d.prospect_id))];
+  const sessionIds = [...new Set(links.map((l) => l.session_id))];
+  let seenDeals: Array<{ id: string }>;
+  let seenCalls: Array<{ id: string; started_at: string }>;
+  try {
+    [seenDeals, seenCalls] = await Promise.all([
+      dealIds.length ? fetchAllPagedIn<{ id: string }>(dealIds, (chunk, from, to) => db.from("remote_prospects_current").select("id").in("id", chunk).order("id").range(from, to), { label: "contact deal access" }) : Promise.resolve([]),
+      sessionIds.length ? fetchAllPagedIn<{ id: string; started_at: string }>(sessionIds, (chunk, from, to) => db.from("coaching_sessions").select("id, started_at").in("id", chunk).order("id").range(from, to), { label: "contact call access" }) : Promise.resolve([]),
+    ]);
+  } catch (e) {
+    throw new AccountReadError(`contact list: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const dealOk = new Set(seenDeals.map((d) => String(d.id)));
+  const callAt = new Map(seenCalls.map((c) => [String(c.id), String(c.started_at)]));
+  const accName = new Map(accs.map((a) => [String(a.id), a.name ?? "(no name)"]));
+  const out: ContactListRow[] = rows.map((c) => {
+    const myDeals = new Set(deals.filter((d) => d.contact_id === c.id && d.role !== "removed" && dealOk.has(d.prospect_id)).map((d) => d.prospect_id));
+    const times = links.filter((l) => l.contact_id === c.id && callAt.has(l.session_id)).map((l) => callAt.get(l.session_id)!);
+    return { ...toContact(c), accountName: c.account_id ? accName.get(c.account_id) ?? null : null, deals: myDeals.size, calls: times.length, lastCallAt: times.length ? times.sort().at(-1)! : null };
+  });
+  out.sort((a, b) => (a.lastCallAt === b.lastCallAt ? a.name.localeCompare(b.name) : a.lastCallAt === null ? 1 : b.lastCallAt === null ? -1 : b.lastCallAt.localeCompare(a.lastCallAt)));
+  return { contacts: out, capped };
+}
+
 export const DEAL_ROLES = ["decision_maker", "champion", "user", "other"] as const;
 export type DealRole = (typeof DEAL_ROLES)[number];
 export const ROLE_LABEL: Record<DealRole, string> = { decision_maker: "Decision maker", champion: "Champion", user: "User", other: "Other" };

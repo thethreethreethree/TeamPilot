@@ -113,6 +113,8 @@ export function RemoteAccounts() {
           <Building2 className="h-4 w-4 text-brand" aria-hidden /> Accounts
         </h2>
         <div className="flex flex-wrap items-center gap-2">
+          {/* C-ENG-25: everyone at every account, in one list. */}
+          <Link href="/dashboard/remote-sales/contacts" className="text-xs text-brand hover:underline">All contacts</Link>
           <label className="relative">
             <span className="sr-only">Search accounts</span>
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden />

@@ -6,10 +6,12 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { rankOf } from "@/lib/coach/remote/revenue/rank";
+import { AccountReadError, listContacts } from "@/lib/coach/remote/revenue/accounts";
 
 /**
  * /api/coach/remote/contacts — people at accounts (revenue Phase 1, 0370).
  *   GET ?q=&accountId= → { contacts } the caller can see (0370's RLS), by name; at most 50.
+ *   GET ?view=list&q= → { contacts, capped } — the contacts list (C-ENG-25): each with account, deals, calls, last call.
  *   POST { name, title?, accountId? } → { id } — rss_create_contact as the CALLER (invoker): contacts' insert policy and,
  *        for an account, that the caller can see it, are the gate.
  */
@@ -27,6 +29,16 @@ export async function GET(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
   const q = (req.nextUrl.searchParams.get("q") ?? "").trim();
+  if (q.length > 80) return NextResponse.json({ error: "Keep the search under 80 characters." }, { status: 400 });
+  if (req.nextUrl.searchParams.get("view") === "list") {
+    try {
+      return NextResponse.json(await listContacts(db, q));
+    } catch (e) {
+      if (!(e instanceof AccountReadError)) throw e;
+      console.error(`[contacts] list failed company=${ctx.companyId}: ${e.message}`);
+      return NextResponse.json({ error: "Couldn't load contacts." }, { status: 500 });
+    }
+  }
   const accountId = req.nextUrl.searchParams.get("accountId");
   if (accountId && !UUID.test(accountId)) return NextResponse.json({ error: "Unknown account." }, { status: 400 });
   let query = db.from("contacts_current").select("id, name, title, account_id").order("name").order("id").limit(50);
