@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getScheduleSettings } from "@/lib/schedule/settings";
 import { loadDealCalls } from "../revenue/dealCalls";
 import { writeDealBrief } from "../revenue/dealBriefRun";
 import { reviewPlaybook } from "../revenue/playbookReview";
@@ -369,6 +370,23 @@ export async function runAgentsForFieldChanged(admin: SupabaseClient, e: { compa
 export const outcomeFireKey = (on: { activityId: string } | { sessionId: string; outcome: string }) =>
   "activityId" in on ? `outcome:a:${on.activityId}` : `outcome:s:${on.sessionId}:${on.outcome}`;
 
+/**
+ * One conversation can be logged twice — an Engage dial's outcome AND the outcome on the recording of that same call —
+ * and nothing links the two (residual call-outcome-double-fire, 2026-12-13). So a call-outcome agent also claims this
+ * key: once per agent, deal, outcome and the company's local day. A different outcome, deal or day fires again; the
+ * same outcome on the same deal the same day is one action, however many places it was logged.
+ */
+export const outcomeDayKey = (prospectId: string, outcome: string, day: string) => `outcome:d:${prospectId}:${outcome}:${day}`;
+
+/** The calendar day (YYYY-MM-DD) of `at` in `timeZone`. Pure. */
+export function localDay(at: number, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+  } catch {
+    return new Date(at).toISOString().slice(0, 10);
+  }
+}
+
 /** Whether a call ending with `outcome` fires the trigger (0472). Pure. */
 export function outcomeTriggerMatches(t: Trigger, outcome: string): boolean {
   return t.kind === "call_outcome" && Array.isArray(t.outcomes) && t.outcomes.includes(outcome);
@@ -380,8 +398,12 @@ export function outcomeTriggerMatches(t: Trigger, outcome: string): boolean {
  * claimed right before acting. A recorded call hidden from the agent's owner never fires it (0337's rule, as the
  * call-added trigger). Never throws: the outcome has already been saved.
  */
-export async function runAgentsForCallOutcome(admin: SupabaseClient, e: { companyId: string; prospectId: string; outcome: string; fireKey: string; sessionId?: string }): Promise<void> {
+export async function runAgentsForCallOutcome(admin: SupabaseClient, e: { companyId: string; prospectId: string; outcome: string; fireKey: string; sessionId?: string; at?: number }): Promise<void> {
   try {
+    // The day in the company's zone, read once and only when an agent matches (getScheduleSettings never throws; it
+    // falls back to its default zone).
+    let dayKey: string | null = null;
+    const theDayKey = async () => (dayKey ??= outcomeDayKey(e.prospectId, e.outcome, localDay(e.at ?? Date.now(), (await getScheduleSettings(admin, e.companyId)).timezone)));
     const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
@@ -399,12 +421,15 @@ export async function runAgentsForCallOutcome(admin: SupabaseClient, e: { compan
         }
         if (hidden.has(e.sessionId)) continue;
       }
-      const claim = async () => {
-        const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: e.fireKey, company_id: e.companyId });
+      const take = async (key: string) => {
+        const { error: cErr } = await admin.from("agent_fires").insert({ agent_id: a.id, fire_key: key, company_id: e.companyId });
         if (!cErr) return true;
         if (cErr.code !== "23505") throw new Error(`claim failed: ${cErr.message}`);
         return false;
       };
+      // This source's own key first (a re-save never fires twice), then the deal-outcome-day key (the same call logged
+      // in two places fires once).
+      const claim = async () => (await take(e.fireKey)) && (await take(await theDayKey()));
       await runAgent(admin, a, e.prospectId, false, { ...(e.sessionId ? { sessionId: e.sessionId } : {}), fireKey: e.fireKey, claim });
     }
   } catch (err) {

@@ -1069,7 +1069,7 @@ audit of 2026-12-01 found the gap and copies them in, newest phase last.
       next-action (founder): decide whether a removed person may start their own company (then both functions treat a
       removed profile as having none) and whether sign-in shows a "removed from <company>" notice.
 
-- [ ] 2026-12-13 · call-outcome-double-fire · one call can run a call-outcome agent twice
+- [x] 2026-12-13 · call-outcome-double-fire · one call can run a call-outcome agent twice — DONE 2026-12-13: a call-outcome agent also claims outcome:d:<deal>:<outcome>:<company-local day> after its own key, so a dial and the recording of the same call act once; another day, deal or outcome still acts (agents.callOutcome.test). Limit: the same outcome logged for two different calls on one deal in one day also acts once (one to-do, by design).
       why-unresolved: review of c4499b766. A dial logged on an Engage call step fires with key `outcome:a:<activity>`;
       a recorded call's outcome fires with `outcome:s:<session>:<outcome>`. Nothing links an Engage dial to the recording
       of the same conversation, so a rep who logs "follow up" on the step AND on the recording of that call (linked to

@@ -24,7 +24,7 @@ vi.mock("../../revenue/dealCalls", () => ({ loadDealCalls: vi.fn() }));
 vi.mock("../../revenue/dealBriefRun", () => ({ writeDealBrief: vi.fn() }));
 vi.mock("../../hidePhrases", () => ({ hiddenFrom: vi.fn(async () => st.hidden) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
-import { fireRecordedCallOutcome, outcomeFireKey, outcomeTriggerMatches, runAgentsForCallOutcome } from "../agents";
+import { fireRecordedCallOutcome, localDay, outcomeDayKey, outcomeFireKey, outcomeTriggerMatches, runAgentsForCallOutcome } from "../agents";
 import { CALL_OUTCOME_KEYS, TriggerZ, callOutcomeWord } from "../agentSchema";
 import { DEFAULT_OUTCOMES } from "../flows";
 import { OUTCOME_ORDER } from "../../../v5/outcomeLabels";
@@ -110,7 +110,8 @@ describe("the runner", () => {
     const e = { companyId: "co1", prospectId: "d1", outcome: "meeting_booked", fireKey: "outcome:a:1" };
     await runAgentsForCallOutcome(admin, e);
     await runAgentsForCallOutcome(admin, e);
-    expect(fires().map((f) => [f.row.agent_id, f.row.fire_key])).toEqual([["a1", "outcome:a:1"], ["a1", "outcome:a:1"]]);
+    // The dial's own key twice (the second is refused), and the deal-outcome-day key once, only after the first.
+    expect(fires().map((f) => [f.row.agent_id, String(f.row.fire_key).replace(/\d{4}-\d{2}-\d{2}$/, "DAY")])).toEqual([["a1", "outcome:a:1"], ["a1", "outcome:d:d1:meeting_booked:DAY"], ["a1", "outcome:a:1"]]);
     const runs = st.inserts.filter((i) => i.table === "agent_runs");
     expect(runs).toHaveLength(1);
     expect(runs[0]?.row).toMatchObject({ agent_id: "a1", fire_key: "outcome:a:1", session_id: null });
@@ -136,5 +137,34 @@ describe("the runner", () => {
     st.link = null;
     await fireRecordedCallOutcome(admin, { companyId: "co1", sessionId: "s1", outcome: "sold" });
     expect(st.inserts).toEqual([]);
+  });
+});
+
+describe("one conversation logged twice (residual call-outcome-double-fire)", () => {
+  const runs = () => st.inserts.filter((i) => i.table === "agent_runs");
+  const AT = Date.parse("2026-12-13T15:00:00Z");
+  it("a dial and the recording of the same call, same deal and outcome, act once", async () => {
+    st.agents = [agent("a1", ["follow_up"])];
+    await runAgentsForCallOutcome(admin, { companyId: "co1", prospectId: "d1", outcome: "follow_up", fireKey: outcomeFireKey({ activityId: "9" }), at: AT });
+    await runAgentsForCallOutcome(admin, { companyId: "co1", prospectId: "d1", outcome: "follow_up", sessionId: "s1", fireKey: outcomeFireKey({ sessionId: "s1", outcome: "follow_up" }), at: AT + 600_000 });
+    expect(runs()).toHaveLength(1);
+    // Both tried the same deal-outcome-day key; the recording's try was refused, so nothing was done for it.
+    expect(new Set(fires().filter((f) => String(f.row.fire_key).startsWith("outcome:d:")).map((f) => f.row.fire_key)).size).toBe(1);
+    expect(fires().filter((f) => String(f.row.fire_key).startsWith("outcome:d:"))).toHaveLength(2);
+  });
+  it("another day, another deal or another outcome still acts", async () => {
+    st.agents = [agent("a1", ["follow_up", "sold"])];
+    const go = (prospectId: string, outcome: string, id: string, at: number) => runAgentsForCallOutcome(admin, { companyId: "co1", prospectId, outcome, fireKey: outcomeFireKey({ activityId: id }), at });
+    await go("d1", "follow_up", "1", AT);
+    await go("d1", "follow_up", "2", AT + 86_400_000);
+    await go("d2", "follow_up", "3", AT);
+    await go("d1", "sold", "4", AT);
+    expect(runs()).toHaveLength(4);
+  });
+  it("the day is the company's local day", () => {
+    expect(localDay(Date.parse("2026-12-14T02:00:00Z"), "America/New_York")).toBe("2026-12-13");
+    expect(localDay(Date.parse("2026-12-14T02:00:00Z"), "UTC")).toBe("2026-12-14");
+    expect(localDay(Date.parse("2026-12-14T02:00:00Z"), "Not/AZone")).toBe("2026-12-14");
+    expect(outcomeDayKey("d1", "sold", "2026-12-13")).toBe("outcome:d:d1:sold:2026-12-13");
   });
 });
