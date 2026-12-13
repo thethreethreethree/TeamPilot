@@ -383,7 +383,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   // reminders work as any task's. A teammate must be in this company (read pinned to it); anyone else is refused.
   const admin = createAdminClient();
   const assigneeId = body.assigneeId ?? String(p.rep_id);
-  const { data: rep } = await admin.from("profiles").select("full_name").eq("company_id", p.company_id).eq("id", assigneeId).maybeSingle();
+  // An active teammate only (review 2026-12-14): a removed member keeps a profile row, and the task would go to them.
+  const { data: rep, error: repErr } = await admin.from("profiles").select("full_name").eq("company_id", p.company_id).eq("id", assigneeId).neq("status", "removed").maybeSingle();
+  if (repErr) {
+    console.error(`[prospect] to-do assignee read failed id=${pid}: ${repErr.message}`);
+    return NextResponse.json({ error: "Couldn't check who the to-do is for." }, { status: 500 });
+  }
   if (body.assigneeId && !rep) return NextResponse.json({ error: "That person isn't on your team." }, { status: 400 });
   // Review 2026-12-13: the task carries the deal's name and link, so it only goes to someone who can open the deal — the
   // database's own verdicts (rss_can_view_rep: the rep, an admin, a manager above the rep; rss_is_co_owner), consumed.

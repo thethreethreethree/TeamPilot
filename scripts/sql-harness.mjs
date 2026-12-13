@@ -1424,6 +1424,23 @@ async function run() {
     })
   );
 
+  // ── CLAIM — an agent stops when its owner is removed, on their own deals too (0528) ───────────────────────────
+  results.push(
+    await claim(c, "0528: rss_agent_can_see is true for an active owner on their own deal and false once they are removed", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000528${n}`;
+      const [C, ACT, GONE] = ["c1", "e1", "e2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0528')`);
+      await c.query(`insert into auth.users (id, email) values ('${ACT}','a@c528.test'),('${GONE}','g@c528.test')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${ACT}','${C}','Member','active'),('${GONE}','${C}','Member','removed')`);
+      await c.query(`set local session_replication_role = origin`);
+      const see = async (o, r) => (await c.query(`select rss_agent_can_see('${o}','${r}') v`)).rows[0].v;
+      must((await see(ACT, ACT)) === true, "an active owner's agent can't act on their own deal");
+      must((await see(GONE, GONE)) === false, "a removed owner's agent still acts on their own deal (0528)");
+      must((await see(ACT, GONE)) === false, "a non-admin member's agent can act on a teammate's deal");
+    })
+  );
+
   // ── CLAIM — the Understanding Gate's evidence is derived, never hand-made (0525) ──────────────────────────────
   // A member's signal comes only from derive_signals_for_event over an event written in the same transaction; a
   // direct insert, a re-derivation of an older event, and a link to another company's signal are refused.

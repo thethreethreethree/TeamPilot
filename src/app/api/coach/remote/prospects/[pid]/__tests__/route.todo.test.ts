@@ -9,7 +9,8 @@ vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/ser
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-const PEOPLE: Record<string, string> = { "rep-1": "Rae", "22222222-2222-4222-8222-222222222222": "Sam", "44444444-4444-4444-8444-444444444444": "Out of line" };
+const PEOPLE: Record<string, string> = { "rep-1": "Rae", "22222222-2222-4222-8222-222222222222": "Sam", "44444444-4444-4444-8444-444444444444": "Out of line", "55555555-5555-4555-8555-555555555555": "Gone" };
+const REMOVED = new Set(["55555555-5555-4555-8555-555555555555"]);
 const SEES = vi.hoisted(() => ({ view: new Set(["22222222-2222-4222-8222-222222222222"]), co: new Set<string>(), fail: false }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -23,9 +24,12 @@ vi.mock("@/lib/supabase/admin", () => ({
       const q: Record<string, unknown> = {};
       q.select = () => q;
       q.eq = (k: string, v: unknown) => ((f[k] = v), q);
+      q.neq = (k: string, v: unknown) => ((f[`not.${k}`] = v), q);
       q.maybeSingle = async () => {
         st.profileReads.push({ ...f });
-        return { data: f.company_id === "co1" && PEOPLE[String(f.id)] ? { full_name: PEOPLE[String(f.id)] } : null, error: null };
+        // Review 2026-12-14: the route must ask for an active person; a removed one is in PEOPLE but must not come back.
+        const removed = REMOVED.has(String(f.id)) && f["not.status"] === "removed";
+        return { data: f.company_id === "co1" && PEOPLE[String(f.id)] && !removed ? { full_name: PEOPLE[String(f.id)] } : null, error: null };
       };
       return q;
     },
@@ -86,5 +90,12 @@ describe("deal to-do for a teammate (C-DEAL-53)", () => {
     expect((await post({ action: "todo", title: "x", due: null, assigneeId: "33333333-3333-4333-8333-333333333333" })).status).toBe(400);
     expect((await post({ action: "todo", title: "x", due: null, assigneeId: "sam" })).status).toBe(400);
     expect(st.inserts).toEqual([]);
+  });
+  it("a removed teammate is refused and nothing is created (review 2026-12-14)", async () => {
+    const before = st.inserts.length;
+    const res = await post({ action: "todo", title: "Call back", due: null, assigneeId: "55555555-5555-4555-8555-555555555555" });
+    expect(res.status).toBe(400);
+    expect(st.inserts.length).toBe(before);
+    expect(st.profileReads.at(-1)).toMatchObject({ "not.status": "removed" });
   });
 });
