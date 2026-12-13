@@ -6,6 +6,8 @@
  * win, a loss, an amount change, an expected close date pushed out or pulled in. The events written when a prospect is
  * created (within CREATE_WINDOW_MS of its first event) are its creation, not changes. Pure, so every rule is tested.
  */
+import { categoryValue, DEAL_CATEGORIES, type DealCategory } from "./revenue/dealCategory";
+
 export const CREATE_WINDOW_MS = 5_000;
 
 export type ProspectEvent = { prospectId: string; kind: string; value: Record<string, unknown> | null; at: string; id: number };
@@ -85,31 +87,67 @@ export function summarize(changes: Change[]) {
  * instant; a prospect counts if it existed, was open, and its value is its latest amount (none = 0, counted apart as
  * unpriced). Erased or later-closed deals count for the weeks they were open — this is the history, not today's view.
  */
-export function openValueAt(events: ProspectEvent[], ends: string[]): Array<{ at: string; open: number; value: number; unpriced: number }> {
+/** Each prospect's events, in log order. */
+function byProspectOf(events: ProspectEvent[]): Map<string, ProspectEvent[]> {
   const byProspect = new Map<string, ProspectEvent[]>();
   for (const e of events) byProspect.set(e.prospectId, [...(byProspect.get(e.prospectId) ?? []), e]);
   for (const list of byProspect.values()) list.sort((a, b) => a.id - b.id);
+  return byProspect;
+}
+
+/**
+ * One prospect's state just before `end`: whether it existed, its status, latest amount and latest forecast category
+ * (C-FCST-15; the base category, null when never set or cleared). The ONE replay openValueAt and categoryValueAt share.
+ */
+function stateAt(list: ProspectEvent[], end: string): { exists: boolean; status: string; amount: number | null; category: DealCategory | null } {
+  let exists = false;
+  let status = "open";
+  let amount: number | null = null;
+  let category: DealCategory | null = null;
+  for (const e of list) {
+    if (e.at >= end) break;
+    exists = true;
+    const v = e.value ?? {};
+    if (e.kind === "stage") status = str(v.status) ?? "open";
+    if (e.kind === "amount") amount = num(v.amount);
+    if (e.kind === "forecast_category") category = categoryValue(e.value)?.category ?? null;
+  }
+  return { exists, status, amount, category };
+}
+
+export function openValueAt(events: ProspectEvent[], ends: string[]): Array<{ at: string; open: number; value: number; unpriced: number }> {
+  const byProspect = byProspectOf(events);
   return ends.map((end) => {
     let open = 0;
     let value = 0;
     let unpriced = 0;
     for (const list of byProspect.values()) {
-      let exists = false;
-      let status = "open";
-      let amount: number | null = null;
-      for (const e of list) {
-        if (e.at >= end) break;
-        exists = true;
-        const v = e.value ?? {};
-        if (e.kind === "stage") status = str(v.status) ?? "open";
-        if (e.kind === "amount") amount = num(v.amount);
-      }
+      const { exists, status, amount } = stateAt(list, end);
       if (!exists || status !== "open") continue;
       open++;
       if (amount === null) unpriced++;
       else value += amount;
     }
     return { at: end, open, value, unpriced };
+  });
+}
+
+/** C-FCST-15: the open value at an instant split by forecast category; `none` = open deals never categorised. */
+export type CategoryWeek = { at: string } & Record<DealCategory | "none", number>;
+/**
+ * The open pipeline value at each instant in `ends`, by the category each deal held THEN (Gong's Deals Analytics weekly
+ * forecast-category breakdown). Same replay as openValueAt, so each week's parts add up to its value. Pure.
+ */
+export function categoryValueAt(events: ProspectEvent[], ends: string[]): CategoryWeek[] {
+  const byProspect = byProspectOf(events);
+  return ends.map((end) => {
+    const w = { at: end, none: 0, ...Object.fromEntries(DEAL_CATEGORIES.map((c) => [c, 0])) } as CategoryWeek;
+    for (const list of byProspect.values()) {
+      const { exists, status, amount, category } = stateAt(list, end);
+      if (!exists || status !== "open" || amount === null) continue;
+      w[category ?? "none"] += amount;
+    }
+    return w;
   });
 }
 

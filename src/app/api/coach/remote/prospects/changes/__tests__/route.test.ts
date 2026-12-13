@@ -48,6 +48,9 @@ describe("GET prospects/changes", () => {
     const j = await (await GET(get(`${W}&weeks=3`))).json();
     expect(j.trend.map((t: { at: string }) => t.at)).toEqual(["2026-11-09T00:00:00.000Z", "2026-11-16T00:00:00.000Z", "2026-11-23T00:00:00.000Z"]);
     expect(j.trend.map((t: { open: number }) => t.open)).toEqual([1, 1, 0]); // won on the 20th
+    // C-FCST-15: the same weeks by category (the fixture's deal has no amount, so every part is 0).
+    expect(j.trendByCategory.map((t: { at: string }) => t.at)).toEqual(j.trend.map((t: { at: string }) => t.at));
+    expect(j.trendByCategory[0]).toMatchObject({ commit: 0, best_case: 0, pipeline: 0, omitted: 0, none: 0 });
   });
   it("a bad period is refused; a failed read is a 500", async () => {
     expect((await GET(get("from=x&to=y"))).status).toBe(400);

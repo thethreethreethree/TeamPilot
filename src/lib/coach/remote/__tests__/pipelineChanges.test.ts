@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { openValueAt, pipelineChanges, stageFunnel, summarize, type ProspectEvent } from "../pipelineChanges";
+import { categoryValueAt, openValueAt, pipelineChanges, stageFunnel, summarize, type ProspectEvent } from "../pipelineChanges";
 
 let n = 0;
 const ev = (prospectId: string, at: string, kind: string, value: Record<string, unknown>): ProspectEvent => ({ prospectId, kind, value, at, id: ++n });
@@ -55,6 +55,25 @@ describe("openValueAt and stageFunnel", () => {
       { at: "2026-11-15T00:00:00Z", open: 2, value: 300, unpriced: 1 },
       { at: "2026-11-20T00:00:00Z", open: 1, value: 0, unpriced: 1 },
     ]);
+  });
+  it("C-FCST-15: each week's open value by the category each deal held then; the parts add up to openValueAt's value", () => {
+    const cat = (category: string) => ({ category, reason: "other" });
+    const evs = [
+      ev("x", "2026-11-01T10:00:00Z", "stage", { status: "open" }),
+      ev("x", "2026-11-01T10:00:00Z", "amount", { amount: 100 }),
+      ev("x", "2026-11-08T10:00:00Z", "forecast_category", cat("pipeline")),
+      ev("x", "2026-11-14T10:00:00Z", "forecast_category", cat("commit")),
+      ev("x", "2026-11-18T10:00:00Z", "stage", { status: "won" }),
+      ev("y", "2026-11-12T10:00:00Z", "stage", { status: "open" }),
+      ev("y", "2026-11-12T10:00:00Z", "amount", { amount: 50 }),
+      ev("y", "2026-11-13T10:00:00Z", "forecast_category", { category: "bogus", reason: "other" }),
+      ev("z", "2026-11-02T10:00:00Z", "stage", { status: "open" }), // never priced: in no part
+    ];
+    const ends = ["2026-11-05T00:00:00Z", "2026-11-10T00:00:00Z", "2026-11-15T00:00:00Z", "2026-11-20T00:00:00Z"];
+    const w = categoryValueAt(evs, ends);
+    expect(w.map((x) => [x.none, x.pipeline, x.commit, x.best_case, x.omitted])).toEqual([[100, 0, 0, 0, 0], [0, 100, 0, 0, 0], [50, 0, 100, 0, 0], [50, 0, 0, 0, 0]]);
+    const open = openValueAt(evs, ends);
+    w.forEach((x, i) => expect(x.none + x.pipeline + x.commit + x.best_case + x.omitted).toBe(open[i]!.value));
   });
   it("the funnel counts open deals per stage name, spelling-insensitive", () => {
     expect(stageFunnel([

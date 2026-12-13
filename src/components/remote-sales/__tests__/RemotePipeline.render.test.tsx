@@ -174,6 +174,28 @@ describe("the pipeline", () => {
     expect(asked).toMatch(/from=.*&to=.*&weeks=8/);
     expect(card.textContent).toMatch(/Open pipeline over 8 weeks: \$500 → \$1,500/);
   });
+  it("C-FCST-15: the changes card splits each week's open value by forecast category", async () => {
+    const wk = (at: string, o: Record<string, number>) => ({ at, commit: 0, best_case: 0, pipeline: 0, omitted: 0, none: 0, ...o });
+    respond({
+      "/api/coach/remote/prospects/changes": {
+        summary: { new: 0, newValue: 0, won: 0, wonValue: 0, lost: 0, lostValue: 0, moved: 0, slipped: 0 },
+        changes: [],
+        trend: [{ at: "2026-11-16T00:00:00Z", open: 1, value: 1000, unpriced: 0 }, { at: "2026-11-23T00:00:00Z", open: 2, value: 3000, unpriced: 0 }],
+        trendByCategory: [wk("2026-11-16T00:00:00Z", { pipeline: 1000 }), wk("2026-11-23T00:00:00Z", { commit: 2000, none: 1000 })],
+      },
+      "/api/coach/remote/prospects": MINE,
+    });
+    render(<RemotePipeline />);
+    await screen.findByText("Pat Prospect");
+    fireEvent.click(screen.getByRole("button", { name: "Forecast" }));
+    const bars = await screen.findByRole("list", { name: "Open value by forecast category by week" });
+    const labels = within(bars).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"));
+    expect(labels[0]).toMatch(/Pipeline \$1,000/);
+    expect(labels[1]).toMatch(/Commit \$2,000, No category \$1,000/);
+    const legend = screen.getByRole("list", { name: "Forecast categories this week" });
+    expect(legend.textContent).toContain("Commit $2,000");
+    expect(legend.textContent).toContain("Best case $0");
+  });
   it("C-FCST-14: the changes card draws the week's value waterfall, each step with its amount in words", async () => {
     respond({
       "/api/coach/remote/prospects/changes": {

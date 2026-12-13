@@ -42,7 +42,7 @@ import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { useDealCategories } from "@/lib/hooks/useDealCategories";
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, shownCategory, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
-import { stageFunnel, type Waterfall } from "@/lib/coach/remote/pipelineChanges";
+import { stageFunnel, type CategoryWeek, type Waterfall } from "@/lib/coach/remote/pipelineChanges";
 
 /**
  * Remote Sales → Pipeline (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303) — ELOSTATE's own simple CRM, so a rep does
@@ -1437,7 +1437,7 @@ type ChangeRow = { kind: string; prospectId: string; at: string; name: string | 
 const CHANGE_WORDS: Record<string, string> = { new: "New deal", won: "Won", lost: "Lost", stage: "Moved", amount: "Amount", close_slipped: "Close date pushed out", close_pulled_in: "Close date pulled in" };
 function PipelineChanges({ whose, onOpen }: { whose: string; onOpen: (id: string) => void }) {
   const [week, setWeek] = useState<0 | 1>(0);
-  const [res, setRes] = useState<{ summary: { new: number; newValue: number; won: number; wonValue: number; lost: number; lostValue: number; moved: number; slipped: number }; changes: ChangeRow[]; trend?: Array<{ at: string; open: number; value: number; unpriced: number }>; waterfall?: Waterfall } | null>(null);
+  const [res, setRes] = useState<{ summary: { new: number; newValue: number; won: number; wonValue: number; lost: number; lostValue: number; moved: number; slipped: number }; changes: ChangeRow[]; trend?: Array<{ at: string; open: number; value: number; unpriced: number }>; trendByCategory?: CategoryWeek[]; waterfall?: Waterfall } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
@@ -1484,11 +1484,13 @@ function PipelineChanges({ whose, onOpen }: { whose: string; onOpen: (id: string
       ) : res.changes.length === 0 ? (
         <>
           <TrendStrip trend={res.trend} />
+          <CategoryWeeks weeks={res.trendByCategory} />
           <p className="mt-2 text-xs text-secondary">No changes {week === 0 ? "so far this week" : "last week"}.</p>
         </>
       ) : (
         <>
           <TrendStrip trend={res.trend} />
+          <CategoryWeeks weeks={res.trendByCategory} />
           <ValueWaterfall w={res.waterfall} week={week} />
           <p className="mt-1 text-[11px] text-secondary">
             {res.summary.new} new ({money(res.summary.newValue)}) · {res.summary.won} won ({money(res.summary.wonValue)}) · {res.summary.lost} lost ({money(res.summary.lostValue)}) · {res.summary.moved} moved · {res.summary.slipped} close dates pushed out
@@ -1586,6 +1588,45 @@ function TrendStrip({ trend }: { trend?: Array<{ at: string; open: number; value
           />
         ))}
       </ol>
+    </div>
+  );
+}
+
+/** C-FCST-15: each week's open value split by the forecast category its deals held then (oldest first). */
+const CAT_PARTS: Array<{ key: DealCategory | "none"; word: string; fill: string }> = [
+  { key: "commit", word: CATEGORY_WORD.commit, fill: "bg-emerald-600" },
+  { key: "best_case", word: CATEGORY_WORD.best_case, fill: "bg-sky-500" },
+  { key: "pipeline", word: CATEGORY_WORD.pipeline, fill: "bg-brand/70" },
+  { key: "omitted", word: CATEGORY_WORD.omitted, fill: "bg-slate-400" },
+  { key: "none", word: "No category", fill: "bg-amber-400/70" },
+];
+function CategoryWeeks({ weeks }: { weeks?: CategoryWeek[] }) {
+  if (!weeks || weeks.length < 2) return null;
+  const total = (w: CategoryWeek) => CAT_PARTS.reduce((n, c) => n + w[c.key], 0);
+  const max = Math.max(1, ...weeks.map(total));
+  if (weeks.every((w) => total(w) === 0)) return null;
+  const last = weeks[weeks.length - 1]!;
+  return (
+    <div className="mt-3">
+      <p className="text-[11px] text-secondary">Open value by forecast category, week by week</p>
+      <ol aria-label="Open value by forecast category by week" className="mt-1 flex h-16 items-end gap-1">
+        {weeks.map((w) => (
+          <li
+            key={w.at}
+            aria-label={`Week ending ${shortDate(w.at)}: ${CAT_PARTS.filter((c) => w[c.key] > 0).map((c) => `${c.word} ${money(w[c.key])}`).join(", ") || "nothing priced open"}`}
+            className="flex h-full flex-1 flex-col-reverse"
+          >
+            {CAT_PARTS.map((c) => (w[c.key] > 0 ? <span key={c.key} className={c.fill} style={{ height: `${(w[c.key] / max) * 100}%` }} aria-hidden /> : null))}
+          </li>
+        ))}
+      </ol>
+      <ul aria-label="Forecast categories this week" className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-secondary">
+        {CAT_PARTS.map((c) => (
+          <li key={c.key} className="flex items-center gap-1">
+            <span className={`h-2 w-2 rounded-sm ${c.fill}`} aria-hidden /> {c.word} {money(last[c.key])}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
