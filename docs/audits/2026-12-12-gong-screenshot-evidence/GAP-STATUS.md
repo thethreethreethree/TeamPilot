@@ -521,3 +521,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-DEAL-76 weekly focus deals for sales leaders | PARTIAL | BUILT (the manager weekly routine names the open deals at risk, biggest first, with the total) | e75a29706 |
 | C-FCST-12 scenario planning: Low (Commit only), High (plus Best case) and a typed what-if per category under the forecast board, for you and the team, nothing stored | PARTIAL | BUILT | 3cbe6f9a9 |
 | C-DEAL-49 buying signals: the deal panel lists the positive signals (warming, next call booked, recent contact, pricing, senior contact, champion, contract) above the warnings | PARTIAL | BUILT (listed, no invented score) | d6e825ca2 |
+| C-DEAL-58 anomaly vs similar historical deals: an open deal is marked slower than usual past the 75th percentile of days to win of 5+ won deals at half to double its amount | PARTIAL | BUILT (velocity, as a note; no discount anomaly, there is no discount field) | 2a2859afa |
