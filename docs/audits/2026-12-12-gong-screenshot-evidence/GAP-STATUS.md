@@ -497,3 +497,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ENAB-17 role-play interaction stats (talk share, questions, longest turn) on the practice review | PARTIAL | BUILT (per-criterion rubric scoring of practice still not built) | eb19f45 |
 | C-ENG-44 contact panel: the contact page shows their flows and the current step of each as the to-do, beside deals, timeline and notes | PARTIAL | BUILT | e5bb910 |
 | C-DEAL-47 buying committee: roles covered, people engaged in 30 days, single-threaded warning on the deal's contacts | PARTIAL | BUILT (an account-wide org-chart map is still not built) | 00afde9 |
+| C-CI-75 team recommendations: talk more or less about a tracker, from sale rates with and without it, with counts and a not-proof-of-cause note | PARTIAL | BUILT (AI-read topics not yet included; trackers only) | 9727c44 |
