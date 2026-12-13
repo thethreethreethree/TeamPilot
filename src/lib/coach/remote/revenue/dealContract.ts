@@ -26,6 +26,11 @@ export function contractOf(value: unknown): ContractStatus | null {
 
 /** Each deal's current contract from its 'contract' events — the latest one decides, a clear included. */
 export function latestContracts(events: Array<{ id?: number; prospect_id: string; kind: string; value: unknown; created_at: string }>): Map<string, ContractStatus> {
+  return new Map([...latestContractEntries(events)].map(([k, x]) => [k, x.status]));
+}
+
+/** C-DEAL-35: the same verdict with WHEN the latest status was set (a "sent" deal's silence is measured from it). */
+export function latestContractEntries(events: Array<{ id?: number; prospect_id: string; kind: string; value: unknown; created_at: string }>): Map<string, { status: ContractStatus; at: string }> {
   const latest = new Map<string, { v: ContractStatus | null; at: string; id: number }>();
   for (const e of events) {
     if (e.kind !== "contract") continue;
@@ -33,8 +38,8 @@ export function latestContracts(events: Array<{ id?: number; prospect_id: string
     const had = latest.get(e.prospect_id);
     if (!had || e.created_at > had.at || (e.created_at === had.at && id >= had.id)) latest.set(e.prospect_id, { v: contractOf(e.value), at: e.created_at, id });
   }
-  const out = new Map<string, ContractStatus>();
-  for (const [k, x] of latest) if (x.v) out.set(k, x.v);
+  const out = new Map<string, { status: ContractStatus; at: string }>();
+  for (const [k, x] of latest) if (x.v) out.set(k, { status: x.v, at: x.at });
   return out;
 }
 

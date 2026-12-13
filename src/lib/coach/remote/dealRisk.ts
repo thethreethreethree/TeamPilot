@@ -20,6 +20,8 @@ export type RiskReason =
   | "unhandled_objection"
   // 0499 (gap C-DEAL-60; Gong "champion health"): the deal is being worked, but its champion hasn't been on a call lately.
   | "champion_quiet"
+  // 0504 (gap C-DEAL-35; Gong "no response after proposal sent"): the contract was marked sent, and no call or reply since.
+  | "no_reply_after_sent"
   | "no_amount"
   // 0494 (gap C-DEAL-29; Gong "no action items"): an open deal with no open to-do. A data gap like no_amount.
   | "no_todo";
@@ -44,6 +46,8 @@ export const COMPETITOR_DAYS = 30;
 export const OBJECTION_DAYS = 30;
 /** 0499: a champion off every call for this long, while the deal still has calls, is a warning. */
 export const CHAMPION_DAYS = 21;
+/** 0504: a contract marked sent this many days ago with no call or reply since is a warning. Not yet a company setting. */
+export const SENT_SILENCE_DAYS = 7;
 
 /**
  * A company's warning limits (R4, 0407; Gong F20.5): each is a company setting, these constants the defaults when it
@@ -84,6 +88,7 @@ export function riskWords(l: RiskLimits = DEFAULT_RISK_LIMITS): Record<RiskReaso
     close_before_next_call: "Close date is before the next booked call",
     unhandled_objection: `An objection went unanswered on a call in the last ${OBJECTION_DAYS} days`,
     champion_quiet: `Your champion hasn't been on a call in ${CHAMPION_DAYS}+ days`,
+    no_reply_after_sent: `Contract sent ${SENT_SILENCE_DAYS}+ days ago, no call or reply since`,
     no_amount: "No deal amount",
     no_todo: "No open to-do",
   };
@@ -108,6 +113,7 @@ export const RISK_FIX: Record<RiskReason, string> = {
   close_before_next_call: "Move the close date to after the next call, or bring the call forward.",
   unhandled_objection: "Open the call, hear the objection, and answer it on the next call or in writing.",
   champion_quiet: "Call your champion before the next meeting: ask what changed, and bring them to it.",
+  no_reply_after_sent: "Ask whether the contract reached the right person, and what questions it raised.",
   no_amount: "Add the amount so the forecast counts this deal.",
   no_todo: "Write down the next thing you'll do for this deal, with a date.",
 };
@@ -133,6 +139,7 @@ export const RISK_ACTION: Record<RiskReason, string> = {
   close_before_next_call: "Line up the close date and the next call",
   unhandled_objection: "Answer the open objection",
   champion_quiet: "Call the champion",
+  no_reply_after_sent: "Follow up on the sent contract",
   no_amount: "Add the deal amount",
   no_todo: "Write down the next step for this deal",
 };
@@ -171,6 +178,9 @@ type P = {
   };
   /** The company's limit for the deal's current stage (0372 stall_days), when it has one. */
   stallDays?: number | null;
+  /** 0485 / C-DEAL-35: the contract's latest status and when it was set. Undefined = not read (never raises it). */
+  contract?: "drafted" | "sent" | "signed" | null;
+  contractAt?: string | null;
   /** Calls linked to the deal (ghosted needs at least one). */
   callCount?: number;
 };
@@ -204,6 +214,12 @@ export function dealRisk(p: P, today: string, limits: RiskLimits = DEFAULT_RISK_
   if (p.closeDate && p.closeDate < today) reasons.push("past_close_date");
   // 0461: the next booked call falls after the expected close date (a passed close date is past_close_date instead).
   else if (p.closeDate && p.nextCallDate && p.nextCallDate > p.closeDate) reasons.push("close_before_next_call");
+  // 0504 (C-DEAL-35): the contract went out and the customer hasn't been on a call or replied since. The last contact
+  // (call or logged reply, lastContactAt) must be after the day it was marked sent to clear it.
+  if (p.contract === "sent" && p.contractAt && todayMs - Date.parse(p.contractAt) > SENT_SILENCE_DAYS * DAY) {
+    const last = lastContactAt(p);
+    if (!last || Date.parse(last) <= Date.parse(p.contractAt)) reasons.push("no_reply_after_sent");
+  }
   // Revenue Phase 3a (Gong F20.5), from rss_deal_signals.
   const sig = p.signals;
   if (sig) {

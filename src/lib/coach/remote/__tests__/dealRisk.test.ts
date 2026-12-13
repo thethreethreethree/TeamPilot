@@ -72,6 +72,21 @@ describe("dealRisk", () => {
     // A deal younger than 21 days: the champion hasn't had time.
     expect(dealRisk(p({ ...sig([{ role: "champion", lastOnCall: null }]), createdAt: "2026-11-10T00:00:00Z" }), TODAY).reasons).not.toContain("champion_quiet");
   });
+  it("no reply after sent (0504, C-DEAL-35): contract sent 7+ days ago and no call or reply since; every guard holds", () => {
+    // Last call 2026-11-20; sent 2026-11-21 (after it), 2 days ago → not yet; sent 2026-11-14 but called since → fine.
+    expect(dealRisk(p({ contract: "sent", contractAt: "2026-11-10T09:00:00Z", lastCallAt: "2026-11-09T15:00:00Z" }), TODAY).reasons).toEqual(["no_reply_after_sent"]);
+    expect(dealRisk(p({ contract: "sent", contractAt: "2026-11-21T09:00:00Z" }), TODAY).reasons).toEqual([]);
+    expect(dealRisk(p({ contract: "sent", contractAt: "2026-11-14T09:00:00Z" }), TODAY).reasons).toEqual([]);
+    // A logged reply after it clears it too; a reply before it doesn't.
+    expect(dealRisk(p({ contract: "sent", contractAt: "2026-11-10T09:00:00Z", lastCallAt: "2026-11-09T15:00:00Z", lastReplyAt: "2026-11-12T08:00:00Z" }), TODAY).reasons).toEqual([]);
+    expect(dealRisk(p({ contract: "sent", contractAt: "2026-11-10T09:00:00Z", lastCallAt: "2026-11-09T15:00:00Z", lastReplyAt: "2026-11-09T16:00:00Z" }), TODAY).reasons).toEqual(["no_reply_after_sent"]);
+    // Drafted or signed, or the contract not read → never raised.
+    expect(dealRisk(p({ contract: "signed", contractAt: "2026-11-01T09:00:00Z", lastCallAt: "2026-10-30T15:00:00Z" }), TODAY).reasons).not.toContain("no_reply_after_sent");
+    expect(dealRisk(p({ contract: "drafted", contractAt: "2026-11-01T09:00:00Z", lastCallAt: "2026-10-30T15:00:00Z" }), TODAY).reasons).not.toContain("no_reply_after_sent");
+    expect(dealRisk(p({ lastCallAt: "2026-10-30T15:00:00Z" }), TODAY).reasons).not.toContain("no_reply_after_sent");
+    // It counts toward the level like the others.
+    expect(dealRisk(p({ contract: "sent", contractAt: "2026-11-10T09:00:00Z", lastCallAt: "2026-11-09T15:00:00Z", nextCallDate: null }), TODAY).level).toBe("at_risk");
+  });
   it("competitor mentioned (0461, C-DEAL-21): named on a call within 30 days; older, none, or not read raises nothing", () => {
     const sig = (competitors?: Array<{ name: string; at: string }>) => ({ signals: { lastTwoWayAt: "2026-11-20T15:00:00Z", pricingMentioned: true, stageEnteredAt: null, contacts: [{ rank: "vp" as const, lastOnCall: "2026-11-20T15:00:00Z" }, { rank: "manager" as const, lastOnCall: null }], ...(competitors ? { competitors } : {}) } });
     expect(dealRisk(p(sig([{ name: "Acme Rival", at: "2026-11-10T10:00:00Z" }])), TODAY).reasons).toEqual(["competitor_mentioned"]);

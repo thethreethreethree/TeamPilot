@@ -1,6 +1,6 @@
 import { currentObjections, unhandledByDeal, type ObjectionRow, type ReadRow } from "./objections";
 import { latestDealTypes, type DealType } from "./revenue/dealType";
-import { latestContracts, type ContractStatus } from "./revenue/dealContract";
+import { latestContractEntries, type ContractStatus } from "./revenue/dealContract";
 import "server-only";
 import { readDealSentiment, type DealSentiment } from "./dealSentiment";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
@@ -68,6 +68,8 @@ export type ProspectRow = {
   dealType?: DealType | null;
   /** 0485 (C-DEAL-26): how far the deal's contract got; null = none recorded. */
   contract?: ContractStatus | null;
+  /** C-DEAL-35: when that status was set (the latest contract event); null with no contract. */
+  contractAt?: string | null;
 };
 
 type CurrentRow = {
@@ -345,7 +347,7 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
   const regionOf = latestText(keyed, "region");
   const productOf = latestText(keyed, "product_line");
   const typeOf = latestDealTypes(keyed);
-  const contractOfDeal = latestContracts(keyed);
+  const contractOfDeal = latestContractEntries(keyed);
   // OFFSET paging can hand back a row twice when a deal changes mid-read; each deal appears once.
   const seen = new Set<string>();
   const unique = rows.filter((r) => (seen.has(String(r.id)) ? false : (seen.add(String(r.id)), true)));
@@ -364,6 +366,7 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
     region: regionOf.get(String(r.id)) ?? null,
     productLine: productOf.get(String(r.id)) ?? null,
     dealType: typeOf.get(String(r.id)) ?? null,
-    contract: contractOfDeal.get(String(r.id)) ?? null,
+    contract: contractOfDeal.get(String(r.id))?.status ?? null,
+    contractAt: contractOfDeal.get(String(r.id))?.at ?? null,
   }));
 }

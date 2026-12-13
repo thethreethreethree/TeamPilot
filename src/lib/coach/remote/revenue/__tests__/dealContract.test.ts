@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { contractEvent, contractMissingAt, contractOf, latestContracts } from "../dealContract";
+import { contractEvent, contractMissingAt, contractOf, latestContractEntries, latestContracts } from "../dealContract";
 import { valueWord } from "../fieldHistory";
 
 /** A deal's contract (0485, C-DEAL-26). Pinned: the fixed statuses, the latest event, and the one rule for "missing". */
@@ -21,6 +21,14 @@ describe("dealContract", () => {
       { id: 3, prospect_id: "b", kind: "contract", value: { status: "sent" }, created_at: "2026-12-01" },
     ]);
     expect([...m]).toEqual([["b", "sent"]]);
+  });
+  it("C-DEAL-35: the entries carry when the latest status was set (a re-send moves it)", () => {
+    const m = latestContractEntries([
+      { id: 1, prospect_id: "a", kind: "contract", value: { status: "sent" }, created_at: "2026-12-01" },
+      { id: 2, prospect_id: "a", kind: "contract", value: { status: "sent" }, created_at: "2026-12-05" },
+      { id: 3, prospect_id: "b", kind: "contract", value: { status: null }, created_at: "2026-12-01" },
+    ]);
+    expect([...m]).toEqual([["a", { status: "sent", at: "2026-12-05" }]]);
   });
   it("missing: open, no contract, at or after the first stage that needs one; the deal's stage id is returned", () => {
     expect(contractMissingAt(d({}), STAGES)).toBe("name:negotiation");
