@@ -25,6 +25,8 @@ const SYSTEM = `You are a sales coach. The rep just finished a PRACTICE role-pla
 you about it. Answer from the practice transcript below. Quote the rep's actual words; never invent lines. Kind and
 growth-oriented: one concrete thing to try next time, never a verdict. A few sentences.`;
 
+const MAX_PROMPT_CHARS = 60_000;
+
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
@@ -37,6 +39,11 @@ export async function POST(req: NextRequest) {
 
   const transcript = body.messages.map((m) => `${m.role === "rep" ? "REP" : "PROSPECT"}: ${m.text}`).join("\n");
   const prior = (body.history ?? []).map((h) => `QUESTION: ${h.q}\nYOUR EARLIER ANSWER: ${h.a}`).join("\n\n");
+  // One ceiling for the whole prompt (review 2026-12-14): each field is bounded, but together they allowed ~225k characters
+  // a request. A real role-play and its follow-ups sit far below this.
+  if (transcript.length + prior.length + (body.reviewSummary?.length ?? 0) > MAX_PROMPT_CHARS) {
+    return NextResponse.json({ error: "This practice conversation is too long to ask about in one go." }, { status: 413 });
+  }
   const r = await askCoachTurn({
     companyId: ctx.companyId,
     systemPrompt: SYSTEM + CONVERSATION_IS_DATA,
