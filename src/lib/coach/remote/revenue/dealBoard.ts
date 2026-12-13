@@ -42,6 +42,8 @@ export type BoardDeal = {
    * reader may open — /prospects/mentions?status=all). Absent = not read yet or none heard.
    */
   trackers?: string[];
+  /** Gap C-DEAL-06: calls, emails/messages and meetings per week, newest first (dealActivity.ts). Absent = not read. */
+  activity?: import("./dealActivity").DealActivity;
 };
 
 export type ClosePeriod = "overdue" | "this_month" | "next_month" | "this_quarter" | "next_quarter" | "none";
@@ -49,19 +51,19 @@ export type ClosePeriod = "overdue" | "this_month" | "next_month" | "this_quarte
  * Revenue line 15 (R15b, Gong F20.1 "columns"): the board's optional columns. The deal's own column is always shown.
  * A tab stores the columns it HIDES, so a tab saved before a column existed still shows that column.
  */
-export const BOARD_COLUMNS = ["account", "amount", "close", "category", "lastCall", "nextCall", "contacts", "risk", "playbook", "aiFields", "trackers", "todo"] as const;
+export const BOARD_COLUMNS = ["account", "amount", "close", "category", "lastCall", "nextCall", "activity", "contacts", "risk", "playbook", "aiFields", "trackers", "todo"] as const;
 export type BoardColumn = (typeof BOARD_COLUMNS)[number];
 export const COLUMN_WORDS: Record<BoardColumn, string> = {
-  account: "Account", amount: "Amount", close: "Close", category: "Forecast", lastCall: "Last call", nextCall: "Next call", contacts: "Contacts", risk: "Risk", playbook: "Playbook", aiFields: "AI fields", trackers: "Trackers", todo: "To do",
+  account: "Account", amount: "Amount", close: "Close", category: "Forecast", lastCall: "Last call", nextCall: "Next call", activity: "Activity", contacts: "Contacts", risk: "Risk", playbook: "Playbook", aiFields: "AI fields", trackers: "Trackers", todo: "To do",
 };
 /**
  * The columns shown, in board order: every column not hidden; the playbook column only when some deal has a playbook;
  * the AI fields (one column per field, drawn by the board) only when the company has set some up; the trackers only
- * when some deal had one heard. Pure.
+ * when some deal had one heard; the activity weeks only once they were read. Pure.
  */
-export function visibleColumns(hide: readonly string[] | undefined, withPlaybook: boolean, withAiFields = false, withTrackers = false): BoardColumn[] {
+export function visibleColumns(hide: readonly string[] | undefined, withPlaybook: boolean, withAiFields = false, withTrackers = false, withActivity = false): BoardColumn[] {
   const h = new Set(hide ?? []);
-  return BOARD_COLUMNS.filter((c) => !h.has(c) && (c !== "playbook" || withPlaybook) && (c !== "aiFields" || withAiFields) && (c !== "trackers" || withTrackers));
+  return BOARD_COLUMNS.filter((c) => !h.has(c) && (c !== "playbook" || withPlaybook) && (c !== "aiFields" || withAiFields) && (c !== "trackers" || withTrackers) && (c !== "activity" || withActivity));
 }
 
 export type BoardFilters = {

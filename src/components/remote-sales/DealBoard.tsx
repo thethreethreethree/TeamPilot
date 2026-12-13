@@ -1,5 +1,6 @@
 "use client";
 
+import { emptyWeeks, weekWords, type DealActivity } from "@/lib/coach/remote/revenue/dealActivity";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, BookOpen, Bookmark, Plus, Settings2, Sparkles, Trash2, X } from "lucide-react";
@@ -144,11 +145,33 @@ export function DealBoard({
       live = false;
     };
   }, [whose]);
+  // C-DEAL-06: each deal's activity by week (calls this person may open; logged emails, messages, meetings).
+  const [activity, setActivity] = useState<Record<string, DealActivity> | null>(null);
+  const [activityFailed, setActivityFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const r = await fetch(`/api/coach/remote/prospects/activity${whose === "mine" ? "" : `?repId=${encodeURIComponent(whose)}`}`, { cache: "no-store" });
+        if (!r.ok) throw new Error(String(r.status));
+        const j = (await r.json()) as { activity?: Record<string, DealActivity> };
+        if (live) {
+          setActivity(j.activity ?? {});
+          setActivityFailed(false);
+        }
+      } catch {
+        if (live) setActivityFailed(true);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [whose]);
   const trackerList = useMemo(() => Object.entries(trackerNames).sort((a, b) => a[1].localeCompare(b[1])), [trackerNames]);
   const withTrackers = trackerList.length > 0;
   const withCells = useMemo(
-    () => (aiFields.length || withTrackers ? deals.map((d) => ({ ...d, ...(aiFields.length ? { aiFields: aiCells[d.id] } : {}), ...(withTrackers ? { trackers: heard[d.id] ?? [] } : {}) })) : deals),
-    [deals, aiFields, aiCells, withTrackers, heard],
+    () => (aiFields.length || withTrackers || activity ? deals.map((d) => ({ ...d, ...(aiFields.length ? { aiFields: aiCells[d.id] } : {}), ...(withTrackers ? { trackers: heard[d.id] ?? [] } : {}), ...(activity ? { activity: activity[d.id] ?? emptyWeeks() } : {}) })) : deals),
+    [deals, aiFields, aiCells, withTrackers, heard, activity],
   );
   const aiPicked = f.aiField ? aiFields.find((x) => x.id === f.aiField!.id) : undefined;
 
@@ -157,7 +180,7 @@ export function DealBoard({
   const shown = useMemo(() => sortDeals(filterDeals(withCells, f, today, risk0.limits, categories), f.sort), [withCells, f, today, risk0.limits, categories]);
   const catOf = (d: BoardDeal) => shownCategory(categories, d.forecastCategory ? { category: d.forecastCategory, label: d.forecastLabel } : null);
   const withPlaybook = deals.some((d) => d.playbook?.length);
-  const shownCols = visibleColumns(f.hide, withPlaybook, aiFields.length > 0, withTrackers);
+  const shownCols = visibleColumns(f.hide, withPlaybook, aiFields.length > 0, withTrackers, activity !== null);
   const on = (c: BoardColumn) => shownCols.includes(c);
   // The AI fields column is one column per field.
   const cols = 1 + shownCols.length + (on("aiFields") ? aiFields.length - 1 : 0);
@@ -298,7 +321,7 @@ export function DealBoard({
         <fieldset className="flex flex-wrap items-center gap-3 rounded-xl border border-default bg-surface p-2 text-xs">
           <legend className="sr-only">Columns shown</legend>
           <span className="text-[11px] text-muted">Show:</span>
-          {BOARD_COLUMNS.filter((c) => (c !== "playbook" || withPlaybook) && (c !== "aiFields" || aiFields.length > 0) && (c !== "trackers" || withTrackers)).map((c) => (
+          {BOARD_COLUMNS.filter((c) => (c !== "playbook" || withPlaybook) && (c !== "aiFields" || aiFields.length > 0) && (c !== "trackers" || withTrackers) && (c !== "activity" || activity !== null)).map((c) => (
             <label key={c} className="inline-flex items-center gap-1 text-secondary">
               <input type="checkbox" checked={!(f.hide ?? []).includes(c)} onChange={() => toggleCol(c)} /> {COLUMN_WORDS[c]}
             </label>
@@ -363,6 +386,7 @@ export function DealBoard({
       {editPlaybook && canEditStages && <PlaybookPicker onSaved={() => { setEditPlaybook(false); onStagesSaved(); }} />}
       {editAiFields && canEditStages && <AiFieldsEditor onSaved={() => { setEditAiFields(false); void loadAiFields(); }} />}
       {aiFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the AI fields; the board is shown without them.</p>}
+      {activityFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the deals&apos; activity; the board is shown without it.</p>}
       {trackersFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load which trackers were heard; the board is shown without them.</p>}
       {editLimits && canEditStages && <WarningLimitsEditor onSaved={() => { setEditLimits(false); window.location.reload(); }} />}
       {editCategories && canEditStages && <CategoriesEditor categories={categories} onSaved={() => { setEditCategories(false); window.dispatchEvent(new Event(CATEGORIES_CHANGED)); }} />}
@@ -446,6 +470,19 @@ export function DealBoard({
                         {on("lastCall") && <td className="px-3 py-2 text-secondary">{short(d.lastCallAt)}</td>}
                         {/* The booked time too (0325), now the Board stands in for the List (founder edits 2026-12-01). */}
                         {on("nextCall") && <td className="px-3 py-2 text-secondary">{short(d.nextCallDate)}{d.nextCallDate && (d as { nextCallTime?: string | null }).nextCallTime ? ` · ${clockOf((d as { nextCallTime?: string | null }).nextCallTime!)}` : ""}</td>}
+                        {on("activity") && (
+                          <td className="px-3 py-2">
+                            {/* C-DEAL-06: oldest week on the left, this week on the right; a dot's size is how much happened. */}
+                            <span className="inline-flex items-center gap-0.5" role="img" aria-label={(d.activity ?? emptyWeeks()).map((w, i) => weekWords(w, i)).join("; ")}>
+                              {[...(d.activity ?? emptyWeeks())].map((w, i) => ({ w, i })).reverse().map(({ w, i }) => {
+                                const n = w.calls + w.emails + w.meetings;
+                                const size = n === 0 ? "h-1 w-1" : n === 1 ? "h-1.5 w-1.5" : n <= 3 ? "h-2 w-2" : "h-2.5 w-2.5";
+                                const tone = n === 0 ? "bg-[rgb(var(--border-default))]" : w.calls ? "bg-brand" : w.meetings ? "bg-emerald-500" : "bg-sky-500";
+                                return <span key={i} title={weekWords(w, i)} className="inline-flex h-2.5 w-2.5 items-center justify-center"><span className={`rounded-full ${size} ${tone}`} /></span>;
+                              })}
+                            </span>
+                          </td>
+                        )}
                         {on("contacts") && <td className="px-3 py-2 text-right tabular-nums text-secondary">{d.contacts ?? 0}</td>}
                         {on("risk") && <td className="px-3 py-2">
                           {risk.level === "ok" ? <span className="text-muted">—</span> : (
