@@ -464,3 +464,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-CI-81 Add a feature request from a transcript | no way to file one | BUILT | 5cf7b0942 |
 | C-ENG-29 target accounts from buying signals: Ready for a deal filter and chip on Accounts, from signals on record | MISSING | BUILT (own record; no bought intent data) | 587f07404 |
 | C-ENG-52 scheduling links in Engage: a rep booking link filled as {my_booking_link} (0489) | MISSING | BUILT (any scheduling tool by link; no vendor integration) | 5cd863924 |
+| C-AI-27 Incremental agent updates | MISSING | BUILT (fields and playbook agents skip the AI when the same calls were already read against the same list; no duplicate playbook reads) | d140686e8 |
