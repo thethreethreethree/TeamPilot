@@ -65,7 +65,8 @@ type Notif = {
     | "deal_back"
     | "contract_missing"
     | "contact_changed"
-    | "session_needs_coaching";
+    | "session_needs_coaching"
+    | "coaching_plan_set";
   pattern_id?: string | null;
   payload: {
     agent_name?: string | null;
@@ -108,6 +109,8 @@ type Notif = {
     action?: "coached" | "drill_assigned" | "note";
     /** training_attempted: which scenario, and whether the attempt met its pass mark (null = no mark). */
     scenario_title?: string;
+    /** 0510 coaching_plan_set: the plan's goal, first 120 characters. */
+    goal?: string;
     /** comment_mention: who wrote the comment. */
     author_name?: string | null;
     /** comment_mention (0467): true when it is a reply on a thread, not a new mention. */
@@ -265,6 +268,8 @@ function text(n: Notif): string {
   }
   if (n.type === "strong_session") return `${who} ran a strong session — ${n.payload.total ?? ""} points`;
   // 0495 (C-ENAB-14): a session scored in the rubric's lowest band.
+  // 0510 (C-ENAB-40): a manager set this rep a coaching plan.
+  if (n.type === "coaching_plan_set") return `${who} set you a coaching plan${n.payload.goal ? `: “${n.payload.goal}”` : ""} — open Training to see it`;
   if (n.type === "session_needs_coaching") return `${who} had a session that needs coaching — ${n.payload.total ?? ""} points`;
   if (n.type === "deal_closed") {
     const v = n.payload.deal_value;
@@ -334,6 +339,7 @@ function destination(n: Notif): string | null {
   if (n.type === "door_recording_lost") return n.payload.role === "rep" ? "/dashboard/sales-coach/door" : "/dashboard/sales-coach/doors";
   if (n.type === "door_pitch_failed") return n.payload.pitch_id ? `/dashboard/sales-coach/doors/report-card/${n.payload.pitch_id}` : null;
   if (n.type === "forecast_due") return "/dashboard/remote-sales/pipeline?view=forecast";
+  if (n.type === "coaching_plan_set") return "/dashboard/remote-sales/training";
   if (n.type === "contract_missing") return typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;
   if (n.type === "contact_changed") return typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;
   if (n.type === "deal_back") return typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;

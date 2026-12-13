@@ -81,7 +81,16 @@ describe("coaching plans route", () => {
   it("POST: a manager makes a plan for a rep in their tree", async () => {
     const r = await post({ repId: REP, goal: "  Ask for the sale  ", elementId: "intro.who", dueOn: due });
     expect(r.status).toBe(200);
-    expect(st.inserts).toEqual([{ table: "coaching_plans", row: { company_id: "co1", rep_id: REP, author_id: "m1", goal: "Ask for the sale", element_id: "intro.who", due_on: due } }]);
+    expect(st.inserts).toEqual([
+      { table: "coaching_plans", row: { company_id: "co1", rep_id: REP, author_id: "m1", goal: "Ask for the sale", element_id: "intro.who", due_on: due } },
+      { table: "manager_notifications", row: { company_id: "co1", recipient_id: REP, agent_id: "m1", session_id: null, type: "coaching_plan_set", payload: { plan_id: "new", goal: "Ask for the sale" } } },
+    ]);
+  });
+  it("POST: a long goal is cut on the rep's bell, kept whole on the plan", async () => {
+    const goal = "x".repeat(300);
+    expect((await post({ repId: REP, goal, dueOn: due })).status).toBe(200);
+    expect(st.inserts[0]!.row.goal).toBe(goal);
+    expect((st.inserts[1]!.row.payload as { goal: string }).goal).toBe(`${"x".repeat(119)}…`);
   });
   it("POST: refused — not a manager, outside the tree, tree unchecked, a bad item, a past day, themselves, the open cap", async () => {
     const good = { repId: REP, goal: "Goal", dueOn: due };

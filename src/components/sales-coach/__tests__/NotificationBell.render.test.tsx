@@ -635,3 +635,13 @@ describe("an agent waiting for approval (0508, C-AI-26)", () => {
     expect((await screen.findByRole("link")).getAttribute("href")).toBe("/dashboard/remote-sales/pipeline?p=d1");
   });
 });
+
+describe("a coaching plan set for you (0510, C-ENAB-40)", () => {
+  it("says who set it and the goal, and opens Training", async () => {
+    respond([{ id: "x-plan", agent_id: "rep1", session_id: null, type: "coaching_plan_set", payload: { plan_id: "p1", goal: "Ask for the sale" }, created_at: new Date().toISOString(), read_at: null }]);
+    render(<NotificationBell />);
+    await openBell();
+    expect(await screen.findByText(/set you a coaching plan: “Ask for the sale” — open Training to see it/)).toBeTruthy();
+    expect((await screen.findByRole("link")).getAttribute("href")).toBe("/dashboard/remote-sales/training");
+  });
+});

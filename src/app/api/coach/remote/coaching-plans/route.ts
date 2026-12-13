@@ -19,7 +19,7 @@ import { OPEN_PLANS_MAX, PLAN_GOAL_MAX, planProgress, validDueOn, type Progress 
  *          is the rep's scored calls on that item before vs since the plan started (coachingPlans.planProgress), also
  *          read as the caller — a failed read is a 500, never "no change".
  *   POST { repId, goal, elementId?, dueOn } (managers) → a plan; the rep must be in the manager's tree (null → 503),
- *          active and in the company; at most OPEN_PLANS_MAX open plans per rep.
+ *          active and in the company; at most OPEN_PLANS_MAX open plans per rep. The rep is told on their bell (0510).
  *   POST { end: planId } (managers) → ends it, once. The plan is read as the caller first, so only a manager who may
  *          see it ends it. Ending records no verdict: the calls say whether it worked.
  * Writes use the service role after these checks (0509 has no client write policy). Company-pinned.
@@ -30,6 +30,8 @@ const SHOWN = 200;
 /** Plans whose calls are read for progress: every open one, then the newest ended, up to this many. */
 const PROGRESS_MAX = 30;
 const ITEMS = REMOTE_RUBRIC.elementsById;
+/** The goal on the rep's bell notice is cut to this many characters (0510). */
+const NOTICE_GOAL = 120;
 
 type Plan = { id: string; rep_id: string; author_id: string; goal: string; element_id: string | null; due_on: string; created_at: string };
 type Db = ReturnType<typeof callerScopedDb> & object;
@@ -160,5 +162,12 @@ export async function POST(req: NextRequest) {
     console.error(`[coaching-plans] create failed company=${mgr.companyId}: ${iErr.message}`);
     return NextResponse.json({ error: "Couldn't save the plan." }, { status: 500 });
   }
-  return NextResponse.json({ ok: true, id: (made as { id: string }).id });
+  const planId = (made as { id: string }).id;
+  // 0510: the rep is told on their bell. The plan is saved either way; a failed notice is logged, not a failed plan.
+  const { error: nErr } = await admin.from("manager_notifications").insert({
+    company_id: mgr.companyId, recipient_id: body.repId, agent_id: mgr.userId, session_id: null, type: "coaching_plan_set",
+    payload: { plan_id: planId, goal: goal.length > NOTICE_GOAL ? `${goal.slice(0, NOTICE_GOAL - 1)}…` : goal },
+  });
+  if (nErr) console.error(`[coaching-plans] notice failed company=${mgr.companyId}: ${nErr.message}`);
+  return NextResponse.json({ ok: true, id: planId });
 }

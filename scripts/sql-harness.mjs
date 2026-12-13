@@ -2221,6 +2221,28 @@ async function run() {
     })
   );
 
+  // C-ENAB-40 follow-up: a rep is told when a manager sets them a coaching plan (0510); every earlier type still holds.
+  results.push(
+    await claim(c, "0510: coaching_plan_set is a bell type; earlier types still accepted", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000510${n}`;
+      const [C, MGR, REP] = ["c1", "a1", "a2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0510 Co')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'), ('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${MGR}','${C}','Member','admin','active'), ('${REP}','${C}','Member','staff','active')`);
+      const refused = async (sql) => {
+        await c.query("savepoint n");
+        try { await c.query(sql); await c.query("release savepoint n"); return false; } catch { await c.query("rollback to savepoint n"); return true; }
+      };
+      const bell = (type) => `insert into manager_notifications (company_id, recipient_id, agent_id, session_id, type, payload) values ('${C}','${REP}','${MGR}',null,'${type}','{"plan_id":"x","goal":"Ask for the sale"}')`;
+      must(!(await refused(bell("coaching_plan_set"))), "the coaching-plan type was refused");
+      must(!(await refused(bell("coaching_plan_set"))), "a second plan couldn't tell the rep");
+      for (const t of ["session_needs_coaching", "agent_ran", "contact_changed"]) must(!(await refused(bell(t))), `an earlier type ${t} was refused`);
+      must(await refused(bell("coaching_plan_made")), "an unknown type was accepted");
+      await c.query(`set local session_replication_role = origin`);
+    })
+  );
+
   // ── CLAIM — coaching plans (0509) ──────────────────────────────────────────────────────────────────────────
   //
   // C-ENAB-40: a plan is read by its rep and by a manager whose tree holds the rep — not by a peer, a manager outside
