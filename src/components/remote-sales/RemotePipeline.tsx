@@ -5,6 +5,8 @@ import { QuarterTarget } from "./QuarterTarget";
 import type { Attendance } from "@/lib/coach/remote/revenue/dealAttendance";
 import { DealOdds } from "./DealOdds";
 import { RescueDraft } from "./RescueDraft";
+import { PreMeetingDraft } from "./PreMeetingDraft";
+import { isUpcoming } from "@/lib/coach/remote/revenue/preMeetingDraft";
 import { rescueReasons } from "@/lib/coach/remote/revenue/rescueDraft";
 import { RenewalDraft } from "./RenewalDraft";
 import { StageChecklist } from "./StageChecklist";
@@ -918,6 +920,8 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
           Add the next call and dated to-dos to my calendar
         </button>
       )}
+      {/* C-AI-47: with a call booked today or later, draft the note that confirms it and proposes an agenda. */}
+      {!simple && !d.readOnly && p.status === "open" && isUpcoming(p.next_call_date, today()) && d.calls.length > 0 && <PreMeetingDraft key={p.next_call_date} dealId={p.id} contacts={d.contacts ?? []} />}
       <div>
         <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">To do</p>
         {d.todos.length === 0 && <p className="text-xs text-secondary">Nothing yet.</p>}
