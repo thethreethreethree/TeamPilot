@@ -504,3 +504,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-CI-52 track similar concept: each Theme Spotter theme says how many open deals it came up on, of the open deals behind the calls, before it is tracked | PARTIAL | BUILT | 17b974a |
 | C-ACCT-21 shared account notes: a Notes card on the account page, read and written by whoever sees the account, reached by erasure like deal and contact notes | PARTIAL | BUILT | 73c5667 |
 | C-CI-108 speaker-coded mentions: tracker hits marked on the call player timeline in the speaker lane colour, click to play | PARTIAL | BUILT | 6d7ad24 |
+| C-FCST-22 key deals: the forecast lists the quarter's largest open deals with owner, category, close date and warning | PARTIAL | BUILT (a list under the board, not a separate tab) | 00e6fef |
