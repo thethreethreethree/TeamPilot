@@ -38,6 +38,12 @@ describe("GET prospects/changes", () => {
     expect(j.changes).toEqual([{ kind: "won", prospectId: "a", at: "2026-11-20T10:00:00Z", amount: null, name: "Acme" }]);
     expect(j.summary).toMatchObject({ won: 1 });
   });
+  it("C-FCST-14: the period's value waterfall rides along, its two ends reconciling", async () => {
+    const j = await (await GET(get(W))).json();
+    expect(j.waterfall).toMatchObject({ added: expect.any(Number), won: expect.any(Number), inAndOut: expect.any(Number) });
+    const w = j.waterfall;
+    expect(w.start + w.added - w.won - w.lost + w.increased - w.decreased).toBe(w.end);
+  });
   it("weeks=N adds the open-value trend, oldest first", async () => {
     const j = await (await GET(get(`${W}&weeks=3`))).json();
     expect(j.trend.map((t: { at: string }) => t.at)).toEqual(["2026-11-09T00:00:00.000Z", "2026-11-16T00:00:00.000Z", "2026-11-23T00:00:00.000Z"]);

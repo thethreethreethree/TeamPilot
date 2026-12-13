@@ -42,7 +42,7 @@ import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { useDealCategories } from "@/lib/hooks/useDealCategories";
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, shownCategory, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
-import { stageFunnel } from "@/lib/coach/remote/pipelineChanges";
+import { stageFunnel, type Waterfall } from "@/lib/coach/remote/pipelineChanges";
 
 /**
  * Remote Sales → Pipeline (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303) — ELOSTATE's own simple CRM, so a rep does
@@ -1437,7 +1437,7 @@ type ChangeRow = { kind: string; prospectId: string; at: string; name: string | 
 const CHANGE_WORDS: Record<string, string> = { new: "New deal", won: "Won", lost: "Lost", stage: "Moved", amount: "Amount", close_slipped: "Close date pushed out", close_pulled_in: "Close date pulled in" };
 function PipelineChanges({ whose, onOpen }: { whose: string; onOpen: (id: string) => void }) {
   const [week, setWeek] = useState<0 | 1>(0);
-  const [res, setRes] = useState<{ summary: { new: number; newValue: number; won: number; wonValue: number; lost: number; lostValue: number; moved: number; slipped: number }; changes: ChangeRow[]; trend?: Array<{ at: string; open: number; value: number; unpriced: number }> } | null>(null);
+  const [res, setRes] = useState<{ summary: { new: number; newValue: number; won: number; wonValue: number; lost: number; lostValue: number; moved: number; slipped: number }; changes: ChangeRow[]; trend?: Array<{ at: string; open: number; value: number; unpriced: number }>; waterfall?: Waterfall } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
@@ -1489,6 +1489,7 @@ function PipelineChanges({ whose, onOpen }: { whose: string; onOpen: (id: string
       ) : (
         <>
           <TrendStrip trend={res.trend} />
+          <ValueWaterfall w={res.waterfall} week={week} />
           <p className="mt-1 text-[11px] text-secondary">
             {res.summary.new} new ({money(res.summary.newValue)}) · {res.summary.won} won ({money(res.summary.wonValue)}) · {res.summary.lost} lost ({money(res.summary.lostValue)}) · {res.summary.moved} moved · {res.summary.slipped} close dates pushed out
           </p>
@@ -1508,6 +1509,56 @@ function PipelineChanges({ whose, onOpen }: { whose: string; onOpen: (id: string
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * C-FCST-14 (Gong "pipeline change waterfall"): the week's open value from start to end, one step a row — each bar floats
+ * from where the running total was, so the steps add up to the end on screen as they do in valueWaterfall. Each row says
+ * its amount in words; the colour is never the only signal. Nothing shows when the pipeline had no value either end.
+ */
+function ValueWaterfall({ w, week }: { w?: Waterfall; week: 0 | 1 }) {
+  if (!w || (w.start === 0 && w.end === 0 && w.added === 0)) return null;
+  const steps: Array<{ label: string; delta: number; total?: boolean }> = [
+    { label: week === 0 ? "Open at the start of the week" : "Open at the start of last week", delta: w.start, total: true },
+    { label: "Added (new or reopened)", delta: w.added },
+    { label: "Won", delta: -w.won },
+    { label: "Lost", delta: -w.lost },
+    { label: "Amounts raised", delta: w.increased },
+    { label: "Amounts lowered", delta: -w.decreased },
+    { label: week === 0 ? "Open now" : "Open at the end of last week", delta: w.end, total: true },
+  ];
+  let run = 0;
+  const rows = steps.map((st) => {
+    const lo = st.total ? 0 : Math.min(run, run + st.delta);
+    const hi = st.total ? st.delta : Math.max(run, run + st.delta);
+    if (!st.total) run += st.delta;
+    else run = st.delta;
+    return { ...st, lo, hi };
+  });
+  const max = Math.max(1, ...rows.map((r) => r.hi));
+  return (
+    <ol aria-label="Open pipeline waterfall" className="mt-2 space-y-0.5">
+      {rows.map((r) => (
+        <li key={r.label} className="flex items-center gap-2 text-[11px]">
+          <span className="w-44 shrink-0 text-secondary">{r.label}</span>
+          <span className="relative h-2.5 flex-1 rounded bg-surface-raised">
+            {r.hi > r.lo && (
+              <span
+                className={`absolute inset-y-0 rounded ${r.total ? "bg-brand" : r.delta < 0 ? "bg-amber-500" : "bg-emerald-500"}`}
+                style={{ left: `${(r.lo / max) * 100}%`, width: `${((r.hi - r.lo) / max) * 100}%` }}
+              />
+            )}
+          </span>
+          <span className={`w-24 shrink-0 text-right tabular-nums ${r.total ? "font-semibold text-primary" : "text-secondary"}`}>
+            {r.total ? money(r.delta) : `${r.delta < 0 ? "−" : "+"}${money(Math.abs(r.delta))}`}
+          </span>
+        </li>
+      ))}
+      {w.inAndOut > 0 && (
+        <li className="text-[10px] text-muted">{w.inAndOut} deal{w.inAndOut === 1 ? " was" : "s were"} opened and closed inside the week, so {w.inAndOut === 1 ? "it is" : "they are"} in neither end.</li>
+      )}
+    </ol>
   );
 }
 

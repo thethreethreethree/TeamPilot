@@ -127,3 +127,48 @@ export function stageFunnel(prospects: Array<{ status: string; stageLabel: strin
   }
   return [...by.values()].sort((a, b) => b.count - a.count || a.stage.localeCompare(b.stage));
 }
+
+/**
+ * Pipeline value waterfall (Gong "pipeline change waterfall"; gap C-FCST-14): how the open pipeline's value went from
+ * `from` to `to`, step by step, replayed from the same events as openValueAt so the ends ARE openValueAt's. Each deal is
+ * judged by where it stood at the two instants — not open at the start and open at the end: added (new or reopened);
+ * open at the start and won or lost at the end: its start value leaves as won or lost; open at both: the difference is
+ * an increase or a decrease. So start + added − won − lost + increased − decreased = end, exactly, every time. A deal
+ * that opened and closed inside the period was never in either end, and is counted apart (`inAndOut`), not in the steps.
+ * Pure.
+ */
+export type Waterfall = { start: number; added: number; won: number; lost: number; increased: number; decreased: number; end: number; inAndOut: number };
+export function valueWaterfall(events: ProspectEvent[], from: string, to: string): Waterfall {
+  const byProspect = new Map<string, ProspectEvent[]>();
+  for (const e of events) byProspect.set(e.prospectId, [...(byProspect.get(e.prospectId) ?? []), e]);
+  const at = (list: ProspectEvent[], end: string) => {
+    let exists = false;
+    let status = "open";
+    let amount = 0;
+    for (const e of list) {
+      if (e.at >= end) break;
+      exists = true;
+      const v = e.value ?? {};
+      if (e.kind === "stage") status = str(v.status) ?? "open";
+      if (e.kind === "amount") amount = num(v.amount) ?? 0;
+    }
+    return { open: exists && status === "open", status: exists ? status : null, value: amount };
+  };
+  const w: Waterfall = { start: 0, added: 0, won: 0, lost: 0, increased: 0, decreased: 0, end: 0, inAndOut: 0 };
+  for (const list of byProspect.values()) {
+    list.sort((a, b) => a.id - b.id);
+    const a = at(list, from);
+    const b = at(list, to);
+    if (a.open) w.start += a.value;
+    if (b.open) w.end += b.value;
+    if (!a.open && b.open) w.added += b.value;
+    else if (a.open && !b.open) {
+      if (b.status === "won") w.won += a.value;
+      else w.lost += a.value;
+    } else if (a.open && b.open) {
+      if (b.value > a.value) w.increased += b.value - a.value;
+      else w.decreased += a.value - b.value;
+    } else if (a.status === null && b.status !== null) w.inAndOut += 1; // made in the period, closed by its end
+  }
+  return w;
+}

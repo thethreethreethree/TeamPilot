@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 
 const nav = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: nav.replace }), useSearchParams: () => new URLSearchParams() }));
@@ -173,6 +173,26 @@ describe("the pipeline", () => {
     const asked = fetchMock.mock.calls.map(([u]) => String(u)).find((u) => u.includes("/prospects/changes"))!;
     expect(asked).toMatch(/from=.*&to=.*&weeks=8/);
     expect(card.textContent).toMatch(/Open pipeline over 8 weeks: \$500 → \$1,500/);
+  });
+  it("C-FCST-14: the changes card draws the week's value waterfall, each step with its amount in words", async () => {
+    respond({
+      "/api/coach/remote/prospects/changes": {
+        summary: { new: 1, newValue: 3000, won: 1, wonValue: 10000, lost: 0, lostValue: 0, moved: 0, slipped: 0 },
+        changes: [{ kind: "won", prospectId: "p2", at: new Date().toISOString(), amount: 10000, name: "Won Co" }],
+        waterfall: { start: 24000, added: 10000, won: 10000, lost: 4000, increased: 3000, decreased: 2000, end: 21000, inAndOut: 1 },
+      },
+      "/api/coach/remote/prospects": MINE,
+    });
+    render(<RemotePipeline />);
+    await screen.findByText("Pat Prospect");
+    fireEvent.click(screen.getByRole("button", { name: "Forecast" }));
+    const fall = await screen.findByRole("list", { name: "Open pipeline waterfall" });
+    const rows = within(fall).getAllByRole("listitem").map((li) => li.textContent);
+    expect(rows[0]).toMatch(/Open at the start of the week\$24,000/);
+    expect(rows[2]).toMatch(/Won−\$10,000/);
+    expect(rows[4]).toMatch(/Amounts raised\+\$3,000/);
+    expect(rows[6]).toMatch(/Open now\$21,000/);
+    expect(rows[7]).toMatch(/1 deal was opened and closed inside the week/);
   });
   // Founder edits 2026-12-01 ("SOURCES SECTION — Take this section out"): the Sources view and its win/loss breakdown
   // are off the pipeline; the calculations keep their own tests (winLoss.test.ts) for when they come back.

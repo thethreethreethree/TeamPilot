@@ -5,7 +5,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { listProspects } from "@/lib/coach/remote/prospects";
-import { openValueAt, pipelineChanges, summarize, type ProspectEvent } from "@/lib/coach/remote/pipelineChanges";
+import { openValueAt, pipelineChanges, summarize, valueWaterfall, type ProspectEvent } from "@/lib/coach/remote/pipelineChanges";
 
 /**
  * GET /api/coach/remote/prospects/changes?repId=<id|team>&from=<ISO>&to=<ISO> — what changed in the pipeline in the period
@@ -52,5 +52,7 @@ export async function GET(req: NextRequest) {
   const nameOf = new Map(prospects.map((p) => [p.id, p.name]));
   const weeks = Math.min(12, Math.max(0, Number(sp.get("weeks")) || 0));
   const trend = weeks >= 2 ? openValueAt(events, Array.from({ length: weeks }, (_, i) => new Date(Date.parse(to) - (weeks - 1 - i) * 7 * 86_400_000).toISOString())) : undefined;
-  return NextResponse.json({ summary: summarize(changes), changes: changes.map((c) => ({ ...c, name: nameOf.get(c.prospectId) ?? null })), ...(trend ? { trend } : {}) });
+  // C-FCST-14: the period's open value, start to end, step by step (valueWaterfall; its ends are openValueAt's).
+  const waterfall = valueWaterfall(events, new Date(from).toISOString(), new Date(to).toISOString());
+  return NextResponse.json({ summary: summarize(changes), changes: changes.map((c) => ({ ...c, name: nameOf.get(c.prospectId) ?? null })), waterfall, ...(trend ? { trend } : {}) });
 }
