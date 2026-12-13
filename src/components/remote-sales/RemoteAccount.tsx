@@ -6,6 +6,7 @@ import { ArrowLeft, Building2, CheckSquare, Loader2, Mail, Phone, TrendingUp, Us
 import { AddContact } from "./DealAccountContacts";
 import { AskCalls } from "./AskCalls";
 import { AccountBrief } from "./DealBrief";
+import { AccountWhitespace } from "./AccountWhitespace";
 import { activityWord } from "@/lib/coach/remote/dealActivities";
 
 /**
@@ -184,6 +185,9 @@ export function RemoteAccount({ id }: { id: string }) {
               </ul>
             )}
           </section>
+
+          {/* C-ACCT-22: the company's product lines this account hasn't bought yet. */}
+          <AccountWhitespace accountId={d.account.id} />
 
           <section aria-label="Contacts" className="rounded-xl border border-default bg-surface p-4">
             <h3 className="text-sm font-semibold text-primary">Contacts</h3>
