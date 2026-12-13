@@ -1,0 +1,96 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { RemoteCompetition } from "../RemoteCompetition";
+
+/** Online Sales → Competition (founder revision 2026-12-13): your stats vs theirs, a prize, live results. */
+const now = Date.now();
+const live = {
+  id: "c1", title: "December sprint", measure: "points", prize: "Team lunch", status: "live", oneOnOne: false, canCancel: false,
+  startsAt: new Date(now - 86_400_000).toISOString(), endsAt: new Date(now + 3 * 86_400_000).toISOString(),
+  sideA: { name: "Reds", reps: ["me", "r2"] }, sideB: { name: "Blues", reps: ["r3", "r4"] },
+  results: { by: "total", leader: "b",
+    a: { name: "Reds", reps: [{ repId: "me", value: 60 }, { repId: "r2", value: 20 }], total: 80, perRep: 40, score: 80 },
+    b: { name: "Blues", reps: [{ repId: "r3", value: 70 }, { repId: "r4", value: 50 }], total: 120, perRep: 60, score: 120 } },
+  capped: false, scoresHidden: false,
+};
+const NAMES = { me: "Me", r2: "Rae", r3: "Sam", r4: "Tia" };
+const stub = (w: Record<string, unknown>, ok = true) => {
+  const fn = vi.fn(async (_u: string, _i?: RequestInit) => ({ ok, json: async () => w }));
+  vi.stubGlobal("fetch", fn);
+  return fn;
+};
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+describe("Competition", () => {
+  it("shows both sides, each rep's number, the prize and the time left", async () => {
+    stub({ competitions: [live], isManager: false, names: NAMES, people: [], meId: "me" });
+    render(<RemoteCompetition />);
+    await screen.findByText("December sprint");
+    expect(screen.getByText("Live")).toBeTruthy();
+    expect(screen.getByText("Team lunch")).toBeTruthy();
+    expect(screen.getByText("80")).toBeTruthy();
+    expect(screen.getByText("120")).toBeTruthy();
+    expect(screen.getByText("Sam")).toBeTruthy();
+    expect(screen.getByText(/days left|h left/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New competition" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+  it("a 1-on-1 names the two reps", async () => {
+    stub({ competitions: [{ ...live, oneOnOne: true, sideA: { name: "A", reps: ["me"] }, sideB: { name: "B", reps: ["r3"] },
+      results: { ...live.results, a: { ...live.results.a, reps: [{ repId: "me", value: 60 }] }, b: { ...live.results.b, reps: [{ repId: "r3", value: 70 }] } } }], isManager: false, names: NAMES, people: [], meId: "me" });
+    render(<RemoteCompetition />);
+    await screen.findByText("Me");
+    expect(screen.getByText("Sam")).toBeTruthy();
+  });
+  it("says results are hidden rather than showing zeros", async () => {
+    stub({ competitions: [{ ...live, results: null, scoresHidden: true }], isManager: false, names: NAMES, people: [], meId: "me" });
+    render(<RemoteCompetition />);
+    expect(await screen.findByText(/set to managers only/)).toBeTruthy();
+  });
+  it("names the winner once it has ended", async () => {
+    stub({ competitions: [{ ...live, status: "ended" }], isManager: false, names: NAMES, people: [], meId: "me" });
+    render(<RemoteCompetition />);
+    fireEvent.click(await screen.findByText(/Past competitions/));
+    expect(screen.getByText("Blues won")).toBeTruthy();
+  });
+  it("a rep with none running is told their manager sets them up", async () => {
+    stub({ competitions: [], isManager: false, names: {}, people: [], meId: "me" });
+    render(<RemoteCompetition />);
+    expect(await screen.findByText(/Your manager sets them up/)).toBeTruthy();
+  });
+  it("a failed load says so", async () => {
+    stub({}, false);
+    render(<RemoteCompetition />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn.t be loaded/);
+  });
+  it("a manager sets one up: picks sides per rep and posts them", async () => {
+    const fn = stub({ competitions: [], isManager: true, names: {}, people: [{ id: "r2", name: "Rae" }, { id: "r3", name: "Sam" }], meId: "mgr" });
+    render(<RemoteCompetition />);
+    fireEvent.click(await screen.findByRole("button", { name: "New competition" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Duel" } });
+    fireEvent.change(screen.getByLabelText("Prize (optional)"), { target: { value: "Coffee" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Side for Rae" }), { target: { value: "a" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Side for Sam" }), { target: { value: "b" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start competition" }));
+    await waitFor(() => expect(fn.mock.calls.some(([, i]) => i?.method === "POST")).toBe(true));
+    const sent = JSON.parse(String(fn.mock.calls.find(([, i]) => i?.method === "POST")![1]!.body));
+    expect(sent).toMatchObject({ title: "Duel", prize: "Coffee", measure: "points", sideA: { reps: ["r2"] }, sideB: { reps: ["r3"] } });
+    expect(Date.parse(sent.endsAt)).toBeGreaterThan(Date.parse(sent.startsAt));
+  });
+  it("shows the server's reason when setting one up is refused", async () => {
+    const fn = vi.fn(async (_u: string, i?: RequestInit) => i?.method === "POST"
+      ? { ok: false, json: async () => ({ error: "Each side needs at least one rep." }) }
+      : { ok: true, json: async () => ({ competitions: [], isManager: true, names: {}, people: [], meId: "mgr" }) });
+    vi.stubGlobal("fetch", fn);
+    render(<RemoteCompetition />);
+    fireEvent.click(await screen.findByRole("button", { name: "New competition" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start competition" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Each side needs at least one rep.");
+  });
+  it("Cancel shows only where the server says this person may cancel", async () => {
+    stub({ competitions: [{ ...live, canCancel: true }], isManager: true, names: NAMES, people: [], meId: "mgr" });
+    render(<RemoteCompetition />);
+    expect(await screen.findByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+});

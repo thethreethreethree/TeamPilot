@@ -1,0 +1,251 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Loader2, Trophy } from "lucide-react";
+import { MEASURE_LABEL, LIMITS, type CompetitionMeasure, type CompetitionStatus, type Tally } from "@/lib/coach/remote/competition";
+
+/**
+ * Online Sales → Competition (Action mode; founder revision 2026-12-13: "team vs team or 1-on-1, a prize, your stats vs
+ * theirs, live results"). Managers set one up; everyone sees each side's score, each rep's number, the prize and the
+ * time left. Live competitions refresh every 30 seconds while the page is open. Results come from the same scored
+ * calls as the Leaderboard (the route), so the two never disagree.
+ */
+type Comp = {
+  id: string; title: string; measure: CompetitionMeasure; prize: string | null; startsAt: string; endsAt: string;
+  status: CompetitionStatus; oneOnOne: boolean; canCancel: boolean;
+  sideA: { name: string; reps: string[] }; sideB: { name: string; reps: string[] };
+  results: Tally | null; capped: boolean; scoresHidden: boolean;
+};
+type Wire = { competitions: Comp[]; isManager: boolean; names: Record<string, string>; people: Array<{ id: string; name: string }>; meId: string; notReady?: string };
+
+const REFRESH_MS = 30_000;
+
+function timeLeft(endsAt: string, now: number): string {
+  const ms = Date.parse(endsAt) - now;
+  if (ms <= 0) return "Ended";
+  const h = Math.floor(ms / 3_600_000);
+  if (h >= 48) return `${Math.floor(h / 24)} days left`;
+  if (h >= 1) return `${h} h left`;
+  return `${Math.max(1, Math.round(ms / 60_000))} min left`;
+}
+const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const STATUS_LABEL: Record<CompetitionStatus, string> = { live: "Live", upcoming: "Starts soon", ended: "Ended", cancelled: "Cancelled" };
+
+export function RemoteCompetition() {
+  const [wire, setWire] = useState<Wire | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const seq = useRef(0);
+
+  const load = useCallback(async () => {
+    const mine = ++seq.current;
+    try {
+      const r = await fetch("/api/coach/remote/competitions");
+      if (!r.ok) throw new Error(String(r.status));
+      const w = (await r.json()) as Wire;
+      if (mine === seq.current) { setWire(w); setFailed(false); setNow(Date.now()); }
+    } catch {
+      // A failed refresh keeps the last results on screen and says so; a failed first load says it couldn't load.
+      if (mine === seq.current) setFailed(true);
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const anyLive = Boolean(wire?.competitions.some((c) => c.status === "live"));
+  useEffect(() => {
+    if (!anyLive) return;
+    const t = setInterval(() => void load(), REFRESH_MS);
+    return () => clearInterval(t);
+  }, [anyLive, load]);
+
+  const cancel = async (id: string) => {
+    const r = await fetch(`/api/coach/remote/competitions/${id}/cancel`, { method: "POST" }).catch(() => null);
+    if (r?.ok) void load();
+  };
+
+  if (!wire && !failed) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
+  if (!wire) return <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Competitions couldn&apos;t be loaded. Reload to try again.</p>;
+  if (wire.notReady) return <p className="text-xs text-muted">{wire.notReady}</p>;
+
+  const name = (id: string) => wire.names[id] ?? "Name unavailable";
+  const active = wire.competitions.filter((c) => c.status === "live" || c.status === "upcoming");
+  const past = wire.competitions.filter((c) => c.status === "ended" || c.status === "cancelled");
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2">
+        <Trophy className="h-4 w-4 text-brand" aria-hidden />
+        <h1 className="text-base font-semibold text-primary">Competition</h1>
+        {wire.isManager && !creating && (
+          <button type="button" onClick={() => setCreating(true)} className="ml-auto rounded-full bg-brand px-3 py-1.5 text-xs font-semibold text-white">
+            New competition
+          </button>
+        )}
+      </div>
+      {failed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">Couldn&apos;t refresh — showing the last results.</p>}
+      {creating && <NewCompetition people={wire.people} onDone={(made) => { setCreating(false); if (made) void load(); }} />}
+
+      {active.length === 0 && !creating && (
+        <p className="text-xs text-muted">
+          {wire.isManager ? "No competition running. Set one up: team against team, or one rep against another." : "No competition running right now. Your manager sets them up."}
+        </p>
+      )}
+      {active.map((c) => <Card key={c.id} c={c} name={name} meId={wire.meId} now={now} canCancel={c.canCancel} onCancel={cancel} />)}
+
+      {past.length > 0 && (
+        <details className="space-y-2">
+          <summary className="cursor-pointer text-xs font-semibold text-secondary">Past competitions ({past.length})</summary>
+          <div className="space-y-3 pt-2">
+            {past.map((c) => <Card key={c.id} c={c} name={name} meId={wire.meId} now={now} canCancel={false} onCancel={cancel} />)}
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function Card({ c, name, meId, now, canCancel, onCancel }: { c: Comp; name: (id: string) => string; meId: string; now: number; canCancel: boolean; onCancel: (id: string) => void }) {
+  const r = c.results;
+  const max = r ? Math.max(r.a.score, r.b.score, 1) : 1;
+  const winner = r && (c.status === "ended") ? (r.leader === "tied" ? "Tied" : `${r.leader === "a" ? c.sideA.name : c.sideB.name} won`) : null;
+  const side = (key: "a" | "b") => {
+    const s = key === "a" ? c.sideA : c.sideB;
+    const res = r ? r[key] : null;
+    const leading = r && r.leader === key;
+    return (
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className={`truncate text-[13px] font-semibold ${s.reps.includes(meId) ? "text-brand" : "text-primary"}`}>{c.oneOnOne ? name(s.reps[0]!) : s.name}</span>
+          {res && <span className={`text-lg font-bold tabular-nums ${leading ? "text-emerald-700 dark:text-emerald-400" : "text-primary"}`}>{res.score}</span>}
+        </div>
+        {res && (
+          <div className="h-2 overflow-hidden rounded-full bg-surface" aria-hidden>
+            <div className={`h-full rounded-full ${leading ? "bg-emerald-500" : "bg-slate-400"}`} style={{ width: `${Math.round((res.score / max) * 100)}%` }} />
+          </div>
+        )}
+        {!c.oneOnOne && (
+          <ul className="space-y-0.5">
+            {(res ? res.reps : s.reps.map((repId) => ({ repId, value: null as number | null }))).map((p) => (
+              <li key={p.repId} className={`flex justify-between gap-2 text-[11px] ${p.repId === meId ? "font-semibold text-brand" : "text-secondary"}`}>
+                <span className="truncate">{name(p.repId)}</span>
+                {p.value !== null && <span className="tabular-nums">{p.value}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  };
+  return (
+    <section className="space-y-3 rounded-2xl border border-default bg-surface p-4" aria-label={c.title}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-semibold text-primary">{c.title}</h2>
+        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${c.status === "live" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300" : "border border-default text-muted"}`}>
+          {STATUS_LABEL[c.status]}
+        </span>
+        <span className="text-[11px] text-muted">
+          {MEASURE_LABEL[c.measure]} · {day(c.startsAt)} – {day(c.endsAt)}
+          {c.status === "live" && ` · ${timeLeft(c.endsAt, now)}`}
+        </span>
+        {canCancel && (
+          <button type="button" onClick={() => onCancel(c.id)} className="ml-auto text-[11px] text-muted hover:text-primary">Cancel</button>
+        )}
+      </div>
+      {c.prize && <p className="text-[12px] text-primary"><span className="font-semibold">Prize:</span> {c.prize}</p>}
+      {winner && <p className="text-[12px] font-semibold text-emerald-700 dark:text-emerald-400">{winner}</p>}
+      <div className="flex gap-4">
+        {side("a")}
+        <span className="self-center text-[11px] font-semibold text-muted">vs</span>
+        {side("b")}
+      </div>
+      {c.status === "upcoming" && <p className="text-[11px] text-muted">Starts {new Date(c.startsAt).toLocaleString()}.</p>}
+      {c.scoresHidden && <p className="text-[11px] text-muted">Phone and video scores are set to managers only, so results aren&apos;t shown here.</p>}
+      {r && r.by === "per_rep" && <p className="text-[11px] text-muted">The sides are different sizes, so they&apos;re compared on the average per rep.</p>}
+      {c.capped && <p className="text-[11px] text-amber-700 dark:text-amber-400">This window has more scored calls than one read returns, so results cover only part of it.</p>}
+    </section>
+  );
+}
+
+function NewCompetition({ people, onDone }: { people: Array<{ id: string; name: string }>; onDone: (made: boolean) => void }) {
+  const today = new Date();
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const [title, setTitle] = useState("");
+  const [measure, setMeasure] = useState<CompetitionMeasure>("points");
+  const [prize, setPrize] = useState("");
+  const [start, setStart] = useState(iso(today));
+  const [end, setEnd] = useState(iso(new Date(today.getTime() + 7 * 86_400_000)));
+  const [aName, setAName] = useState("Team A");
+  const [bName, setBName] = useState("Team B");
+  const [sides, setSides] = useState<Record<string, "a" | "b" | "">>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const repsOn = (k: "a" | "b") => Object.entries(sides).filter(([, v]) => v === k).map(([id]) => id);
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    // Dates are local days: from the start of the first to the end of the last.
+    const startsAt = new Date(`${start}T00:00:00`).toISOString();
+    const endsAt = new Date(new Date(`${end}T00:00:00`).getTime() + 86_400_000).toISOString();
+    const r = await fetch("/api/coach/remote/competitions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, measure, prize, startsAt, endsAt, sideA: { name: aName, reps: repsOn("a") }, sideB: { name: bName, reps: repsOn("b") } }),
+    }).catch(() => null);
+    setBusy(false);
+    if (r?.ok) return onDone(true);
+    const body = r ? ((await r.json().catch(() => ({}))) as { error?: string }) : {};
+    setError(body.error ?? "Couldn't set it up.");
+  };
+
+  const input = "rounded border border-default bg-base px-2 py-1 text-xs text-primary";
+  return (
+    <form className="space-y-3 rounded-2xl border border-strong bg-surface p-4" aria-label="New competition" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="space-y-1 text-[11px] text-secondary">Name
+          <input className={`${input} w-full`} value={title} maxLength={LIMITS.title} onChange={(e) => setTitle(e.currentTarget.value)} placeholder="December sprint" />
+        </label>
+        <label className="space-y-1 text-[11px] text-secondary">Counts
+          <select className={`${input} w-full`} value={measure} onChange={(e) => setMeasure(e.currentTarget.value as CompetitionMeasure)}>
+            {(Object.keys(MEASURE_LABEL) as CompetitionMeasure[]).map((m) => <option key={m} value={m}>{MEASURE_LABEL[m]}</option>)}
+          </select>
+        </label>
+        <label className="space-y-1 text-[11px] text-secondary">From
+          <input type="date" className={`${input} w-full`} value={start} onChange={(e) => setStart(e.currentTarget.value)} />
+        </label>
+        <label className="space-y-1 text-[11px] text-secondary">To (last day)
+          <input type="date" className={`${input} w-full`} value={end} onChange={(e) => setEnd(e.currentTarget.value)} />
+        </label>
+        <label className="space-y-1 text-[11px] text-secondary sm:col-span-2">Prize (optional)
+          <input className={`${input} w-full`} value={prize} maxLength={LIMITS.prize} onChange={(e) => setPrize(e.currentTarget.value)} placeholder="Team lunch" />
+        </label>
+        <label className="space-y-1 text-[11px] text-secondary">Side A name
+          <input className={`${input} w-full`} value={aName} maxLength={LIMITS.sideName} onChange={(e) => setAName(e.currentTarget.value)} />
+        </label>
+        <label className="space-y-1 text-[11px] text-secondary">Side B name
+          <input className={`${input} w-full`} value={bName} maxLength={LIMITS.sideName} onChange={(e) => setBName(e.currentTarget.value)} />
+        </label>
+      </div>
+      <fieldset className="space-y-1">
+        <legend className="text-[11px] font-semibold text-secondary">Who is on each side — one rep on each makes it a 1-on-1</legend>
+        <ul className="max-h-56 space-y-0.5 overflow-y-auto">
+          {people.map((p) => (
+            <li key={p.id} className="flex items-center justify-between gap-2 text-xs">
+              <span className="truncate text-primary">{p.name}</span>
+              <select aria-label={`Side for ${p.name}`} className={input} value={sides[p.id] ?? ""} onChange={(e) => { const v = e.currentTarget.value as "a" | "b" | ""; setSides((s) => ({ ...s, [p.id]: v })); }}>
+                <option value="">Not in it</option>
+                <option value="a">{aName || "Side A"}</option>
+                <option value="b">{bName || "Side B"}</option>
+              </select>
+            </li>
+          ))}
+        </ul>
+      </fieldset>
+      {error && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">{error}</p>}
+      <div className="flex gap-2">
+        <button type="submit" disabled={busy} className="rounded-full bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{busy ? "Starting…" : "Start competition"}</button>
+        <button type="button" onClick={() => onDone(false)} className="text-xs text-muted hover:text-primary">Cancel</button>
+      </div>
+    </form>
+  );
+}

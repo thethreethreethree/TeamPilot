@@ -25,18 +25,18 @@ const tabs = () => screen.getAllByRole("link").map((a) => a.textContent);
 afterEach(cleanup);
 
 describe("RemoteSalesShell tabs", () => {
-  it("a rep in Macro Mode sees Today, Pipeline and Recordings only", () => {
+  it("a rep in Macro Mode sees Today, Pipeline, Recordings and Competition only", () => {
     macro = true;
     manager = false;
     render(<RemoteSalesShell>x</RemoteSalesShell>);
-    expect(tabs()).toEqual(["Today", "Pipeline", "Recordings"]); // founder edits 2026-11-30 (E5) and 2026-12-01 (M2: no Calls tab)
+    expect(tabs()).toEqual(["Today", "Pipeline", "Recordings", "Competition"]); // founder edits 2026-11-30 (E5) and 2026-12-01 (M2: no Calls tab)
   });
 
   it("a manager in Macro Mode sees the same (their team section is on Pipeline)", () => {
     macro = true;
     manager = true;
     render(<RemoteSalesShell>x</RemoteSalesShell>);
-    expect(tabs()).toEqual(["Today", "Pipeline", "Recordings"]); // founder edits 2026-11-30 (E5) and 2026-12-01 (M2: no Calls tab)
+    expect(tabs()).toEqual(["Today", "Pipeline", "Recordings", "Competition"]); // founder edits 2026-11-30 (E5) and 2026-12-01 (M2: no Calls tab)
   });
 
   it("a manager in Coaching (Macro Mode off, or still loading) keeps the full module", () => {
@@ -44,7 +44,7 @@ describe("RemoteSalesShell tabs", () => {
     for (const m of [false, null]) {
       macro = m;
       render(<RemoteSalesShell>x</RemoteSalesShell>);
-      expect(tabs()).toEqual(["Calls", "Recordings", "Pipeline", "Accounts", "Assistant", "Engage", "Scoreboard", "Coaching", "Search", "Library", "Documents", "Trackers", "Market", "Training"]);
+      expect(tabs()).toEqual(["Calls", "Recordings", "Pipeline", "Accounts", "Assistant", "Engage", "Scoreboard", "Competition", "Coaching", "Search", "Library", "Documents", "Trackers", "Market", "Training"]);
       cleanup();
     }
   });
@@ -69,7 +69,7 @@ describe("RemoteSalesShell tabs", () => {
     cleanup();
     macro = true;
     render(<RemoteSalesShell>x</RemoteSalesShell>);
-    expect(tabs()).toEqual(["Today", "Pipeline", "Recordings"]);
+    expect(tabs()).toEqual(["Today", "Pipeline", "Recordings", "Competition"]);
     shownFeatures = [];
   });
 

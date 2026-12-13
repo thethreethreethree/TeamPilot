@@ -26,6 +26,7 @@ const TABS: Array<{ href: string; label: string; who: "all" | "manager" | "admin
   { href: "/dashboard/remote-sales/assistant", label: "Assistant", who: "all" },
   { href: "/dashboard/remote-sales/engage", label: "Engage", who: "all" },
   { href: "/dashboard/remote-sales/scoreboard", label: "Scoreboard", who: "all" },
+  { href: "/dashboard/remote-sales/competition", label: "Competition", who: "all" },
   { href: "/dashboard/remote-sales/coaching", label: "Coaching", who: "manager" },
   { href: "/dashboard/remote-sales/search", label: "Search", who: "all" },
   { href: "/dashboard/remote-sales/library", label: "Library", who: "all" },
@@ -49,6 +50,8 @@ const MACRO_TABS: Array<{ href: string; label: string; who: "all" | "manager" | 
   // Founder edits 2026-11-30 (E5) and 2026-12-01 (M2): no Calls tab — Today opens first and holds the start of a call;
   // the calls list is Recordings.
   { href: "/dashboard/remote-sales/recordings", label: "Recordings", who: "all" },
+  // Founder revision 2026-12-13 (last item): Competition lives in Action mode.
+  { href: "/dashboard/remote-sales/competition", label: "Competition", who: "all" },
 ];
 
 export function RemoteSalesShell({ children }: { children: React.ReactNode }) {

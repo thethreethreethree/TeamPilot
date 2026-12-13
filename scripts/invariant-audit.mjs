@@ -2477,6 +2477,10 @@ for (const f of FILES) {
 // cannot reach another rep's data.
 const MANAGER_CHECK_RE = /requireSalesCoachManager\(|isSalesCoachManager\(|canManagerViewRepSkills\(/;
 const TREE_ROUTE_ALLOWLIST = new Map([
+  ["src/app/api/coach/remote/competitions/route.ts",
+    "0498: a competition is COMPANY content. Its results are the same per-rep totals every Online Sales rep already sees on the company-wide team board (founder ruling 2026-12-13), read from pitch_scores pinned to the company and limited to the company's phone and video scorecard visibility. Sides may span managers (team vs team), so the tree does not bound them; POST checks every rep is in the manager's company."],
+  ["src/app/api/coach/remote/competitions/[id]/cancel/route.ts",
+    "0498: a competition is COMPANY content (a title, a window, two sides); cancelling one appends a cancel row pinned to the manager's company and reads or changes no rep's data. Limited to the manager who set it up or a company admin."],
   ["src/app/api/coach/remote/[id]/topic-sections/route.ts",
     "0484: requireSalesCoachManager only decides whether the Rename control shows (the rename itself is /topic-titles, gated by 0484's insert policy as the caller). The call and its lines are opened through the CALLER's client (tree, hidden calls); the service role only INSERTS the AI split as an event of that call, after the caller's own read returned it."],
   ["src/app/api/coach/remote/themes/route.ts", "Phase 19b (0424): every read — the calls, their lines, the tracker hits, the analyses — goes through the CALLER's client (tree, hidden and private rules apply); the service role only INSERTS the analysis (company-pinned, the calls the caller's own read returned) and its result."],
