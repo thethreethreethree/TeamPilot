@@ -487,3 +487,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-CI-14 CRM opportunity details on the call page | PARTIAL | BUILT (the call page deal line shows stage or outcome, amount and close date; no probability field exists) | 56c27b0bf |
 | C-DEAL-55 Data-driven deal prioritization | PARTIAL | BUILT (deal board order Highest expected value: amount times the team own odds at the deal warning level) | 94c125455 |
 | C-CI-40 Search and tracker filters by who said it | PARTIAL | BUILT (Search Said by: the rep or the customer, with words; does not contain a tracker not built) | 2d451ebfd |
+| C-ENG-25 Engage Accounts / Contacts views | PARTIAL | BUILT (contacts list across accounts with account, deals, calls and last call; account score sort and enrol from account not built) | c6fb89d25 |
