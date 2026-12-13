@@ -56,6 +56,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           deal_element_notes: [{ id: 11, note: "Betty is the champion", ai: null, created_at: "2026-12-05" }],
           deal_ai_field_values: [{ id: 12, value: { text: "Decision maker: Betty Ross" }, cites: null, created_at: "2026-12-06" }],
           engage_activities: [{ id: 13, note: "Left Betty a voicemail", created_at: "2026-12-07" }],
+          remote_prospect_tasks: [{ id: 14, created_at: "2026-12-08", task: { title: "Send Betty the quote", description: null } }],
         };
         return res({ data: rows[table] ?? [], error: null });
       };
@@ -137,11 +138,12 @@ describe("customer data export", () => {
     expect((await r.json()).error).toMatch(/no file was made/);
     expect(audits).toEqual([]);
   });
-  it("0516: a deal's playbook note, AI field answer and Engage note naming them are in the file", async () => {
+  it("0516/0517: a deal's playbook note, AI field answer, Engage note and to-do naming them are in the file", async () => {
     db.briefs = [
       { entity: "playbook_note", brief_id: 11, subject_id: "p1", subject_name: "Ross Bakery deal" },
       { entity: "ai_field", brief_id: 12, subject_id: "p1", subject_name: "Ross Bakery deal" },
       { entity: "engage_note", brief_id: 13, subject_id: "p1", subject_name: "Ross Bakery deal" },
+      { entity: "deal_todo", brief_id: 14, subject_id: "p1", subject_name: "Ross Bakery deal" },
     ];
     const r = await post({ ...base, sessionIds: ["s1"] });
     expect(r.status).toBe(200);
@@ -150,6 +152,7 @@ describe("customer data export", () => {
       { kind: "Playbook note on a deal", about: "Ross Bakery deal", written: "2026-12-05", content: { note: "Betty is the champion", aiRead: null } },
       { kind: "AI field answer on a deal", about: "Ross Bakery deal", written: "2026-12-06", content: { value: { text: "Decision maker: Betty Ross" }, cites: null } },
       { kind: "Engage step note", about: "Ross Bakery deal", written: "2026-12-07", content: "Left Betty a voicemail" },
+      { kind: "To-do on a deal", about: "Ross Bakery deal", written: "2026-12-08", content: { title: "Send Betty the quote", description: null } },
     ]);
   });
 });

@@ -2612,6 +2612,8 @@ for (const f of FILES) {
 // append-only rules yield to it — are not a second door: the function stays single and only the erasure route calls it
 // (checked above). Each is named here WITH what it adds, so a new mention of the flag still fails until reviewed.
 const ERASURE_EXTENSIONS = new Map([
+  ["0517_erasure_deal_todos.sql",
+    "Extends, does not open a path (§3.1.1 point 2): rss_erasure_brief_matches and rss_erase_brief_mentions are 0516's bodies plus one deal_todo branch each — a deal's to-do (remote_prospect_tasks → tasks) whose title or description names the customer is listed, then blanked to the placeholder title every erase path already uses (0316/0323/0501). Same functions, same single caller (the erasure route), same request checks; the flag is set and cleared only inside rss_erase_brief_mentions as before, and 0515's trigger scrubs the to-do's events."],
   ["0516_erasure_mentions_in_deal_text.sql",
     "Extends, does not open a path (§3.1.1 point 2): rss_erasure_brief_matches is 0503's body and rss_erase_brief_mentions 0464's, each plus the same three branches — playbook notes and reads, AI field text answers and cites, Engage step notes naming the customer — blanked the way their rename path already blanks them (0501, 0470). Same functions, same single caller (the erasure route), same request checks; the flag is set and cleared only inside rss_erase_brief_mentions as before."],
   ["0515_erasure_task_event_titles.sql",

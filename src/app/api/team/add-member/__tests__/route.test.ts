@@ -109,6 +109,8 @@ describe("POST /api/team/add-member", () => {
     expect(res.status).toBe(200);
     // Moved into the MANAGER's company, and not left an admin — they were admin only of their own empty one.
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ id: "new-rep", company_id: "c1", role: "Member" }));
+    // Nothing held in the old company comes along (0518's rule).
+    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ is_support_agent: false, manager_id: null, removed_at: null }));
   });
   it("existing mode: a member count that cannot be read fails CLOSED — not read as 'solo'", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue(admin);

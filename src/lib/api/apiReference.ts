@@ -6,7 +6,7 @@
 export type ApiScope = "read" | "upload" | "flows" | "meetings" | "activities";
 export type ApiEndpoint = { method: "GET" | "POST"; path: string; scope: ApiScope; what: string; params?: string };
 
-const PAGED = "?limit (1–100, default 50), ?page (from 0)";
+const PAGED = "?limit (1–100, default 50), ?page (0–100,000)";
 
 export const API_REFERENCE: readonly ApiEndpoint[] = [
   { method: "GET", path: "/api/v1/deals", scope: "read", what: "Deals: name, status, stage, amount, close date, next call, last call, last reply and last meeting logged by other tools, account, rep.", params: PAGED },
@@ -31,4 +31,4 @@ export const API_REFERENCE: readonly ApiEndpoint[] = [
 ];
 
 export const API_RULES =
-  "Send Authorization: Bearer els_… . A key reads your whole company, 3 requests a second and 10,000 a day; 401 = no or revoked key, 403 = the key lacks that scope or the address isn't trusted, 429 = over a limit. No transcripts or audio leave through the API.";
+  "Send Authorization: Bearer els_… . A key reads your whole company, 3 requests a second and 10,000 a day; 401 = no key, a revoked key, or a key whose maker has left the team, 403 = the key lacks that scope or the address isn't trusted, 429 = over a limit. No transcripts or audio leave through the API.";

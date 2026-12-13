@@ -839,6 +839,108 @@ async function run() {
     })
   );
 
+  // ── CLAIM — membership is admin-managed; joining another company starts clean (0518) ──────────────────────────
+  //
+  // A signed-in user can't change their own status or removed_at (a removed member can't let themselves back in).
+  // accept_invitation from another company clears the Sales Coach role, support-agent flag and manager held there,
+  // and refuses the only admin of a team that still has other members.
+  results.push(
+    await claim(c, "0518: status is not self-settable; an invite from another company starts clean and never orphans a team", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000518${n}`;
+      const [A, B, D, X, BOSS, MATE, SOLO, ADM] = ["a1", "b1", "d1", "e1", "e2", "e3", "e4", "e5"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${A}','Claim 0518 A'), ('${B}','Claim 0518 B'), ('${D}','Claim 0518 D')`);
+      await c.query(`insert into auth.users (id, email) values ('${X}','x@c518.test'), ('${BOSS}','boss@c518.test'), ('${MATE}','mate@c518.test'), ('${SOLO}','solo@c518.test'), ('${ADM}','adm@c518.test')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, is_support_agent, status, manager_id, removed_at) values
+        ('${ADM}','${A}','CEO',null,false,'active',null,null),
+        ('${X}','${B}','Member','admin',true,'removed','${BOSS}',now()),
+        ('${BOSS}','${B}','CEO',null,false,'active',null,null),
+        ('${MATE}','${B}','Member',null,false,'active','${BOSS}',null),
+        ('${SOLO}','${D}','CEO','admin',false,'active',null,null)`);
+      await c.query(`insert into team_invitations (company_id, email, role, code, invited_by) values
+        ('${A}','x@c518.test','Member','c518x','${ADM}'), ('${A}','boss@c518.test','Member','c518boss','${ADM}'), ('${A}','solo@c518.test','Member','c518solo','${ADM}')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema public to authenticated`);
+      await c.query(`grant select, update on all tables in schema public to authenticated`);
+      const as = async (uid, sql) => {
+        await c.query("savepoint m");
+        await c.query(`set local role authenticated`);
+        await c.query(`set local "request.jwt.claim.sub" = '${uid}'`);
+        let err = null;
+        try { await c.query(sql); } catch (e) { err = String(e?.message ?? e); }
+        if (err) await c.query("rollback to savepoint m");
+        await c.query(`reset role`);
+        if (!err) await c.query("release savepoint m");
+        return err;
+      };
+      const st = async (u) => (await c.query(`select company_id, role, sales_coach_role, is_support_agent, status, manager_id, removed_at from profiles where id = '${u}'`)).rows[0];
+      // 1. A removed member's own update leaves them removed — whether RLS hides the row or the guard refuses it.
+      await as(X, `update profiles set status = 'active', removed_at = null`);
+      await as(X, `update profiles set status = 'active' where id = '${X}'`);
+      must((await st(X)).status === "removed", "a removed member set themselves active");
+      // An active member can't change their own status either (the guard, not RLS).
+      const e1 = await as(MATE, `update profiles set status = 'removed' where id = '${MATE}'`);
+      must(e1 && /status is admin-managed/.test(e1), `an active member changed their own status (err=${e1})`);
+      must((await st(MATE)).status === "active", "status changed");
+      // 2. Accepting an invite from another company: lands as the invite's role, active, with nothing from B.
+      const accept = async (uid, code) => {
+        await c.query("savepoint i");
+        await c.query(`set local "request.jwt.claim.sub" = '${uid}'`);
+        let err = null;
+        try { await c.query(`select accept_invitation('${code}', null)`); } catch (e) { err = String(e?.message ?? e); }
+        if (err) await c.query("rollback to savepoint i"); else await c.query("release savepoint i");
+        return err;
+      };
+      must((await accept(X, "c518x")) === null, "the invite could not be accepted");
+      const x = await st(X);
+      must(x.company_id === A && x.role === "Member" && x.status === "active" && x.removed_at === null, `joined: ${JSON.stringify(x)}`);
+      must(x.sales_coach_role === null && x.is_support_agent === false && x.manager_id === null, `carried B's powers: ${JSON.stringify(x)}`);
+      // 3. B's only admin, with a teammate still there, is refused — B keeps its admin.
+      const e3 = await accept(BOSS, "c518boss");
+      must(e3 && /only admin of your current team/.test(e3), `B's only admin left B (err=${e3})`);
+      must((await st(BOSS)).company_id === B, "B lost its admin");
+      // 4. The admin of a company of one may join (nobody is left behind), and starts clean.
+      must((await accept(SOLO, "c518solo")) === null, "a solo company's admin could not join");
+      const so = await st(SOLO);
+      must(so.company_id === A && so.role === "Member" && so.sales_coach_role === null, `solo joined: ${JSON.stringify(so)}`);
+    })
+  );
+
+  // ── CLAIM — erasure by name reaches a deal's to-dos (0517) ──────────────────────────────────────────────────────
+  //
+  // §3.1.1(2): "Send Jane Doe the quote" on a deal no erased call reaches. Found before confirming; blanked like every
+  // erase path blanks a to-do; its task.created event loses the words (0515); a to-do not naming her keeps its title.
+  results.push(
+    await claim(c, "0517: erasure by name lists and blanks a deal's to-dos naming the customer, and their event titles", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000517${n}`;
+      const [C, U, P, T1, T2, E1, R1] = ["c1", "a1", "b1", "d1", "d2", "e1", "e9"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0517 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${U}','${U}')`);
+      await c.query(`insert into tasks (id, company_id, title, description, status, assignee_user_id, assignee) values
+        ('${T1}','${C}','Send the quote','Jane Doe asked for it by Friday','To Do','${U}','U'), ('${T2}','${C}','Book the demo',null,'To Do','${U}','U')`);
+      await c.query(`insert into remote_prospect_tasks (prospect_id, task_id, company_id, created_by) values ('${P}','${T1}','${C}','${U}'), ('${P}','${T2}','${C}','${U}')`);
+      await c.query(`insert into events (id, company_id, kind, subject, actor, payload) values
+        ('${E1}','${C}','task.created','task:${T1}','${U}', '{"title":"Send the quote","description":"Jane Doe asked for it by Friday","status":"To Do"}')`);
+      await c.query(`insert into erasure_requests (id, company_id, requested_by, match_kind, match_hash, match_hint) values ('${R1}','${C}','${U}','client_label','${"c".repeat(64)}','J…e')`);
+      await c.query(`set local session_replication_role = origin`);
+      const found = (await c.query(`select entity, subject_id from rss_erasure_brief_matches('${C}','client_label','jane doe')`)).rows;
+      must(found.length === 1 && found[0].entity === "deal_todo" && found[0].subject_id === P, `find listed ${JSON.stringify(found)}`);
+      const n = Number((await c.query(`select rss_erase_brief_mentions('${C}','${R1}','client_label','jane doe','${U}', true) n`)).rows[0].n);
+      must(n === 1, `blanked ${n}, expected 1`);
+      const ts = (await c.query(`select id, title, description, status from tasks where id in ('${T1}','${T2}') order by title`)).rows;
+      const t1 = ts.find((t) => t.id === T1), t2 = ts.find((t) => t.id === T2);
+      must(t1.title === "To-do (details erased on request)" && t1.description === null && t1.status === "To Do", `to-do: ${JSON.stringify(t1)}`);
+      must(t2.title === "Book the demo", "a to-do not naming her was blanked");
+      const ev = (await c.query(`select payload from events where id = '${E1}'`)).rows[0].payload;
+      must(ev.description === "[erased]" && ev.status === "To Do", `event: ${JSON.stringify(ev)}`);
+      must((await c.query(`select count(*) n from rss_erasure_brief_matches('${C}','client_label','jane doe')`)).rows[0].n === "0", "the blanked to-do is still listed");
+      must((await c.query(`select coalesce(current_setting('rss.erasure', true), '') v`)).rows[0].v !== 'on', "rss.erasure was left on");
+    })
+  );
+
   // ── CLAIM — erasure takes a blanked to-do's title out of the event log (0515) ──────────────────────────────────
   //
   // §3.1.1(2): a to-do title erasure blanks ("Send Jane Smith the quote") also lived in its task.created event and its

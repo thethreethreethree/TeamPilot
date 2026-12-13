@@ -32,17 +32,22 @@ describe("setMemberRole", () => {
     expect(d.updates).toEqual([]);
   });
   it("never demotes the last admin", async () => {
-    const d = db({ id: "u", role: "CEO", company_id: "co1" }, 1);
+    const d = db({ id: "u", role: "CEO", company_id: "co1", status: "active" }, 1);
     expect(await setMemberRole(d.sb, "co1", "u", "Manager")).toMatchObject({ ok: false, status: 409 });
     expect(d.updates).toEqual([]);
   });
   it("otherwise sets the role and says what it was", async () => {
-    const d = db({ id: "u", role: "Member", company_id: "co1" }, 1);
+    const d = db({ id: "u", role: "Member", company_id: "co1", status: "active" }, 1);
     expect(await setMemberRole(d.sb, "co1", "u", "Manager")).toEqual({ ok: true, from: "Member" });
     expect(d.updates).toEqual([{ role: "Manager" }]);
   });
+  it("a removed member's role is not changed (review 2026-12-14)", async () => {
+    const d = db({ id: "u", role: "Member", company_id: "co1", status: "removed" }, 2);
+    expect(await setMemberRole(d.sb, "co1", "u", "CEO")).toMatchObject({ ok: false, status: 409 });
+    expect(d.updates).toEqual([]);
+  });
   it("refuses a role the Team page can't set (the CSV once could set 'Lead')", async () => {
-    const d = db({ id: "u", role: "Member", company_id: "co1" }, 2);
+    const d = db({ id: "u", role: "Member", company_id: "co1", status: "active" }, 2);
     expect(await setMemberRole(d.sb, "co1", "u", "Lead")).toMatchObject({ ok: false, status: 400 });
     expect(d.updates).toEqual([]);
   });

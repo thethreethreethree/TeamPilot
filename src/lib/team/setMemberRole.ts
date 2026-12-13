@@ -13,10 +13,13 @@ export type SetRoleResult = { ok: true; from: string | null } | { ok: false; sta
 
 export async function setMemberRole(sb: SupabaseClient, companyId: string, memberId: string, role: string): Promise<SetRoleResult> {
   if (!isAssignableOrgRole(role)) return { ok: false, status: 400, error: `"${role}" isn't a role you can set on the Team page.` };
-  const { data: target } = await sb.from("profiles").select("id, role, company_id").eq("id", memberId).maybeSingle();
+  const { data: target } = await sb.from("profiles").select("id, role, company_id, status").eq("id", memberId).maybeSingle();
   if (!target || (target.company_id as string | null) !== companyId) {
     return { ok: false, status: 404, error: "Member not found in your company." };
   }
+  // A removed member's role is not changed (outside review 2026-12-14): a role set now would come back with them if
+  // they were re-added — an admin role granted to someone off the team, unseen.
+  if (target.status !== "active") return { ok: false, status: 409, error: "That person was removed from the team. Add them back first, then set their role." };
   const from = (target.role as string | null) ?? null;
   if (isAdminRole(from) && !isAdminRole(role)) {
     const { count } = await sb

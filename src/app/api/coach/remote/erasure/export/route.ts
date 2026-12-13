@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
   const none = { data: [], error: null };
   // Every brief and note naming them (0456/0464): their text, read by the ids the search returned, pinned to the company.
   const idsOf = (...kinds: string[]) => briefRows.filter((b) => kinds.includes(b.entity)).map((b) => Number(b.brief_id));
-  const [dealBriefs, accountBriefs, subjectNotes, playbookNotes, aiFields, engageNotes] = await Promise.all([
+  const [dealBriefs, accountBriefs, subjectNotes, playbookNotes, aiFields, engageNotes, dealTodos] = await Promise.all([
     idsOf("deal").length ? admin.from("deal_briefs").select("id, brief, created_at").eq("company_id", ctx.companyId).in("id", idsOf("deal")) : none,
     idsOf("account").length ? admin.from("account_briefs").select("id, brief, created_at").eq("company_id", ctx.companyId).in("id", idsOf("account")) : none,
     idsOf("deal_note", "contact_note", "account_note").length ? admin.from("subject_notes").select("id, body, created_at").eq("company_id", ctx.companyId).in("id", idsOf("deal_note", "contact_note", "account_note")) : none,
@@ -98,8 +98,10 @@ export async function POST(req: NextRequest) {
     idsOf("playbook_note").length ? admin.from("deal_element_notes").select("id, note, ai, created_at").eq("company_id", ctx.companyId).in("id", idsOf("playbook_note")) : none,
     idsOf("ai_field").length ? admin.from("deal_ai_field_values").select("id, value, cites, created_at").eq("company_id", ctx.companyId).in("id", idsOf("ai_field")) : none,
     idsOf("engage_note").length ? admin.from("engage_activities").select("id, note, created_at").eq("company_id", ctx.companyId).in("id", idsOf("engage_note")) : none,
+    // 0517: a deal's to-dos naming them (the remote_prospect_tasks row, with its to-do's words).
+    idsOf("deal_todo").length ? admin.from("remote_prospect_tasks").select("id, created_at, task:tasks(title, description)").eq("company_id", ctx.companyId).in("id", idsOf("deal_todo")) : none,
   ]);
-  for (const r of [dealBriefs, accountBriefs, subjectNotes, playbookNotes, aiFields, engageNotes]) {
+  for (const r of [dealBriefs, accountBriefs, subjectNotes, playbookNotes, aiFields, engageNotes, dealTodos]) {
     if (r.error) {
       console.error(`[erasure-export] brief read failed company=${ctx.companyId}: ${r.error.message}`);
       return fail("Part of their data couldn't be read, so no file was made. Try again.");
@@ -114,6 +116,10 @@ export async function POST(req: NextRequest) {
     playbook_note: rowsBy(playbookNotes.data, (r) => ({ note: r.note ?? null, aiRead: r.ai ?? null })),
     ai_field: rowsBy(aiFields.data, (r) => ({ value: r.value ?? null, cites: r.cites ?? null })),
     engage_note: rowsBy(engageNotes.data, (r) => r.note ?? null),
+    deal_todo: rowsBy(dealTodos.data, (r) => {
+      const t = (Array.isArray(r.task) ? r.task[0] : r.task) as { title?: string | null; description?: string | null } | null | undefined;
+      return { title: t?.title ?? null, description: t?.description ?? null };
+    }),
   };
   const [sessions, lines, notes, summaries, briefs] = await Promise.all([
     S.length ? admin.from("coaching_sessions").select("id, audio_asset_url").eq("company_id", ctx.companyId).in("id", S) : none,
@@ -157,7 +163,7 @@ export async function POST(req: NextRequest) {
     accounts: peopleRows.filter((p) => p.entity === "account" && asked.accounts.includes(String(p.id))).map((p) => ({ name: p.name })),
     briefsAndNotes: briefRows.flatMap((b) => {
       const t = (b.entity === "deal" ? briefText.deal : b.entity === "account" ? briefText.account
-        : b.entity === "playbook_note" || b.entity === "ai_field" || b.entity === "engage_note" ? dealText[b.entity] : briefText.note).get(Number(b.brief_id));
+        : b.entity === "playbook_note" || b.entity === "ai_field" || b.entity === "engage_note" || b.entity === "deal_todo" ? dealText[b.entity] : briefText.note).get(Number(b.brief_id));
       return t ? [{ entity: b.entity, about: b.subject_name, content: t.content, at: t.at }] : [];
     }),
     dayPlansMentioning: dayPlans.length,

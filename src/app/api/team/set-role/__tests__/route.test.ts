@@ -64,7 +64,7 @@ describe("POST /team/set-role", () => {
 
   it("409 refuses demoting the company's LAST admin (lockout guard)", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue(admin);
-    targetLookup.mockResolvedValue({ data: { role: "CEO", company_id: "c1" } }); // an admin
+    targetLookup.mockResolvedValue({ data: { role: "CEO", company_id: "c1", status: "active" } }); // an admin
     adminCount.mockResolvedValue({ count: 1 }); // the only one
     const res = await POST(req({ memberId: MID, role: "Manager" })); // Manager is not admin
     expect(res.status).toBe(409);
@@ -73,7 +73,7 @@ describe("POST /team/set-role", () => {
 
   it("200 demotes an admin when another admin remains", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue(admin);
-    targetLookup.mockResolvedValue({ data: { role: "CEO", company_id: "c1" } });
+    targetLookup.mockResolvedValue({ data: { role: "CEO", company_id: "c1", status: "active" } });
     adminCount.mockResolvedValue({ count: 2 });
     const res = await POST(req({ memberId: MID, role: "Manager" }));
     expect(res.status).toBe(200);
@@ -82,7 +82,7 @@ describe("POST /team/set-role", () => {
 
   it("200 on a non-demotion change without checking the admin count", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue(admin);
-    targetLookup.mockResolvedValue({ data: { role: "Member", company_id: "c1" } });
+    targetLookup.mockResolvedValue({ data: { role: "Member", company_id: "c1", status: "active" } });
     const res = await POST(req({ memberId: MID, role: "Director" }));
     expect(res.status).toBe(200);
     expect(adminCount).not.toHaveBeenCalled(); // wasAdmin=false → no last-admin check

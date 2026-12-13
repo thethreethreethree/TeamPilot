@@ -95,7 +95,10 @@ export async function DELETE(req: NextRequest) {
     // RLS-blocked one matched 0 rows and FALSELY replied ok:true. The dangerous case:
     // a "revoked" invitation that is actually still LIVE — the admin thinks it's dead,
     // the invitee can still accept. Add .select + a rowcount check to report honestly.
-    const { data: revoked, error } = await c.supabase
+    // An admin revokes any of the company's invitations; anyone else only the ones they sent (outside review
+    // 2026-12-14: a Member could cancel an admin's CEO invite). A role we can't read is treated as not-admin.
+    const { data: meInv } = await c.supabase.from("profiles").select("role").eq("id", c.userId).maybeSingle();
+    let revokeQ = c.supabase
       .from("team_invitations")
       .update({
         revoked_at: new Date().toISOString(),
@@ -103,8 +106,10 @@ export async function DELETE(req: NextRequest) {
         revoke_reason: reason,
       })
       .eq("id", invitationId)
-      .is("accepted_at", null)
-      .select("id");
+      .eq("company_id", c.companyId)
+      .is("accepted_at", null);
+    if (!isAdminRole(meInv?.role as string | null | undefined)) revokeQ = revokeQ.eq("invited_by", c.userId);
+    const { data: revoked, error } = await revokeQ.select("id");
     if (error) {
       console.error("[team PATCH] failed to revoke invitation:", error);
       return NextResponse.json({ error: "Couldn't revoke the invitation." }, { status: 500 });
@@ -113,7 +118,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "That invitation couldn't be revoked — it doesn't exist, was already accepted, or was already revoked.",
+            "That invitation couldn't be revoked — it doesn't exist, was already accepted or revoked, or was sent by someone else (only an admin can cancel another person's invitation).",
         },
         { status: 404 }
       );

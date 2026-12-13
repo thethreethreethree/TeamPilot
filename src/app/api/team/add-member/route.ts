@@ -113,8 +113,13 @@ export async function POST(req: NextRequest) {
       }
     }
     const keepRole = existing.id === ctx.userId || (cur?.company_id === ctx.companyId && isAdminRole(cur?.role ?? null));
-    const patch: Record<string, string | null> = { id: existing.id, company_id: ctx.companyId, sales_coach_role: salesCoachRole, status: "active" };
+    const patch: Record<string, string | boolean | null> = { id: existing.id, company_id: ctx.companyId, sales_coach_role: salesCoachRole, status: "active", removed_at: null };
     if (!keepRole) patch.role = "Member";
+    // Moving in from another (solo) company: what they held there doesn't come with them (0518's rule for invites).
+    if (cur?.company_id && cur.company_id !== ctx.companyId) {
+      patch.is_support_agent = false;
+      patch.manager_id = null;
+    }
     const { error } = await sb.from("profiles").upsert(patch, { onConflict: "id" });
     if (error) {
       console.error("[team/add-member existing] upsert failed:", error.message);
