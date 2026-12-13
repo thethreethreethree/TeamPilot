@@ -10,6 +10,19 @@ import { NextResponse } from "next/server";
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: vi.fn(() => null) }));
 vi.mock("@/lib/api/validate", () => ({ readBody: vi.fn(async () => ({ refresh_token: "old-refresh" })) }));
+// An active member's profile (2026-12-14: the refresh now refuses a removed member).
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => {
+      const q: Record<string, unknown> = {};
+      q.select = () => q;
+      q.eq = () => q;
+      q.maybeSingle = async () => ({ data: { status: "active" }, error: null });
+      return q;
+    },
+    auth: { admin: { signOut: async () => ({ data: null, error: null }) } },
+  }),
+}));
 
 import { POST } from "@/app/api/care/extension/refresh/route";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -38,7 +51,7 @@ describe("POST /api/care/extension/refresh", () => {
   });
 
   it("upstream renews → 200 with the new tokens", async () => {
-    vi.stubGlobal("fetch", okFetch({ access_token: "new-access", refresh_token: "new-refresh" }));
+    vi.stubGlobal("fetch", okFetch({ access_token: "new-access", refresh_token: "new-refresh" , user: { id: "u1" } }));
     const res = await POST(req);
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -52,7 +65,7 @@ describe("POST /api/care/extension/refresh", () => {
   });
 
   it("falls back to the submitted refresh token when upstream omits a new one", async () => {
-    vi.stubGlobal("fetch", okFetch({ access_token: "new-access" })); // no refresh_token in response
+    vi.stubGlobal("fetch", okFetch({ access_token: "new-access" , user: { id: "u1" } })); // no refresh_token in response
     const body = await (await POST(req)).json();
     expect(body.refresh_token).toBe("old-refresh"); // reuses the one we sent
   });

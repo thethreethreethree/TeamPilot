@@ -1,4 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+const profile = vi.fn();
+const signOut = vi.fn(async () => ({ data: null, error: null }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => {
+      const q: Record<string, unknown> = {};
+      q.select = () => q;
+      q.eq = () => q;
+      q.maybeSingle = async () => profile();
+      return q;
+    },
+    auth: { admin: { signOut } },
+  }),
+}));
+
 import { refreshExtensionSession } from "@/lib/api/extensionRefresh";
 
 /**
@@ -11,6 +27,9 @@ const okFetch = (body: unknown, ok = true) =>
   vi.fn(async () => ({ ok, json: async () => body })) as unknown as typeof fetch;
 
 beforeEach(() => {
+  profile.mockReset();
+  profile.mockResolvedValue({ data: { status: "active" }, error: null });
+  signOut.mockClear();
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sb.example.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
 });
@@ -27,13 +46,13 @@ describe("refreshExtensionSession", () => {
   });
 
   it("upstream renews → ok with the new tokens", async () => {
-    vi.stubGlobal("fetch", okFetch({ access_token: "new-access", refresh_token: "new-refresh" }));
+    vi.stubGlobal("fetch", okFetch({ access_token: "new-access", refresh_token: "new-refresh", user: { id: "u1" } }));
     const r = await refreshExtensionSession("old-refresh");
     expect(r).toEqual({ ok: true, accessToken: "new-access", refreshToken: "new-refresh" });
   });
 
   it("keeps the submitted refresh token when upstream omits a rotated one", async () => {
-    vi.stubGlobal("fetch", okFetch({ access_token: "new-access" }));
+    vi.stubGlobal("fetch", okFetch({ access_token: "new-access", user: { id: "u1" } }));
     const r = await refreshExtensionSession("old-refresh");
     expect(r).toMatchObject({ ok: true, accessToken: "new-access", refreshToken: "old-refresh" });
   });
@@ -51,4 +70,21 @@ describe("refreshExtensionSession", () => {
     const r = await refreshExtensionSession("old-refresh");
     expect(r).toMatchObject({ ok: false, status: 502 });
   });
+
+  it("a removed member gets no new session and is signed out everywhere (2026-12-14)", async () => {
+    vi.stubGlobal("fetch", okFetch({ access_token: "new-access", refresh_token: "new-refresh", user: { id: "u1" } }));
+    profile.mockResolvedValue({ data: { status: "removed" }, error: null });
+    const r = await refreshExtensionSession("old-refresh");
+    expect(r).toMatchObject({ ok: false, status: 403 });
+    expect(signOut).toHaveBeenCalledWith("new-access", "global");
+  });
+
+  it("an unreadable profile hands out no session", async () => {
+    vi.stubGlobal("fetch", okFetch({ access_token: "new-access", user: { id: "u1" } }));
+    profile.mockResolvedValue({ data: null, error: { message: "down" } });
+    const r = await refreshExtensionSession("old-refresh");
+    expect(r).toMatchObject({ ok: false, status: 503 });
+    expect(signOut).not.toHaveBeenCalled();
+  });
 });
+

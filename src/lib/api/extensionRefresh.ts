@@ -13,9 +13,11 @@
  * why we're refreshing). Supabase validates the grant and returns 401 if the refresh token is invalid.
  */
 
+import { createAdminClient } from "@/lib/supabase/admin";
+
 export type ExtensionRefreshResult =
   | { ok: true; accessToken: string; refreshToken: string }
-  | { ok: false; status: 500 | 401 | 502; error: string };
+  | { ok: false; status: 500 | 401 | 403 | 502 | 503; error: string };
 
 export async function refreshExtensionSession(
   refreshToken: string
@@ -35,9 +37,23 @@ export async function refreshExtensionSession(
     const data = (await res.json().catch(() => ({}))) as {
       access_token?: string;
       refresh_token?: string;
+      user?: { id?: string };
     };
     if (!res.ok || !data.access_token) {
       return { ok: false, status: 401, error: "Session could not be refreshed. Sign in again." };
+    }
+
+    // A removed member gets no new session (review 2026-12-14). Every tool already refused them, but the refresh
+    // kept their session alive indefinitely. The fresh token is used once more, to sign them out everywhere, so
+    // their other sessions end too. An unreadable profile hands out nothing (fail closed).
+    const admin = createAdminClient();
+    const userId = data.user?.id;
+    if (!userId) return { ok: false, status: 401, error: "Session could not be refreshed. Sign in again." };
+    const { data: profile, error: profErr } = await admin.from("profiles").select("status").eq("id", userId).maybeSingle();
+    if (profErr) return { ok: false, status: 503, error: "Couldn't check your account. Try again." };
+    if (!profile || profile.status === "removed") {
+      await admin.auth.admin.signOut(data.access_token, "global").catch(() => {});
+      return { ok: false, status: 403, error: "You are no longer on this team." };
     }
     // Supabase may or may not rotate the refresh token; when it omits one, keep the one we sent.
     return {
