@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
+import { inWindow } from "./briefWindow";
 import { loadLines } from "../followThrough";
 import type { CallLines } from "./playbook";
 
@@ -19,7 +20,8 @@ export async function loadDealCalls(
   db: SupabaseClient,
   prospectId: string,
   // exclude (review 2026-11-28): calls to drop before the newest are picked (an agent's owner's hidden calls).
-  opts: { maxCalls?: number; maxLines?: number; exclude?: (ids: string[]) => Promise<Set<string>> } = {},
+  // since (C-AI-05): only calls that started at or after this time (a brief's time frame, briefWindow.ts).
+  opts: { maxCalls?: number; maxLines?: number; exclude?: (ids: string[]) => Promise<Set<string>>; since?: string } = {},
 ): Promise<{ calls: Array<CallLines & { version: number }>; linked: number } | "failed"> {
   const maxCalls = opts.maxCalls ?? DEAL_CALLS;
   const maxLines = opts.maxLines ?? DEAL_LINES;
@@ -36,7 +38,7 @@ export async function loadDealCalls(
       return "failed"; // a check that couldn't run never lets every call through
     }
   }
-  const calls = await loadCallsByIds(db, keep, { maxCalls, maxLines });
+  const calls = await loadCallsByIds(db, keep, { maxCalls, maxLines, since: opts.since });
   return calls === "failed" ? "failed" : { calls, linked: ids.length };
 }
 
@@ -47,7 +49,7 @@ export async function loadDealCalls(
 export async function loadCallsByIds(
   db: SupabaseClient,
   ids: string[],
-  opts: { maxCalls?: number; maxLines?: number } = {},
+  opts: { maxCalls?: number; maxLines?: number; since?: string } = {},
 ): Promise<Array<CallLines & { version: number }> | "failed"> {
   const maxCalls = opts.maxCalls ?? DEAL_CALLS;
   const maxLines = opts.maxLines ?? DEAL_LINES;
@@ -55,7 +57,7 @@ export async function loadCallsByIds(
   const { data: sess, error: sErr } = await db.from("coaching_sessions").select("id, started_at, audio_started_at, context, session_kind").in("id", ids).order("started_at", { ascending: false });
   if (sErr) return "failed";
   const usable = ((sess ?? []) as Array<{ id: string; started_at: string; audio_started_at: string | null; context: string | null; session_kind: string | null }>)
-    .filter((s) => isRemoteContext(s.context) && isSalesCall(s.session_kind ?? "sales"))
+    .filter((s) => isRemoteContext(s.context) && isSalesCall(s.session_kind ?? "sales") && inWindow(s.started_at, opts.since))
     .slice(0, maxCalls);
   const perCall = Math.max(60, Math.floor(maxLines / Math.max(1, usable.length)));
   const calls: Array<CallLines & { version: number }> = [];

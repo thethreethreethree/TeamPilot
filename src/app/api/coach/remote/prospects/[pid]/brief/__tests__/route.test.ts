@@ -139,4 +139,25 @@ describe("the deal brief", () => {
     st.hidden = new Set(["s1"]);
     expect(await (await GET(new NextRequest("http://x/api"), P)).json()).toEqual({ available: true, brief: null });
   });
+  it("C-AI-05: ?window= reads only that time frame's calls; a value off the list is a 400 before any read", async () => {
+    const { loadDealCalls } = await import("@/lib/coach/remote/revenue/dealCalls");
+    vi.mocked(loadDealCalls).mockClear();
+    await GET(new NextRequest("http://x/api?window=30"), P);
+    const since = (vi.mocked(loadDealCalls).mock.calls[0]![2] as { since?: string }).since!;
+    expect(Math.abs(Date.now() - 30 * 86_400_000 - Date.parse(since))).toBeLessThan(60_000);
+    await run();
+    expect((vi.mocked(loadDealCalls).mock.calls[1]![2] as { since?: string }).since).toBeUndefined();
+    vi.mocked(loadDealCalls).mockClear();
+    expect((await GET(new NextRequest("http://x/api?window=7"), P)).status).toBe(400);
+    expect((await POST(new NextRequest("http://x/api?window=7", { method: "POST" }), P)).status).toBe(400);
+    expect(loadDealCalls).not.toHaveBeenCalled();
+  });
+  it("C-AI-05: a frame with no transcribed call says to pick a longer one", async () => {
+    const keep = st.dealCalls;
+    st.dealCalls = { calls: [], linked: 4 };
+    const r = await POST(new NextRequest("http://x/api?window=30", { method: "POST" }), P);
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toMatch(/in this time frame/);
+    st.dealCalls = keep;
+  });
 });

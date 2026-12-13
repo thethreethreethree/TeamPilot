@@ -120,3 +120,27 @@ describe("DealBrief", () => {
     expect(screen.queryByText(/over 2 weeks ago/)).toBeNull();
   });
 });
+
+describe("the brief's time frame (C-AI-05)", () => {
+  it("reads the newest calls by default; a picked frame reloads and writes with ?window=, and steps use the same frame", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      urls.push(`${init?.method ?? "GET"} ${u}`);
+      if (String(u).includes("/brief/steps")) return new Response(JSON.stringify({ steps: {} }));
+      if (init?.method === "POST") return new Response(JSON.stringify({ brief: BRIEF, briefId: 8, steps: {}, createdAt: "2026-12-13T10:00:00Z" }));
+      return new Response(JSON.stringify({ available: true, brief: null }));
+    }));
+    render(<DealBrief dealId="d1" addTodo={async () => "t1"} />);
+    const pick = (await screen.findByLabelText("Calls the brief reads")) as HTMLSelectElement;
+    expect(pick.value).toBe("all");
+    expect([...pick.options].map((o) => o.text)).toEqual(["Newest calls", "Last 30 days", "Last 90 days", "Last 6 months"]);
+    expect(urls).toEqual(["GET /api/coach/remote/prospects/d1/brief"]);
+    fireEvent.change(pick, { target: { value: "30" } });
+    await waitFor(() => expect(urls).toContain("GET /api/coach/remote/prospects/d1/brief?window=30"));
+    fireEvent.click(await screen.findByRole("button", { name: /Write a brief/ }));
+    await waitFor(() => expect(urls).toContain("POST /api/coach/remote/prospects/d1/brief?window=30"));
+    fireEvent.click(await screen.findByRole("button", { name: /Add as a to-do|Add/ }));
+    await waitFor(() => expect(urls).toContain("GET /api/coach/remote/prospects/d1/brief/steps?window=30&briefId=8"));
+    await waitFor(() => expect(urls).toContain("POST /api/coach/remote/prospects/d1/brief/steps?window=30"));
+  });
+});

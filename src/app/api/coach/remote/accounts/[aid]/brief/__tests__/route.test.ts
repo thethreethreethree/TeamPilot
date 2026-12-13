@@ -120,4 +120,25 @@ describe("the account brief", () => {
     await run();
     expect((loadCallsByIds as unknown as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1]).toEqual(["s3", "s1"]);
   });
+  it("C-AI-05: ?window= keeps only that time frame's calls before the newest are picked; off the list is a 400", async () => {
+    const { loadCallsByIds } = await import("@/lib/coach/remote/revenue/dealCalls");
+    st.links = [{ id: 1, session_id: "s1" }, { id: 2, session_id: "s2" }];
+    const recent = new Date(Date.now() - 5 * 86_400_000).toISOString();
+    st.sessions = [{ id: "s1", started_at: "2026-01-20T10:00:00Z", context: "phone", session_kind: "sales" }, { id: "s2", started_at: recent, context: "video", session_kind: "sales" }];
+    vi.mocked(loadCallsByIds).mockClear();
+    await POST(new NextRequest("http://x/api?window=30", { method: "POST" }), P);
+    expect(vi.mocked(loadCallsByIds).mock.calls[0]![1]).toEqual(["s2"]);
+    await run();
+    expect(vi.mocked(loadCallsByIds).mock.calls[1]![1]).toEqual(["s2", "s1"]);
+    vi.mocked(loadCallsByIds).mockClear();
+    expect((await POST(new NextRequest("http://x/api?window=1", { method: "POST" }), P)).status).toBe(400);
+    expect((await GET(new NextRequest("http://x/api?window=1"), P)).status).toBe(400);
+    expect(loadCallsByIds).not.toHaveBeenCalled();
+  });
+  it("C-AI-05: a frame with no transcribed call says to pick a longer one", async () => {
+    st.calls = [];
+    const r = await POST(new NextRequest("http://x/api?window=30", { method: "POST" }), P);
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toMatch(/in this time frame/);
+  });
 });

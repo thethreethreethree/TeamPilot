@@ -8,6 +8,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { currentDealBrief } from "@/lib/coach/remote/revenue/dealDryRun";
 import { loadDealCalls } from "@/lib/coach/remote/revenue/dealCalls";
+import { sinceFromRequest } from "@/lib/coach/remote/revenue/briefWindow";
 import { basisKey } from "@/lib/coach/remote/revenue/dealBrief";
 import { allowedStep, readStepDecisions } from "@/lib/coach/remote/revenue/dealSteps";
 
@@ -41,7 +42,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   const briefId = Number(req.nextUrl.searchParams.get("briefId"));
   if (!UUID.test(pid) || !Number.isInteger(briefId) || briefId <= 0) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const dc = await loadDealCalls(db, pid);
+  // The brief's time frame (C-AI-05): the same ?window= the panel read the brief with, so its brief is the current one.
+  const frame = sinceFromRequest(req.nextUrl);
+  if (!frame) return NextResponse.json({ error: "Pick a time frame from the list." }, { status: 400 });
+  const dc = await loadDealCalls(db, pid, { since: frame.since });
   if (dc === "failed") return NextResponse.json({ error: "Couldn't check that step — try again." }, { status: 500 });
   const brief = await currentDealBrief(db, createAdminClient(), pid, ctx.userId, basisKey(dc.calls));
   if (brief === "failed") return NextResponse.json({ error: "Couldn't check that step — try again." }, { status: 500 });
@@ -64,7 +68,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   const { data: deal, error: dErr } = await db.from("remote_prospects").select("id, company_id").eq("id", pid).maybeSingle();
   if (dErr) return NextResponse.json({ error: "Couldn't record that — try again." }, { status: 500 });
   if (!deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
-  const dc = await loadDealCalls(db, pid);
+  // The brief's time frame (C-AI-05): the same ?window= the panel read the brief with, so its brief is the current one.
+  const frame = sinceFromRequest(req.nextUrl);
+  if (!frame) return NextResponse.json({ error: "Pick a time frame from the list." }, { status: 400 });
+  const dc = await loadDealCalls(db, pid, { since: frame.since });
   if (dc === "failed") return NextResponse.json({ error: "Couldn't record that — try again." }, { status: 500 });
   const brief = await currentDealBrief(db, createAdminClient(), pid, ctx.userId, basisKey(dc.calls));
   if (brief === "failed") return NextResponse.json({ error: "Couldn't record that — try again." }, { status: 500 });

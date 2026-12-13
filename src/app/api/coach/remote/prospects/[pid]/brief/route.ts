@@ -9,6 +9,7 @@ import { loadDealCalls } from "@/lib/coach/remote/revenue/dealCalls";
 import { basisKey } from "@/lib/coach/remote/revenue/dealBrief";
 import { currentDealBrief } from "@/lib/coach/remote/revenue/dealDryRun";
 import { writeDealBrief } from "@/lib/coach/remote/revenue/dealBriefRun";
+import { sinceFromRequest } from "@/lib/coach/remote/revenue/briefWindow";
 
 export const maxDuration = 90;
 
@@ -21,6 +22,8 @@ export const maxDuration = 90;
  *          stored one).
  * The deal and its calls are opened through the CALLER's client (prospects', calls' and transcripts' RLS, the tree,
  * hidden calls). The brief is stored with the service role after those reads; every point cites a line (dealBrief.ts).
+ * ?window=30|90|180 (C-AI-05): read only the calls from that many days back (briefWindow.ts); the brief for those calls
+ * is found again by the same frame. Any other value is a 400.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -41,7 +44,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   // isn't theirs to read: they get none, and may write one from the calls they can hear (readableDealBrief, the one rule).
   // The brief for the deal's calls as they are now, else the newest (stale) — currentDealBrief, the one rule shared with
   // the step decisions route.
-  const dc = await loadDealCalls(db, pid);
+  const frame = sinceFromRequest(req.nextUrl);
+  if (!frame) return NextResponse.json({ error: "Pick a time frame from the list." }, { status: 400 });
+  const dc = await loadDealCalls(db, pid, { since: frame.since });
   if (dc === "failed") return NextResponse.json({ error: "Couldn't read this deal's calls." }, { status: 500 });
   const data = await currentDealBrief(db, createAdminClient(), pid, ctx.userId, basisKey(dc.calls));
   if (data === "missing") return NextResponse.json({ available: false });
@@ -62,9 +67,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   const db = callerScopedDb(req) ?? (await createClient());
   const { data: deal } = await db.from("remote_prospects").select("id, company_id").eq("id", pid).maybeSingle();
   if (!deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
-  const dc = await loadDealCalls(db, pid);
+  const frame = sinceFromRequest(req.nextUrl);
+  if (!frame) return NextResponse.json({ error: "Pick a time frame from the list." }, { status: 400 });
+  const dc = await loadDealCalls(db, pid, { since: frame.since });
   if (dc === "failed") return NextResponse.json({ error: "Couldn't read this deal's calls." }, { status: 500 });
   if (!dc.linked) return NextResponse.json({ error: "Link calls to this deal first — the brief is read from its calls." }, { status: 409 });
+  if (!dc.calls.length && frame.since) return NextResponse.json({ error: "No call with a transcript in this time frame — pick a longer one." }, { status: 409 });
   if (!dc.calls.length) return NextResponse.json({ error: "This deal's calls have no transcripts yet." }, { status: 409 });
   const r = await writeDealBrief(createAdminClient(), { companyId: deal.company_id, prospectId: pid, actorId: ctx.userId, aiCompanyId: ctx.companyId, calls: dc.calls });
   if (r === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });

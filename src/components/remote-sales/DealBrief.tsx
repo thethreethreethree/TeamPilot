@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { BRIEF_WINDOWS, BRIEF_WINDOW_WORD, type BriefWindow } from "@/lib/coach/remote/revenue/briefWindow";
 import Link from "next/link";
 import { ListPlus, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import type { DealBriefBody, Point } from "@/lib/coach/remote/revenue/dealBrief";
@@ -180,7 +181,12 @@ function StepSource({ p, callDates }: { p: Point; callDates?: Record<string, str
   );
 }
 
-function BriefPanel({ url, addTodo, stepsUrl, words, extra }: { url: string; addTodo?: (title: string) => Promise<string | null>; stepsUrl?: string; words: Words; extra?: (b: DealBriefBody) => React.ReactNode }) {
+function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extra }: { url: string; addTodo?: (title: string) => Promise<string | null>; stepsUrl?: string; words: Words; extra?: (b: DealBriefBody) => React.ReactNode }) {
+  // C-AI-05: the time frame the brief reads. The routes take it as ?window=; "all" is the newest calls, as before.
+  const [frame, setFrame] = useState<BriefWindow>("all");
+  const q = frame === "all" ? "" : `?window=${frame}`;
+  const url = `${baseUrl}${q}`;
+  const stepsUrl = baseStepsUrl ? `${baseStepsUrl}${q}` : undefined;
   const [data, setData] = useState<{ available: boolean; brief: DealBriefBody | null; briefId?: number; steps?: Steps; callDates?: Record<string, string>; stale?: boolean; createdAt?: string } | null>(null);
   const [stepBusy, setStepBusy] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -238,7 +244,7 @@ function BriefPanel({ url, addTodo, stepsUrl, words, extra }: { url: string; add
       // Is the step still open? Another tab or a teammate may have added it since this panel loaded; creating the to-do
       // first would leave a duplicate the decision then refuses.
       if (stepsUrl && data?.briefId != null) {
-        const r = await fetch(`${stepsUrl}?briefId=${data.briefId}`, { cache: "no-store" });
+        const r = await fetch(`${stepsUrl}${q ? "&" : "?"}briefId=${data.briefId}`, { cache: "no-store" });
         const j = (await r.json().catch(() => ({}))) as { error?: string; steps?: Steps };
         if (!r.ok || !j.steps) {
           setMsg(j.error ?? "Couldn't check that step — try again.");
@@ -318,6 +324,21 @@ function BriefPanel({ url, addTodo, stepsUrl, words, extra }: { url: string; add
     <div>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Brief</p>
+        <label className="ml-auto flex items-center gap-1 text-[11px] text-secondary">
+          Reads
+          <select
+            value={frame}
+            onChange={(e) => {
+              setData(null);
+              setMsg(null);
+              setFrame(e.currentTarget.value as BriefWindow);
+            }}
+            aria-label="Calls the brief reads"
+            className="rounded-lg border border-default bg-surface px-1 py-0.5 text-[11px] text-primary"
+          >
+            {BRIEF_WINDOWS.map((w) => <option key={w} value={w}>{BRIEF_WINDOW_WORD[w]}</option>)}
+          </select>
+        </label>
         {(!b || data.stale) && (
           <button type="button" disabled={busy} onClick={() => void write()} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-[11px] text-primary disabled:opacity-50">
             {busy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : b ? <RefreshCw className="h-3 w-3" aria-hidden /> : <Sparkles className="h-3 w-3 text-brand" aria-hidden />}

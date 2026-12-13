@@ -14,6 +14,7 @@ import { ACCOUNT_CALLS, ACCOUNT_LINES, accountBasisKey, basisSessions, type Acco
 import { writeAccountBrief } from "@/lib/coach/remote/revenue/accountBriefRun";
 import { briefVerdicts } from "@/lib/coach/remote/revenue/briefAccess";
 import { alertChurnRisk } from "@/lib/coach/remote/revenue/churnRisk";
+import { inWindow, sinceFromRequest } from "@/lib/coach/remote/revenue/briefWindow";
 
 export const maxDuration = 90;
 
@@ -25,6 +26,8 @@ export const maxDuration = 90;
  * RLS, the tree, hidden calls). Stored with the service role after those reads; every point cites a line. A brief is
  * readable only by someone who can open every call it read (0411's read rule), so each reader sees the newest brief
  * their own access allows.
+ * ?window=30|90|180 (C-AI-05): read only the account's calls from that many days back (briefWindow.ts). Any other value
+ * is a 400.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MISSING = new Set(["PGRST205", "42P01"]);
@@ -35,7 +38,7 @@ const MISSING = new Set(["PGRST205", "42P01"]);
  * changes and to-dos, and older code cut to 8 before dropping in-person calls). Every read through the caller's client;
  * ids go 150 a request (the URL limit). null when the account isn't theirs; throws AccountReadError on a failed read.
  */
-async function accountCalls(db: SupabaseClient, aid: string): Promise<{ linked: number; calls: Awaited<ReturnType<typeof loadCallsByIds>> } | null> {
+async function accountCalls(db: SupabaseClient, aid: string, since?: string): Promise<{ linked: number; calls: Awaited<ReturnType<typeof loadCallsByIds>> } | null> {
   const { data: acc, error: aErr } = await db.from("accounts_current").select("id").eq("id", aid).maybeSingle();
   if (aErr) throw new AccountReadError(`account: ${aErr.message}`);
   if (!acc) return null;
@@ -57,7 +60,7 @@ async function accountCalls(db: SupabaseClient, aid: string): Promise<{ linked: 
     sessions.push(...((data ?? []) as S[]));
   }
   const newest = sessions
-    .filter((s) => isRemoteContext(s.context) && isSalesCall(s.session_kind ?? "sales"))
+    .filter((s) => isRemoteContext(s.context) && isSalesCall(s.session_kind ?? "sales") && inWindow(s.started_at, since))
     .sort((a, b) => b.started_at.localeCompare(a.started_at))
     .slice(0, ACCOUNT_CALLS)
     .map((s) => s.id);
@@ -72,6 +75,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ aid:
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const { aid } = await params;
   if (!UUID.test(aid)) return NextResponse.json({ error: "Account not found." }, { status: 404 });
+  const frame = sinceFromRequest(req.nextUrl);
+  if (!frame) return NextResponse.json({ error: "Pick a time frame from the list." }, { status: 400 });
   const db = callerScopedDb(req) ?? (await createClient());
   const { data: acc } = await db.from("accounts").select("id").eq("id", aid).maybeSingle();
   if (!acc) return NextResponse.json({ error: "Account not found." }, { status: 404 });
@@ -93,7 +98,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ aid:
   if (!visible) return NextResponse.json({ available: true, brief: null });
   let ac: Awaited<ReturnType<typeof accountCalls>>;
   try {
-    ac = await accountCalls(db, aid);
+    ac = await accountCalls(db, aid, frame.since);
   } catch (e) {
     if (!(e instanceof AccountReadError)) throw e;
     return NextResponse.json({ error: "Couldn't read this account's calls." }, { status: 500 });
@@ -109,18 +114,21 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ aid
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const { aid } = await params;
   if (!UUID.test(aid)) return NextResponse.json({ error: "Account not found." }, { status: 404 });
+  const frame = sinceFromRequest(req.nextUrl);
+  if (!frame) return NextResponse.json({ error: "Pick a time frame from the list." }, { status: 400 });
   const db = callerScopedDb(req) ?? (await createClient());
   const { data: acc } = await db.from("accounts").select("id, company_id").eq("id", aid).maybeSingle();
   if (!acc) return NextResponse.json({ error: "Account not found." }, { status: 404 });
   let ac: Awaited<ReturnType<typeof accountCalls>>;
   try {
-    ac = await accountCalls(db, aid);
+    ac = await accountCalls(db, aid, frame.since);
   } catch (e) {
     if (!(e instanceof AccountReadError)) throw e;
     return NextResponse.json({ error: "Couldn't read this account's calls." }, { status: 500 });
   }
   if (!ac || ac.calls === "failed") return NextResponse.json({ error: "Couldn't read this account's calls." }, { status: 500 });
   if (!ac.linked) return NextResponse.json({ error: "Link calls to this account's deals first — the brief is read from its calls." }, { status: 409 });
+  if (!ac.calls.length && frame.since) return NextResponse.json({ error: "No call with a transcript in this time frame — pick a longer one." }, { status: 409 });
   if (!ac.calls.length) return NextResponse.json({ error: "This account's calls have no transcripts yet." }, { status: 409 });
   const r = await writeAccountBrief(createAdminClient(), { companyId: String(acc.company_id), accountId: aid, actorId: ctx.userId, aiCompanyId: ctx.companyId, calls: ac.calls });
   if (r === "suppressed") return NextResponse.json({ error: "The coach isn't answering on this account right now." }, { status: 409 });
