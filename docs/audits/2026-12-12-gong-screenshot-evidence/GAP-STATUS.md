@@ -519,3 +519,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-CI-88 team activity feed: calls started, deal changes and flow steps, replies and meetings booked over 7 days on Today; managers switch to Team | PARTIAL | BUILT (emails counted as Engage steps done; no inbox sync) | 80c57a5 |
 | C-DEAL-28 warning outcomes: beside the limits, each warning win rate on deals closed in the last year, with it vs without it (5-deal minimum) | PARTIAL | BUILT (shown to the manager; limits are not tuned automatically) | 3b3c4d9 |
 | C-DEAL-76 weekly focus deals for sales leaders | PARTIAL | BUILT (the manager weekly routine names the open deals at risk, biggest first, with the total) | e75a29706 |
+| C-FCST-12 scenario planning: Low (Commit only), High (plus Best case) and a typed what-if per category under the forecast board, for you and the team, nothing stored | PARTIAL | BUILT | 3cbe6f9a9 |
