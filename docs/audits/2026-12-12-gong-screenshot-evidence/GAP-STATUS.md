@@ -479,3 +479,5 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-ENG-10 To-dos by Accounts / Pipeline | PARTIAL | BUILT (by deal: a By deal order on Engage Today groups the due steps under each deal; by account not built, the steps do not carry it) | 1447f49b0 |
 | C-CI-66 Topic duration vs top performers | PARTIAL | BUILT (topic coverage narrows to one rep, and each topic shows the top performers minutes over their own calls) | 975245703 |
 | C-ENAB-31 Per-rep initiative adoption grid | PARTIAL | BUILT (adoption board By rep: every message by every person, each over their own calls) | 4c99233c3 |
+| C-FCST-16 Pipeline coverage | MISSING | BUILT earlier (coverage per person and team under Open closing, and in the CSV; the gap list was stale) | 19586d7ea |
+| C-FCST-18 Revenue Insights: gap to target, deals to hit target, deals at risk | PARTIAL | BUILT (Path to target under the forecast board: what is still needed and the deals closing this quarter that would cover it, Commit first, each with its warning) | f892fb164 |
