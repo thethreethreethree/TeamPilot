@@ -65,6 +65,7 @@ describe("one prospect", () => {
     const body = await res.json();
     expect(body.calls.map((c: { id: string }) => c.id)).toEqual(["s1"]);
     expect(body.todos.map((t: { id: string }) => t.id)).toEqual(["t1"]);
+    expect(body.todos[0].forName).toBeNull();
     // Revenue Phase 1 (0370): its account and contacts, each contact with its role and rank.
     expect(body.account).toEqual({ id: "a1", name: "Acme" });
     expect(body.contacts).toEqual([{ id: "c1", name: "Dana", title: "VP Sales", rank: "vp", accountId: "a1", email: null, phone: null, role: "champion", doNotContact: true }]);
@@ -83,6 +84,14 @@ describe("one prospect", () => {
     const k = await (await call()).json();
     expect(k.attendance).toBeNull();
     expect(k.contacts).toHaveLength(1);
+  });
+
+  it("C-DEAL-53: a to-do for a teammate names them; the deal's rep's own isn't tagged", async () => {
+    answers.remote_prospects_current = { data: { id: PID, name: "Pat", account_id: "a1", rep_id: "rep-1" }, error: null };
+    answers.tasks = { data: [{ id: "t1", title: "Call back", status: null, due_date: null, assignee: "Rae", assignee_user_id: "rep-1" }, { id: "t2", title: "Pricing", status: null, due_date: null, assignee: "Sam", assignee_user_id: "u-sam" }], error: null };
+    answers.remote_prospect_tasks = { data: [{ task_id: "t1" }, { task_id: "t2" }], error: null };
+    const body = await (await call()).json();
+    expect(Object.fromEntries(body.todos.map((t: { id: string; forName: string | null }) => [t.id, t.forName]))).toEqual({ t1: null, t2: "Sam" });
   });
 
   for (const table of ["accounts_current", "deal_contacts_current"]) {

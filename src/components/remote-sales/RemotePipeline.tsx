@@ -540,7 +540,8 @@ type Detail = {
   contacts?: DealContact[];
   prospect: { id: string; name: string | null; organization: string | null; status: string; stage_label: string | null; amount: number | string | null; next_call_date: string | null; source?: string | null; close_date?: string | null; next_call_time?: string | null };
   calls: Array<{ id: string; label: string | null; context: string; startedAt: string; outcome: string | null }>;
-  todos: Array<{ id: string; title: string; due: string | null; status: string; done: boolean }>;
+  /** forName (C-DEAL-53): the teammate a to-do is for; null = the deal's rep. */
+  todos: Array<{ id: string; title: string; due: string | null; status: string; done: boolean; forName?: string | null }>;
   // 0438 (F4.7): emails, messages and meetings other tools logged on the deal, newest first.
   activities?: Array<{ kind: string; at: string; source: string }>;
   // Revenue phase 8 (F23.11): the deal's own event log, newest first, and who made each change.
@@ -656,6 +657,19 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
   const [busy, setBusy] = useState(false);
   const [todo, setTodo] = useState("");
   const [due, setDue] = useState("");
+  // C-DEAL-53: who a new to-do is for — "" is the deal's rep; teammates are read when the menu is first opened.
+  const [forId, setForId] = useState("");
+  const [team, setTeam] = useState<Array<{ id: string; name: string }> | "failed" | null>(null);
+  const loadTeam = () => {
+    if (team !== null) return;
+    fetch("/api/team")
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return (await r.json()) as { members?: Array<{ id: string; full_name?: string | null }> };
+      })
+      .then((j) => setTeam((j.members ?? []).map((m) => ({ id: m.id, name: m.full_name ?? "Unnamed teammate" }))))
+      .catch(() => setTeam("failed"));
+  };
   // The next call's date and time (0325) are one fact: each input sends both, so changing one keeps the other.
   const callDateRef = useRef<HTMLInputElement>(null);
   const callTimeRef = useRef<HTMLInputElement>(null);
@@ -913,6 +927,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
                 {t.done && <Check className="h-3 w-3" aria-hidden />}
               </button>
               <span className={t.done ? "text-muted line-through" : "text-primary"}>{t.title}</span>
+              {t.forName && <span className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[10px] text-primary">for {t.forName}</span>}
               {t.due && <span className={`text-[11px] ${!t.done && t.due < today() ? "text-amber-700 dark:text-amber-300" : "text-muted"}`}>{shortDate(t.due)}</span>}
             </li>
           ))}
@@ -920,13 +935,19 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
         <div className="mt-2 flex flex-wrap gap-2">
           <input value={todo} onChange={(e) => setTodo(e.currentTarget.value)} placeholder="e.g. Send Betty the follow-up email" aria-label="New to-do" className={`${field} min-w-0 flex-1 text-sm`} />
           <input type="date" value={due} onChange={(e) => setDue(e.currentTarget.value)} aria-label="Due date" className={field} />
+          <select value={forId} onFocus={loadTeam} onMouseDown={loadTeam} onChange={(e) => setForId(e.currentTarget.value)} aria-label="To-do for" className={field}>
+            <option value="">For the deal&apos;s rep</option>
+            {Array.isArray(team) && team.filter((m) => m.id !== String((d.prospect as { rep_id?: string }).rep_id ?? "")).map((m) => <option key={m.id} value={m.id}>For {m.name}</option>)}
+            {team === "failed" && <option disabled>Couldn&apos;t load your team</option>}
+          </select>
           <button
             type="button"
             disabled={busy || !todo.trim()}
             onClick={async () => {
-              if (await post({ action: "todo", title: todo.trim(), due: due || null })) {
+              if (await post({ action: "todo", title: todo.trim(), due: due || null, ...(forId ? { assigneeId: forId } : {}) })) {
                 setTodo("");
                 setDue("");
+                setForId("");
               }
             }}
             className="rounded-lg border border-default px-2 py-1 text-xs text-primary disabled:opacity-50"

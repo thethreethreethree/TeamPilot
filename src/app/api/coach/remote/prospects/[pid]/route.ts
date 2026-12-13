@@ -30,7 +30,8 @@ export const maxDuration = 90;
  *          on the deal (0438, F4.7), newest 100, facts only
  *   POST { action: "set", kind, value }   — a new fact (stage/amount/next call/name/organization/source/expected close date, 0320) as an EVENT (§3.1)
  *        { action: "link", sessionId }    — this call belongs to this prospect (last call date is derived from links)
- *        { action: "todo", title, due }   — a to-do, created as a Task assigned to the prospect's rep
+ *        { action: "todo", title, due, assigneeId? } — a to-do, created as a Task assigned to the prospect's rep, or to
+ *                                           a teammate in the same company (C-DEAL-53)
  *        { action: "account", accountId | name | null } — the deal's account (0370): an existing one the caller can see,
  *                                          or found/made by name (rss_account_find_or_create, the key's one authority), or
  *                                          none; an 'account' EVENT
@@ -57,7 +58,7 @@ const Set_ = z.object({
   ]),
 });
 const Link = z.object({ action: z.literal("link"), sessionId: z.string().uuid() });
-const Todo = z.object({ action: z.literal("todo"), title: z.string().trim().min(1).max(200), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() });
+const Todo = z.object({ action: z.literal("todo"), title: z.string().trim().min(1).max(200), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), assigneeId: z.string().uuid().optional() });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const Account = z.object({
   action: z.literal("account"),
@@ -150,7 +151,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     sessionIds.length
       ? db.from("coaching_sessions").select("id, client_label, context, started_at, outcome").eq("company_id", ctx.companyId).in("id", sessionIds).order("started_at", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
-    taskIds.length ? db.from("tasks").select("id, title, status, due_date").in("id", taskIds).is("deleted_at", null) : Promise.resolve({ data: [], error: null }),
+    taskIds.length ? db.from("tasks").select("id, title, status, due_date, assignee, assignee_user_id").in("id", taskIds).is("deleted_at", null) : Promise.resolve({ data: [], error: null }),
   ]);
   // Not "no calls, no to-dos" (2026-11-23): a failed second read would show an empty prospect.
   if (sess.error || tasks.error) {
@@ -240,8 +241,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     calls: ((sess.data ?? []) as Array<Record<string, unknown>>).map((s) => ({
       id: String(s.id), label: s.client_label ?? null, context: s.context, startedAt: s.started_at, outcome: s.outcome ?? null,
     })),
-    todos: ((tasks.data ?? []) as Array<{ id: string; title: string; status: string | null; due_date: string | null }>)
-      .map((t) => ({ id: String(t.id), title: t.title, due: t.due_date, status: t.status ?? "To Do", done: isTaskClosed(t.status) }))
+    // C-DEAL-53: who each to-do is for — null when it is the deal's rep's (the usual case, not repeated on every line).
+    todos: ((tasks.data ?? []) as Array<{ id: string; title: string; status: string | null; due_date: string | null; assignee?: string | null; assignee_user_id?: string | null }>)
+      .map((t) => ({ id: String(t.id), title: t.title, due: t.due_date, status: t.status ?? "To Do", done: isTaskClosed(t.status), forName: t.assignee_user_id && String(t.assignee_user_id) !== String(p.rep_id) ? (t.assignee ?? "A teammate") : null }))
       .sort((a, b) => Number(a.done) - Number(b.done) || (a.due ?? "9999").localeCompare(b.due ?? "9999")),
     moves: moves.map((m) => ({ from: m.from_rep, to: m.to_rep, by: m.moved_by, todosMoved: m.todos_moved, at: m.created_at })),
     activities: ((acts.data ?? []) as Array<{ kind: string; occurred_at: string; source: string }>).map((a) => ({ kind: a.kind, at: a.occurred_at, source: a.source })),
@@ -369,9 +371,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     return NextResponse.json({ ok: true });
   }
 
-  // A to-do is a Task assigned to the prospect's rep, so it shows in Tasks and its reminders work as any task's.
+  // A to-do is a Task assigned to the prospect's rep — or to a teammate (C-DEAL-53) — so it shows in their Tasks and its
+  // reminders work as any task's. A teammate must be in this company (read pinned to it); anyone else is refused.
   const admin = createAdminClient();
-  const { data: rep } = await admin.from("profiles").select("full_name").eq("company_id", p.company_id).eq("id", p.rep_id).maybeSingle();
+  const assigneeId = body.assigneeId ?? String(p.rep_id);
+  const { data: rep } = await admin.from("profiles").select("full_name").eq("company_id", p.company_id).eq("id", assigneeId).maybeSingle();
+  if (body.assigneeId && !rep) return NextResponse.json({ error: "That person isn't on your team." }, { status: 400 });
   const { data: name } = await db.from("remote_prospects_current").select("name").eq("id", pid).maybeSingle();
   const { data: task, error } = await db
     .from("tasks")
@@ -383,7 +388,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
       priority: "Medium",
       due_date: body.due,
       assignee: (rep?.full_name as string | null) ?? null,
-      assignee_user_id: p.rep_id,
+      assignee_user_id: assigneeId,
     })
     .select("id")
     .single();
