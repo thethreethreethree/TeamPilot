@@ -447,3 +447,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-DEAL-77 tracker-gated stage progression checklist: a stage may require trackers heard on the deal calls; the database refuses a person moving a deal in before that; the deal shows the checklist | MISSING | BUILT | 07ef2f7c5 |
 | C-CI-53 tracker optimize / performance review: managers mark recent hits right or wrong; each tracker shows its measured accuracy from 5 reviews | MISSING | BUILT | acc70022f |
 | C-CI-56 customer-editable topic titles: a manager gives an AI topic label the company title, shown on every call with the AI label beside it, and can restore it | MISSING | BUILT | 0538d5807 |
+| C-DEAL-26 missing-contract alert: deals record how far their contract got; from the first stage that needs one, an open deal with none is flagged on the deal and in its owners bell | MISSING | BUILT | 39e37b63e |
