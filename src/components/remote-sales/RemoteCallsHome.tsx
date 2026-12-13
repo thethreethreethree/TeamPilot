@@ -1,5 +1,6 @@
 "use client";
 
+import { HomeAsk } from "./HomeAsk";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
@@ -31,6 +32,7 @@ export function RemoteCallsHome() {
       {/* The Macro Mode switch is in the Remote Sales header on every page (team feedback 2026-12-01, V3). */}
       {/* F36.40: first-week checklist; disappears when done or hidden. */}
       <GettingStarted />
+      <HomeAsk />
       <section aria-label="Start a remote call">
         <h2 className="mb-2 text-sm font-semibold text-primary">Start a call</h2>
         <p className="mb-3 text-xs text-secondary">

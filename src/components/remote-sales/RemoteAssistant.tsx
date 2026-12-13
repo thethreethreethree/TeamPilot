@@ -24,6 +24,12 @@ export function RemoteAssistant() {
   const [over, setOver] = useState<Over>("pipeline");
   const [whose, setWhose] = useState<"mine" | "team">("mine");
   const [saved, setSaved] = useState<SavedChat[] | "failed" | null>(null);
+  // C-AI-41: ?q= from a home screen's Ask box — read once on arrival (window, not useSearchParams: no Suspense needed).
+  const [initial, setInitial] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("q")?.trim();
+    if (q && q.length >= 3) setInitial(q.slice(0, 500));
+  }, []);
   useEffect(() => {
     let live = true;
     fetch("/api/coach/remote/ask?recent=1", { cache: "no-store" })
@@ -66,7 +72,7 @@ export function RemoteAssistant() {
         Ask across your {over === "pipeline" ? "deals" : "accounts"}{scope === "team" ? " and your team's" : ""}. To ask about one call, open it; about one deal or account, open its page.
       </p>
       {over === "pipeline" ? (
-        <AskPipeline key={`p-${scope}`} scope={scope} onOpen={(id) => router.push(`/dashboard/remote-sales/pipeline?p=${id}`)} />
+        <AskPipeline key={`p-${scope}`} scope={scope} initial={scope === "mine" ? initial : undefined} onOpen={(id) => router.push(`/dashboard/remote-sales/pipeline?p=${id}`)} />
       ) : (
         <AskAccounts key={`a-${scope}`} scope={scope} />
       )}

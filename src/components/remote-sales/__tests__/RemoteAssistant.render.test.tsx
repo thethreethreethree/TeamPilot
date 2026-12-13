@@ -5,7 +5,7 @@ import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 const role = vi.hoisted(() => ({ manager: false }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => role.manager }));
-vi.mock("../RemotePipeline", () => ({ AskPipeline: ({ scope }: { scope: string }) => <p>Pipeline ask: {scope}</p> }));
+vi.mock("../RemotePipeline", () => ({ AskPipeline: ({ scope, initial }: { scope: string; initial?: string }) => <p>Pipeline ask: {scope}{initial ? ` · first question: ${initial}` : ""}</p> }));
 vi.mock("../AskAccounts", () => ({ AskAccounts: ({ scope }: { scope: string }) => <p>Accounts ask: {scope}</p> }));
 import { RemoteAssistant } from "../RemoteAssistant";
 
@@ -18,6 +18,16 @@ afterEach(() => {
 const serve = (status: number, body: unknown) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
 
 describe("RemoteAssistant", () => {
+  it("C-AI-41: a question from a home screen (?q=) is handed to your own pipeline ask, not the team's", async () => {
+    role.manager = true;
+    serve(200, { available: true, chats: [] });
+    window.history.pushState({}, "", "/dashboard/remote-sales/assistant?q=which%20deals%20are%20stuck%3F");
+    render(<RemoteAssistant />);
+    expect(await screen.findByText("Pipeline ask: mine · first question: which deals are stuck?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Team" }));
+    expect(screen.getByText("Pipeline ask: team")).toBeTruthy();
+    window.history.pushState({}, "", "/");
+  });
   it("switches between pipeline and accounts; a rep asks about their own only", async () => {
     serve(200, { available: true, chats: [] });
     render(<RemoteAssistant />);

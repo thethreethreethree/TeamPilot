@@ -973,7 +973,7 @@ function ProspectDetail({ id, listed, onChanged, onClose }: { id: string; listed
 type PipelineCitation = { ref: number; prospectId: string; name: string };
 const PIPELINE_STARTERS = ["Which deals are at risk of slipping?", "Which prospects have no next call booked?", "What should I do first this week?"];
 
-export function AskPipeline({ scope, onOpen }: { scope: string; onOpen: (id: string) => void }) {
+export function AskPipeline({ scope, onOpen, initial }: { scope: string; onOpen: (id: string) => void; initial?: string }) {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   // The conversation (founder picker 2026-11-23: "Follow-ups, not stored"): kept on this page only; the earlier turns go
@@ -1010,6 +1010,14 @@ export function AskPipeline({ scope, onOpen }: { scope: string; onOpen: (id: str
       setBusy(false);
     }
   };
+  // C-AI-41: a question typed on a home screen arrives here and is asked once.
+  const askedInitial = useRef(false);
+  useEffect(() => {
+    if (!initial || askedInitial.current) return;
+    askedInitial.current = true;
+    void ask(initial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+  }, [initial]);
 
   const last = thread[thread.length - 1];
   const answerParts = (t: (typeof thread)[number]) => {

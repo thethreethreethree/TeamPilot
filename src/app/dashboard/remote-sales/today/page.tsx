@@ -2,6 +2,7 @@
 
 import { RemoteToday } from "@/components/remote-sales/RemoteToday";
 import { UnscoredCallsNotice } from "@/components/remote-sales/UnscoredCallsNotice";
+import { HomeAsk } from "@/components/remote-sales/HomeAsk";
 
 /**
  * Remote Sales → Today (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303): the rep's brain dump, their pipeline's day,
@@ -11,6 +12,7 @@ export default function RemoteSalesTodayPage() {
   return (
     <div className="space-y-4">
       <UnscoredCallsNotice />
+      <HomeAsk />
       <RemoteToday />
     </div>
   );
