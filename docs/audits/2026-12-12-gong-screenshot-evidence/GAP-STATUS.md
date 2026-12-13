@@ -506,3 +506,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-CI-108 speaker-coded mentions: tracker hits marked on the call player timeline in the speaker lane colour, click to play | PARTIAL | BUILT | 6d7ad24 |
 | C-FCST-22 key deals: the forecast lists the quarter's largest open deals with owner, category, close date and warning | PARTIAL | BUILT (a list under the board, not a separate tab) | 00e6fef |
 | C-CI-87 calls page: Recordings shows booked calls through next week above recorded and in-progress calls | PARTIAL | BUILT (Macro Mode keeps its bare list) | 6a40d39 |
+| C-DEAL-74 prescriptive actions: each deal warning adds its fix as a one-click to-do due tomorrow | PARTIAL | BUILT (no win-rate lift shown; none is measured) | 2846f71 |
