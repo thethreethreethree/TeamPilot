@@ -21,7 +21,7 @@ const st = vi.hoisted(() => ({
   openable: [] as string[],
   quoteLines: [] as Array<{ session_id: string; seq: number; text: string }>,
   pcalls: { data: [] as unknown[] | null, error: null as null | { message: string } },
-  prospects: [] as Array<{ id: string; account_id: string | null }>,
+  prospects: [] as Array<{ id: string; account_id: string | null; status?: string }>,
 }));
 const caller = {
   from: (table: string) => {
@@ -141,6 +141,22 @@ describe("GET /api/coach/remote/themes?id= (review 2026-12-02)", () => {
     const k = await (await getOne()).json();
     expect(k.analysis.accounts).toBeNull();
     expect(k.themes[0]).toMatchObject({ calls: 3, accounts: null });
+    st.pcalls = { data: [], error: null };
+  });
+  it("C-CI-52: each theme says how many OPEN deals it came up on, of the open deals behind the calls; a failed read is null", async () => {
+    st.analysis = { id: ID, question: "Why?", days: 30, call_ids: ["s1", "s2", "s3", "s4"], created_at: new Date().toISOString() };
+    st.result = { status: "done", themes: [{ ...THEMES[0], calls: [1, 2, 3] }] };
+    st.openable = ["s1", "s2", "s3", "s4"];
+    st.pcalls = { data: [{ session_id: "s1", prospect_id: "d1" }, { session_id: "s2", prospect_id: "d2" }, { session_id: "s3", prospect_id: "d1" }, { session_id: "s4", prospect_id: "d3" }, { session_id: "s4", prospect_id: "d4" }], error: null };
+    st.prospects = [{ id: "d1", account_id: "a1", status: "open" }, { id: "d2", account_id: "a2", status: "won" }, { id: "d3", account_id: null, status: "open" }, { id: "d4", account_id: null, status: "open" }];
+    const j = await (await getOne()).json();
+    // Open deals behind all four calls: d1, d3, d4. The theme's calls (s1, s2, s3) reach d1 only (d2 is won).
+    expect(j.analysis.openDeals).toBe(3);
+    expect(j.themes[0]).toMatchObject({ calls: 3, openDeals: 1 });
+    st.pcalls = { data: null, error: { message: "boom" } };
+    const k = await (await getOne()).json();
+    expect(k.analysis.openDeals).toBeNull();
+    expect(k.themes[0].openDeals).toBeNull();
     st.pcalls = { data: [], error: null };
   });
   it("a run with no result after 10 minutes shows as not finished, not 'running' forever", async () => {

@@ -114,25 +114,31 @@ export async function GET(req: NextRequest) {
   // C-CS-03: how common each theme is — the calls it came up on (the AI read's list, checked against the excerpt), and the
   // accounts behind them through the calls' deals (the caller's reads). A failed account read leaves accounts out (null);
   // an analysis read before the list existed has no count (null), never zero.
+  // C-CI-52 (Gong "detected in X% of active deals"): the OPEN deals behind the calls, from the same links and deal read.
   const accountOf = new Map<string, string>();
+  const openDealsOf = new Map<string, Set<string>>();
   let accountsOk = true;
   const links = await db.from("remote_prospect_calls").select("session_id, prospect_id").in("session_id", callIds);
   if (links.error) accountsOk = false;
   else {
     const pids = [...new Set(((links.data ?? []) as Array<{ prospect_id: string }>).map((l) => String(l.prospect_id)))];
-    const ps = pids.length ? await db.from("remote_prospects_current").select("id, account_id").in("id", pids) : { data: [], error: null };
+    const ps = pids.length ? await db.from("remote_prospects_current").select("id, account_id, status").in("id", pids) : { data: [], error: null };
     if (ps.error) accountsOk = false;
     else {
-      const acc = new Map(((ps.data ?? []) as Array<{ id: string; account_id: string | null }>).filter((x) => x.account_id).map((x) => [String(x.id), String(x.account_id)]));
+      const deals = (ps.data ?? []) as Array<{ id: string; account_id: string | null; status?: string | null }>;
+      const acc = new Map(deals.filter((x) => x.account_id).map((x) => [String(x.id), String(x.account_id)]));
+      const open = new Set(deals.filter((x) => x.status === "open").map((x) => String(x.id)));
       for (const l of (links.data ?? []) as Array<{ session_id: string; prospect_id: string }>) {
         const a = acc.get(String(l.prospect_id));
         if (a) accountOf.set(String(l.session_id), a);
+        if (open.has(String(l.prospect_id))) openDealsOf.set(String(l.session_id), new Set([...(openDealsOf.get(String(l.session_id)) ?? []), String(l.prospect_id)]));
       }
     }
   }
   const accountsIn = (sids: string[]) => new Set(sids.map((x) => accountOf.get(x)).filter((x): x is string => !!x)).size;
+  const openDealsIn = (sids: string[]) => new Set(sids.flatMap((x) => [...(openDealsOf.get(x) ?? [])])).size;
   return NextResponse.json({
-    analysis: { ...analysis, accounts: accountsOk ? accountsIn(callIds) : null },
+    analysis: { ...analysis, accounts: accountsOk ? accountsIn(callIds) : null, openDeals: accountsOk ? openDealsIn(callIds) : null },
     themes: themes.map((t) => {
       const sids = t.calls ? t.calls.map((n) => callIds[n - 1]).filter((x): x is string => !!x) : null;
       return {
@@ -140,6 +146,7 @@ export async function GET(req: NextRequest) {
         summary: t.summary,
         calls: sids ? sids.length : null,
         accounts: sids && accountsOk ? accountsIn(sids) : null,
+        openDeals: sids && accountsOk ? openDealsIn(sids) : null,
         quotes: resolve(t.quotes),
         subthemes: t.subthemes.map((s) => ({ title: s.title, quotes: resolve(s.quotes) })),
       };

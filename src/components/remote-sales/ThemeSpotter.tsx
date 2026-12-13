@@ -15,7 +15,9 @@ import { themeTrackerDraft } from "@/lib/coach/remote/themeSpotter";
  */
 type Quote = { sessionId: string; seq: number; text: string; label: string | null };
 /** `calls` / `accounts` (C-CS-03): how many of the analysis's calls (and their accounts) it came up on; null = not known. */
-type Theme = { title: string; summary: string; quotes: Quote[]; subthemes: Array<{ title: string; quotes: Quote[] }>; calls?: number | null; accounts?: number | null };
+/** `openDeals` (C-CI-52, Gong "detected in X% of active deals"): the open deals behind those calls — the up-front read of how
+ *  widely a theme would fire if tracked. Null = not known (a failed deal read), never zero. */
+type Theme = { title: string; summary: string; quotes: Quote[]; subthemes: Array<{ title: string; quotes: Quote[] }>; calls?: number | null; accounts?: number | null; openDeals?: number | null };
 type Item = { id: string; question: string; days: number; calls: number; status: string; createdAt: string };
 type Tracker = { id: string; name: string; active: boolean; draft?: boolean };
 
@@ -32,7 +34,7 @@ export function ThemeSpotter() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [detail, setDetail] = useState<{ themes: Theme[]; status: string; restricted?: boolean; calls?: number | null; accounts?: number | null } | "failed" | null>(null);
+  const [detail, setDetail] = useState<{ themes: Theme[]; status: string; restricted?: boolean; calls?: number | null; accounts?: number | null; openDeals?: number | null } | "failed" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -70,8 +72,8 @@ export function ThemeSpotter() {
     try {
       const r = await fetch(`/api/coach/remote/themes?id=${id}`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
-      const j = (await r.json()) as { analysis: { status: string; restricted?: boolean; calls?: number; accounts?: number | null }; themes: Theme[] };
-      setDetail({ themes: j.themes ?? [], status: j.analysis.status, restricted: j.analysis.restricted === true, calls: j.analysis.calls ?? null, accounts: j.analysis.accounts ?? null });
+      const j = (await r.json()) as { analysis: { status: string; restricted?: boolean; calls?: number; accounts?: number | null; openDeals?: number | null }; themes: Theme[] };
+      setDetail({ themes: j.themes ?? [], status: j.analysis.status, restricted: j.analysis.restricted === true, calls: j.analysis.calls ?? null, accounts: j.analysis.accounts ?? null, openDeals: j.analysis.openDeals ?? null });
     } catch {
       setDetail("failed");
     }
@@ -188,6 +190,7 @@ export function ThemeSpotter() {
                               <p className="text-[11px] text-muted">
                                 Came up on <span className="font-semibold tabular-nums text-primary">{t.calls} of {detail.calls}</span> calls ({Math.round((t.calls / detail.calls) * 100)}%)
                                 {typeof t.accounts === "number" && typeof detail.accounts === "number" && detail.accounts > 0 ? ` · ${t.accounts} of ${detail.accounts} accounts` : ""}
+                                {typeof t.openDeals === "number" && typeof detail.openDeals === "number" && detail.openDeals > 0 ? ` · on ${t.openDeals} of ${detail.openDeals} open deals (${Math.round((t.openDeals / detail.openDeals) * 100)}%)` : ""}
                               </p>
                             )}
                             <p className="text-[11px] text-secondary">{t.summary}</p>

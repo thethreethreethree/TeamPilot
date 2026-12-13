@@ -33,6 +33,19 @@ describe("ThemeSpotter", () => {
     expect((await screen.findByText(/Came up on/)).textContent).toBe("Came up on 3 of 12 calls (25%) · 2 of 5 accounts");
     expect(screen.getAllByText(/Came up on/)).toHaveLength(1);
   });
+  it("C-CI-52: a theme says how many open deals it came up on, before it is tracked; unknown deals claim nothing", async () => {
+    const counted = { analysis: { status: "done", calls: 12, accounts: 5, openDeals: 8 }, themes: [{ ...ONE.themes[0], calls: 3, accounts: 2, openDeals: 2 }] };
+    vi.stubGlobal("fetch", vi.fn((url: string) => (url.includes("?id=") ? json(counted) : url.includes("/trackers") ? json({ trackers: [] }) : json(LIST))));
+    render(<ThemeSpotter />);
+    fireEvent.click(await screen.findByText("Why do they hesitate?"));
+    expect((await screen.findByText(/Came up on/)).textContent).toBe("Came up on 3 of 12 calls (25%) · 2 of 5 accounts · on 2 of 8 open deals (25%)");
+    cleanup();
+    const unknown = { analysis: { status: "done", calls: 12, accounts: 5, openDeals: null }, themes: [{ ...ONE.themes[0], calls: 3, accounts: 2, openDeals: null }] };
+    vi.stubGlobal("fetch", vi.fn((url: string) => (url.includes("?id=") ? json(unknown) : url.includes("/trackers") ? json({ trackers: [] }) : json(LIST))));
+    render(<ThemeSpotter />);
+    fireEvent.click(await screen.findByText("Why do they hesitate?"));
+    expect((await screen.findByText(/Came up on/)).textContent).not.toContain("open deals");
+  });
   it("a failed tracker read says so in the menu, not an empty list", async () => {
     vi.stubGlobal("fetch", vi.fn((url: string) => (url.includes("/trackers") ? json({}, 500) : json(LIST))));
     render(<ThemeSpotter />);
