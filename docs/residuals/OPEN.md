@@ -748,8 +748,9 @@ what it needs:
 - [ ] 2026-11-27 · engage-e7 · try `GET /api/v1/users` and `/api/v1/stats?days=30` with a real read key (none made
       yet — keys are made by a company admin, not by the agent), then confirm the request appears in Settings → API keys
       → Usage.
-- [ ] 2026-11-27 · engage-e9 · on-demand agents show on a deal's Ask box only (the plan row); an account's Ask box can
-      take the same prop if wanted.
+- [x] 2026-11-27 · engage-e9 · on-demand agents show on a deal's Ask box only (the plan row); an account's Ask box can
+      take the same prop if wanted. — DONE 2026-12-13: the account and contact Ask boxes offer them too; a run reads the
+      same calls as the caller, as on a deal (RemoteAccount.render.test).
 
 ## Filed by the Gong P3 gap audit (2026-11-27)
 

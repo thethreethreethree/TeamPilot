@@ -32,3 +32,27 @@ describe("RemoteAccount", () => {
     expect(await screen.findByText(/doesn.t exist or isn.t one you can open/)).toBeTruthy();
   });
 });
+
+describe("RemoteAccount — on-demand agents (residual engage-e9)", () => {
+  it("the account's Ask box offers the team's on-demand agents and runs one on the account's calls", async () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url.includes("on-demand-agents") && init?.method === "POST") {
+        posts.push(JSON.parse(init.body!));
+        return new Response(JSON.stringify({ answer: "Two risks were raised.", citations: [] }));
+      }
+      if (url.includes("on-demand-agents")) return new Response(JSON.stringify({ agents: [{ id: "g1", name: "Risks raised", instruction: "List every risk." }] }));
+      return new Response(JSON.stringify({
+        account: { id: "a1", name: "Acme" },
+        deals: [],
+        contacts: [],
+        timeline: [{ kind: "call", at: "2026-11-20T10:00:00Z", sessionId: "s1", label: "Discovery", channel: "phone", dealId: null }],
+      }));
+    }));
+    const { fireEvent } = await import("@testing-library/react");
+    render(<RemoteAccount id="a1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Risks raised" }));
+    expect(await screen.findByText(/Two risks were raised/)).toBeTruthy();
+    expect(posts).toEqual([{ run: "g1", sessionIds: ["s1"] }]);
+  });
+});

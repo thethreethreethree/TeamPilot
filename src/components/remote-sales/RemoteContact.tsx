@@ -210,6 +210,7 @@ export function RemoteContact({ id }: { id: string }) {
               title={`Ask about ${c.name}`}
               calls={calls}
               starters={[`What does ${c.name} care about most?`, `What has ${c.name} objected to or worried about?`, `What did we promise ${c.name}, and did we do it?`]}
+              onDemand
             />
           </div>
         )}
