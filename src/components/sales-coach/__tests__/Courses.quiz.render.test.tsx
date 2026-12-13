@@ -77,6 +77,46 @@ describe("CourseManager — quiz", () => {
   });
 });
 
+describe("CourseManager — draft from my material", () => {
+  it("drafts into the editor (nothing saved), says what was left out, and saves through the ordinary path", async () => {
+    const calls: Array<[string, string | undefined, unknown]> = [];
+    vi.stubGlobal("fetch", vi.fn((u: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === "POST") calls.push([u, init.method, JSON.parse(init.body!)]);
+      if (u === "/api/coach/remote/courses/draft") {
+        return ok({ draft: { title: "Discovery", summary: "Open well.", dropped: 2, steps: [
+          { kind: "lesson", title: "Open", body: "Confirm the time first.", from: [1] },
+          { kind: "quiz", title: "Check what you learned", body: "", quiz: { pass: 80, questions: [{ q: "First?", choices: ["Time", "Pitch"] }] }, answers: [0] },
+        ] } });
+      }
+      if (init?.method === "POST") return ok({ id: "k1", version: 1 });
+      if (u === "/api/coach/remote/assignable-reps") return ok({ members: [] });
+      if (u.startsWith("/api/coach/remote/course-assignments")) return ok({ assignments: [] });
+      if (u.startsWith("/api/coach/remote/scenarios")) return ok({ scenarios: [] });
+      if (u.startsWith("/api/coach/remote/library")) return ok({ items: [] });
+      return ok({ available: true, courses: [] });
+    }));
+    render(<CourseManager />);
+    fireEvent.click(await screen.findByRole("button", { name: "Draft from my material" }));
+    const go = () => screen.getByRole("button", { name: "Draft course" }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText("Your material"), { target: { value: "short" } });
+    expect(go().disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Your material"), { target: { value: "Open every call by confirming the time. ".repeat(8) } });
+    fireEvent.change(screen.getByLabelText(/Focus/), { target: { value: "openings" } });
+    fireEvent.click(go());
+    await screen.findByText(/Drafted from your material — 2 items that didn't rest on it were left out\. Read every lesson/);
+    expect(calls).toHaveLength(1); // the draft only — nothing saved yet
+    expect(calls[0]![2]).toMatchObject({ topic: "openings" });
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Discovery");
+    expect((screen.getByLabelText("Lesson 1 text") as HTMLTextAreaElement).value).toBe("Confirm the time first.");
+    expect((screen.getAllByLabelText("Choice 1 is right")[0] as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Save course" }));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]![0]).toBe("/api/coach/remote/courses");
+    expect(calls[1]![2]).toMatchObject({ title: "Discovery", steps: [{ kind: "lesson", body: "Confirm the time first." }, { kind: "quiz", answers: [0] }] });
+    expect(JSON.stringify(calls[1]![2])).not.toContain('"from"');
+  });
+});
+
 describe("AssignedCourses — quiz", () => {
   it("a miss says the score and the wrong question; a pass moves to the next step", async () => {
     let passed = false;

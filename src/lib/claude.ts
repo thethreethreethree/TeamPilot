@@ -812,6 +812,24 @@ export async function aiFieldsCoach(args: { companyId?: string; systemPrompt: st
   });
 }
 
+/**
+ * C-ENAB-22 (AI course builder): a course drafted from a manager's OWN training text, every lesson and question resting
+ * on numbered paragraphs (courseDraft.parseCourseDraft). Day-1 (controlExempt): it drafts a manager's training material
+ * and changes nothing until the manager saves it in the editor — it is not guidance to a rep.
+ */
+export async function courseDraftCoach(args: { companyId?: string; systemPrompt: string; userMessage: string }): Promise<CallResult> {
+  return call({
+    companyId: args.companyId,
+    expectJson: true,
+    maxTokens: 4000,
+    systemPrompt: args.systemPrompt,
+    userContent: args.userMessage,
+    controlExempt: true,
+    engine: "rss_course_draft",
+    sessionId: null,
+  });
+}
+
 export async function dealReviewCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
   return call({
     companyId: args.companyId,

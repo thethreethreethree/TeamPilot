@@ -355,7 +355,7 @@ export function QuizTake({ assignmentId, step, onPassed, onChanged }: { assignme
         {r && r.tries > 0 ? ` · ${r.tries} tr${r.tries === 1 ? "y" : "ies"}, best ${r.best}%${r.passed ? " — passed" : ""}` : ""}
       </p>
       {step.done && !graded ? (
-        <p className="font-semibold text-primary">Passed. You can take it again any time to practise; it stays done.</p>
+        <p className="font-semibold text-primary">Passed. You can take it again any time to practice; it stays done.</p>
       ) : null}
       <ol className="space-y-2">
         {quiz.questions.map((q, qi) => {

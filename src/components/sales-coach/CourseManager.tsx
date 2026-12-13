@@ -113,6 +113,30 @@ export function CourseManager() {
     const t = setTimeout(() => writeDraft({ id: editing.id, title: editing.title, summary: editing.summary, steps: editing.steps, version: editing.version ?? 0 }), 400);
     return () => clearTimeout(t);
   }, [editing]);
+  // AI course builder (C-ENAB-22): the manager's own material in, a draft into the editor out — never saved by itself.
+  const [drafting, setDrafting] = useState<{ source: string; topic: string } | null>(null);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftErr, setDraftErr] = useState<string | null>(null);
+  const draft = async () => {
+    if (!drafting) return;
+    setDraftBusy(true);
+    setDraftErr(null);
+    try {
+      const r = await fetch("/api/coach/remote/courses/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: drafting.source, topic: drafting.topic }) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string; draft?: { title: string; summary: string; steps: Step[]; dropped: number } };
+      if (!r.ok || !j.draft) return setDraftErr(j.error ?? "Couldn't draft a course — try again.");
+      // The draft replaces any unsaved new-course draft in this browser: the manager asked for this one.
+      dropDraft(null);
+      setEditing({ id: null, title: j.draft.title, summary: j.draft.summary, steps: j.draft.steps.map((x) => ({ ...x, scenarioId: null })), version: 0 });
+      setRestored(false);
+      setDrafting(null);
+      setMsg(`Drafted from your material${j.draft.dropped ? ` — ${j.draft.dropped} item${j.draft.dropped === 1 ? "" : "s"} that didn't rest on it ${j.draft.dropped === 1 ? "was" : "were"} left out` : ""}. Read every lesson and check the quiz's marked answers, then save.`);
+    } catch {
+      setDraftErr("Couldn't reach the server.");
+    } finally {
+      setDraftBusy(false);
+    }
+  };
   const [assignFor, setAssignFor] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [due, setDue] = useState("");
@@ -211,11 +235,36 @@ export function CourseManager() {
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-1.5 text-sm font-semibold text-primary"><BookOpen className="h-4 w-4 text-brand" aria-hidden /> Courses</h2>
           {!editing && (
-            <button type="button" onClick={() => openEditor({ id: null, title: "", summary: "", steps: [blank()], version: 0 })} className="rounded-lg border border-default px-2 py-1 text-xs text-secondary hover:text-primary">
-              New course
-            </button>
+            <span className="flex gap-2">
+              <button type="button" onClick={() => { setDrafting(drafting ? null : { source: "", topic: "" }); setDraftErr(null); }} aria-expanded={!!drafting} className="rounded-lg border border-default px-2 py-1 text-xs text-secondary hover:text-primary">
+                Draft from my material
+              </button>
+              <button type="button" onClick={() => openEditor({ id: null, title: "", summary: "", steps: [blank()], version: 0 })} className="rounded-lg border border-default px-2 py-1 text-xs text-secondary hover:text-primary">
+                New course
+              </button>
+            </span>
           )}
         </div>
+        {drafting && !editing && (
+          <div className="space-y-2 rounded-xl border border-default p-3" aria-label="Draft a course from your material">
+            <p className="text-[11px] text-secondary">
+              Paste your own training material — a playbook section, a talk track, notes. The AI drafts lessons and a quiz from it, using only what you pasted, and opens them in the editor. Nothing is saved until you save it.
+            </p>
+            <label className="block text-[11px] text-muted">Focus (optional)<input value={drafting.topic} maxLength={200} onChange={(e) => setDrafting({ ...drafting, topic: e.target.value })} placeholder="e.g. handling price objections" className={input} /></label>
+            <label className="block text-[11px] text-muted">
+              Your material
+              <textarea value={drafting.source} maxLength={20000} rows={8} onChange={(e) => setDrafting({ ...drafting, source: e.target.value })} className={input} />
+            </label>
+            <p className="text-[11px] text-muted">{drafting.source.trim().length.toLocaleString("en-US")} of 20,000 characters{drafting.source.trim().length < 200 ? " — at least 200 needed" : ""}. Don&apos;t paste customer details or call transcripts: a course is kept as training text.</p>
+            {draftErr && <p role="alert" className="text-xs text-secondary">{draftErr}</p>}
+            <div className="flex gap-2">
+              <button type="button" disabled={draftBusy || drafting.source.trim().length < 200} onClick={() => void draft()} className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-60">
+                {draftBusy ? "Drafting…" : "Draft course"}
+              </button>
+              <button type="button" onClick={() => setDrafting(null)} className="rounded-lg px-2 py-1 text-xs text-muted">Cancel</button>
+            </div>
+          </div>
+        )}
         {msg && <p role="status" className="text-xs text-secondary">{msg}</p>}
         {editing && (
           <div className="space-y-2 rounded-xl border border-default p-3" aria-label={editing.id ? "Edit course" : "New course"}>
