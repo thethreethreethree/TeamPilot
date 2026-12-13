@@ -830,6 +830,24 @@ export async function courseDraftCoach(args: { companyId?: string; systemPrompt:
   });
 }
 
+/**
+ * C-AI-18 (natural-language agent creation): a manager's plain description turned into one agent's trigger and actions
+ * (engage/agentDraft.parseAgentDraft checks it against the agents route's own schema). Day-1 (controlExempt): it fills
+ * the manager's agent editor and changes nothing until they save — it is not guidance to a rep.
+ */
+export async function agentDraftCoach(args: { companyId?: string; systemPrompt: string; userMessage: string }): Promise<CallResult> {
+  return call({
+    companyId: args.companyId,
+    expectJson: true,
+    maxTokens: 800,
+    systemPrompt: args.systemPrompt,
+    userContent: args.userMessage,
+    controlExempt: true,
+    engine: "rss_agent_draft",
+    sessionId: null,
+  });
+}
+
 export async function dealReviewCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
   return call({
     companyId: args.companyId,

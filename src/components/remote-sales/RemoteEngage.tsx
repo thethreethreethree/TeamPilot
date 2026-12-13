@@ -707,6 +707,26 @@ function Agents() {
   const [editing, setEditing] = useState(false);
   const [start, setStart] = useState<AgentTemplate | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // C-AI-18: describe an agent in plain words; the AI's proposal only fills the editor — nothing is saved until Save.
+  const [describe, setDescribe] = useState("");
+  const [drafting, setDrafting] = useState(false);
+  const draftAgent = async () => {
+    setDrafting(true);
+    setMsg(null);
+    try {
+      const r = await fetch("/api/coach/remote/agents/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ description: describe }) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string; draft?: { name: string; trigger: AgentTemplate["trigger"]; actions: AgentTemplate["actions"]; dropped: number } };
+      if (!r.ok || !j.draft) return setMsg(j.error ?? "Couldn't draft that agent — try again.");
+      setStart({ key: `draft-${Date.now()}`, name: j.draft.name, why: describe, trigger: j.draft.trigger, actions: j.draft.actions });
+      setEditing(true);
+      setDescribe("");
+      setMsg(`Drafted from what you wrote${j.draft.dropped ? ` — ${j.draft.dropped} step${j.draft.dropped === 1 ? "" : "s"} it couldn't make valid ${j.draft.dropped === 1 ? "was" : "were"} left out` : ""}. Check when it runs and each action, then save.`);
+    } catch {
+      setMsg("Couldn't reach the server.");
+    } finally {
+      setDrafting(false);
+    }
+  };
   const load = useCallback(async () => {
     setFailed(false);
     try {
@@ -744,6 +764,13 @@ function Agents() {
             {AGENT_TEMPLATES.map((t) => (
               <button key={t.key} type="button" title={t.why} onClick={() => { setStart(t); setEditing(true); }} className="rounded-full border border-default px-2 py-0.5 hover:border-brand hover:text-primary">{t.name}</button>
             ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input value={describe} maxLength={1000} onChange={(e) => setDescribe(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter" && describe.trim().length >= 10 && !drafting) void draftAgent(); }}
+              aria-label="Describe an agent" placeholder="Or describe it: “when a deal over 10,000 reaches Proposal, write the brief and tell me”" className={`${field} min-w-0 flex-1`} />
+            <button type="button" disabled={drafting || describe.trim().length < 10} onClick={() => void draftAgent()} className="rounded-lg border border-default px-2.5 py-1 font-semibold text-secondary hover:text-primary disabled:opacity-50">
+              {drafting ? "Drafting…" : "Draft it"}
+            </button>
           </div>
         </div>
       )}
@@ -858,7 +885,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   const startNotify = has("notify") as Extract<AgentAction, { kind: "notify" }> | undefined;
   const [when, setWhen] = useState<"stage" | "tracker" | "close" | "quiet" | "prep" | "call" | "contact" | "field" | "outcome">(t?.kind === "call_outcome" ? "outcome" : t?.kind === "contact_added" ? "contact" : t?.kind === "field_changed" ? "field" : t?.kind === "call_linked" ? "call" : t?.kind === "close_date_near" ? "close" : t?.kind === "deal_gone_quiet" ? "quiet" : t?.kind === "next_call_tomorrow" ? "prep" : t?.kind === "tracker_heard" ? "tracker" : "stage");
   const [closeDays, setCloseDays] = useState(t?.kind === "close_date_near" ? t.days : 7);
-  const [trackerId, setTrackerId] = useState("");
+  const [trackerId, setTrackerId] = useState(t?.kind === "tracker_heard" ? t.tracker_id : "");
   const [contactRole, setContactRole] = useState<"" | ContactRole>(t?.kind === "contact_added" ? (t.role ?? "") : "");
   const [fieldName, setFieldName] = useState<"amount" | "close_date">(t?.kind === "field_changed" ? t.field : "amount");
   // 0472 (C-ENG-04): the outcomes a "call ends with an outcome" agent runs on.
