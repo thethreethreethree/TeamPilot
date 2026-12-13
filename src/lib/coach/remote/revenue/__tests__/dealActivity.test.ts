@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { bucketActivity, emptyWeeks, weekOf, weekWords } from "../dealActivity";
+import { bucketActivity, emptyWeeks, heatScale, recentTouches, weekOf, weekWords } from "../dealActivity";
 
 /** C-DEAL-06: per-week counts. Pinned: week 0 is the last 7 days; the future and the window's far side don't count;
  *  emails and messages share a slot; only asked-for deals appear; a deal with nothing is absent (the board fills it). */
@@ -32,5 +32,21 @@ describe("dealActivity", () => {
   it("says each week in words", () => {
     expect(weekWords({ calls: 1, emails: 2, meetings: 0 }, 0)).toBe("This week: 1 call, 2 emails or messages");
     expect(weekWords(emptyWeeks()[3]!, 3)).toBe("3 weeks ago: nothing");
+  });
+});
+
+describe("heat (C-DEAL-65)", () => {
+  it("recent touches count the last 4 weeks only; nothing loaded is 0", () => {
+    const a = emptyWeeks();
+    a[0]!.calls = 2; a[3]!.emails = 1; a[4]!.meetings = 5;
+    expect(recentTouches(a)).toBe(3);
+    expect(recentTouches(undefined)).toBe(0);
+  });
+  it("levels are relative: nothing is 0, the top quarter above the middle is 3, equals share a level", () => {
+    const h = heatScale([0, 1, 2, 3, 9]);
+    expect([0, 1, 2, 3, 9].map(h)).toEqual([0, 1, 1, 2, 3]);
+    const same = heatScale([4, 4, 4, 4]);
+    expect(same(4)).toBe(1);
+    expect(heatScale([])(5)).toBe(1);
   });
 });

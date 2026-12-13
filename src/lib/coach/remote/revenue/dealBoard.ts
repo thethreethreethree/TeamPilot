@@ -2,6 +2,7 @@ import type { DealType } from "./dealType";
 import { dealRisk, DEFAULT_RISK_LIMITS, lastContactAt, type RiskLevel, type RiskLimits } from "../dealRisk";
 import { shownCategory, type CategoryDef, type DealCategory } from "./dealCategory";
 import { aiFieldMatches, type BoardCell } from "./aiFields";
+import { recentTouches } from "./dealActivity";
 
 /**
  * The deal board (revenue Phase 2; Gong F20.1: filters segment, tabs group with roll-ups, columns show fields, activity,
@@ -101,9 +102,9 @@ export type BoardFilters = {
  * Gap C-DEAL-03 (Gong's board sort: amount, close date, engagement, to-dos). "Last contact" is EloState's engagement
  * signal — the latest call or customer reply (dealRisk's lastContactAt, consumed) — and is named as what it is.
  */
-export const BOARD_SORTS = ["amount", "close", "lastContact", "todo"] as const;
+export const BOARD_SORTS = ["amount", "close", "lastContact", "todo", "active"] as const;
 export type BoardSort = (typeof BOARD_SORTS)[number];
-export const SORT_WORDS: Record<BoardSort, string> = { amount: "Biggest amount", close: "Closing soonest", lastContact: "Most recent contact", todo: "Next to-do due" };
+export const SORT_WORDS: Record<BoardSort, string> = { amount: "Biggest amount", close: "Closing soonest", lastContact: "Most recent contact", todo: "Next to-do due", active: "Most active (4 weeks)" };
 
 /**
  * The deals in the chosen order; a copy, the input untouched. A deal without the value sorts last (unknown is never read
@@ -115,8 +116,10 @@ export function sortDeals<T extends BoardDeal>(deals: T[], sort: BoardSort | und
     sort === "amount" ? d.amount
     : sort === "close" ? d.closeDate ?? null
     : sort === "lastContact" ? (() => { const at = lastContactAt(d); return at ? Date.parse(at) : null; })()
+    // C-DEAL-65: touches in the last 4 weeks; not loaded is unknown (last), never "nothing happened".
+    : sort === "active" ? (d.activity ? recentTouches(d.activity) : null)
     : d.nextTodo ? d.nextTodo.due ?? "9999-12-31" : null;
-  const desc = sort === "amount" || sort === "lastContact";
+  const desc = sort === "amount" || sort === "lastContact" || sort === "active";
   return deals
     .map((d, i) => ({ d, i, k: key(d) }))
     .sort((a, b) => {

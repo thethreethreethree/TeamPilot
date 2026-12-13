@@ -51,3 +51,29 @@ export function weekWords(w: WeekCounts, index: number): string {
   ].filter(Boolean);
   return `${when}: ${parts.length ? parts.join(", ") : "nothing"}`;
 }
+
+/**
+ * C-DEAL-65 (Gong's "heat map showing me the most active deals"). A deal's heat is what happened on it in the last
+ * HEAT_WEEKS weeks — calls, emails or messages, meetings, each one touch — the recent end of the dots it already shows.
+ * Pure.
+ */
+export const HEAT_WEEKS = 4;
+export function recentTouches(a: DealActivity | undefined | null): number {
+  if (!a) return 0;
+  return a.slice(0, HEAT_WEEKS).reduce((n, w) => n + w.calls + w.emails + w.meetings, 0);
+}
+
+/**
+ * Heat levels relative to the deals being looked at, so the board reads as a heat map whatever its volume. Among deals
+ * with any activity in HEAT_WEEKS weeks: 3 = in the top quarter AND above the (lower) middle (needs 4 to compare),
+ * 2 = above the middle, 1 = the rest; 0 = nothing. Equal deals share a level — when all are alike, none is "hotter".
+ * Returns a function from a deal's touches to its level. Pure.
+ */
+export function heatScale(touches: number[]): (n: number) => 0 | 1 | 2 | 3 {
+  const live = touches.filter((n) => n > 0).sort((a, b) => a - b);
+  const mid = live.length ? live[Math.floor((live.length - 1) / 2)]! : Infinity;
+  const top = live.length >= 4 ? live[Math.floor(live.length * 0.75)]! : Infinity;
+  return (n) => (n <= 0 ? 0 : n > mid && n >= top ? 3 : n > mid ? 2 : 1);
+}
+
+export const HEAT_WORDS = ["Nothing in 4 weeks", "Some activity", "Busier than most", "Among the most active"] as const;

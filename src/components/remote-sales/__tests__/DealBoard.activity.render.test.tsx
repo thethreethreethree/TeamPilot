@@ -24,6 +24,15 @@ describe("DealBoard activity", () => {
     expect(imgs[0]!.getAttribute("aria-label")).toMatch(/^This week: 2 calls, 1 email or message; Last week: nothing/);
     expect(imgs[1]!.getAttribute("aria-label")).toMatch(/^This week: nothing; Last week: nothing/);
   });
+  it("C-DEAL-65: each deal carries its 4-week touches, the busier one marked hotter", async () => {
+    stub({ weeks: 8, activity: { a: weeks({ calls: 2, emails: 1 }), b: weeks({ emails: 1 }) } });
+    render(<DealBoard {...props} />);
+    await screen.findByRole("columnheader", { name: "Activity" });
+    const a = await screen.findByTitle(/3 touches in the last 4 weeks/);
+    const b = screen.getByTitle(/1 touch in the last 4 weeks/);
+    expect(a.textContent).toBe("3");
+    expect(Number(a.getAttribute("data-heat"))).toBeGreaterThan(Number(b.getAttribute("data-heat")));
+  });
   it("a failed read says so; no column", async () => {
     stub({ error: "x" }, 500);
     render(<DealBoard {...props} />);

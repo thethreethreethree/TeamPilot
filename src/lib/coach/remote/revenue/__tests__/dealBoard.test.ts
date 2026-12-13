@@ -108,6 +108,11 @@ describe("sortDeals (C-DEAL-03)", () => {
   it("closing soonest first; no close date last", () => expect(ids(sortDeals(deals, "close"))).toEqual(["c", "e", "a", "b"]));
   it("most recent contact first, a reply counting as contact; never contacted last, in list order", () => expect(ids(sortDeals(deals, "lastContact"))).toEqual(["c", "a", "b", "e"]));
   it("next to-do due first; a to-do with no date after dated ones; no to-do last", () => expect(ids(sortDeals(deals, "todo"))).toEqual(["e", "a", "c", "b"]));
+  it("C-DEAL-65: most active in 4 weeks first; activity not loaded sorts last, never as nothing", () => {
+    const w = (n: number) => [{ calls: n, emails: 0, meetings: 0 }, ...Array.from({ length: 7 }, () => ({ calls: 0, emails: 0, meetings: 0 }))];
+    const xs = [d("q", { activity: w(0) }), d("u", {}), d("h", { activity: w(5) }), d("m", { activity: w(2) })];
+    expect(ids(sortDeals(xs as never, "active"))).toEqual(["h", "m", "q", "u"]);
+  });
   it("no sort is the list order, and the input is never reordered", () => {
     expect(sortDeals(deals, undefined)).toBe(deals);
     sortDeals(deals, "amount");

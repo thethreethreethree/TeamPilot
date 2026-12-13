@@ -1,7 +1,7 @@
 "use client";
 
 import { DEAL_TYPES, DEAL_TYPE_WORD } from "@/lib/coach/remote/revenue/dealType";
-import { emptyWeeks, weekWords, type DealActivity } from "@/lib/coach/remote/revenue/dealActivity";
+import { emptyWeeks, heatScale, HEAT_WEEKS, HEAT_WORDS, recentTouches, weekWords, type DealActivity } from "@/lib/coach/remote/revenue/dealActivity";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, BookOpen, Bookmark, Plus, Settings2, Sparkles, Trash2, X } from "lucide-react";
@@ -179,6 +179,8 @@ export function DealBoard({
   const risk0 = useRiskLimits();
   // C-DEAL-03: sorted once here; grouping keeps this order inside each stage.
   const shown = useMemo(() => sortDeals(filterDeals(withCells, f, today, risk0.limits, categories), f.sort), [withCells, f, today, risk0.limits, categories]);
+  // C-DEAL-65: each deal's heat against the deals on the board now — the board reads as a heat map of the most active.
+  const heatOf = useMemo(() => heatScale(activity ? shown.map((d) => recentTouches(d.activity)) : []), [shown, activity]);
   const catOf = (d: BoardDeal) => shownCategory(categories, d.forecastCategory ? { category: d.forecastCategory, label: d.forecastLabel } : null);
   const withPlaybook = deals.some((d) => d.playbook?.length);
   // 0476 (C-DEAL-13): the Type column once some deal has a type (or the filter asks for one).
@@ -493,6 +495,12 @@ export function DealBoard({
                                 return <span key={i} title={weekWords(w, i)} className="inline-flex h-2.5 w-2.5 items-center justify-center"><span className={`rounded-full ${size} ${tone}`} /></span>;
                               })}
                             </span>
+                            {(() => {
+                              const n = recentTouches(d.activity);
+                              const lvl = heatOf(n);
+                              const tone = ["text-muted", "bg-base text-secondary", "bg-orange-500/15 text-orange-700 dark:text-orange-300", "bg-red-500/15 text-red-700 dark:text-red-300"][lvl];
+                              return <span data-heat={lvl} title={`${HEAT_WORDS[lvl]}: ${n} touch${n === 1 ? "" : "es"} in the last ${HEAT_WEEKS} weeks`} className={`ml-1.5 inline-block min-w-[1.25rem] rounded px-1 text-center text-[10px] font-semibold tabular-nums ${tone}`}>{n}</span>;
+                            })()}
                           </td>
                         )}
                         {on("contacts") && <td className="px-3 py-2 text-right tabular-nums text-secondary">{d.contacts ?? 0}</td>}
