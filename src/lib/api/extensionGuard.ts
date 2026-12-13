@@ -49,6 +49,7 @@ export async function guardExtensionRequest<T>(
     id: `care-ext-${opts.tool}:${gate.user.userId}`,
     windowMs: 60_000,
     max: opts.perUserMax,
+    perCaller: true, // keyed by the user alone, so a new IP is not a fresh allowance
   });
   if (limited) return { ok: false, response: limited };
 

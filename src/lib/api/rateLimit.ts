@@ -52,11 +52,13 @@ function clientKey(req: NextRequest): string {
 
 export function rateLimit(
   req: NextRequest,
-  args: { id: string; windowMs: number; max: number }
+  // perCaller: the id already names an authenticated caller (a user id), so the bucket is that caller's alone and
+  // does not reset when their IP changes (review 2026-12-14: the per-user extension limit was user + IP).
+  args: { id: string; windowMs: number; max: number; perCaller?: boolean }
 ): NextResponse | null {
   const now = Date.now();
   maybeGc(now);
-  const key = `${args.id}:${clientKey(req)}`;
+  const key = args.perCaller ? `${args.id}:caller` : `${args.id}:${clientKey(req)}`;
   const arr = buckets.get(key) ?? [];
   const cutoff = now - args.windowMs;
   const inWindow = arr.filter((t) => t > cutoff);

@@ -87,4 +87,19 @@ describe("rateLimit", () => {
     vi.setSystemTime(new Date(2_000_000_000_000 + 10_001)); // past the window
     expect(rateLimit(req, { id, windowMs: 10_000, max: 1 })).toBeNull(); // freed
   });
+
+  it("perCaller: one bucket per caller id, whatever the IP (2026-12-14)", () => {
+    const id = freshId();
+    expect(rateLimit(reqFrom("10.0.0.1"), { id, windowMs: 60_000, max: 2, perCaller: true })).toBeNull();
+    expect(rateLimit(reqFrom("10.0.0.2"), { id, windowMs: 60_000, max: 2, perCaller: true })).toBeNull();
+    const blocked = rateLimit(reqFrom("10.0.0.3"), { id, windowMs: 60_000, max: 2, perCaller: true });
+    expect(blocked?.status).toBe(429);
+  });
+
+  it("without perCaller a new IP is still its own bucket", () => {
+    const id = freshId();
+    expect(rateLimit(reqFrom("10.0.0.1"), { id, windowMs: 60_000, max: 1 })).toBeNull();
+    expect(rateLimit(reqFrom("10.0.0.2"), { id, windowMs: 60_000, max: 1 })).toBeNull();
+  });
 });
+
