@@ -1,5 +1,6 @@
 "use client";
 
+import { ChurnReasons } from "./ChurnReasons";
 import { isChurnRisk } from "@/lib/coach/remote/revenue/churnRisk";
 import type { HealthVerdict } from "@/lib/coach/remote/revenue/accountBrief";
 import { useCallback, useEffect, useState } from "react";
@@ -182,6 +183,8 @@ export function RemoteAccounts() {
         </div>
       ) : (
         <>
+        {/* C-CS-11: why customers churned, from their last account brief before it. Hidden until one has. */}
+        <ChurnReasons />
         {/* Near matches are a suggestion for a person, never merged automatically (revenue plan: "Acme" and "Acme Inc"
             can be two companies). Moving a deal to the other account is done from the deal. */}
         {nearMatches(rows ?? []).length > 0 && (
