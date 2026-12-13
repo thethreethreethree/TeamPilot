@@ -1,6 +1,7 @@
 "use client";
 
 import type { Attendance } from "@/lib/coach/remote/revenue/dealAttendance";
+import { buyingCommittee } from "@/lib/coach/remote/revenue/buyingCommittee";
 import { OffDealFlows } from "./OffDealFlows";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -143,6 +144,7 @@ export function DealAccountContacts({
       <div>
         <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">Contacts</p>
         {contacts.length === 0 && <p className="text-xs text-secondary">No one on this deal yet.</p>}
+        {contacts.length > 0 && <CommitteeStrip contacts={contacts} attendance={attendance} />}
         <ul className="space-y-1">
           {contacts.map((c) => (
             <li key={c.id} className="flex flex-wrap items-center gap-2 text-xs">
@@ -412,5 +414,31 @@ function CallMarks({ name, a }: { name: string; a: Attendance }) {
         {a.last ? ` · last ${day(a.last)}` : ""}
       </span>
     </span>
+  );
+}
+
+/**
+ * The buying committee at a glance (gap C-DEAL-47): which roles the deal has, how many people were on a call lately, and
+ * a warning when every call so far has been with one person. Green where covered; amber where missing.
+ */
+function CommitteeStrip({ contacts, attendance }: { contacts: DealContact[]; attendance?: Record<string, Attendance> | null }) {
+  const c = buyingCommittee(contacts, attendance, new Date().toLocaleDateString("en-CA"));
+  const chip = (ok: boolean, label: string) => (
+    <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${ok ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-400" : "border-amber-500/40 text-amber-700 dark:text-amber-300"}`}>
+      {ok ? "✓" : "No"} {label}
+    </span>
+  );
+  return (
+    <div className="mb-2 space-y-1" aria-label="Buying committee">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {chip(c.decisionMaker, "decision maker")}
+        {chip(c.champion, "champion")}
+        {chip(c.senior, "senior leader")}
+        {c.engaged !== null && <span className="text-[10px] text-muted">{c.engaged} of {c.people} on a call in the last 30 days</span>}
+      </div>
+      {c.singleThreaded && (
+        <p className="text-[11px] text-amber-700 dark:text-amber-300">Single-threaded: every call so far has been with one person. Bring someone else in before it slips.</p>
+      )}
+    </div>
   );
 }

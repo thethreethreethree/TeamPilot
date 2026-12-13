@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { DealAccountContacts } from "../DealAccountContacts";
 
 /**
@@ -74,5 +74,26 @@ describe("C-DEAL-73: who was on the deal's calls", () => {
     unmount();
     render(<DealAccountContacts dealId="d1" account={null} contacts={[C]} busy={false} post={vi.fn()} reload={vi.fn()} attendance={null} />);
     expect(screen.getByText(/Couldn.t check who was on this deal.s calls/)).toBeTruthy();
+  });
+});
+
+// C-DEAL-47: the buying committee at a glance.
+describe("buying committee strip", () => {
+  const mk = (id: string, role: string, rank: string) => ({ id, name: id.toUpperCase(), title: null, rank, role });
+  const att = (on: number, of: number, last: string | null) => ({ on, of, last, marks: [] });
+  it("shows covered roles in green and missing ones in amber, and how many were on a call lately", () => {
+    const recent = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    render(<DealAccountContacts dealId="d1" account={null} contacts={[mk("a", "champion", "manager"), mk("b", "user", "unknown")]} busy={false} post={vi.fn()} reload={vi.fn()}
+      attendance={{ a: att(1, 2, recent), b: att(1, 2, recent) }} />);
+    const strip = screen.getByLabelText("Buying committee");
+    expect(within(strip).getByText(/champion/).className).toContain("emerald");
+    expect(within(strip).getByText(/decision maker/).className).toContain("amber");
+    expect(within(strip).getByText("2 of 2 on a call in the last 30 days")).toBeTruthy();
+    expect(screen.queryByText(/Single-threaded/)).toBeNull();
+  });
+  it("warns when every call has been with one person", () => {
+    render(<DealAccountContacts dealId="d1" account={null} contacts={[mk("a", "champion", "vp"), mk("b", "user", "unknown")]} busy={false} post={vi.fn()} reload={vi.fn()}
+      attendance={{ a: att(3, 3, new Date().toISOString()), b: att(0, 3, null) }} />);
+    expect(screen.getByText(/Single-threaded/)).toBeTruthy();
   });
 });
