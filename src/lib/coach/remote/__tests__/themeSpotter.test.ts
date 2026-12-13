@@ -11,7 +11,11 @@ const ans = (themes: unknown) => JSON.stringify({ themes });
 describe("parseThemes", () => {
   it("keeps a theme with its cited lines and sub-themes", () => {
     const t = parseThemes(ans([{ title: "Price", summary: "Customers find it costly.", quotes: [{ call: 1, seq: 4 }], subthemes: [{ title: "Cheaper elsewhere", quotes: [{ call: 1, seq: 9 }] }] }]), CALLS)!;
-    expect(t).toEqual([{ title: "Price", summary: "Customers find it costly.", quotes: [{ call: 1, seq: 4 }], subthemes: [{ title: "Cheaper elsewhere", quotes: [{ call: 1, seq: 9 }] }] }]);
+    expect(t).toEqual([{ title: "Price", summary: "Customers find it costly.", quotes: [{ call: 1, seq: 4 }], subthemes: [{ title: "Cheaper elsewhere", quotes: [{ call: 1, seq: 9 }] }], calls: [1] }]);
+  });
+  it("C-CS-03: keeps every call the theme came up on that was in the excerpt, once, plus the quoted calls", () => {
+    const t = parseThemes(ans([{ title: "Price", summary: "s", calls: [2, 2, 99, "1", 1.5], quotes: [{ call: 1, seq: 4 }] }]), CALLS)!;
+    expect(t[0]!.calls).toEqual([1, 2]);
   });
   it("drops a cited line that wasn't shown, a repeat, and a theme left with no evidence", () => {
     const t = parseThemes(

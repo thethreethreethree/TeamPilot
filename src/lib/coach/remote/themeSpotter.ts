@@ -17,19 +17,22 @@ export const MAX_QUOTES = 6;
 
 export type CallLines = { ref: number; lines: Array<{ seq: number; text: string }> };
 export type QuoteRef = { call: number; seq: number };
-export type Theme = { title: string; summary: string; quotes: QuoteRef[]; subthemes: Array<{ title: string; quotes: QuoteRef[] }> };
+/** `calls` (C-CS-03, 2026-12-13): every call number where customers raised the theme — how common it is, not only the
+ *  quoted few. Absent on analyses read before then (no count is shown for them). */
+export type Theme = { title: string; summary: string; quotes: QuoteRef[]; subthemes: Array<{ title: string; quotes: QuoteRef[] }>; calls?: number[] };
 
 export const THEME_SYSTEM = `You read what CUSTOMERS said on a set of sales calls and answer the manager's question by grouping it into themes.
 
 Rules:
 - Use only what the customers said in the excerpts. If the calls don't answer the question, return an empty list.
 - At most ${MAX_THEMES} themes, most common first. Each theme: a short title (under 60 characters), a one- or two-sentence
-  summary of what customers said, up to ${MAX_SUBTHEMES} sub-themes (short titles), and up to ${MAX_QUOTES} supporting lines.
+  summary of what customers said, up to ${MAX_SUBTHEMES} sub-themes (short titles), up to ${MAX_QUOTES} supporting lines, and
+  "calls": the number of EVERY call where a customer raised this theme (not only the quoted ones).
 - A supporting line is given as its call number and line number exactly as shown, e.g. {"call":3,"seq":41}. Never copy the words.
 - Titles and summaries never name a person, a company, a place or a number from a call, and never quote.
 
 Answer with JSON only:
-{"themes":[{"title":"...","summary":"...","quotes":[{"call":1,"seq":12}],"subthemes":[{"title":"...","quotes":[{"call":2,"seq":7}]}]}]}`;
+{"themes":[{"title":"...","summary":"...","calls":[1,2,5],"quotes":[{"call":1,"seq":12}],"subthemes":[{"title":"...","quotes":[{"call":2,"seq":7}]}]}]}`;
 
 /** The calls as the model sees them: numbered, customer lines only, each with its seq. */
 export function themePrompt(question: string, calls: CallLines[]): string {
@@ -60,6 +63,7 @@ export function parseThemes(text: string, calls: CallLines[]): Theme[] | null {
   const list = (j as { themes?: unknown })?.themes;
   if (!Array.isArray(list)) return null;
   const known = new Set(calls.flatMap((c) => c.lines.slice(0, MAX_LINES_PER_CALL).map((l) => `${c.ref}|${l.seq}`)));
+  const refsKnown = new Set(calls.map((c) => c.ref));
   const refs = (v: unknown): QuoteRef[] => {
     if (!Array.isArray(v)) return [];
     const seen = new Set<string>();
@@ -77,7 +81,7 @@ export function parseThemes(text: string, calls: CallLines[]): Theme[] | null {
   };
   const out: Theme[] = [];
   for (const t of list) {
-    const x = t as { title?: unknown; summary?: unknown; quotes?: unknown; subthemes?: unknown };
+    const x = t as { title?: unknown; summary?: unknown; quotes?: unknown; subthemes?: unknown; calls?: unknown };
     const title = cleanText(x.title, 80);
     const summary = cleanText(x.summary, 400);
     if (!title || !summary) continue;
@@ -87,7 +91,10 @@ export function parseThemes(text: string, calls: CallLines[]): Theme[] | null {
       .slice(0, MAX_SUBTHEMES);
     const quotes = refs(x.quotes);
     if (!quotes.length && !subthemes.some((s) => s.quotes.length)) continue; // a theme with no evidence isn't shown
-    out.push({ title, summary, quotes, subthemes });
+    // The calls it came up on: only call numbers that were in the excerpt, each once, and every call a quote is from.
+    const named = (Array.isArray(x.calls) ? x.calls : []).filter((n): n is number => Number.isInteger(n) && refsKnown.has(n as number));
+    const calls = [...new Set([...named, ...quotes.map((q) => q.call), ...subthemes.flatMap((st) => st.quotes.map((q) => q.call))])].sort((a, b) => a - b);
+    out.push({ title, summary, quotes, subthemes, calls });
     if (out.length >= MAX_THEMES) break;
   }
   return out;

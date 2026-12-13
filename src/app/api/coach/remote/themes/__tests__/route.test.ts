@@ -20,6 +20,8 @@ const st = vi.hoisted(() => ({
   result: null as null | Record<string, unknown>,
   openable: [] as string[],
   quoteLines: [] as Array<{ session_id: string; seq: number; text: string }>,
+  pcalls: { data: [] as unknown[] | null, error: null as null | { message: string } },
+  prospects: [] as Array<{ id: string; account_id: string | null }>,
 }));
 const caller = {
   from: (table: string) => {
@@ -31,6 +33,8 @@ const caller = {
     b.then = (res: (v: unknown) => unknown) => {
       if (table === "theme_analyses") return res({ count: st.monthCount, data: [], error: null });
       if (table === "coaching_sessions") return res({ data: (st.analysis ? st.openable : st.calls).map((id) => ({ id, client_label: "Acme" })), error: null });
+      if (table === "remote_prospect_calls") return res(st.pcalls);
+      if (table === "remote_prospects_current") return res({ data: st.prospects, error: null });
       if (table === "coaching_transcript_segments_current")
         return res({ data: st.analysis ? st.quoteLines.filter((l) => l.session_id === f.session_id) : st.lines[String(f.session_id)] ?? [], error: null });
       return res({ data: [], error: null });
@@ -122,6 +126,22 @@ describe("GET /api/coach/remote/themes?id= (review 2026-12-02)", () => {
     st.quoteLines = [{ session_id: "s1", seq: 4, text: "too expensive" }, { session_id: "s2", seq: 3, text: "my partner decides" }];
     const j = await (await getOne()).json();
     expect(j.themes[0].quotes.map((q: { text: string }) => q.text)).toEqual(["too expensive", "my partner decides"]);
+  });
+  it("C-CS-03: each theme says how many of the calls and their accounts it came up on; an older analysis has no count", async () => {
+    st.analysis = { id: ID, question: "Why?", days: 30, call_ids: ["s1", "s2", "s3", "s4"], created_at: new Date().toISOString() };
+    st.result = { status: "done", themes: [{ ...THEMES[0], calls: [1, 2, 3, 9] }, { title: "Old", summary: "s", quotes: [{ call: 4, seq: 1 }], subthemes: [] }] };
+    st.openable = ["s1", "s2", "s3", "s4"];
+    st.pcalls = { data: [{ session_id: "s1", prospect_id: "d1" }, { session_id: "s2", prospect_id: "d2" }, { session_id: "s3", prospect_id: "d1" }, { session_id: "s4", prospect_id: "d3" }], error: null };
+    st.prospects = [{ id: "d1", account_id: "a1" }, { id: "d2", account_id: "a2" }, { id: "d3", account_id: "a3" }];
+    const j = await (await getOne()).json();
+    expect(j.analysis.accounts).toBe(3);
+    expect(j.themes[0]).toMatchObject({ calls: 3, accounts: 2 });
+    expect(j.themes[1]).toMatchObject({ calls: null, accounts: null });
+    st.pcalls = { data: null, error: { message: "boom" } };
+    const k = await (await getOne()).json();
+    expect(k.analysis.accounts).toBeNull();
+    expect(k.themes[0]).toMatchObject({ calls: 3, accounts: null });
+    st.pcalls = { data: [], error: null };
   });
   it("a run with no result after 10 minutes shows as not finished, not 'running' forever", async () => {
     st.analysis = { id: ID, question: "Why?", days: 30, call_ids: ["s1"], created_at: new Date(Date.now() - 11 * 60_000).toISOString() };

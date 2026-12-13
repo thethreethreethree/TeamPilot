@@ -25,6 +25,14 @@ describe("ThemeSpotter", () => {
     expect(screen.getByText("Cheaper elsewhere")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Acme" }).getAttribute("href")).toBe("/dashboard/remote-sales/calls/s1");
   });
+  it("C-CS-03: a theme says how many calls and accounts it came up on; with no count, nothing is claimed", async () => {
+    const counted = { analysis: { status: "done", calls: 12, accounts: 5 }, themes: [{ ...ONE.themes[0], calls: 3, accounts: 2 }, { title: "Timing", summary: "Not now.", quotes: [], subthemes: [], calls: null, accounts: null }] };
+    vi.stubGlobal("fetch", vi.fn((url: string) => (url.includes("?id=") ? json(counted) : url.includes("/trackers") ? json({ trackers: [] }) : json(LIST))));
+    render(<ThemeSpotter />);
+    fireEvent.click(await screen.findByText("Why do they hesitate?"));
+    expect((await screen.findByText(/Came up on/)).textContent).toBe("Came up on 3 of 12 calls (25%) · 2 of 5 accounts");
+    expect(screen.getAllByText(/Came up on/)).toHaveLength(1);
+  });
   it("a failed tracker read says so in the menu, not an empty list", async () => {
     vi.stubGlobal("fetch", vi.fn((url: string) => (url.includes("/trackers") ? json({}, 500) : json(LIST))));
     render(<ThemeSpotter />);
