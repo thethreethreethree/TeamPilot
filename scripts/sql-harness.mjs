@@ -1078,6 +1078,59 @@ async function run() {
     })
   );
 
+  // C-CI-81: a feature request from a call's transcript line — filed by who can open the call, as themselves, never
+  // edited; erasure's delete of the call's lines blanks its requests (§3.1.1), and a plain delete blanks nothing.
+  results.push(
+    await claim(c, "0488: feature requests follow the call, are append-only, and erasure blanks them", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-000000000a${n}`;
+      const [C, C2, REP, X, S1, R1] = ["c1", "c2", "a1", "a2", "b1", "e1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0488 Co'),('${C2}','Claim 0488 Other')`);
+      await c.query(`insert into auth.users (id) values ('${REP}'),('${X}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${REP}','${C}','Member','staff','active'),('${X}','${C2}','CEO',null,'active')`);
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at) values ('${S1}','${C}','${REP}','phone','2026-12-01T10:00:00Z')`);
+      await c.query(`insert into coaching_transcript_segments (session_id, speaker, text, seq, spoken_at, version) values ('${S1}','customer','we need a Spanish menu',2,'2026-12-01T10:00:05Z',1)`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      const as = async (u) => {
+        await c.query(`set local role authenticated`);
+        await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      };
+      const file = (title, u = REP, co = C) => `insert into feature_requests (company_id, session_id, seq, at_ms, title, actor_id) values ('${co}','${S1}',2,5000,'${title}','${u}')`;
+
+      await as(REP);
+      must(!(await refused(file("Spanish menu"))), "the call's rep couldn't file a request");
+      must(await refused(file("   ")), "a blank request was accepted");
+      must(await refused(file("x".repeat(121))), "a request over 120 characters was accepted");
+      must(await refused(file("as someone else", X)), "a request was filed as someone else");
+      must((await c.query(`select 1 from feature_requests where session_id = '${S1}'`)).rowCount === 1, "the rep couldn't read their request");
+      await c.query(`update feature_requests set title = 'edited' where session_id = '${S1}'`);
+      await c.query(`delete from feature_requests where session_id = '${S1}'`);
+      await as(X);
+      must(await refused(file("x", X, C2)), "another company filed on the call");
+      must(await refused(file("x", X, C)), "another company filed into the call's company");
+      must((await c.query(`select 1 from feature_requests`)).rowCount === 0, "another company read the requests");
+      await c.query(`reset role`);
+      const titles = async () => (await c.query(`select title from feature_requests where session_id = '${S1}'`)).rows.map((r) => r.title);
+      must(JSON.stringify(await titles()) === '["Spanish menu"]', `a request was edited or deleted outside erasure: ${JSON.stringify(await titles())}`);
+
+      // A plain delete of the call's lines (no erasure) blanks nothing; erasure's delete blanks the request.
+      await c.query("savepoint plain");
+      await c.query(`delete from coaching_transcript_segments where session_id = '${S1}'`);
+      must(JSON.stringify(await titles()) === '["Spanish menu"]', "a plain line delete blanked the request");
+      await c.query("rollback to savepoint plain");
+      await c.query(`insert into erasure_requests (id, company_id, requested_by, match_kind, match_hash, match_hint) values ('${R1}','${C}','${REP}','client_label','${"a".repeat(64)}','B…s')`);
+      await c.query(`select rss_erase_sessions('${C}','${R1}', array['${S1}']::uuid[], '${REP}')`);
+      must(JSON.stringify(await titles()) === '["[erased]"]', `erasure left the request: ${JSON.stringify(await titles())}`);
+      must(Number((await c.query(`select count(*) n from feature_requests where session_id = '${S1}' and actor_id = '${REP}'`)).rows[0].n) === 1, "erasure removed the fact that a request was filed");
+    })
+  );
+
   // C-DEAL-54 / C-DEAL-27: a contact change on a deal tells each person once per deal and contact event.
   results.push(
     await claim(c, "0487: contact_changed is a bell type, once per person, deal and contact event", async () => {

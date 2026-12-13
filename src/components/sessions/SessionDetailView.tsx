@@ -539,7 +539,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               <MacroCallView sessionId={id} onFullView={() => setFullView(true)} onSeek={seekTo} />
               {/* Founder edits 2026-11-30 (E2): the transcript comes with the feedback, after the call — not during it. */}
               <div className="mt-4">
-                <SessionTranscript sessionId={id} startedAt={audioBaseIso(session.startedAt, session.audioStartedAt)} onSeek={seekTo} speakerNames />
+                <SessionTranscript sessionId={id} startedAt={audioBaseIso(session.startedAt, session.audioStartedAt)} onSeek={seekTo} speakerNames featureRequests />
               </div>
             </div>
           </div>
@@ -670,7 +670,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         {!loading && !macroLiveRep && (
           <SessionTranscript
             sessionId={id}
-            {...(session && isRemoteContext(session.context) ? { startedAt: audioBaseIso(session.startedAt, session.audioStartedAt), onSeek: seekTo, speakerNames: true } : {})}
+            {...(session && isRemoteContext(session.context) ? { startedAt: audioBaseIso(session.startedAt, session.audioStartedAt), onSeek: seekTo, speakerNames: true, featureRequests: module === "remote_sales" && isSalesCall(session.sessionKind) } : {})}
           />
         )}
 

@@ -2605,6 +2605,8 @@ for (const f of FILES) {
 // append-only rules yield to it — are not a second door: the function stays single and only the erasure route calls it
 // (checked above). Each is named here WITH what it adds, so a new mention of the flag still fails until reviewed.
 const ERASURE_EXTENSIONS = new Map([
+  ["0488_feature_requests.sql",
+    "Feature requests from calls (C-CI-81): a request is the rep's words about what a customer asked for, so feature_requests' append-only rules yield to erasure with 0285's exact pattern. One step, not a new door: a statement trigger on the transcript-line delete that rss_erase_sessions already runs, acting only while rss.erasure is on (inside that function), blanking that call's request titles to '[erased]'; who filed it and when stay (§3.1.1 point 3). It never sets the flag. Same route, same request. Proven by the sql-harness 0488 claim (a plain line delete blanks nothing; erasure blanks the title)."],
   ["0470_deal_ai_fields.sql",
     "AI fields on deals (C-AI-09): a text answer and its cited lines can quote the customer, so deal_ai_field_values' append-only rules yield to erasure with 0285's exact pattern. One step, not a new door: 0464's trigger shape on the '(erased on request)' name event that rss_erase_sessions and rss_erase_prospects already write, acting only while rss.erasure is on (inside those functions), blanking that deal's text values to '[erased]' and its cites to []. Yes/no, number, date and choice values are not the customer's words and stay (§3.1.1 point 3). Same route, same request. Proven by the sql-harness 0470 claim (a plain rename blanks nothing; erasure blanks the text and keeps the yes/no)."],
   ["0464_subject_notes.sql",

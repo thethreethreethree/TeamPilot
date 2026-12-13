@@ -4,7 +4,7 @@ import { SpeakerNamesForm } from "@/components/sales-coach/SpeakerNamesForm";
 import type { SpeakerNames } from "@/lib/coach/remote/speakerNames";
 import { useCallback, useMemo, useState } from "react";
 import { notesPredateCorrections } from "@/lib/coach/transcriptEdits";
-import { ChevronDown, Loader2, FileText, Pencil, Search } from "lucide-react";
+import { ChevronDown, Lightbulb, Loader2, FileText, Pencil, Search } from "lucide-react";
 
 /**
  * SessionTranscript — a collapsible full-transcript view for a session (partner meeting 9/2, John Ramos: admin
@@ -28,8 +28,11 @@ export function SessionTranscript({
   startedAt,
   onSeek,
   speakerNames = false,
+  featureRequests = false,
 }: {
   sessionId: string;
+  /** C-CI-81 (0488): phone/video sales calls — flag a customer's line as a feature request. */
+  featureRequests?: boolean;
   /** Phone/video calls (0343, F8.5): show the speakers' given names and let the rep or a manager set them. */
   speakerNames?: boolean;
   /** The session's start, to turn a line's spoken_at into seconds into the recording. */
@@ -54,6 +57,27 @@ export function SessionTranscript({
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [showOriginal, setShowOriginal] = useState<number | null>(null);
+  // C-CI-81: the line being flagged as a feature request, its words, and the result.
+  const [asking, setAsking] = useState<number | null>(null);
+  const [ask, setAsk] = useState("");
+  const [askBusy, setAskBusy] = useState(false);
+  const [asked, setAsked] = useState<{ seq: number; ok: boolean; text: string } | null>(null);
+  const fileRequest = async (seq: number, atMs: number | null) => {
+    setAskBusy(true);
+    try {
+      const r = await fetch(`/api/coach/remote/${sessionId}/feature-requests`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seq, atMs, title: ask.trim() }) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      setAsked(r.ok ? { seq, ok: true, text: "Saved as a feature request — it's listed on the Market page." } : { seq, ok: false, text: j.error ?? "Couldn't save it." });
+      if (r.ok) {
+        setAsking(null);
+        setAsk("");
+      }
+    } catch {
+      setAsked({ seq, ok: false, text: "Couldn't reach the server." });
+    } finally {
+      setAskBusy(false);
+    }
+  };
   // Corrections redo the free reads at once; the AI notes only when asked (several paid calls) — 2026-11-23.
   const [refreshing, setRefreshing] = useState<"idle" | "sending" | "sent">("idle");
   const refreshNotes = async () => {
@@ -311,6 +335,35 @@ export function SessionTranscript({
                           <Pencil size={12} aria-hidden />
                         </button>
                       )}
+                      {featureRequests && s.speaker === "customer" && asking !== s.seq && (
+                        <button
+                          type="button"
+                          onClick={() => { setAsking(s.seq); setAsk(""); setAsked(null); }}
+                          aria-label="Flag this line as a feature request"
+                          title="Flag this line as a feature request"
+                          className="ml-1.5 inline-flex align-middle text-muted opacity-60 hover:text-primary hover:opacity-100"
+                        >
+                          <Lightbulb size={12} aria-hidden />
+                        </button>
+                      )}
+                      {asking === s.seq && (
+                        <span className="mt-1 flex flex-wrap items-center gap-2">
+                          <input
+                            autoFocus
+                            value={ask}
+                            maxLength={120}
+                            onChange={(e) => setAsk(e.currentTarget.value)}
+                            placeholder="What they asked for, in a few words"
+                            aria-label="Feature request"
+                            className="min-w-0 flex-1 rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary"
+                          />
+                          <button type="button" disabled={askBusy || !ask.trim()} onClick={() => void fileRequest(s.seq, secondsOf(s) === null ? null : Math.round(secondsOf(s)! * 1000))} className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-50">
+                            {askBusy ? "Saving…" : "Save request"}
+                          </button>
+                          <button type="button" disabled={askBusy} onClick={() => setAsking(null)} className="text-xs text-muted hover:text-primary">Cancel</button>
+                        </span>
+                      )}
+                      {asked?.seq === s.seq && <span role="status" className={`mt-0.5 block text-[11px] ${asked.ok ? "text-secondary" : "text-primary"}`}>{asked.text}</span>}
                       {showOriginal === s.seq && marks.get(s.seq) && (
                         <span className="mt-0.5 block rounded bg-base px-2 py-1 text-xs text-muted">
                           Originally: “{marks.get(s.seq)!.original}” · corrected{marks.get(s.seq)!.editedByName ? ` by ${marks.get(s.seq)!.editedByName}` : ""}{" "}

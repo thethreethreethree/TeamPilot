@@ -1,0 +1,79 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Lightbulb } from "lucide-react";
+import type { RequestGroup } from "@/lib/coach/remote/featureRequests";
+
+/**
+ * Feature requests from calls (0488; Gong gap C-CI-81), on the Market page: what reps flagged as customers' asks,
+ * grouped by the words they wrote, most calls first, each with the moments to play. Only calls the reader can open.
+ */
+type Data = { available: boolean; days?: number; groups?: RequestGroup[]; erased?: number };
+
+export function FeatureRequests() {
+  const [days, setDays] = useState<90 | 365>(90);
+  const [d, setD] = useState<Data | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setD(null);
+    setFailed(false);
+    fetch(`/api/coach/remote/feature-requests?days=${days}`, { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const j = (await r.json()) as Data;
+        if (typeof j?.available !== "boolean" || (j.available && !Array.isArray(j.groups))) throw new Error("shape");
+        if (live) setD(j);
+      })
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [days]);
+  if (failed) return <p className="text-xs text-secondary">Couldn&apos;t load feature requests.</p>;
+  if (!d || !d.available) return null;
+  const groups = d.groups ?? [];
+  return (
+    <section aria-label="Feature requests from calls" className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 font-semibold text-primary"><Lightbulb className="h-4 w-4 text-brand" aria-hidden /> Feature requests from calls</p>
+        <div role="group" aria-label="Feature request period" className="inline-flex overflow-hidden rounded-lg border border-default">
+          {([90, 365] as const).map((n) => (
+            <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)} className={`px-2 py-0.5 ${days === n ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{n === 90 ? "90 days" : "A year"}</button>
+          ))}
+        </div>
+      </div>
+      {groups.length === 0 ? (
+        <p className="text-secondary">None flagged yet. On a call&apos;s transcript, the bulb on a customer&apos;s line files what they asked for.</p>
+      ) : (
+        <ul className="space-y-1">
+          {groups.map((g) => (
+            <li key={g.title.toLowerCase()} className="rounded-lg border border-default p-2">
+              <button type="button" aria-expanded={open === g.title} onClick={() => setOpen(open === g.title ? null : g.title)} className="flex w-full flex-wrap items-center gap-2 text-left">
+                <span className="font-semibold text-primary">{g.title}</span>
+                <span className="tabular-nums text-muted">{g.calls} call{g.calls === 1 ? "" : "s"}{g.count > g.calls ? ` · ${g.count} times` : ""}</span>
+              </button>
+              {open === g.title && (
+                <ul className="mt-1 space-y-0.5">
+                  {g.moments.map((m) => (
+                    <li key={`${m.sessionId}-${m.seq}`}>
+                      <Link href={`/dashboard/remote-sales/calls/${m.sessionId}${m.atMs !== null ? `?t=${Math.floor(m.atMs / 1000)}` : ""}`} className="text-brand hover:underline">
+                        Flagged {new Date(m.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}{m.atMs !== null ? ` at ${Math.floor(m.atMs / 60000)}:${String(Math.floor((m.atMs / 1000) % 60)).padStart(2, "0")}` : ""}
+                      </Link>
+                    </li>
+                  ))}
+                  {g.count > g.moments.length && <li className="text-muted">The newest {g.moments.length} shown.</li>}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-[11px] text-muted">
+        Grouped by the words reps wrote (case and spaces ignored) — nothing is merged by AI. Only calls you can open are counted.{d.erased ? ` ${d.erased} erased on a customer's request.` : ""}
+      </p>
+    </section>
+  );
+}

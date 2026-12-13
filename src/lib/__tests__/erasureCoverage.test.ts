@@ -31,6 +31,15 @@ const NO_CUSTOMER_WORDS: Record<string, string> = {
   training_scenarios: "retired by rss_erase_sessions since 0317 (founder: 'Retire them'); it appears in the body, this entry only documents why the text itself stays",
 };
 
+/**
+ * Tables that hold customer words but are blanked by a trigger on the transcript-line delete rss_erase_sessions already
+ * runs (with rss.erasure on), instead of a step in its body. Each is checked below: its own migration must define that
+ * trigger and test the flag, and the latest body must still delete the lines — else the entry proves nothing.
+ */
+const ERASED_BY_LINE_DELETE: Record<string, string> = {
+  feature_requests: "0488: a rep's words about what the customer asked for; the line-delete trigger blanks the title to '[erased]' (sql-harness 0488 claim runs the real rss_erase_sessions)",
+};
+
 const DIR = join(process.cwd(), "supabase/migrations");
 const files = readdirSync(DIR).filter((f) => f.endsWith(".sql")).sort();
 const sql = files.map((f) => readFileSync(join(DIR, f), "utf8"));
@@ -66,8 +75,21 @@ describe("legal erasure covers every call-keyed table with text", () => {
   it("each is erased by the latest rss_erase_sessions, or listed with why it holds no customer words", () => {
     const body = latestEraseBody();
     expect(body.length).toBeGreaterThan(1000);
-    const missing = callTables().filter((t) => !new RegExp(`\\b${t.name}\\b`).test(body) && !(t.name in NO_CUSTOMER_WORDS));
+    const missing = callTables().filter((t) => !new RegExp(`\\b${t.name}\\b`).test(body) && !(t.name in NO_CUSTOMER_WORDS) && !(t.name in ERASED_BY_LINE_DELETE));
     expect(missing).toEqual([]);
+  });
+});
+
+describe("a table blanked by the line-delete trigger is really reached", () => {
+  it("its migration defines the trigger on the line delete, gated on rss.erasure, and the latest body deletes the lines", () => {
+    expect(latestEraseBody()).toMatch(/delete from coaching_transcript_segments where session_id = any \(p_sessions\);/);
+    for (const name of Object.keys(ERASED_BY_LINE_DELETE)) {
+      const t = callTables().find((x) => x.name === name);
+      expect(t, `${name} is not a call-keyed table with text`).toBeTruthy();
+      const own = sql[files.indexOf(t!.file)]!;
+      expect(own).toMatch(/after delete on public\.coaching_transcript_segments/);
+      expect(own).toMatch(new RegExp(`current_setting\\('rss\\.erasure', true\\), ''\\) = 'on'[\\s\\S]*update ${name} set`));
+    }
   });
 });
 
