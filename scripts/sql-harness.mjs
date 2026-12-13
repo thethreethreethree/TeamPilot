@@ -1339,6 +1339,43 @@ async function run() {
     })
   );
 
+  // ── CLAIM — the AI coach's verdict events are server-written only (0522) ─────────────────────────────────────────
+  results.push(
+    await claim(c, "0522: a member cannot insert a coach grade or analyze verdict; other kinds and the server still can", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000522${n}`;
+      const [A, U] = ["a1", "e1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${A}','Claim 0522 A')`);
+      await c.query(`insert into auth.users (id, email) values ('${U}','u@c522.test')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${A}','Member','active')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema public to authenticated`);
+      await c.query(`grant select on all tables in schema public to authenticated`);
+      await c.query(`grant insert on events to authenticated`);
+      const as = async (sql) => {
+        await c.query("savepoint v");
+        await c.query(`set local role authenticated`);
+        await c.query(`set local "request.jwt.claim.sub" = '${U}'`);
+        let err = null;
+        try { await c.query(sql); } catch (e) { err = String(e?.message ?? e); }
+        if (err) await c.query("rollback to savepoint v");
+        await c.query(`reset role`);
+        if (!err) await c.query("release savepoint v");
+        return err;
+      };
+      const ins = (kind) => `insert into events (company_id, actor, kind, subject, payload) values ('${A}','${U}','${kind}','chat_topic:c522','{"grade":"productive"}')`;
+      const e1 = await as(ins("coach.message_graded"));
+      must(e1 && /written by the server only/.test(e1), `a member inserted a grade verdict (err=${e1})`);
+      const e2 = await as(ins("coach.analyze_returned"));
+      must(e2 && /written by the server only/.test(e2), `a member inserted an analyze verdict (err=${e2})`);
+      const ok = await as(ins("task.step_completed"));
+      must(!ok, `a member could not insert an ordinary event (err=${ok})`);
+      await c.query(ins("coach.message_graded")); // the server (the harness's own role) still writes it
+      const n = (await c.query(`select count(*)::int n from events where company_id = '${A}' and kind = 'coach.message_graded'`)).rows[0].n;
+      must(n === 1, `expected exactly the server's one grade event, got ${n}`);
+    })
+  );
+
   // ── CLAIM — a C.A.R.E tenant's plan, quota and trial are server-managed (0521) ─────────────────────────────────
   // A company admin may still edit their widget, but not the billing facts in the same row, and may not delete and
   // re-insert the row to restart the extension trial. The service role still writes them.
