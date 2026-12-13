@@ -2984,6 +2984,7 @@ const HIDE_ROUTE_ALLOWLIST = new Map([
   ["src/app/api/coach/sales-session/[id]/summarize/route.ts", "getSession (caller's client, RLS) first; the service role only writes and reads that call's summary event."],
   ["src/app/api/coach/sales-session/[id]/transcript-edit/route.ts", "getSession through the caller's client, then owner or tree-allowed manager; reads go through the caller's client, the service role only writes."],
   ["src/app/api/coach/gamification/notifications/route.ts", "the list is read through the caller's client (RLS, 0339); the service role only marks the caller's own notifications read."],
+  ["src/app/api/coach/remote/coaching-plans/route.ts", "C-ENAB-40: the service role reads only names of people on plans and writes plans after the manager and tree checks; plans, scored calls and grades are read through the caller's client, where RLS hides hidden calls."],
   ["src/app/api/coach/remote/rep-needs/route.ts", "C-ENAB-44: the service role reads only the company's active people; scored calls and their grades are read through the caller's client, where RLS hides hidden calls."],
   ["src/app/api/coach/remote/stage-practice/route.ts", "grades are read through the caller's client; the service role only inserts the rep's own training assignment."],
   ["src/app/api/coach/remote/team-stats/route.ts", "stats are read through the caller's client (RLS, 0339); the service role only resolves ?team= (teamScope)."],

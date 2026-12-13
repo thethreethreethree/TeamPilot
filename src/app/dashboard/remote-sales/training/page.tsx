@@ -1,6 +1,7 @@
 "use client";
 
 import { TrainingManager } from "@/components/sales-coach/TrainingManager";
+import { CoachingPlans } from "@/components/sales-coach/CoachingPlans";
 import { AssignedPractice } from "@/components/sales-coach/AssignedPractice";
 import { AssignedCourses } from "@/components/sales-coach/AssignedCourses";
 import { CourseManager } from "@/components/sales-coach/CourseManager";
@@ -19,6 +20,8 @@ export default function RemoteSalesTrainingPage() {
   const isManager = useIsSalesCoachManager();
   return (
     <div className="space-y-6">
+      {/* C-ENAB-40 (0509): a rep sees their open coaching plans first; a manager writes and follows their team's. */}
+      <CoachingPlans manager={isManager} />
       <AssignedCourses />
       <AssignedPractice />
       {/* RSS Phase 18: the objections that trip you up — "so they know which objections they need work on". A rep sees

@@ -2221,6 +2221,59 @@ async function run() {
     })
   );
 
+  // ── CLAIM — coaching plans (0509) ──────────────────────────────────────────────────────────────────────────
+  //
+  // C-ENAB-40: a plan is read by its rep and by a manager whose tree holds the rep — not by a peer, a manager outside
+  // the tree or another company; no client writes a plan or an end; plans and ends are append-only; one end per plan;
+  // a goal must have words, a rubric item must be an id, and a manager can't make a plan for themselves.
+  results.push(
+    await claim(c, "0509: coaching plans are read by the rep and their tree's managers only, written by no client, append-only", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000509${n}`;
+      const [C, C2, MGR, MGR2, REP, PEER, OUT, P1] = ["c1", "c2", "a1", "a2", "a3", "a4", "a5", "b1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0509 Co'), ('${C2}','Claim 0509 Other')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'),('${MGR2}'),('${REP}'),('${PEER}'),('${OUT}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status, manager_id) values
+        ('${MGR}','${C}','Member','admin','active',null), ('${MGR2}','${C}','Member','admin','active',null),
+        ('${REP}','${C}','Member','staff','active','${MGR}'), ('${PEER}','${C}','Member','staff','active','${MGR2}'),
+        ('${OUT}','${C2}','Member','admin','active',null)`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const plan = (pid, goal, el, rep = REP, by = MGR) => `insert into coaching_plans (id, company_id, rep_id, author_id, goal, element_id, due_on) values ('${pid}','${C}','${rep}','${by}',${goal === null ? "null" : `'${goal}'`},${el === null ? "null" : `'${el}'`},'2026-12-31')`;
+      must(await refused(plan(id("b2"), "   ", null)), "a blank goal was accepted");
+      must(await refused(plan(id("b3"), "Ask for the sale", "close ask!")), "a rubric item that is not an id was accepted");
+      must(await refused(plan(id("b4"), "Ask for the sale", null, MGR, MGR)), "a manager made a plan for themselves");
+      must(!(await refused(plan(P1, "Ask for the sale on every call", "close.askForSale"))), "a good plan was refused");
+      must(!(await refused(`insert into coaching_plan_ends (company_id, plan_id, ended_by) values ('${C}','${P1}','${MGR}')`)), "a plan couldn't be ended");
+      must(await refused(`insert into coaching_plan_ends (company_id, plan_id, ended_by) values ('${C}','${P1}','${MGR}')`), "a plan was ended twice");
+      await c.query(`update coaching_plans set goal = 'changed' where id = '${P1}'`);
+      await c.query(`delete from coaching_plan_ends where plan_id = '${P1}'`);
+      await c.query(`delete from coaching_plans where id = '${P1}'`);
+      must((await c.query(`select goal from coaching_plans where id = '${P1}'`)).rows[0]?.goal === "Ask for the sale on every call"
+        && (await c.query(`select count(*)::int n from coaching_plan_ends where plan_id = '${P1}'`)).rows[0].n === 1, "a plan or its end was changed or deleted");
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      const as = async (u) => {
+        await c.query(`set local role authenticated`);
+        await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated", aal: "aal2" })]);
+      };
+      const seen = async (u) => { await as(u); const p = (await c.query(`select count(*)::int n from coaching_plans where id = '${P1}'`)).rows[0].n; const e = (await c.query(`select count(*)::int n from coaching_plan_ends where plan_id = '${P1}'`)).rows[0].n; await c.query("reset role"); return [p, e]; };
+      must(JSON.stringify(await seen(REP)) === "[1,1]", "the rep can't read their plan and its end");
+      must(JSON.stringify(await seen(MGR)) === "[1,1]", "the rep's manager can't read the plan");
+      must(JSON.stringify(await seen(PEER)) === "[0,0]" && JSON.stringify(await seen(OUT)) === "[0,0]", "a peer or another company read the plan");
+      must(JSON.stringify(await seen(MGR2)) === "[0,0]", "a manager whose tree doesn't hold the rep read the plan");
+      const refusedAs = async (u, sql) => {
+        await c.query("savepoint w");
+        try { await as(u); await c.query(sql); await c.query("reset role"); await c.query("release savepoint w"); return false; } catch { await c.query("rollback to savepoint w"); return true; }
+      };
+      must(await refusedAs(MGR, plan(id("b5"), "Client write", null)), "a client wrote a plan");
+      must(await refusedAs(MGR, `insert into coaching_plan_ends (company_id, plan_id, ended_by) values ('${C}','${P1}','${MGR}')`), "a client wrote a plan end");
+    })
+  );
+
   // ── CLAIM — course quizzes (0473) ───────────────────────────────────────────────────────────────────────────
   //
   // C-ENAB-22: a quiz step's questions are in shape and only on a quiz step; its answer key fits the quiz and is read
