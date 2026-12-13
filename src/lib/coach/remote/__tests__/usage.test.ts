@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildUsage, mergeSignIns } from "../usage";
+import { buildUsage, engageUsage, mergeSignIns } from "../usage";
 
 const NOW = Date.parse("2026-11-23T12:00:00Z");
 const ago = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
@@ -29,7 +29,22 @@ describe("buildUsage", () => {
   });
   it("active people per window and totals", () => {
     expect(u).toMatchObject({ people: 3, active7: 1, active30: 2 });
-    expect(u.totals30).toEqual({ signIns: 1, calls: 2, questions: 1, practice: 0, pipeline: 0 });
+    expect(u.totals30).toEqual({ signIns: 1, calls: 2, questions: 1, practice: 0, pipeline: 0, emails: 0, meetings: 0 });
+  });
+});
+
+describe("engageUsage (C-CI-77)", () => {
+  it("a completed email step is an email, a booked meeting a meeting; other steps and unknown flows aren't counted", () => {
+    const flowOf = new Map([["e1", "f1"], ["e2", "f-gone"]]);
+    const stepsOf = new Map([["f1", [{ kind: "email" }, { kind: "call" }]]]);
+    const at = "2026-12-10T10:00:00Z";
+    const out = engageUsage([
+      { actor_id: "a", enrolment_id: "e1", step_index: 0, action: "complete_step", created_at: at },
+      { actor_id: "a", enrolment_id: "e1", step_index: 1, action: "complete_step", created_at: at },
+      { actor_id: "a", enrolment_id: "e2", step_index: 0, action: "complete_step", created_at: at },
+      { actor_id: "b", enrolment_id: "e1", step_index: 0, action: "meeting_booked", created_at: at },
+    ], flowOf, stepsOf);
+    expect(out).toEqual([{ personId: "a", kind: "emails", at }, { personId: "b", kind: "meetings", at }]);
   });
 });
 

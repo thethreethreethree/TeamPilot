@@ -65,6 +65,21 @@ describe("GET /api/coach/remote/usage", () => {
     expect(st.filters).toContainEqual(["ask_coach_turns", "role", "user"]);
     expect(st.rpcArgs).toMatchObject({ p_company: "co1", p_users: ["m", "r1"] }); // sign-ins: company + those people only
   });
+  it("C-CI-77: emails and meetings — logged on deals, and Engage email steps done and meetings booked; pinned; a failed read is a 500", async () => {
+    st.reads.deal_activities = { data: [{ actor_id: "r1", kind: "email_sent", occurred_at: recent }, { actor_id: "r1", kind: "meeting_held", occurred_at: recent }], error: null };
+    st.reads.engage_activities = { data: [{ actor_id: "r1", enrolment_id: "e1", step_index: 0, action: "complete_step", created_at: recent }, { actor_id: "r1", enrolment_id: "e1", step_index: 1, action: "complete_step", created_at: recent }, { actor_id: "m", enrolment_id: "e1", step_index: 0, action: "meeting_booked", created_at: recent }], error: null };
+    st.reads.engage_enrolments = { data: [{ id: "e1", flow_id: "f1" }], error: null };
+    st.reads.engage_flows = { data: [{ id: "f1", steps: [{ kind: "email" }, { kind: "call" }] }], error: null };
+    const j = await (await GET(req())).json();
+    expect(j.rows[1].last7).toMatchObject({ emails: 2, meetings: 1 });
+    expect(j.rows[0].last7).toMatchObject({ emails: 0, meetings: 1 });
+    for (const t of ["deal_activities", "engage_activities", "engage_enrolments", "engage_flows"]) expect(st.filters).toContainEqual([t, "company_id", "co1"]);
+    st.reads.engage_flows = { data: null, error: { message: "x" } };
+    expect((await GET(req())).status).toBe(500);
+    st.reads.engage_flows = { data: [], error: null };
+    st.reads.deal_activities = { data: null, error: { message: "x" } };
+    expect((await GET(req())).status).toBe(500);
+  });
   it("a sign-in from the mobile app (a session with no web-form record) counts too; a failed sign-in read is a 500", async () => {
     st.reads.rss_sign_in_times = { data: [{ user_id: "r1", at: recent, source: "session" }, { user_id: "r1", at: recent, source: "password" }, { user_id: "r1", at: new Date(Date.parse(recent) + 3_600_000).toISOString(), source: "session" }], error: null };
     expect((await (await GET(req())).json()).rows[1].last7.signIns).toBe(2);

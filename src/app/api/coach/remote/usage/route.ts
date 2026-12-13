@@ -8,7 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterRepsChecked, treeAllowsRepChecked } from "@/lib/api/treeAccess";
-import { buildUsage, mergeSignIns, type UsageEvent } from "@/lib/coach/remote/usage";
+import { engageUsage, buildUsage, mergeSignIns, type UsageEvent } from "@/lib/coach/remote/usage";
 
 /**
  * GET /api/coach/remote/usage — how much the team uses the product, last 7 and 30 days (2026-11-23, usage.ts).
@@ -53,16 +53,37 @@ export async function GET(req: NextRequest) {
   if (!ids.length) return NextResponse.json({ ...buildUsage([], [], Date.now()), windowDays: 30 });
   const since = new Date(Date.now() - 30 * DAY).toISOString();
 
-  const [sessions, chats, attempts, pevents] = await Promise.all([
+  const [sessions, chats, attempts, pevents, logged, engaged] = await Promise.all([
     admin.from("coaching_sessions").select("agent_id, started_at, ended_at, audio_duration_seconds, context, outcome").eq("company_id", mgr.companyId).in("agent_id", ids).gte("started_at", since).limit(CAP),
     admin.from("ask_coach_chats").select("id, owner_id").eq("company_id", mgr.companyId).in("owner_id", ids).limit(CAP),
     admin.from("training_attempts").select("rep_id, created_at").eq("company_id", mgr.companyId).in("rep_id", ids).gte("created_at", since).limit(CAP),
     admin.from("remote_prospect_events").select("actor_id, created_at").eq("company_id", mgr.companyId).in("actor_id", ids).gte("created_at", since).limit(CAP),
+    // C-CI-77: emails sent and meetings held, logged on a deal (by hand or another tool through the API), by who logged them.
+    admin.from("deal_activities").select("actor_id, kind, occurred_at").eq("company_id", mgr.companyId).in("actor_id", ids).in("kind", ["email_sent", "meeting_held"]).gte("occurred_at", since).limit(CAP),
+    // C-CI-77: Engage — steps completed (an email step is an email) and meetings booked from a flow.
+    admin.from("engage_activities").select("actor_id, enrolment_id, step_index, action, created_at").eq("company_id", mgr.companyId).in("actor_id", ids).in("action", ["complete_step", "meeting_booked"]).gte("created_at", since).limit(CAP),
   ]);
   if (sessions.error) return fail("sessions", sessions.error.message);
   if (chats.error) return fail("chats", chats.error.message);
   if (attempts.error) return fail("attempts", attempts.error.message);
   if (pevents.error) return fail("pipeline", pevents.error.message);
+  if (logged.error) return fail("deal activities", logged.error.message);
+  if (engaged.error) return fail("engage activities", engaged.error.message);
+  const acts = (engaged.data ?? []) as Array<{ actor_id: string; enrolment_id: string; step_index: number; action: string; created_at: string }>;
+  const flowOf = new Map<string, string>();
+  const stepsOf = new Map<string, Array<{ kind?: string }>>();
+  const enrolIds = [...new Set(acts.filter((a) => a.action === "complete_step").map((a) => String(a.enrolment_id)))];
+  if (enrolIds.length) {
+    try {
+      const enrols = await fetchAllPagedIn<{ id: string; flow_id: string }>(enrolIds, (chunk, from, to) => admin.from("engage_enrolments").select("id, flow_id").eq("company_id", mgr.companyId).in("id", chunk).order("id").range(from, to), { label: "usage enrolments" });
+      for (const e of enrols) flowOf.set(String(e.id), String(e.flow_id));
+      const flowIds = [...new Set(flowOf.values())];
+      const flows = await fetchAllPagedIn<{ id: string; steps: Array<{ kind?: string }> }>(flowIds, (chunk, from, to) => admin.from("engage_flows").select("id, steps").eq("company_id", mgr.companyId).in("id", chunk).order("id").range(from, to), { label: "usage flows" });
+      for (const f of flows) stepsOf.set(String(f.id), Array.isArray(f.steps) ? f.steps : []);
+    } catch (e) {
+      return fail("flows", e instanceof Error ? e.message : String(e));
+    }
+  }
 
   const ownerOf = new Map(((chats.data ?? []) as Array<{ id: string; owner_id: string }>).map((c) => [c.id, c.owner_id]));
   let turns: Array<{ chat_id: string; created_at: string }> = [];
@@ -101,6 +122,8 @@ export async function GET(req: NextRequest) {
     ...((attempts.data ?? []) as Array<{ rep_id: string; created_at: string }>).map((r) => ({ personId: r.rep_id, kind: "practice" as const, at: r.created_at })),
     ...((pevents.data ?? []) as Array<{ actor_id: string; created_at: string }>).map((r) => ({ personId: r.actor_id, kind: "pipeline" as const, at: r.created_at })),
     ...logins.map((r) => ({ personId: r.personId, kind: "signIns" as const, at: r.at })),
+    ...((logged.data ?? []) as Array<{ actor_id: string; kind: string; occurred_at: string }>).map((r) => ({ personId: r.actor_id, kind: r.kind === "email_sent" ? ("emails" as const) : ("meetings" as const), at: r.occurred_at })),
+    ...engageUsage(acts, flowOf, stepsOf),
   ];
   const capped = [
     ["calls", (sessions.data ?? []).length],
@@ -109,6 +132,8 @@ export async function GET(req: NextRequest) {
     ["practice", (attempts.data ?? []).length],
     ["pipeline updates", (pevents.data ?? []).length],
     ["sign-ins", (signRows ?? []).length],
+    ["logged emails and meetings", (logged.data ?? []).length],
+    ["Engage activity", acts.length],
   ].filter(([, n]) => n === CAP).map(([k]) => k);
   return NextResponse.json({ ...buildUsage(members, events, Date.now()), windowDays: 30, capped });
 }

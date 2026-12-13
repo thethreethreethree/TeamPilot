@@ -7,7 +7,9 @@
  * "Active" means did at least one of these in the window. This is how much the product is used, not a ranking of
  * people (§A18 in the team-activity route's words): rows are shown alphabetically, never sorted by count.
  */
-export const USAGE_KINDS = ["signIns", "calls", "questions", "practice", "pipeline"] as const;
+/** emails / meetings (C-CI-77, 2026-12-13): emails sent and meetings held that the person logged on a deal (deal_activities),
+ *  plus Engage email steps they completed and meetings they booked from a flow. */
+export const USAGE_KINDS = ["signIns", "calls", "questions", "practice", "pipeline", "emails", "meetings"] as const;
 export type UsageKind = (typeof USAGE_KINDS)[number];
 /** `seconds` (calls only): the call's length from conversationDurationSeconds; null = unknown, never guessed. */
 /** `connected` (phone/video calls only): outcomeConnected(outcome) — true reached someone, false no contact, null/absent not counted. */
@@ -23,7 +25,28 @@ export type CallTime = { seconds: number; timed: number };
 export type Reached = { reached: number; withOutcome: number };
 export type PersonUsage = { id: string; name: string; last7: Counts; last30: Counts; lastActive: string | null; time7: CallTime; time30: CallTime; reached7: Reached; reached30: Reached };
 
-const zero = (): Counts => ({ signIns: 0, calls: 0, questions: 0, practice: 0, pipeline: 0 });
+const zero = (): Counts => ({ signIns: 0, calls: 0, questions: 0, practice: 0, pipeline: 0, emails: 0, meetings: 0 });
+
+/**
+ * Engage work as usage events (C-CI-77): a completed step whose flow step is an email counts as an email; a booked
+ * meeting counts as a meeting. A step whose flow can't be read, or that isn't an email, isn't counted. Pure.
+ */
+export function engageUsage(
+  acts: Array<{ actor_id: string; enrolment_id: string; step_index: number; action: string; created_at: string }>,
+  flowOf: Map<string, string>,
+  stepsOf: Map<string, Array<{ kind?: string }>>,
+): UsageEvent[] {
+  const out: UsageEvent[] = [];
+  for (const a of acts) {
+    if (a.action === "meeting_booked") out.push({ personId: a.actor_id, kind: "meetings", at: a.created_at });
+    else if (a.action === "complete_step") {
+      const flow = flowOf.get(a.enrolment_id);
+      const step = flow ? stepsOf.get(flow)?.[a.step_index] : undefined;
+      if (step?.kind === "email") out.push({ personId: a.actor_id, kind: "emails", at: a.created_at });
+    }
+  }
+  return out;
+}
 const DAY = 86_400_000;
 
 export function buildUsage(members: Array<{ id: string; name: string }>, events: UsageEvent[], nowMs: number) {

@@ -7,7 +7,7 @@ import type { CallTime, Counts, PersonUsage } from "@/lib/coach/remote/usage";
 
 /**
  * Remote Sales → Coaching → Team usage (2026-11-23, usage.ts). For managers: who used the product in the last 7 and 30
- * days, and for what — sign-ins, calls, Ask Coach questions, practice, pipeline updates. Alphabetical, never ranked:
+ * days, and for what — sign-ins, calls, Ask Coach questions, practice, pipeline updates, emails and meetings. Alphabetical, never ranked:
  * it shows adoption, not performance. Renders nothing for a rep (the route is manager-only).
  */
 type Resp = { rows: PersonUsage[]; active7: number; active30: number; people: number; totals7: Counts; totals30: Counts; capped: string[] };
@@ -17,6 +17,9 @@ const COLS: Array<[keyof Counts, string]> = [
   ["questions", "Ask Coach"],
   ["practice", "Practice"],
   ["pipeline", "Pipeline"],
+  // C-CI-77: logged on deals, or done from an Engage flow.
+  ["emails", "Emails"],
+  ["meetings", "Meetings"],
 ];
 /** Hours and minutes on calls, e.g. "3h 05m" or "42m"; a dash when no call had a known length. */
 const onCalls = (t: CallTime) => {
