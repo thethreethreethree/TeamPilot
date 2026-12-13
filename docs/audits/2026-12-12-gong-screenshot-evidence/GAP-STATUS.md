@@ -485,3 +485,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-DEAL-73 People timeline per deal | PARTIAL | BUILT (Contacts tab: a mark per deal call for each contact, on N of M calls and the last one) | 914dde81c |
 | C-DEAL-75 Target attainment and pipeline coverage tiles on deal boards | PARTIAL | BUILT (a quarter line above the deal board: won of target, share, coverage; one scopeTarget rule with the forecast board) | 62471d5af |
 | C-CI-14 CRM opportunity details on the call page | PARTIAL | BUILT (the call page deal line shows stage or outcome, amount and close date; no probability field exists) | 56c27b0bf |
+| C-DEAL-55 Data-driven deal prioritization | PARTIAL | BUILT (deal board order Highest expected value: amount times the team own odds at the deal warning level) | 94c125455 |
