@@ -22,7 +22,7 @@ const inRange = (d: string | null | undefined, r: { start: string; end: string }
 
 export function renewalForecast(deals: FDeal[], period: string, today: string): RenewalForecast {
   const r = periodRange(period);
-  const mine = deals.filter((d) => d.dealType === "renewal" && (d.status === "open" ? inRange(d.closeDate, r) : inRange(d.closedAt, r)));
+  const mine = deals.filter((d) => d.dealType === "renewal" && (d.status === "open" ? inRange(d.closeDate, r) : inRange(d.closedOn ?? d.closedAt, r)));
   const bucket = (xs: FDeal[]): Bucket => ({ count: xs.length, amount: xs.reduce((s, d) => s + (d.amount ?? 0), 0) });
   const renewed = bucket(mine.filter((d) => d.status === "won"));
   const churned = bucket(mine.filter((d) => d.status === "lost"));

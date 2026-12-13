@@ -54,6 +54,8 @@ export type ProspectRow = {
   signals?: { lastTwoWayAt: string | null; pricingMentioned: boolean; stageEnteredAt: string | null; contacts: Array<{ rank: Rank; lastOnCall: string | null; role?: string | null }>; competitors?: Array<{ name: string; at: string }>; objections?: Array<{ category: string; at: string }> };
   /** Revenue Phase 4 (0375): when the deal last became won or lost; null while open or if never set. */
   closedAt?: string | null;
+  /** The day it closed in the company's own timezone (review 2026-12-14), which decides its quarter; the API sets it. */
+  closedOn?: string | null;
   /** The company's limit for this deal's stage (0372 stall_days), when it has one. */
   stallDays?: number | null;
   /** Revenue Phase 3b (0373): each playbook element's letter and its note's state on this deal. */

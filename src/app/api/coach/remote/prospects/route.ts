@@ -9,6 +9,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { coOwnedDealIds, shareTotals, splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { listProspects } from "@/lib/coach/remote/prospects";
+import { dayIn } from "@/lib/coach/remote/revenue/daily";
 import { pipelineTotals } from "@/lib/coach/remote/macroMode";
 
 /**
@@ -72,6 +73,13 @@ export async function GET(req: NextRequest) {
       coOwned = extra;
     }
   }
+  // The day each deal closed in the company's own timezone (review 2026-12-14): a deal won at 18:00 Pacific on 31 March
+  // is a Q1 win, though its UTC date is 1 April. Same zone and rule as the nightly job (daily.ts dayIn). A failed zone
+  // read falls back to UTC, the board's behaviour before this, and says so in the log.
+  const { data: co, error: coErr } = await db.from("companies").select("timezone").eq("id", ctx.companyId).maybeSingle();
+  if (coErr) console.error(`[prospects] company timezone read failed: ${coErr.message}`);
+  const zone = (co as { timezone?: string | null } | null)?.timezone ?? null;
+  for (const r of [...rows, ...coOwned]) r.closedOn = r.closedAt ? dayIn(zone, new Date(r.closedAt)) : null;
   // Revenue phase 10b: your own pipeline's totals are your share of what you own and co-own (a team view's are whole).
   const own = repId === ctx.userId ? shareTotals([...rows.map((r) => ({ ...r, repId: ctx.userId })), ...coOwned], ctx.userId) : null;
   return NextResponse.json({ prospects: rows, coOwned, totals: own ? own.totals : pipelineTotals(rows), totalsByShare: own?.split === true, repId: repId ?? "team", viewerId: ctx.userId });

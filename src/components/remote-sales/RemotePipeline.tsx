@@ -91,6 +91,8 @@ type Prospect = {
   contacts?: number;
   signals?: NonNullable<Parameters<typeof dealRisk>[0]["signals"]>;
   closedAt?: string | null;
+  /** The day it closed in the company's own timezone (review 2026-12-14), which decides its quarter; the API sets it. */
+  closedOn?: string | null;
   /** 0463 (C-FCST-05): the deal's region and product line, for the forecast roll-up; null = not set. */
   region?: string | null;
   productLine?: string | null;

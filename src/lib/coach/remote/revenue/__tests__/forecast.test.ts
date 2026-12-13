@@ -24,6 +24,14 @@ describe("metrics", () => {
     expect(metrics(deals, "2026-Q4", "a")).toEqual({ closedWon: 1000, closedWonCount: 1, openClosing: 300, openClosingCount: 2, openUnpriced: 1 });
     expect(metrics(deals, "2026-Q4").openClosing).toBe(300);
   });
+  it("a win's quarter is its company-local close day when the API gives one (review 2026-12-14)", () => {
+    // Won 18:00 Pacific on 31 March: 01:00 UTC on 1 April. Q1 by the company's day, Q2 by the UTC date.
+    const late = [{ repId: "a", status: "won" as const, amount: 700, closedAt: "2027-04-01T01:00:00Z", closedOn: "2027-03-31" }];
+    expect(metrics(late, "2027-Q1").closedWon).toBe(700);
+    expect(metrics(late, "2027-Q2").closedWon).toBe(0);
+    // Without closedOn it falls back to the UTC day, as before.
+    expect(metrics([{ ...late[0]!, closedOn: undefined }], "2027-Q2").closedWon).toBe(700);
+  });
 });
 
 describe("submissions", () => {

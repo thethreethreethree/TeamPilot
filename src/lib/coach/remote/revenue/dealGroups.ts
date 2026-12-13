@@ -27,7 +27,7 @@ export function latestText(events: Array<{ id?: number; prospect_id: string; kin
   return new Map([...out].map(([k, v]) => [k, v.text]));
 }
 
-type GDeal = { id?: string; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; split?: Share[] | null; region?: string | null; productLine?: string | null; dealType?: DealType | null };
+type GDeal = { id?: string; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; closedOn?: string | null; split?: Share[] | null; region?: string | null; productLine?: string | null; dealType?: DealType | null };
 export type GroupRow = { group: string; closedWon: number; wonCount: number; openClosing: number; openCount: number; unpriced: number; commit: number; bestCase: number };
 
 const inPeriod = (d: string | null | undefined, r: { start: string; end: string }) => !!d && d.slice(0, 10) >= r.start && d.slice(0, 10) <= r.end;
@@ -44,7 +44,7 @@ export function groupRollUp(deals: GDeal[], categories: Record<string, string>, 
   for (const d of deals) {
     const share = userId ? shareOf(d, userId) : 1;
     if (!(share > 0)) continue;
-    const won = d.status === "won" && inPeriod(d.closedAt, r);
+    const won = d.status === "won" && inPeriod(d.closedOn ?? d.closedAt, r);
     const open = d.status === "open" && inPeriod(d.closeDate, r);
     if (!won && !open) continue;
     const raw = (kind === "deal_type" ? (d.dealType ? DEAL_TYPE_WORD[d.dealType] : null) : kind === "region" ? d.region : d.productLine)?.trim() || null;

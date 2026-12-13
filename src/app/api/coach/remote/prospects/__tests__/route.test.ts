@@ -28,8 +28,11 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => (st.rpc.push({ fn, args }), st.rpcResult),
     from: (table: string) => ({
       insert: async (row: Record<string, unknown>) => (st.inserts.push({ table, row }), { error: st.insertError }),
-      // the split read (0394): none
-      select: () => ({ in: () => ({ limit: async () => ({ data: [], error: null }) }) }),
+      // the split read (0394): none; the company's timezone (review 2026-12-14): Pacific
+      select: () => ({
+        in: () => ({ limit: async () => ({ data: [], error: null }) }),
+        eq: () => ({ maybeSingle: async () => ({ data: table === "companies" ? { timezone: "America/Los_Angeles" } : null, error: null }) }),
+      }),
     }),
   }),
 }));
@@ -145,6 +148,12 @@ describe("reading the pipeline", () => {
     expect(j.coOwned[0].signals).toBeUndefined();
     co.ids = [];
     co.rows = [];
+  });
+  it("each closed deal carries the day it closed in the company's timezone (review 2026-12-14)", async () => {
+    st.list = [{ id: "d1", repId: "rep-1", status: "won", amount: 700, closedAt: "2027-04-01T01:00:00Z" }, { id: "d2", repId: "rep-1", status: "open", amount: 1, closedAt: null }];
+    const j = await (await get()).json();
+    expect(j.prospects.map((p: { closedOn: string | null }) => p.closedOn)).toEqual(["2027-03-31", null]);
+    st.list = [];
   });
   it("your own pipeline's totals are your share; a team view's are whole (10b)", async () => {
     st.list = [{ id: "d1", repId: "rep-1", status: "open", amount: 1000 }];

@@ -10,7 +10,7 @@ export type Category = "commit" | "best_case";
 /** Forecast due day names (0391), indexed 0 Sunday … 6 Saturday as companies.forecast_due_weekday. */
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 export type Submission = { userId: string; period: string; category: Category; amount: number; createdAt: string; deals?: Array<{ id: string; amount: number | null }>; /** 0434 (F22.3): the quarter's three months, in order; null = not split. */ months?: number[] | null };
-export type FDeal = { id?: string; name?: string | null; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; split?: Share[] | null; region?: string | null; productLine?: string | null; dealType?: import("./dealType").DealType | null; createdAt?: string | null };
+export type FDeal = { id?: string; name?: string | null; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; /** Company-local close day (prospects API); falls back to closedAt's UTC day. */ closedOn?: string | null; split?: Share[] | null; region?: string | null; productLine?: string | null; dealType?: import("./dealType").DealType | null; createdAt?: string | null };
 
 /** The quarter a date falls in, 'YYYY-Qn' (UTC calendar quarters). */
 export function periodOf(isoDate: string): string {
@@ -75,7 +75,7 @@ export function metrics(deals: FDeal[], period: string, repId?: string) {
   const r = periodRange(period);
   const share = (d: FDeal) => (repId ? shareOf(d, repId) : 1);
   const mine = deals.filter((d) => share(d) > 0);
-  const won = mine.filter((d) => d.status === "won" && inPeriod(d.closedAt, r));
+  const won = mine.filter((d) => d.status === "won" && inPeriod(d.closedOn ?? d.closedAt, r));
   const open = mine.filter((d) => d.status === "open" && inPeriod(d.closeDate, r));
   const sum = (xs: FDeal[]) => xs.reduce((s, d) => s + (d.amount ?? 0) * share(d), 0);
   return {
