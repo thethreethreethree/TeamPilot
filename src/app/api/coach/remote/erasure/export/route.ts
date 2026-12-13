@@ -90,12 +90,16 @@ export async function POST(req: NextRequest) {
   const none = { data: [], error: null };
   // Every brief and note naming them (0456/0464): their text, read by the ids the search returned, pinned to the company.
   const idsOf = (...kinds: string[]) => briefRows.filter((b) => kinds.includes(b.entity)).map((b) => Number(b.brief_id));
-  const [dealBriefs, accountBriefs, subjectNotes] = await Promise.all([
+  const [dealBriefs, accountBriefs, subjectNotes, playbookNotes, aiFields, engageNotes] = await Promise.all([
     idsOf("deal").length ? admin.from("deal_briefs").select("id, brief, created_at").eq("company_id", ctx.companyId).in("id", idsOf("deal")) : none,
     idsOf("account").length ? admin.from("account_briefs").select("id, brief, created_at").eq("company_id", ctx.companyId).in("id", idsOf("account")) : none,
     idsOf("deal_note", "contact_note", "account_note").length ? admin.from("subject_notes").select("id, body, created_at").eq("company_id", ctx.companyId).in("id", idsOf("deal_note", "contact_note", "account_note")) : none,
+    // 0516: a deal's playbook notes and reads, AI field answers and Engage step notes naming them.
+    idsOf("playbook_note").length ? admin.from("deal_element_notes").select("id, note, ai, created_at").eq("company_id", ctx.companyId).in("id", idsOf("playbook_note")) : none,
+    idsOf("ai_field").length ? admin.from("deal_ai_field_values").select("id, value, cites, created_at").eq("company_id", ctx.companyId).in("id", idsOf("ai_field")) : none,
+    idsOf("engage_note").length ? admin.from("engage_activities").select("id, note, created_at").eq("company_id", ctx.companyId).in("id", idsOf("engage_note")) : none,
   ]);
-  for (const r of [dealBriefs, accountBriefs, subjectNotes]) {
+  for (const r of [dealBriefs, accountBriefs, subjectNotes, playbookNotes, aiFields, engageNotes]) {
     if (r.error) {
       console.error(`[erasure-export] brief read failed company=${ctx.companyId}: ${r.error.message}`);
       return fail("Part of their data couldn't be read, so no file was made. Try again.");
@@ -104,6 +108,13 @@ export async function POST(req: NextRequest) {
   type BriefText = { id: number | string; brief?: unknown; body?: string; created_at: string };
   const textOf = (rows: unknown, field: "brief" | "body") => new Map(((rows ?? []) as BriefText[]).map((r) => [Number(r.id), { content: r[field], at: r.created_at }]));
   const briefText = { deal: textOf(dealBriefs.data, "brief"), account: textOf(accountBriefs.data, "brief"), note: textOf(subjectNotes.data, "body") };
+  const rowsBy = (rows: unknown, content: (r: Record<string, unknown>) => unknown) =>
+    new Map(((rows ?? []) as Array<Record<string, unknown>>).map((r) => [Number(r.id), { content: content(r), at: String(r.created_at) }]));
+  const dealText = {
+    playbook_note: rowsBy(playbookNotes.data, (r) => ({ note: r.note ?? null, aiRead: r.ai ?? null })),
+    ai_field: rowsBy(aiFields.data, (r) => ({ value: r.value ?? null, cites: r.cites ?? null })),
+    engage_note: rowsBy(engageNotes.data, (r) => r.note ?? null),
+  };
   const [sessions, lines, notes, summaries, briefs] = await Promise.all([
     S.length ? admin.from("coaching_sessions").select("id, audio_asset_url").eq("company_id", ctx.companyId).in("id", S) : none,
     S.length
@@ -145,7 +156,8 @@ export async function POST(req: NextRequest) {
     contacts: peopleRows.filter((p) => p.entity === "contact" && asked.contacts.includes(String(p.id))).map((p) => ({ name: p.name, title: p.detail })),
     accounts: peopleRows.filter((p) => p.entity === "account" && asked.accounts.includes(String(p.id))).map((p) => ({ name: p.name })),
     briefsAndNotes: briefRows.flatMap((b) => {
-      const t = (b.entity === "deal" ? briefText.deal : b.entity === "account" ? briefText.account : briefText.note).get(Number(b.brief_id));
+      const t = (b.entity === "deal" ? briefText.deal : b.entity === "account" ? briefText.account
+        : b.entity === "playbook_note" || b.entity === "ai_field" || b.entity === "engage_note" ? dealText[b.entity] : briefText.note).get(Number(b.brief_id));
       return t ? [{ entity: b.entity, about: b.subject_name, content: t.content, at: t.at }] : [];
     }),
     dayPlansMentioning: dayPlans.length,

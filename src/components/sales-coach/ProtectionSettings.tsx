@@ -324,10 +324,10 @@ const CHANNEL_WORDS: Record<string, string> = { phone: "Phone", video: "Video", 
 type DayPlanMatch = { id: number; repName: string | null; day: string };
 type ProspectMatch = { id: string; repName: string | null; name: string | null; organization: string | null };
 type PersonMatch = { id: string; name: string | null; title?: string | null };
-/** A deal or account brief whose AI text names the customer (0456), or a deal or contact note that does (0464). Not
- * picked one by one: every one goes. */
-type BriefMatch = { entity: "deal" | "account" | "deal_note" | "contact_note" | "account_note"; name: string | null };
-const BRIEF_WORD: Record<BriefMatch["entity"], string> = { deal: "Deal brief", account: "Account brief", deal_note: "Note on deal", contact_note: "Note on contact", account_note: "Note on account" };
+/** A deal or account brief whose AI text names the customer (0456), a deal or contact note that does (0464), or a deal's
+ * playbook note, AI field answer or Engage step note that does (0516). Not picked one by one: every one goes. */
+type BriefMatch = { entity: "deal" | "account" | "deal_note" | "contact_note" | "account_note" | "playbook_note" | "ai_field" | "engage_note"; name: string | null };
+const BRIEF_WORD: Record<BriefMatch["entity"], string> = { deal: "Deal brief", account: "Account brief", deal_note: "Note on deal", contact_note: "Note on contact", account_note: "Note on account", playbook_note: "Playbook note on deal", ai_field: "AI field answer on deal", engage_note: "Engage step note on deal" };
 
 function ErasurePanel() {
   const [kind, setKind] = useState<keyof typeof KIND_WORDS>("phone");

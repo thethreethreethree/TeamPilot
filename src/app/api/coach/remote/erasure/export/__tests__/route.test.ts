@@ -53,6 +53,9 @@ vi.mock("@/lib/supabase/admin", () => ({
           profiles: [{ id: "rep1", full_name: "Dana Rep" }],
           deal_briefs: [{ id: 7, brief: { summary: "Betty wants fiber" }, created_at: "2026-12-03" }],
           subject_notes: [{ id: 9, body: "Betty prefers mornings", created_at: "2026-12-04" }],
+          deal_element_notes: [{ id: 11, note: "Betty is the champion", ai: null, created_at: "2026-12-05" }],
+          deal_ai_field_values: [{ id: 12, value: { text: "Decision maker: Betty Ross" }, cites: null, created_at: "2026-12-06" }],
+          engage_activities: [{ id: 13, note: "Left Betty a voicemail", created_at: "2026-12-07" }],
         };
         return res({ data: rows[table] ?? [], error: null });
       };
@@ -133,5 +136,20 @@ describe("customer data export", () => {
     expect(r.status).toBe(500);
     expect((await r.json()).error).toMatch(/no file was made/);
     expect(audits).toEqual([]);
+  });
+  it("0516: a deal's playbook note, AI field answer and Engage note naming them are in the file", async () => {
+    db.briefs = [
+      { entity: "playbook_note", brief_id: 11, subject_id: "p1", subject_name: "Ross Bakery deal" },
+      { entity: "ai_field", brief_id: 12, subject_id: "p1", subject_name: "Ross Bakery deal" },
+      { entity: "engage_note", brief_id: 13, subject_id: "p1", subject_name: "Ross Bakery deal" },
+    ];
+    const r = await post({ ...base, sessionIds: ["s1"] });
+    expect(r.status).toBe(200);
+    const f = await r.json();
+    expect(f.briefsAndNotes).toEqual([
+      { kind: "Playbook note on a deal", about: "Ross Bakery deal", written: "2026-12-05", content: { note: "Betty is the champion", aiRead: null } },
+      { kind: "AI field answer on a deal", about: "Ross Bakery deal", written: "2026-12-06", content: { value: { text: "Decision maker: Betty Ross" }, cites: null } },
+      { kind: "Engage step note", about: "Ross Bakery deal", written: "2026-12-07", content: "Left Betty a voicemail" },
+    ]);
   });
 });

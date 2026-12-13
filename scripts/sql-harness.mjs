@@ -798,6 +798,47 @@ async function run() {
     })
   );
 
+  // ── CLAIM — erasure finds and blanks the customer's name in a deal's playbook notes, AI fields, Engage notes (0516) ─
+  //
+  // §3.1.1(2): erasing "Jane Doe" by name reaches text a person or the AI wrote about a deal, even when no erased call
+  // reaches the deal. The admin sees each before confirming; the words go, the rows stay; text not naming her stays.
+  results.push(
+    await claim(c, "0516: erasure by name blanks a deal's playbook notes, AI field answers and Engage notes naming the customer, only those", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000516${n}`;
+      const [C, U, P, EN, CT, FL, R1] = ["c1", "a1", "b1", "d1", "e1", "f1", "e9"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0516 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${U}','${U}')`);
+      const PB = (await c.query(`insert into deal_playbooks (company_id, key, name, elements, actor_id) values ('${C}','bant','BANT','[{"letter":"B","name":"Budget","question":"Money?"}]','${U}') returning id`)).rows[0].id;
+      await c.query(`insert into deal_element_notes (company_id, prospect_id, playbook_id, element, action, note, ai, actor_id) values
+        ('${C}','${P}',${PB},0,'write','Jane Doe is the champion',null,'${U}'),
+        ('${C}','${P}',${PB},1,'ai_suggest',null,'{"answer":"Jane Doe signs","cites":[]}','${U}'),
+        ('${C}','${P}',${PB},2,'write','Budget is 10k',null,'${U}')`);
+      await c.query(`insert into deal_ai_field_values (company_id, prospect_id, field_id, field_type, action, value, actor_id) values
+        ('${C}','${P}','dm','text','write','{"text":"Decision maker: Jane Doe"}','${U}'),
+        ('${C}','${P}','seats','number','write','{"number":12}','${U}')`);
+      await c.query(`insert into engage_enrolments (id, company_id, flow_id, prospect_id, contact_id, rep_id, created_by) values ('${EN}','${C}','${FL}','${P}','${CT}','${U}','${U}')`);
+      await c.query(`insert into engage_activities (company_id, enrolment_id, step_index, action, note, actor_id) values
+        ('${C}','${EN}',0,'complete_step','Left Jane Doe a voicemail','${U}'), ('${C}','${EN}',1,'complete_step','No answer','${U}')`);
+      await c.query(`insert into erasure_requests (id, company_id, requested_by, match_kind, match_hash, match_hint) values ('${R1}','${C}','${U}','client_label','${"c".repeat(64)}','J…e')`);
+      await c.query(`set local session_replication_role = origin`);
+      const found = (await c.query(`select entity from rss_erasure_brief_matches('${C}','client_label','jane doe') order by 1`)).rows.map((r) => r.entity);
+      must(JSON.stringify(found) === JSON.stringify(["ai_field", "engage_note", "playbook_note", "playbook_note"]), `find listed ${JSON.stringify(found)}`);
+      const n = Number((await c.query(`select rss_erase_brief_mentions('${C}','${R1}','client_label','jane doe','${U}', true) n`)).rows[0].n);
+      must(n === 4, `blanked ${n}, expected 4`);
+      const notes = (await c.query(`select element, note, ai->>'answer' a from deal_element_notes where prospect_id = '${P}' order by element`)).rows;
+      must(notes[0].note === "[erased]" && notes[1].a === "[erased]" && notes[2].note === "Budget is 10k", `playbook notes: ${JSON.stringify(notes)}`);
+      const fields = (await c.query(`select field_id, value from deal_ai_field_values where prospect_id = '${P}' order by field_id`)).rows;
+      must(fields[0].value.text === "[erased]" && fields[1].value.number === 12, `AI fields: ${JSON.stringify(fields)}`);
+      const acts = (await c.query(`select note from engage_activities where enrolment_id = '${EN}' order by step_index`)).rows.map((r) => r.note);
+      must(acts[0] === "[erased]" && acts[1] === "No answer", `Engage notes: ${JSON.stringify(acts)}`);
+      must((await c.query(`select count(*) n from deal_element_notes where prospect_id = '${P}'`)).rows[0].n === "3", "a playbook row was deleted, not blanked");
+      must((await c.query(`select coalesce(current_setting('rss.erasure', true), '') v`)).rows[0].v !== 'on', "rss.erasure was left on");
+    })
+  );
+
   // ── CLAIM — erasure takes a blanked to-do's title out of the event log (0515) ──────────────────────────────────
   //
   // §3.1.1(2): a to-do title erasure blanks ("Send Jane Smith the quote") also lived in its task.created event and its
