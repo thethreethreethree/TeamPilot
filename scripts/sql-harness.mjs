@@ -760,6 +760,44 @@ async function run() {
     })
   );
 
+  // ── CLAIM — erasure matches a name or email as a whole word (0514) ──────────────────────────────────────────────
+  //
+  // §3.1.1(2): that customer's data and nothing else. Erasing "Ed" must not delete the briefs that say "need"; a replace
+  // keeps the space around the name; an email inside a longer address isn't hers; a phone inside a longer number isn't.
+  results.push(
+    await claim(c, "0514: a short client name erases only where it stands as a word; other words keep their text", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000514${n}`;
+      const [C, ADM, P1, P2, P3, R1] = ["c1", "a1", "b1", "b2", "b3", "e1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0514 Co')`);
+      await c.query(`insert into auth.users (id) values ('${ADM}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${ADM}','${C}','CEO','active')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P1}','${C}','${ADM}','${ADM}'),('${P2}','${C}','${ADM}','${ADM}'),('${P3}','${C}','${ADM}','${ADM}')`);
+      const brief = (t) => JSON.stringify({ summary: t }).replace(/'/g, "''");
+      await c.query(`insert into deal_briefs (company_id, prospect_id, basis, brief, created_by) values
+        ('${C}','${P1}','b1','${brief("Spoke with Ed about the roof.")}','${ADM}'),
+        ('${C}','${P2}','b2','${brief("They need it tomorrow; edges are fine.")}','${ADM}'),
+        ('${C}','${P3}','b3','${brief("Ed.")}','${ADM}')`);
+      await c.query(`insert into erasure_requests (id, company_id, requested_by, match_kind, match_hash, match_hint) values ('${R1}','${C}','${ADM}','client_label','${"b".repeat(64)}','E…')`);
+      await c.query(`set local session_replication_role = origin`);
+      const found = (await c.query(`select subject_id from rss_erasure_brief_matches('${C}','client_label','ed') order by 1`)).rows.map((r) => r.subject_id);
+      must(found.length === 2 && !found.includes(P2), `find listed ${JSON.stringify(found)}; "need" / "edges" were taken for Ed`);
+      const n = Number((await c.query(`select rss_erase_brief_mentions('${C}','${R1}','client_label','ed','${ADM}', true) n`)).rows[0].n);
+      must(n === 2, `erased ${n} briefs, expected the 2 naming Ed`);
+      must((await c.query(`select 1 from deal_briefs where prospect_id = '${P2}'`)).rows.length === 1, "the brief saying need / edges was deleted");
+      const pat = (k, v) => c.query(`select rss_erasure_text_pattern('${k}','${v}') p`).then((r) => r.rows[0].p);
+      const edPat = await pat("client_label", "Ed");
+      must((await c.query(`select regexp_replace('Call Ed, then ed.', $1, '[removed]', 'gi') v`, [edPat])).rows[0].v === "Call [removed], then [removed].", "a replace took the punctuation or spaces around the name");
+      const mail = await pat("email", "jo@acme.com");
+      must((await c.query(`select 'write to jo@acme.com today' ~* $1 a, 'write to bjo@acme.com' ~* $1 b`, [mail])).rows[0].a === true, "her email wasn't found");
+      must((await c.query(`select 'write to bjo@acme.com' ~* $1 b`, [mail])).rows[0].b === false, "a longer address was taken for hers");
+      const phone = await pat("phone", "555-010-0123");
+      must((await c.query(`select 'call (555) 010-0123 now' ~* $1 a, 'ref 55501001234' ~* $1 b, '+1 555 010 0123' ~* $1 c`, [phone])).rows[0].a === true, "her phone wasn't found");
+      const pr = (await c.query(`select 'ref 55501001234' ~* $1 b, '+1 555 010 0123' ~* $1 c`, [phone])).rows[0];
+      must(pr.b === false && pr.c === true, `phone in a longer number matched=${pr.b}; with a country code matched=${pr.c}`);
+    })
+  );
+
   // ── CLAIM 11 — moving a deal to another rep (0457) ───────────────────────────────────────────────────────────────────
   //
   // Revenue R13 (founder picker 2026-12-08): a move is an append-only event and the deal's rep is derived from it. Who

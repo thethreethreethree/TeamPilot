@@ -610,13 +610,14 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   if (a.needs_approval && !test && !on?.approves) {
     // The waiting run first, then the notice: the owner is never sent to approve a run that wasn't saved (review 2026-12-14).
     const out = await record(true, WAITING, a.actions.map((act) => ({ kind: act.kind, ok: true, detail: wouldDo(act) })));
-    if (!recorded) return out;
+    if (!recorded) return { ...out, acted: false };
     const { error: nErr } = await admin.from("manager_notifications").insert({
       company_id: a.company_id, recipient_id: a.owner_id, agent_id: deal.rep_id, session_id: null, type: "agent_ran",
       payload: { agent_name: a.name, deal_id: deal.id, stage: deal.stage_label, status: deal.status, waiting: true },
     });
     if (nErr) console.error(`[agents] approval notice failed agent=${a.id}: ${nErr.message}`);
-    return out;
+    // It claimed its fire but did nothing yet: the nightly count of agents that acted doesn't include it.
+    return { ...out, acted: false };
   }
   const results: ActionResult[] = [];
   for (const act of a.actions) {

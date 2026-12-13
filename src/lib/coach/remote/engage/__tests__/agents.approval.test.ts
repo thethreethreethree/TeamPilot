@@ -55,6 +55,7 @@ describe("agents that wait for approval (0508)", () => {
   it("a real run acts on nothing: it records what it would do as waiting and tells the owner", async () => {
     const r = await runAgent(admin, agent, "d1", false);
     expect(r.skipped).toBe(WAITING);
+    expect(r.acted).toBe(false); // waiting is not acting (the nightly count)
     expect(st.inserts.map((i) => i.table).sort()).toEqual(["agent_runs", "manager_notifications"]);
     expect(rows("agent_runs")).toEqual([expect.objectContaining({ skipped: WAITING, ok: true, results: [{ kind: "todo", ok: true, detail: "Would add the to-do “Send pricing”." }] })]);
     expect(rows("manager_notifications")).toEqual([expect.objectContaining({ recipient_id: "mgr", type: "agent_ran", payload: expect.objectContaining({ waiting: true, deal_id: "d1", agent_name: "Gate" }) })]);
