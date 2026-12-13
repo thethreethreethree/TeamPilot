@@ -2,7 +2,7 @@
  * Coaching vs Action (founder "Online sales coach revision", 2026-12-13): the rep side of Remote Sales has two modes.
  *
  *   · Action — making calls: Today, Pipeline, Recordings (what Macro Mode on was; profiles.remote_macro_mode_enabled).
- *   · Coaching — getting better: Recordings, Library, Objections, Role-play, Leaderboard (Macro Mode off, for a rep).
+ *   · Coaching — getting better: Profile, Recordings, Library, Objections, Role-play, Leaderboard (Macro Mode off, for a rep).
  *
  * Everything else is HIDDEN from reps, never deleted: a company admin shows a feature again after the onboarding call
  * (company_rep_features, 0497). Managers and admins are not changed by this — they keep the full module in Coaching.
@@ -31,6 +31,7 @@ const BASE = "/dashboard/remote-sales";
 
 /** Coaching mode for a rep, in order. Labels are the revision's words. */
 export const REP_COACHING_TABS: Tab[] = [
+  { href: `${BASE}/profile`, label: "Profile", who: "all" },
   { href: `${BASE}/recordings`, label: "Recordings", who: "all" },
   { href: `${BASE}/library`, label: "Library", who: "all" },
   { href: `${BASE}/objections`, label: "Objections", who: "all" },

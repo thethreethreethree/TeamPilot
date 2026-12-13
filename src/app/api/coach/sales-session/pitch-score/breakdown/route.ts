@@ -57,6 +57,8 @@ export async function GET(req: NextRequest) {
   const raw = req.nextUrl.searchParams.get("period") ?? "week";
   const period = (PERIODS as readonly string[]).includes(raw) ? (raw as Period) : "week";
   const repId = req.nextUrl.searchParams.get("repId") ?? undefined;
+  // ?module=remote_sales → phone and video calls (the Remote Sales Profile, 2026-12-13 revision); default in-person.
+  const callModule = req.nextUrl.searchParams.get("module") === "remote_sales" ? ("remote_sales" as const) : undefined;
 
   const read = await readPitchPeriod(
     {
@@ -69,6 +71,7 @@ export async function GET(req: NextRequest) {
       // truncate silently, and it truncated SOONEST — its averages would have been computed over
       // part of a period, with nothing saying so, from 500 pitches rather than 900.
       limit: 900,
+      ...(callModule ? { module: callModule } : {}),
     },
     supabase
   );
@@ -81,9 +84,13 @@ export async function GET(req: NextRequest) {
 
   const aggregate = aggregatePitches(read.pitches);
 
+  // Sold and close rate for the Profile: calls the rep marked sold, of the scored calls that carry an outcome.
+  const withOutcome = read.pitches.filter((p) => p.outcome).length;
+  const sold = read.pitches.filter((p) => p.outcome === "sold").length;
   return NextResponse.json({
     period,
     aggregate,
+    outcomes: { sold, withOutcome },
     skippedPreVerdict: read.skippedPreVerdict,
     /**
      * The reader's verdict on whether it hit its bound. Averages over a truncated period are not

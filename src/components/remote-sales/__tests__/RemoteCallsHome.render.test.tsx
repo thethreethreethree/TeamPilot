@@ -4,7 +4,8 @@ import { render, screen, cleanup } from "@testing-library/react";
 
 vi.mock("@/components/sales-coach/StartSessionPanel", () => ({ StartSessionPanel: () => null }));
 vi.mock("@/components/remote-sales/RemoteMacroToggle", () => ({ RemoteMacroToggle: () => null }));
-const nav = vi.hoisted(() => ({ replace: vi.fn(), macro: false as boolean | null }));
+const nav = vi.hoisted(() => ({ replace: vi.fn(), macro: false as boolean | null, leads: true as boolean | null }));
+vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useRemoteLeadState: () => nav.leads }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: nav.replace, push: vi.fn() }) }));
 vi.mock("@/lib/hooks/useRemoteMacroMode", () => ({ useRemoteMacroMode: () => ({ enabled: nav.macro }) }));
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
@@ -23,6 +24,7 @@ const ROW = { id: "s1", clientLabel: "Pat Prospect", context: "phone", status: "
 beforeEach(() => {
   vi.clearAllMocks();
   nav.macro = false;
+  nav.leads = true;
   window.localStorage.clear();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -55,7 +57,19 @@ describe("Recordings: the list of calls", () => {
 });
 
 describe("Calls: only starting a call", () => {
-  it("Macro Mode off: start a call, no list here", async () => {
+  it("a rep in Coaching opens on their Profile; a manager or admin keeps Calls (2026-12-13 revision)", async () => {
+    nav.leads = false;
+    render(<RemoteCallsHome />);
+    expect(nav.replace).toHaveBeenCalledWith("/dashboard/remote-sales/profile");
+    expect(screen.queryByLabelText("Start a remote call")).toBeNull();
+  });
+  it("while the role is still loading, nothing flashes and no one is moved", async () => {
+    nav.leads = null;
+    render(<RemoteCallsHome />);
+    expect(nav.replace).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Start a remote call")).toBeNull();
+  });
+  it("Macro Mode off (a manager): start a call, no list here", async () => {
     render(<RemoteCallsHome />);
     expect(await screen.findByLabelText("Start a remote call")).toBeTruthy();
     expect(screen.queryByLabelText("Remote calls")).toBeNull();

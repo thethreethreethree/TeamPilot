@@ -49,13 +49,13 @@ describe("RemoteSalesShell tabs", () => {
     }
   });
 
-  it("a rep in Coaching sees the five Coaching tabs; everything else is hidden, not deleted (2026-12-13 revision)", () => {
+  it("a rep in Coaching sees the six Coaching tabs; everything else is hidden, not deleted (2026-12-13 revision)", () => {
     manager = false;
     shownFeatures = [];
     for (const m of [false, null]) {
       macro = m;
       render(<RemoteSalesShell>x</RemoteSalesShell>);
-      expect(tabs()).toEqual(["Recordings", "Library", "Objections", "Role-play", "Leaderboard"]);
+      expect(tabs()).toEqual(["Profile", "Recordings", "Library", "Objections", "Role-play", "Leaderboard"]);
       cleanup();
     }
   });
@@ -65,7 +65,7 @@ describe("RemoteSalesShell tabs", () => {
     shownFeatures = ["accounts", "search"];
     macro = false;
     render(<RemoteSalesShell>x</RemoteSalesShell>);
-    expect(tabs()).toEqual(["Recordings", "Library", "Objections", "Role-play", "Leaderboard", "Accounts", "Search"]);
+    expect(tabs()).toEqual(["Profile", "Recordings", "Library", "Objections", "Role-play", "Leaderboard", "Accounts", "Search"]);
     cleanup();
     macro = true;
     render(<RemoteSalesShell>x</RemoteSalesShell>);

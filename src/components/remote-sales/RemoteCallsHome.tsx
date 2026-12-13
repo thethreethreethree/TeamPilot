@@ -4,6 +4,7 @@ import { HomeAsk } from "./HomeAsk";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
+import { useRemoteLeadState } from "@/lib/hooks/useCurrentUserRole";
 import { markTodaySeen } from "@/lib/coach/remote/todayShown";
 import { StartSessionPanel } from "@/components/sales-coach/StartSessionPanel";
 import { GettingStarted } from "@/components/remote-sales/GettingStarted";
@@ -19,13 +20,20 @@ import { GettingStarted } from "@/components/remote-sales/GettingStarted";
 export function RemoteCallsHome() {
   const router = useRouter();
   const { enabled: macro } = useRemoteMacroMode();
+  const leads = useRemoteLeadState();
+  // Coaching vs Action (2026-12-13 revision): a rep in Coaching opens on their Profile ("first page should be this
+  // Profile section"); managers and admins keep Calls. Decided only once both answers are in.
+  const repCoaching = macro === false && leads === false;
   useEffect(() => {
-    if (macro !== true) return;
-    markTodaySeen();
-    router.replace("/dashboard/remote-sales/today");
-  }, [macro, router]);
-  // While Macro Mode is being read, and once it's on (on the way to Today), show nothing — never a flash of Calls.
-  if (macro !== false) return null;
+    if (macro === true) {
+      markTodaySeen();
+      router.replace("/dashboard/remote-sales/today");
+    } else if (repCoaching) {
+      router.replace("/dashboard/remote-sales/profile");
+    }
+  }, [macro, repCoaching, router]);
+  // While the mode or role is being read, and on the way to Today or Profile, show nothing — never a flash of Calls.
+  if (macro !== false || leads !== true) return null;
 
   return (
     <div className="space-y-6">

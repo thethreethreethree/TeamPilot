@@ -101,3 +101,32 @@ export function useIsSalesCoachManager(): boolean {
 
   return isManager;
 }
+
+/**
+ * useRemoteLeadState — whether the viewer leads in Remote Sales (a Sales Coach manager by the same canonical gate, or a
+ * company admin), with `null` while loading. For a decision that MOVES someone (the Coaching landing redirect,
+ * 2026-12-13). A failed read answers `true` so no one is moved. useIsSalesCoachManager's `false`-while-loading is right for hiding a nav item but would send a manager
+ * to the rep's page before their role arrived. One read; the predicates are the shared ones (§2.2).
+ */
+export function useRemoteLeadState(): boolean | null {
+  const [leads, setLeads] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!supabaseEnabled) return;
+    const supabase = createClient();
+    let cancelled = false;
+    void (async () => {
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth.user) return;
+      const { data: profile, error } = await supabase.from("profiles").select("role, sales_coach_role").eq("id", auth.user.id).maybeSingle();
+      if (cancelled) return;
+      // A failed read moves no one: answered as leading, so the caller keeps the page it is on.
+      if (error) return setLeads(true);
+      const role = (profile?.role as string | null) ?? null;
+      setLeads(isSalesCoachManager({ role, sales_coach_role: (profile?.sales_coach_role as string | null) ?? null, company_id: null }) || isCompanyAdminRole(role));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return leads;
+}
