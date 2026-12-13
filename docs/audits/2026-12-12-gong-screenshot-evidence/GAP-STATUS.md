@@ -499,3 +499,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-DEAL-47 buying committee: roles covered, people engaged in 30 days, single-threaded warning on the deal's contacts | PARTIAL | BUILT (an account-wide org-chart map is still not built) | 00afde9 |
 | C-CI-75 team recommendations: talk more or less about a tracker, from sale rates with and without it, with counts and a not-proof-of-cause note | PARTIAL | BUILT (AI-read topics not yet included; trackers only) | 9727c44 |
 | C-ENAB-41 peer coaching: teammates comment on a library call they may play (approved clips for Online Sales), append-only, erased with the call | MISSING | BUILT (time-stamped comments on a moment of the call are not built) | cb07004 |
+| C-ENAB-41 correction: the row above gave the original status as MISSING; gap-status.json records PARTIAL (comment route was managers only). Current status unchanged | PARTIAL | BUILT | cb07004 |
