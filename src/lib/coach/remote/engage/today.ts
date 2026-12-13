@@ -50,6 +50,9 @@ export type TodayItem = {
    * decides. The time they were taken off; null when they're on the deal, never were linked, or the flow has ended.
    */
   offDealAt: string | null;
+  /** C-ENG-11: the deal's amount and the customer's last logged reply, for "most important first" (priority.ts). */
+  dealAmount: number | null;
+  dealLastReplyAt: string | null;
 };
 
 export async function listEngage(
@@ -73,7 +76,7 @@ export async function listEngage(
   const dealIds = [...new Set(enrolments.map((e) => e.prospect_id))];
   const contactIds = [...new Set(enrolments.map((e) => e.contact_id))];
   const flows = new Map<string, { name: string; steps: Step[] }>();
-  const deals = new Map<string, { name: string | null; account: string | null; lastReply: string | null; repId: string | null }>();
+  const deals = new Map<string, { name: string | null; account: string | null; lastReply: string | null; repId: string | null; amount: number | null }>();
   const contacts = new Map<string, { name: string | null; title: string | null; accountId: string | null; email: string | null; phone: string | null }>();
   const acts = new Map<string, Activity[]>();
   for (const ids of chunk(flowIds)) {
@@ -82,9 +85,12 @@ export async function listEngage(
     for (const f of (data ?? []) as Array<{ id: string; name: string; steps: Step[] }>) flows.set(f.id, { name: f.name, steps: f.steps });
   }
   for (const ids of chunk(dealIds)) {
-    const { data, error } = await db.from("remote_prospects_current").select("id, name, account_id, last_reply_at, rep_id").in("id", ids);
+    const { data, error } = await db.from("remote_prospects_current").select("id, name, account_id, last_reply_at, rep_id, amount").in("id", ids);
     if (error) throw new EngageReadError(`deals: ${error.message}`);
-    for (const d of (data ?? []) as Array<{ id: string; name: string | null; account_id: string | null; last_reply_at?: string | null; rep_id?: string | null }>) deals.set(d.id, { name: d.name, account: d.account_id, lastReply: d.last_reply_at ?? null, repId: d.rep_id ?? null });
+    for (const d of (data ?? []) as Array<{ id: string; name: string | null; account_id: string | null; last_reply_at?: string | null; rep_id?: string | null; amount?: number | string | null }>) {
+      const amount = d.amount === null || d.amount === undefined ? null : Number(d.amount);
+      deals.set(d.id, { name: d.name, account: d.account_id, lastReply: d.last_reply_at ?? null, repId: d.rep_id ?? null, amount: Number.isFinite(amount) ? amount : null });
+    }
   }
   // Who works a step: the deal's current rep (the view follows a move, 0457); enrolments.rep_id stays "enrolled under".
   // A deal the caller can't read falls back to the enrolling rep, as before moves existed.
@@ -195,6 +201,8 @@ export async function listEngage(
         return Date.parse(reply) > Date.parse(last) ? reply : null;
       })(),
       offDealAt: r.state === "finished" || r.state === "removed" ? null : offDeal.get(`${e.prospect_id}:${e.contact_id}`) ?? null,
+      dealAmount: deal?.amount ?? null,
+      dealLastReplyAt: deal?.lastReply ?? null,
       copy: (() => {
         const c = copies(e);
         if (!c) return null;

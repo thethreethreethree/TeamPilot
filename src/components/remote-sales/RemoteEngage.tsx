@@ -1,5 +1,6 @@
 "use client";
 
+import { priorityReasons, rankSteps, REPLY_DAYS } from "@/lib/coach/remote/engage/priority";
 import { TONES, TONE_WORDS, type Tone } from "@/lib/coach/remote/engage/rephrase";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -31,6 +32,9 @@ type Item = {
   replyLoggedAt?: string | null;
   /** E37: when the contact was taken off the deal while still in this flow; absent from an older server. */
   offDealAt?: string | null;
+  /** C-ENG-11: for "most important first" (priority.ts); absent from an older server. */
+  dealAmount?: number | null;
+  dealLastReplyAt?: string | null;
   /** C-ENG-17: the values the step was filled with (today.ts), for templates picked on screen. */
   vars?: { name: string | null; company: string | null; deal: string | null; myName: string | null; myManager: string | null };
   /** 0465 (C-ENG-23): the person asked not to be contacted (optOut.ts's verdict); null = couldn't be checked. */
@@ -95,9 +99,12 @@ function Today() {
     setData(null);
     void load();
   }, [load]);
+  const [order, setOrder] = useState<"due" | "important">("due");
   const live = useMemo(() => (data?.items ?? []).filter((i) => i.state === "active" || i.state === "paused").sort((a, b) => (a.dueAt ?? "9").localeCompare(b.dueAt ?? "9")), [data]);
-  const due = live.filter((i) => i.state === "active" && i.dueAt && Date.parse(i.dueAt) <= Date.now() + 86_400_000);
-  const later = live.filter((i) => !due.includes(i));
+  const dueByTime = live.filter((i) => i.state === "active" && i.dueAt && Date.parse(i.dueAt) <= Date.now() + 86_400_000);
+  // C-ENG-11: the due list by due time (as before) or most important first (rules on screen; priority.ts).
+  const due = order === "important" ? rankSteps(dueByTime, Date.now()) : dueByTime;
+  const later = live.filter((i) => !dueByTime.includes(i));
   if (failed) return <p className="text-xs text-secondary">Couldn&apos;t load your steps. Refresh to try again.</p>;
   if (!data) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
   return (
@@ -115,8 +122,20 @@ function Today() {
         </div>
       ) : (
         <>
-          <p className="text-xs font-semibold text-primary">Due now and today ({due.length})</p>
-          <ul className="space-y-2">{due.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} templates={lib} />)}</ul>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-primary">Due now and today ({due.length})</p>
+            {due.length > 1 && (
+              <div role="group" aria-label="Order" className="inline-flex overflow-hidden rounded-lg border border-default text-[11px]">
+                {(["due", "important"] as const).map((o) => (
+                  <button key={o} type="button" aria-pressed={order === o} onClick={() => setOrder(o)} className={`px-2 py-0.5 ${order === o ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{o === "due" ? "By due time" : "Most important first"}</button>
+                ))}
+              </div>
+            )}
+          </div>
+          {order === "important" && due.length > 1 && (
+            <p className="text-[11px] text-muted">Deals where the customer replied in the last {REPLY_DAYS} days come first, then the biggest deals, then the longest overdue.</p>
+          )}
+          <ul className="space-y-2">{due.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} templates={lib} reasons={order === "important" ? priorityReasons(i, Date.now(), (n) => n.toLocaleString(undefined, { maximumFractionDigits: 0 })) : undefined} />)}</ul>
           {later.length > 0 && (
             <>
               <p className="pt-2 text-xs font-semibold text-primary">Coming up and paused ({later.length})</p>
@@ -129,7 +148,7 @@ function Today() {
   );
 }
 
-function StepCard({ item, outcomes, onDone, templates = [] }: { item: Item; outcomes: Outcome[]; onDone: () => void; templates?: Template[] }) {
+function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: Item; outcomes: Outcome[]; onDone: () => void; templates?: Template[]; reasons?: string[] }) {
   // C-ENG-17: the subject as sent — the step's, or a picked template's (filled for this person).
   const [subject, setSubject] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -237,6 +256,11 @@ function StepCard({ item, outcomes, onDone, templates = [] }: { item: Item; outc
         </span>
         <span className={`text-[11px] ${item.overdue && item.state === "active" ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>{item.state === "paused" ? "Paused" : item.snoozedUntil ? `Snoozed until ${when(item.snoozedUntil)}` : `Due ${when(item.dueAt)}`}</span>
       </div>
+      {reasons && reasons.length > 0 && (
+        <p className="mt-1 flex flex-wrap gap-1" aria-label="Why it's here">
+          {reasons.map((r) => <span key={r} className="rounded-full border border-default px-1.5 text-[10px] text-secondary">{r}</span>)}
+        </p>
+      )}
       {item.replyLoggedAt && item.state === "active" && (
         <p className="mt-2 rounded-lg border border-amber-500/40 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-300">
           A reply or meeting was logged on this deal {when(item.replyLoggedAt)}. If it answers this flow, mark “They replied” instead of sending the next step.
