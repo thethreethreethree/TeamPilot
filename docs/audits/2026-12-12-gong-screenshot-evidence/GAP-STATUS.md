@@ -475,3 +475,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-CI-73 Rep stats trends over time (progress tracking) | PARTIAL | BUILT (each interaction stat week by week for the team or one rep, on Team call stats) | 27e84713c |
 | C-CI-71 Stats export and filters (rep/team, date range, call type) | PARTIAL | BUILT (Team call stats download as CSV for the current period, team and category, with weeks) | 95099cffe |
 | C-CI-100 Question and objection markers on the call timeline | PARTIAL | BUILT (the call page lists its objections, handled or not, each playable from its moment, beside the timed question lists) | 22ba33a27 |
+| C-DEAL-24 Warning: negative sentiment / unaddressed objections | PARTIAL | BUILT (an objection not handled on a deal call in the last 30 days is a deal warning, from the tracker counted rows) | c78b1103f |
