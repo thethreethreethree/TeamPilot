@@ -455,3 +455,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-AI-03 trackers attached to briefs: a brief template question can name a tracker and is answered with the lines where it was heard (no AI, read fresh each run) | MISSING | BUILT | a060b99d9 |
 | C-AI-54 prompt library for accounts: Account growth and Prospecting prompts under the Ask across accounts, asking only what that box holds | MISSING | BUILT | 1fe3ba164 |
 | C-ENG-21 best time to call: connect rate by day and time from the team's own logged call outcomes, recommended only from 5 calls | MISSING | BUILT (time; channel and message not built) | be02688f5 |
+| C-FCST-21 forecast recommendation: a suggested forecast (closed won plus open deals at the team's own odds by warning level), beside the Commit, never filled in | MISSING | BUILT | de58cd669 |
