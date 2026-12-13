@@ -10,7 +10,9 @@ import { Plus } from "lucide-react";
  * prospect's last call, its call summaries in Ask Coach, its sentiment and its calendar entries — and production had
  * no linked calls, because this control existed only in Macro Mode and could only create a new prospect.
  */
-type Res = { remote: boolean; live?: boolean; isOwner?: boolean; label?: string | null; prospect?: { id: string; name: string | null; status: string } | null; options?: Array<{ id: string; name: string; organization: string | null }>; suggested?: { id: string; why: Array<"name" | "next_call"> } | null };
+type Res = { remote: boolean; live?: boolean; isOwner?: boolean; label?: string | null; prospect?: { id: string; name: string | null; status: string; stage?: string | null; amount?: number | null; closeDate?: string | null } | null; options?: Array<{ id: string; name: string; organization: string | null }>; suggested?: { id: string; why: Array<"name" | "next_call"> } | null };
+
+const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
 
 /** Why a deal is suggested, in the rep's words (C-PLAT-17). */
 const WHY: Record<"name" | "next_call", string> = { name: "the call's name matches the deal", next_call: "the deal's next call was booked for this day" };
@@ -48,7 +50,14 @@ export function CallPipelineLink({ sessionId, onLinked }: { sessionId: string; o
         <span className="text-primary">
           In the pipeline: <b>{res.prospect.name ?? "Unnamed prospect"}</b>
         </span>
-        <span className="text-muted">{res.prospect.status === "won" ? "Closed won" : res.prospect.status === "lost" ? "Closed lost" : "Open"}</span>
+        {/* C-CI-14: where the deal stands — stage (or how it closed), amount and close date. */}
+        <span className="text-right text-muted">
+          {[
+            res.prospect.status === "won" ? "Closed won" : res.prospect.status === "lost" ? "Closed lost" : res.prospect.stage ?? "Open",
+            typeof res.prospect.amount === "number" ? money(res.prospect.amount) : null,
+            res.prospect.status === "open" && res.prospect.closeDate ? `closes ${res.prospect.closeDate.slice(0, 10)}` : null,
+          ].filter(Boolean).join(" · ")}
+        </span>
       </Link>
     );
   }

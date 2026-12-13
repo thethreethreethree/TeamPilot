@@ -39,3 +39,19 @@ describe("CallPipelineLink suggestion", () => {
     expect(screen.queryByText(/^Suggested:/)).toBeNull();
   });
 });
+
+describe("CallPipelineLink linked deal (C-CI-14)", () => {
+  it("an open deal shows its stage, amount and close date; a closed one how it closed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ remote: true, live: false, isOwner: true, prospect: { id: "p1", name: "Acme", status: "open", stage: "Demo", amount: 2500, closeDate: "2026-12-30" } }))));
+    render(<CallPipelineLink sessionId="s1" />);
+    const link = await screen.findByRole("link");
+    expect(link.textContent).toContain("Demo · $2,500 · closes 2026-12-30");
+    expect(link.getAttribute("href")).toBe("/dashboard/remote-sales/pipeline?p=p1");
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ remote: true, live: false, isOwner: false, prospect: { id: "p1", name: "Acme", status: "won", stage: "Demo", amount: null, closeDate: "2026-12-30" } }))));
+    render(<CallPipelineLink sessionId="s1" />);
+    const won = await screen.findByRole("link");
+    expect(won.textContent).toContain("Closed won");
+    expect(won.textContent).not.toContain("closes");
+  });
+});

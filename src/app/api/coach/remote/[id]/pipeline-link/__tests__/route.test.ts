@@ -47,9 +47,10 @@ describe("GET pipeline-link", () => {
     expect(j.options.map((o: { id: string }) => o.id)).toEqual(["p1", "p2"]);
   });
   it("a linked call shows its prospect and offers nothing", async () => {
-    st.reads = { remote_prospect_calls: { data: { prospect_id: "p1" }, error: null }, remote_prospects_current: { data: { id: "p1", name: "Acme", status: "open" }, error: null } };
+    st.reads = { remote_prospect_calls: { data: { prospect_id: "p1" }, error: null }, remote_prospects_current: { data: { id: "p1", name: "Acme", status: "open", stage_label: "Demo", amount: "2500", close_date: "2026-12-30" }, error: null } };
     const j = await (await GET(get(), P)).json();
-    expect(j).toMatchObject({ prospect: { id: "p1", name: "Acme" }, options: [] });
+    // C-CI-14: with where the deal stands.
+    expect(j).toMatchObject({ prospect: { id: "p1", name: "Acme", stage: "Demo", amount: 2500, closeDate: "2026-12-30" }, options: [] });
     expect(listProspects).not.toHaveBeenCalled();
   });
   it("someone else (a manager) reads the link but gets no options", async () => {

@@ -41,11 +41,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Couldn't check this call's pipeline." }, { status: 500 });
   }
   const isOwner = session.agentId === ctx.userId;
-  let prospect: { id: string; name: string | null; status: string } | null = null;
+  // C-CI-14: the deal's stage, amount and close date too, so the call page says where the deal stands.
+  let prospect: { id: string; name: string | null; status: string; stage: string | null; amount: number | null; closeDate: string | null } | null = null;
   if (link?.prospect_id) {
-    const { data: pc, error } = await db.from("remote_prospects_current").select("id, name, status").eq("id", link.prospect_id).maybeSingle();
+    const { data: pc, error } = await db.from("remote_prospects_current").select("id, name, status, stage_label, amount, close_date").eq("id", link.prospect_id).maybeSingle();
     if (error) return NextResponse.json({ error: "Couldn't check this call's pipeline." }, { status: 500 });
-    if (pc) prospect = { id: String(pc.id), name: (pc.name as string | null) ?? null, status: String(pc.status) };
+    if (pc) {
+      const amount = pc.amount === null || pc.amount === undefined ? null : Number(pc.amount);
+      prospect = { id: String(pc.id), name: (pc.name as string | null) ?? null, status: String(pc.status), stage: (pc.stage_label as string | null) ?? null, amount: Number.isFinite(amount) ? amount : null, closeDate: (pc.close_date as string | null) ?? null };
+    }
   }
   let options: Array<{ id: string; name: string; organization: string | null }> = [];
   let suggested: DealSuggestion | null = null;
