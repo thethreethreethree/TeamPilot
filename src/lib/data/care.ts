@@ -1864,6 +1864,21 @@ export type ReadoutCohort = {
   durabilityHeldRate: number | null; // null when n=0
 };
 
+/**
+ * Reads every row of a windowed query. PostgREST caps one response at 1000 rows (supabase/config.toml
+ * max_rows), so a `.limit(5000)` read silently stopped at 1000 and the readouts and pattern detectors counted
+ * only part of the window on an active account. The page callback must give a stable order ending in a unique
+ * column. A failed page THROWS with the caller label (fetchAllPaged), so the leadership route 500s instead of
+ * showing a partial count; `error` is always null and only keeps the callers result shape.
+ */
+async function readAllRows<T = Record<string, unknown>>(
+  label: string,
+  makePage: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
+): Promise<{ data: T[]; error: { message: string } | null }> {
+  const data = (await fetchAllPaged(makePage, { label })) as T[];
+  return { data, error: null };
+}
+
 export async function fetchCoachRubricReadout(args: {
   companyId: string;
   windowDays?: number;
@@ -1875,13 +1890,16 @@ export async function fetchCoachRubricReadout(args: {
   ).toISOString();
 
   // 1. Conversations with a completed durability check in the window.
-  const { data: checks, error: eChecks } = await sb
-    .from("support_durability_checks")
-    .select("conversation_id, outcome")
-    .eq("company_id", args.companyId)
-    .not("outcome", "is", null)
-    .gte("checked_at", since)
-    .limit(5000);
+  const { data: checks, error: eChecks } = await readAllRows("care coach-rubric readout: durability read", (from, to) =>
+    sb
+      .from("support_durability_checks")
+      .select("conversation_id, outcome")
+      .eq("company_id", args.companyId)
+      .not("outcome", "is", null)
+      .gte("checked_at", since)
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
   // §3.4 honest-error-state (audit 2026-07-09): this is the HEADLINE read. If it
   // failed, do NOT fall through to the empty-cohorts return below as if there were
   // no durability data — throw so the leadership route (which calls this via
@@ -2057,13 +2075,16 @@ export async function fetchVoiceValueReadout(args: {
     Date.now() - windowDays * 24 * 60 * 60 * 1000
   ).toISOString();
 
-  const { data: checks, error: eChecks } = await sb
-    .from("support_durability_checks")
-    .select("conversation_id, outcome")
-    .eq("company_id", args.companyId)
-    .not("outcome", "is", null)
-    .gte("checked_at", since)
-    .limit(5000);
+  const { data: checks, error: eChecks } = await readAllRows("care voice-value readout: durability read", (from, to) =>
+    sb
+      .from("support_durability_checks")
+      .select("conversation_id, outcome")
+      .eq("company_id", args.companyId)
+      .not("outcome", "is", null)
+      .gte("checked_at", since)
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
   // §3.4 honest-error-state: headline read — throw on failure so the leadership
   // route 500s (no try/catch on its Promise.all) instead of falling through to a
   // false "no data" empty readout.
@@ -2175,13 +2196,16 @@ export async function fetchCoPilotValueReadout(args: {
     Date.now() - windowDays * 24 * 60 * 60 * 1000
   ).toISOString();
 
-  const { data: checks, error: eChecks } = await sb
-    .from("support_durability_checks")
-    .select("conversation_id, outcome")
-    .eq("company_id", args.companyId)
-    .not("outcome", "is", null)
-    .gte("checked_at", since)
-    .limit(5000);
+  const { data: checks, error: eChecks } = await readAllRows("care co-pilot-value readout: durability read", (from, to) =>
+    sb
+      .from("support_durability_checks")
+      .select("conversation_id, outcome")
+      .eq("company_id", args.companyId)
+      .not("outcome", "is", null)
+      .gte("checked_at", since)
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
   // §3.4 honest-error-state: headline read — throw on failure (leadership route
   // 500s via its no-try/catch Promise.all) instead of a false empty readout.
   if (eChecks) {
@@ -2292,13 +2316,16 @@ export async function fetchRoutingReadout(args: {
     Date.now() - windowDays * 24 * 60 * 60 * 1000
   ).toISOString();
 
-  const { data: checks, error: eChecks } = await sb
-    .from("support_durability_checks")
-    .select("conversation_id, outcome")
-    .eq("company_id", args.companyId)
-    .not("outcome", "is", null)
-    .gte("checked_at", since)
-    .limit(5000);
+  const { data: checks, error: eChecks } = await readAllRows("care routing readout: durability read", (from, to) =>
+    sb
+      .from("support_durability_checks")
+      .select("conversation_id, outcome")
+      .eq("company_id", args.companyId)
+      .not("outcome", "is", null)
+      .gte("checked_at", since)
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
   // §3.4 honest-error-state: headline read — throw on failure (leadership route
   // 500s via its no-try/catch Promise.all) instead of a false empty readout.
   if (eChecks) {
@@ -2442,13 +2469,16 @@ export async function fetchSlaWithDurabilityReadout(args: {
   ).toISOString();
 
   // Pull resolved-with-durability-checked conversations in the window.
-  const { data: checks, error: eChecks } = await sb
-    .from("support_durability_checks")
-    .select("conversation_id, outcome")
-    .eq("company_id", args.companyId)
-    .not("outcome", "is", null)
-    .gte("checked_at", since)
-    .limit(5000);
+  const { data: checks, error: eChecks } = await readAllRows("care SLA readout: durability read", (from, to) =>
+    sb
+      .from("support_durability_checks")
+      .select("conversation_id, outcome")
+      .eq("company_id", args.companyId)
+      .not("outcome", "is", null)
+      .gte("checked_at", since)
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
   // §3.4 honest-error-state: headline read — throw on failure (leadership route
   // 500s via its no-try/catch Promise.all) instead of a false empty readout.
   if (eChecks) {
@@ -2609,14 +2639,17 @@ export async function fetchPatternResolutionReadout(args: {
   ).toISOString();
 
   // 1. Pull all resolutions for the company in the window.
-  const { data: resolutionRows, error: eResolutions } = await sb
-    .from("support_resolutions")
-    .select("id, conversation_id, category, created_at")
-    .eq("company_id", args.companyId)
-    .not("category", "is", null)
-    .gte("created_at", since)
-    .order("created_at", { ascending: true })
-    .limit(5000);
+  const { data: resolutionRows, error: eResolutions } = await readAllRows("care pattern-resolution readout: resolutions read", (from, to) =>
+    sb
+      .from("support_resolutions")
+      .select("id, conversation_id, category, created_at")
+      .eq("company_id", args.companyId)
+      .not("category", "is", null)
+      .gte("created_at", since)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to)
+  );
   // §3.4 honest-error-state: headline read — throw on failure (leadership route
   // 500s via its no-try/catch Promise.all) instead of a false empty readout.
   if (eResolutions) {
@@ -3584,13 +3617,16 @@ export async function detectSupportPatterns(args: {
     Date.now() - windowDays * 24 * 60 * 60 * 1000
   ).toISOString();
 
-  const { data, error } = await sb
-    .from("support_resolutions")
-    .select("category, conversation_id, created_at")
-    .not("category", "is", null)
-    .gte("created_at", since)
-    .order("created_at", { ascending: false })
-    .limit(2000);
+  const { data, error } = await readAllRows("Failed to load resolutions for pattern detection", (from, to) =>
+    sb
+      .from("support_resolutions")
+      .select("category, conversation_id, created_at")
+      .not("category", "is", null)
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to)
+  );
   // Error-as-no-data guard: an error would read as "no recurring problems" (the problem-surfacing gate never fires). Fail closed; reserve [] for genuinely no patterns.
   if (error) throw new Error(`Failed to load resolutions for pattern detection: ${error.message}`);
 
@@ -3694,7 +3730,8 @@ export async function detectCoachRiskPatterns(args: {
   // company. The query joins through support_conversations so
   // we can scope by company_id (support_messages itself doesn't
   // have a company_id column).
-  const { data: rows, error } = await sb
+  const { data: rows, error } = await readAllRows("Failed to load messages for coach-risk detection", (from, to) =>
+    sb
     .from("support_messages")
     .select(
       "conversation_id, coach_counts, created_at, support_conversations!inner(company_id)"
@@ -3705,7 +3742,9 @@ export async function detectCoachRiskPatterns(args: {
     .not("coach_counts", "is", null)
     .gte("created_at", since)
     .order("created_at", { ascending: false })
-    .limit(5000);
+    .order("id", { ascending: false })
+    .range(from, to)
+  );
   // Error-as-no-data guard: an error would read as "no coach-risk patterns" (a false clean bill). Fail closed;
   // reserve [] for genuinely no risk patterns.
   if (error) throw new Error(`Failed to load messages for coach-risk detection: ${error.message}`);

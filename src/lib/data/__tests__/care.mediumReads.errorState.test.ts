@@ -15,7 +15,7 @@ let SERVER: { data: unknown; error: { message: string } | null } = { data: null,
 // itself must not be, or `await createServerClient()` would collapse to the query result.
 function client(getResult: () => unknown) {
   const q: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "neq", "is", "in", "not", "gte", "lte", "order", "limit", "maybeSingle"]) {
+  for (const m of ["select", "eq", "neq", "is", "in", "not", "gte", "lte", "order", "limit", "range", "maybeSingle"]) {
     q[m] = () => q;
   }
   (q as { then: unknown }).then = (resolve: (v: unknown) => void) => resolve(getResult());
