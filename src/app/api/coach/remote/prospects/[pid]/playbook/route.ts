@@ -34,11 +34,15 @@ export const maxDuration = 90;
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MISSING = new Set(["PGRST205", "42P01", "42883"]);
+// playbookId: the playbook the person is looking at. A note names an element by its place, so when the deal's playbook
+// changed since the panel loaded (its type, or the company's choice — 0511), the note would land on another playbook's
+// element; a mismatch is refused (409) and the panel reloads. Optional so an older client still works.
+const PbId = { playbookId: z.number().int().positive().optional() };
 const Body = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("review") }),
-  z.object({ action: z.literal("write"), element: z.number().int().min(0).max(9), note: z.string().trim().min(1).max(1000) }),
-  z.object({ action: z.literal("validate"), element: z.number().int().min(0).max(9) }),
-  z.object({ action: z.literal("clear"), element: z.number().int().min(0).max(9) }),
+  z.object({ action: z.literal("review"), ...PbId }),
+  z.object({ action: z.literal("write"), element: z.number().int().min(0).max(9), note: z.string().trim().min(1).max(1000), ...PbId }),
+  z.object({ action: z.literal("validate"), element: z.number().int().min(0).max(9), ...PbId }),
+  z.object({ action: z.literal("clear"), element: z.number().int().min(0).max(9), ...PbId }),
 ]);
 
 type Db = ReturnType<typeof createAdminClient>;
@@ -94,7 +98,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   }
   return NextResponse.json({
     available: true,
-    playbook: { key: r.playbook.key, name: r.playbook.name, elements: r.playbook.elements, dealType: r.playbook.dealType },
+    playbook: { id: r.playbook.id, key: r.playbook.key, name: r.playbook.name, elements: r.playbook.elements, dealType: r.playbook.dealType },
     notes: withoutHiddenReads(views, hidden),
     canValidate: lead,
   });
@@ -116,6 +120,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (!r.deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   if (!r.playbook) return NextResponse.json({ error: "Your company hasn't chosen a playbook yet." }, { status: 409 });
   const pb = r.playbook;
+  if (body.playbookId !== undefined && body.playbookId !== pb.id) {
+    return NextResponse.json({ error: "This deal's playbook changed since you opened it. It has been reloaded; check the letter and try again.", changed: true }, { status: 409 });
+  }
   const views = replayNotes(r.events, pb.elements.length);
 
   if (body.action !== "review") {

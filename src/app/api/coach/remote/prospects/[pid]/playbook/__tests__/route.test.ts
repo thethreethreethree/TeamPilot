@@ -77,6 +77,14 @@ describe("the deal's playbook", () => {
     expect((await post({ action: "write", element: 0, note: "Budget 10k" })).status).toBe(200);
     expect(st.inserts).toEqual([{ table: "deal_element_notes", admin: false, rows: expect.objectContaining({ action: "write", note: "Budget 10k", playbook_id: 7, element: 0, company_id: "co1" }) }]);
   });
+  it("a note against a playbook that changed since the panel loaded is refused (409), never written to the new one", async () => {
+    const r = await post({ action: "write", element: 0, note: "Budget 10k", playbookId: 6 });
+    expect(r.status).toBe(409);
+    expect((await r.json()).changed).toBe(true);
+    expect(st.inserts).toEqual([]);
+    expect((await post({ action: "write", element: 0, note: "Budget 10k", playbookId: 7 })).status).toBe(200);
+    expect((await (await GET(new NextRequest("http://x/api"), P)).json()).playbook.id).toBe(7);
+  });
   it("the policy refusing a validation says who may (403)", async () => {
     st.notes = [note(0, "write", { note: "x" })];
     st.insertError = { code: "42501", message: "rls" };

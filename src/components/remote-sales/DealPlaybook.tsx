@@ -15,7 +15,7 @@ const STATE_WORD: Record<NoteState, string> = { empty: "nothing yet", ai_found: 
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 
 export function DealPlaybook({ dealId }: { dealId: string }) {
-  const [data, setData] = useState<{ available: boolean; playbook: { name: string; elements: Element[] } | null; notes: NoteView[]; canValidate?: boolean } | null>(null);
+  const [data, setData] = useState<{ available: boolean; playbook: { id?: number; name: string; elements: Element[] } | null; notes: NoteView[]; canValidate?: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
@@ -40,8 +40,14 @@ export function DealPlaybook({ dealId }: { dealId: string }) {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch(`/api/coach/remote/prospects/${dealId}/playbook`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string; found?: number; of?: number; calls?: number };
+      // The playbook on screen goes with the note, so a playbook changed elsewhere is refused, not written to (0511).
+      const pbId = data?.playbook?.id;
+      const r = await fetch(`/api/coach/remote/prospects/${dealId}/playbook`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pbId ? { ...body, playbookId: pbId } : body) });
+      const j = (await r.json().catch(() => ({}))) as { error?: string; found?: number; of?: number; calls?: number; changed?: boolean };
+      if (j.changed) {
+        setOpen(null);
+        await load();
+      }
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
       if (body.action === "review") setMsg(`Read ${j.calls} call${j.calls === 1 ? "" : "s"}: evidence for ${j.found} of ${j.of} elements.`);
       await load();
