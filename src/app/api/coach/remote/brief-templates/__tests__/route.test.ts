@@ -54,4 +54,17 @@ describe("brief templates", () => {
     const none = await (await GET(new Request("http://t/x?sessionId=11111111-1111-4111-8111-111111111111") as never)).json();
     expect(none.templates.map((t: { id: string }) => t.id)).toEqual(["t1"]);
   });
+  it("C-AI-03: a question's tracker must be one of the company's; a bad id is refused before any read", async () => {
+    const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    // The company read finds one tracker: one named is saved, two named is a 400.
+    expect((await POST(req("POST", { name: "T", sections: [{ question: "Pricing?", trackerId: A }] }))).status).toBe(200);
+    expect(st.inserts.at(-1)).toMatchObject({ sections: [{ question: "Pricing?", instructions: "", trackerId: A }] });
+    expect(st.eqs).toContainEqual(["company_id", "co1"]);
+    const n = st.inserts.length;
+    expect((await POST(req("POST", { name: "T", sections: [{ question: "P?", trackerId: A }, { question: "Q?", trackerId: B }] }))).status).toBe(400);
+    expect((await POST(req("POST", { name: "T", sections: [{ question: "P?", trackerId: "nope" }] }))).status).toBe(400);
+    expect(st.inserts.length).toBe(n);
+  });
 });
+

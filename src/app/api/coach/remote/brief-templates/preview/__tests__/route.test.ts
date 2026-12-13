@@ -13,6 +13,8 @@ const st = vi.hoisted(() => ({
   answers: null as unknown,
   asked: [] as unknown[],
   dbUsed: [] as unknown[],
+  hits: new Map() as Map<string, unknown> | null,
+  hitsRead: [] as unknown[],
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -22,7 +24,11 @@ const CALLER = { caller: true };
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => CALLER }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(async (_id: string, db: unknown) => (st.dbUsed.push(db), st.session)) }));
 vi.mock("@/lib/coach/remote/followThrough", () => ({ loadLines: vi.fn(async (db: unknown) => (st.dbUsed.push(db), st.lines)) }));
-vi.mock("@/lib/coach/remote/briefTemplatesRun", () => ({ answerSections: vi.fn(async (...a: unknown[]) => (st.asked.push(a), st.answers)) }));
+vi.mock("@/lib/coach/remote/briefTemplatesRun", () => ({
+  answerSections: vi.fn(async (...a: unknown[]) => (st.asked.push(a), st.answers)),
+  // C-AI-03: where a section's tracker was heard, read through the caller's client.
+  loadTrackerHits: vi.fn(async (db: unknown, _s: string, version: number, ids: string[]) => (st.dbUsed.push(db), st.hitsRead.push({ version, ids }), st.hits)),
+}));
 import { NextRequest } from "next/server";
 import { POST } from "../route";
 
@@ -35,6 +41,8 @@ beforeEach(() => {
   st.answers = [{ question: "What budget did they mention?", answer: "20k.", seqs: [1], atMs: [0] }];
   st.asked = [];
   st.dbUsed = [];
+  st.hits = new Map();
+  st.hitsRead = [];
 });
 
 describe("brief template preview", () => {
@@ -42,8 +50,8 @@ describe("brief template preview", () => {
     const r = await post({ sessionId: S1, sections: SECTIONS });
     expect(r.status).toBe(200);
     expect((await r.json()).answers[0]).toMatchObject({ answer: "20k.", seqs: [1] });
-    expect(st.asked[0]).toEqual(["co1", S1, SECTIONS, (st.lines as { lines: unknown }).lines]);
-    expect(st.dbUsed).toEqual([CALLER, CALLER]);
+    expect(st.asked[0]).toEqual(["co1", S1, SECTIONS, (st.lines as { lines: unknown }).lines, new Map()]);
+    expect(st.dbUsed).toEqual([CALLER, CALLER, CALLER]);
   });
   it("refused: not a manager (403), a call the caller can't open (404), not a phone/video sales call (400) — no AI call", async () => {
     st.mgr = null;
@@ -71,5 +79,18 @@ describe("brief template preview", () => {
     expect(await (await post({ sessionId: S1, sections: SECTIONS })).json()).toEqual({ answers: null, suppressed: true });
     st.answers = null;
     expect((await post({ sessionId: S1, sections: SECTIONS })).status).toBe(502);
+  });
+  it("C-AI-03: a tracker section's hits are read as the caller at the transcript version and passed on; a failed read is a 500", async () => {
+    const T = "55555555-5555-4555-8555-555555555555";
+    const hits = new Map([[T, [{ seq: 1, matched: "budget" }]]]);
+    st.hits = hits;
+    expect((await post({ sessionId: S1, sections: [...SECTIONS, { question: "Where did pricing come up?", instructions: "", trackerId: T }] })).status).toBe(200);
+    expect(st.hitsRead).toEqual([{ version: 2, ids: [T] }]);
+    expect(st.dbUsed.every((d) => d === CALLER)).toBe(true);
+    expect((st.asked[0] as unknown[])[4]).toBe(hits);
+    st.hits = null;
+    st.asked = [];
+    expect((await post({ sessionId: S1, sections: SECTIONS })).status).toBe(500);
+    expect(st.asked).toEqual([]);
   });
 });

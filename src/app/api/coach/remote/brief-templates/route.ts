@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { NAME_MAX, parseSections, type Section } from "@/lib/coach/remote/briefTemplates";
+import { NAME_MAX, parseSections, sectionTrackers, type Section } from "@/lib/coach/remote/briefTemplates";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 
@@ -78,6 +78,16 @@ export async function POST(req: NextRequest) {
   if (!name || name.length > NAME_MAX) return NextResponse.json({ error: `Give the template a name of up to ${NAME_MAX} characters.` }, { status: 400 });
   const parsed = parseSections(b.sections);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  // C-AI-03: a section's tracker must be one of this company's live trackers.
+  const wanted = sectionTrackers(parsed.sections);
+  if (wanted.length) {
+    const { data: ts, error: tErr } = await createAdminClient().from("keyword_trackers").select("id").eq("company_id", mgr.companyId).in("id", wanted);
+    if (tErr) {
+      console.error(`[brief-templates] trackers read failed: ${tErr.message}`);
+      return NextResponse.json({ error: "Couldn't check the trackers." }, { status: 500 });
+    }
+    if ((ts ?? []).length !== wanted.length) return NextResponse.json({ error: "A question names a tracker that isn't one of yours." }, { status: 400 });
+  }
   const { data, error } = await createAdminClient()
     .from("brief_templates")
     .insert({ company_id: mgr.companyId, name, sections: parsed.sections, created_by: mgr.userId })

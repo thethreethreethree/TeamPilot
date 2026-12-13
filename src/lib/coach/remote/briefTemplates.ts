@@ -18,7 +18,14 @@ export const INSTRUCTIONS_MAX = 600;
 export const NAME_MAX = 60;
 export const NOT_DISCUSSED = "Not discussed on this call.";
 
-export type Section = { question: string; instructions: string };
+/**
+ * trackerId (C-AI-03, Gong "attach AI Trackers to find and fetch the snippets you want shown on the brief"): a section
+ * that names a tracker is answered from where that tracker was heard on the call — its lines, no AI — so it can never
+ * invent, and it reads the tracker's hits fresh each time (trackers scan after the call, sometimes after a brief ran).
+ */
+export type Section = { question: string; instructions: string; trackerId?: string };
+export const NOT_HEARD = "The tracker wasn't heard on this call.";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** atMs: each cited line's time in the call (null when the line has none), so a citation can play from there. */
 export type Answer = { question: string; answer: string; seqs: number[]; atMs?: Array<number | null> };
 
@@ -28,12 +35,13 @@ export function parseSections(raw: unknown): { ok: true; sections: Section[] } |
   if (raw.length > MAX_SECTIONS) return { ok: false, error: `A template has at most ${MAX_SECTIONS} questions.` };
   const out: Section[] = [];
   for (const [i, r] of raw.entries()) {
-    const o = (r ?? {}) as { question?: unknown; instructions?: unknown };
+    const o = (r ?? {}) as { question?: unknown; instructions?: unknown; trackerId?: unknown };
     const question = typeof o.question === "string" ? o.question.trim() : "";
     const instructions = typeof o.instructions === "string" ? o.instructions.trim() : "";
     if (!question || question.length > QUESTION_MAX) return { ok: false, error: `Question ${i + 1} needs to be 1–${QUESTION_MAX} characters.` };
     if (instructions.length > INSTRUCTIONS_MAX) return { ok: false, error: `Question ${i + 1}'s instructions are over ${INSTRUCTIONS_MAX} characters.` };
-    out.push({ question, instructions });
+    if (o.trackerId !== undefined && o.trackerId !== null && o.trackerId !== "" && (typeof o.trackerId !== "string" || !UUID.test(o.trackerId))) return { ok: false, error: `Question ${i + 1}'s tracker isn't one of yours.` };
+    out.push(typeof o.trackerId === "string" && o.trackerId ? { question, instructions, trackerId: o.trackerId.toLowerCase() } : { question, instructions });
   }
   return { ok: true, sections: out };
 }
@@ -79,4 +87,26 @@ export function parseAnswers(raw: string, sections: Section[], lines: Line[]): A
     const a = byN.get(i + 1);
     return a && a.answer && a.seqs.length ? { question: s.question, answer: a.answer, seqs: a.seqs } : { question: s.question, answer: NOT_DISCUSSED, seqs: [] };
   });
+}
+
+/** The tracker ids a template's sections name, once each. */
+export const sectionTrackers = (sections: Section[]): string[] => [...new Set(sections.flatMap((s) => (s.trackerId ? [s.trackerId] : [])))];
+
+/**
+ * A tracker section's answer (C-AI-03): where the tracker was heard on this transcript, newest first in the call order,
+ * with the phrases that matched. Pure. Lines the transcript no longer has are dropped, so a citation always opens.
+ */
+export function trackerAnswer(section: Section, hits: Array<{ seq: number; matched: string }>, lines: Line[]): Answer {
+  const at = new Map(lines.map((l) => [l.seq, l.atMs ?? null]));
+  const kept = hits.filter((h) => at.has(h.seq));
+  const seqs = [...new Set(kept.map((h) => h.seq))].sort((a, b) => a - b);
+  if (!seqs.length) return { question: section.question, answer: NOT_HEARD, seqs: [] };
+  const phrases = [...new Set(kept.map((h) => h.matched.trim()).filter(Boolean))].slice(0, 3);
+  const shown = seqs.slice(0, 8);
+  return {
+    question: section.question,
+    answer: `Heard on ${seqs.length} line${seqs.length === 1 ? "" : "s"}${phrases.length ? `: ${phrases.map((p) => `“${p}”`).join(", ")}` : ""}${seqs.length > shown.length ? ` (the first ${shown.length} shown)` : ""}.`,
+    seqs: shown,
+    atMs: shown.map((q) => at.get(q) ?? null),
+  };
 }

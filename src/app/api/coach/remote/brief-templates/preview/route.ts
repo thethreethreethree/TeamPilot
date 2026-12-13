@@ -9,7 +9,8 @@ import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { loadLines } from "@/lib/coach/remote/followThrough";
 import { parseSections } from "@/lib/coach/remote/briefTemplates";
-import { answerSections } from "@/lib/coach/remote/briefTemplatesRun";
+import { answerSections, loadTrackerHits } from "@/lib/coach/remote/briefTemplatesRun";
+import { sectionTrackers } from "@/lib/coach/remote/briefTemplates";
 
 export const maxDuration = 60;
 
@@ -44,7 +45,10 @@ export async function POST(req: NextRequest) {
   const loaded = await loadLines(db, sessionId, audioBaseIso(session.startedAt, session.audioStartedAt) ?? session.startedAt);
   if (loaded === null) return NextResponse.json({ error: "Couldn't read that call's transcript — try again." }, { status: 500 });
   if (loaded.lines.length < 2) return NextResponse.json({ error: "This call has no transcript to try it on yet." }, { status: 409 });
-  const answers = await answerSections(mgr.companyId, sessionId, parsed.sections, loaded.lines);
+  // C-AI-03: tracker sections show where the tracker was heard, read as the manager (the hits' own RLS).
+  const hits = await loadTrackerHits(db, sessionId, loaded.version, sectionTrackers(parsed.sections));
+  if (hits === null) return NextResponse.json({ error: "Couldn't read where the trackers were heard — try again." }, { status: 500 });
+  const answers = await answerSections(mgr.companyId, sessionId, parsed.sections, loaded.lines, hits);
   // §2.2: the coach's own verdict, consumed — never re-derived here.
   if (answers === "suppressed") return NextResponse.json({ answers: null, suppressed: true });
   if (!answers) return NextResponse.json({ error: "The preview didn't come back usable — try again." }, { status: 502 });

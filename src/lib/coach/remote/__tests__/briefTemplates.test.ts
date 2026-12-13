@@ -38,3 +38,33 @@ describe("brief templates", () => {
     expect(parseAnswers('{"answers": []}', sections, lines)).toBeNull();
   });
 });
+
+describe("tracker sections (C-AI-03)", () => {
+  const T = "AAAAAAAA-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const LINES = [{ seq: 1, speaker: "customer", text: "a", atMs: 100 }, { seq: 4, speaker: "rep", text: "b", atMs: 900 }, { seq: 9, speaker: "customer", text: "c", atMs: null }];
+  it("a section may name a tracker by id; anything else named is refused", async () => {
+    const { parseSections, sectionTrackers } = await import("../briefTemplates");
+    const ok = parseSections([{ question: "Pricing?", trackerId: T }, { question: "Budget?", trackerId: "" }]);
+    expect(ok).toEqual({ ok: true, sections: [{ question: "Pricing?", instructions: "", trackerId: T.toLowerCase() }, { question: "Budget?", instructions: "" }] });
+    expect(parseSections([{ question: "P?", trackerId: "x" }]).ok).toBe(false);
+    expect(parseSections([{ question: "P?", trackerId: 5 }]).ok).toBe(false);
+    expect(sectionTrackers([{ question: "a", instructions: "", trackerId: "t" }, { question: "b", instructions: "", trackerId: "t" }, { question: "c", instructions: "" }])).toEqual(["t"]);
+  });
+  it("its answer is the lines the tracker was heard on, in call order, with the phrases; none is not heard", async () => {
+    const { trackerAnswer, NOT_HEARD } = await import("../briefTemplates");
+    const s = { question: "Pricing?", instructions: "", trackerId: "t" };
+    expect(trackerAnswer(s, [{ seq: 4, matched: "price" }, { seq: 1, matched: "cost" }, { seq: 4, matched: "price" }, { seq: 77, matched: "gone" }], LINES)).toEqual({
+      question: "Pricing?", answer: "Heard on 2 lines: “price”, “cost”.", seqs: [1, 4], atMs: [100, 900],
+    });
+    expect(trackerAnswer(s, [], LINES)).toEqual({ question: "Pricing?", answer: NOT_HEARD, seqs: [] });
+    expect(trackerAnswer(s, [{ seq: 77, matched: "gone" }], LINES).answer).toBe(NOT_HEARD);
+  });
+  it("shows at most 8 lines and says so", async () => {
+    const { trackerAnswer } = await import("../briefTemplates");
+    const many = Array.from({ length: 10 }, (_, i) => ({ seq: i + 1, speaker: "rep", text: "x", atMs: i }));
+    const a = trackerAnswer({ question: "Q", instructions: "", trackerId: "t" }, many.map((l) => ({ seq: l.seq, matched: "x" })), many);
+    expect(a.seqs).toHaveLength(8);
+    expect(a.answer).toBe("Heard on 10 lines: “x” (the first 8 shown).");
+  });
+});
+
