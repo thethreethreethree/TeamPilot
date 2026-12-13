@@ -18,17 +18,22 @@ function makeSb(store: {
   messages: unknown[];
   media: unknown[];
   signErrorPaths?: string[];
+  convError?: unknown;
+  messagesError?: unknown;
 }) {
   return {
     from(table: string) {
       const builder = {
         select: () => builder,
         eq: () => builder,
-        order: () => Promise.resolve({ data: table === "care_rcd_messages" ? store.messages : [], error: null }),
-        maybeSingle: () => Promise.resolve({ data: store.conv, error: null }),
-        // media query is awaited directly after .eq() — make the builder thenable.
-        then: (resolve: (v: unknown) => unknown) =>
-          Promise.resolve({ data: table === "care_rcd_media" ? store.media : [], error: null }).then(resolve),
+        order: () => builder,
+        maybeSingle: () => Promise.resolve({ data: store.conv, error: store.convError ?? null }),
+        // messages and media are paged: .range(from, to); the first page holds every row, later pages are empty.
+        range: (from: number) => {
+          if (table === "care_rcd_messages" && store.messagesError) return Promise.resolve({ data: null, error: store.messagesError });
+          const rows = table === "care_rcd_messages" ? store.messages : table === "care_rcd_media" ? store.media : [];
+          return Promise.resolve({ data: from === 0 ? rows : [], error: null });
+        },
       };
       return builder;
     },
@@ -104,5 +109,20 @@ describe("GET /api/care/rcd/[id]", () => {
     const res = await GET(new Request("http://x"), ctx("c1"));
     const json = await res.json();
     expect(json.messages[0].media[0].url).toBeNull();
+  });
+  it("a real conversation read failure is a 500, not a 404 (review 2026-12-14)", async () => {
+    vi.mocked(requireCareAgent).mockResolvedValue({
+      ok: true,
+      sb: makeSb({ conv: null, messages: [], media: [], convError: { code: "08006", message: "connection reset" } }),
+    } as never);
+    expect((await GET(new Request("http://x"), ctx("c1"))).status).toBe(500);
+  });
+
+  it("a failed messages read is a 500, not a conversation shown with no messages (review 2026-12-14)", async () => {
+    vi.mocked(requireCareAgent).mockResolvedValue({
+      ok: true,
+      sb: makeSb({ conv: { id: "c1" }, messages: [], media: [], messagesError: { message: "connection reset" } }),
+    } as never);
+    expect((await GET(new Request("http://x"), ctx("c1"))).status).toBe(500);
   });
 });

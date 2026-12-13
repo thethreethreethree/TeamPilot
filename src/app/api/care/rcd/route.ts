@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
+import { isMissingRelationError } from "@/lib/coach/v5/migrationGuard";
 
 /**
  * GET /api/care/rcd — list the tenant's captured RCD (Raw Conversation Data) conversations,
@@ -8,7 +9,8 @@ import { requireCareAgent } from "@/lib/api/careAgentAuth";
  *
  * Session-authed (requireCareAgent); reads through the RLS client, so the tenant SELECT
  * policy (0194) scopes rows to the caller's company. DEGRADE (A34): if 0194 isn't applied,
- * the table is missing and we return an empty list (the panel shows an empty state), never a 500.
+ * the table is missing and we return an empty list (the panel shows an empty state). Any other
+ * read error is a 500 (review 2026-12-14): an empty list would tell the agent nothing was captured.
  */
 
 export const runtime = "nodejs";
@@ -26,11 +28,11 @@ export async function GET() {
     .limit(100);
 
   if (error) {
-    // Missing table (0194 unapplied) or any read error → empty, so the panel degrades gracefully.
-    // Log it so a REAL read error is distinguishable from a genuinely-empty list in the server logs
-    // (now that 0194 is applied, the missing-table case is moot and any error here is worth seeing).
+    // Only a missing table (0194 unapplied) degrades to empty; a real read failure is a 500, so the panel shows its
+    // error state instead of "no captures" (error-as-no-data, review 2026-12-14).
+    if (isMissingRelationError(error)) return NextResponse.json({ conversations: [] });
     console.error("[rcd list] read failed:", error);
-    return NextResponse.json({ conversations: [] });
+    return NextResponse.json({ error: "Couldn't load the captured conversations." }, { status: 500 });
   }
 
   const conversations = data ?? [];

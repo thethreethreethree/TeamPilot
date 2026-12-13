@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
+import { isMissingRelationError } from "@/lib/coach/v5/migrationGuard";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/care/rcd/[id] — one captured RCD conversation: its messages in order, each with its
@@ -9,7 +11,7 @@ import { requireCareAgent } from "@/lib/api/careAgentAuth";
  *
  * Session-authed; the RLS SELECT policy (0194) + an explicit company match scope everything to the
  * caller's tenant. A cross-tenant id returns 404 (the RLS read yields nothing). DEGRADE (A34): a
- * missing table (0194 unapplied) surfaces as 404, not a 500.
+ * missing table (0194 unapplied) surfaces as 404; any other read failure is a 500.
  */
 
 export const runtime = "nodejs";
@@ -29,23 +31,33 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
     .select("id, channel, source_url, message_count, captured_at, captured_by")
     .eq("id", id)
     .maybeSingle();
-  if (convErr || !conv) {
-    // A genuine not-found (convErr null) is expected; a real read error is worth seeing in the logs.
-    if (convErr) console.error("[rcd detail] conversation read failed:", convErr);
-    return NextResponse.json({ error: "Not found." }, { status: 404 });
+  if (convErr && !isMissingRelationError(convErr)) {
+    // A real read failure is a 500, not "not found" (review 2026-12-14).
+    console.error("[rcd detail] conversation read failed:", convErr);
+    return NextResponse.json({ error: "Couldn't load the conversation." }, { status: 500 });
   }
+  if (!conv) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
-  const [{ data: messages }, { data: media }] = await Promise.all([
-    auth.sb
-      .from("care_rcd_messages")
-      .select("id, seq, role, sender, body")
-      .eq("conversation_id", id)
-      .order("seq", { ascending: true }),
-    auth.sb
-      .from("care_rcd_media")
-      .select("id, message_id, media_type, storage_path, filename, alt, content_type, byte_size")
-      .eq("conversation_id", id),
+  // Every message and media row, paged (review 2026-12-14): one read stops at 1000 rows (max_rows), so a long capture
+  // lost its later messages, and a failed read showed the conversation with none. A failed read is now a 500.
+  type MsgRow = { id: string; seq: number; role: string; sender: string | null; body: string | null };
+  type MediaRow = { id: string; message_id: string; media_type: string; storage_path: string; filename: string | null; alt: string | null; content_type: string | null; byte_size: number | null };
+  const [msgRead, mediaRead] = await Promise.all([
+    fetchAllPagedResult<MsgRow>(
+      (f, t) => auth.sb.from("care_rcd_messages").select("id, seq, role, sender, body").eq("conversation_id", id).order("seq", { ascending: true }).order("id", { ascending: true }).range(f, t),
+      { label: "rcd messages" },
+    ),
+    fetchAllPagedResult<MediaRow>(
+      (f, t) => auth.sb.from("care_rcd_media").select("id, message_id, media_type, storage_path, filename, alt, content_type, byte_size").eq("conversation_id", id).order("id", { ascending: true }).range(f, t),
+      { label: "rcd media" },
+    ),
   ]);
+  if (msgRead.error || mediaRead.error) {
+    console.error("[rcd detail] messages/media read failed:", msgRead.error ?? mediaRead.error);
+    return NextResponse.json({ error: "Couldn't load the conversation." }, { status: 500 });
+  }
+  const messages = msgRead.data;
+  const media = mediaRead.data;
 
   // Sign all media paths in ONE batch round-trip (createSignedUrls), not N sequential ones — until
   // Phase 2c lands, EVERY media is byte-less, so a per-media loop would be N failing storage calls on

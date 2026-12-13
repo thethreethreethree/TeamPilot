@@ -61,4 +61,11 @@ describe("GET /api/care/rcd", () => {
     expect(res.status).toBe(200);
     expect((await res.json()).conversations).toEqual([]);
   });
+  it("a real read failure is a 500, not an empty list (review 2026-12-14)", async () => {
+    vi.mocked(requireCareAgent).mockResolvedValue({
+      ok: true,
+      sb: makeSb({ conversations: null, convError: { code: "08006", message: "connection reset" } }),
+    } as never);
+    expect((await GET()).status).toBe(500);
+  });
 });
