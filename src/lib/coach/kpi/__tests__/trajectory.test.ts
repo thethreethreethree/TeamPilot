@@ -84,4 +84,16 @@ describe("buildTrajectory (§3.6 monthly KPI series)", () => {
     expect(t.metrics[0]!.delta).toBeNull(); // ...but only 1 has a real value → no delta
     expect(t.metrics[0]!.latest).toBe(5000);
   });
+
+  it("a duplicated month row (two overlapping cron runs) is one point, so the delta stays real (2026-12-14)", () => {
+    const t = buildTrajectory([
+      row("conversionRate", 1, 40, "2026-10"),
+      row("conversionRate", 1, 50, "2026-11"),
+      row("conversionRate", 1, 50, "2026-11"),
+    ]);
+    expect(t.metrics[0]!.points).toHaveLength(2);
+    expect(t.metrics[0]!.previous).toBe(40);
+    expect(t.metrics[0]!.delta).toBe(10);
+  });
 });
+
