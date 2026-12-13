@@ -18,6 +18,7 @@ import {
 import { emitAssetEvent } from "@/lib/data/assetEvents";
 import { autoRouteFile } from "@/lib/files/autoRoute";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isMintedFilePath } from "@/lib/storage/assets";
 import { randomUUID } from "crypto";
 
 /**
@@ -142,6 +143,21 @@ export async function POST(req: NextRequest) {
       preUploadedPath.includes("\\")
     ) {
       return NextResponse.json({ error: "Invalid storage path." }, { status: 403 });
+    }
+    // Bound to an upload target /api/files/upload-url mints (outside review 2026-12-14). The prefix check let any
+    // member name ANY object in the company — a colleague's call recording ("{co}/{session}/recording.webm") —
+    // and then read it back through GET /api/files/[id], or have it deleted by the cleanup below. A minted target is
+    // always buildStoragePath's shape, {co}/{yyyy}/{mm}/{uuid}{.ext}; and one no file record already holds.
+    if (!isMintedFilePath(preUploadedPath, auth.companyId)) {
+      return NextResponse.json({ error: "Invalid storage path." }, { status: 403 });
+    }
+    {
+      const { data: taken, error: takenErr } = await createAdminClient().from("files").select("id").eq("company_id", auth.companyId).eq("storage_path", preUploadedPath).limit(1);
+      if (takenErr) {
+        console.error(`[files] path check failed company=${auth.companyId}: ${takenErr.message}`);
+        return NextResponse.json({ error: "Couldn't check the upload. Try again." }, { status: 503 });
+      }
+      if ((taken ?? []).length > 0) return NextResponse.json({ error: "Invalid storage path." }, { status: 403 });
     }
     fileName =
       typeof body.originalFilename === "string" && body.originalFilename.trim()

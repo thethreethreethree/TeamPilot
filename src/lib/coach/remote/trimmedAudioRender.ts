@@ -2,7 +2,8 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ASSETS_BUCKET, getAssetObjectInfo, signAssetUrl } from "@/lib/storage/assets";
 import { cutClip } from "@/lib/audio/cutClip";
-import { COPY_MAX_BYTES, silenceArgs, trimmedPath, type TrimRange } from "./trimmedAudioRules";
+import { clipCopyPath, COPY_MAX_BYTES, silenceArgs, trimmedPath, type TrimRange } from "./trimmedAudioRules";
+import { ffmpegArgs, type ClipRange } from "./clipDownload";
 
 /** ffmpeg's time limit for one copy: inside the route's 300 s, with room to upload. */
 export const RENDER_TIMEOUT_MS = 240_000;
@@ -52,6 +53,42 @@ export async function makeMissingCopies(items: Array<{ companyId: string; sessio
       await renderTrimmedAudio(it);
     } catch (e) {
       console.error(`[trimmed-audio] background copy failed session=${it.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      IN_FLIGHT.delete(key);
+    }
+  }
+}
+
+/**
+ * Cut a saved clip out of the recording and store it as its own file (clipCopyPath), with the same before-and-after
+ * existence checks as the silenced copy: a recording erased while ffmpeg runs never leaves a clip behind.
+ */
+export async function renderClipCopy(args: { companyId: string; sessionId: string; sourcePath: string; range: ClipRange }): Promise<string> {
+  const input = await signAssetUrl({ storagePath: args.sourcePath, expiresInSeconds: 600 });
+  if (!input) throw new Error("couldn't sign the recording for the clip");
+  const bytes = await cutClip(ffmpegArgs(input, args.range), { timeoutMs: RENDER_TIMEOUT_MS, maxBytes: COPY_MAX_BYTES });
+  if (!(await getAssetObjectInfo(args.sourcePath))) throw new Error("the recording is gone; no clip stored");
+  const path = clipCopyPath(args.companyId, args.sessionId, args.range);
+  const store = createAdminClient().storage.from(ASSETS_BUCKET);
+  const { error } = await store.upload(path, bytes, { contentType: "audio/mpeg", upsert: true });
+  if (error) throw new Error(`upload failed: ${error.message}`);
+  if (!(await getAssetObjectInfo(args.sourcePath))) {
+    const { error: rmErr } = await store.remove([path]);
+    throw new Error(`the recording was removed during the clip; clip ${rmErr ? `NOT removed: ${rmErr.message}` : "removed"}`);
+  }
+  return path;
+}
+
+/** As makeMissingCopies, for clip copies: one per background run, never twice at once, a failure only logged. */
+export async function makeMissingClipCopies(items: Array<{ companyId: string; sessionId: string; sourcePath: string; range: ClipRange }>, limit = 1): Promise<void> {
+  const todo = items.filter((it) => !IN_FLIGHT.has(clipCopyPath(it.companyId, it.sessionId, it.range))).slice(0, limit);
+  for (const it of todo) {
+    const key = clipCopyPath(it.companyId, it.sessionId, it.range);
+    IN_FLIGHT.add(key);
+    try {
+      await renderClipCopy(it);
+    } catch (e) {
+      console.error(`[clip-copy] background clip failed session=${it.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       IN_FLIGHT.delete(key);
     }

@@ -33,6 +33,15 @@ export function trimmedPath(companyId: string, sessionId: string, active: TrimRa
   return `${trimmedFolder(companyId, sessionId)}/${trimmedName(active)}`;
 }
 
+/**
+ * A saved clip's own copy (outside storage review 2026-12-14): a teammate who may hear an approved clip but not the
+ * call gets only the clip, never a link to the whole recording. Kept in the call's copies folder, so erasing, deleting
+ * or purging the recording removes it with the silenced copies (removeRecordingAudio).
+ */
+export function clipCopyPath(companyId: string, sessionId: string, range: { startMs: number; endMs: number }): string {
+  return `${trimmedFolder(companyId, sessionId)}/clip-${Math.max(0, Math.floor(range.startMs))}-${Math.max(0, Math.floor(range.endMs))}.mp3`;
+}
+
 const secs = (ms: number) => (Math.max(0, ms) / 1000).toFixed(3);
 
 /** ffmpeg arguments: read the recording, silence every trim (with the margin), write MP3 to stdout. */

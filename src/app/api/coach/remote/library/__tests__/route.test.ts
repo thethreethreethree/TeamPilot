@@ -18,7 +18,19 @@ vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async (_r: unknow
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(async () => ({ id: "s1", companyId: "co1", agentId: "rep1", audioDurationSeconds: 60, endedAt: null, startedAt: "2026-11-20T10:00:00Z" })) }));
-vi.mock("@/lib/storage/assets", () => ({ assetUrlToStoragePath: () => "p", signAssetUrls: vi.fn(async (paths: string[]) => new Map(paths.map((p) => [p, "https://signed/a"]))) }));
+const copies = vi.hoisted(() => ({ exist: new Set<string>() }));
+vi.mock("@/lib/storage/assets", () => ({
+  ASSETS_BUCKET: "assets",
+  assetUrlToStoragePath: (u: string | null) => (u && u.startsWith("assets/") ? u.slice(7) : u ? "p" : null),
+  getAssetObjectInfo: vi.fn(async (p: string) => (copies.exist.has(p) ? { sizeBytes: 10, contentType: "audio/mpeg" } : null)),
+  signAssetUrls: vi.fn(async (paths: string[]) => new Map(paths.map((p) => [p, p.includes("/clip-") ? `https://signed/${p}` : "https://signed/a"]))),
+}));
+const bg = vi.hoisted(() => ({ clips: [] as unknown[] }));
+vi.mock("@/lib/coach/remote/trimmedAudioRender", () => ({
+  makeMissingCopies: vi.fn(async () => undefined),
+  makeMissingClipCopies: vi.fn(async (items: unknown[]) => void bg.clips.push(...items)),
+}));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => void fn() }));
 const consent = vi.hoisted(() => ({ s1: false, s2: true }));
 vi.mock("@/lib/coach/remote/library", async (orig) => ({
   ...(await orig<typeof import("@/lib/coach/remote/library")>()),
@@ -59,6 +71,8 @@ const get = async () => (await GET(new Request("http://t/x?scope=company") as ne
 
 beforeEach(() => {
   vi.mocked(signAssetUrls).mockClear();
+  copies.exist = new Set();
+  bg.clips = [];
   who.userId = "peer";
   who.manager = false;
   who.tree = [];
@@ -72,6 +86,26 @@ describe("GET company library", () => {
     // Signed in ONE storage request for the page, never one per item; the raw asset path is not sent to the client.
     expect(vi.mocked(signAssetUrls)).toHaveBeenCalledTimes(1);
     expect(body.items[0]).not.toHaveProperty("audioAsset");
+  });
+  it("a peer hearing an approved CLIP gets the clip's own copy, never the whole recording (review 2026-12-14)", async () => {
+    const saved = { items: DATA.library_items, snippets: DATA.snippets };
+    DATA.library_items = [{ id: "c1", folder_id: "f1", session_id: "s2", snippet_id: "sn1", rep_id: "rep2", note: null, added_by: "mgr1", created_at: "2026-11-20T11:00:00Z" }];
+    DATA.snippets = [{ id: "sn1", start_ms: 5000, end_ms: 20000, title: "Price objection" }];
+    try {
+      // Not made yet: no audio, said to be preparing, and the copy is made in the background from the recording.
+      let item = (await get()).items[0];
+      expect(item).toMatchObject({ id: "c1", canOpenCall: false, clipOnly: true, preparing: true, audioUrl: null });
+      expect(bg.clips).toEqual([{ companyId: "co1", sessionId: "s2", sourcePath: "b", range: { startMs: 5000, endMs: 20000 } }]);
+      // Made: only the clip's copy is signed.
+      copies.exist.add("co1/s2/trimmed/clip-5000-20000.mp3");
+      item = (await get()).items[0];
+      expect(item).toMatchObject({ clipOnly: true, preparing: false, audioUrl: "https://signed/co1/s2/trimmed/clip-5000-20000.mp3" });
+      const signed = vi.mocked(signAssetUrls).mock.calls.flatMap((c) => c[0] as string[]);
+      expect(signed).not.toContain("b");
+    } finally {
+      DATA.library_items = saved.items ?? [];
+      DATA.snippets = saved.snippets as unknown[];
+    }
   });
   it("a call a manager trimmed is listed without its audio (trims, 0284); a restored trim plays again", async () => {
     DATA.recording_trims = [{ id: "t1", session_id: "s2", start_ms: 1000, end_ms: 2000, created_at: "x", trimmed_by: "mgr1" }];
@@ -138,7 +172,7 @@ describe("GET — every item is read; removals before the cap (2026-11-26)", () 
     try {
       return await get();
     } finally {
-      DATA.library_items = saved.items;
+      DATA.library_items = saved.items ?? [];
       DATA.library_item_removals = saved.removals;
     }
   };

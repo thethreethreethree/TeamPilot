@@ -97,20 +97,20 @@ describe("POST meeting-prep document", () => {
 
   it("D2: confirm 400 when the uploaded object is missing (phantom path)", async () => {
     (getAssetObjectInfo as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
-    const res = await POST(req({ kind: "confirm", storagePath: "co1/x.png", filename: "x.png", mimeType: "image/png" }), ctx);
+    const res = await POST(req({ kind: "confirm", storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.png", filename: "x.png", mimeType: "image/png" }), ctx);
     expect(res.status).toBe(400);
     expect(downloadAssetBytes).not.toHaveBeenCalled(); // never buffers a phantom object
   });
 
   it("D2: confirm 413 when the REAL uploaded size exceeds the cap (under-declared at sign)", async () => {
     (getAssetObjectInfo as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ sizeBytes: 26 * 1024 * 1024, contentType: "image/png" });
-    const res = await POST(req({ kind: "confirm", storagePath: "co1/x.png", filename: "x.png", mimeType: "image/png" }), ctx);
+    const res = await POST(req({ kind: "confirm", storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.png", filename: "x.png", mimeType: "image/png" }), ctx);
     expect(res.status).toBe(413);
     expect(downloadAssetBytes).not.toHaveBeenCalled(); // never buffers an over-cap object
   });
 
   it("confirm OCRs an image and stores the doc", async () => {
-    const res = await POST(req({ kind: "confirm", storagePath: "co1/x.png", filename: "x.png", mimeType: "image/png", note: "whiteboard" }), ctx);
+    const res = await POST(req({ kind: "confirm", storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.png", filename: "x.png", mimeType: "image/png", note: "whiteboard" }), ctx);
     expect(res.status).toBe(200);
     expect(extractImageText).toHaveBeenCalledTimes(1);
     const arg = (addPrepDocument as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
@@ -119,7 +119,7 @@ describe("POST meeting-prep document", () => {
 
   it("confirm is GRACEFUL — extraction throwing still stores the note (upload not blocked)", async () => {
     (extractImageText as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("ocr boom"));
-    const res = await POST(req({ kind: "confirm", storagePath: "co1/x.png", filename: "x.png", mimeType: "image/png", note: "kept" }), ctx);
+    const res = await POST(req({ kind: "confirm", storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.png", filename: "x.png", mimeType: "image/png", note: "kept" }), ctx);
     expect(res.status).toBe(200);
     const arg = (addPrepDocument as unknown as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
     expect(arg).toMatchObject({ note: "kept", extractedText: "" }); // note preserved, extraction empty

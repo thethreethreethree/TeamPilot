@@ -14,6 +14,7 @@ import {
   downloadAssetBytes,
   recordingMaxBytes,
   ASSETS_BUCKET,
+  isMintedFilePath,
   EXECUTABLE_EXTENSIONS,
 } from "@/lib/storage/assets";
 import { transcribeUploadedAudio } from "@/lib/coach/v5/transcribeUpload";
@@ -175,6 +176,28 @@ export async function POST(
         { error: "That recording doesn't belong to your company." },
         { status: 403 }
       );
+    }
+    // Same-company is NOT bounded by the session check above (outside review 2026-12-14): it authorizes THIS session,
+    // not the object named. A rep could name a colleague's recording ({co}/{session}/recording.webm) or file, stamp it
+    // as their own call's audio, play it back and have it transcribed into their call — and erasing their own call
+    // would then delete the colleague's file. So the path must be one /upload-recording/sign mints
+    // (buildStoragePath's shape), and no other call or file may already hold it.
+    if (!isMintedFilePath(storagePath, companyId)) {
+      return NextResponse.json({ error: "That isn't an upload made for this call. Please upload again." }, { status: 403 });
+    }
+    {
+      const admin = createAdminClient();
+      const [calls, files] = await Promise.all([
+        admin.from("coaching_sessions").select("id").eq("company_id", companyId).eq("audio_asset_url", `${ASSETS_BUCKET}/${storagePath}`).neq("id", id).limit(1),
+        admin.from("files").select("id").eq("company_id", companyId).eq("storage_path", storagePath).limit(1),
+      ]);
+      if (calls.error || files.error) {
+        console.error(`[upload-recording] path check failed session=${id}: ${(calls.error ?? files.error)?.message}`);
+        return NextResponse.json({ error: "Couldn't check the upload. Try again." }, { status: 503 });
+      }
+      if ((calls.data ?? []).length > 0 || (files.data ?? []).length > 0) {
+        return NextResponse.json({ error: "That isn't an upload made for this call. Please upload again." }, { status: 403 });
+      }
     }
     // The client-claimed size/type is untrusted — read the REAL object from storage.
     const info = await getAssetObjectInfo(storagePath);

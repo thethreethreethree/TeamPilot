@@ -89,10 +89,14 @@ const mockAdmin = () =>
         updateEqs.push({ col, val });
         return chain;
       };
-      chain.then = (r: (v: unknown) => unknown) => r({ data: null, error: null });
+      chain.select = () => chain;
+      chain.neq = () => chain;
+      chain.limit = () => chain;
+      chain.then = (r: (v: unknown) => unknown) => r({ data: pathTaken.value ? [{ id: "other" }] : null, error: null });
       return chain;
     },
   });
+const pathTaken = { value: false };
 
 const ctx = { params: Promise.resolve({ id: "sess1" }) };
 // A multipart request whose formData() yields the given FormData. content-type is non-JSON so the
@@ -117,6 +121,7 @@ const fileForm = (bytes: number, name: string, type: string) => {
 beforeEach(() => {
   vi.clearAllMocks();
   updateEqs.length = 0;
+  pathTaken.value = false;
   updatePayloads.length = 0;
   mockAdmin();
   (getCurrentCompanyId as unknown as ReturnType<typeof vi.fn>).mockResolvedValue("co1");
@@ -198,6 +203,15 @@ describe("POST /upload-recording (direct-to-storage finalize, JSON)", () => {
     expect((await POST(jsonReq({}), ctx)).status).toBe(400);
   });
 
+  it("403 when the path isn't one the sign step mints, or another call or file already holds it (review 2026-12-14)", async () => {
+    vi.mocked(getSession).mockResolvedValue({ id: "sess1", agentId: "u1", context: "phone" } as never);
+    setAuth("u1");
+    mockAdmin();
+    expect((await POST(jsonReq({ storagePath: "co1/sess-colleague/recording.webm" }), ctx)).status).toBe(403);
+    pathTaken.value = true;
+    expect((await POST(jsonReq({ storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.m4a" }), ctx)).status).toBe(403);
+    expect(downloadAssetBytes).not.toHaveBeenCalled();
+  });
   it("403 when storagePath is outside the caller's company — no admin read of a foreign object (audit 2026-08-11)", async () => {
     setAuth("rep1"); // company is co1
     // buildStoragePath mints "<companyId>/...", so a path under a DIFFERENT company must be refused BEFORE
@@ -210,24 +224,24 @@ describe("POST /upload-recording (direct-to-storage finalize, JSON)", () => {
   it("404 when the uploaded object isn't in storage", async () => {
     setAuth("rep1");
     (getAssetObjectInfo as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
-    expect((await POST(jsonReq({ storagePath: "co1/x/rec.m4a" }), ctx)).status).toBe(404);
+    expect((await POST(jsonReq({ storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.m4a" }), ctx)).status).toBe(404);
   });
 
   it("413 when the REAL stored size exceeds the cap (untrusted client size)", async () => {
     setAuth("rep1");
     (getAssetObjectInfo as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ sizeBytes: 64, contentType: "audio/m4a" });
-    expect((await POST(jsonReq({ storagePath: "co1/x/rec.m4a" }), ctx)).status).toBe(413);
+    expect((await POST(jsonReq({ storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.m4a" }), ctx)).status).toBe(413);
   });
 
   it("400 when the stored object is a clearly non-media type", async () => {
     setAuth("rep1");
     (getAssetObjectInfo as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ sizeBytes: 10, contentType: "application/pdf" });
-    expect((await POST(jsonReq({ storagePath: "co1/x/doc.pdf" }), ctx)).status).toBe(400);
+    expect((await POST(jsonReq({ storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.pdf" }), ctx)).status).toBe(400);
   });
 
   it("200 finalizes a voice memo: stamps the pointer (company-scoped) + returns diarized speakers", async () => {
     setAuth("rep1");
-    const res = await POST(jsonReq({ storagePath: "co1/x/memo.m4a" }), ctx);
+    const res = await POST(jsonReq({ storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.m4a" }), ctx);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.speakers).toHaveLength(2);
@@ -242,7 +256,7 @@ describe("POST /upload-recording (direct-to-storage finalize, JSON)", () => {
     setAuth("rep1");
     (getSessionTranscript as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce([{ speaker: "agent", text: "Hi", seq: 0 }]);
     (transcribeWithDiarization as unknown as ReturnType<typeof vi.fn>).mockClear();
-    const res = await POST(jsonReq({ storagePath: "co1/x/memo.m4a" }), ctx);
+    const res = await POST(jsonReq({ storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.m4a" }), ctx);
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ alreadyHasTranscript: true, audioSaved: true });
     expect(transcribeWithDiarization).not.toHaveBeenCalled();
@@ -252,7 +266,7 @@ describe("POST /upload-recording (direct-to-storage finalize, JSON)", () => {
   it("200 tolerates an empty stored content-type (memo picked from Files)", async () => {
     setAuth("rep1");
     (getAssetObjectInfo as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ sizeBytes: 10, contentType: null });
-    expect((await POST(jsonReq({ storagePath: "co1/x/memo" }), ctx)).status).toBe(200);
+    expect((await POST(jsonReq({ storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f" }), ctx)).status).toBe(200);
   });
 
   it("502 + audioSaved:true when transcription fails — pointer stamped FIRST (recovery contract)", async () => {
@@ -260,7 +274,7 @@ describe("POST /upload-recording (direct-to-storage finalize, JSON)", () => {
     (transcribeWithDiarization as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
       new Error("ElevenLabs STT 402 (quota)")
     );
-    const res = await POST(jsonReq({ storagePath: "co1/x/memo.m4a" }), ctx);
+    const res = await POST(jsonReq({ storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.m4a" }), ctx);
     expect(res.status).toBe(502);
     const body = await res.json();
     expect(body.audioSaved).toBe(true);
@@ -275,7 +289,7 @@ describe("POST /upload-recording (direct-to-storage finalize, JSON)", () => {
   // pointer (company-scoped) AND does NOT spend the STT/LLM (the whole point — cheap, always-runs-on-Stop save).
   it("persistOnly: stamps the pointer (company-scoped) + returns persisted, WITHOUT transcribing", async () => {
     setAuth("rep1");
-    const res = await POST(jsonReq({ storagePath: "co1/x/live.webm", persistOnly: true }), ctx);
+    const res = await POST(jsonReq({ storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.webm", persistOnly: true }), ctx);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.persisted).toBe(true);
@@ -283,7 +297,7 @@ describe("POST /upload-recording (direct-to-storage finalize, JSON)", () => {
     // Audio pointer stamped (company-scoped) — the recording is now safe in storage.
     expect(updateEqs).toContainEqual({ col: "id", val: "sess1" });
     expect(updateEqs).toContainEqual({ col: "company_id", val: "co1" });
-    expect(updatePayloads).toContainEqual({ audio_asset_url: "assets/co1/x/live.webm" });
+    expect(updatePayloads).toContainEqual({ audio_asset_url: "assets/co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.webm" });
     // But transcription was SKIPPED — persistOnly saves the audio, it does not spend STT.
     expect(transcribeWithDiarization).not.toHaveBeenCalled();
   });

@@ -40,6 +40,10 @@ type Item = {
   audioUrl: string | null;
   /** 0284: a manager's trim touches this recording, so its audio isn't handed out here (library route). */
   trimmed?: boolean;
+  /** The audio is the clip's own copy (a teammate who can't open the call): it plays from its start, not the call's. */
+  clipOnly?: boolean;
+  /** The clip's copy is being made; it plays on the next open. */
+  preparing?: boolean;
 };
 // name is the folder's full path ("Objections / Pricing", 0353); insideArchived = a folder above it is archived.
 type Folder = { id: string; name: string; parentId?: string | null; archived?: boolean; insideArchived?: boolean; canArchive?: boolean };
@@ -79,9 +83,10 @@ function ItemPlayer({ item }: { item: Item }) {
   if (!item.audioUrl && item.trimmed) {
     return <span className="text-[11px] text-muted">{item.canOpenCall ? "Part of this call was cut — play it on the call's page, where the cut is skipped." : "Part of this recording was cut by a manager, so it doesn't play here."}</span>;
   }
+  if (!item.audioUrl && item.preparing) return <span className="text-[11px] text-muted">This clip is being prepared. Open the library again in a minute to play it.</span>;
   if (!item.audioUrl) return <span className="text-[11px] text-muted">No recording saved</span>;
-  const startS = (item.clip?.startMs ?? 0) / 1000;
-  const endS = item.clip ? item.clip.endMs / 1000 : null;
+  const startS = item.clipOnly ? 0 : (item.clip?.startMs ?? 0) / 1000;
+  const endS = item.clipOnly ? null : item.clip ? item.clip.endMs / 1000 : null;
   return (
     <>
       {/* eslint-disable-next-line jsx-a11y/media-has-caption -- the call's transcript is on its session page. */}

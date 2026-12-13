@@ -201,6 +201,16 @@ export function buildStoragePath(args: {
 }
 
 /**
+ * True only for a path in buildStoragePath's shape for THIS company: {company}/{yyyy}/{mm}/{uuid}{.ext}. A confirm
+ * step that takes a client-echoed storage path must check this (outside review 2026-12-14): a bare company-prefix check
+ * lets a member name any object in the company — a colleague's call recording at {co}/{session}/recording.webm.
+ */
+export function isMintedFilePath(path: string, companyId: string): boolean {
+  const rest = path.startsWith(`${companyId}/`) ? path.slice(companyId.length + 1) : null;
+  return rest !== null && /^\d{4}\/\d{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]{1,12})?$/.test(rest);
+}
+
+/**
  * Upload bytes to Supabase Storage using the service-role
  * client. Returns the storage path on success. The file row in
  * the files table is the caller's responsibility (so the row

@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { activeTrimsBySession } from "@/lib/coach/remote/trimRead";
 import { playableAsset } from "@/lib/coach/remote/trimmedAudio";
-import { makeMissingCopies } from "@/lib/coach/remote/trimmedAudioRender";
+import { makeMissingClipCopies, makeMissingCopies } from "@/lib/coach/remote/trimmedAudioRender";
+import { clipCopyPath } from "@/lib/coach/remote/trimmedAudioRules";
 import { trimTouches, type TrimRow } from "@/lib/coach/remote/trim";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
@@ -15,7 +16,7 @@ import { treeFilterReps } from "@/lib/api/treeAccess";
 import { getSession } from "@/lib/data/salesCoach";
 import { archivedFolderIds, canPlay, folderPathParts, FolderPathError, folderPaths, reusableItem, shareBySession, SnippetError, underArchived, validateSnippet } from "@/lib/coach/remote/library";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
-import { assetUrlToStoragePath, signAssetUrls } from "@/lib/storage/assets";
+import { ASSETS_BUCKET, assetUrlToStoragePath, getAssetObjectInfo, signAssetUrls } from "@/lib/storage/assets";
 
 /** Missing silenced copies of trimmed calls are made after the answer (ffmpeg, traced in next.config.ts). */
 export const maxDuration = 300;
@@ -282,6 +283,9 @@ export async function GET(req: NextRequest) {
       heardBy: heardBy ? heardBy.get(String(i.session_id)) ?? 0 : null,
       canRemove: String(i.added_by) === ctx.userId || folder?.owner_id === ctx.userId || (inCompanyFolder && isManager && viewerCanViewRep),
       audioUrl: null as string | null,
+      // A clip shown to someone who can't open the call plays from its own copy, not the whole recording.
+      clipOnly: false,
+      preparing: false,
       // Cut by a trim: no audio handed out; the call's own page plays it with the cut skipped.
       trimmed: trimTouches(snip ? { startMs: snip.start_ms, endMs: snip.end_ms } : { startMs: 0, endMs: null }, trimsBy.get(String(i.session_id)) ?? []),
       audioAsset: s?.audio_asset_url ?? null,
@@ -290,16 +294,34 @@ export async function GET(req: NextRequest) {
   }
   // Review 2026-12-13: a clip clear of every cut still opened the WHOLE file, cuts included. A call with active trims is
   // handed only its silenced copy (trimmedAudio.ts), or nothing until its own page has made it.
-  const assets = await Promise.all(out.map((o) => (o.trimmed ? null : playableAsset({ companyId: ctx.companyId, sessionId: o.sessionId, audioAssetUrl: o.audioAsset, active: trimsBy.get(o.sessionId) ?? [] }))));
+  // Outside storage review 2026-12-14: a teammate allowed an approved CLIP but not the call was signed the whole file
+  // for an hour. They now get the clip's own copy (clipCopyPath), made in the background the first time it is asked for.
+  const missingClips: Array<{ companyId: string; sessionId: string; sourcePath: string; range: { startMs: number; endMs: number } }> = [];
+  const assets = await Promise.all(out.map(async (o) => {
+    if (o.trimmed) return null;
+    if (o.clip && !o.canOpenCall) {
+      o.clipOnly = true;
+      const sourcePath = assetUrlToStoragePath(o.audioAsset);
+      if (!sourcePath) return null;
+      const range = { startMs: o.clip.startMs, endMs: o.clip.endMs };
+      const path = clipCopyPath(ctx.companyId, o.sessionId, range);
+      if (await getAssetObjectInfo(path)) return `${ASSETS_BUCKET}/${path}`;
+      o.preparing = true;
+      missingClips.push({ companyId: ctx.companyId, sessionId: o.sessionId, sourcePath, range });
+      return null;
+    }
+    return playableAsset({ companyId: ctx.companyId, sessionId: o.sessionId, audioAssetUrl: o.audioAsset, active: trimsBy.get(o.sessionId) ?? [] });
+  }));
   const missing: Array<{ companyId: string; sessionId: string; sourcePath: string; active: TrimRow[] }> = [];
   for (const [i, o] of out.entries()) {
-    if (o.trimmed || !o.audioAsset || assets[i]) continue;
+    if (o.trimmed || o.clipOnly || !o.audioAsset || assets[i]) continue;
     o.trimmed = true;
     const sourcePath = assetUrlToStoragePath(o.audioAsset);
     if (sourcePath && !missing.some((m) => m.sessionId === o.sessionId)) missing.push({ companyId: ctx.companyId, sessionId: o.sessionId, sourcePath, active: trimsBy.get(o.sessionId) ?? [] });
   }
   // Copies not made yet: made after answering, two per load at most (ffmpeg, traced in next.config.ts).
   if (missing.length) after(() => makeMissingCopies(missing));
+  else if (missingClips.length) after(() => makeMissingClipCopies(missingClips));
   const links = await signedAudioAll(assets);
   const shown = out.map(({ audioAsset: _asset, ...o }, i) => ({ ...o, audioUrl: o.trimmed ? null : links[i] ?? null }));
   return NextResponse.json({

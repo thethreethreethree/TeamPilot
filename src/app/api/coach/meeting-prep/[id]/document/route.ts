@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
-import { createSignedUploadTarget, downloadAssetBytes, getAssetObjectInfo, validateUploadCandidate } from "@/lib/storage/assets";
+import { createSignedUploadTarget, downloadAssetBytes, getAssetObjectInfo, validateUploadCandidate, isMintedFilePath } from "@/lib/storage/assets";
 import { extractText } from "@/lib/documents/extractText";
 import { extractImageText } from "@/lib/documents/extractImageText";
 import { getMeetingPrep, addPrepDocument } from "@/lib/data/meetingPrep";
@@ -108,7 +108,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   }
 
   // confirm: bind the client-echoed path to the caller's company (the worker/service-role read bypasses RLS).
-  if (!body.storagePath.startsWith(`${companyId}/`)) {
+  // …and to the shape the sign step mints (buildStoragePath), so it can't name a colleague's recording or file.
+  if (!isMintedFilePath(body.storagePath, companyId)) {
     return NextResponse.json({ error: "Invalid upload path." }, { status: 400 });
   }
 

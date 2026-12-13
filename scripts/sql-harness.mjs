@@ -1339,6 +1339,43 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a call's recording pointer is server-set only; members can't write into the assets bucket (0520) ───
+  results.push(
+    await claim(c, "0520: a rep can't set or change their call's audio pointer; no policy lets a member write the assets bucket", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000520${n}`;
+      const [C, U, S1] = ["c1", "a1", "b1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0520 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','Member','active')`);
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, audio_asset_url) values ('${S1}','${C}','${U}','phone','assets-v1/${C}/2026/12/mine.webm')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema public to authenticated`);
+      await c.query(`grant select, insert, update on all tables in schema public to authenticated`);
+      const as = async (sql) => {
+        await c.query("savepoint p");
+        await c.query(`set local role authenticated`);
+        await c.query(`set local "request.jwt.claim.sub" = '${U}'`);
+        let err = null;
+        try { await c.query(sql); } catch (e) { err = String(e?.message ?? e); }
+        if (err) await c.query("rollback to savepoint p");
+        await c.query(`reset role`);
+        if (!err) await c.query("release savepoint p");
+        return err;
+      };
+      const e1 = await as(`update coaching_sessions set audio_asset_url = 'assets-v1/${C}/colleague/recording.webm' where id = '${S1}'`);
+      must(e1 && /audio_asset_url is set by the server/.test(e1), `a rep repointed their call's audio (err=${e1})`);
+      const e2 = await as(`update coaching_sessions set audio_asset_url = null where id = '${S1}'`);
+      must(e2 && /audio_asset_url/.test(e2), `a rep cleared their call's audio pointer directly (err=${e2})`);
+      must((await c.query(`select audio_asset_url u from coaching_sessions where id = '${S1}'`)).rows[0].u === `assets-v1/${C}/2026/12/mine.webm`, "the pointer changed");
+      // The server (service role / owner) still sets it.
+      await c.query(`update coaching_sessions set audio_asset_url = 'assets-v1/${C}/2026/12/new.webm' where id = '${S1}'`);
+      must((await c.query(`select audio_asset_url u from coaching_sessions where id = '${S1}'`)).rows[0].u.endsWith("new.webm"), "the server could not set the pointer");
+      const w = await c.query(`select policyname from pg_policies where schemaname = 'storage' and tablename = 'objects' and cmd in ('INSERT', 'UPDATE', 'ALL') and 'authenticated' = any(roles) and (coalesce(qual, '') || coalesce(with_check, '')) like '%assets-v1%'`);
+      must(w.rowCount === 0, `a member can write the assets bucket: ${w.rows.map((x) => x.policyname).join(", ")}`);
+    })
+  );
+
   // A member never reads the assets bucket directly: recordings there are served only through routes that check
   // access and trims (0493). Any policy letting authenticated users SELECT assets-v1 is a way around them.
   results.push(
