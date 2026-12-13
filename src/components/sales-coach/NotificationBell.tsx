@@ -61,7 +61,8 @@ type Notif = {
     | "door_pitch_failed"
     | "door_recording_lost"
     | "account_churn_risk"
-    | "renewal_due";
+    | "renewal_due"
+    | "deal_back";
   pattern_id?: string | null;
   payload: {
     agent_name?: string | null;
@@ -74,6 +75,8 @@ type Notif = {
     brief_at?: string;
     /** 0479 renewal_due: the renewal's close date the alert was sent for (the deal is deal_id). */
     close_date?: string;
+    /** 0481 deal_back: when the customer engaged again (the deal is deal_id). */
+    back_at?: string;
     /** 0391 forecast_due: the quarter the reminder is for. */
     period?: string;
     due_day?: string;
@@ -209,6 +212,7 @@ function text(n: Notif): string {
     const on = typeof n.payload.close_date === "string" ? ` on ${new Date(`${n.payload.close_date}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` : " within 30 days";
     return `A renewal on your deals comes up${on} — open the deal to plan it and draft the renewal email`;
   }
+  if (n.type === "deal_back") return "A deal that had gone quiet is back — the customer answered. Open it to pick up where you left off";
   if (n.type === "account_churn_risk") return "A customer account on your deals now reads At risk in its newest brief — open it to see the signals behind it";
   if (n.type === "forecast_due") {
     const period = typeof n.payload.period === "string" ? ` for ${n.payload.period.replace("-", " ")}` : "";
@@ -311,6 +315,7 @@ function destination(n: Notif): string | null {
   if (n.type === "door_recording_lost") return n.payload.role === "rep" ? "/dashboard/sales-coach/door" : "/dashboard/sales-coach/doors";
   if (n.type === "door_pitch_failed") return n.payload.pitch_id ? `/dashboard/sales-coach/doors/report-card/${n.payload.pitch_id}` : null;
   if (n.type === "forecast_due") return "/dashboard/remote-sales/pipeline?view=forecast";
+  if (n.type === "deal_back") return typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;
   if (n.type === "renewal_due") return typeof n.payload.deal_id === "string" ? `/dashboard/remote-sales/pipeline?p=${n.payload.deal_id}` : null;
   if (n.type === "account_churn_risk") return typeof n.payload.account_id === "string" ? `/dashboard/remote-sales/accounts/${n.payload.account_id}` : null;
   if (n.type === "call_needs_voice") return n.session_id ? `/dashboard/remote-sales/calls/${n.session_id}` : null;

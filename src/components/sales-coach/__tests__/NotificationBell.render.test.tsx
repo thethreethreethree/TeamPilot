@@ -532,6 +532,14 @@ describe("customer churn-risk alerts (0477; C-ACCT-07)", () => {
 });
 
 describe("renewal alerts (0479; C-ACCT-08)", () => {
+  it("says a quiet deal is back, without its name, and opens the deal", async () => {
+    respond([{ id: "n15", agent_id: "me", session_id: null, type: "deal_back", payload: { deal_id: "d2", back_at: "2026-12-13T09:00:00Z" }, created_at: new Date().toISOString(), read_at: null }]);
+    render(<NotificationBell />);
+    await openBell();
+    const line = await screen.findByText(/A deal that had gone quiet is back/);
+    expect(line.closest("a")?.getAttribute("href")).toBe("/dashboard/remote-sales/pipeline?p=d2");
+  });
+
   it("names the renewal date, without the deal's name, and opens the deal", async () => {
     respond([{ id: "n14", agent_id: "me", session_id: null, type: "renewal_due", payload: { deal_id: "d1", close_date: "2027-01-10" }, created_at: new Date().toISOString(), read_at: null }]);
     render(<NotificationBell />);

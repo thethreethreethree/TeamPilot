@@ -1078,6 +1078,28 @@ async function run() {
     })
   );
 
+  // C-ENG-50: the "is back" bell alert is a known type, and one deal and contact tells each person once.
+  results.push(
+    await claim(c, "0481: deal_back is accepted once per person, deal and contact", async () => {
+      const id = (n) => `fd000000-0000-4000-8000-0000000004${n}`;
+      const [C, REP] = ["dd", "ad"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0481 Co')`);
+      await c.query(`insert into auth.users (id) values ('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${REP}','${C}','Member','staff','active')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const bell = (type, deal, at) => `insert into manager_notifications (company_id, recipient_id, agent_id, type, payload) values ('${C}','${REP}','${REP}','${type}','${JSON.stringify({ deal_id: deal, back_at: at, close_date: at })}')`;
+      must(!(await refused(bell("deal_back", "d1", "2026-12-13T09:00:00Z"))), "the is-back alert type was refused");
+      must(await refused(bell("deal_back", "d1", "2026-12-13T09:00:00Z")), "the same contact told the same person twice");
+      must(!(await refused(bell("deal_back", "d1", "2027-01-20T09:00:00Z"))), "a later return couldn't tell them again");
+      must(!(await refused(bell("renewal_due", "d1", "2027-01-10"))), "the 0481 type list dropped an earlier type");
+    })
+  );
+
   // C-ACCT-08: the renewal bell alert is a known type, and one deal and close date tells each person once.
   results.push(
     await claim(c, "0479: renewal_due is accepted once per person, deal and close date", async () => {

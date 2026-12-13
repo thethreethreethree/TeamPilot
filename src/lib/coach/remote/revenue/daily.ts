@@ -5,6 +5,7 @@ import { dealRisk, DEFAULT_RISK_LIMITS, lastContactAt, type RiskLimits } from ".
 import { listProspects, type ProspectRow } from "../prospects";
 import { runAgent, type AgentRow } from "../engage/agents";
 import { sendRenewalAlerts } from "./renewals";
+import { sendBackAlerts } from "./dealBack";
 import { sendForecastReminders } from "./forecastReminders";
 import { readRiskLimits } from "./riskLimits";
 
@@ -19,7 +20,7 @@ import { readRiskLimits } from "./riskLimits";
  * Each company is dated by its own timezone.
  * Runs only from the cron route (CRON_SECRET). A company whose read fails is counted and skipped, never half-written.
  */
-export type DailyResult = { companies: number; snapshots: number; failedCompanies: number; fired: number; reminded?: number; remindersFailed?: number; renewals?: number; renewalsFailed?: number; remaining?: number; lookupFailed?: boolean };
+export type DailyResult = { companies: number; snapshots: number; failedCompanies: number; fired: number; reminded?: number; remindersFailed?: number; renewals?: number; renewalsFailed?: number; back?: number; backFailed?: number; remaining?: number; lookupFailed?: boolean };
 
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -171,6 +172,12 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
         return null;
       });
       if (limits) {
+        // 0481 (C-ENG-50): deals the last snapshot saw gone quiet that the customer has since answered — read BEFORE
+        // today's snapshots are written, so "the last one" is an earlier day. A failed send is logged and counted, never
+        // a reason to skip the snapshots and agents below.
+        const back = await sendBackAlerts(admin, co.id, deals, day, limits);
+        if (back === null) res.backFailed = (res.backFailed ?? 0) + 1;
+        else res.back = (res.back ?? 0) + back;
         const written = await writeSnapshots(admin, co.id, day, snapshotRows(co.id, day, deals, limits));
         if (written === null) throw new Error("snapshots write failed");
         res.snapshots += written;

@@ -23,7 +23,7 @@ const deal = (id: string, o: Record<string, unknown> = {}) => ({ id, repId: "r1"
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "order", "eq", "is", "in", "like", "limit"]) q[m] = () => q;
+    for (const m of ["select", "order", "eq", "is", "in", "like", "limit", "gte", "lt"]) q[m] = () => q;
     q.range = (f: number) => Promise.resolve({ data: f > 0 ? [] : table === "companies" ? st.companies : table === "agents" ? st.agents : table === "agent_fires" ? st.claims : table === "deal_warning_snapshots" ? st.stored : [], error: null });
     // the "already recorded today?" count
     q.then = (r: (v: unknown) => unknown) => r({ data: table === "profiles" ? st.people : null, count: table === "deal_warning_snapshots" ? st.doneCount : 0, error: null });
@@ -174,6 +174,15 @@ describe("runRevenueDaily", () => {
     const r = await runRevenueDaily(admin, NOW, -1);
     expect(r).toMatchObject({ remaining: 2, companies: 0 });
   });
+  it("0481: a deal the last snapshot saw gone quiet, answered since, tells its rep it is back", async () => {
+    st.deals = { co1: [deal("bk", { lastCallAt: "2026-10-01T00:00:00Z", lastReplyAt: `${DAY}T08:00:00Z` })] };
+    st.stored = [{ id: 1, prospect_id: "bk", day: "2026-11-26", reasons: ["gone_quiet"] }];
+    st.people = [{ id: "r1", status: "active" }];
+    const r = await runRevenueDaily(admin, NOW);
+    expect(r).toMatchObject({ back: 1, failedCompanies: 0 });
+    expect(st.upserts.flat()).toContainEqual({ company_id: "co1", recipient_id: "r1", agent_id: "r1", type: "deal_back", payload: { deal_id: "bk", back_at: `${DAY}T08:00:00Z` } });
+  });
+
   it("0479: a renewal closing within 30 days tells its rep in the bell; the warnings still run", async () => {
     st.deals = { co1: [deal("rn", { dealType: "renewal", closeDate: "2026-12-20" }), deal("nb", { dealType: "new_business", closeDate: "2026-12-20" })] };
     st.people = [{ id: "r1", status: "active" }];
