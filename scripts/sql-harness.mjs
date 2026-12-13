@@ -1260,6 +1260,40 @@ async function run() {
     })
   );
 
+  // §3.1.1 (founder picker 2026-12-13): erasure deletes manager comments on the erased calls — by score or by call —
+  // with replies, revisions and mentions; another call's comments stay, and outside erasure nothing is deleted.
+  results.push(
+    await claim(c, "0501: erasure deletes the erased calls' recording comments, revisions and mentions, and nothing else", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000051${n}`;
+      const [C, MGR, REP, S1, S2, P1, P2, K1, K2, K3, K4, R1] = ["c1", "a1", "a2", "b1", "b2", "d1", "d2", "e1", "e2", "e3", "e4", "f1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0501 Co')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'),('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${MGR}','${C}','Member','admin','active'),('${REP}','${C}','Member','staff','active')`);
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at) values ('${S1}','${C}','${REP}','phone','2026-12-01T10:00:00Z'),('${S2}','${C}','${REP}','phone','2026-12-02T10:00:00Z')`);
+      await c.query(`insert into pitch_scores (id, company_id, rep_id, session_id, recorded_at, rubric_version, qualifying, not_qualifying_reason) values ('${P1}','${C}','${REP}','${S1}', now(), 'attfiber-v1', true, null),('${P2}','${C}','${REP}','${S2}', now(), 'attfiber-v1', true, null)`);
+      await c.query(`insert into recording_comments (id, company_id, pitch_id, session_id, author_id, timestamp_s, body, sent_to_rep, visibility, parent_id) values
+        ('${K1}','${C}','${P1}',null,'${MGR}',65,'She said her husband decides','t','everyone',null),
+        ('${K2}','${C}',null,'${S1}','${MGR}',90,'Call-keyed note','t','everyone',null),
+        ('${K3}','${C}','${P1}',null,'${MGR}',65,'A reply','t','everyone','${K1}'),
+        ('${K4}','${C}','${P2}',null,'${MGR}',10,'Other call','t','everyone',null)`);
+      await c.query(`insert into recording_comment_revisions (company_id, comment_id, author_id, body) values ('${C}','${K1}','${MGR}','Earlier wording'),('${C}','${K4}','${MGR}','Other wording')`);
+      await c.query(`insert into recording_comment_mentions (company_id, comment_id, user_id) values ('${C}','${K2}','${REP}'),('${C}','${K4}','${REP}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const n = async (t) => Number((await c.query(`select count(*) n from ${t}`)).rows[0].n);
+      const counts = async () => [await n(`recording_comments where company_id = '${C}'`), await n(`recording_comment_revisions where company_id = '${C}'`), await n(`recording_comment_mentions where company_id = '${C}'`)];
+      await c.query(`delete from recording_comment_revisions where company_id = '${C}'`);
+      await c.query(`delete from recording_comment_mentions where company_id = '${C}'`);
+      await c.query(`update recording_comment_revisions set body = 'x' where company_id = '${C}'`);
+      must(JSON.stringify(await counts()) === "[4,2,2]", `revisions or mentions changed outside erasure: ${JSON.stringify(await counts())}`);
+      await c.query(`insert into erasure_requests (id, company_id, requested_by, match_kind, match_hash, match_hint) values ('${R1}','${C}','${MGR}','client_label','${"c".repeat(64)}','B…s')`);
+      await c.query(`select rss_erase_sessions('${C}','${R1}', array['${S1}']::uuid[], '${MGR}')`);
+      must(JSON.stringify(await counts()) === "[1,1,1]", `erasure left comments on the call or took another call's: ${JSON.stringify(await counts())}`);
+      must((await c.query(`select 1 from recording_comments where id = '${K4}' and body = 'Other call'`)).rowCount === 1, "another call's comment was touched");
+      must((await c.query(`select 1 from pitch_scores where id = '${P1}'`)).rowCount === 1, "erasure removed the score, a non-personal fact");
+    })
+  );
+
   // C-ENAB-14: a session scored in the lowest band tells each manager once per session.
   results.push(
     await claim(c, "0495: session_needs_coaching is a bell type, once per manager and session", async () => {

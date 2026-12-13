@@ -2612,6 +2612,8 @@ for (const f of FILES) {
 // append-only rules yield to it — are not a second door: the function stays single and only the erasure route calls it
 // (checked above). Each is named here WITH what it adds, so a new mention of the flag still fails until reviewed.
 const ERASURE_EXTENSIONS = new Map([
+  ["0501_erase_recording_comments.sql",
+    "Extends, does not open a path (§3.1.1 point 2; founder picker 2026-12-13): rss_erase_sessions is 0500's exact body plus three statements deleting the erased calls' recording_comments (by score or by call, replies included), their revisions and their mentions, and one count. The revision and mention no-update/no-delete rules now yield only to the rss.erasure flag, set and cleared only as 0442's body does. Same function, same single caller."],
   ["0500_library_item_comments.sql",
     "Extends, does not open a path (§3.1.1 point 2): rss_erase_sessions is 0442's exact body plus one statement deleting library_item_comments on the erased calls' library items (teammates' free text that may quote the customer), before the items themselves. The new table's no-update/no-delete rules yield only to the rss.erasure flag, set and cleared only as 0442's body does. Same function, same single caller."],
   ["0488_feature_requests.sql",
