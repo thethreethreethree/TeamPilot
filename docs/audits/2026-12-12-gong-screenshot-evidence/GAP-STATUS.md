@@ -446,3 +446,4 @@ Each item below was built, checked (`npm run check`, exit 0) and deployed after 
 | C-DEAL-65 deal activity heat map (most active deals): a 4-week heat badge per deal, relative to the board, and a Most active sort | MISSING | BUILT | 62210287b |
 | C-DEAL-77 tracker-gated stage progression checklist: a stage may require trackers heard on the deal calls; the database refuses a person moving a deal in before that; the deal shows the checklist | MISSING | BUILT | 07ef2f7c5 |
 | C-CI-53 tracker optimize / performance review: managers mark recent hits right or wrong; each tracker shows its measured accuracy from 5 reviews | MISSING | BUILT | acc70022f |
+| C-CI-56 customer-editable topic titles: a manager gives an AI topic label the company title, shown on every call with the AI label beside it, and can restore it | MISSING | BUILT | 0538d5807 |
