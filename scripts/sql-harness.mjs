@@ -1666,6 +1666,57 @@ async function run() {
     })
   );
 
+  // C-ACCT-21: notes on an account follow who sees the account (its creator, or someone who sees a deal on it); another
+  // company can't; §3.1.1: erasure's rename of the account blanks its notes, and the mention step lists them as account_note.
+  results.push(
+    await claim(c, "0503: account notes follow who sees the account; erasure blanks them by rename and by mention", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000053${n}`;
+      const [C, C2, REP, PEER, X, A, R1] = ["c1", "c2", "a1", "a2", "a3", "b1", "e1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0503 Co'),('${C2}','Claim 0503 Other')`);
+      await c.query(`insert into auth.users (id) values ('${REP}'),('${PEER}'),('${X}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values
+        ('${REP}','${C}','Member','staff','active'), ('${PEER}','${C}','Member','staff','active'), ('${X}','${C2}','Member','admin','active')`);
+      await c.query(`insert into accounts (id, company_id, created_by) values ('${A}','${C}','${REP}')`);
+      await c.query(`insert into account_events (account_id, company_id, kind, value, actor_id) values ('${A}','${C}','name','{"text":"Acme"}','${REP}')`);
+      await c.query(`insert into erasure_requests (id, company_id, requested_by, match_kind, match_hash, match_hint) values ('${R1}','${C}','${REP}','client_label','${"d".repeat(64)}','B…s')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      const as = async (u) => {
+        await c.query(`set local role authenticated`);
+        await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      };
+      const note = (body, u = REP, co = C) => `insert into subject_notes (company_id, subject, subject_id, action, body, actor_id) values ('${co}','account','${A}','write','${body}','${u}')`;
+
+      await as(REP);
+      must(!(await refused(note("Betty Ross signs off on renewals"))), "the account's creator couldn't write a note");
+      must(!(await refused(note("Board meets in March"))), "a second account note was refused");
+      must(await refused(`insert into subject_notes (company_id, subject, subject_id, action, body, actor_id) values ('${C}','team','${A}','write','x','${REP}')`), "an unknown subject was accepted");
+      await as(PEER);
+      must(await refused(note("peer note", PEER)), "a teammate who can't see the account wrote on it");
+      must((await c.query(`select 1 from subject_notes_current where subject_id = '${A}'`)).rowCount === 0, "a teammate who can't see the account read its notes");
+      await as(X);
+      must(await refused(note("x", X, C2)), "another company wrote on the account");
+      await c.query(`reset role`);
+
+      const found = (await c.query(`select entity, subject_id, subject_name from rss_erasure_brief_matches('${C}','client_label','betty ross')`)).rows;
+      must(found.length === 1 && found[0].entity === "account_note" && found[0].subject_id === A && found[0].subject_name === "Acme", `find listed ${JSON.stringify(found)}`);
+      const blank = async () => Number((await c.query(`select count(*) n from subject_notes where subject_id = '${A}' and body = '[erased]'`)).rows[0].n);
+      // A plain rename to the erasure text outside erasure blanks nothing; erasure's rename blanks every note on it.
+      await c.query(`insert into account_events (account_id, company_id, kind, value, actor_id) values ('${A}','${C}','name','{"text":"(erased on request)"}','${REP}')`);
+      must((await blank()) === 0, "a plain rename blanked account notes");
+      await c.query(`select set_config('rss.erasure', 'on', true)`);
+      await c.query(`insert into account_events (account_id, company_id, kind, value, actor_id) values ('${A}','${C}','name','{"text":"(erased on request)"}','${REP}')`);
+      await c.query(`select set_config('rss.erasure', '', true)`);
+      must((await blank()) === 2, `erasure's rename left account notes: ${await blank()} blanked`);
+    })
+  );
+
   // ── CLAIM — do-not-contact on the contact (0465) ─────────────────────────────────────────────────────────────
   //
   // C-ENG-23: anyone who sees the contact turns the flag on; only a manager turns it off; the value is { on: bool } only.

@@ -7,6 +7,7 @@ import { AddContact } from "./DealAccountContacts";
 import { AskCalls } from "./AskCalls";
 import { AccountBrief } from "./DealBrief";
 import { AccountWhitespace } from "./AccountWhitespace";
+import { SubjectNotes } from "./SubjectNotes";
 import { activityWord } from "@/lib/coach/remote/dealActivities";
 
 /**
@@ -247,6 +248,12 @@ export function RemoteAccount({ id }: { id: string }) {
                 <UserPlus className="h-3.5 w-3.5" aria-hidden /> Add a contact
               </button>
             )}
+          </section>
+
+          {/* C-ACCT-21: notes the team shares on the account (0503) — anyone who can see the account reads and adds them. */}
+          <section aria-label="Notes" className="rounded-xl border border-default bg-surface p-4">
+            <h3 className="mb-2 text-sm font-semibold text-primary">Notes</h3>
+            <SubjectNotes subject="account" id={d.account.id} />
           </section>
         </div>
       </div>

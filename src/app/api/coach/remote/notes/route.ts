@@ -7,8 +7,8 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 
 /**
- * /api/coach/remote/notes — notes on a deal or a contact (0464; Gong gaps C-DEAL-09, C-ACCT-18).
- *   GET ?subject=deal|contact&id=<uuid> → { notes: [{ id, body, by, byName, at, mine }] }, newest first. The caller's
+ * /api/coach/remote/notes — notes on a deal, a contact or an account (0464, 0503; Gong gaps C-DEAL-09, C-ACCT-18, C-ACCT-21).
+ *   GET ?subject=deal|contact|account&id=<uuid> → { notes: [{ id, body, by, byName, at, mine }] }, newest first. The caller's
  *        own client reads subject_notes_current, so a deal or contact they can't see has no notes (0464's policy).
  *   POST { action: "write", subject, id, body } → a note (1–2000 characters).
  *   POST { action: "remove", noteId } → takes one of the caller's own notes off (an appended 'remove'; nothing edited).
@@ -16,7 +16,7 @@ import { readBody } from "@/lib/api/validate";
  * is the gate, and its refusal is said as one.
  */
 const UUID = z.string().uuid();
-const SUBJECT = z.enum(["deal", "contact"]);
+const SUBJECT = z.enum(["deal", "contact", "account"]);
 const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("write"), subject: SUBJECT, id: UUID, body: z.string().trim().min(1).max(2000) }),
   z.object({ action: z.literal("remove"), noteId: z.number().int().positive() }),
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const subject = SUBJECT.safeParse(req.nextUrl.searchParams.get("subject"));
   const id = UUID.safeParse(req.nextUrl.searchParams.get("id"));
-  if (!subject.success || !id.success) return NextResponse.json({ error: "Which deal or contact?" }, { status: 400 });
+  if (!subject.success || !id.success) return NextResponse.json({ error: "Which deal, contact or account?" }, { status: 400 });
   const db = callerScopedDb(req) ?? (await createClient());
   const { data, error } = await db.from("subject_notes_current").select("id, body, actor_id, created_at").eq("subject", subject.data).eq("subject_id", id.data).order("id", { ascending: false }).limit(200);
   if (error) {

@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
   const [dealBriefs, accountBriefs, subjectNotes] = await Promise.all([
     idsOf("deal").length ? admin.from("deal_briefs").select("id, brief, created_at").eq("company_id", ctx.companyId).in("id", idsOf("deal")) : none,
     idsOf("account").length ? admin.from("account_briefs").select("id, brief, created_at").eq("company_id", ctx.companyId).in("id", idsOf("account")) : none,
-    idsOf("deal_note", "contact_note").length ? admin.from("subject_notes").select("id, body, created_at").eq("company_id", ctx.companyId).in("id", idsOf("deal_note", "contact_note")) : none,
+    idsOf("deal_note", "contact_note", "account_note").length ? admin.from("subject_notes").select("id, body, created_at").eq("company_id", ctx.companyId).in("id", idsOf("deal_note", "contact_note", "account_note")) : none,
   ]);
   for (const r of [dealBriefs, accountBriefs, subjectNotes]) {
     if (r.error) {

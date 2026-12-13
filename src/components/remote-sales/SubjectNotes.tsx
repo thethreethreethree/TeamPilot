@@ -10,7 +10,7 @@ import { Loader2 } from "lucide-react";
  */
 type Note = { id: number; body: string; byName: string; at: string; mine: boolean };
 
-export function SubjectNotes({ subject, id }: { subject: "deal" | "contact"; id: string }) {
+export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "account"; id: string }) {
   const [notes, setNotes] = useState<Note[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [draft, setDraft] = useState("");
@@ -49,7 +49,7 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact"; id:
       setBusy(false);
     }
   };
-  const who = subject === "deal" ? "this deal" : "this contact";
+  const who = subject === "deal" ? "this deal" : subject === "account" ? "this account" : "this contact";
 
   return (
     <div className="space-y-2 text-xs">

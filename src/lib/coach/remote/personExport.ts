@@ -34,10 +34,10 @@ export type ExportInput = {
   contacts: Array<{ name: string | null; title: string | null }>;
   accounts: Array<{ name: string | null }>;
   /** Briefs and notes naming the customer (rss_erasure_brief_matches), each with its stored text. */
-  briefsAndNotes: Array<{ entity: "deal" | "account" | "deal_note" | "contact_note"; about: string | null; content: unknown; at: string | null }>;
+  briefsAndNotes: Array<{ entity: "deal" | "account" | "deal_note" | "contact_note" | "account_note"; about: string | null; content: unknown; at: string | null }>;
   dayPlansMentioning: number;
 };
-const BRIEF_KIND = { deal: "AI deal brief", account: "AI account brief", deal_note: "Note on a deal", contact_note: "Note on a contact" } as const;
+const BRIEF_KIND = { deal: "AI deal brief", account: "AI account brief", deal_note: "Note on a deal", contact_note: "Note on a contact", account_note: "Note on an account" } as const;
 
 const CHANNEL: Record<string, string> = { phone: "Phone", video: "Video", in_person: "In person" };
 

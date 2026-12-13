@@ -53,10 +53,15 @@ describe("notes on a deal or contact", () => {
     expect((await get(`subject=contact&id=${ID}`)).status).toBe(500);
   });
   it("refuses an unknown subject or id, and an unauthenticated caller", async () => {
-    expect((await get(`subject=account&id=${ID}`)).status).toBe(400);
+    expect((await get(`subject=company&id=${ID}`)).status).toBe(400);
     expect((await get("subject=deal&id=nope")).status).toBe(400);
     st.auth = null;
     expect((await get(`subject=deal&id=${ID}`)).status).toBe(401);
+  });
+  it("C-ACCT-21: an account takes notes like a deal or contact (0503), through the caller's own client", async () => {
+    expect((await get(`subject=account&id=${ID}`)).status).toBe(200);
+    expect((await post({ action: "write", subject: "account", id: ID, body: "Renewal talks start in March" })).status).toBe(200);
+    expect(st.inserts).toEqual([{ table: "subject_notes", row: { company_id: "co1", subject: "account", subject_id: ID, action: "write", body: "Renewal talks start in March", actor_id: "u1" } }]);
   });
   it("writes a trimmed note for the caller in their company; blank or too long is refused before the database", async () => {
     expect((await post({ action: "write", subject: "deal", id: ID, body: "  Budget in Q1  " })).status).toBe(200);

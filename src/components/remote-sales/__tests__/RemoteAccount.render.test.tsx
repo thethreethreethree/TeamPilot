@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, within } from "@testing-library/react";
 import { RemoteAccount } from "../RemoteAccount";
 
 /** One account (revenue Phase 1): totals, a timeline that links where each item lives, and a not-found that says so. */
@@ -25,6 +25,18 @@ describe("RemoteAccount", () => {
     expect(screen.getByText(/Phone call · Discovery · Renewal/).closest("a")!.getAttribute("href")).toBe("/dashboard/remote-sales/calls/s1");
     expect(screen.getByText(/Renewal: stage Open · Demo/).closest("a")!.getAttribute("href")).toBe("/dashboard/remote-sales/pipeline?p=d1");
     expect(screen.getByText("VP")).toBeTruthy();
+  });
+  it("C-ACCT-21: the account has a shared Notes section that reads and writes notes on the account", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.startsWith("/api/coach/remote/notes")) return new Response(JSON.stringify({ notes: [{ id: 1, body: "Renewal talks start in March", by: "u2", byName: "Dana Lead", at: "2026-12-12T09:00:00Z", mine: false }] }));
+      return new Response(JSON.stringify({ account: { id: "a1", name: "Acme" }, deals: [], contacts: [], timeline: [] }));
+    }));
+    render(<RemoteAccount id="a1" />);
+    const notes = await screen.findByRole("region", { name: "Notes" });
+    expect(await within(notes).findByText("Renewal talks start in March")).toBeTruthy();
+    expect(calls).toContain("/api/coach/remote/notes?subject=account&id=a1");
   });
   it("an account the person can't open says so, without confirming it exists", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Account not found." }), { status: 404 })));
