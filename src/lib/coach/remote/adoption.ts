@@ -108,6 +108,8 @@ export function dealAdoption(
   closedAtOf: Map<string, string> = new Map(),
 ): {
   deals: number; said: number; rate: number | null;
+  /** C-ENAB-32: which deals — said on at least one counted call, or never — so the board can name them. */
+  saidIn: string[]; notIn: string[];
   outcomes: { saidClosed: number; saidWon: number; notClosed: number; notWon: number; saidWinRate: number | null; notWinRate: number | null };
 } {
   const since = Date.parse(trackerCreatedAt);
@@ -125,8 +127,11 @@ export function dealAdoption(
     beforeClose.set(deal, (beforeClose.get(deal) ?? false) || (saidHere && early));
   }
   let said = 0, saidClosed = 0, saidWon = 0, notClosed = 0, notWon = 0;
+  const saidIn: string[] = [];
+  const notIn: string[] = [];
   for (const [deal, s] of byDeal) {
     if (s) said += 1;
+    (s ? saidIn : notIn).push(deal);
     const st = statusOf.get(deal);
     if (st !== "won" && st !== "lost") continue;
     // The outcome comparison counts only what was said before the deal closed.
@@ -138,6 +143,8 @@ export function dealAdoption(
     deals: byDeal.size,
     said,
     rate: byDeal.size ? said / byDeal.size : null,
+    saidIn,
+    notIn,
     outcomes: { saidClosed, saidWon, notClosed, notWon, saidWinRate: winRate(saidWon, saidClosed), notWinRate: winRate(notWon, notClosed) },
   };
 }

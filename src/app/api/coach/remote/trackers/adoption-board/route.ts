@@ -96,6 +96,8 @@ export async function GET(req: NextRequest) {
   // RSS Phase 17b/17c (?basis=deals): which deal each counted call belongs to, and each deal's status — through the
   // caller's client, so only calls and deals they may see. A call on no deal isn't part of a deal-based rate.
   let deals: { dealOf: Map<string, string>; statusOf: Map<string, string>; closedAtOf: Map<string, string> } | null = null;
+  // C-ENAB-32: each deal's name, amount, close date and stage, so the board can list where a message was said or not.
+  const dealInfo: Record<string, { name: string | null; amount: number | null; closeDate: string | null; stage: string | null; status: string }> = {};
   if (req.nextUrl.searchParams.get("basis") === "deals") {
     // Only calls some tracker would count (review 2026-12-01), read in parallel batches of 150, a few at a time.
     const counted = inputs.calls.filter((c) => Date.parse(c.startedAt) >= Date.parse(earliest));
@@ -119,8 +121,12 @@ export async function GET(req: NextRequest) {
       const links = await inParallel<{ session_id: string; prospect_id: string }>(batches(sessionIds), (ids) => db.from("remote_prospect_calls").select("session_id, prospect_id").in("session_id", ids));
       for (const l of links) dealOf.set(String(l.session_id), String(l.prospect_id));
       const dealIds = [...new Set(dealOf.values())];
-      const status = await inParallel<{ id: string; status: string }>(batches(dealIds), (ids) => db.from("remote_prospects_current").select("id, status").in("id", ids));
-      for (const d of status) statusOf.set(String(d.id), String(d.status));
+      const status = await inParallel<{ id: string; status: string; name: string | null; amount: number | string | null; close_date: string | null; stage_label: string | null }>(batches(dealIds), (ids) => db.from("remote_prospects_current").select("id, status, name, amount, close_date, stage_label").in("id", ids));
+      for (const d of status) {
+        statusOf.set(String(d.id), String(d.status));
+        const amount = d.amount === null || d.amount === undefined ? null : Number(d.amount);
+        dealInfo[String(d.id)] = { name: d.name ?? null, amount: Number.isFinite(amount) ? amount : null, closeDate: d.close_date ?? null, stage: d.stage_label ?? null, status: String(d.status) };
+      }
       // When each closed deal closed — the database's own answer (rss_deal_signals.closed_at, 0375), caller's access.
       const closedIds = dealIds.filter((id) => statusOf.get(id) === "won" || statusOf.get(id) === "lost");
       const signals = await inParallel<{ prospect_id: string; closed_at: string | null }>(batches(closedIds), (ids) => db.rpc("rss_deal_signals", { p_ids: ids }) as unknown as PromiseLike<{ data: Array<{ prospect_id: string; closed_at: string | null }> | null; error: { message: string } | null }>);
@@ -147,5 +153,5 @@ export async function GET(req: NextRequest) {
     const byDeal = deals ? dealAdoption(startOf(t), inputs.calls, hits, scope, deals.dealOf, deals.statusOf, deals.closedAtOf) : null;
     return { id: t.id, name: t.name, since: startOf(t), calls: r.calls, said: r.said, rate: r.rate, goal, goalStatus: goalStatus(goal, r.rate), ...(byTeam ? { byTeam } : {}), ...(byDeal ? { byDeal } : {}) };
   });
-  return NextResponse.json({ days, rows, ...(teams ? { teams: teams.map(({ id, name }) => ({ id, name })), by: byRep ? "rep" : "team" } : {}) });
+  return NextResponse.json({ days, rows, ...(deals ? { deals: dealInfo } : {}), ...(teams ? { teams: teams.map(({ id, name }) => ({ id, name })), by: byRep ? "rep" : "team" } : {}) });
 }

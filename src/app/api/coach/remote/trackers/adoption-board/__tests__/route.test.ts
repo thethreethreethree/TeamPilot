@@ -89,6 +89,14 @@ describe("GET adoption board ?basis=deals (RSS Phase 17b/17c)", () => {
     // t-old: both calls are on d1 and s1 said it → one deal, said.
     expect(by["t-old"].byDeal).toMatchObject({ deals: 1, said: 1, rate: 1, outcomes: { saidClosed: 1, saidWon: 1, notClosed: 0, saidWinRate: null } });
   });
+  it("returns each deal's name, amount, close date and stage, and which deals each message was said on (C-ENAB-32)", async () => {
+    st.reads.remote_prospect_calls = { data: [{ session_id: "s1", prospect_id: "d1" }], error: null };
+    st.reads.remote_prospects_current = { data: [{ id: "d1", status: "open", name: "Acme", amount: "1200", close_date: "2026-12-30", stage_label: "Demo" }], error: null };
+    const j = await (await GET(req("?basis=deals"))).json();
+    expect(j.deals).toEqual({ d1: { name: "Acme", amount: 1200, closeDate: "2026-12-30", stage: "Demo", status: "open" } });
+    const by = Object.fromEntries(j.rows.map((r: { id: string }) => [r.id, r]));
+    expect(by["t-old"].byDeal.saidIn).toEqual(["d1"]);
+  });
   it("a failed deal read is a 500", async () => {
     st.reads.remote_prospect_calls = { data: null, error: { message: "x" } };
     expect((await GET(req("?basis=deals"))).status).toBe(500);
@@ -96,6 +104,7 @@ describe("GET adoption board ?basis=deals (RSS Phase 17b/17c)", () => {
   it("without ?basis=deals there is no byDeal", async () => {
     const j = await (await GET(req())).json();
     expect(j.rows[0].byDeal).toBeUndefined();
+    expect(j.deals).toBeUndefined();
   });
 });
 

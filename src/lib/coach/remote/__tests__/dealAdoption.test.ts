@@ -13,6 +13,11 @@ describe("adoption by deal", () => {
     const r = dealAdoption("2026-11-01T00:00:00Z", [call("c1"), call("c2"), call("c3"), call("c4"), call("loose")], [{ sessionId: "c2", version: 1 }], {}, dealOf, new Map());
     expect({ deals: r.deals, said: r.said, rate: r.rate }).toEqual({ deals: 2, said: 1, rate: 0.5 });
   });
+  it("names the deals on each side (C-ENAB-32)", () => {
+    const dealOf = new Map([["c1", "d1"], ["c2", "d1"], ["c4", "d2"]]);
+    const r = dealAdoption("2026-11-01T00:00:00Z", [call("c1"), call("c2"), call("c4")], [{ sessionId: "c2", version: 1 }], {}, dealOf, new Map());
+    expect({ saidIn: r.saidIn, notIn: r.notIn }).toEqual({ saidIn: ["d1"], notIn: ["d2"] });
+  });
   it("calls before the tracker started, or outside its call types, don't count", () => {
     const r = dealAdoption("2026-11-15T00:00:00Z", [call("c1", "2026-11-10T10:00:00Z"), { ...call("c2"), channel: "video" }], [], { channels: ["phone"] }, new Map([["c1", "d1"], ["c2", "d2"]]), new Map());
     expect(r.deals).toBe(0);

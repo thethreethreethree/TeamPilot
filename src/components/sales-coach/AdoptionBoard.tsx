@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { MIN_CLOSED_FOR_RATE } from "@/lib/coach/remote/adoption";
 
@@ -19,9 +20,12 @@ type Row = {
   /** ?by=team (F18.4): this message's share of calls per team, same order as `teams`. */
   byTeam?: Array<{ teamId: string; calls: number; said: number; rate: number | null }>;
   /** ?basis=deals (RSS Phase 17b/17c; F18.2, F18.5): share of deals with a counted call where it was said; win rate said vs not. */
-  byDeal?: { deals: number; said: number; rate: number | null; outcomes: { saidClosed: number; saidWon: number; notClosed: number; notWon: number; saidWinRate: number | null; notWinRate: number | null } };
+  byDeal?: { deals: number; said: number; rate: number | null; saidIn?: string[]; notIn?: string[]; outcomes: { saidClosed: number; saidWon: number; notClosed: number; notWon: number; saidWinRate: number | null; notWinRate: number | null } };
 };
 type Team = { id: string; name: string };
+/** C-ENAB-32: a deal named on the By deal view (only deals the reader can see). */
+type DealInfo = { name: string | null; amount: number | null; closeDate: string | null; stage: string | null; status: string };
+const money = (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
 const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
 
 export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerId: string) => void; canManage?: boolean }) {
@@ -31,6 +35,9 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
   // F18.4 (2026-11-26): managers can see each message by team — a manager and everyone below them.
   const [view, setView] = useState<"all" | "team" | "deals" | "rep">("all");
   const [teams, setTeams] = useState<Team[]>([]);
+  const [dealInfo, setDealInfo] = useState<Record<string, DealInfo>>({});
+  // C-ENAB-32: the message whose deals are open under its row on the By deal view.
+  const [dealsOf, setDealsOf] = useState<string | null>(null);
   // Which view and period the rows were fetched for: a switch shows the spinner until its own rows arrive, never the
   // previous view's rows in the new view's table (review 2026-12-01).
   const [rowsFor, setRowsFor] = useState<string | null>(null);
@@ -42,10 +49,11 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
     setFailed(false);
     fetch(`/api/coach/remote/trackers/adoption-board?days=${days}${view === "team" ? "&by=team" : view === "rep" ? "&by=rep" : view === "deals" ? "&basis=deals" : ""}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: { rows: Row[]; teams?: Team[] }) => {
+      .then((j: { rows: Row[]; teams?: Team[]; deals?: Record<string, DealInfo> }) => {
         if (!live) return;
         setRows(j.rows);
         setTeams(j.teams ?? []);
+        setDealInfo(j.deals ?? {});
         setRowsFor(`${view}|${days}`);
       })
       .catch(() => live && setFailed(true));
@@ -103,16 +111,33 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
                     <span className="ml-1 text-[10px] text-muted">{w} of {c}</span>
                   </>
                 );
+                const open = dealsOf === r.id;
                 return (
-                  <tr key={r.id} className="border-t border-default">
+                  <Fragment key={r.id}>
+                  <tr className="border-t border-default">
                     <td className="py-1.5 pr-2">
                       <button type="button" onClick={() => onOpen(r.id)} className="text-left font-medium text-primary hover:underline">{r.name}</button>
                     </td>
                     <td className="py-1.5 pr-2 text-right tabular-nums text-primary">{pct(d?.rate ?? null)}</td>
-                    <td className="py-1.5 pr-2 text-right tabular-nums text-secondary">{d ? `${d.said} of ${d.deals}` : "—"}</td>
+                    <td className="py-1.5 pr-2 text-right tabular-nums text-secondary">
+                      {d && d.deals > 0 && d.saidIn ? (
+                        <button type="button" aria-expanded={open} onClick={() => setDealsOf(open ? null : r.id)} className="tabular-nums underline-offset-2 hover:underline" title="Show which deals">
+                          {d.said} of {d.deals}
+                        </button>
+                      ) : d ? `${d.said} of ${d.deals}` : "—"}
+                    </td>
                     <td className="py-1.5 pr-2 text-right tabular-nums">{o ? won(o.saidWinRate, o.saidWon, o.saidClosed) : "—"}</td>
                     <td className="py-1.5 text-right tabular-nums">{o ? won(o.notWinRate, o.notWon, o.notClosed) : "—"}</td>
                   </tr>
+                  {open && d?.saidIn && (
+                    <tr>
+                      <td colSpan={5} className="pb-2">
+                        <DealList title="Said on" ids={d.saidIn} info={dealInfo} />
+                        <DealList title="Never said on" ids={d.notIn ?? []} info={dealInfo} />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -197,5 +222,34 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * C-ENAB-32 (Gong initiative board "deals where it was mentioned"): the deals on one side — said on at least one counted
+ * call, or never — with amount, close date, stage and status, the larger first. Each links to its deal.
+ */
+function DealList({ title, ids, info }: { title: string; ids: string[]; info: Record<string, DealInfo> }) {
+  const list = ids.map((id) => ({ id, d: info[id] })).filter((x): x is { id: string; d: DealInfo } => !!x.d).sort((a, b) => (b.d.amount ?? -1) - (a.d.amount ?? -1));
+  return (
+    <div className="mt-1">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">{title} ({list.length})</p>
+      {list.length === 0 ? (
+        <p className="text-[11px] text-muted">None.</p>
+      ) : (
+        <ul className="space-y-0.5">
+          {list.map(({ id, d }) => (
+            <li key={id} className="text-[11px] text-secondary">
+              <Link href={`/dashboard/remote-sales/pipeline?p=${id}`} className="text-brand hover:underline">{d.name ?? "Unnamed deal"}</Link>
+              <span className="tabular-nums text-primary"> {d.amount === null ? "no amount" : money(d.amount)}</span>
+              <span className="text-muted">
+                {" "}· {d.status === "won" ? "Won" : d.status === "lost" ? "Lost" : d.stage ?? "Open"}
+                {d.status === "open" && d.closeDate ? ` · closes ${d.closeDate.slice(0, 10)}` : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
