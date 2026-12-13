@@ -184,7 +184,10 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
     const beat = () => {
       void fetch("/api/care/widget/presence", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(session?.sessionToken ? { "x-care-session": session.sessionToken } : {}),
+        },
         body: JSON.stringify({
           token: embedToken,
           visitorId,
@@ -205,7 +208,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [visitorId, embedToken, session?.conversationId]);
+  }, [visitorId, embedToken, session?.conversationId, session?.sessionToken]);
 
   // Bootstrap + refresh config from the server.
   //

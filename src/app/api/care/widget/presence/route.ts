@@ -3,7 +3,7 @@ import { z } from "zod";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveCareTenantByEmbedToken } from "@/lib/care/config";
-import { touchVisitorPresence } from "@/lib/data/care";
+import { getCareConversationByToken, touchVisitorPresence } from "@/lib/data/care";
 
 /**
  * POST /api/care/widget/presence
@@ -58,11 +58,32 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // A heartbeat links a chat only when it proves it holds that chat: the chat's own session token
+  // (x-care-session, the same proof the messages route asks for) must resolve to that conversation in
+  // this tenant. Otherwise the visitor is still shown, with no chat link, so the Live Monitor never
+  // offers an agent a chat the visitor does not own (or one from another tenant).
+  let conversationId: string | null = null;
+  const sessionToken = req.headers.get("x-care-session");
+  if (body.conversationId && sessionToken) {
+    try {
+      const conversation = await getCareConversationByToken(sessionToken);
+      if (
+        conversation &&
+        conversation.id === body.conversationId &&
+        conversation.companyId === resolution.companyId
+      ) {
+        conversationId = conversation.id;
+      }
+    } catch {
+      // Presence is best-effort: a failed lookup records the visitor without a chat link.
+    }
+  }
+
   await touchVisitorPresence({
     companyId: resolution.companyId,
     visitorId: body.visitorId,
     page: body.page ?? null,
-    conversationId: body.conversationId ?? null,
+    conversationId,
   });
 
   return NextResponse.json({ ok: true });
