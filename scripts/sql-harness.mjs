@@ -798,6 +798,38 @@ async function run() {
     })
   );
 
+  // ── CLAIM — erasure takes a blanked to-do's title out of the event log (0515) ──────────────────────────────────
+  //
+  // §3.1.1(2): a to-do title erasure blanks ("Send Jane Smith the quote") also lived in its task.created event and its
+  // signals. Under erasure, a title change scrubs them; outside erasure nothing in the log changes; other tasks keep theirs.
+  results.push(
+    await claim(c, "0515: erasing a to-do's title scrubs it from its events and signals, and only then", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000515${n}`;
+      const [C, U, T1, T2, E1, E2] = ["c1", "a1", "b1", "b2", "d1", "d2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0515 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      await c.query(`insert into tasks (id, company_id, title, status, assignee_user_id, assignee) values ('${T1}','${C}','Send Jane Smith the quote','To Do','${U}','U'), ('${T2}','${C}','Book the demo','To Do','${U}','U')`);
+      await c.query(`insert into events (id, company_id, kind, subject, actor, payload) values
+        ('${E1}','${C}','task.created','task:${T1}','${U}', '{"title":"Send Jane Smith the quote","status":"To Do"}'),
+        ('${E2}','${C}','task.created','task:${T2}','${U}', '{"title":"Book the demo","status":"To Do"}')`);
+      await c.query(`insert into signals (company_id, kind, source, payload) values ('${C}','task_created','task:${T1}','{"title":"Send Jane Smith the quote"}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const title = async (e) => (await c.query(`select payload->>'title' t from events where id = '${e}'`)).rows[0].t;
+      // Outside erasure: a renamed to-do leaves its history alone (the log is append-only).
+      await c.query(`update tasks set title = 'Send the quote' where id = '${T1}'`);
+      must((await title(E1)) === "Send Jane Smith the quote", "a plain rename changed the event log");
+      await c.query(`select set_config('rss.erasure', 'on', true)`);
+      await c.query(`update tasks set title = 'To-do (details erased on request)', description = null where id = '${T1}'`);
+      await c.query(`select set_config('rss.erasure', '', true)`);
+      must((await title(E1)) === "[erased]", `the to-do's event still says ${await title(E1)}`);
+      must((await c.query(`select payload->>'status' s from events where id = '${E1}'`)).rows[0].s === "To Do", "the event lost more than the words");
+      must((await c.query(`select payload->>'title' t from signals where source = 'task:${T1}'`)).rows[0].t === "[erased]", "the to-do's signal kept the title");
+      must((await title(E2)) === "Book the demo", "another to-do's event was scrubbed");
+    })
+  );
+
   // ── CLAIM 11 — moving a deal to another rep (0457) ───────────────────────────────────────────────────────────────────
   //
   // Revenue R13 (founder picker 2026-12-08): a move is an append-only event and the deal's rep is derived from it. Who
