@@ -33,4 +33,22 @@ describe("DealBoard deal type", () => {
     expect(screen.queryByRole("columnheader", { name: "Type" })).toBeNull();
     expect(screen.queryByLabelText("Deal type")).toBeNull();
   });
+  it("C-ACCT-20: Renewals this quarter keeps open renewals closing this quarter, with the warnings column; offered only once a deal has a type", async () => {
+    stub();
+    render(<DealBoard {...base} deals={[
+      deal({ id: "a", name: "Alpha", dealType: "renewal", closeDate: "2026-12-20" }),
+      deal({ id: "b", name: "Beta", dealType: "renewal", closeDate: "2027-02-10" }),
+      deal({ id: "c", name: "Gamma", dealType: "upsell", closeDate: "2026-12-20" }),
+    ]} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Renewals this quarter" }));
+    expect(screen.getByText("Alpha")).toBeTruthy();
+    expect(screen.queryByText("Beta")).toBeNull();
+    expect(screen.queryByText("Gamma")).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "Risk" })).toBeTruthy();
+    cleanup();
+    render(<DealBoard {...base} deals={[deal({ id: "a", name: "Alpha" })]} />);
+    expect(await screen.findByText("Alpha")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Renewals this quarter" })).toBeNull();
+  });
 });
+

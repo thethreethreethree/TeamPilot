@@ -233,6 +233,8 @@ export const BOARD_RECIPES: ReadonlyArray<{ id: string; name: string; why: strin
   { id: "next-quarter", name: "Next quarter's pipeline", why: "Open deals expected to close next quarter", filters: { status: "open", close: "next_quarter" } },
   { id: "commit-this-quarter", name: "Commit this quarter", why: "Open deals marked Commit and expected to close this quarter", filters: { status: "open", category: "commit", close: "this_quarter" } },
   { id: "flagged", name: "Any warning", why: "Open deals at risk or on watch", filters: { status: "open", risk: "flagged" } },
+  // C-ACCT-20: renewals due this quarter, each with the board's warnings beside it (0476 deal type). Offered once a deal has a type.
+  { id: "renewals-this-quarter", name: "Renewals this quarter", why: "Open renewal deals expected to close this quarter, with their warnings", filters: { status: "open", dealType: "renewal", close: "this_quarter" } },
 ];
 
 /** A saved view's filters with its stage as named today (0452's stage_now decides; consumed, never re-derived — §2.2). */

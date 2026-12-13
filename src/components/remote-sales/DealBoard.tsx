@@ -344,7 +344,7 @@ export function DealBoard({
       {/* RSS Phase 17a (Gong F20.13): views that come with the product — the board's own filters, one tap each. */}
       <div className="flex flex-wrap items-center gap-2 text-xs" role="group" aria-label="Ready-made views">
         <span className="text-[11px] uppercase tracking-wider text-muted">Views</span>
-        {BOARD_RECIPES.map((r) => {
+        {BOARD_RECIPES.filter((r) => !r.filters.dealType || withDealType).map((r) => {
           const on = sameFilters(r.filters, f);
           return (
             <button
