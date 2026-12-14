@@ -196,6 +196,8 @@ export default function SearchCallsPage() {
       body: JSON.stringify({ id }),
     }).catch(() => null);
     if (r?.ok) setSaved(saved.filter((s) => s.id !== id));
+    // A failed remove did nothing visible (review 2026-12-14).
+    else setErr("Couldn't remove that saved search.");
   };
 
   const input = "w-full rounded-lg border border-default bg-surface px-2 py-1.5 text-xs text-primary";

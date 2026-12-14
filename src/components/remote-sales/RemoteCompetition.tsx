@@ -35,6 +35,8 @@ export function RemoteCompetition() {
   const [wire, setWire] = useState<Wire | null>(null);
   const [failed, setFailed] = useState(false);
   const [creating, setCreating] = useState(false);
+  // A cancel that failed did nothing visible (review 2026-12-14); the manager is now told.
+  const [cancelErr, setCancelErr] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const seq = useRef(0);
 
@@ -60,7 +62,10 @@ export function RemoteCompetition() {
 
   const cancel = async (id: string) => {
     const r = await fetch(`/api/coach/remote/competitions/${id}/cancel`, { method: "POST" }).catch(() => null);
-    if (r?.ok) void load();
+    if (r?.ok) {
+      setCancelErr(null);
+      void load();
+    } else setCancelErr("Couldn't cancel that competition. Try again.");
   };
 
   if (!wire && !failed) return <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>;
@@ -90,6 +95,7 @@ export function RemoteCompetition() {
           {wire.isManager ? "No competition running. Set one up: team against team, or one rep against another." : "No competition running right now. Your manager sets them up."}
         </p>
       )}
+      {cancelErr && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{cancelErr}</p>}
       {active.map((c) => <Card key={c.id} c={c} name={name} meId={wire.meId} now={now} canCancel={c.canCancel} onCancel={cancel} />)}
 
       {past.length > 0 && (
