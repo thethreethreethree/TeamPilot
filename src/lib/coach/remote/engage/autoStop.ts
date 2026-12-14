@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { applyAction, FlowError, replayEnrolment, type Activity, type EnrolAction, type Step } from "./flows";
 
 /**
@@ -25,7 +26,8 @@ export async function stopFlowsOnReply(admin: SupabaseClient, a: { companyId: st
       if (!replyAnswersEnrolment(a.replyAt, en.created_at)) continue;
       const [flow, acts] = await Promise.all([
         admin.from("engage_flows").select("steps").eq("company_id", a.companyId).eq("id", en.flow_id).maybeSingle(),
-        admin.from("engage_activities").select("step_index, action, created_at, snooze_until").eq("company_id", a.companyId).eq("enrolment_id", en.id).order("id").limit(1000),
+        // Every activity, paged (review 2026-12-14): a 1000 oldest-first cap could miss a later remove or reply.
+        fetchAllPagedResult<{ step_index: number; action: EnrolAction; created_at: string; snooze_until?: string | null }>((f, t) => admin.from("engage_activities").select("id, step_index, action, created_at, snooze_until").eq("company_id", a.companyId).eq("enrolment_id", en.id).order("id").range(f, t), { label: "auto-stop activities", maxRows: 50_000 }),
       ]);
       if (flow.error || acts.error || !flow.data) throw new Error(`flow: ${flow.error?.message ?? acts.error?.message ?? "missing"}`);
       const steps = flow.data.steps as Step[];

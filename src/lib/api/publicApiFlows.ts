@@ -2,6 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { applyAction, FlowError, replayEnrolment, type Activity, type EnrolAction, type Step } from "@/lib/coach/remote/engage/flows";
 import { optedOutContacts } from "@/lib/coach/remote/engage/optOut";
 import { isOnDeal } from "@/lib/coach/remote/engage/onDeal";
@@ -69,9 +70,9 @@ export async function writeFlows(req: Request, caller: ApiCaller): Promise<NextR
   if (!en) return done({ error: "No such enrolment." }, 404);
   const [flow, acts] = await Promise.all([
     admin.from("engage_flows").select("steps").eq("company_id", co).eq("id", en.flow_id).maybeSingle(),
-    admin.from("engage_activities").select("step_index, action, created_at, snooze_until").eq("company_id", co).eq("enrolment_id", en.id).order("id").limit(1000),
+    fetchAllPagedResult<{ step_index: number; action: EnrolAction; created_at: string; snooze_until?: string | null }>((f, t) => admin.from("engage_activities").select("id, step_index, action, created_at, snooze_until").eq("company_id", co).eq("enrolment_id", en.id).order("id").range(f, t), { label: "api enrolment activities", maxRows: 50_000 }),
   ]);
-  if (flow.error || acts.error || !flow.data || (acts.data ?? []).length >= 1000) return done({ error: "Couldn't read this flow." }, 500);
+  if (flow.error || acts.error || !flow.data) return done({ error: "Couldn't read this flow." }, 500);
   const steps = flow.data.steps as Step[];
   const history: Activity[] = ((acts.data ?? []) as Array<{ step_index: number; action: EnrolAction; created_at: string; snooze_until?: string | null }>).map((a) => ({ stepIndex: a.step_index, action: a.action, createdAt: a.created_at, snoozeUntil: a.snooze_until ?? null }));
   const now = replayEnrolment(steps, en.created_at, history);

@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { DEFAULT_OUTCOMES, outcomeAction, replayEnrolment, applyAction, FlowError, type Activity, type EnrolAction, type Step } from "@/lib/coach/remote/engage/flows";
 import { managerEmails } from "@/lib/coach/remote/engage/managerEmail";
 import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
@@ -71,7 +72,8 @@ export async function POST(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
 
   if (body.action === "enrol") {
-    const { data: deal } = await db.from("remote_prospects_current").select("id, rep_id, company_id").eq("id", body.prospectId).maybeSingle(); // current rep (0457)
+    const { data: deal, error: dErr } = await db.from("remote_prospects_current").select("id, rep_id, company_id").eq("id", body.prospectId).maybeSingle(); // current rep (0457)
+    if (dErr) return NextResponse.json({ error: "Couldn't read this deal." }, { status: 500 });
     if (!deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
     // E38: only someone on this deal now (the agent's rule, 0432; onDeal.ts).
     const on = await isOnDeal(createAdminClient(), ctx.companyId, body.prospectId, body.contactId);
@@ -84,6 +86,10 @@ export async function POST(req: NextRequest) {
     const { data, error } = await db.from("engage_enrolments").insert({ company_id: deal.company_id, flow_id: body.flowId, prospect_id: body.prospectId, contact_id: body.contactId, rep_id: deal.rep_id, created_by: ctx.userId }).select("id").single();
     if (error || !data) {
       if (error?.code === "23505") return NextResponse.json({ error: "This person is already in that flow." }, { status: 409 });
+      // The enrol trigger refuses a flow retired since the list loaded (P0001); RLS refuses a flow this person may not
+      // use (42501). Both are answers, not failures (review 2026-12-14).
+      if (error?.code === "P0001") return NextResponse.json({ error: "That flow can't take new people now — it may have been retired. Reload and pick another." }, { status: 409 });
+      if (error?.code === "42501") return NextResponse.json({ error: "You can't add people to that flow." }, { status: 403 });
       console.error(`[engage] enrol failed deal=${body.prospectId}: ${error?.message}`);
       return NextResponse.json({ error: "Couldn't add them to the flow." }, { status: 500 });
     }
@@ -91,11 +97,13 @@ export async function POST(req: NextRequest) {
   }
 
   // A step action: replay first, so the answer says when it doesn't apply (the replay would ignore it anyway).
-  const { data: en } = await db.from("engage_enrolments").select("id, company_id, flow_id, prospect_id, created_at").eq("id", body.enrolmentId).maybeSingle();
+  const { data: en, error: enErr } = await db.from("engage_enrolments").select("id, company_id, flow_id, prospect_id, created_at").eq("id", body.enrolmentId).maybeSingle();
+  if (enErr) return NextResponse.json({ error: "Couldn't load this flow." }, { status: 500 });
   if (!en) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const [{ data: flow, error: fErr }, { data: acts, error: aErr }] = await Promise.all([
     db.from("engage_flows").select("steps").eq("id", en.flow_id).maybeSingle(),
-    db.from("engage_activities").select("step_index, action, created_at, snooze_until").eq("enrolment_id", en.id).order("id").limit(1000),
+    // Every activity, paged (review 2026-12-14): capped at 1000 oldest-first, a later remove or reply was never read back.
+    fetchAllPagedResult<{ step_index: number; action: EnrolAction; created_at: string; snooze_until?: string | null }>((f, t) => db.from("engage_activities").select("id, step_index, action, created_at, snooze_until").eq("enrolment_id", en.id).order("id").range(f, t), { label: "enrolment activities", maxRows: 50_000 }),
   ]);
   if (fErr || aErr || !flow) return NextResponse.json({ error: "Couldn't load this flow." }, { status: 500 });
   const steps = flow.steps as Step[];
@@ -120,7 +128,9 @@ export async function POST(req: NextRequest) {
   }
   const { data: saved, error } = await db.from("engage_activities").insert({
     company_id: en.company_id, enrolment_id: en.id, step_index: now.stepIndex, action: kind,
-    outcome: body.outcome ?? null, note: body.note || null, actor_id: ctx.userId,
+    // An outcome is kept only for a call step logged as done (review 2026-12-14): any other step or action carrying one
+    // counted toward the connect rate.
+    outcome: callOutcome, note: body.note || null, actor_id: ctx.userId,
     ...(kind === "snooze" ? { snooze_until: new Date(Date.now() + body.days! * 86_400_000).toISOString() } : {}),
   }).select("id").single();
   if (error || !saved) {

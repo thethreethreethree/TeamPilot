@@ -314,8 +314,8 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
           <button type="button" disabled={busy} onClick={() => void act("remove")} className="font-semibold underline-offset-2 hover:underline disabled:opacity-50">Take them out of this flow</button>
         </p>
       )}
-      {item.doNotContact === null && item.state === "active" && (
-        <p className="mt-2 text-[11px] text-muted">Couldn&apos;t check whether {item.contactName ?? "this person"} asked not to be contacted. Check their contact page before reaching out.</p>
+      {item.doNotContact === null && (item.state === "active" || item.state === "paused") && (
+        <p className="mt-2 text-[11px] text-muted">Couldn&apos;t check whether {item.contactName ?? "this person"} asked not to be contacted, so sending and calling are held back. Reload to check again.</p>
       )}
       <div className={showBrief && s?.kind === "email" ? "grid items-start gap-x-2 md:grid-cols-[1fr_16rem]" : ""}>
       {draft !== null ? (
@@ -345,7 +345,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
           <p className="mt-1 whitespace-pre-wrap text-secondary">{fillTemplate(openScript.body, vars)}</p>
         </section>
       )}
-      {item.state === "active" && s && item.doNotContact !== true && (
+      {item.state === "active" && s && item.doNotContact !== true && item.doNotContact !== null && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {s.kind === "email" && (
             <>
@@ -441,7 +441,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
           <button type="button" disabled={busy} onClick={() => void act("remove")} title="Take them out of this flow" aria-label="Take them out of this flow" className="text-muted hover:text-primary"><X className="h-3.5 w-3.5" aria-hidden /></button>
         </div>
       )}
-      {item.state === "paused" && item.doNotContact !== true && <button type="button" disabled={busy} onClick={() => void act("resume")} className="mt-2 inline-flex items-center gap-1 text-[11px] text-secondary hover:text-primary"><Play className="h-3.5 w-3.5" aria-hidden /> Resume</button>}
+      {item.state === "paused" && item.doNotContact !== true && item.doNotContact !== null && <button type="button" disabled={busy} onClick={() => void act("resume")} className="mt-2 inline-flex items-center gap-1 text-[11px] text-secondary hover:text-primary"><Play className="h-3.5 w-3.5" aria-hidden /> Resume</button>}
       {(item.state === "active" || item.state === "paused") && (
         <button type="button" aria-pressed={showAsk} onClick={() => setShowAsk((v) => !v)} className="mt-2 inline-flex items-center gap-1 text-[11px] text-secondary hover:text-primary">
           {showAsk ? "Hide Ask about this deal" : "Ask about this deal"}

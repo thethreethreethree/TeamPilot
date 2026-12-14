@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 
 /**
  * Who among these contacts asked not to be contacted: an 'opted_out' on ANY of their enrolments (plan E2), or the
@@ -6,32 +7,47 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * never clears a flow's opt-out). One rule for
  * every path that enrols someone — the enrol route and the agent's add_to_flow (0432). Read with the service role,
  * pinned to the company: the opt-out may sit on another rep's enrolment the caller can't see, and must still be honoured.
- * "failed" when either read fails, or returns a full page (MAX rows — the server caps at 1000, so more may exist and an
- * opt-out could be among those not returned): the caller must then enrol nobody, never assume "no opt-outs".
+ * "failed" when any read fails: the caller must then enrol nobody, never assume "no opt-outs". Every read is paged and its
+ * id list sliced (review 2026-12-14): a 1000-row cap returned "failed" for any team past about 1000 enrolments, so the
+ * Engage screen could no longer tell who asked not to be contacted, and a list past ~400 ids broke the request URL.
  */
-const MAX = 1000;
 export async function optedOutContacts(admin: SupabaseClient, companyId: string, contactIds: string[]): Promise<Set<string> | "failed"> {
   const out = new Set<string>();
-  if (!contactIds.length) return out;
-  // 0465: the contact's own flag, newest first; the first row met per contact is its standing.
-  const { data: flags, error: fErr } = await admin.from("contact_events").select("contact_id, value").eq("company_id", companyId).eq("kind", "do_not_contact").in("contact_id", contactIds).order("id", { ascending: false }).limit(MAX);
-  if (fErr || (flags ?? []).length >= MAX) return "failed";
-  const seen = new Set<string>();
-  for (const f of (flags ?? []) as Array<{ contact_id: string; value: { on?: unknown } | null }>) {
-    const c = String(f.contact_id);
-    if (seen.has(c)) continue;
-    seen.add(c);
-    if (f.value?.on === true) out.add(c);
+  const ids = [...new Set(contactIds)];
+  if (!ids.length) return out;
+  try {
+    // 0465: the contact's own flag, newest first per contact; the first row met per contact is its standing. Each row
+    // belongs to one contact, so the per-chunk order keeps "newest first" within every contact.
+    const flags = await fetchAllPagedIn<{ contact_id: string; value: { on?: unknown } | null }>(
+      ids,
+      (chunk, from, to) => admin.from("contact_events").select("contact_id, value").eq("company_id", companyId).eq("kind", "do_not_contact").in("contact_id", chunk).order("id", { ascending: false }).range(from, to),
+      { label: "opt-out flags" },
+    );
+    const seen = new Set<string>();
+    for (const f of flags) {
+      const c = String(f.contact_id);
+      if (seen.has(c)) continue;
+      seen.add(c);
+      if (f.value?.on === true) out.add(c);
+    }
+    const ens = await fetchAllPagedIn<{ id: string; contact_id: string }>(
+      ids,
+      (chunk, from, to) => admin.from("engage_enrolments").select("id, contact_id").eq("company_id", companyId).in("contact_id", chunk).order("id").range(from, to),
+      { label: "opt-out enrolments" },
+    );
+    const byId = new Map(ens.map((e) => [String(e.id), String(e.contact_id)]));
+    if (!byId.size) return out;
+    const acts = await fetchAllPagedIn<{ id: number; enrolment_id: string }>(
+      [...byId.keys()],
+      (chunk, from, to) => admin.from("engage_activities").select("id, enrolment_id").eq("company_id", companyId).in("enrolment_id", chunk).eq("action", "opted_out").order("id").range(from, to),
+      { label: "opt-out activities" },
+    );
+    for (const a of acts) {
+      const c = byId.get(String(a.enrolment_id));
+      if (c) out.add(c);
+    }
+    return out;
+  } catch {
+    return "failed";
   }
-  const { data: ens, error } = await admin.from("engage_enrolments").select("id, contact_id").eq("company_id", companyId).in("contact_id", contactIds).limit(MAX);
-  if (error || (ens ?? []).length >= MAX) return "failed";
-  const byId = new Map(((ens ?? []) as Array<{ id: string; contact_id: string }>).map((e) => [String(e.id), String(e.contact_id)]));
-  if (!byId.size) return out;
-  const { data: acts, error: aErr } = await admin.from("engage_activities").select("enrolment_id").eq("company_id", companyId).in("enrolment_id", [...byId.keys()]).eq("action", "opted_out").limit(MAX);
-  if (aErr || (acts ?? []).length >= MAX) return "failed";
-  for (const a of (acts ?? []) as Array<{ enrolment_id: string }>) {
-    const c = byId.get(String(a.enrolment_id));
-    if (c) out.add(c);
-  }
-  return out;
 }

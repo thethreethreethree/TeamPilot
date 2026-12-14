@@ -129,11 +129,11 @@ describe("Engage → Today · do not contact (0465, C-ENG-23)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Take them out of this flow" }));
     await waitFor(() => expect(posts).toContainEqual({ action: "step", enrolmentId: "e1", kind: "remove" }));
   });
-  it("couldn't be checked: says so and keeps the step", async () => {
+  it("couldn't be checked: says so and holds back sending and calling (review 2026-12-14)", async () => {
     serve([item({ doNotContact: null })]);
     render(<RemoteEngage />);
-    expect(await screen.findByText(/Couldn.t check whether Dana Smith asked not to be contacted/)).toBeTruthy();
-    expect(screen.getByText("Open in email")).toBeTruthy();
+    expect(await screen.findByText(/Couldn.t check whether Dana Smith asked not to be contacted, so sending and calling are held back/)).toBeTruthy();
+    expect(screen.queryByText("Open in email")).toBeNull();
   });
 });
 

@@ -14,7 +14,7 @@ function fakeAdmin(o: { enrolments: unknown[]; acts?: Record<string, unknown[]>;
     from: (table: string) => {
       let enrolment = "";
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "order", "limit"]) q[m] = () => q;
+      for (const m of ["select", "order", "limit", "range"]) q[m] = () => q;
       q.eq = (k: string, v: unknown) => (eqs.push([table, k, v]), k === "enrolment_id" && (enrolment = String(v)), q);
       q.maybeSingle = async () => (o.failOn === table ? { data: null, error: { message: "boom" } } : { data: { steps }, error: null });
       q.then = (res: (v: unknown) => unknown) =>

@@ -26,7 +26,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/coach/remote/engage/today", () => ({ listEngage: vi.fn(async () => []), EngageReadError: class extends Error {} }));
 const q = (table: string) => {
   const b: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "in", "order", "limit"]) b[m] = () => b;
+  for (const m of ["select", "eq", "in", "order", "limit", "range"]) b[m] = () => b;
   b.maybeSingle = async () => table === "deal_contacts_current" ? (st.linkErr ? { data: null, error: { message: "x" } } : { data: st.link, error: null }) : ({ data: table === "remote_prospects_current" ? st.deal : table === "engage_enrolments" ? st.enrolment : table === "engage_flows" ? { steps: st.steps } : null, error: null });
   b.then = (r: (v: unknown) => unknown) => r(table === "engage_enrolments" ? { data: st.theirEnrolments, error: null } : table === "engage_activities" ? { data: st.acts, error: null, count: st.optOuts } : { data: [], error: null });
   b.insert = (row: Record<string, unknown>) => {
@@ -65,6 +65,12 @@ describe("engage enrolments", () => {
     st.steps = [{ kind: "email", delay: { amount: 0, unit: "business_days" }, title: "Mail" }];
     expect((await post({ action: "step", enrolmentId: U, kind: "complete_step", outcome: "sold" })).status).toBe(200);
     expect(hooks.afters).toEqual([]);
+    st.steps = [{ kind: "call", delay: { amount: 0, unit: "business_days" }, title: "Call" }, { kind: "email", delay: { amount: 1, unit: "business_days" }, title: "Mail" }];
+  });
+  it("an outcome sent with an email step is not stored, so it can't count toward the connect rate (review 2026-12-14)", async () => {
+    st.steps = [{ kind: "email", delay: { amount: 0, unit: "business_days" }, title: "Mail" }];
+    expect((await post({ action: "step", enrolmentId: U, kind: "complete_step", outcome: "follow_up" })).status).toBe(200);
+    expect(st.inserts.at(-1)?.row.outcome).toBeNull();
     st.steps = [{ kind: "call", delay: { amount: 0, unit: "business_days" }, title: "Call" }, { kind: "email", delay: { amount: 1, unit: "business_days" }, title: "Mail" }];
   });
   it("enrols the deal's contact with the deal's rep", async () => {

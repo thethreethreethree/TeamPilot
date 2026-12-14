@@ -29,7 +29,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "is", "in", "order", "limit"]) q[m] = () => q;
+      for (const m of ["select", "is", "in", "order", "limit", "range"]) q[m] = () => q;
       q.eq = (c: string, v: unknown) => (st.eqs.push([table, c, v]), q);
       const err = st.fail === table ? { message: "boom" } : null;
       q.maybeSingle = async () => ({ data: err ? null : (st.rows[table] ?? null), error: err });
