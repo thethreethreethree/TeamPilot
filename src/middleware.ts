@@ -73,7 +73,15 @@ export async function middleware(request: NextRequest) {
   if (isApi) {
     // getClaims verifies the access token locally (the project signs with an asymmetric ES256 key) — no network call per
     // API request. Only the signed claims are trusted, never the cookie's user object (lib/auth/mfa.ts).
-    const { data: claimData } = await supabase.auth.getClaims();
+    const { data: claimData, error: claimsErr } = await supabase.auth.getClaims();
+    // getClaims answers no data and NO error when there is no session; an error means a session it could not verify.
+    // Empty claims read as "ok" in mfaVerdict, so a failed verification used to skip the code check (review
+    // 2026-12-14). Refuse it as the route would refuse an unverifiable session.
+    if (claimsErr) {
+      const refused = NextResponse.json({ error: "Your sign-in couldn't be verified. Sign in again." }, { status: 401 });
+      response.cookies.getAll().forEach((cookie) => refused.cookies.set(cookie));
+      return refused;
+    }
     if (mfaVerdict(claimData?.claims) === "needs_code") {
       const refused = NextResponse.json({ error: MFA_REQUIRED_MESSAGE, mfa: true }, { status: 401 });
       response.cookies.getAll().forEach((cookie) => refused.cookies.set(cookie));
@@ -89,7 +97,17 @@ export async function middleware(request: NextRequest) {
   // A signed-in person who turned on multi-factor sign-in and has not entered a code this session is held at the code
   // screen; every page except sign-in and the code screen itself waits for it.
   if (user && !isMfaExempt(path)) {
-    const { data: claimData } = await supabase.auth.getClaims();
+    const { data: claimData, error: claimsErr } = await supabase.auth.getClaims();
+    // The user was just confirmed by getUser, so a claims error here is a passing verification failure. It used to
+    // read as "no code owed" and open the page (review 2026-12-14): fail closed with a page that asks for a refresh.
+    if (claimsErr) {
+      const held = new NextResponse("We couldn't verify your sign-in. Refresh the page to try again.", {
+        status: 503,
+        headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "5" },
+      });
+      response.cookies.getAll().forEach((cookie) => held.cookies.set(cookie));
+      return held;
+    }
     if (mfaVerdict(claimData?.claims) === "needs_code") {
       const hold = mfaHold(path, request.nextUrl.search);
       if (hold.kind === "redirect") return redirectPreservingCookies(response, new URL(hold.to, request.url));
