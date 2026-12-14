@@ -3106,6 +3106,37 @@ async function run() {
   );
 
   results.push(
+    await claim(c, "0537: the Sales Coach leaderboard counts in-person points and deals only", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000537${n}`;
+      const [C, REP, S_IN, S_VID, S_IN_SOLD, S_PH_SOLD] = ["c1", "a1", "b1", "b2", "b3", "b4"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0537 Co')`);
+      await c.query(`insert into auth.users (id, email) values ('${REP}','r@c537.test')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${REP}','${C}','Member','active')`);
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at, outcome) values
+        ('${S_IN}','${C}','${REP}','in_person','2026-12-01T10:00:00Z', null),
+        ('${S_VID}','${C}','${REP}','video','2026-12-02T10:00:00Z', null),
+        ('${S_IN_SOLD}','${C}','${REP}','in_person','2026-12-03T10:00:00Z','sold'),
+        ('${S_PH_SOLD}','${C}','${REP}','phone','2026-12-04T10:00:00Z','sold')`);
+      await c.query(`insert into agent_point_ledger (company_id, agent_id, session_id, points, reason) values
+        ('${C}','${REP}','${S_IN}', 60, 'session_score'),
+        ('${C}','${REP}','${S_VID}', 90, 'session_score'),
+        ('${C}','${REP}', null, -5, 'correction')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [REP, JSON.stringify({ sub: REP, role: "authenticated" })]);
+      const rows = (await c.query(`select * from gamification_leaderboard('all')`)).rows;
+      must(rows.length === 1, `expected one row, got ${rows.length}`);
+      const r = rows[0];
+      // In person: the 60 pitch and the -5 correction (no session = in person); the 90 video pitch is Remote Sales.
+      must(Number(r.total_points) === 55, `total was ${r.total_points}, wanted 55 (the video pitch counted)`);
+      must(r.sessions === 1 && r.best_points === 60, `sessions ${r.sessions} best ${r.best_points}, wanted 1 and 60`);
+      // Deals: the sold in-person session counts; the sold phone call is Remote Sales.
+      must(r.deals === 1, `deals were ${r.deals}, wanted 1 (the phone sale counted)`);
+    })
+  );
+
+  results.push(
     await claim(c, "0533: a company with active members keeps an active admin; a stale same-company invitation does not demote", async () => {
       const id = (n) => `fe000000-0000-4000-8000-0000000533${n}`;
       const [C, A1, A2, M, SOLO_C, SOLO] = ["c1", "a1", "a2", "b1", "c2", "a3"].map(id);
