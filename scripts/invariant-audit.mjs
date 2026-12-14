@@ -754,6 +754,35 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14b (2026-12-14) — the 4xx exclusion above let a database error's raw text through. 48 finance sites sent
+// `{ error: error.message }` with a 400 or 403: the finance functions' refusals are written for people, but the same
+// line also passed a timeout, a constraint name or a row-level-security sentence naming a table. So a Supabase error
+// (a variable named `error` or ending in `Err`) may reach a person at ANY status only behind a check on what it is —
+// its `.code`, or a test of its message — in the lines just above; finance uses finDbError (src/lib/finance).
+const DB_ERR_MSG_RE = /\berror:\s*(?:error|[A-Za-z_$][\w$]*Err)\s*\??\.\s*message\b/;
+const DB_ERR_GUARD_RE = /\.code\s*[!=]==|\.test\([A-Za-z_$][\w$]*\??\.message\)|isGateHold/;
+const DB_ERR_ALLOWLIST = new Map([
+  ["src/app/api/auth/sign-in/route.ts", "the sign-in error comes from Supabase Auth, whose messages are written for the person signing in (\"Invalid login credentials\", \"Email not confirmed\") and name no table or query."],
+]);
+for (const f of FILES) {
+  if (!/\/route\.ts$/.test(f.path)) continue;
+  if (DB_ERR_ALLOWLIST.has(f.path)) continue;
+  const lines = f.sql.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (!DB_ERR_MSG_RE.test(lines[i])) continue;
+    const win = lines.slice(Math.max(0, i - 4), i + 1).join("\n");
+    if (DB_ERR_GUARD_RE.test(win)) continue;
+    findings.push({
+      rule: "Route returns a database error's raw text to a person (CWE-209, any status)",
+      file: `${f.path}:${i + 1}`,
+      why:
+        "a Supabase error's `.message` is sent as `error:` with no check on what kind of error it is. A function's own\n" +
+        "      refusal (raise → P0001) is fine to show; a timeout, constraint or RLS text is not. Check `.code` first (or use\n" +
+        "      finDbError for finance), or allowlist here WITH the reason.",
+    });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a
