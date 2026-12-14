@@ -15,7 +15,7 @@ vi.mock("../../engage/agents", () => ({
     return { ok: true, skipped: null, results: [], acted: true };
   }),
 }));
-import { closeDateFires, closeFireKey, dayIn, nextCallFireKey, nextCallFires, quietFireKey, quietFires, runRevenueDaily, snapshotRows } from "../daily";
+import { closeDateFires, closeFireKey, companyToday, dayIn, nextCallFireKey, nextCallFires, quietFireKey, quietFires, runRevenueDaily, snapshotRows } from "../daily";
 
 const DAY = "2026-11-27";
 const FAIL = { agents: false };
@@ -230,5 +230,25 @@ describe("dayIn", () => {
     expect(dayIn("Asia/Tokyo", t)).toBe("2026-11-28");
     expect(dayIn(null, t)).toBe("2026-11-28");
     expect(dayIn("Not/AZone", t)).toBe("2026-11-28");
+  });
+});
+
+describe("companyToday — deal routes date by the company's day, not UTC (review 2026-12-14)", () => {
+  const dbWith = (res: { data: unknown; error: unknown }) =>
+    ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => res }) }) }) }) as never;
+  // 02:00 UTC on Dec 15 is still the evening of Dec 14 in New York.
+  const now = new Date("2026-12-15T02:00:00Z");
+
+  it("a New York company's day is still the 14th", async () => {
+    expect(await companyToday(dbWith({ data: { timezone: "America/New_York" }, error: null }), "co1", now)).toBe("2026-12-14");
+  });
+  it("no timezone set: the UTC day", async () => {
+    expect(await companyToday(dbWith({ data: { timezone: null }, error: null }), "co1", now)).toBe("2026-12-15");
+  });
+  it("a failed read is logged and falls back to the UTC day", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await companyToday(dbWith({ data: null, error: { message: "boom" } }), "co1", now)).toBe("2026-12-15");
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
   });
 });

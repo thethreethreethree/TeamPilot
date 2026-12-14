@@ -18,6 +18,8 @@ const st = vi.hoisted(() => ({
   ask: vi.fn(),
   asked: [] as unknown[],
 }));
+// The company's day (revenue/daily companyToday) is tested on its own; these tests keep the UTC date they were written with.
+vi.mock("@/lib/coach/remote/revenue/daily", () => ({ companyToday: async () => new Date().toISOString().slice(0, 10) }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));

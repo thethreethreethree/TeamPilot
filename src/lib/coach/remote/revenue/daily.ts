@@ -127,6 +127,18 @@ export function dayIn(timezone: string | null | undefined, now: Date): string {
   }
 }
 
+/**
+ * Today in the company's own timezone, as the nightly job dates its records. Deal routes compared deal dates with the
+ * UTC date, so for a US company the day turned over in the evening: a call later today read as past and the
+ * pre-meeting draft refused it (review 2026-12-14). A failed timezone read is logged and falls back to the UTC date,
+ * which is what those routes used before, so a route still answers.
+ */
+export async function companyToday(db: SupabaseClient, companyId: string, now: Date = new Date()): Promise<string> {
+  const { data, error } = await db.from("companies").select("timezone").eq("id", companyId).maybeSingle();
+  if (error) console.error(`[companyToday] timezone read failed company=${companyId}: ${error.message}`);
+  return dayIn((data as { timezone?: string | null } | null)?.timezone ?? null, now);
+}
+
 /** How long one run may keep starting companies (the route has 300 s; the rest is left for the one in flight). */
 export const RUN_BUDGET_MS = 200_000;
 

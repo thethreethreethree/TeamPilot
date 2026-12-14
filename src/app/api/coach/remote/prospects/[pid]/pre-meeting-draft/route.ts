@@ -11,6 +11,7 @@ import { listProspects } from "@/lib/coach/remote/prospects";
 import { AccountReadError, contactsOfDeal } from "@/lib/coach/remote/revenue/accounts";
 import { loadDealCalls } from "@/lib/coach/remote/revenue/dealCalls";
 import { isUpcoming, meetingWhen, preMeetingQuestion } from "@/lib/coach/remote/revenue/preMeetingDraft";
+import { companyToday } from "@/lib/coach/remote/revenue/daily";
 
 /**
  * POST /api/coach/remote/prospects/:pid/pre-meeting-draft { contactId? } → { draft, citations, sessionIds, when } | { draft: null, suppressed }
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (deals === null) return NextResponse.json({ error: "Couldn't open this deal — try again." }, { status: 500 });
   const deal = deals.find((d) => d.id === pid);
   if (!deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
-  if (deal.status !== "open" || !isUpcoming(deal.nextCallDate, new Date().toISOString().slice(0, 10))) return NextResponse.json({ error: "This deal has no upcoming call booked." }, { status: 409 });
+  if (deal.status !== "open" || !isUpcoming(deal.nextCallDate, await companyToday(db, ctx.companyId))) return NextResponse.json({ error: "This deal has no upcoming call booked." }, { status: 409 });
   const when = meetingWhen(deal.nextCallDate!, deal.nextCallTime ?? null);
 
   let contactName: string | null = null;

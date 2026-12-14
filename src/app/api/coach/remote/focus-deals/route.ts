@@ -9,6 +9,7 @@ import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { listProspects } from "@/lib/coach/remote/prospects";
 import { readRiskLimits } from "@/lib/coach/remote/revenue/riskLimits";
 import { focusDeals } from "@/lib/coach/remote/routine";
+import { companyToday } from "@/lib/coach/remote/revenue/daily";
 
 /**
  * GET /api/coach/remote/focus-deals?team=<manager> — the deals a sales leader should review this week (gap C-DEAL-76):
@@ -34,5 +35,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't load the warning limits." }, { status: 500 });
   }
   const inTeam = deals.filter((d) => !scope.members || scope.members.has(d.repId));
-  return NextResponse.json(focusDeals(inTeam, new Date().toISOString().slice(0, 10), limits));
+  return NextResponse.json(focusDeals(inTeam, await companyToday(db, mgr.companyId), limits));
 }

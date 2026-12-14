@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * GET /api/coach/remote/focus-deals (gap C-DEAL-76). Pins: managers only; the chosen team narrows (never widens) the
  * caller's deals; at-risk open deals, biggest first; a failed deals or limits read is a 500, never "nothing to review".
  */
+// The company's day (revenue/daily companyToday) is tested on its own; these tests keep the UTC date they were written with.
+vi.mock("@/lib/coach/remote/revenue/daily", () => ({ companyToday: async () => new Date().toISOString().slice(0, 10) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 const st = vi.hoisted(() => ({ manager: true, members: null as Set<string> | null, limitsFail: false }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (st.manager ? { userId: "m1", companyId: "co1" } : null)) }));
