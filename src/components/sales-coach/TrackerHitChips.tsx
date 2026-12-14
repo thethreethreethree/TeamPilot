@@ -17,20 +17,27 @@ const WHO: Record<string, string> = { rep: "Rep", customer: "Customer", unknown:
 
 export function TrackerHitChips({ sessionId, onSeek }: { sessionId: string; onSeek?: (seconds: number) => void }) {
   const [hits, setHits] = useState<Hit[] | null>(null);
+  // A failed read (5xx / network) is said, not hidden: no section reads as "no tracker said on this call"
+  // (review 2026-12-14). 401/404 stay silent — the page shows those itself.
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
     fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/tracker-hits`)
-      .then(async (r) => (r.ok ? ((await r.json()) as { hits: Hit[] }) : null))
+      .then(async (r) => {
+        if (r.status >= 500) throw new Error(String(r.status));
+        return r.ok ? ((await r.json()) as { hits: Hit[] }) : null;
+      })
       .then((j) => {
         if (live && j) setHits(j.hits);
       })
-      .catch(() => {});
+      .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
   }, [sessionId]);
 
+  if (failed && !hits) return <p className="text-xs text-muted">Couldn&apos;t load keyword tracker hits for this call.</p>;
   if (!hits || hits.length === 0) return null;
   return (
     <section className="rounded-2xl border border-default bg-base p-4" aria-label="Keyword trackers">

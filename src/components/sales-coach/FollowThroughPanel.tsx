@@ -24,20 +24,26 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
   const [wire, setWire] = useState<Wire | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // A failed read (5xx / network) is said, not hidden: a vanished panel reads as "no callbacks on this call"
+  // (review 2026-12-14). 401/404 stay silent — those are the page's own states, already shown elsewhere.
+  const [readFailed, setReadFailed] = useState(false);
   const url = `/api/coach/remote/${encodeURIComponent(sessionId)}/follow-through`;
 
   useEffect(() => {
     let live = true;
     fetch(url)
-      .then(async (r) => (r.ok ? ((await r.json()) as Wire) : null))
+      .then(async (r) => {
+        if (r.status >= 500) throw new Error(String(r.status));
+        return r.ok ? ((await r.json()) as Wire) : null;
+      })
       .then((w) => live && w && setWire(w))
-      .catch(() => {});
+      .catch(() => live && setReadFailed(true));
     return () => {
       live = false;
     };
   }, [url]);
 
-  if (!wire) return null;
+  if (!wire) return readFailed ? <p className="text-xs text-muted">Couldn&apos;t load this call&apos;s follow-through. Reload to try again.</p> : null;
   if (!wire.available) return <p className="text-xs text-muted">{wire.reason}</p>;
   if (!wire.remote) return null;
 
