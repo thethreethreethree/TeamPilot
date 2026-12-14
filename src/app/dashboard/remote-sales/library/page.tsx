@@ -9,6 +9,7 @@ import { LibraryComments } from "@/components/remote-sales/LibraryComments";
 import { LibraryTranscript } from "@/components/remote-sales/LibraryTranscript";
 import { downloadFolderUsage, usageReady } from "@/lib/coach/remote/libraryUsageReport";
 import { downloadClip } from "@/lib/coach/remote/downloadClipClient";
+import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 
 /**
  * Sales Coach → Library (RSS Phase 5; docs/rss/docs/06-UI-SPEC.md "Library": Mine and Company).
@@ -121,6 +122,8 @@ function ItemPlayer({ item }: { item: Item }) {
 }
 
 export default function LibraryPage() {
+  // A create runs once: a double-click no longer makes two (2026-12-15).
+  const latch = useBusyLatch();
   const [scope, setScope] = useState<"mine" | "company">("mine");
   // 0359: a course lesson links here with ?scope=company&item=<id>&from=training — open on that item, say plainly when
   // it isn't one this person may hear, and offer the way back to the course.
@@ -379,7 +382,7 @@ export default function LibraryPage() {
                       <p className="mt-1 text-secondary">
                         Waiting on {i.repName ?? "the rep"}&apos;s approval — the team can&apos;t hear it yet.
                         {i.pitchId && (
-                          <button type="button" onClick={() => ask(i.pitchId!)} className="ml-2 text-brand hover:underline">Ask again</button>
+                          <button type="button" onClick={() => void latch.run(async () => ask(i.pitchId!))} disabled={latch.busy} className="ml-2 text-brand hover:underline disabled:opacity-50">Ask again</button>
                         )}
                       </p>
                     )}

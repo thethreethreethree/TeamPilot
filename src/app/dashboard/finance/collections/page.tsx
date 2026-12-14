@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { PhoneCall, Mail, AlertTriangle } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 
 /**
  * Collections — chasing what customers owe.
@@ -43,6 +44,8 @@ type Row = {
 };
 
 export default function CollectionsPage() {
+  // A create runs once: a double-click no longer makes two (2026-12-15).
+  const latch = useBusyLatch();
   const toast = useToast();
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
@@ -173,7 +176,7 @@ export default function CollectionsPage() {
                 className="mt-1 block w-48 rounded-md border border-neutral-300 px-2 py-1.5 text-sm" />
             </label>
             <button
-              onClick={async () => {
+              onClick={() => void latch.run(async () => {
                 const stage = Number(pStage), days = Number(pDays);
                 if (!Number.isInteger(stage) || stage < 1) return toast.error("Step must be 1 or more.");
                 if (!Number.isInteger(days) || days < 0) return toast.error("Days overdue must be 0 or more.");
@@ -188,8 +191,8 @@ export default function CollectionsPage() {
                 setPLabel("");
                 toast.success("Step added", "Invoices past this point are now flagged for a chase.");
                 load();
-              }}
-              className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white"
+              })} disabled={latch.busy}
+              className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
             >
               Add step
             </button>

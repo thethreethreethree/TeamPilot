@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
-import { renderHook } from "@testing-library/react";
-import { useSubmitLatch } from "../useSubmitLatch";
+import { renderHook, act, waitFor } from "@testing-library/react";
+import { useSubmitLatch, useBusyLatch } from "../useSubmitLatch";
 
 /**
  * Guard for the double-submit latch (audit 2026-08-19). The finance write handlers were guarded only on
@@ -48,5 +48,24 @@ describe("useSubmitLatch", () => {
     await run(boom).catch(() => {});
     await run(boom).catch(() => {});
     expect(calls).toBe(2); // second call still ran — the latch didn't stay shut
+  });
+});
+
+describe("useBusyLatch", () => {
+  it("runs once while in flight and reports busy until it settles, even on a throw", async () => {
+    const { result } = renderHook(() => useBusyLatch());
+    let calls = 0;
+    let release!: () => void;
+    const fn = () => new Promise<void>((r) => { calls += 1; release = r; });
+    let p1!: Promise<void>;
+    act(() => { p1 = result.current.run(fn); void result.current.run(fn); });
+    await waitFor(() => expect(result.current.busy).toBe(true));
+    expect(calls).toBe(1);
+    await act(async () => { release(); await p1; });
+    expect(result.current.busy).toBe(false);
+    await act(async () => { await result.current.run(async () => { throw new Error("x"); }).catch(() => {}); });
+    expect(result.current.busy).toBe(false);
+    await act(async () => { await result.current.run(async () => { calls += 1; }); });
+    expect(calls).toBe(2);
   });
 });

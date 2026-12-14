@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { BarChart3, Play, Trash2, Download } from "lucide-react";
 import { toCsv } from "@/lib/export/toCsv";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 
 /**
  * Custom reports.
@@ -62,6 +63,8 @@ const PERIOD_LABEL: Record<string, string> = {
 };
 
 export default function ReportsPage() {
+  // A create runs once: a double-click no longer makes two (2026-12-15).
+  const latch = useBusyLatch();
   const toast = useToast();
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
@@ -211,7 +214,7 @@ export default function ReportsPage() {
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Monthly burn"
                 className="mt-1 block w-48 rounded-md border border-neutral-300 px-2 py-1.5 text-sm" />
             </label>
-            <button onClick={save} className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white">
+            <button onClick={() => void latch.run(save)} disabled={latch.busy} className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">
               Save
             </button>
           </div>

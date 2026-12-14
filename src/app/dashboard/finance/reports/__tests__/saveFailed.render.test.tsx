@@ -52,3 +52,33 @@ describe("Finance reports — a failed save is said", () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not save the report."));
   });
 });
+
+describe("Finance reports — a double-click saves once", () => {
+  it("two quick clicks send one POST, and the button is disabled while it runs", async () => {
+    let release!: () => void;
+    const posts: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          posts.push(init.body);
+          await new Promise<void>((r) => (release = r));
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ reports: [] }), { status: 200 });
+      }),
+    );
+    render(<ReportsPage />);
+    const input = await screen.findByPlaceholderText("Monthly burn");
+    fireEvent.change(input, { target: { value: "Burn" } });
+    const save = screen.getByRole("button", { name: /save/i });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(true));
+    expect(posts).toHaveLength(1);
+    release();
+    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+    expect(posts).toHaveLength(1);
+  });
+});
+

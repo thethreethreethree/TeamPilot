@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { ShieldCheck, Plus, Gauge, Ban, UserCheck, Split } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 
 /**
  * Finance controls — the ceilings the company sets on its own spending.
@@ -56,6 +57,8 @@ type Fx = { id: string; from_currency: string; to_currency: string; rate: number
 const today = todayIso;
 
 export default function FinanceControlsPage() {
+  // A create runs once: a double-click no longer makes two (2026-12-15).
+  const latch = useBusyLatch();
   const toast = useToast();
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
@@ -389,8 +392,8 @@ export default function FinanceControlsPage() {
               />
             </label>
             <button
-              onClick={delegate}
-              className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white"
+              onClick={() => void latch.run(delegate)} disabled={latch.busy}
+              className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
             >
               <Plus size={14} /> Delegate
             </button>
@@ -582,8 +585,8 @@ export default function FinanceControlsPage() {
               Not reimbursable
             </label>
             <button
-              onClick={addPolicy}
-              className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white"
+              onClick={() => void latch.run(addPolicy)} disabled={latch.busy}
+              className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
             >
               <Plus size={14} /> Add
             </button>
@@ -660,8 +663,8 @@ export default function FinanceControlsPage() {
                   />
                 </label>
                 <button
-                  onClick={() => addRate("mileage")}
-                  className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white"
+                  onClick={() => void latch.run(async () => addRate("mileage"))} disabled={latch.busy}
+                  className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
                 >
                   Set
                 </button>
@@ -697,7 +700,7 @@ export default function FinanceControlsPage() {
                 <input value={fxRate} onChange={(e) => setFxRate(e.target.value)} inputMode="decimal" placeholder="0.8540"
                   className="w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm" />
                 <button
-                  onClick={async () => {
+                  onClick={() => void latch.run(async () => {
                     const r = parseMoneyInput(fxRate);
                     if (fxFrom.length !== 3 || fxTo.length !== 3) return toast.error("Use 3-letter currency codes.");
                     if (!Number.isFinite(r) || r <= 0) return toast.error("Enter a rate.");
@@ -711,8 +714,8 @@ export default function FinanceControlsPage() {
                     setFxRate("");
                     toast.success("Rate saved", "It applies from today. Earlier transactions keep their own rate.");
                     load();
-                  }}
-                  className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white"
+                  })} disabled={latch.busy}
+                  className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
                 >
                   Set
                 </button>
@@ -749,8 +752,8 @@ export default function FinanceControlsPage() {
                   />
                 </label>
                 <button
-                  onClick={() => addRate("per_diem")}
-                  className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white"
+                  onClick={() => void latch.run(async () => addRate("per_diem"))} disabled={latch.busy}
+                  className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
                 >
                   Set
                 </button>

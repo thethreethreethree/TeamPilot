@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { Boxes, Plus } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 
 /**
  * Fixed asset register (0166).
@@ -45,6 +46,8 @@ type Account = { id: string; code: string; name: string; type: string };
 type Period = { id: string; name?: string; start_date: string; status: string };
 
 export default function AssetsPage() {
+  // A create runs once: a double-click no longer makes two (2026-12-15).
+  const latch = useBusyLatch();
   const toast = useToast();
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
@@ -208,8 +211,8 @@ export default function AssetsPage() {
             <input value={life} onChange={(e) => setLife(e.target.value)} inputMode="numeric" placeholder="60"
               className="mt-1 block w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm" />
           </label>
-          <button onClick={register}
-            className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white">
+          <button onClick={() => void latch.run(register)} disabled={latch.busy}
+            className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">
             <Plus size={14} /> Register
           </button>
         </section>

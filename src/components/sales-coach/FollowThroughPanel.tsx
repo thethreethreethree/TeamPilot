@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CalendarCheck, Loader2 } from "lucide-react";
+import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 
 /**
  * Follow-through on a finished phone/video call (RSS Phase 6, Gong F26.4 + F25.11).
@@ -21,6 +22,8 @@ const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms 
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 
 export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (seconds: number) => void }) {
+  // A create runs once: a double-click no longer makes two (2026-12-15).
+  const latch = useBusyLatch();
   const [wire, setWire] = useState<Wire | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -111,7 +114,7 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
                     {c.taskId ? (
                       <a href={`/dashboard/operations/${c.taskId}`} className="text-brand hover:underline">In Tasks</a>
                     ) : (
-                      <button type="button" onClick={() => addTask(i)} className="rounded-lg border border-default px-2 py-1 text-secondary hover:text-primary">
+                      <button type="button" onClick={() => void latch.run(async () => addTask(i))} disabled={latch.busy} className="rounded-lg border border-default px-2 py-1 text-secondary hover:text-primary disabled:opacity-50">
                         Add to Tasks
                       </button>
                     )}

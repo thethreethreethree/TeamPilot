@@ -13,6 +13,7 @@ import { findOpenPeriodContaining } from "@/lib/finance/periodSelection";
 import { useToast } from "@/components/ui/toast";
 import { Users, Plus } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 
 /**
  * Payroll (0167) — record what your provider computed, post it to the ledger.
@@ -50,6 +51,8 @@ type Run = {
 type Period = { id: string; status: string; start_date: string; end_date: string };
 
 export default function PayrollPage() {
+  // A create runs once: a double-click no longer makes two (2026-12-15).
+  const latch = useBusyLatch();
   const toast = useToast();
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
@@ -214,8 +217,8 @@ export default function PayrollPage() {
               <input value={etax} onChange={(e) => setEtax(e.target.value)} inputMode="decimal" placeholder="1500.00"
                 className="mt-1 block w-28 rounded-md border border-neutral-300 px-2 py-1.5 text-sm" />
             </label>
-            <button onClick={record}
-              className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white">
+            <button onClick={() => void latch.run(record)} disabled={latch.busy}
+              className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">
               <Plus size={14} /> Record
             </button>
           </div>

@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { CreditCard, Upload, Wand2, Plus } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 
 /**
  * Corporate cards — reconciling card charges against expense claims.
@@ -37,6 +38,8 @@ type Card = {
 };
 
 export default function CardsPage() {
+  // A create runs once: a double-click no longer makes two (2026-12-15).
+  const latch = useBusyLatch();
   const toast = useToast();
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
@@ -179,8 +182,8 @@ export default function CardsPage() {
             />
           </label>
           <button
-            onClick={addCard}
-            className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white"
+            onClick={() => void latch.run(addCard)} disabled={latch.busy}
+            className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
           >
             <Plus size={14} /> Register card
           </button>
