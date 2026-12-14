@@ -60,7 +60,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const body = await readBody(req, Post);
   if (body instanceof NextResponse) return body;
   if (body.granteeId === g.session.agent_id) return NextResponse.json({ error: "That's the rep on this call — they can already open it." }, { status: 400 });
-  const { data: who } = await g.admin.from("profiles").select("id, full_name, status").eq("id", body.granteeId).eq("company_id", g.ctx.companyId).maybeSingle();
+  const { data: who, error: whoErr } = await g.admin.from("profiles").select("id, full_name, status").eq("id", body.granteeId).eq("company_id", g.ctx.companyId).maybeSingle();
+  // A failed read is not an empty or foreign result (review 2026-12-14): it answered as not on your team or no role.
+  if (whoErr) throw new Error(`[coach/remote/grants] profiles read failed: ${whoErr.message}`);
   if (!who || who.status === "removed") return NextResponse.json({ error: "That person isn't on your team." }, { status: 404 });
   const existing = (await grantsForCall(g.admin, g.ctx.companyId, id)).find((x) => x.active && x.granteeId === body.granteeId);
   if (existing) return NextResponse.json({ error: "They already have access to this call." }, { status: 409 });

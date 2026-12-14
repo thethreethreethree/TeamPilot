@@ -33,11 +33,13 @@ export async function GET() {
   if (!auth.user) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
-  const { data: profile } = await supabase
+  const { data: profile, error: profileErr } = await supabase
     .from("profiles")
     .select("company_id")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileErr) throw new Error(`[smoke-test/active] caller profile read failed: ${profileErr.message}`);
   if (!profile?.company_id) {
     return NextResponse.json(
       { error: "Complete onboarding first." },

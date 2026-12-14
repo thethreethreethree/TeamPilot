@@ -19,11 +19,13 @@ export async function GET() {
   if (!auth?.user) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
-  const { data: profile } = await sb
+  const { data: profile, error: profileErr } = await sb
     .from("profiles")
     .select("full_name, role, sales_coach_role")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileErr) throw new Error(`[coach/sales-session/settings] caller profile read failed: ${profileErr.message}`);
 
   const role = (profile?.role as string | null) ?? null;
   const salesCoachRole = (profile?.sales_coach_role as string | null) ?? null;

@@ -90,11 +90,13 @@ export async function POST(req: NextRequest) {
   // still works as the finer-grained promotion path for non-
   // company-admins in a specific topic.
   if (participant.role !== "admin") {
-    const { data: profile } = await supabase
+    const { data: profile, error: profileErr } = await supabase
       .from("profiles")
       .select("role")
       .eq("id", auth.user.id)
       .maybeSingle();
+    // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+    if (profileErr) throw new Error(`[chat/topic-decisions] caller profile read failed: ${profileErr.message}`);
     const isCompanyAdmin = isAdminRole(profile?.role);
     if (!isCompanyAdmin) {
       return NextResponse.json(

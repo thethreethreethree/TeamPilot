@@ -50,7 +50,9 @@ export async function POST(req: NextRequest) {
     const flagged = await setMfaFlag(admin, user.id, true);
     if (!flagged) return NextResponse.json({ error: "Your code was right, but turning on the requirement failed. Try again." }, { status: 500 });
     await sb.auth.refreshSession();
-    const { data: profile } = await admin.from("profiles").select("company_id").eq("id", user.id).maybeSingle();
+    const { data: profile, error: profileErr } = await admin.from("profiles").select("company_id").eq("id", user.id).maybeSingle();
+    // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+    if (profileErr) throw new Error(`[me/mfa/verify] caller profile read failed: ${profileErr.message}`);
     if (profile?.company_id) {
       await recordAudit(admin, { companyId: profile.company_id as string, actorId: user.id, action: "mfa.enabled", objectType: "user", objectId: user.id, meta: {} });
     }

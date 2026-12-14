@@ -21,11 +21,13 @@ async function getCompanyId() {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return { error: "Not authenticated", status: 401 as const };
-  const { data: profile } = await supabase
+  const { data: profile, error: profileErr } = await supabase
     .from("profiles")
     .select("company_id")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileErr) throw new Error(`[tasks] caller profile read failed: ${profileErr.message}`);
   if (!profile?.company_id) return { error: "Complete onboarding first.", status: 400 as const };
   return { supabase, companyId: profile.company_id };
 }

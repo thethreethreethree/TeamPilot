@@ -78,11 +78,13 @@ export async function GET(
   // Mirror the subsystem: the owner always; otherwise only a manager. 404 (not 403)
   // to avoid confirming the session's existence to an unauthorized peer.
   if (session.agentId !== auth.user.id) {
-    const { data: profileRow } = await supabase
+    const { data: profileRow, error: profileRowErr } = await supabase
       .from("profiles")
       .select("role, sales_coach_role, company_id, status")
       .eq("id", auth.user.id)
       .maybeSingle();
+    // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+    if (profileRowErr) throw new Error(`[coach/sales-session/[id]/why] caller profile read failed: ${profileRowErr.message}`);
     // A removed member reads as having no profile, so every gate below refuses them. These routes then use the
     // service role, which skips the 0458 removed-member guard in auth_company_id() (review 2026-12-14).
     const profile = (profileRow as { status?: string | null } | null)?.status === "removed" ? null : profileRow;

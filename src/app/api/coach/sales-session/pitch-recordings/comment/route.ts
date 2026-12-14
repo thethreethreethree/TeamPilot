@@ -162,11 +162,13 @@ export async function POST(req: NextRequest) {
   // (rss_comment_base_visible, 0293). Refused with names rather than mentioned-but-unseen.
   const mentioned: Array<{ id: string; name: string | null }> = [];
   if (mentions.length) {
-    const { data: people } = await admin
+    const { data: people, error: peopleErr } = await admin
       .from("profiles")
       .select("id, full_name")
       .eq("company_id", manager.companyId)
       .in("id", mentions);
+    // A failed read is not an empty or foreign result (review 2026-12-14): it answered as not on your team or no one.
+    if (peopleErr) throw new Error(`[coach/sales-session/pitch-recordings/comment] profiles read failed: ${peopleErr.message}`);
     const byId = new Map(((people ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [String(p.id), p.full_name]));
     const cannot: string[] = [];
     for (const id of mentions) {

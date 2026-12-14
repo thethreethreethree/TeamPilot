@@ -57,7 +57,9 @@ export async function PATCH(req: NextRequest) {
   const { data: auth } = await sb.auth.getUser();
   if (!auth?.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
 
-  const { data: me } = await sb.from("profiles").select("role, sales_coach_role, company_id").eq("id", auth.user.id).maybeSingle();
+  const { data: me, error: meErr } = await sb.from("profiles").select("role, sales_coach_role, company_id").eq("id", auth.user.id).maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (meErr) throw new Error(`[coach/doorlog/rep-goal] caller profile read failed: ${meErr.message}`);
   if (!isSalesCoachManager({
     role: (me?.role as string | null) ?? null,
     sales_coach_role: (me?.sales_coach_role as string | null) ?? null,
@@ -72,7 +74,9 @@ export async function PATCH(req: NextRequest) {
   // this, a manager who knows a foreign rep's UUID could stamp a goal onto a rep in another company (the row is
   // pinned to the manager's company, so the company_id check alone passes). Reading the rep's profile is itself
   // caller-scoped, so a foreign rep returns no row → 403. This holds even before 0250 applies.
-  const { data: rep } = await sb.from("profiles").select("company_id").eq("id", body.repId).maybeSingle();
+  const { data: rep, error: repErr } = await sb.from("profiles").select("company_id").eq("id", body.repId).maybeSingle();
+  // A failed read is not an empty or foreign result (review 2026-12-14): it answered as not on your team or no one.
+  if (repErr) throw new Error(`[coach/doorlog/rep-goal] profiles read failed: ${repErr.message}`);
   if (!rep || (rep.company_id as string | null) !== companyId) {
     return NextResponse.json({ error: "That rep isn't on your team." }, { status: 403 });
   }

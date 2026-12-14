@@ -82,11 +82,13 @@ export async function POST(
   // writes to (and, on finalize, exposes) the call's content, so gate it to the
   // session's OWNER or a Sales Coach MANAGER — a colleague sharing the company must
   // not attach/pull another rep's call. Mirrors /retranscribe's owner gate.
-  const { data: profile } = await supabase
+  const { data: profile, error: profileErr } = await supabase
     .from("profiles")
     .select("role, sales_coach_role")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileErr) throw new Error(`[coach/sales-session/[id]/upload-recording/sign] caller profile read failed: ${profileErr.message}`);
   const isManager = isSalesCoachManager({
     role: (profile?.role as string | null) ?? null,
     sales_coach_role: (profile?.sales_coach_role as string | null) ?? null,

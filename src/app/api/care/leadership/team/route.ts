@@ -23,11 +23,13 @@ export async function GET() {
   if (!auth.user) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
-  const { data: profile } = await sb
+  const { data: profile, error: profileErr } = await sb
     .from("profiles")
     .select("role, company_id")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileErr) throw new Error(`[care/leadership/team] caller profile read failed: ${profileErr.message}`);
   if (!profile?.company_id) {
     return NextResponse.json(
       { error: "No company on profile." },

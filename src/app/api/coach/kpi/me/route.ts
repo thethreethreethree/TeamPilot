@@ -85,11 +85,13 @@ export async function GET(req: Request) {
   let teamId: string | null = null;
   if (scope === "company" && ctx.isAdmin) {
     // The company's sales-coach members (same set the team roster uses). RLS permits an admin same-company reads.
-    const { data: members } = await sb
+    const { data: members, error: membersErr } = await sb
       .from("profiles")
       .select("id")
       .eq("company_id", ctx.companyId)
       .not("sales_coach_role", "is", null);
+    // A failed read is not an empty or foreign result (review 2026-12-14): it answered as not on your team or no one.
+    if (membersErr) throw new Error(`[coach/kpi/me] profiles read failed: ${membersErr.message}`);
     let ids = (members ?? []).map((m) => m.id as string);
     const picked = await teamFromRequest(req, createAdminClient, ctx.companyId, (id) => (id === ctx.userId ? Promise.resolve(true) : treeAllowsRepChecked(req, id)));
     if (!picked.ok) return NextResponse.json({ error: picked.error }, { status: picked.status });

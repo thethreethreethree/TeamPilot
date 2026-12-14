@@ -49,11 +49,13 @@ export async function PATCH(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
 
   // Manager gate (a rep can't set the team's quota).
-  const { data: me } = await sb
+  const { data: me, error: meErr } = await sb
     .from("profiles")
     .select("role, sales_coach_role, company_id")
     .eq("id", ctx.userId)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (meErr) throw new Error(`[coach/sales-session/quota] caller profile read failed: ${meErr.message}`);
   if (
     !isSalesCoachManager({
       role: (me?.role as string | null) ?? null,

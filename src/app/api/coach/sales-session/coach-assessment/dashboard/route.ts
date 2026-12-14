@@ -64,11 +64,13 @@ export async function GET(req: NextRequest) {
   // exactly the people the board is for — and those reps have no row the caller-scoped read
   // would return.
   const admin = createAdminClient();
-  const { data: profiles } = await admin
+  const { data: profiles, error: profilesErr } = await admin
     .from("profiles")
     .select("id, full_name")
     .eq("company_id", manager.companyId)
     .eq("status", "active");
+  // A failed read is not an empty or foreign result (review 2026-12-14): it answered as not on your team or no one.
+  if (profilesErr) throw new Error(`[coach/sales-session/coach-assessment/dashboard] profiles read failed: ${profilesErr.message}`);
 
   // Reporting tree (RSS Phase 0 step 8): the roster is read with the service role, so only the people this
   // manager may see are kept. Not on the tree yet → everyone, as today.

@@ -31,11 +31,13 @@ export async function GET(req: NextRequest) {
   if (!auth?.user) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
-  const { data: profileRow } = await sb
+  const { data: profileRow, error: profileRowErr } = await sb
     .from("profiles")
     .select("role, company_id, sales_coach_role, status")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileRowErr) throw new Error(`[coach/sales-session/elo] caller profile read failed: ${profileRowErr.message}`);
   // A removed member reads as having no profile, so every gate below refuses them. These routes then use the
   // service role, which skips the 0458 removed-member guard in auth_company_id() (review 2026-12-14).
   const profile = (profileRow as { status?: string | null } | null)?.status === "removed" ? null : profileRow;
@@ -68,11 +70,13 @@ export async function GET(req: NextRequest) {
   // When a manager views another rep, that rep must be in the same company.
   if (!isSelf) {
     const admin = createAdminClient();
-    const { data: target } = await admin
+    const { data: target, error: targetErr } = await admin
       .from("profiles")
       .select("company_id")
       .eq("id", agentId)
       .maybeSingle();
+    // A failed read is not an empty or foreign result (review 2026-12-14): it answered as not on your team or no one.
+    if (targetErr) throw new Error(`[coach/sales-session/elo] profiles read failed: ${targetErr.message}`);
     if (!canManagerViewRepSkills(caller, target ?? null).ok) {
       return NextResponse.json(
         { error: "Agent not found in your company." },

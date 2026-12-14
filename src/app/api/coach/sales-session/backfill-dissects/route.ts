@@ -24,11 +24,13 @@ async function resolve() {
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();
   if (!auth?.user) return { ok: false as const, status: 401 as const };
-  const { data: profile } = await sb
+  const { data: profile, error: profileErr } = await sb
     .from("profiles")
     .select("role, company_id, sales_coach_role")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileErr) throw new Error(`[coach/sales-session/backfill-dissects] caller profile read failed: ${profileErr.message}`);
   const role = (profile?.role as string | null) ?? null;
   const isManager = isSalesCoachManager({
     role,

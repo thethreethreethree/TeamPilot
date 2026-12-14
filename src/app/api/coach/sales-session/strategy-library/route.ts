@@ -55,11 +55,13 @@ export async function GET(req: NextRequest) {
   if (!auth?.user) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
-  const { data: profile } = await sb
+  const { data: profile, error: profileErr } = await sb
     .from("profiles")
     .select("company_id")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileErr) throw new Error(`[coach/sales-session/strategy-library] caller profile read failed: ${profileErr.message}`);
   const companyId = (profile?.company_id as string | null) ?? null;
   if (!companyId) {
     return NextResponse.json({ error: "No company context." }, { status: 403 });

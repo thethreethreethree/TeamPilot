@@ -48,11 +48,13 @@ async function resolveViewer(
   const { data: auth } = await supabase.auth.getUser();
   if (!auth?.user) return null;
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileErr } = await supabase
     .from("profiles")
     .select("role, company_id, sales_coach_role")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileErr) throw new Error(`[coach/sales-session/[id]/after-pitch] caller profile read failed: ${profileErr.message}`);
 
   const sameCompany = profile?.company_id === sessionCompanyId;
   // Consume the isSalesCoachManager AUTHORITY (skillAccess.ts) — do NOT re-derive the manager decision inline

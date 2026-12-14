@@ -38,11 +38,13 @@ export async function POST(
   const body = (await req.json().catch(() => ({}))) as { saved?: unknown };
   const saved = body.saved === undefined ? true : body.saved === true;
 
-  const { data: profileRow } = await sb
+  const { data: profileRow, error: profileRowErr } = await sb
     .from("profiles")
     .select("company_id, role, sales_coach_role, status")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileRowErr) throw new Error(`[coach/sales-session/[id]/save-recording] caller profile read failed: ${profileRowErr.message}`);
   // A removed member reads as having no profile, so every gate below refuses them. These routes then use the
   // service role, which skips the 0458 removed-member guard in auth_company_id() (review 2026-12-14).
   const profile = (profileRow as { status?: string | null } | null)?.status === "removed" ? null : profileRow;

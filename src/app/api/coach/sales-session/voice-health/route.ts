@@ -21,11 +21,13 @@ export async function GET() {
   const ctx = await getCurrentAuthContext();
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
 
-  const { data: me } = await sb
+  const { data: me, error: meErr } = await sb
     .from("profiles")
     .select("role, sales_coach_role, company_id")
     .eq("id", ctx.userId)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (meErr) throw new Error(`[coach/sales-session/voice-health] caller profile read failed: ${meErr.message}`);
   const manager = isSalesCoachManager({
     role: (me?.role as string | null) ?? null,
     sales_coach_role: (me?.sales_coach_role as string | null) ?? null,

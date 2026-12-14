@@ -91,11 +91,13 @@ export async function GET() {
 
   // Admin gate — only CEO / COO / admin (company-wide) can see the
   // aggregated team-check digest. Per-task self-view is unaffected.
-  const { data: profile } = await supabase
+  const { data: profile, error: profileErr } = await supabase
     .from("profiles")
     .select("role, company_id")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileErr) throw new Error(`[admin/team-check] caller profile read failed: ${profileErr.message}`);
   if (!profile || !isAdminRole(profile.role)) {
     return NextResponse.json(
       { error: "Team-check is an admin surface (CEO / COO / admin)." },

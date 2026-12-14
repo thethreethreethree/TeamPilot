@@ -58,11 +58,13 @@ export async function GET(req: NextRequest) {
   if (!auth?.user) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
-  const { data: profile } = await sb
+  const { data: profile, error: profileErr } = await sb
     .from("profiles")
     .select("company_id, role, sales_coach_role")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileErr) throw new Error(`[coach/sales-session/skills] caller profile read failed: ${profileErr.message}`);
   const companyId = profile?.company_id as string | undefined;
 
   // Resolve WHOSE skills to read. Default: the caller's own (self-mirror, unchanged — A10).
@@ -83,11 +85,13 @@ export async function GET(req: NextRequest) {
       );
     }
     // The RLS user client can only read a same-company profile, so a cross-company id returns null.
-    const { data: target } = await sb
+    const { data: target, error: targetErr } = await sb
       .from("profiles")
       .select("company_id")
       .eq("id", requestedAgentId)
       .maybeSingle();
+    // A failed read is not an empty or foreign result (review 2026-12-14): it answered as not on your team or no one.
+    if (targetErr) throw new Error(`[coach/sales-session/skills] profiles read failed: ${targetErr.message}`);
     const decision = canManagerViewRepSkills(caller, target ?? null);
     if (!decision.ok) {
       return NextResponse.json({ error: "Rep not found in your team." }, { status: 404 });

@@ -20,7 +20,9 @@ export async function GET(req: NextRequest) {
   const { data: auth } = await sb.auth.getUser();
   if (!auth?.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
 
-  const { data: prof } = await sb.from("profiles").select("company_id, full_name").eq("id", auth.user.id).maybeSingle();
+  const { data: prof, error: profErr } = await sb.from("profiles").select("company_id, full_name").eq("id", auth.user.id).maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profErr) throw new Error(`[coach/doorlog/day-target] caller profile read failed: ${profErr.message}`);
   const companyId = (prof?.company_id as string | null) ?? null;
   const repName = (prof?.full_name as string | null) ?? null;
   if (!companyId) return NextResponse.json({ error: "No company." }, { status: 400 });

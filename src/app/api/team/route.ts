@@ -109,7 +109,9 @@ export async function DELETE(req: NextRequest) {
     // the invitee can still accept. Add .select + a rowcount check to report honestly.
     // An admin revokes any of the company's invitations; anyone else only the ones they sent (outside review
     // 2026-12-14: a Member could cancel an admin's CEO invite). A role we can't read is treated as not-admin.
-    const { data: meInv } = await c.supabase.from("profiles").select("role").eq("id", c.userId).maybeSingle();
+    const { data: meInv, error: meInvErr } = await c.supabase.from("profiles").select("role").eq("id", c.userId).maybeSingle();
+    // A failed read is not an empty or foreign result (review 2026-12-14): it answered as not on your team or no role.
+    if (meInvErr) throw new Error(`[team] caller profile read failed: ${meInvErr.message}`);
     let revokeQ = c.supabase
       .from("team_invitations")
       .update({
@@ -159,11 +161,13 @@ export async function DELETE(req: NextRequest) {
     // The admin gate is now LOAD-BEARING: the admin client bypasses RLS, so without
     // it any member could remove anyone. The old code was safe only by RLS accident
     // (it silently no-op'd for everyone), which is exactly why the bug hid.
-    const { data: me } = await c.supabase
+    const { data: me, error: meErr } = await c.supabase
       .from("profiles")
       .select("role")
       .eq("id", c.userId)
       .maybeSingle();
+    // A failed read is not an empty or foreign result (review 2026-12-14): it answered as not on your team or no role.
+    if (meErr) throw new Error(`[team] caller profile read failed: ${meErr.message}`);
     if (!isAdminRole(me?.role as string | null | undefined)) {
       return NextResponse.json(
         { error: "Only a company admin can remove a member." },

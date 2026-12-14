@@ -40,7 +40,9 @@ export async function POST(req: NextRequest) {
   const sb = callerScopedDb(req) ?? (await createClient());
   const { data: auth } = await sb.auth.getUser();
   if (!auth?.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  const { data: profile } = await sb.from("profiles").select("company_id").eq("id", auth.user.id).maybeSingle();
+  const { data: profile, error: profileErr } = await sb.from("profiles").select("company_id").eq("id", auth.user.id).maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileErr) throw new Error(`[coach/sales-session/practice-scenario/from-pitch] caller profile read failed: ${profileErr.message}`);
   const companyId = (profile?.company_id as string | null) ?? null;
   if (!companyId) return NextResponse.json({ error: "No company context." }, { status: 403 });
 

@@ -783,6 +783,57 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14c (2026-12-14) — a failed profiles read must not read as no profile. 57 route sites destructured only
+// `data` from a profiles read, so a database fault answered a signed-in person as not signed in, not onboarded, not a
+// manager or not on the team, and showed managers an empty roster. A route reading profiles must take the read's
+// `error` too, or be allowlisted here WITH the reason (a best-effort display name, or a read after the write landed).
+const PROFILE_READ_RE = /const \{ data: ([A-Za-z_$][\w$]*) \} = await [\w$.()]*\s*\n?\s*\.from\("profiles"\)/g;
+const PROFILE_READ_ALLOWLIST = new Map([
+  ["src/app/api/admin/team-check/route.ts::profiles", "a display name only; a failed read leaves the name blank and changes no decision"],
+  ["src/app/api/care/extension/coach/route.ts::prof", "the agent display name for the AI prompt, inside a documented best-effort try; a failure keeps the generic label"],
+  ["src/app/api/care/extension/copilot/route.ts::prof", "the agent display name for the AI prompt, inside a documented best-effort try; a failure keeps the generic label"],
+  ["src/app/api/care/extension/dissect/route.ts::prof", "the agent display name for the AI prompt, inside a documented best-effort try; a failure keeps the generic label"],
+  ["src/app/api/care/extension/formulate/route.ts::prof", "the agent display name for the AI prompt, inside a documented best-effort try; a failure keeps the generic label"],
+  ["src/app/api/care/extension/spawn/route.ts::prof", "the agent display name for the AI prompt, inside a documented best-effort try; a failure keeps the generic label"],
+  ["src/app/api/care/extension/summarize/route.ts::prof", "the agent display name for the AI prompt, inside a documented best-effort try; a failure keeps the generic label"],
+  ["src/app/api/coach/remote/[id]/brief/review/route.ts::rep", "a display name only; a failed read leaves the name blank and changes no decision"],
+  ["src/app/api/coach/remote/[id]/callbacks/route.ts::rep", "a display name only; a failed read leaves the name blank and changes no decision"],
+  ["src/app/api/coach/remote/[id]/feedback-request/route.ts::d2", "a display name only; a failed read leaves the name blank and changes no decision"],
+  ["src/app/api/coach/remote/[id]/followup/route.ts::rep", "the rep first name for the AI draft; a failure gives (unknown), which the prompt already handles"],
+  ["src/app/api/coach/remote/coaching-plans/route.ts::me", "a display name read after the write has landed; throwing here would answer 500 to a saved request and invite a duplicate retry"],
+  ["src/app/api/coach/remote/shared/[id]/route.ts::rep", "a display name only; a failed read leaves the name blank and changes no decision"],
+  ["src/app/api/coach/remote/shared/[id]/route.ts::by", "a display name only; a failed read leaves the name blank and changes no decision"],
+  ["src/app/api/coach/remote/[id]/share-colleague/route.ts::me", "the sharer display name read after the grant has landed; throwing here would answer 500 to a saved share and invite a duplicate retry"],
+  ["src/app/api/coach/sales-session/capture-health/route.ts::profs", "a display name only; a failed read leaves the name blank and changes no decision"],
+  ["src/app/api/coach/sales-session/list/route.ts::profs", "a display name only; a failed read leaves the name blank and changes no decision"],
+  ["src/app/api/coach/sales-session/pitch-recordings/comment/route.ts::me", "a display name read after the write has landed; throwing here would answer 500 to a saved request and invite a duplicate retry"],
+  ["src/app/api/coach/sales-session/pitch-recordings/reply/route.ts::me", "a display name read after the write has landed; throwing here would answer 500 to a saved request and invite a duplicate retry"],
+  ["src/app/api/coach/sales-session/realtime-token/route.ts::prof", "the company vocabulary lookup, documented best-effort; a failure gives no vocabulary and must never cost the rep the live token"],
+  ["src/app/api/me/landing/route.ts::profile", "where to land after sign-in; documented to fall back to the dashboard on any uncertainty, and the dashboard resolves the person again"],
+  ["src/app/api/notifications/route.ts::profiles", "a display name only; a failed read leaves the name blank and changes no decision"],
+  ["src/app/api/resolutions/route.ts::profile", "the company read for file mentions after the write has landed; throwing here would answer 500 to a saved request and invite a duplicate retry"],
+]);
+{
+  const seen = new Set();
+  for (const f of FILES) {
+    if (!/\/route\.ts$/.test(f.path)) continue;
+    for (const m of f.sql.matchAll(PROFILE_READ_RE)) {
+      const key = `${f.path}::${m[1]}`;
+      if (PROFILE_READ_ALLOWLIST.has(key)) { seen.add(key); continue; }
+      findings.push({
+        rule: "Route reads profiles without checking the read error",
+        file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length}`,
+        why:
+          "a profiles read that destructures only `data` treats a failed read as no profile: the person is answered as not\n" +
+          "      signed in, not onboarded, not a manager or not on the team. Take `error` and fail loud, or allowlist WITH the reason.",
+      });
+    }
+  }
+  for (const key of PROFILE_READ_ALLOWLIST.keys()) {
+    if (!seen.has(key)) findings.push({ rule: "Stale PROFILE_READ_ALLOWLIST entry", file: key, why: "the site no longer matches; remove the entry." });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a

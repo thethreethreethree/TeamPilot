@@ -59,11 +59,13 @@ export async function POST(req: NextRequest) {
   }
 
   // Admin gate — same shape as the GET route.
-  const { data: profile } = await supabase
+  const { data: profile, error: profileErr } = await supabase
     .from("profiles")
     .select("role, company_id")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileErr) throw new Error(`[admin/team-check/nudge] caller profile read failed: ${profileErr.message}`);
   if (!profile || !isAdminRole(profile.role)) {
     return NextResponse.json(
       { error: "Sending team-check nudges is an admin action." },

@@ -87,7 +87,9 @@ export async function DELETE(req: NextRequest) {
     if (!flagged) return NextResponse.json({ error: "The authenticator was removed, but your account still asks for a code. Try again." }, { status: 500 });
     await sb.auth.refreshSession();
   }
-  const { data: profile } = await admin.from("profiles").select("company_id").eq("id", user.id).maybeSingle();
+  const { data: profile, error: profileErr } = await admin.from("profiles").select("company_id").eq("id", user.id).maybeSingle();
+  // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
+  if (profileErr) throw new Error(`[me/mfa] caller profile read failed: ${profileErr.message}`);
   if (profile?.company_id) {
     await recordAudit(admin, { companyId: profile.company_id as string, actorId: user.id, action: "mfa.removed", objectType: "user", objectId: user.id, meta: { stillOn } });
   }
