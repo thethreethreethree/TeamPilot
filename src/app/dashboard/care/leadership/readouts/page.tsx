@@ -11,6 +11,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { formatInTimeZone } from "@/lib/datetime/format";
 
 /**
  * /dashboard/care/leadership/readouts
@@ -823,7 +824,7 @@ function PatternComparisonCard({
           <p className="text-[10px] text-muted">
             {pattern.totalResolutions} total resolutions · §3.2
             threshold crossed{" "}
-            {pattern.patternFormedAt.slice(0, 10)}
+            {formatInTimeZone(pattern.patternFormedAt, undefined, "date")}
           </p>
         </div>
       </div>

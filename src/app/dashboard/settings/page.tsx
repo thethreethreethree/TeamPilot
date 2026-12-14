@@ -450,7 +450,7 @@ export default function SettingsPage() {
                     {" "}
                     · auto-unlock{" "}
                     <span className="font-mono">
-                      {settings.company.ai_guidance_unlock_at.slice(0, 10)}
+                      {formatInTimeZone(settings.company.ai_guidance_unlock_at, settings.company.timezone, "date")}
                     </span>
                   </>
                 )}

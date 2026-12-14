@@ -14,6 +14,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { formatInTimeZone } from "@/lib/datetime/format";
 
 /**
  * /dashboard/care/knowledge — the resolution corpus AS knowledge
@@ -282,7 +283,7 @@ function ResolutionCard({
             <span className="text-secondary">
               {resolution.capturedByName ?? "an agent"}
             </span>{" "}
-            · {resolution.createdAt.slice(0, 10)}
+            · {formatInTimeZone(resolution.createdAt, undefined, "date")}
           </p>
         </div>
         <DurabilityChip durability={resolution.durability} />

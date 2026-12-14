@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Sparkles,
 } from "lucide-react";
+import { formatInTimeZone } from "@/lib/datetime/format";
 
 /**
  * ReadPhasePanel — the §0 Understanding Gate for support.
@@ -234,7 +235,7 @@ export function ReadPhasePanel({
                         className="text-[11px] text-secondary flex items-baseline gap-1.5"
                       >
                         <span className="text-muted shrink-0">
-                          {p.createdAt.slice(0, 10)} ·
+                          {formatInTimeZone(p.createdAt, undefined, "date")} ·
                         </span>
                         <span className="truncate">
                           {p.subject ?? "Untitled"}

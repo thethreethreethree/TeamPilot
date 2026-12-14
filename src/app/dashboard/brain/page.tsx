@@ -20,6 +20,7 @@ import {
   Unlock,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { formatInTimeZone } from "@/lib/datetime/format";
 
 interface BrainState {
   brain: {
@@ -391,7 +392,7 @@ function GateCard({
         </div>
         <p className="text-xs text-secondary">
           {gate.guidanceEnabledAt
-            ? `Enabled ${gate.guidanceEnabledAt.slice(0, 10)}.`
+            ? `Enabled ${formatInTimeZone(gate.guidanceEnabledAt, undefined, "date")}.`
             : "Control window has cleared."}
         </p>
       </div>

@@ -26,6 +26,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { InstallTeamChatBanner } from "@/components/pwa/InstallTeamChatBanner";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { formatInTimeZone } from "@/lib/datetime/format";
 
 interface DailyQuestions {
   todaysQuestions: string[];
@@ -685,7 +686,7 @@ export default function CommandDashboard() {
                         {r.actionTaken}
                       </p>
                       <p className="text-[10px] text-muted mt-1 font-mono">
-                        {r.decidedAt.slice(0, 10)}
+                        {formatInTimeZone(r.decidedAt, undefined, "date")}
                         {r.durability
                           ? ` · ${r.durability}`
                           : " · awaiting review"}

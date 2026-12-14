@@ -2,19 +2,16 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { formatInTimeZone } from "@/lib/datetime/format";
 
 /**
  * MeetingHistoryList — the facilitator's recent meetings, each linking to its review (closes the "review a PAST
- * meeting, not just the just-ended one" reach). Fetches GET /api/coach/meeting-session. Renders NOTHING when
- * there are none or on a load failure — a supplementary list must never break the page it sits on. Theme tokens.
+ * meeting, not just the just-ended one" reach). Fetches GET /api/coach/meeting-session. Renders nothing when
+ * there are none, and a short line on a load failure — a supplementary list must never break the page it sits on. Theme tokens.
  */
+// A meeting is listed on the viewer's day: `startedAt` is a UTC timestamp, and slicing its first ten characters
+// listed an evening meeting in the Americas under tomorrow (review 2026-12-15).
 type MeetingRow = { id: string; title: string | null; kind: string; startedAt: string; endedAt: string | null };
-
-function shortDate(iso: string): string {
-  // Locale-free, stable: YYYY-MM-DD → "Mon D". Avoids a timezone-shifting toLocaleString in the browser.
-  const d = iso.slice(0, 10);
-  return d || iso;
-}
 
 export function MeetingHistoryList() {
   const [rows, setRows] = useState<MeetingRow[] | null>(null);
@@ -38,7 +35,7 @@ export function MeetingHistoryList() {
     };
   }, []);
 
-  if (failed) return <p className="text-xs text-muted">Couldn&apos;t load your meetings. Refresh to try again.</p>;
+  if (failed) return <p role="alert" className="text-xs text-muted">Couldn&apos;t load your meetings. Refresh to try again.</p>;
   if (!rows || rows.length === 0) return null;
 
   return (
@@ -53,7 +50,7 @@ export function MeetingHistoryList() {
           >
             <span className="min-w-0 truncate text-sm text-primary">{m.title || "Untitled meeting"}</span>
             <span className="shrink-0 text-xs text-muted">
-              <span className="capitalize">{m.kind}</span> · {shortDate(m.startedAt)}
+              <span className="capitalize">{m.kind}</span> · {formatInTimeZone(m.startedAt, undefined, "date")}
             </span>
           </Link>
         ))}

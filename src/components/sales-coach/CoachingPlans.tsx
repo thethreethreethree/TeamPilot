@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Target } from "lucide-react";
 import type { Progress, Side } from "@/lib/coach/remote/coachingPlans";
+import { formatInTimeZone } from "@/lib/datetime/format";
 
 /**
  * Coaching plans (C-ENAB-40, migration 0509; Gong "targeted coaching plans"). On Training, for both sides:
@@ -97,7 +98,7 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
       <div className="flex flex-wrap items-baseline gap-2">
         {manager && <span className="font-semibold text-primary">{p.repName ?? "A rep"}</span>}
         <span className="text-primary">{p.goal}</span>
-        <span className="text-muted">· due {p.dueOn}{p.endedAt ? ` · ended ${p.endedAt.slice(0, 10)}` : ""}{!manager && p.authorName ? ` · from ${p.authorName}` : ""}</span>
+        <span className="text-muted">· due {p.dueOn}{p.endedAt ? ` · ended ${formatInTimeZone(p.endedAt, undefined, "date")}` : ""}{!manager && p.authorName ? ` · from ${p.authorName}` : ""}</span>
         {manager && !p.endedAt && (
           <button type="button" disabled={busy} onClick={() => void post({ end: p.id }, `Ended the plan for ${p.repName ?? "the rep"}.`)} className="ml-auto text-[11px] text-muted hover:text-primary disabled:opacity-50">
             End plan

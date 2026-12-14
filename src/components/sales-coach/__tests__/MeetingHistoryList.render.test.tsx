@@ -22,3 +22,22 @@ describe("Your meetings", () => {
     expect(container.textContent).toBe("");
   });
 });
+
+describe("Your meetings — the day shown", () => {
+  it("an evening meeting in New York is listed on that day, not the UTC day (review 2026-12-15)", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ meetings: [
+        { id: "m1", title: "Pipeline review", kind: "internal", startedAt: "2026-12-15T00:30:00Z", endedAt: "2026-12-15T01:00:00Z" },
+      ] }) })));
+      render(<MeetingHistoryList />);
+      expect(await screen.findByText(/Pipeline review/)).toBeTruthy();
+      const text = document.body.textContent ?? "";
+      expect(text).toMatch(/Dec 14, 2026/);
+      expect(text).not.toMatch(/2026-12-15|Dec 15/);
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+});

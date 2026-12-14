@@ -22,6 +22,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { FileMentionAutocomplete } from "@/components/files/FileMentionAutocomplete";
 import { renderInline } from "@/lib/chat/markdown";
+import { formatInTimeZone } from "@/lib/datetime/format";
 
 const DURABILITY_META: Record<
   string,
@@ -249,9 +250,9 @@ function ResolutionRow({
             </p>
           )}
           <p className="text-[10px] text-muted mt-2 font-mono">
-            decided {resolution.decidedAt.slice(0, 10)}
+            decided {formatInTimeZone(resolution.decidedAt, undefined, "date")}
             {resolution.reviewedAt &&
-              ` · reviewed ${resolution.reviewedAt.slice(0, 10)}`}
+              ` · reviewed ${formatInTimeZone(resolution.reviewedAt, undefined, "date")}`}
           </p>
         </div>
         <div className="flex sm:flex-col items-start sm:items-end gap-2 flex-shrink-0 flex-wrap sm:flex-nowrap">

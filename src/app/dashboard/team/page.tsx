@@ -27,6 +27,7 @@ import { useSearchParams } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useDialog } from "@/components/ui/useDialog";
+import { formatInTimeZone } from "@/lib/datetime/format";
 
 // useSearchParams() needs a Suspense boundary or the page fails to prerender (missing-suspense-with-csr-bailout).
 export default function TeamPage() {
@@ -537,7 +538,7 @@ They'll sign in with their password alone until they set codes up again.`)) retu
         <div className="min-w-0">
           <p className="text-sm text-primary truncate">{member.fullName ?? "—"}</p>
           <p className="text-[10px] text-muted font-mono truncate">
-            {orgTierLabel(member.role)} · joined {member.createdAt.slice(0, 10)}
+            {orgTierLabel(member.role)} · joined {formatInTimeZone(member.createdAt, undefined, "date")}
             {managerId !== undefined && (
               <> · {managerId ? `reports to ${team.find((t) => t.id === managerId)?.fullName ?? "a former member"}` : "no manager set"}</>
             )}
@@ -819,8 +820,8 @@ function InviteRow({
             </span>
           </p>
           <p className="text-[10px] text-muted mt-1 font-mono">
-            invited {invitation.invitedAt.slice(0, 10)} · expires{" "}
-            {invitation.expiresAt.slice(0, 10)}
+            invited {formatInTimeZone(invitation.invitedAt, undefined, "date")} · expires{" "}
+            {formatInTimeZone(invitation.expiresAt, undefined, "date")}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
