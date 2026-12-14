@@ -105,13 +105,15 @@ export async function dispatchOutboundEmailReply(args: {
     };
   }
 
-  const { data: tenant } = await admin
+  const { data: tenant, error: tenantErr } = await admin
     .from("care_tenant_config")
     .select(
       "inbound_email_local_part, company_display_name, reply_signature"
     )
     .eq("company_id", conv.company_id)
     .maybeSingle();
+  // Named as what it is (review 2026-12-14): a failed read is not "no address configured".
+  if (tenantErr) return { ok: false, error: `Tenant config read failed: ${tenantErr.message}` };
   if (!tenant?.inbound_email_local_part) {
     return {
       ok: false,
@@ -126,11 +128,12 @@ export async function dispatchOutboundEmailReply(args: {
         "Conversation has no customer linked — outbound needs a recipient.",
     };
   }
-  const { data: customer } = await admin
+  const { data: customer, error: customerErr } = await admin
     .from("support_customers")
     .select("email, name")
     .eq("id", conv.customer_id)
     .maybeSingle();
+  if (customerErr) return { ok: false, error: `Customer read failed: ${customerErr.message}` };
   if (!customer?.email) {
     return {
       ok: false,
@@ -139,11 +142,12 @@ export async function dispatchOutboundEmailReply(args: {
   }
 
   // ─── 2. Load the agent message ──────────────────────────────
-  const { data: msg } = await admin
+  const { data: msg, error: msgErr } = await admin
     .from("support_messages")
     .select("body")
     .eq("id", args.messageId)
     .maybeSingle();
+  if (msgErr) return { ok: false, error: `Message read failed: ${msgErr.message}` };
   if (!msg?.body) {
     return { ok: false, error: "Message not found or empty body." };
   }

@@ -30,11 +30,13 @@ export async function GET() {
   if (!auth.companyId) {
     return NextResponse.json({ error: "Agent only." }, { status: 403 });
   }
-  const [versions, current] = await Promise.all([
-    listKnowledgeVersions(),
-    getCurrentKnowledgePreview(),
-  ]);
-  return NextResponse.json({ versions, current });
+  try {
+    const [versions, current] = await Promise.all([listKnowledgeVersions(), getCurrentKnowledgePreview()]);
+    return NextResponse.json({ versions, current });
+  } catch (e) {
+    console.error(`[care/acms/documents GET] ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't load the knowledge documents. Try again." }, { status: 500 });
+  }
 }
 
 const Body = z.object({

@@ -57,10 +57,12 @@ function mapRow(row: Record<string, unknown>): KnowledgeVersion {
  */
 export async function listKnowledgeVersions(): Promise<KnowledgeVersion[]> {
   const sb = await createServerClient();
-  const { data } = await sb
+  const { data, error } = await sb
     .from(TABLE)
     .select("id, company_id, version, title, filename, byte_size, status, created_at")
     .order("version", { ascending: false });
+  // A failed read is not "no documents" (review 2026-12-14): the settings page showed an admin their knowledge gone.
+  if (error) throw new Error(`[knowledgeDocs] version list read failed: ${error.message}`);
   return (data ?? []).map(mapRow);
 }
 
@@ -73,12 +75,14 @@ export async function getCurrentKnowledgePreview(): Promise<
   { version: number; title: string; content: string } | null
 > {
   const sb = await createServerClient();
-  const { data } = await sb
+  const { data, error } = await sb
     .from(TABLE)
     .select("version, title, content, status")
     .order("version", { ascending: false })
     .limit(1)
     .maybeSingle();
+  // A failed read is not "knowledge turned off" (review 2026-12-14).
+  if (error) throw new Error(`[knowledgeDocs] current preview read failed: ${error.message}`);
   if (!data || data.status !== "active") return null;
   return {
     version: data.version as number,
