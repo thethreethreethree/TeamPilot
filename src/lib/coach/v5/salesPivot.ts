@@ -5,7 +5,6 @@ import { dissectCoachV5 } from "@/lib/claude";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { groundQuote } from "./grounding";
 import {
-  getCurrentSalesCorpus,
   type TranscriptSegment,
   type SalesContext,
 } from "@/lib/data/salesCoach";
@@ -35,6 +34,7 @@ import {
 // §A13 — shapes defined once in summaryTypes; re-exported for existing importers.
 export type { PivotDirection, PivotMoment } from "./summaryTypes";
 import type { PivotDirection, PivotMoment } from "./summaryTypes";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 export type SalesPivot = {
   hasSignal: boolean;
@@ -107,8 +107,8 @@ export async function generateSalesPivot(args: {
     if (args.segments.length < MIN_SEGMENTS) return EMPTY;
 
     const [corpus, product] = await Promise.all([
-      getCurrentSalesCorpus(args.companyId).catch(() => null),
-      getCurrentSalesCorpus(args.companyId, "product").catch(() => null),
+      corpusForPrompt("lib/coach/v5/salesPivot", args.companyId),
+      corpusForPrompt("lib/coach/v5/salesPivot", args.companyId, "product"),
     ]);
     const systemPrompt =
       buildSalesPivotSystemPrompt(corpus?.content, product?.content) +

@@ -101,7 +101,11 @@ export async function GET(req: NextRequest) {
   // for a rep with many sessions (audit F7).
   // Through the SAME scoped client as every other read here. Without it this returned [] for a phone,
   // and every correct line below lost its session label and its outcome (measured live, 13 of 13).
-  const sessions = await listAgentSessions(auth.user.id, 200, sb).catch(() => []);
+  // A failed read leaves the lines without their client and outcome; it no longer leaves the log without the reason.
+  const sessions = await listAgentSessions(auth.user.id, 200, sb).catch((e: unknown) => {
+    console.error(`[coach/sales-session/strategy-library] session labels not loaded: ${e instanceof Error ? e.message : String(e)}`);
+    return [];
+  });
   const bySession = new Map(sessions.map((s) => [s.id, s]));
 
   const seenSession = new Set<string>();

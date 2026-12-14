@@ -4,11 +4,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * GET /api/coach/sales-session/strategy-library — a failed playbook or product read is said (methodologyFailed /
  * productFailed, review 2026-12-14), never left to read as "your team hasn't added a playbook yet".
  */
-const st = vi.hoisted(() => ({ corpus: vi.fn() }));
+const st = vi.hoisted(() => ({ corpus: vi.fn(), sessions: vi.fn(async () => [] as unknown[]) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 vi.mock("@/lib/coach/v5/salesKnowledgeBase", () => ({ getSalesKnowledgeBase: () => [] }));
-vi.mock("@/lib/data/salesCoach", () => ({ getCurrentSalesCorpus: st.corpus, listAgentSessions: vi.fn(async () => []) }));
+vi.mock("@/lib/data/salesCoach", () => ({ getCurrentSalesCorpus: st.corpus, listAgentSessions: st.sessions }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => {
     const q: Record<string, unknown> = {};
@@ -45,5 +45,16 @@ describe("strategy library — the playbook", () => {
     const d = await call();
     expect(d.methodologyFailed).toBe(false);
     expect(d.productFailed).toBe(false);
+  });
+});
+
+describe("strategy library — session labels", () => {
+  it("a failed session read is logged with its reason and the page still answers", async () => {
+    st.corpus.mockResolvedValue(null);
+    st.sessions.mockRejectedValueOnce(new Error("Failed to load the agent's sessions: timeout"));
+    const d = await call();
+    expect(Array.isArray(d.correctLines)).toBe(true);
+    const lines = vi.mocked(console.error).mock.calls.map((c) => String(c[0]));
+    expect(lines.some((l) => l.includes("session labels not loaded") && l.includes("timeout"))).toBe(true);
   });
 });

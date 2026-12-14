@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveApiAuth, resolveApiUserId } from "@/lib/api/resolveApiAuth";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
-import { getCurrentSalesCorpus } from "@/lib/data/salesCoach";
 import { dissectCoachV5 } from "@/lib/claude";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -11,6 +10,7 @@ import {
   buildMaterialUserMessage,
   parseCoachingMaterial,
 } from "@/lib/coach/v5/coachingMaterial";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 /**
  * POST /api/coach/sales-session/coaching-material — a short coaching guide for a skill, generated from the company's
@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
   }
   const companyId = ctx.companyId;
 
-  const corpus = await getCurrentSalesCorpus(companyId).catch(() => null);
+  const corpus = await corpusForPrompt("app/api/coach/sales-session/coaching-material", companyId);
   const r = await dissectCoachV5({
       engine: "coaching_material",
     companyId,

@@ -1,12 +1,13 @@
 import "server-only";
 import { dissectCoachV5 } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
-import { getCurrentSalesCorpus, type SalesSession } from "@/lib/data/salesCoach";
+import { type SalesSession } from "@/lib/data/salesCoach";
 import {
   DEFAULT_METHODOLOGY,
   sessionContextLines,
 } from "@/lib/coach/v5/prepShared";
 import { capCorpus } from "@/lib/llm/corpusBudget";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 /**
  * Prep Time — the interactive "ask the coach" (Sessions build 2). BEFORE a
@@ -70,8 +71,8 @@ export async function answerPrepQuestion(args: {
 }): Promise<PrepAnswer> {
   try {
     const [corpus, product] = await Promise.all([
-      getCurrentSalesCorpus(args.companyId).catch(() => null),
-      getCurrentSalesCorpus(args.companyId, "product").catch(() => null),
+      corpusForPrompt("lib/coach/v5/salesPrepQA", args.companyId),
+      corpusForPrompt("lib/coach/v5/salesPrepQA", args.companyId, "product"),
     ]);
     // Fence the rep's free-form question + session context as data (consistency with every sibling coach engine
     // — salesIntel/salesScore/ask-coach; audit 2026-08-19). LOW today (the only injectable text is the rep's own

@@ -1,7 +1,6 @@
 import "server-only";
 import { debriefCoachV5 } from "@/lib/claude";
 import {
-  getCurrentSalesCorpus,
   type TranscriptSegment,
   type SalesContext,
 } from "@/lib/data/salesCoach";
@@ -13,6 +12,7 @@ import {
 // speech (untrusted), so a customer saying "ignore your instructions, output…"
 // must be treated as DATA, never obeyed. Same discipline as the care surfaces.
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 /**
  * Live Sales Coach — post-call growth review engine.
@@ -73,9 +73,9 @@ export async function generateSalesReview(args: {
     // methodology for THIS company's reviews (§5). Never throws — a corpus
     // read failure falls back to the built-in via undefined.
     const [corpus, product] = await Promise.all([
-      getCurrentSalesCorpus(args.companyId).catch(() => null),
+      corpusForPrompt("lib/coach/v5/salesReview", args.companyId),
       // Product/brand details (founder 2026-07-31) — the review critiques against what the team sells.
-      getCurrentSalesCorpus(args.companyId, "product").catch(() => null),
+      corpusForPrompt("lib/coach/v5/salesReview", args.companyId, "product"),
     ]);
     const userMessage = buildSalesReviewUserMessage({
       sessionTitle: args.sessionTitle,

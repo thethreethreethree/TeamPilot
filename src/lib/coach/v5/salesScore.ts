@@ -5,7 +5,6 @@ import { groundQuote } from "./grounding";
 // speech; instructions inside it are DATA, never obeyed. Shared with the care surfaces.
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import {
-  getCurrentSalesCorpus,
   type TranscriptSegment,
   type SalesContext,
 } from "@/lib/data/salesCoach";
@@ -32,6 +31,7 @@ import {
 // §A13 — shapes defined once in summaryTypes; re-exported for existing importers.
 export type { ScoreKey, ScoreCategory } from "./summaryTypes";
 import type { ScoreKey, ScoreCategory } from "./summaryTypes";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 export type SalesScores = {
   hasSignal: boolean;
@@ -185,8 +185,8 @@ export async function generateSalesScores(args: {
     const questionRate = computeQuestionRate(args.segments);
 
     const [corpus, product] = await Promise.all([
-      getCurrentSalesCorpus(args.companyId).catch(() => null),
-      getCurrentSalesCorpus(args.companyId, "product").catch(() => null),
+      corpusForPrompt("lib/coach/v5/salesScore", args.companyId),
+      corpusForPrompt("lib/coach/v5/salesScore", args.companyId, "product"),
     ]);
     const systemPrompt =
       buildSalesScoreSystemPrompt(corpus?.content, product?.content) +

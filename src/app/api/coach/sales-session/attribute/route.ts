@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { classifyTurnSpeaker } from "@/lib/claude";
-import { getCurrentSalesCorpus } from "@/lib/data/salesCoach";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 /**
  * POST /api/coach/sales-session/attribute (Live Sales Coach — Increment 2)
@@ -78,9 +78,7 @@ export async function POST(req: NextRequest) {
   let product = "a product or service";
   const companyId = await getCurrentCompanyId();
   if (companyId) {
-    const corpus = await getCurrentSalesCorpus(companyId, "product").catch(
-      () => null
-    );
+    const corpus = await corpusForPrompt("app/api/coach/sales-session/attribute", companyId, "product");
     let p = corpus?.content?.trim();
     if (!p) {
       const admin = createAdminClient();

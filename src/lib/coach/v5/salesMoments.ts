@@ -6,7 +6,6 @@ import { groundQuote } from "./grounding";
 // speech; instructions inside it are DATA, never obeyed. Shared with the care surfaces.
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import {
-  getCurrentSalesCorpus,
   type TranscriptSegment,
   type SalesContext,
 } from "@/lib/data/salesCoach";
@@ -44,6 +43,7 @@ import type {
   SalesMoment,
   ObjectionTally,
 } from "./summaryTypes";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 export type SalesMoments = {
   hasSignal: boolean;
@@ -132,8 +132,8 @@ export async function generateSalesMoments(args: {
     if (args.segments.length < MIN_SEGMENTS) return EMPTY;
 
     const [corpus, product] = await Promise.all([
-      getCurrentSalesCorpus(args.companyId).catch(() => null),
-      getCurrentSalesCorpus(args.companyId, "product").catch(() => null),
+      corpusForPrompt("lib/coach/v5/salesMoments", args.companyId),
+      corpusForPrompt("lib/coach/v5/salesMoments", args.companyId, "product"),
     ]);
     const systemPrompt =
       buildSalesMomentsSystemPrompt(corpus?.content, product?.content) +

@@ -3,7 +3,6 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
-import { getCurrentSalesCorpus } from "@/lib/data/salesCoach";
 import { dissectCoachV5 } from "@/lib/claude";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -12,6 +11,7 @@ import {
   buildPitchReplayUserMessage,
   parsePracticeScenario,
 } from "@/lib/coach/v5/practiceScenario";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 /**
  * POST /api/coach/sales-session/practice-scenario/from-pitch — reconstruct a roleplay from a REAL recorded pitch
@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
   const improvements = (an?.improvements as string[] | undefined) ?? [];
   const focus = improvements.find((s) => typeof s === "string" && s.trim())?.trim().slice(0, 600) ?? null;
 
-  const corpus = await getCurrentSalesCorpus(companyId).catch(() => null);
+  const corpus = await corpusForPrompt("app/api/coach/sales-session/practice-scenario/from-pitch", companyId);
   const r = await dissectCoachV5({
       engine: "practice_scenario_from_pitch",
     companyId,

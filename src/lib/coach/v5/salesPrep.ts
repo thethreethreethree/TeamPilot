@@ -1,11 +1,12 @@
 import "server-only";
 import { dissectCoachV5 } from "@/lib/claude";
-import { getCurrentSalesCorpus, type SalesSession } from "@/lib/data/salesCoach";
+import { type SalesSession } from "@/lib/data/salesCoach";
 import {
   DEFAULT_METHODOLOGY,
   sessionContextLines,
 } from "@/lib/coach/v5/prepShared";
 import { capCorpus } from "@/lib/llm/corpusBudget";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 /**
  * Live Sales Coach — "pre-knock prep" (Live Coach Step 3, the buildable
@@ -125,8 +126,8 @@ export async function generatePrep(args: {
 }): Promise<SalesPrep> {
   try {
     const [corpus, product] = await Promise.all([
-      getCurrentSalesCorpus(args.companyId).catch(() => null),
-      getCurrentSalesCorpus(args.companyId, "product").catch(() => null),
+      corpusForPrompt("lib/coach/v5/salesPrep", args.companyId),
+      corpusForPrompt("lib/coach/v5/salesPrep", args.companyId, "product"),
     ]);
     const systemPrompt = buildPrepSystemPrompt(corpus?.content, product?.content);
     const userMessage = buildPrepUserMessage(args.session);

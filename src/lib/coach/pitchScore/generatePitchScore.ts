@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { dissectCoachV5 } from "@/lib/claude";
 import { DEEPSEEK_NONREASONING_MODEL } from "@/lib/llm/deepseek";
-import { getCurrentSalesCorpus } from "@/lib/data/salesCoach";
 import type { TranscriptSegment } from "@/lib/data/salesCoach";
 import { buildPitchScoreSystemPrompt, parsePitchScoreResponse } from "./pitchScorePrompt";
 import { scorePitch, type PitchScore } from "./scorePitch";
 import type { GradedElement, DetectedBonus, DetectedViolation } from "./scorePitch";
 import { SCORING_FLOOR } from "@/lib/coach/remote/decisions";
 import { DOOR_RUBRIC, type Rubric } from "./rubricRegistry";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 /**
  * Grade and score one recorded pitch — the wiring half of Project 1 Step 1.
@@ -154,7 +154,7 @@ export async function generatePitchScore(args: {
   // The company's own pitch, for recognising the phases. A missing corpus is not fatal — the
   // rubric describes what has to land independently of any script — so a failed load degrades to
   // an unscripted prompt rather than blocking the scoring.
-  const corpus = await getCurrentSalesCorpus(args.companyId).catch(() => null);
+  const corpus = await corpusForPrompt("lib/coach/pitchScore/generatePitchScore", args.companyId);
   const systemPrompt = buildPitchScoreSystemPrompt(corpus?.content, rubric);
   const { message, timestampsUnavailable } = buildPitchScoreUserMessage({
     sessionTitle: args.sessionTitle,

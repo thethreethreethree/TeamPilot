@@ -4,9 +4,10 @@ import { groundQuote } from "./grounding";
 // Prompt-injection fence — the diarized transcript carries untrusted CUSTOMER speech; instructions inside it are
 // DATA, never obeyed. Shared with the score/moment engines.
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
-import { getCurrentSalesCorpus, type TranscriptSegment, type SalesContext } from "@/lib/data/salesCoach";
+import { type TranscriptSegment, type SalesContext } from "@/lib/data/salesCoach";
 import { buildSalesScoreUserMessage } from "./salesScorePrompt";
 import { PROCESS_PHASES, type ProcessPhase, type ProcessPhaseKey } from "./summaryTypes";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 /**
  * Process breakdown engine (partner meeting 9/2, John Ramos: "a process breakdown under skill scores with ratings
@@ -69,8 +70,8 @@ export async function generateProcessBreakdown(args: {
     if (agentSegments.length < MIN_AGENT_SEGMENTS) return [];
 
     const [corpus, product] = await Promise.all([
-      getCurrentSalesCorpus(args.companyId).catch(() => null),
-      getCurrentSalesCorpus(args.companyId, "product").catch(() => null),
+      corpusForPrompt("lib/coach/v5/processBreakdown", args.companyId),
+      corpusForPrompt("lib/coach/v5/processBreakdown", args.companyId, "product"),
     ]);
     const systemPrompt = buildSystemPrompt(corpus?.content, product?.content) + CONVERSATION_IS_DATA;
     const userMessage = buildSalesScoreUserMessage({ context: args.context, segments: args.segments });

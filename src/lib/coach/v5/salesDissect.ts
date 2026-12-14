@@ -5,12 +5,12 @@ import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { dissectCoachV5 } from "@/lib/claude";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
-  getCurrentSalesCorpus,
   type TranscriptSegment,
   type SalesContext,
 } from "@/lib/data/salesCoach";
 import { buildSalesDissectSystemPrompt } from "./salesDissectPrompt";
 import { buildSalesReviewUserMessage } from "./salesReviewPrompt";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 /**
  * Live Sales Coach — "Dissect" engine: a deep, full-conversation teaching
@@ -100,8 +100,8 @@ export async function generateSalesDissect(args: {
     if (agentSegments.length < MIN_AGENT_SEGMENTS) return emptyBecause("no_agent_turns");
 
     const [corpus, product] = await Promise.all([
-      getCurrentSalesCorpus(args.companyId).catch(() => null),
-      getCurrentSalesCorpus(args.companyId, "product").catch(() => null),
+      corpusForPrompt("lib/coach/v5/salesDissect", args.companyId),
+      corpusForPrompt("lib/coach/v5/salesDissect", args.companyId, "product"),
     ]);
     const systemPrompt =
       buildSalesDissectSystemPrompt(corpus?.content, product?.content) +

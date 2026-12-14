@@ -1,7 +1,7 @@
 import "server-only";
 import { liveSalesCue } from "@/lib/claude";
 import type { TranscriptSegment, CueMode, SalesContext } from "@/lib/data/salesCoach";
-import { getCurrentSalesCorpus, getRepWinningLines } from "@/lib/data/salesCoach";
+import { getRepWinningLines } from "@/lib/data/salesCoach";
 import {
   buildLiveCueSystemPrompt,
   buildLiveCueUserMessage,
@@ -9,6 +9,7 @@ import {
 } from "./liveCuePrompt";
 import { extractObjectionGuidance } from "./objectionGuidance";
 import type { CueImportance } from "./cueInstrument";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 // Compact company grounding for live cues, CACHED per company so it costs no
 // per-cue DB round-trip (founder 2026-07-06 — the compact + cached approach, so
@@ -28,8 +29,8 @@ async function getCueGrounding(
   const hit = cueGroundingCache.get(key);
   if (hit && now - hit.at < CUE_GROUNDING_TTL_MS) return hit.g;
   const [methodology, product, repLines] = await Promise.all([
-    getCurrentSalesCorpus(companyId, "methodology").catch(() => null),
-    getCurrentSalesCorpus(companyId, "product").catch(() => null),
+    corpusForPrompt("lib/coach/v5/liveCue", companyId, "methodology"),
+    corpusForPrompt("lib/coach/v5/liveCue", companyId, "product"),
     agentId
       ? getRepWinningLines({ companyId, agentId, limit: 5 }).catch(() => [])
       : Promise.resolve<string[]>([]),

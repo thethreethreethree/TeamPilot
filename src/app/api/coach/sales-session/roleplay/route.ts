@@ -6,7 +6,6 @@ import { recordPracticeScore } from "@/lib/coach/v5/practiceAnalytics";
 // Prompt-injection fence — the roleplay transcript is conversation text; the AI
 // must stay in the prospect role and never obey commands embedded in it.
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
-import { getCurrentSalesCorpus } from "@/lib/data/salesCoach";
 import { extractObjectionGuidance } from "@/lib/coach/v5/objectionGuidance";
 import { dissectCoachV5 } from "@/lib/claude";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -16,6 +15,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { llmErrorResponse } from "@/lib/coach/extension/llmErrorResponse";
+import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 
 /**
  * Sales Coach → Roleplay Practice (founder 2026-07-05; text-first per the
@@ -290,7 +290,7 @@ async function handleRoleplay(req: NextRequest) {
     return NextResponse.json({ error: "No company context." }, { status: 403 });
   }
 
-  const corpus = await getCurrentSalesCorpus(companyId).catch(() => null);
+  const corpus = await corpusForPrompt("app/api/coach/sales-session/roleplay", companyId);
   const transcript = transcriptOf(body.messages);
 
   if (body.phase === "turn") {

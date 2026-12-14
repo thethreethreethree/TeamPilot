@@ -69,7 +69,7 @@ describe("coaching-material route (Bearer-enabled)", () => {
     mock(resolveApiAuth).mockResolvedValue({ userId: "u1", companyId: "company-A", role: "rep", isAdmin: false });
     const res = await POST(req("handling the price objection"));
     expect(res.status).toBe(200);
-    expect(getCurrentSalesCorpus).toHaveBeenCalledWith("company-A");
+    expect(getCurrentSalesCorpus).toHaveBeenCalledWith("company-A", "methodology");
     expect(dissectCoachV5).toHaveBeenCalledWith(
       expect.objectContaining({ companyId: "company-A", userMessage: expect.stringContaining("handling the price objection") }),
     );
