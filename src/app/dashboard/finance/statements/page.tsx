@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, Fragment } from "react";
+import { getJson } from "@/lib/finance/getJson";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import { Loader2, CheckCircle2, AlertTriangle, Download, Printer } from "lucide-react";
@@ -325,7 +326,8 @@ function BalanceSheet({ bs }: { bs: Statements["balance_sheet"] }) {
 function TrialBalance({ tb }: { tb: Statements["trial_balance"] }) {
   const balances = trialBalances(tb);
   const [open, setOpen] = useState<string | null>(null);
-  const [gl, setGl] = useState<Record<string, GlLine[]>>({});
+  // "failed" is kept apart from [] so a read error never reads as "No posted transactions."
+  const [gl, setGl] = useState<Record<string, GlLine[] | "failed">>({});
 
   const toggle = async (accountId: string) => {
     if (open === accountId) {
@@ -333,9 +335,9 @@ function TrialBalance({ tb }: { tb: Statements["trial_balance"] }) {
       return;
     }
     setOpen(accountId);
-    if (!gl[accountId]) {
-      const r = await fetch(`/api/finance/gl?accountId=${accountId}`).then((x) => x.json());
-      setGl((g) => ({ ...g, [accountId]: r.lines ?? [] }));
+    if (!gl[accountId] || gl[accountId] === "failed") {
+      const r = await getJson(`/api/finance/gl?accountId=${encodeURIComponent(accountId)}`).catch(() => null);
+      setGl((g) => ({ ...g, [accountId]: r && Array.isArray(r.lines) ? r.lines : "failed" }));
     }
   };
 
@@ -365,6 +367,10 @@ function TrialBalance({ tb }: { tb: Statements["trial_balance"] }) {
                   <td colSpan={3} className="bg-surface/50 px-3 py-2">
                     {!lines ? (
                       <span className="text-xs text-muted">Loading…</span>
+                    ) : lines === "failed" ? (
+                      <span role="alert" className="text-xs text-red-500">
+                        Couldn&apos;t load this account&apos;s transactions. Close and reopen it to try again.
+                      </span>
                     ) : lines.length === 0 ? (
                       <span className="text-xs text-muted">No posted transactions.</span>
                     ) : (

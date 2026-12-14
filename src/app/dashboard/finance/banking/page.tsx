@@ -37,6 +37,7 @@ export default function BankingPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [banks, setBanks] = useState<BankAccount[]>([]);
   const [txns, setTxns] = useState<Txn[]>([]);
+  const [txnLoadFailed, setTxnLoadFailed] = useState(false);
   // Honest-truncation disclosure (§3.4): the register shows the most recent 1,000 lines; if the account has more,
   // say so rather than silently hiding older history. `total` is the exact count from the API's head-count.
   const [txnTrunc, setTxnTrunc] = useState<{ truncated: boolean; total: number | null }>({
@@ -72,8 +73,17 @@ export default function BankingPage() {
   }, [load]);
 
   const loadTxns = useCallback(async (bankId: string) => {
-    const r = await fetch(`/api/finance/bank/accounts/${bankId}/transactions`).then((x) => x.json());
-    setTxns(r.transactions ?? []);
+    // A failed read is not "no transactions imported yet": that empty state invites a second import of the
+    // same statement. Say the lines couldn't be loaded instead.
+    const r = await getJson(`/api/finance/bank/accounts/${bankId}/transactions`).catch(() => null);
+    if (!r || !Array.isArray(r.transactions)) {
+      setTxnLoadFailed(true);
+      setTxns([]);
+      setTxnTrunc({ truncated: false, total: null });
+      return;
+    }
+    setTxnLoadFailed(false);
+    setTxns(r.transactions);
     setTxnTrunc({ truncated: !!r.truncated, total: typeof r.total === "number" ? r.total : null });
   }, []);
   useEffect(() => {
@@ -318,7 +328,11 @@ export default function BankingPage() {
                 )}
               </p>
             )}
-            {txns.length === 0 ? (
+            {txnLoadFailed ? (
+              <p role="alert" className="text-xs text-red-500">
+                Couldn&apos;t load this account&apos;s transactions. Refresh to try again before importing.
+              </p>
+            ) : txns.length === 0 ? (
               <p className="text-xs text-muted">No transactions imported yet. Import a CSV statement to start.</p>
             ) : (
               <table className="w-full text-sm">
