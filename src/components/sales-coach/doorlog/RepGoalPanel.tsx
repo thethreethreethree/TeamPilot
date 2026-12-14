@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Target, Loader2, Check } from "lucide-react";
 
 /**
@@ -36,20 +36,26 @@ export function RepGoalPanel() {
       });
   }, []);
 
+  // Only the newest pick may fill the form. A slower answer for the rep the manager LEFT would otherwise land
+  // under the rep they chose, and Save would write the first rep's goal onto the second (review 2026-12-14).
+  const goalSeq = useRef(0);
   const loadGoal = useCallback(async (id: string) => {
+    const seq = ++goalSeq.current;
     if (!id) return;
     setLoadingGoal(true); setSaved(false); setError(null); setGoalUnread(false);
     try {
       const res = await fetch(`/api/coach/doorlog/rep-goal?repId=${encodeURIComponent(id)}`);
       if (!res.ok) throw new Error(String(res.status));
       const d = await res.json();
+      if (seq !== goalSeq.current) return;
       setValue(d.salesGoal != null ? String(d.salesGoal) : "");
       setSaleValue(d.saleValueCents != null ? String(d.saleValueCents / 100) : "");
     } catch {
+      if (seq !== goalSeq.current) return;
       setValue(""); setSaleValue("");
       setGoalUnread(true);
       setError("Couldn't load this rep's goal. Pick them again to retry — saving is off until it loads.");
-    } finally { setLoadingGoal(false); }
+    } finally { if (seq === goalSeq.current) setLoadingGoal(false); }
   }, []);
 
   const onPick = (id: string) => { setRepId(id); void loadGoal(id); };
