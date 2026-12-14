@@ -7,9 +7,10 @@
  * could sign in as them. The phone now asks the same question and uses the same route (/api/team/set-password,
  * Bearer), which sets the password and clears the flag in one step on the server.
  *
- * FAILS OPEN, like the website's gate: a profile that cannot be read (offline, an unapplied migration) lets the rep
- * in, and the next launch asks again. Locking a rep out of their recordings at a door because a read failed would
- * cost more than one more launch with the flag still set.
+ * FAILS OPEN, on purpose and unlike the website: a profile that cannot be read (offline, an unapplied migration) lets
+ * the rep in, and the next launch asks again. Locking a rep out of their recordings at a door because a read failed
+ * would cost more than one more launch with the flag still set. The website and the extension are online by
+ * definition, so since 2026-12-14 they fail CLOSED on any read error except the missing column (42703).
  */
 import { supabase } from '@/lib/supabase';
 

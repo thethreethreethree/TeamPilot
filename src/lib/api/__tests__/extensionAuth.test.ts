@@ -195,7 +195,7 @@ describe("requireExtensionAuth — must_change_password gate", () => {
     builder.eq = () => builder;
     builder.maybeSingle = async () => {
       call += 1;
-      return call === 1 ? { data: null, error: { message: 'column "must_change_password" does not exist' } } : { data: { company_id: "c", status: "active" }, error: null };
+      return call === 1 ? { data: null, error: { code: "42703", message: 'column "must_change_password" does not exist' } } : { data: { company_id: "c", status: "active" }, error: null };
     };
     vi.mocked(createAdminClient).mockReturnValue({
       auth: { getUser: async () => ({ data: { user: { id: "u" } }, error: null }) },
@@ -205,5 +205,29 @@ describe("requireExtensionAuth — must_change_password gate", () => {
     const r = await requireExtensionAuth(reqWith("Bearer t"));
     expect(r.ok).toBe(true);
     expect(call).toBe(2); // the fallback actually ran
+  });
+
+  it("a transient read failure does NOT fall back and skip the password gate (review 2026-12-14)", async () => {
+    // Before: any failure dropped to the two-column read; when that passed, the forced password change was skipped.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let call = 0;
+    const builder: Record<string, unknown> = {};
+    builder.select = () => builder;
+    builder.eq = () => builder;
+    builder.maybeSingle = async () => {
+      call += 1;
+      return call === 1
+        ? { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }
+        : { data: { company_id: "c", status: "active" }, error: null };
+    };
+    vi.mocked(createAdminClient).mockReturnValue({
+      auth: { getUser: async () => ({ data: { user: { id: "u" } }, error: null }) },
+      from: () => builder,
+    } as never);
+
+    const r = await requireExtensionAuth(reqWith("Bearer t"));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.response.status).toBe(500);
+    expect(call).toBe(1);
   });
 });

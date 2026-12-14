@@ -85,11 +85,14 @@ export default async function DashboardLayout({
     // single missing column (unapplied migration, fresh deploy) bounces EVERY
     // dashboard user to onboarding. That is the 2026-07-03 migration-coupling outage
     // class; the gate stays on the column that has always existed.
-    const { data: profile } = await supabase
+    const { data: profile, error: profileErr } = await supabase
       .from("profiles")
       .select("company_id")
       .eq("id", user.id)
       .maybeSingle();
+    // A failed read is not "no company yet": it sent a set-up user to onboarding (review 2026-12-14). Throw to the
+    // error boundary, which offers a retry.
+    if (profileErr) throw new Error(`[dashboard] profile read failed: ${profileErr.message}`);
     if (!profile?.company_id) {
       redirect("/onboarding");
     }
@@ -98,11 +101,16 @@ export default async function DashboardLayout({
     // best-effort read — same migration-coupling discipline as the onboarding gate: if must_change_password is
     // missing (unapplied migration), this errors, the flag reads falsy, and the gate is simply inactive rather
     // than bouncing every user. /set-password lives OUTSIDE /dashboard, so there is no redirect loop.
-    const { data: pwGate } = await supabase
+    const { data: pwGate, error: pwGateErr } = await supabase
       .from("profiles")
       .select("must_change_password")
       .eq("id", user.id)
       .maybeSingle();
+    // ONLY the missing column (42703, unapplied 0235) stands the gate down. Any other failure used to as well, so a
+    // transient error let a user still on the shared team password into the app (review 2026-12-14): fail closed.
+    if (pwGateErr && String(pwGateErr.code) !== "42703") {
+      throw new Error(`[dashboard] password-gate read failed: ${pwGateErr.message}`);
+    }
     if (pwGate?.must_change_password) {
       redirect("/set-password");
     }

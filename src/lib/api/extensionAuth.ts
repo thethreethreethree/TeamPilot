@@ -49,19 +49,27 @@ export async function requireExtensionAuth(req: NextRequest): Promise<
   // migration 0235). Selecting a non-existent column errors the WHOLE query and yields a null profile, which
   // would then read as "no company" and 403 every extension user — so the fallback keeps the migration-coupling
   // discipline the dashboard layout uses, without paying an extra round-trip on the normal path.
-  let { data: profile } = await admin
+  // The fallback is ONLY for the missing column (Postgres 42703 / PostgREST 42703 on an unapplied 0235). Any other
+  // failure on the first read used to drop to the fallback too: a passing second read then skipped the forced
+  // password change, keeping a shared team password live (review 2026-12-14). Other errors are a server error.
+  let { data: profile, error: profileErr } = await admin
     .from("profiles")
     .select("company_id, status, must_change_password")
     .eq("id", data.user.id)
     .maybeSingle();
   let pwGateReadable = true;
-  if (!profile) {
+  if (profileErr && String(profileErr.code) === "42703") {
     pwGateReadable = false;
-    ({ data: profile } = await admin
+    ({ data: profile, error: profileErr } = await admin
       .from("profiles")
       .select("company_id, status")
       .eq("id", data.user.id)
       .maybeSingle());
+  }
+  // A failed read is not "no company": say it as a server error the extension can retry.
+  if (profileErr) {
+    console.error("[extensionAuth] profile read failed:", profileErr.code, profileErr.message);
+    return unauth("Couldn't check your account. Try again.", 500);
   }
 
   // Audit A2 (2026-07-22): match the app's own requireCareAgent — a REMOVED/deactivated user must not

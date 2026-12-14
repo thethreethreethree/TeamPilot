@@ -44,7 +44,7 @@ export type CareAgentAuthResult =
   | {
       ok: false;
       error: string;
-      status: 401 | 403;
+      status: 401 | 403 | 500;
     };
 
 /**
@@ -75,11 +75,17 @@ export async function requireCareAgent(): Promise<CareAgentAuthResult> {
   if (!auth.user) {
     return { ok: false, error: "Not authenticated.", status: 401 };
   }
-  const { data: profile } = await sb
+  const { data: profile, error: profileErr } = await sb
     .from("profiles")
     .select("is_support_agent, role, company_id, status")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not "not an agent": it told a support agent "Care is agent-only" for a database fault
+  // (review 2026-12-14). Said as the server error it is, which the agent can retry.
+  if (profileErr) {
+    console.error("[careAgentAuth] profile read failed:", profileErr.code, profileErr.message);
+    return { ok: false, error: "Couldn't check your access. Try again.", status: 500 };
+  }
   const { isAdmin, isAgent } = deriveCareAccess({
     role: (profile?.role as string | null) ?? null,
     isSupportAgent: profile?.is_support_agent as boolean | null | undefined,
