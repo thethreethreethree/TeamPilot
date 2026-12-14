@@ -30,11 +30,16 @@ export async function GET() {
   if (!auth.user) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
-  const { data } = await sb
+  const { data, error } = await sb
     .from("profiles")
     .select("experience_mode")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not the default setting (review 2026-12-14); the page keeps its own default on a non-ok answer.
+  if (error) {
+    console.error(`[me/experience-mode] read failed: ${error.message}`);
+    return NextResponse.json({ error: "Couldn't load this setting." }, { status: 500 });
+  }
   // Default to 'standard' if the row/column is somehow absent — the simplified
   // experience is the safe default for an unknown user (never over-serve complexity).
   const mode = data?.experience_mode === "expert" ? "expert" : "standard";

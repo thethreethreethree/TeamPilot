@@ -322,7 +322,7 @@ export async function POST(req: NextRequest) {
     // New email conversation. The thread id we store is the
     // current message's MessageID — subsequent replies will
     // carry it in In-Reply-To.
-    const { data: newConv } = await admin
+    const { data: newConv, error: newConvErr } = await admin
       .from("support_conversations")
       .insert({
         company_id: tenant.company_id,
@@ -335,6 +335,8 @@ export async function POST(req: NextRequest) {
       .select("id")
       .single();
     if (!newConv) {
+      // Logged with the reason (review 2026-12-14): the 500 alone left no trace of why the email was refused.
+      console.error(`[care-inbound-email] conversation insert failed company=${tenant.company_id}: ${newConvErr?.message ?? "no row"}`);
       return NextResponse.json(
         { error: "Couldn't create the conversation." },
         { status: 500 }
@@ -759,7 +761,7 @@ export async function runAiFirstResponder(args: {
 
     let insertedAiId: string | null = null;
     if (outboundBody) {
-      const { data: aiMsg } = await admin
+      const { data: aiMsg, error: aiMsgErr } = await admin
         .from("support_messages")
         .insert({
           conversation_id: args.conversationId,
@@ -771,6 +773,9 @@ export async function runAiFirstResponder(args: {
         .select("id")
         .single();
       insertedAiId = aiMsg?.id ?? null;
+      // A reply that could not be stored is not sent (the send needs its id); say so (review 2026-12-14), else the
+      // customer simply never hears back and nothing shows why.
+      if (!insertedAiId) console.error(`[care-inbound-email] AI reply not stored, not sent conv=${args.conversationId}: ${aiMsgErr?.message ?? "no row"}`);
     }
 
     // §3.3 — when the AI says it's bringing in a human, it must actually cede the thread so the next

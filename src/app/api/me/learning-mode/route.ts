@@ -30,11 +30,16 @@ export async function GET() {
       { status: 401 }
     );
   }
-  const { data } = await sb
+  const { data, error } = await sb
     .from("profiles")
     .select("learning_mode_enabled")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not the default setting (review 2026-12-14); the page keeps its own default on a non-ok answer.
+  if (error) {
+    console.error(`[me/learning-mode] read failed: ${error.message}`);
+    return NextResponse.json({ error: "Couldn't load this setting." }, { status: 500 });
+  }
   return NextResponse.json({
     enabled: Boolean(data?.learning_mode_enabled),
   });

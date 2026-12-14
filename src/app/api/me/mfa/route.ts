@@ -44,7 +44,12 @@ export async function POST(req: NextRequest) {
     /* no body is fine */
   }
   // Supabase refuses a second factor with the same name; an unfinished earlier attempt is cleared first.
-  const { data: existing } = await sb.auth.mfa.listFactors();
+  const { data: existing, error: listErr } = await sb.auth.mfa.listFactors();
+  // A failed list is not "no factors" (review 2026-12-14): it skipped clearing an unfinished attempt and the name check.
+  if (listErr) {
+    console.error(`[mfa] list factors failed user=${user.id}: ${listErr.message}`);
+    return NextResponse.json({ error: "Couldn't start setup right now. Try again." }, { status: 502 });
+  }
   for (const f of existing?.all ?? []) {
     if (f.status === "unverified") await sb.auth.mfa.unenroll({ factorId: f.id });
   }
@@ -79,7 +84,13 @@ export async function DELETE(req: NextRequest) {
     console.error(`[mfa] unenroll refused user=${user.id}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't remove it. Sign in again with a code first, then try." }, { status: 403 });
   }
-  const { data: left } = await sb.auth.mfa.listFactors();
+  const { data: left, error: leftErr } = await sb.auth.mfa.listFactors();
+  // A failed list is not "none left" (review 2026-12-14): it switched the sign-in code requirement off while a
+  // verified authenticator might remain. The flag stays on; the person tries again.
+  if (leftErr) {
+    console.error(`[mfa] list factors after removal failed user=${user.id}: ${leftErr.message}`);
+    return NextResponse.json({ error: "The authenticator was removed, but we couldn't confirm what is left. Refresh to see your authenticators." }, { status: 502 });
+  }
   const stillOn = (left?.totp ?? []).some((f) => f.status === "verified");
   const admin = createAdminClient();
   if (!stillOn) {
