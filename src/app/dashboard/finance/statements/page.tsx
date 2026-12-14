@@ -50,6 +50,8 @@ function rangeFor(period: Period, cFrom: string, cTo: string): { from: string; t
 export default function StatementsPage() {
   const [s, setS] = useState<Statements | null>(null);
   const [sPrior, setSPrior] = useState<Statements | null>(null);
+  // A failed prior-period read is said, not hidden: the comparison vanishing reads as "no comparison here".
+  const [priorFailed, setPriorFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   // Distinguish a LOAD FAILURE from a genuinely-empty ledger: without this a
   // 500 / network error left `s` null and the page told a tenant WITH data to
@@ -93,12 +95,12 @@ export default function StatementsPage() {
         // Period-over-period: fetch the prior same-length window when a bounded period is selected.
         if (prior.from && prior.to) {
           const pqs = new URLSearchParams({ from: prior.from, to: prior.to });
-          const pr = await fetch(`/api/finance/statements?${pqs.toString()}`)
-            .then((x) => x.json())
-            .catch(() => null);
+          const pr = await getJson(`/api/finance/statements?${pqs.toString()}`).catch(() => null);
           setSPrior(pr?.statements ?? null);
+          setPriorFailed(!pr);
         } else {
           setSPrior(null);
+          setPriorFailed(false);
         }
       } catch {
         // A load failure must not masquerade as an empty ledger.
@@ -190,6 +192,12 @@ export default function StatementsPage() {
             </div>
             <IncomeStatement is={s.income_statement} />
             {sPrior && <PeriodComparison cur={s.income_statement} prior={sPrior.income_statement} priorLabel={`${prior.from} → ${prior.to}`} />}
+            {priorFailed && (
+              <p className="glass-card p-4 text-xs text-amber-700 dark:text-amber-300" role="status">
+                Couldn&apos;t load the prior period ({prior.from} → {prior.to}), so the period-over-period comparison
+                isn&apos;t shown. The statements above are complete.
+              </p>
+            )}
             <BalanceSheet bs={s.balance_sheet} />
             {cf && <CashFlowStatement cf={cf} />}
             {cfFailed && (
