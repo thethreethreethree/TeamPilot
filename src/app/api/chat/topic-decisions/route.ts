@@ -155,6 +155,9 @@ export async function POST(req: NextRequest) {
     author_id: auth.user.id,
     kind: "system",
     body: "Decision Dialogue opened. The four-phase flow is now active above the composer.",
+  }).then((r) => {
+    // Review 2026-12-14: an unchecked timeline marker vanished silently; the decision is saved, so log, do not fail.
+    if (r.error) console.error(`[chat/topic-decisions] timeline marker not saved: ${r.error.message}`);
   });
 
   // §3.1 chain event — the readout uses these to attribute consequences
@@ -165,6 +168,9 @@ export async function POST(req: NextRequest) {
     kind: "decision.opened",
     subject: `chat_topic:${body.topicId}`,
     payload: { decision_id: row.id, mode: "in_thread" },
+  }).then((r) => {
+    // Review 2026-12-14: an unchecked measurement event vanished silently; the decision is saved, so log, do not fail.
+    if (r.error) console.error(`[chat/topic-decisions] measurement event not saved: ${r.error.message}`);
   });
 
   return NextResponse.json({ row });

@@ -150,7 +150,10 @@ export async function POST(
       author_id: auth.user.id,
       kind: "system",
       body: `System response generated. Engagement → perspective → suggestion now visible in the dialogue card.`,
-    });
+    }).then((r) => {
+    // Review 2026-12-14: an unchecked timeline marker vanished silently; the decision is saved, so log, do not fail.
+    if (r.error) console.error(`[chat/topic-decisions/[id]/respond] timeline marker not saved: ${r.error.message}`);
+  });
 
     await supabase.from("events").insert({
       company_id: row.company_id,
@@ -163,7 +166,10 @@ export async function POST(
         model: r.model,
         mode: "in_thread",
       },
-    });
+    }).then((r) => {
+    // Review 2026-12-14: an unchecked measurement event vanished silently; the decision is saved, so log, do not fail.
+    if (r.error) console.error(`[chat/topic-decisions/[id]/respond] measurement event not saved: ${r.error.message}`);
+  });
 
     return NextResponse.json({ row: updated, provider: r.provider, model: r.model });
   } catch (err) {

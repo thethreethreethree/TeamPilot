@@ -180,7 +180,10 @@ export async function PATCH(
       author_id: auth.user.id,
       kind: "system",
       body: `Decision Dialogue advanced to: ${labels[body.phase]}`,
-    });
+    }).then((r) => {
+    // Review 2026-12-14: an unchecked timeline marker vanished silently; the decision is saved, so log, do not fail.
+    if (r.error) console.error(`[chat/topic-decisions/[id]] timeline marker not saved: ${r.error.message}`);
+  });
     await supabase.from("events").insert({
       company_id: row.company_id,
       actor: auth.user.id,
@@ -192,7 +195,10 @@ export async function PATCH(
         to_phase: body.phase,
         mode: "in_thread",
       },
-    });
+    }).then((r) => {
+    // Review 2026-12-14: an unchecked measurement event vanished silently; the decision is saved, so log, do not fail.
+    if (r.error) console.error(`[chat/topic-decisions/[id]] measurement event not saved: ${r.error.message}`);
+  });
 
     // Asset System v1 — emit asset.file.cited for every @file
     // mention across the patched fields, ONLY on phase advance.

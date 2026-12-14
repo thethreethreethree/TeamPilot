@@ -299,10 +299,11 @@ export async function POST(req: NextRequest) {
         threadHit.status === "resolved" ||
         threadHit.status === "closed"
       ) {
-        await admin
-          .from("support_conversations")
-          .update({ status: "in_conversation" })
-          .eq("id", conversationId);
+        // Review 2026-12-14: unchecked, a failed reopen left the reply on a resolved conversation, out of the agents'
+        // open inbox. Not a 500: the provider would redeliver and the message could land twice. One retry, then loud.
+        const reopen = () => admin.from("support_conversations").update({ status: "in_conversation" }).eq("id", conversationId!);
+        const { error: reopenErr } = (await reopen()).error ? await reopen() : { error: null };
+        if (reopenErr) console.error(`[care inbound email] reply could not reopen conv=${conversationId}: ${reopenErr.message}`);
       }
     }
   }
@@ -600,10 +601,12 @@ export async function runAiFirstResponder(args: {
     // at least visible (review 2026-12-14).
     if (loopErr) console.error(`[care] email loop breaker count failed conv=${args.conversationId}: ${loopErr.message}`);
     if ((recentAiReplies ?? 0) >= AI_LOOP_BREAKER_MAX) {
-      await admin
+      const { error: offErr } = await admin
         .from("support_conversations")
         .update({ ai_responding: false })
         .eq("id", args.conversationId);
+      // This turn is suppressed either way; a failed flag means the next email re-counts (review 2026-12-14).
+      if (offErr) console.error(`[care] loop breaker flag not saved conv=${args.conversationId}: ${offErr.message}`);
       // Always log — a tripped loop breaker means a customer just stopped
       // getting AI replies; an operator must be able to see WHY in prod, not
       // only in dev (§3.6 make-learning-visible). Fires once per conversation
