@@ -40,6 +40,11 @@ export async function removeMember(sb: SupabaseClient, companyId: string, actorI
     .eq("company_id", companyId)
     .eq("status", "active")
     .select("id");
+  // 0533: the database refuses a change that would leave the company with members but no admin — the race the count
+  // above can't close (two admins removing each other at once).
+  if (error && (error as { code?: string }).code === "P0410") {
+    return { ok: false, status: 409, error: "This is your company's only admin — make someone else an admin first." };
+  }
   if (error) {
     console.error(`[removeMember] update failed member=${memberId}: ${error.message}`);
     return { ok: false, status: 500, error: "Couldn't remove the member." };

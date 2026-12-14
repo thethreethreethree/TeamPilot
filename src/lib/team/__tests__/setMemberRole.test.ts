@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { setMemberRole } from "../setMemberRole";
 
 /** The one place the role rules live (2026-11-25): company pin and never the last admin. */
-function db(target: Record<string, unknown> | null, admins: number, changedRows: unknown[] = [{ id: "u" }]) {
+function db(target: Record<string, unknown> | null, admins: number, changedRows: unknown[] = [{ id: "u" }], updateErr: unknown = null) {
   const updates: unknown[] = [];
   return {
     updates,
@@ -17,7 +17,7 @@ function db(target: Record<string, unknown> | null, admins: number, changedRows:
           const u: Record<string, unknown> = {};
           u.eq = () => u;
           u.select = () => u;
-          u.then = (res: (v: unknown) => unknown) => res({ data: changedRows, error: null });
+          u.then = (res: (v: unknown) => unknown) => res({ data: updateErr ? null : changedRows, error: updateErr });
           return u;
         };
         return b;
@@ -54,6 +54,10 @@ describe("setMemberRole", () => {
   });
   it("a member removed between the read and the write: 409, not ok (review 2026-12-14)", async () => {
     const d = db({ id: "u", role: "Member", company_id: "co1", status: "active" }, 2, []);
+    expect(await setMemberRole(d.sb, "co1", "u", "Manager")).toMatchObject({ ok: false, status: 409 });
+  });
+  it("the database refusing the last admin (0533, P0410) is a 409 with the reason, not a 500", async () => {
+    const d = db({ id: "u", role: "CEO", company_id: "co1", status: "active" }, 2, [], { code: "P0410", message: "keep an admin" });
     expect(await setMemberRole(d.sb, "co1", "u", "Manager")).toMatchObject({ ok: false, status: 409 });
   });
 });

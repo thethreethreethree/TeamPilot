@@ -3021,6 +3021,40 @@ async function run() {
   // C-SEC-15: a list is in shape (2-60 plain characters each, no repeats ignoring case, at most 100); only the service
   // role reads or writes it (a signed-in user, admin or not, gets nothing and writes nothing); kept as written.
   results.push(
+    await claim(c, "0533: a company with active members keeps an active admin; a stale same-company invitation does not demote", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000533${n}`;
+      const [C, A1, A2, M, SOLO_C, SOLO] = ["c1", "a1", "a2", "b1", "c2", "a3"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0533 Co'),('${SOLO_C}','Claim 0533 Solo')`);
+      await c.query(`insert into auth.users (id, email) values ('${A1}','a1@c533.test'),('${A2}','a2@c533.test'),('${M}','m@c533.test'),('${SOLO}','s@c533.test')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${A1}','${C}','CEO','active'),('${A2}','${C}','COO','active'),('${M}','${C}','Member','active'),('${SOLO}','${SOLO_C}','CEO','active')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`set constraints profiles_keep_an_admin immediate`);
+      const refusedCode = async (sql) => {
+        await c.query("savepoint t");
+        try {
+          await c.query(sql);
+          await c.query("release savepoint t");
+          return null;
+        } catch (e) {
+          await c.query("rollback to savepoint t");
+          return e?.code ?? "other";
+        }
+      };
+      must((await refusedCode(`update profiles set role = 'Member' where id = '${A2}'`)) === null, "demoting one of two admins was refused");
+      must((await refusedCode(`update profiles set role = 'Member' where id = '${A1}'`)) === "P0410", "demoting the last admin with a member left was allowed");
+      must((await refusedCode(`update profiles set status = 'removed' where id = '${A1}'`)) === "P0410", "removing the last admin with a member left was allowed");
+      must((await refusedCode(`update profiles set status = 'removed' where id = '${SOLO}'`)) === null, "a solo admin leaving an empty company was refused");
+      // A stale Member invitation accepted by the company's admin keeps the admin role.
+      await c.query(`insert into team_invitations (company_id, email, role, code, invited_by, expires_at) values ('${C}','a1@c533.test','Member','c533-code','${A1}', now() + interval '1 day')`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [A1, JSON.stringify({ sub: A1, role: "authenticated" })]);
+      await c.query(`select accept_invitation('c533-code')`);
+      const role = (await c.query(`select role from profiles where id = '${A1}'`)).rows[0].role;
+      must(role === "CEO", `a stale same-company invitation changed the admin's role to ${role}`);
+    })
+  );
+
+  results.push(
     await claim(c, "0532: close_problem closes a problem once; a second close raises P0409 and appends nothing", async () => {
       const id = (n) => `fe000000-0000-4000-8000-0000000532${n}`;
       const [C, ADM, P] = ["c1", "a1", "b1"].map(id);

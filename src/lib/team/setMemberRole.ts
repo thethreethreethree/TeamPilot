@@ -51,6 +51,10 @@ export async function setMemberRole(sb: SupabaseClient, companyId: string, membe
     .eq("company_id", companyId)
     .eq("status", "active")
     .select("id");
+  // 0533: the database refuses leaving the company with members but no admin (two admins demoted at once).
+  if (error && (error as { code?: string }).code === "P0410") {
+    return { ok: false, status: 409, error: "This is your company's only admin — promote someone to a C-Suite role first, then change this one." };
+  }
   if (error) {
     console.error(`[setMemberRole] update failed member=${memberId}: ${error.message}`);
     return { ok: false, status: 500, error: "Couldn't update the role." };
