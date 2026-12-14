@@ -281,7 +281,9 @@ export async function activateAccountGuidance(accountId: string): Promise<boolea
   // Advance the STAGE out of the baseline so the dashboard reflects an active account (the lifecycle-change
   // trigger records it). Only from a baseline stage — never downgrade a further-along account.
   if (acct?.lifecycle_stage === "control_month" || acct?.lifecycle_stage === "trial") {
-    await sb.from("crm_accounts").update({ lifecycle_stage: "activated" }).eq("id", accountId);
+    const { error: sErr } = await sb.from("crm_accounts").update({ lifecycle_stage: "activated" }).eq("id", accountId);
+    // eslint-disable-next-line no-console
+    if (sErr) console.error(`[crm.activate] stage not advanced account=${accountId}: ${sErr.message}`);
   }
   return !gErr;
 }

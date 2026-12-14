@@ -251,7 +251,8 @@ export async function clearTaskGate(args: {
   if (updateErr) throw new Error(updateErr.message);
 
   // System message → trigger emits task.gate_cleared event on §3.1 chain.
-  await supabase.from("task_messages").insert({
+  // The message IS the gate_cleared event on the record (its trigger, §3.1): a failed insert loses it, so say so (review 2026-12-14).
+  const { error: msgErrG } = await supabase.from("task_messages").insert({
     task_id: args.taskId,
     company_id: profile.company_id,
     author_id: auth.user.id,
@@ -264,6 +265,7 @@ export async function clearTaskGate(args: {
       has_roles: !!args.roles?.trim(),
     },
   });
+  if (msgErrG) console.error(`[tasks] ALERT gate_cleared message not saved task=${args.taskId}: ${msgErrG.message}`);
 }
 
 /**
@@ -403,7 +405,8 @@ export async function changeTaskStatus(args: {
     .eq("id", args.taskId);
   if (updateErr) throw new Error(updateErr.message);
 
-  await supabase.from("task_messages").insert({
+  // The message IS the status_changed event on the record (its trigger, §3.1): a failed insert loses it, so say so (review 2026-12-14).
+  const { error: msgErrS } = await supabase.from("task_messages").insert({
     task_id: args.taskId,
     company_id: profile.company_id,
     author_id: auth.user.id,
@@ -411,6 +414,7 @@ export async function changeTaskStatus(args: {
     body: `Status: ${args.fromStatus} → ${args.toStatus}`,
     payload: { from: args.fromStatus, to: args.toStatus },
   });
+  if (msgErrS) console.error(`[tasks] ALERT status_changed message not saved task=${args.taskId}: ${msgErrS.message}`);
   void recordEngagement(args.taskId);
 }
 

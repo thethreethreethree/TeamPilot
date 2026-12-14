@@ -118,12 +118,16 @@ export async function POST(req: NextRequest) {
     // (Supabase/PostgREST has no real transaction here — best-
     // effort delete is the pragmatic fix until we wrap in an
     // RPC.)
-    await supabase.from("decisions").delete().eq("id", decision.id);
-    console.error("[decisions] dialogue capture failed; rolled back the decision:", dialogueErr);
+    // Count the delete (review 2026-12-14): a failed or RLS-filtered rollback left the row while the user was told it
+    // was gone, so their retry made a second decision.
+    const { data: undone, error: undoErr } = await supabase.from("decisions").delete().eq("id", decision.id).select("id");
+    const rolledBack = !undoErr && (undone?.length ?? 0) > 0;
+    console.error(`[decisions] dialogue capture failed; rollback ${rolledBack ? "done" : "FAILED"} decision=${decision.id}:`, dialogueErr, undoErr ?? "");
     return NextResponse.json(
       {
-        error:
-          "Decision saved but dialogue capture failed. The partial decision has been rolled back — please try again.",
+        error: rolledBack
+          ? "Decision saved but dialogue capture failed. The partial decision has been rolled back — please try again."
+          : "Decision saved but dialogue capture failed, and the partial decision couldn't be removed. Refresh before trying again so it isn't recorded twice.",
       },
       { status: 500 },
     );

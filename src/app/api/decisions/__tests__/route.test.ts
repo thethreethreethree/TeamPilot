@@ -17,6 +17,7 @@ function fakeSb(o: {
   company?: string | null;
   decisionErr?: unknown;
   dialogueErr?: unknown;
+  rollbackBlocked?: boolean;
 }) {
   const state = { deleted: false };
   const sb = {
@@ -40,10 +41,13 @@ function fakeSb(o: {
             }),
           }),
           delete: () => ({
-            eq: async () => {
-              state.deleted = true;
-              return { error: null };
-            },
+            eq: () => ({
+              select: async () => {
+                if (o.rollbackBlocked) return { data: [], error: null };
+                state.deleted = true;
+                return { data: [{ id: "d1" }], error: null };
+              },
+            }),
           }),
         };
       }
@@ -97,6 +101,17 @@ describe("POST /api/decisions", () => {
     const j = await res.json();
     expect(j.error).toMatch(/rolled back/i);
     expect(JSON.stringify(j)).not.toContain("internal pg detail");
+  });
+
+  it("a rollback that removed nothing is said, never 'rolled back' (review 2026-12-14)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const sb = fakeSb({ dialogueErr: { message: "x" }, rollbackBlocked: true });
+    mock(sb);
+    const res = await POST(req(body()));
+    expect(res.status).toBe(500);
+    const j = await res.json();
+    expect(j.error).not.toMatch(/rolled back/i);
+    expect(j.error).toMatch(/couldn't be removed/i);
   });
 
   it("500 without leaking when the decision insert itself fails (no rollback needed)", async () => {
