@@ -84,5 +84,8 @@ export async function GET(req: NextRequest) {
 
   // Trend payload: the most RECENT window, still ascending so it reads left→right.
   const rows = all.slice(-TREND_WINDOW);
-  return NextResponse.json({ rows, total, avg, sessions: all.length, strong, milestones });
+  // `deals`: the rep's own sold calls in this module. The leaderboard withholds every row from a non-manager, so
+  // without this the Arena showed "Deals closed 0" to every rep whatever they had closed (review 2026-12-14).
+  const deals = (sold ?? []).length;
+  return NextResponse.json({ rows, total, avg, sessions: all.length, strong, milestones, deals });
 }

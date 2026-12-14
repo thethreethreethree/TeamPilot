@@ -106,3 +106,22 @@ describe("RepArena — states", () => {
     expect(link.getAttribute("href")).toBe("/dashboard/sales-coach/s1/after-pitch");
   });
 });
+
+describe("RepArena — Deals closed", () => {
+  const mp = { rows: [{ session_id: "s1", points: 70, band: "solid", created_at: "2026-09-01T00:00:00Z" }], total: 70, avg: 70, sessions: 1 };
+  const dealsValue = () => screen.getByText("Deals closed").previousElementSibling?.textContent;
+
+  it("a rep (no leaderboard rows) sees their own count from my-points, not 0", async () => {
+    stubFetch({ ...mp, deals: 4 }, { period: "all", managerView: false, meId: "me" });
+    render(<RepArena />);
+    await waitFor(() => expect(screen.getByText("Deals closed")).toBeTruthy());
+    expect(dealsValue()).toBe("4");
+  });
+
+  it("no count from either source: a dash, not 0", async () => {
+    stubFetch(mp, { period: "all", managerView: false, meId: "me" });
+    render(<RepArena />);
+    await waitFor(() => expect(screen.getByText("Deals closed")).toBeTruthy());
+    expect(dealsValue()).toBe("—");
+  });
+});

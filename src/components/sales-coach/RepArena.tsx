@@ -24,6 +24,7 @@ type MyPoints = {
   sessions: number;
   strong?: number;
   milestones?: Partial<Record<string, string | null>>; // GAM-R13: milestone key → earned-at ISO (from my-points)
+  deals?: number; // the rep's own sold calls in this module (my-points); the leaderboard sends a rep no rows
 };
 type LbRow = { agent_id: string; best_points: number; deals: number };
 /**
@@ -255,12 +256,13 @@ export function RepArena() {
     avg: mp.avg,
     sessions: mp.sessions,
     best: meRow?.best_points ?? null,
-    deals: meRow?.deals ?? null,
+    deals: typeof mp.deals === "number" ? mp.deals : (meRow?.deals ?? null),
     rank: lb?.meRank ?? null,
     strong: mp.strong ?? null, // full-history strong count (server-computed), not derived from the truncated rows
     milestones: mp.milestones, // GAM-R13: server-derived earned-at dates (from the full immutable history)
   });
   const barMax = Math.max(...bars.map((b) => b.points), 1);
+  const dealsKnown = typeof mp.deals === "number" || meRow !== undefined;
 
   return (
     <div className="ra-wrap">
@@ -294,7 +296,8 @@ export function RepArena() {
               <path d="M9 21h6M12 14v7" />
             </svg>
           </span>
-          <div className="ra-stat__value">{deals}</div>
+          {/* With no count from either source, 0 would be a false claim (review 2026-12-14). */}
+          <div className="ra-stat__value" title={dealsKnown ? undefined : "Couldn't load your deal count"}>{dealsKnown ? deals : "—"}</div>
           <div className="ra-stat__label">Deals closed</div>
         </div>
       </div>

@@ -75,3 +75,23 @@ describe("GET my-points", () => {
     expect(body.rows[0].session_id).toBe("s5"); // the recent 200 = indices 5..204 (oldest 5 dropped)
   });
 });
+
+describe("GET my-points — the rep's own deal count", () => {
+  it("returns deals = the caller's sold calls, because the leaderboard sends a rep no rows", async () => {
+    setAuth({ userId: "u1", companyId: "c1", isAdmin: false });
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      from: (table: string) => {
+        const data =
+          table === "coaching_sessions"
+            ? [{ created_at: "2026-08-01T00:00:00Z" }, { created_at: "2026-08-05T00:00:00Z" }, { created_at: "2026-08-09T00:00:00Z" }]
+            : [{ session_id: "s1", points: 70, detail: { band: "solid" }, created_at: "2026-08-01T00:00:00Z" }];
+        const chain: Record<string, unknown> = {};
+        for (const k of ["select", "eq", "in", "order", "limit", "range"]) chain[k] = () => chain;
+        chain.then = (resolve: (v: unknown) => unknown) => resolve({ data, error: null });
+        return chain;
+      },
+    });
+    const body = await (await GET(req())).json();
+    expect(body.deals).toBe(3);
+  });
+});
