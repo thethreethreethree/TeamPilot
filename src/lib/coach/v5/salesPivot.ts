@@ -128,7 +128,10 @@ export async function generateSalesPivot(args: {
     if (r.suppressed) return EMPTY;
 
     return parsePivot(r.text, args.segments) ?? EMPTY;
-  } catch {
+  } catch (e) {
+    // Degrade to empty so one engine never sinks the others — but say why (2026-12-15): a silent empty read the same
+    // as a call with nothing to say, and "no feedback" reports had no trace to follow.
+    console.error(`[sales_pivot] engine failed: ${e instanceof Error ? e.message : String(e)}`);
     return EMPTY;
   }
 }

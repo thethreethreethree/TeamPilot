@@ -126,10 +126,16 @@ export async function loadCoachMemory(
       .order("created_at", { ascending: false })
       .limit(500);
 
-    if (error || !rows) return EMPTY_SNAPSHOT;
+    if (error || !rows) {
+      if (error) console.error(`[coach memory] events read failed: ${error.message}`);
+      return EMPTY_SNAPSHOT;
+    }
 
     return aggregate(rows);
-  } catch {
+  } catch (e) {
+    // Degrade to empty so one engine never sinks the others — but say why (2026-12-15): a silent empty read the same
+    // as a call with nothing to say, and "no feedback" reports had no trace to follow.
+    console.error(`[coach memory] engine failed: ${e instanceof Error ? e.message : String(e)}`);
     return EMPTY_SNAPSHOT;
   }
 }

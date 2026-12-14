@@ -98,7 +98,10 @@ export async function generateConversationDebrief(args: {
 
     const parsed = parseDebrief(r.text);
     return parsed ?? EMPTY_DEBRIEF;
-  } catch {
+  } catch (e) {
+    // Degrade to empty so one engine never sinks the others — but say why (2026-12-15): a silent empty read the same
+    // as a call with nothing to say, and "no feedback" reports had no trace to follow.
+    console.error(`[debrief] engine failed: ${e instanceof Error ? e.message : String(e)}`);
     return EMPTY_DEBRIEF;
   }
 }

@@ -49,3 +49,13 @@ describe("generateSalesMoments — no minimum length (floor = genuine-empty only
     expect((await gen([seg("agent", 0), seg("customer", 1)])).hasSignal).toBe(false);
   });
 });
+
+describe("generateSalesMoments — a failed engine is logged (2026-12-15)", () => {
+  it("still degrades to EMPTY, and says why", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    asMock(dissectCoachV5).mockRejectedValue(new Error("provider down"));
+    const out = await gen([seg("agent", 1), seg("customer", 2)]);
+    expect(out.moments).toEqual([]);
+    expect(err).toHaveBeenCalledWith(expect.stringContaining("[sales_moments] engine failed: provider down"));
+  });
+});

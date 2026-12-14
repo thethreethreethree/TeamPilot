@@ -94,7 +94,10 @@ export function parseSalesTextDissect(
   let raw: unknown;
   try {
     raw = JSON.parse(text);
-  } catch {
+  } catch (e) {
+    // Degrade to empty so one engine never sinks the others — but say why (2026-12-15): a silent empty read the same
+    // as a call with nothing to say, and "no feedback" reports had no trace to follow.
+    console.error(`[sales_text_dissect] engine failed: ${e instanceof Error ? e.message : String(e)}`);
     return EMPTY_SALES_TEXT_DISSECT;
   }
   if (!raw || typeof raw !== "object") return EMPTY_SALES_TEXT_DISSECT;

@@ -208,7 +208,10 @@ export async function generateSalesScores(args: {
     const categories = orderCategories(graded, talkRatio, questionRate);
     if (categories.length === 0) return EMPTY;
     return { hasSignal: true, categories };
-  } catch {
+  } catch (e) {
+    // Degrade to empty so one engine never sinks the others — but say why (2026-12-15): a silent empty read the same
+    // as a call with nothing to say, and "no feedback" reports had no trace to follow.
+    console.error(`[sales_score] engine failed: ${e instanceof Error ? e.message : String(e)}`);
     return EMPTY;
   }
 }

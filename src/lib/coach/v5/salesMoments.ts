@@ -153,7 +153,10 @@ export async function generateSalesMoments(args: {
     if (r.suppressed) return EMPTY;
 
     return parseMoments(r.text, args.segments) ?? EMPTY;
-  } catch {
+  } catch (e) {
+    // Degrade to empty so one engine never sinks the others — but say why (2026-12-15): a silent empty read the same
+    // as a call with nothing to say, and "no feedback" reports had no trace to follow.
+    console.error(`[sales_moments] engine failed: ${e instanceof Error ? e.message : String(e)}`);
     return EMPTY;
   }
 }
