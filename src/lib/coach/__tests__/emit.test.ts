@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   enabled: true,
   user: { id: "u1" } as { id: string } | null,
   profile: { company_id: "c1" } as { company_id: string } | null,
+  profileError: null as { code: string; message: string } | null,
   insertResult: { error: null } as { error: unknown },
   throwOnInsert: false,
   insertSpy: vi.fn(),
@@ -25,7 +26,7 @@ vi.mock("@/lib/supabase/client", () => ({
     auth: { getUser: async () => ({ data: { user: state.user } }) },
     from: (table: string) => {
       if (table === "profiles") {
-        return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: state.profile }) }) }) };
+        return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: state.profileError ? null : state.profile, error: state.profileError }) }) }) };
       }
       return {
         insert: (row: unknown) => {
@@ -54,6 +55,7 @@ beforeEach(() => {
   state.enabled = true;
   state.user = { id: "u1" };
   state.profile = { company_id: "c1" };
+  state.profileError = null;
   state.insertResult = { error: null };
   state.throwOnInsert = false;
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -125,5 +127,17 @@ describe("coach event emission — payload", () => {
       "coach.suggestion_accepted",
       "coach.suggestion_dismissed",
     ]);
+  });
+});
+
+describe("a failed profile read (review 2026-12-14)", () => {
+  it("drops the event without throwing, and says so in the log like a failed insert", async () => {
+    state.profileError = { code: "57014", message: "statement timeout" };
+    await expect(emitCoachAccepted(opts)).resolves.toBeUndefined();
+    expect(state.insertSpy).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(
+      "[coach] event not saved: profile read failed",
+      expect.objectContaining({ kind: expect.any(String), code: "57014" }),
+    );
   });
 });

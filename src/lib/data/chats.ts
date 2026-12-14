@@ -608,11 +608,13 @@ export async function toggleCoach(
   void (async () => {
     const { data: auth } = await supabase.auth.getUser();
     if (!auth.user) return;
-    const { data: profile } = await supabase
+    const { data: profile, error: profileErr } = await supabase
       .from("profiles")
       .select("company_id")
       .eq("id", auth.user.id)
       .maybeSingle();
+    // A failed profile read drops the event like a failed insert does; say so the same way (review 2026-12-14).
+    if (profileErr) console.error(`[chats] coach toggle event not saved: profile read failed: ${profileErr.message}`);
     if (!profile?.company_id) return;
     await supabase.from("events").insert({
       company_id: profile.company_id,

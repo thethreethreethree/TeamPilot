@@ -61,11 +61,13 @@ export async function observePatterns(args: {
     const supabase = createClient();
     const { data: auth } = await supabase.auth.getUser();
     if (!auth.user) return;
-    const { data: profile } = await supabase
+    const { data: profile, error: profileErr } = await supabase
       .from("profiles")
       .select("company_id")
       .eq("id", auth.user.id)
       .maybeSingle();
+    // A failed profile read drops the event like a failed insert does; say so the same way (review 2026-12-14).
+    if (profileErr) console.error("[coach] pattern events not saved: profile read failed", { subject: args.subject, code: profileErr.code, message: profileErr.message });
     if (!profile?.company_id) return;
 
     // One pattern_observed event per distinct heuristic that fired.

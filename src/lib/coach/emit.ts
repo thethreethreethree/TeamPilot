@@ -64,11 +64,13 @@ async function emitOne(kind: string, opts: Common): Promise<void> {
     const supabase = createClient();
     const { data: auth } = await supabase.auth.getUser();
     if (!auth.user) return;
-    const { data: profile } = await supabase
+    const { data: profile, error: profileErr } = await supabase
       .from("profiles")
       .select("company_id")
       .eq("id", auth.user.id)
       .maybeSingle();
+    // A failed profile read drops the event like a failed insert does; say so the same way (review 2026-12-14).
+    if (profileErr) console.error("[coach] event not saved: profile read failed", { kind, subject: opts.subject, code: profileErr.code, message: profileErr.message });
     if (!profile?.company_id) return;
     const { error } = await supabase.from("events").insert({
       company_id: profile.company_id,
