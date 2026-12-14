@@ -279,13 +279,16 @@ export async function getTodaysMetrics(
   const sb = db ?? (await createClient());
 
   // The rep's local "today" = their latest knock's local_date (device-tz, already captured), UTC-today fallback.
-  const { data: latest } = await sb
+  const { data: latest, error: latestErr } = await sb
     .from("door_knocks")
     .select("local_date")
     .eq("rep_id", repId)
     .order("local_date", { ascending: false })
     .limit(1)
     .maybeSingle();
+  // A failed read is not "no knocks yet" (review 2026-12-14): the UTC fallback moved the rep's "today" window, so an
+  // evening rep behind UTC saw an empty today. The fallback stays for a rep with no knocks at all.
+  if (latestErr) throw new Error(`[doorlog] latest knock read failed: ${latestErr.message}`);
   const todayIso = (latest?.local_date as string | undefined) ?? new Date().toISOString().slice(0, 10);
   const custom = typeof period === "object";
   const since = custom ? period.from : periodStartLocal(period, todayIso); // inclusive lower bound, or null (all_time)

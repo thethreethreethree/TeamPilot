@@ -544,12 +544,15 @@ export async function addTaskStep(args: {
   // `if (error) return null` swallowed, so the step vanished with no error surfaced (audit 2026-08-19). Retry on
   // the collision: the loser re-reads the now-committed max and takes the next slot. Any OTHER error gives up.
   for (let attempt = 0; attempt < 4; attempt++) {
-    const { data: existing } = await supabase
+    const { data: existing, error: existingErr } = await supabase
       .from("task_steps")
       .select("step_order")
       .eq("task_id", args.taskId)
       .order("step_order", { ascending: false })
       .limit(1);
+    // A failed read is not "no steps yet" (review 2026-12-14): it aimed the insert at slot 0 and spent the retries
+    // colliding. The caller surfaces null as a failed add.
+    if (existingErr) return null;
     const nextOrder = ((existing?.[0]?.step_order as number) ?? -1) + 1;
     const { data, error } = await supabase
       .from("task_steps")
