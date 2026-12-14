@@ -71,6 +71,9 @@ export default function StatementsPage() {
   useEffect(() => {
     setLoading(true);
     setLoadError(false);
+    // Clicking "This month" then "This year" starts two reads; the one for the period no longer selected is dropped,
+    // so the figures always match the period shown (review 2026-12-14).
+    let live = true;
     void (async () => {
       try {
         const qs = new URLSearchParams();
@@ -79,6 +82,7 @@ export default function StatementsPage() {
         const res = await fetch(`/api/finance/statements?${qs.toString()}`);
         if (!res.ok) throw new Error(`statements ${res.status}`);
         const r = await res.json();
+        if (!live) return;
         if (r.error) throw new Error(r.error);
         setCfFailed(false);
         fetch(`/api/finance/statements/cash-flow`)
@@ -96,6 +100,7 @@ export default function StatementsPage() {
         if (prior.from && prior.to) {
           const pqs = new URLSearchParams({ from: prior.from, to: prior.to });
           const pr = await getJson(`/api/finance/statements?${pqs.toString()}`).catch(() => null);
+          if (!live) return;
           setSPrior(pr?.statements ?? null);
           setPriorFailed(!pr);
         } else {
@@ -103,13 +108,17 @@ export default function StatementsPage() {
           setPriorFailed(false);
         }
       } catch {
+        if (!live) return;
         // A load failure must not masquerade as an empty ledger.
         setLoadError(true);
         setS(null);
       } finally {
-        setLoading(false);
+        if (live) setLoading(false);
       }
     })();
+    return () => {
+      live = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from, to, reloadKey]);
 

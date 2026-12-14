@@ -77,3 +77,37 @@ describe("Statements — side reads say when they fail", () => {
     await waitFor(() => expect(screen.getByText(/No posted transactions/i)).toBeTruthy());
   });
 });
+
+describe("Statements — the figures match the period selected last", () => {
+  it("'This month' answers after 'This year': the year's figures stay", async () => {
+    const y = new Date().getFullYear();
+    const mo = String(new Date().getMonth() + 1).padStart(2, "0");
+    let releaseMonth: () => void = () => {};
+    const monthGate = new Promise<void>((r) => (releaseMonth = r));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const ok = (b: unknown) => ({ ok: true, status: 200, json: async () => b });
+        if (url.includes("cash-flow")) return { ok: false, status: 500, json: async () => ({ error: "x" }) };
+        if (url.includes("/api/finance/statements")) {
+          // The year is told apart by its end date: in January the month and the year share a start date.
+          if (url.includes(`from=${y}-01-01`) && url.includes(`to=${y}-12-31`)) return ok({ statements: stmts(77777) });
+          if (url.includes(`from=${y}-${mo}-01`)) {
+            await monthGate;
+            return ok({ statements: stmts(11111) });
+          }
+          return ok({ statements: stmts(5) });
+        }
+        return ok({});
+      }),
+    );
+    render(<StatementsPage />);
+    fireEvent.click(await screen.findByText("This month"));
+    fireEvent.click(screen.getByText("This year"));
+    await waitFor(() => expect(screen.getAllByText(/77,777/).length).toBeGreaterThan(0));
+    releaseMonth();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.getAllByText(/77,777/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/11,111/)).toBeNull();
+  });
+});

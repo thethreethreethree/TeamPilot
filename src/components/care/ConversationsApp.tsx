@@ -4668,7 +4668,7 @@ function FormulateCarePanel({
  *   - Ask me anything about this draft… — free-form input
  *   - Turn bubbles for the multi-turn conversation
  */
-function AskCoachCarePanel({
+export function AskCoachCarePanel({
   conversationId,
   draft,
   onAcceptRevision,
@@ -4723,6 +4723,10 @@ function AskCoachCarePanel({
       return;
     }
     setLoading(true);
+    // A grade for a draft the agent has since edited must not land over the newer one (review 2026-12-14): the LLM
+    // call takes seconds, so typing on after the 650ms pause started a second grade, and whichever answered last won.
+    let live = true;
+    const ctrl = new AbortController();
     // Debounce: grade only after typing settles, so editing the draft in the composer (the drawer
     // leaves it visible) doesn't fire an LLM grading call on every keystroke — Coach v5 is expensive.
     // Grades ~650ms after the last change.
@@ -4735,14 +4739,17 @@ function AskCoachCarePanel({
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ draft, mode: "ask" }),
+            signal: ctrl.signal,
           }
         );
+        if (!live) return;
         if (!res.ok) {
           const body = await res.json().catch(() => null);
           setError(body?.error ?? `Coach unavailable (HTTP ${res.status})`);
           return;
         }
         const data = await res.json();
+        if (!live) return;
         if (data.suppressed) {
           setError("Coach is in control window — guidance suppressed.");
           return;
@@ -4754,13 +4761,17 @@ function AskCoachCarePanel({
         setResponse(data.response as CoachResponse);
         setStarters(data.response.conversationStarters ?? []);
       } catch {
-        setError("Couldn't reach the server.");
+        if (live) setError("Couldn't reach the server.");
       } finally {
-        setLoading(false);
+        if (live) setLoading(false);
       }
       })();
     }, 650);
-    return () => clearTimeout(debounce);
+    return () => {
+      live = false;
+      ctrl.abort();
+      clearTimeout(debounce);
+    };
   }, [conversationId, draft]);
 
   async function askFollowUp(question: string) {
