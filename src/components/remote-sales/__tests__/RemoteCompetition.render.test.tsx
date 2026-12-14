@@ -94,3 +94,23 @@ describe("Competition", () => {
     expect(await screen.findByRole("button", { name: "Cancel" })).toBeTruthy();
   });
 });
+
+describe("Competition — the new form pre-fills the viewer's own day", () => {
+  it("a New York manager at 9pm on Dec 14 gets Dec 14 to Dec 21, not the UTC date", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-15T02:00:00Z"));
+    try {
+      stub({ competitions: [], isManager: true, names: {}, people: [], meId: "me" });
+      render(<RemoteCompetition />);
+      fireEvent.click(await screen.findByRole("button", { name: "New competition" }));
+      const dates = document.querySelectorAll<HTMLInputElement>('input[type="date"]');
+      expect(dates[0]!.value).toBe("2026-12-14");
+      expect(dates[1]!.value).toBe("2026-12-21");
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+});
+

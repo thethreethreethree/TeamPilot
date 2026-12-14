@@ -174,12 +174,14 @@ function Card({ c, name, meId, now, canCancel, onCancel }: { c: Comp; name: (id:
 
 function NewCompetition({ people, onDone }: { people: Array<{ id: string; name: string }>; onDone: (made: boolean) => void }) {
   const today = new Date();
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  // Local YYYY-MM-DD (en-CA), not toISOString(): submit reads these as LOCAL days, and the UTC date pre-filled
+  // tomorrow for a US evening and yesterday for an Asian morning (2026-12-15).
+  const iso = (d: Date) => d.toLocaleDateString("en-CA");
   const [title, setTitle] = useState("");
   const [measure, setMeasure] = useState<CompetitionMeasure>("points");
   const [prize, setPrize] = useState("");
   const [start, setStart] = useState(iso(today));
-  const [end, setEnd] = useState(iso(new Date(today.getTime() + 7 * 86_400_000)));
+  const [end, setEnd] = useState(iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7)));
   const [aName, setAName] = useState("Team A");
   const [bName, setBName] = useState("Team B");
   const [sides, setSides] = useState<Record<string, "a" | "b" | "">>({});
