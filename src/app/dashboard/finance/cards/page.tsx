@@ -77,7 +77,7 @@ export default function CardsPage() {
     setLabel("");
     setLast4("");
     toast.success("Card registered");
-    load();
+    void load().catch(() => setLoadFailed(true));
   }
 
   async function importStatement(cardId: string, file: File) {
@@ -99,7 +99,7 @@ export default function CardsPage() {
       if (j.duplicates) bits.push(`${j.duplicates} already on file`);
       if (j.skipped) bits.push(`${j.skipped} unreadable`);
       toast.success("Statement imported", bits.join(" · "));
-      load();
+      void load().catch(() => setLoadFailed(true));
     } finally {
       setBusy(null);
     }
@@ -118,7 +118,7 @@ export default function CardsPage() {
       } else {
         toast.success(`${j.matched} charge${j.matched === 1 ? "" : "s"} matched to claims`);
       }
-      load();
+      void load().catch(() => setLoadFailed(true));
     } finally {
       setBusy(null);
     }

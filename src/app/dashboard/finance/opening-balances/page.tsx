@@ -120,7 +120,7 @@ export default function OpeningBalancesPage() {
       if (!res.ok) return toast.error(j.error ?? "Could not stage the import.");
       setRaw("");
       toast.success("Trial balance staged", "Review it below, then post it to the ledger.");
-      load();
+      void load().catch(() => setLoadFailed(true));
     } finally {
       setBusy(false);
     }
@@ -138,7 +138,7 @@ export default function OpeningBalancesPage() {
       const j = res.j;
       if (!res.ok) return toast.error(j.error ?? "Could not post opening balances.");
       toast.success("Opening balances posted", "Your books now start where the old ones ended.");
-      load();
+      void load().catch(() => setLoadFailed(true));
     } finally {
       setBusy(false);
     }

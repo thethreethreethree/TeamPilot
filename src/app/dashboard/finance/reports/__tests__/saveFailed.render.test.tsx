@@ -82,3 +82,19 @@ describe("Finance reports — a double-click saves once", () => {
   });
 });
 
+
+describe("Finance reports — a refresh after a save that fails is said (review 2026-12-15)", () => {
+  it("the save lands but the list can't be re-read: the page says it couldn't load instead of keeping the old list", async () => {
+    let gets = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method === "POST") return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        if (++gets > 1) throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify({ reports: [] }), { status: 200 });
+      }),
+    );
+    await clickSave();
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn.t load/);
+  });
+});

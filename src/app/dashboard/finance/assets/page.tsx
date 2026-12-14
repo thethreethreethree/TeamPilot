@@ -122,7 +122,7 @@ export default function AssetsPage() {
     setSalvage("");
     setLife("");
     toast.success("Asset registered");
-    load();
+    void load().catch(() => setLoadFailed(true));
   }
 
   async function act(id: string, action: "depreciate" | "dispose", proceeds?: number) {
@@ -151,7 +151,7 @@ export default function AssetsPage() {
           ? "Dr Depreciation Expense / Cr Accumulated Depreciation. Running it again for the same month posts nothing."
           : "Cost and accumulated depreciation removed; gain or loss booked.",
       );
-      load();
+      void load().catch(() => setLoadFailed(true));
     } finally {
       setBusy(null);
     }

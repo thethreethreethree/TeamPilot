@@ -91,7 +91,7 @@ export default function InventoryPage() {
       // The database's message is the useful one — it names the quantity actually on hand.
       if (!res.ok) return toast.error(j.error ?? "That didn't work.");
       toast.success(ok);
-      load();
+      void load().catch(() => setLoadFailed(true));
     } finally {
       setBusy(false);
     }

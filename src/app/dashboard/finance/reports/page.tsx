@@ -125,7 +125,7 @@ export default function ReportsPage() {
     if (!res.ok) return toast.error(j.error ?? "Could not save the report.");
     setName("");
     toast.success("Report saved", "It stays up to date — the period is worked out each time you open it.");
-    load();
+    void load().catch(() => setLoadFailed(true));
   }
 
   async function remove(id: string) {
@@ -140,7 +140,7 @@ export default function ReportsPage() {
       setActive(null);
       setRows(null);
     }
-    load();
+    void load().catch(() => setLoadFailed(true));
   }
 
   function exportCsv() {

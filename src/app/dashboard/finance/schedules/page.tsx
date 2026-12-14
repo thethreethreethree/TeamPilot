@@ -85,7 +85,7 @@ export default function SchedulesPage() {
       } else {
         toast.success("Schedule cancelled");
       }
-      load();
+      void load().catch(() => setLoadFailed(true));
     } finally {
       setBusy(null);
     }

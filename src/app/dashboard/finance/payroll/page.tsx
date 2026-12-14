@@ -130,7 +130,7 @@ export default function PayrollPage() {
     setWh("");
     setEtax("");
     toast.success("Payroll run recorded", "Post it to put it in the ledger.");
-    load();
+    void load().catch(() => setLoadFailed(true));
   }
 
   async function post(id: string) {
@@ -147,7 +147,7 @@ export default function PayrollPage() {
       // accountant needs. Don't replace it with something generic.
       if (!res.ok) return toast.error(j.error ?? "Could not post payroll.");
       toast.success("Payroll posted", "Salary + employer cost expensed; net pay and taxes now show as owed.");
-      load();
+      void load().catch(() => setLoadFailed(true));
     } finally {
       setBusy(null);
     }

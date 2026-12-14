@@ -91,7 +91,7 @@ export default function CollectionsPage() {
       const j = res.j;
       if (!res.ok) return toast.error(j.error ?? "Could not record the action.");
       toast.success("Chase recorded", "This is a permanent record — it cannot be edited or deleted.");
-      load();
+      void load().catch(() => setLoadFailed(true));
     } finally {
       setBusy(null);
     }
@@ -150,7 +150,7 @@ export default function CollectionsPage() {
                   onClick={async () => {
                     const res = await sendJson(`/api/finance/ar/dunning?id=${p.id}`, { method: "DELETE" });
                     if (!res.ok) return toast.error("Could not remove that step.");
-                    load();
+                    void load().catch(() => setLoadFailed(true));
                   }}
                   className="text-xs text-neutral-400 hover:text-red-600"
                 >
@@ -190,7 +190,7 @@ export default function CollectionsPage() {
                 if (!res.ok) return toast.error(j.error ?? "Could not add that step.");
                 setPLabel("");
                 toast.success("Step added", "Invoices past this point are now flagged for a chase.");
-                load();
+                void load().catch(() => setLoadFailed(true));
               })} disabled={latch.busy}
               className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
             >
