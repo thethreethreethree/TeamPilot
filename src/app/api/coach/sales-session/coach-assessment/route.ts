@@ -63,6 +63,8 @@ async function resolve(req: NextRequest) {
     ok: true as const,
     companyId: (profile?.company_id as string | null) ?? null,
     isManager,
+    /** The caller's own client (Bearer from the app, cookie on the web), for reads that RLS scopes. */
+    sb,
   };
 }
 
@@ -189,7 +191,9 @@ export async function GET(req: NextRequest) {
             .order("created_at", { ascending: false })
             .limit(DISSECT_CONTENT_N),
           // Best-effort — door metrics must never blank the coaching page (null on any error, never a false 0).
-          getAllTimeKpi(a.id).catch(() => null),
+          // Through the caller's client: the app reads over Bearer, and the default cookie client is anonymous
+          // there, so RLS returned no rows and every rep showed 0 doors (review 2026-12-14).
+          getAllTimeKpi(a.id, ctx.sb).catch(() => null),
           // Best-effort — practice growth must never blank the coaching page. company_id-pinned as well as
           // actor-pinned (defense-in-depth: symmetric with the write's tenant tag; keeps the read correct if a rep
           // ever spans companies — INV15-style tenant scoping on the read).

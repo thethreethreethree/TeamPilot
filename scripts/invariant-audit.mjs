@@ -1106,6 +1106,24 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14p (2026-12-14) — a route that resolves the caller's own client passes it to the session reads. The
+// session PATCH authenticated an app caller over Bearer, then read the session through the default cookie client,
+// which is anonymous for the app: 404, and the app's outbox dropped the rename as refused. GET had been fixed alone.
+const SESSION_READ_NO_CLIENT = /\b(getSession|getSessionTranscript|getAllTimeKpi|getKpiForDay)\(\s*[\w.]+\s*\)/g;
+for (const f of FILES) {
+  if (!/^src\/app\/api\/.*route\.ts$/.test(f.path) || !f.sql.includes("callerScopedDb(")) continue;
+  for (const m of f.sql.matchAll(SESSION_READ_NO_CLIENT)) {
+    const line = f.sql.slice(0, m.index).split("\n").length;
+    const text = f.sql.split("\n")[line - 1];
+    if (/^\s*(\*|\/\/)/.test(text)) continue; // a comment naming the old shape
+    findings.push({
+      rule: "A session read without the caller's client in a route that has one",
+      file: `${f.path}:${line}`,
+      why: "The default cookie client is anonymous for an app (Bearer) caller, so the read finds nothing. Pass the scoped client.",
+    });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a

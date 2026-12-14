@@ -111,7 +111,9 @@ export async function PATCH(
   }
   // RLS-scoped read gates access: a user can only see sessions in their
   // own company, so a successful getSession authorizes the transition.
-  const existing = await getSession(id);
+  // Through the CALLER's client, as GET above: the app renames over Bearer, and the default cookie client read
+  // anonymously, found nothing and answered 404, which the outbox treats as a refused rename (review 2026-12-14).
+  const existing = await getSession(id, supabase);
   if (!existing) {
     return NextResponse.json(
       { error: "Session not found or not accessible." },
