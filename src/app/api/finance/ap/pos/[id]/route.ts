@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * POST /api/finance/ap/pos/[id] — advance a purchase order:
@@ -33,7 +34,7 @@ export async function POST(
     const { error } = await sb.rpc("fin_approve_po", { p_po_id: id });
     if (error) {
       console.error("[ap/pos/approve] failed:", error.message);
-      return NextResponse.json({ error: error.message }, { status: 400 });
+      return finDbError(error, 400, "finance/ap/pos/[id]");
     }
     return NextResponse.json({ ok: true });
   }
@@ -49,7 +50,7 @@ export async function POST(
   });
   if (error) {
     console.error("[ap/pos/convert] failed:", error.message);
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return finDbError(error, 400, "finance/ap/pos/[id]");
   }
   return NextResponse.json({ ok: true, billId: data });
 }

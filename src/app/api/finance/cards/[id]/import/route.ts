@@ -5,6 +5,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { parseCsv } from "@/lib/finance/bankCsv";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * POST /api/finance/cards/[id]/import — import a corporate-card statement (CSV).
@@ -78,7 +79,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     .upsert(payload, { onConflict: "card_id,external_id", ignoreDuplicates: true })
     .select("id");
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) return finDbError(error, 403, "finance/cards/[id]/import");
 
   const imported = data?.length ?? 0;
   return NextResponse.json({

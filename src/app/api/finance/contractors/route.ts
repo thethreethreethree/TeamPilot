@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Contractor / 1099 reporting (0170).
@@ -81,6 +82,6 @@ export async function POST(req: NextRequest) {
 
   const { error } = await sb.from("fin_vendors").update(patch).eq("id", b.vendorId);
   // RLS decides who may write a vendor; its refusal is the authoritative one.
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) return finDbError(error, 403, "finance/contractors");
   return NextResponse.json({ ok: true });
 }

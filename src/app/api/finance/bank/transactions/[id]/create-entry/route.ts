@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * POST /api/finance/bank/transactions/[id]/create-entry
@@ -56,7 +57,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     // Surface the database's own message. It names the real obstacle — "no OPEN period covers that date",
     // "the other side cannot be the bank's own cash account" — and replacing it with generic wording would
     // throw away the only fact the clerk needs to act on.
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return finDbError(error, 400, "finance/bank/transactions/[id]/create-entry");
   }
 
   // The entry id: the bank line is now explained BY the entry it created, and that entry is traceable

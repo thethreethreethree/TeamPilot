@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * POST /api/finance/cards/[id]/automatch — reconcile imported card charges against expense claims.
@@ -31,7 +32,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   // re-implement authorization here — a second, weaker copy of an authz rule is how the two drift apart.
   const { data, error } = await sb.rpc("fin_auto_match_card", { p_card_id: cardId });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) return finDbError(error, 400, "finance/cards/[id]/automatch");
 
   return NextResponse.json({ matched: data ?? 0 });
 }

@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /** GET/POST /api/finance/budgets — list budgets / create a budget (enter-level). */
 export async function GET() {
@@ -71,6 +72,6 @@ export async function PATCH(req: NextRequest) {
     .from("fin_settings")
     .update({ variance_alert_pct: b.varianceAlertPct })
     .not("company_id", "is", null);   // RLS scopes this to the caller's own company row.
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) return finDbError(error, 403, "finance/budgets");
   return NextResponse.json({ ok: true });
 }

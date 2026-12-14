@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Scheduled report delivery (0172).
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
       .select("id")
       .single();
     // RLS refuses if the recipient is not a member with finance access. Its message is the true one.
-    if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+    if (error) return finDbError(error, 403, "finance/reports/schedules");
     return NextResponse.json({ id: data.id });
   }
 
@@ -94,11 +95,11 @@ export async function POST(req: NextRequest) {
       .from("fin_report_schedules")
       .update({ is_active: b.active })
       .eq("id", b.id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+    if (error) return finDbError(error, 403, "finance/reports/schedules");
     return NextResponse.json({ ok: true });
   }
 
   const { error } = await sb.from("fin_report_schedules").delete().eq("id", b.id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) return finDbError(error, 403, "finance/reports/schedules");
   return NextResponse.json({ ok: true });
 }

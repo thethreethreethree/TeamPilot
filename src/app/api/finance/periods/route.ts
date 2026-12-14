@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * GET  /api/finance/periods — list fiscal periods (RLS: finance view).
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest) {
   if (error) {
     // overlap / bad dates / duplicate name / no permission all surface here (finance-admin facing).
     console.error("[finance/periods] create failed:", error.message);
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return finDbError(error, 400, "finance/periods");
   }
   return NextResponse.json({ id: data.id });
 }

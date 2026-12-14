@@ -66,7 +66,13 @@ export async function POST(req: NextRequest) {
     p_full_name: typeof fullName === "string" ? fullName : null,
   });
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 422 });
+    // accept_invitation's own refusals (raise exception → P0001: not found, expired, wrong email, only admin) and the
+    // keep-an-admin rule (0533, P0410) are written for the person. Anything else is a database failure whose text is
+    // not for a visitor (review 2026-12-14): logged, and a plain retry message.
+    if (error.code === "P0001") return NextResponse.json({ error: error.message }, { status: 422 });
+    if (error.code === "P0410") return NextResponse.json({ error: error.message }, { status: 409 });
+    console.error(`[team/accept] accept failed: ${error.message}`);
+    return NextResponse.json({ error: "Couldn't accept the invitation just now. Try again." }, { status: 500 });
   }
   return NextResponse.json({ companyId: data });
 }

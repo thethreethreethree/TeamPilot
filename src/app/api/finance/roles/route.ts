@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Finance roles + APPROVAL LIMITS (migration 0157).
@@ -87,7 +88,7 @@ export async function POST(req: NextRequest) {
 
   // RLS refusal must be visible. A silent ok here would tell a controller the limit is live when nothing
   // was written — and the approver would keep approving without a ceiling.
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) return finDbError(error, 403, "finance/roles");
   if (!data) {
     return NextResponse.json(
       { error: "Not saved — only a controller or CFO may grant finance roles or set approval limits." },

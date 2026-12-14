@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * POST /api/finance/close-year — { fiscalYear, action: "close" | "reopen" }.
@@ -32,6 +33,6 @@ export async function POST(req: NextRequest) {
 
   const fn = body.action === "close" ? "fin_close_year" : "fin_reopen_year";
   const { data, error } = await sb.rpc(fn, { p_fiscal_year: body.fiscalYear });
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) return finDbError(error, 400, "finance/close-year");
   return NextResponse.json({ entryId: data });
 }

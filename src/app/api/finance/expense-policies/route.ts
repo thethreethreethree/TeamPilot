@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Expense policy configuration (migration 0162).
@@ -94,7 +95,7 @@ export async function POST(req: NextRequest) {
 
   // RLS denial must be VISIBLE. Returning ok on a blocked write is the false-ok class: the controller
   // would believe the cap is live when nothing was written.
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) return finDbError(error, 403, "finance/expense-policies");
   if (!data) {
     return NextResponse.json(
       { error: "Policy not saved — only a controller or CFO may set expense policy." },

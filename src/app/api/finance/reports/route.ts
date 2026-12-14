@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Custom report builder (0171).
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
     const { data, error } = await sb.rpc("fin_run_report", { p_id: runId });
     // The function RAISES for another tenant's report rather than returning empty — an empty result would
     // read as "this report has no data", which is a very different (and reassuring) claim.
-    if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+    if (error) return finDbError(error, 403, "finance/reports");
     return NextResponse.json({ rows: data ?? [] });
   }
 
@@ -77,7 +78,7 @@ export async function POST(req: NextRequest) {
     // RLS decides who may delete (the author, or a controller). We do not re-implement that here — a
     // second, weaker copy of an authz rule is how the two drift apart.
     const { error } = await sb.from("fin_report_definitions").delete().eq("id", b.id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+    if (error) return finDbError(error, 403, "finance/reports");
     return NextResponse.json({ ok: true });
   }
 
@@ -92,6 +93,6 @@ export async function POST(req: NextRequest) {
     })
     .select("id")
     .single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) return finDbError(error, 403, "finance/reports");
   return NextResponse.json({ id: data.id });
 }

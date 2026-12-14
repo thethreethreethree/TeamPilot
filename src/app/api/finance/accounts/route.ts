@@ -3,6 +3,7 @@ import { z } from "zod";
 import { readBody } from "@/lib/api/validate";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * GET /api/finance/accounts — the company's Chart of Accounts (RLS: finance view access). Used by
@@ -67,6 +68,6 @@ export async function PATCH(req: NextRequest) {
     .from("fin_accounts")
     .update({ cost_type: b.costType })
     .eq("id", b.accountId);
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) return finDbError(error, 403, "finance/accounts");
   return NextResponse.json({ ok: true });
 }

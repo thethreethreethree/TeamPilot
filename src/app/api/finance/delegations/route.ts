@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Approval delegation (migration 0168).
@@ -81,7 +82,7 @@ export async function POST(req: NextRequest) {
       p_ends: b.endsOn,
       p_reason: b.reason ?? null,
     });
-    if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+    if (error) return finDbError(error, 403, "finance/delegations");
     return NextResponse.json({ id: data });
   }
 
@@ -89,6 +90,6 @@ export async function POST(req: NextRequest) {
   // would let someone silently EXTEND a delegation's window — quietly restoring authority that was meant
   // to have lapsed, with an audit trail showing nothing happened.
   const { error } = await sb.rpc("fin_revoke_delegation", { p_id: b.id });
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) return finDbError(error, 403, "finance/delegations");
   return NextResponse.json({ ok: true });
 }

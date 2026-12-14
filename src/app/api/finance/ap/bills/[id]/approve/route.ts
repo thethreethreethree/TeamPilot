@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * POST /api/finance/ap/bills/[id]/approve — approve a draft bill, posting its GL entry via the
@@ -21,7 +22,7 @@ export async function POST(
     // The RPC raises friendly, specific messages (not authorized / no open period / no lines / not
     // draft) — safe to surface to a finance user. Also log server-side.
     console.error("[ap/bills/approve] failed:", error.message);
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return finDbError(error, 400, "finance/ap/bills/[id]/approve");
   }
   return NextResponse.json({ ok: true, entryId: data });
 }

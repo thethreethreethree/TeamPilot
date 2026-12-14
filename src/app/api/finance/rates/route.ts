@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Mileage + per-diem rate configuration (migration 0161).
@@ -185,7 +186,7 @@ export async function POST(req: NextRequest) {
     .select("id")
     .maybeSingle();
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) return finDbError(error, 403, "finance/rates");
   if (!data) {
     return NextResponse.json(
       { error: "Rate not saved — only a controller or CFO may set rates." },

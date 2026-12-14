@@ -72,7 +72,7 @@ describe("POST /api/pilot/redeem", () => {
   });
 
   it("surfaces the RPC's human-readable error as 422 (e.g. already used)", async () => {
-    rpc.mockResolvedValue({ data: null, error: { message: "This access code has already been used" } });
+    rpc.mockResolvedValue({ data: null, error: { code: "P0001", message: "This access code has already been used" } });
     const res = await redeem(req({ code: "X", companyName: "Acme" }));
     expect(res.status).toBe(422);
     expect((await res.json()).error).toBe("This access code has already been used");

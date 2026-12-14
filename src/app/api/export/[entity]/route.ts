@@ -102,7 +102,7 @@ export async function GET(
   const rows = data ?? [];
 
   const stamp = new Date().toISOString().slice(0, 10);
-  const filename = `execos-${entity}-${stamp}.${format}`;
+  const filename = `elostate-${entity}-${stamp}.${format}`; // the product name a customer sees (was the old "execos")
 
   if (format === "json") {
     const body = JSON.stringify(

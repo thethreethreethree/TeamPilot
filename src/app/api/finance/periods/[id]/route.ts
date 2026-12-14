@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * POST /api/finance/periods/[id] — { action: "close" | "reopen" | "lock" } via the 0117 RPCs
@@ -28,7 +29,7 @@ export async function POST(
   const { error } = await sb.rpc(rpc, { p_period_id: id });
   if (error) {
     console.error(`[finance/periods/${body.action}] failed:`, error.message);
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return finDbError(error, 400, "finance/periods/[id]");
   }
   return NextResponse.json({ ok: true });
 }

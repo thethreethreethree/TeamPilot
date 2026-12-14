@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Dunning / collections (migration 0159).
@@ -99,7 +100,7 @@ export async function PUT(req: NextRequest) {
     label: b.label.trim(),
     channel: b.channel,
   });
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) return finDbError(error, 403, "finance/ar/dunning");
   return NextResponse.json({ ok: true });
 }
 
@@ -109,7 +110,7 @@ export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "Missing id." }, { status: 400 });
   const { error } = await sb.from("fin_dunning_policies").delete().eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) return finDbError(error, 403, "finance/ar/dunning");
   return NextResponse.json({ ok: true });
 }
 
@@ -132,6 +133,6 @@ export async function POST(req: NextRequest) {
     p_note: b.note ?? null,
   });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) return finDbError(error, 400, "finance/ar/dunning");
   return NextResponse.json({ id: data });
 }

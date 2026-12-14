@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Opening balances (0169) — carrying the old books in.
@@ -109,6 +110,6 @@ export async function POST(req: NextRequest) {
     p_batch: b.batchId,
     p_period: b.periodId,
   });
-  if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+  if (error) return finDbError(error, 403, "finance/opening-balances");
   return NextResponse.json({ entryId: data });
 }

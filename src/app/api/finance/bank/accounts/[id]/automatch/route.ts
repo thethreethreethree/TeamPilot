@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * POST /api/finance/bank/accounts/[id]/automatch — auto-match unmatched bank lines to posted GL cash
@@ -13,6 +14,6 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: strin
   const { data: auth } = await sb.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const { data, error } = await sb.rpc("fin_auto_match_bank", { p_bank_account_id: id });
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) return finDbError(error, 400, "finance/bank/accounts/[id]/automatch");
   return NextResponse.json({ matched: data });
 }

@@ -41,12 +41,23 @@ describe("POST /api/team/accept", () => {
   it("422 surfacing the RPC's message (email-binding / already-accepted)", async () => {
     mock(
       fakeSb({
-        rpcErr: { message: "This invitation was sent to alice@work.com. Sign in with that email address to accept it." },
+        rpcErr: { code: "P0001", message: "This invitation was sent to alice@work.com. Sign in with that email address to accept it." },
       })
     );
     const res = await POST(req({ code: "INV123" }));
     expect(res.status).toBe(422);
     expect((await res.json()).error).toMatch(/sent to alice@work\.com/i);
+  });
+
+  it("the keep-an-admin rule answers 409 with its message; any other database failure is a plain 500 (review 2026-12-14)", async () => {
+    mock(fakeSb({ rpcErr: { code: "P0410", message: "A company with members must keep an active admin." } }));
+    expect((await POST(req({ code: "INV123" }))).status).toBe(409);
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mock(fakeSb({ rpcErr: { code: "40001", message: "could not serialize access due to concurrent update on team_invitations" } }));
+    const res = await POST(req({ code: "INV123" }));
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).not.toMatch(/team_invitations|serialize/);
+    errSpy.mockRestore();
   });
 
   it("200 returning the joined companyId on success", async () => {

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * POST /api/finance/ar/invoices/[id]/receipt — record a payment against a sent invoice via
@@ -36,7 +37,7 @@ export async function POST(
   });
   if (error) {
     console.error("[ar/invoices/receipt] failed:", error.message);
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return finDbError(error, 400, "finance/ar/invoices/[id]/receipt");
   }
   return NextResponse.json({ ok: true, entryId: data });
 }

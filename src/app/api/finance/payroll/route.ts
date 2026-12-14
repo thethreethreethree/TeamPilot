@@ -5,6 +5,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Payroll runs (migration 0167) — record what a provider computed, post it to the ledger.
@@ -134,6 +135,6 @@ export async function POST(req: NextRequest) {
   // The RPC's message is the useful one. If the identity is violated it names the three figures — which
   // is exactly what an accountant staring at a payroll run needs. A generic "couldn't post" would be a
   // failure of the feature, not of the user.
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) return finDbError(error, 400, "finance/payroll");
   return NextResponse.json({ entryId: data });
 }

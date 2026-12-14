@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * POST /api/finance/ar/invoices/[id]/issue — issue a draft invoice, posting Dr AR / Cr Revenue via
@@ -18,7 +19,7 @@ export async function POST(
   const { data, error } = await sb.rpc("fin_issue_invoice", { p_invoice_id: id });
   if (error) {
     console.error("[ar/invoices/issue] failed:", error.message);
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return finDbError(error, 400, "finance/ar/invoices/[id]/issue");
   }
   return NextResponse.json({ ok: true, entryId: data });
 }

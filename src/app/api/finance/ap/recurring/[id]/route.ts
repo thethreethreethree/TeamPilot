@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * POST /api/finance/ap/recurring/[id] —
@@ -30,14 +31,14 @@ export async function POST(
       .from("fin_recurring_bills")
       .update({ is_active: body.active ?? true })
       .eq("id", id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return finDbError(error, 400, "finance/ap/recurring/[id]");
     return NextResponse.json({ ok: true });
   }
 
   const { data, error } = await sb.rpc("fin_generate_recurring_bill", { p_template_id: id });
   if (error) {
     console.error("[ap/recurring/generate] failed:", error.message);
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return finDbError(error, 400, "finance/ap/recurring/[id]");
   }
   return NextResponse.json({ ok: true, billId: data });
 }

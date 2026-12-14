@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Payment scheduling (migration 0158).
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
     });
     // The RPC raises on over-scheduling (paid + already-scheduled + this > bill total). Surface that
     // message: it tells the clerk exactly how much room is actually left, which is the useful fact.
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return finDbError(error, 400, "finance/ap/schedules");
     return NextResponse.json({ id: data });
   }
 
@@ -88,12 +89,12 @@ export async function POST(req: NextRequest) {
     const { data, error } = await sb.rpc("fin_execute_payment_schedule", {
       p_schedule_id: b.scheduleId,
     });
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return finDbError(error, 400, "finance/ap/schedules");
     // Returns the payment id — the schedule is now traceable to the GL entry it produced.
     return NextResponse.json({ paymentId: data });
   }
 
   const { error } = await sb.rpc("fin_cancel_payment_schedule", { p_schedule_id: b.scheduleId });
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) return finDbError(error, 400, "finance/ap/schedules");
   return NextResponse.json({ ok: true });
 }

@@ -46,10 +46,19 @@ describe("POST /api/pilot/redeem", () => {
   });
 
   it("422 surfacing the RPC's friendly message (e.g. code already used)", async () => {
-    mock(fakeSb({ rpcErr: { message: "This access code has already been used" } }));
+    mock(fakeSb({ rpcErr: { code: "P0001", message: "This access code has already been used" } }));
     const res = await POST(req({ code: "ABC", companyName: "Acme" }));
     expect(res.status).toBe(422);
     expect((await res.json()).error).toMatch(/already been used/i);
+  });
+
+  it("a database failure is a plain 500 — its text never reaches the visitor (review 2026-12-14)", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mock(fakeSb({ rpcErr: { code: "57014", message: "canceling statement due to statement timeout on relation pilot_codes" } }));
+    const res = await POST(req({ code: "ABC", companyName: "Acme" }));
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).not.toMatch(/pilot_codes|statement/);
+    errSpy.mockRestore();
   });
 
   it("200 with { companyId, module, landing } on a successful redemption", async () => {

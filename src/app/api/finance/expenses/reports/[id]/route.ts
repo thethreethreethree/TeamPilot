@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * POST /api/finance/expenses/reports/[id] — advance a report:
@@ -37,7 +38,7 @@ export async function POST(
       .eq("id", id)
       .eq("status", "draft")
       .select("id");
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return finDbError(error, 400, "finance/expenses/reports/[id]");
     if (!data || data.length === 0) {
       return NextResponse.json(
         { error: "Couldn't submit — it isn't your draft, or it's no longer a draft." },
@@ -55,7 +56,7 @@ export async function POST(
   const { data, error } = await sb.rpc(rpc, args);
   if (error) {
     console.error(`[expenses/${body.action}] failed:`, error.message);
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return finDbError(error, 400, "finance/expenses/reports/[id]");
   }
   return NextResponse.json({ ok: true, entryId: data });
 }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * PATCH /api/finance/bank/transactions/[id] — reconcile one bank line.
@@ -30,13 +31,13 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       .eq("id", id)
       .eq("status", "unmatched") // don't un-match a reconciled line
       .select("id");
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return finDbError(error, 400, "finance/bank/transactions/[id]");
     if (!data || data.length === 0) return NextResponse.json({ error: "Couldn't ignore (already matched, or no permission)." }, { status: 400 });
     return NextResponse.json({ ok: true });
   }
 
   // match
   const { error } = await sb.rpc("fin_match_bank_txn", { p_txn_id: id, p_entry_id: body.entryId });
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) return finDbError(error, 400, "finance/bank/transactions/[id]");
   return NextResponse.json({ ok: true });
 }

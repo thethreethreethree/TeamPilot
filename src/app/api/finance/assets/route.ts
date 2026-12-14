@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Fixed assets (migration 0166).
@@ -108,7 +109,7 @@ export async function POST(req: NextRequest) {
       .select("id")
       .maybeSingle();
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+    if (error) return finDbError(error, 403, "finance/assets");
     if (!data) return NextResponse.json({ error: "Asset not saved." }, { status: 403 });
     return NextResponse.json({ id: data.id });
   }
@@ -121,7 +122,7 @@ export async function POST(req: NextRequest) {
     // The RPC's message is the useful one — "fully depreciated (net book value has reached its salvage
     // value)" tells the user the asset's life is over, which is a fact they need. A generic error would
     // read as a bug and send them looking for one.
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return finDbError(error, 400, "finance/assets");
     // Note: re-running an already-posted period returns the EXISTING entry id. That is not a failure —
     // it is the idempotency guarantee that makes a retried monthly job safe.
     return NextResponse.json({ entryId: data });
@@ -133,6 +134,6 @@ export async function POST(req: NextRequest) {
     p_period_id: b.periodId,
     p_cash_code: b.cashCode ?? "1000",
   });
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) return finDbError(error, 400, "finance/assets");
   return NextResponse.json({ entryId: data });
 }

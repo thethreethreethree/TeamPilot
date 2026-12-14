@@ -47,8 +47,11 @@ export async function POST(req: NextRequest) {
   });
   if (error) {
     // The RPC raises human-readable messages ("already been used", "Invalid access
-    // code", "already belongs to a company") — surface them; they're safe to show.
-    return NextResponse.json({ error: error.message }, { status: 422 });
+    // code", "already belongs to a company") as P0001 — surface them; they're safe to show. Anything else is a database
+    // failure whose text is not for a visitor (review 2026-12-14): logged, and a plain retry message.
+    if (error.code === "P0001") return NextResponse.json({ error: error.message }, { status: 422 });
+    console.error(`[pilot/redeem] redeem failed: ${error.message}`);
+    return NextResponse.json({ error: "Couldn't redeem the code just now. Try again." }, { status: 500 });
   }
 
   const result = (data ?? {}) as { company_id?: string; module?: string };

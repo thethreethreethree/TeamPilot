@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { finDbError } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Inventory & COGS (0180) — weighted average, perpetual (founder-confirmed).
@@ -111,7 +112,7 @@ export async function POST(req: NextRequest) {
       .insert({ sku: b.sku.trim(), name: b.name.trim() })
       .select("id")
       .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 403 });
+    if (error) return finDbError(error, 403, "finance/inventory");
     return NextResponse.json({ id: data.id });
   }
 
@@ -130,6 +131,6 @@ export async function POST(req: NextRequest) {
   const { data, error } = await sb.rpc(rpc, args);
   // The database's refusal is the true one — including "only 6 are on hand, you cannot sell 10". We do not
   // soften it, and we never fall back to posting the sale anyway.
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) return finDbError(error, 400, "finance/inventory");
   return NextResponse.json({ entryId: data });
 }
