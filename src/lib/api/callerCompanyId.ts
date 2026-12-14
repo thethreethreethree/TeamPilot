@@ -29,6 +29,9 @@ export async function callerCompanyId(
   const fromCookie = await getCurrentCompanyId();
   if (fromCookie) return fromCookie;
   // The caller's own profile row, read through the caller's own client, so RLS still decides.
-  const { data } = await db.from("profiles").select("company_id").eq("id", userId).maybeSingle();
+  // Review 2026-12-14: getCurrentCompanyId returns null for a REMOVED member too, so this fallback used to hand a removed
+  // member their company straight back. A removed profile has no company here, as everywhere else (0458).
+  const { data } = await db.from("profiles").select("company_id, status").eq("id", userId).maybeSingle();
+  if ((data?.status as string | null | undefined) === "removed") return undefined;
   return (data?.company_id as string | undefined) ?? undefined;
 }

@@ -20,14 +20,14 @@ import { callerCompanyId } from "../callerCompanyId";
 const mk = <T,>(fn: T) => fn as unknown as ReturnType<typeof vi.fn>;
 
 /** A client that answers one profiles row, recording what it was asked. */
-function db(companyId: string | null, spy?: { table?: string; id?: unknown }) {
+function db(companyId: string | null, spy?: { table?: string; id?: unknown }, status = "active") {
   const chain: Record<string, unknown> = {};
   chain.select = () => chain;
   chain.eq = (_col: string, val: unknown) => {
     if (spy) spy.id = val;
     return chain;
   };
-  chain.maybeSingle = async () => ({ data: companyId === null ? null : { company_id: companyId } });
+  chain.maybeSingle = async () => ({ data: companyId === null ? null : { company_id: companyId, status } });
   return {
     from: (t: string) => {
       if (spy) spy.table = t;
@@ -66,5 +66,9 @@ describe("callerCompanyId", () => {
     const spy: { table?: string; id?: unknown } = {};
     await callerCompanyId(db("co1", spy), "rep-b");
     expect(spy.id).toBe("rep-b");
+  });
+  it("a REMOVED member gets no company from the fallback (review 2026-12-14: the cookie helper's null for a removed member fell through to here)", async () => {
+    mk(getCurrentCompanyId).mockResolvedValue(null);
+    expect(await callerCompanyId(db("co1", undefined, "removed"), "u1")).toBeUndefined();
   });
 });
