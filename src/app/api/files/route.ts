@@ -428,6 +428,9 @@ export async function POST(req: NextRequest) {
       suggested_tags: tags,
       rule_trace: routeTrace,
       user_action: "pending",
+    }).then((r) => {
+      // Review 2026-12-14: an unchecked write vanished silently; best-effort, so log, do not fail.
+      if (r.error) console.error(`[files] classification suggestion not saved: ${r.error.message}`);
     });
   }
 

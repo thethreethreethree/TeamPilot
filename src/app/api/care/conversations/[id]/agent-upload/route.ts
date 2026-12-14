@@ -136,6 +136,9 @@ async function attachAgentFile(args: {
       suggested_tags: routed.tags,
       rule_trace: routed.ruleTrace,
       user_action: "pending",
+    }).then((r) => {
+      // Review 2026-12-14: an unchecked write vanished silently; best-effort, so log, do not fail.
+      if (r.error) console.error(`[care/agent-upload] classification suggestion not saved: ${r.error.message}`);
     });
   }
   const posted = await postAgentMessage({

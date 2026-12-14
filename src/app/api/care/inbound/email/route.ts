@@ -591,6 +591,9 @@ export async function runAiFirstResponder(args: {
         actor_type: "system",
         event_type: "ai_suppressed_automated",
         metadata: { reason: autoSender.reason },
+      }).then((r) => {
+        // Review 2026-12-14: an unchecked write vanished silently; best-effort, so log, do not fail.
+        if (r.error) console.error(`[care-inbound-email] timeline event not saved: ${r.error.message}`);
       });
       return;
     }
@@ -641,6 +644,9 @@ export async function runAiFirstResponder(args: {
           recent_ai_replies: recentAiReplies ?? 0,
           window_ms: AI_LOOP_WINDOW_MS,
         },
+      }).then((r) => {
+        // Review 2026-12-14: an unchecked write vanished silently; best-effort, so log, do not fail.
+        if (r.error) console.error(`[care-inbound-email] timeline event not saved: ${r.error.message}`);
       });
       return;
     }
@@ -680,6 +686,9 @@ export async function runAiFirstResponder(args: {
             window_ms: AI_SENDER_WINDOW_MS,
             customer_id: args.customerId,
           },
+        }).then((r) => {
+          // Review 2026-12-14: an unchecked write vanished silently; best-effort, so log, do not fail.
+          if (r.error) console.error(`[care-inbound-email] timeline event not saved: ${r.error.message}`);
         });
         return;
       }

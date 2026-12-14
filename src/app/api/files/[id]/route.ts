@@ -117,7 +117,11 @@ export async function PATCH(
           user_action: body.userAction,
           user_acted_at: new Date().toISOString(),
         })
-        .eq("id", pending.id);
+        .eq("id", pending.id)
+        .then((r) => {
+          // Review 2026-12-14: a failed write left the suggestion pending with no trace; logged.
+          if (r.error) console.error(`[files/[id]] suggestion action not saved: ${r.error.message}`);
+        });
       await emitAssetEvent({
         companyId: file.companyId,
         actor: auth.userId,

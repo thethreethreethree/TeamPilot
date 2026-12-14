@@ -1010,6 +1010,28 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14k (2026-12-14) — a bare awaited write takes its result. `await db.from(t).insert(...)` with nothing kept
+// drops the error (Supabase returns it, it does not throw), so an audit event, a timeline entry or a suggestion
+// vanished with no trace. Keep `error`, or chain `.then` that logs it, unless listed here with the reason.
+const BARE_WRITE_ALLOWLIST = new Map([
+  ["src/app/api/seed/route.ts", "dev-only fixture reset, refused in production (403)"],
+  ["src/lib/data/care.ts", "visitor presence heartbeat, ephemeral and documented best-effort; logging each ping would flood"],
+]);
+const BARE_WRITE_RE = /^[ \t]*await [\w.]+(?:\s*\.from\([^)]*\))?\s*\.(?:insert|update|upsert|delete)\(/gm;
+for (const f of FILES) {
+  if (!/^src\/.*\.tsx?$/.test(f.path) || f.path.includes("__tests__") || BARE_WRITE_ALLOWLIST.has(f.path)) continue;
+  for (const m of f.sql.matchAll(BARE_WRITE_RE)) {
+    const end = f.sql.indexOf(";", m.index);
+    const stmt = f.sql.slice(m.index, end === -1 ? undefined : end);
+    if (/\.then\(|\.from\(\w+\)\.(?:delete)\(item/.test(stmt) || !/\.from\(/.test(stmt)) continue;
+    findings.push({
+      rule: "A write whose result is dropped",
+      file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length}`,
+      why: "Supabase returns a write error rather than throwing, so a bare await loses it. Keep `error` or chain a logging .then.",
+    });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a

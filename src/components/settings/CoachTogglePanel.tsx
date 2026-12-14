@@ -124,6 +124,9 @@ export function CoachTogglePanel() {
         kind: next ? "coach.enabled" : "coach.disabled",
         subject: `company:${companyId}`,
         payload: { enabled: next, scope: "company", cycle_phase: cycle?.phase },
+      }).then((r) => {
+        // Review 2026-12-14: an unchecked write vanished silently; best-effort, so log, do not fail.
+        if (r.error) console.error(`[CoachTogglePanel] coach toggle event not saved: ${r.error.message}`);
       });
     })();
     toast.success(
@@ -178,6 +181,9 @@ export function CoachTogglePanel() {
         reason: skipReason.trim(),
         days_into_cycle: cycle?.daysIntoCycle ?? null,
       },
+    }).then((r) => {
+      // Review 2026-12-14: an unchecked write vanished silently; best-effort, so log, do not fail.
+      if (r.error) console.error(`[CoachTogglePanel] coach toggle event not saved: ${r.error.message}`);
     });
     if (cycle) {
       setCycle(

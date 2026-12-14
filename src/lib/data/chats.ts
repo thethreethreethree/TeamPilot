@@ -620,6 +620,9 @@ export async function toggleCoach(
       kind: enabled ? "coach.enabled" : "coach.disabled",
       subject: `chat_topic:${topicId}`,
       payload: { enabled },
+    }).then((r) => {
+      // Review 2026-12-14: an unchecked write vanished silently; best-effort, so log, do not fail.
+      if (r.error) console.error(`[chats] coach toggle event not saved: ${r.error.message}`);
     });
   })();
 }

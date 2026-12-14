@@ -48,7 +48,11 @@ export async function GET() {
     .upsert(
       { company_id: ctx.companyId },
       { onConflict: "company_id", ignoreDuplicates: true }
-    );
+    )
+    .then((r) => {
+      // Review 2026-12-14: logged; the read below answers 500 if the row is still missing.
+      if (r.error) console.error(`[care/agent/tenant] ensure-row upsert failed: ${r.error.message}`);
+    });
   const { data, error: cfgErr } = await admin
     .from("care_tenant_config")
     .select("*")

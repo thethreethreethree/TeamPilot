@@ -176,7 +176,12 @@ export async function addContact(args: {
       .from("crm_contacts")
       .update({ is_primary: false })
       .eq("account_id", args.accountId)
-      .eq("is_primary", true);
+      .eq("is_primary", true)
+      .then((r) => {
+        // Review 2026-12-14: logged; the insert below is then refused by the one-primary index and fails loudly.
+        // eslint-disable-next-line no-console
+        if (r.error) console.error(`[crm] clearing the previous primary contact failed: ${r.error.message}`);
+      });
   }
   const { data } = must(await sb
     .from("crm_contacts")
