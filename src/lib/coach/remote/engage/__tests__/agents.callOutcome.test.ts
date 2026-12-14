@@ -33,7 +33,7 @@ import { OUTCOME_ORDER } from "../../../v5/outcomeLabels";
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "neq", "in", "is", "limit", "contains", "order"]) q[m] = () => q;
+    for (const m of ["select", "eq", "neq", "in", "is", "limit", "contains", "order", "range"]) q[m] = () => q;
     q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? { id: "d1", name: "Acme", rep_id: "rep-1", status: "open", stage_label: null, amount: 10 } : table === "remote_prospect_calls" ? st.link : table === "coaching_sessions" ? st.call : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r({ data: table === "agents" ? st.agents : [], error: null });
     q.insert = (row: Record<string, unknown>) => {

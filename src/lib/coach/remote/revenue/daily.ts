@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { dealRisk, DEFAULT_RISK_LIMITS, lastContactAt, type RiskLimits } from "../dealRisk";
 import { listProspects, type ProspectRow } from "../prospects";
 import { runAgent, type AgentRow } from "../engage/agents";
@@ -184,13 +184,19 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
         const back = await sendBackAlerts(admin, co.id, deals, day, limits);
         if (back === null) res.backFailed = (res.backFailed ?? 0) + 1;
         else res.back = (res.back ?? 0) + back;
+      }
+      // The date agents run BEFORE today's snapshots are written (review 2026-12-14): the snapshots are this company's
+      // "done today" mark, so writing them first meant a run that failed or was cut off in the agents was never retried
+      // by the later slots. Now snapshots exist only after the agents finished; a retry re-runs them and the claims
+      // (0383) keep any agent from acting twice. The agents don't read today's snapshots.
+      const fired = await fireCloseDateAgents(admin, co.id, deals, day, limits);
+      if (fired === null) throw new Error("date agents failed");
+      res.fired += fired;
+      if (limits) {
         const written = await writeSnapshots(admin, co.id, day, snapshotRows(co.id, day, deals, limits));
         if (written === null) throw new Error("snapshots write failed");
         res.snapshots += written;
       }
-      const fired = await fireCloseDateAgents(admin, co.id, deals, day, limits);
-      if (fired === null) throw new Error("date agents failed");
-      res.fired += fired;
       if (!limits) throw new Error("warning limits unreadable (snapshots and gone-quiet agents skipped)");
     } catch (err) {
       console.error(`[revenue-daily] company=${co.id} failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -257,11 +263,15 @@ async function fireCloseDateAgents(admin: SupabaseClient, companyId: string, dea
   }
   const dateAgents = (agents ?? []).filter((a) => a.trigger.kind === "close_date_near" || a.trigger.kind === "deal_gone_quiet" || a.trigger.kind === "next_call_tomorrow");
   if (!dateAgents.length) return 0;
-  // Fires already claimed (0383). The claim itself is the guard; this read only saves needless work.
-  const { data: claims, error: rErr } = await fetchAllPagedResult<{ agent_id: string; fire_key: string }>(
-    (f, t) => admin.from("agent_fires").select("agent_id, fire_key").eq("company_id", companyId).order("agent_id").order("fire_key").range(f, t),
-    { label: "agent fires" },
-  );
+  // Fires already claimed (0383). The claim itself is the guard; this read only saves needless work. Review 2026-12-14:
+  // it read EVERY claim the company ever made, of every agent kind — a table that only grows, past the paging backstop
+  // within months — so the date agents would stop for good. Only the date agents' own claims are read now, by agent id
+  // (agent_fires' primary key leads with agent_id).
+  const { data: claims, error: rErr } = await fetchAllPagedIn<{ agent_id: string; fire_key: string }>(
+    dateAgents.map((a) => a.id),
+    (chunk, f, t) => admin.from("agent_fires").select("agent_id, fire_key").eq("company_id", companyId).in("agent_id", chunk).order("agent_id").order("fire_key").range(f, t),
+    { label: "agent fires", chunkSize: 20 },
+  ).then((data) => ({ data, error: null as Error | null }), (e: unknown) => ({ data: null, error: e instanceof Error ? e : new Error(String(e)) }));
   if (rErr) {
     console.error(`[revenue-daily] claims read failed company=${companyId}: ${rErr.message}`);
     return null;

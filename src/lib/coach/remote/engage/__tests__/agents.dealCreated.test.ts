@@ -12,7 +12,7 @@ vi.mock("../../revenue/dealBriefRun", () => ({ writeDealBrief: vi.fn() }));
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "is", "limit", "order", "eq", "in"]) q[m] = () => q;
+    for (const m of ["select", "is", "limit", "order", "eq", "in", "range"]) q[m] = () => q;
     q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? { id: "d1", name: "Acme", rep_id: "rep-1", status: "open", stage_label: null, amount: 100 } : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r(table === "agents" && st.fail ? { data: null, error: { message: "down" } } : { data: table === "agents" ? st.agents : [], error: null });
     q.insert = (row: Record<string, unknown>) => {

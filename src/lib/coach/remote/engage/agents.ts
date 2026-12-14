@@ -1,4 +1,5 @@
 import "server-only";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getScheduleSettings } from "@/lib/schedule/settings";
@@ -137,9 +138,19 @@ export function onDemandNote(name: string, answer: string): string {
 }
 const UNCHANGED = "Nothing new on the deal's calls since this agent last read them; the AI wasn't asked again.";
 
+/**
+ * Every enabled agent of the company, paged (review 2026-12-14): `.limit(100)` with no order dropped an arbitrary set of
+ * agents past 100 on every event trigger, silently, and which ones could change between requests. Same { data, error }
+ * shape the callers already check.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function enabledAgents(admin: SupabaseClient, companyId: string, cols: string): Promise<{ data: any[] | null; error: Error | null }> {
+  return fetchAllPagedResult((f, t) => admin.from("agents").select(cols).eq("company_id", companyId).eq("enabled", true).is("retired_at", null).order("created_at").order("id").range(f, t), { label: "agents" });
+}
+
 /** Run every enabled agent whose trigger this stage change fires. Never throws: a failure is recorded on the run. */
 export async function runAgentsForStage(admin: SupabaseClient, e: StageEvent): Promise<void> {
-  const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval, trigger_stage_ref").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+  const { data: agents, error } = await enabledAgents(admin, e.companyId, "id, company_id, owner_id, name, trigger, actions, needs_approval, trigger_stage_ref");
   if (error) {
     console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
     return;
@@ -167,7 +178,7 @@ export async function runAgentsForTrackers(admin: SupabaseClient, e: { companyId
   if (!e.trackerIds.length) return;
   const { data: link, error: lErr } = await admin.from("remote_prospect_calls").select("prospect_id").eq("company_id", e.companyId).eq("session_id", e.sessionId).maybeSingle();
   if (lErr || !link) return;
-  const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+  const { data: agents, error } = await enabledAgents(admin, e.companyId, "id, company_id, owner_id, name, trigger, actions, needs_approval");
   if (error) {
     console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
     return;
@@ -252,7 +263,7 @@ export async function runAgentsForCallLinked(admin: SupabaseClient, e: { company
     // No transcript yet: nothing to read; the agents run when it lands (fireCallLinkedOnTranscript).
     const version = e.version ?? (await transcriptVersion(admin, e.sessionId));
     if (version < 1) return;
-    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    const { data: agents, error } = await enabledAgents(admin, e.companyId, "id, company_id, owner_id, name, trigger, actions, needs_approval");
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
@@ -310,7 +321,7 @@ export const dealCreatedFireKey = (prospectId: string) => `created:${prospectId}
  */
 export async function runAgentsForDealCreated(admin: SupabaseClient, e: { companyId: string; prospectId: string }): Promise<void> {
   try {
-    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    const { data: agents, error } = await enabledAgents(admin, e.companyId, "id, company_id, owner_id, name, trigger, actions, needs_approval");
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
@@ -349,7 +360,7 @@ export async function runAgentsForCommentTagged(admin: SupabaseClient, e: { comp
       return;
     }
     if (!link) return;
-    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    const { data: agents, error } = await enabledAgents(admin, e.companyId, "id, company_id, owner_id, name, trigger, actions, needs_approval");
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
@@ -393,7 +404,7 @@ export function contactTriggerMatches(t: Trigger, role: string): boolean {
  */
 export async function runAgentsForContactAdded(admin: SupabaseClient, e: { companyId: string; prospectId: string; contactId: string; role: string }): Promise<void> {
   try {
-    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    const { data: agents, error } = await enabledAgents(admin, e.companyId, "id, company_id, owner_id, name, trigger, actions, needs_approval");
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
@@ -434,7 +445,7 @@ export function fieldChanged(field: "amount" | "close_date", was: unknown, now: 
  */
 export async function runAgentsForFieldChanged(admin: SupabaseClient, e: { companyId: string; prospectId: string; field: "amount" | "close_date" }): Promise<void> {
   try {
-    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    const { data: agents, error } = await enabledAgents(admin, e.companyId, "id, company_id, owner_id, name, trigger, actions, needs_approval");
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
@@ -490,7 +501,7 @@ export async function runAgentsForCallOutcome(admin: SupabaseClient, e: { compan
     // falls back to its default zone).
     let dayKey: string | null = null;
     const theDayKey = async () => (dayKey ??= outcomeDayKey(e.prospectId, e.outcome, localDay(e.at ?? Date.now(), (await getScheduleSettings(admin, e.companyId)).timezone)));
-    const { data: agents, error } = await admin.from("agents").select("id, company_id, owner_id, name, trigger, actions, needs_approval").eq("company_id", e.companyId).eq("enabled", true).is("retired_at", null).limit(100);
+    const { data: agents, error } = await enabledAgents(admin, e.companyId, "id, company_id, owner_id, name, trigger, actions, needs_approval");
     if (error) {
       console.error(`[agents] read failed company=${e.companyId}: ${error.message}`);
       return;
@@ -535,7 +546,13 @@ export async function fireRecordedCallOutcome(client: SupabaseClient | null, e: 
     // The day of the CALL, not of saving its outcome (review 2026-12-13): an outcome saved after midnight on a call
     // from the evening is still that evening's call. Its END, as an Engage dial is logged as it ends — a call from
     // 23:58 to 00:05 is one day on both paths (second review). No end → its start; neither → now.
-    const { data: call } = await admin.from("coaching_sessions").select("started_at, ended_at").eq("company_id", e.companyId).eq("id", e.sessionId).maybeSingle();
+    const { data: call, error: cErr } = await admin.from("coaching_sessions").select("started_at, ended_at").eq("company_id", e.companyId).eq("id", e.sessionId).maybeSingle();
+    // A failed read must not fall back to "now" (review 2026-12-14): the day is half the once-per-call key, so an evening
+    // call saved after midnight would fire its outcome agents twice. Skip and say so.
+    if (cErr) {
+      console.error(`[agents] recorded-outcome call read failed session=${e.sessionId}: ${cErr.message}`);
+      return;
+    }
     const when = call?.ended_at ?? call?.started_at;
     const started = when ? Date.parse(String(when)) : NaN;
     await runAgentsForCallOutcome(admin, { companyId: e.companyId, prospectId: String(link.prospect_id), outcome: e.outcome, sessionId: e.sessionId, fireKey: outcomeFireKey({ sessionId: e.sessionId, outcome: e.outcome }), ...(Number.isFinite(started) ? { at: started } : {}) });
@@ -609,8 +626,15 @@ export async function runAgent(admin: SupabaseClient, a: AgentRow, prospectId: s
   // told; approving runs it then (approveRun), once.
   if (a.needs_approval && !test && !on?.approves) {
     // The waiting run first, then the notice: the owner is never sent to approve a run that wasn't saved (review 2026-12-14).
-    const out = await record(true, WAITING, a.actions.map((act) => ({ kind: act.kind, ok: true, detail: wouldDo(act) })));
-    if (!recorded) return { ...out, acted: false };
+    const waiting = a.actions.map((act) => ({ kind: act.kind, ok: true, detail: wouldDo(act) }));
+    let out = await record(true, WAITING, waiting);
+    // The fire is already claimed and claims can't be released (0383), so a lost waiting run would never come back:
+    // try once more, then say so loudly (review 2026-12-14).
+    if (!recorded && claimed) out = await record(true, WAITING, waiting);
+    if (!recorded) {
+      if (claimed) console.error(`[agents] ALERT approval run lost agent=${a.id} deal=${deal.id} fire=${on?.fireKey ?? "-"}: the claim is taken and no waiting run was saved`);
+      return { ...out, acted: false };
+    }
     const { error: nErr } = await admin.from("manager_notifications").insert({
       company_id: a.company_id, recipient_id: a.owner_id, agent_id: deal.rep_id, session_id: null, type: "agent_ran",
       payload: { agent_name: a.name, deal_id: deal.id, stage: deal.stage_label, status: deal.status, waiting: true },
@@ -707,6 +731,10 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
   }
   if (act.kind === "notify") {
     const to = act.to === "rep" ? deal.rep_id : a.owner_id;
+    if (act.to === "rep") {
+      const active = await repActive(admin, a.company_id, String(deal.rep_id));
+      if (active !== true) return { kind: "notify", ok: false, detail: active === "failed" ? "Couldn't check the deal's rep; nobody was notified." : REP_GONE };
+    }
     const { error } = await admin.from("manager_notifications").insert({
       company_id: a.company_id, recipient_id: to, agent_id: deal.rep_id, session_id: null, type: "agent_ran",
       // No deal name (0381): a customer's name erasure can't reach in a payload; the id opens the deal.
@@ -717,7 +745,9 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
   if (act.kind === "add_to_flow") return addToFlow(admin, a, deal, act);
   if (act.kind === "todo") {
     const due = act.due_days ? new Date(Date.now() + act.due_days * 86_400_000).toISOString().slice(0, 10) : null;
-    const { data: rep } = await admin.from("profiles").select("full_name").eq("company_id", a.company_id).eq("id", deal.rep_id).maybeSingle();
+    const { data: rep, error: rErr } = await admin.from("profiles").select("full_name, status").eq("company_id", a.company_id).eq("id", deal.rep_id).maybeSingle();
+    if (rErr) return { kind: "todo", ok: false, detail: "Couldn't check the deal's rep; no to-do was added." };
+    if (!rep || (rep as { status?: string | null }).status === "removed") return { kind: "todo", ok: false, detail: REP_GONE };
     const { data: task, error } = await admin.from("tasks").insert({
       company_id: a.company_id, title: act.title.slice(0, 200),
       description: `Added by the agent “${a.name}” for ${deal.name ?? "a deal"}.\nDeal: /dashboard/remote-sales/pipeline?p=${deal.id}`,
@@ -740,6 +770,15 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
     : { kind: "webhook", ok: false, detail: `${queued}, but webhook sending isn't switched on on this server yet (RSS_WEBHOOK_SIGNING_SECRET), so nothing is sent.` };
 }
 
+const REP_GONE = "The deal's rep is no longer on the team; move the deal to act for it.";
+
+/** Whether the deal's rep is an active member (removed members keep their deals until moved, 0528). */
+async function repActive(admin: SupabaseClient, companyId: string, repId: string): Promise<boolean | "failed"> {
+  const { data, error } = await admin.from("profiles").select("status").eq("company_id", companyId).eq("id", repId).maybeSingle();
+  if (error) return "failed";
+  return !!data && (data as { status?: string | null }).status !== "removed";
+}
+
 /**
  * add_to_flow (0432, F27.4): enrol the deal's current contacts — or only those with the action's role — in the flow, as
  * the deal's rep. Nobody who asked not to be contacted (optOut.ts, the enrol route's rule); someone already in the flow
@@ -747,6 +786,10 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
  */
 async function addToFlow(admin: SupabaseClient, a: AgentRow, deal: { id: string; rep_id: string }, act: Extract<Action, { kind: "add_to_flow" }>): Promise<ActionResult> {
   const fail = (detail: string): ActionResult => ({ kind: "add_to_flow", ok: false, detail });
+  // Flow steps become the rep's tasks: never enrol under someone no longer on the team (review 2026-12-14).
+  const active = await repActive(admin, a.company_id, String(deal.rep_id));
+  if (active === "failed") return fail("Couldn't check the deal's rep; nobody was added.");
+  if (!active) return fail(REP_GONE);
   const { data: flow, error: fErr } = await admin.from("engage_flows").select("id, name, company_id, owner_id, is_company, retired_at").eq("company_id", a.company_id).eq("id", act.flow_id).maybeSingle();
   if (fErr) return fail("Couldn't read the flow; nobody was added.");
   if (!canUseFlow(flow as Parameters<typeof canUseFlow>[0], a)) return fail("The flow is retired or isn't one the agent's owner can use; nobody was added.");

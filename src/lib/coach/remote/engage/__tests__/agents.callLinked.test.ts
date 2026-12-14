@@ -34,7 +34,7 @@ vi.mock("../../revenue/playbookReview", () => ({ reviewPlaybook: vi.fn(async (_a
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "is", "limit", "order"]) q[m] = () => q;
+    for (const m of ["select", "is", "limit", "order", "range"]) q[m] = () => q;
     q.eq = (c: string, v: unknown) => (st.eqs.push([table, c, v]), q);
     q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? { id: "d1", name: "Acme", rep_id: "rep-1", status: "open", stage_label: null } : table === "remote_prospect_calls" ? st.link : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r({ data: table === "agents" ? st.agents : table === "coaching_transcript_segments_current" ? (st.version ? [{ version: st.version }] : []) : [], error: null });

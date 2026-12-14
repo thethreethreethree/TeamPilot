@@ -16,7 +16,7 @@ import { fireTrackerAgents, firstHeard, runAgent, runAgentsForStage, runAgentsFo
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "is", "limit", "contains"]) q[m] = () => q;
+    for (const m of ["select", "eq", "is", "limit", "contains", "order", "range"]) q[m] = () => q;
     q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? st.deal : table === "profiles" ? { full_name: "Rep" } : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r({ data: [], error: null });
     q.insert = (row: unknown) => {
@@ -63,7 +63,7 @@ describe("agents", () => {
       from: (t: string) => {
         if (t !== "agents") return (admin as unknown as { from: (x: string) => unknown }).from(t);
         const q: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "is", "limit"]) q[m] = () => q;
+        for (const m of ["select", "eq", "is", "limit", "order", "range"]) q[m] = () => q;
         q.then = (r: (v: unknown) => unknown) => r({ data: agents, error: null });
         return q;
       },
@@ -100,7 +100,7 @@ describe("agents", () => {
 
 describe("the tracker trigger (0380)", () => {
   it("only trackers with no hit in an earlier transcript version count as first heard", async () => {
-    const db = { from: () => { const q: Record<string, unknown> = {}; for (const m of ["select", "eq", "lt", "in", "limit"]) q[m] = () => q; q.then = (r: (v: unknown) => unknown) => r({ data: [{ tracker_id: "t1" }], error: null }); return q; } } as never;
+    const db = { from: () => { const q: Record<string, unknown> = {}; for (const m of ["select", "eq", "lt", "in", "limit", "order", "range"]) q[m] = () => q; q.then = (r: (v: unknown) => unknown) => r({ data: [{ tracker_id: "t1" }], error: null }); return q; } } as never;
     expect(await firstHeard(db, "co1", "s1", 3, ["t1", "t2", "t2"])).toEqual(["t2"]);
     expect(await firstHeard(db, "co1", "s1", 3, [])).toEqual([]);
   });
@@ -118,7 +118,7 @@ describe("review fixes (2026-11-27)", () => {
   const scanDb = (done: Array<{ agent_id: string; tracker_id: string }>) => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "is", "limit", "contains", "lt", "in"]) q[m] = () => q;
+      for (const m of ["select", "eq", "is", "limit", "contains", "lt", "in", "order", "range"]) q[m] = () => q;
       q.maybeSingle = async () => ({ data: table === "remote_prospect_calls" ? { prospect_id: "d1" } : table === "remote_prospects_current" ? st.deal : null, error: null });
       q.then = (r: (v: unknown) => unknown) => r({ data: table === "agents" ? [tAgent] : table === "agent_runs" ? done : [], error: null });
       q.insert = (row: unknown) => (st.inserts.push({ table, row }), Promise.resolve({ error: null }));
@@ -167,7 +167,7 @@ describe("review fixes (2026-11-27)", () => {
     const db = {
       from: (table: string) => {
         const q: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "is", "limit", "contains"]) q[m] = () => q;
+        for (const m of ["select", "eq", "is", "limit", "contains", "order", "range"]) q[m] = () => q;
         q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? st.deal : null, error: null });
         q.then = (r: (v: unknown) => unknown) => r({ data: table === "webhook_endpoints" ? [{ id: "ep1" }] : [], error: null });
         q.insert = (row: unknown) => (st.inserts.push({ table, row }), Promise.resolve({ error: null }));

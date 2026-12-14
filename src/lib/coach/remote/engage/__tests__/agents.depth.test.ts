@@ -27,7 +27,7 @@ import { contactTriggerMatches, fieldChanged, runAgent, runAgentsForContactAdded
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "neq", "in", "is", "limit", "contains", "order"]) q[m] = () => q;
+    for (const m of ["select", "eq", "neq", "in", "is", "limit", "contains", "order", "range"]) q[m] = () => q;
     const err = st.failOn === table ? { message: "boom" } : null;
     q.maybeSingle = async () => ({ data: err ? null : table === "remote_prospects_current" ? st.deal : table === "remote_prospect_events" ? (st.lastCategory ? { value: st.lastCategory } : null) : null, error: err });
     q.then = (r: (v: unknown) => unknown) => r({ data: err ? null : table === "agents" ? st.agents : [], error: err });

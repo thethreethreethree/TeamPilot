@@ -13,7 +13,7 @@ vi.mock("../../hidePhrases", () => ({ hiddenFrom: vi.fn(async (_a: unknown, ids:
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "is", "limit", "order", "eq", "in"]) q[m] = () => q;
+    for (const m of ["select", "is", "limit", "order", "eq", "in", "range"]) q[m] = () => q;
     q.maybeSingle = async () => ({
       data: table === "remote_prospect_calls" ? (st.linked ? { prospect_id: "d1" } : null) : table === "remote_prospects_current" ? { id: "d1", name: "Acme", rep_id: "rep-1", status: "open", stage_label: null, amount: 100 } : null,
       error: null,

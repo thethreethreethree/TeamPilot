@@ -18,13 +18,14 @@ vi.mock("../../engage/agents", () => ({
 import { closeDateFires, closeFireKey, dayIn, nextCallFireKey, nextCallFires, quietFireKey, quietFires, runRevenueDaily, snapshotRows } from "../daily";
 
 const DAY = "2026-11-27";
+const FAIL = { agents: false };
 const NOW = new Date("2026-11-27T12:00:00Z");
 const deal = (id: string, o: Record<string, unknown> = {}) => ({ id, repId: "r1", name: id, status: "open", amount: 100, nextCallDate: "2026-12-01", closeDate: null, lastCallAt: "2026-11-26T00:00:00Z", createdAt: "2026-11-25T00:00:00Z", nextTodo: null, ...o });
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
     for (const m of ["select", "order", "eq", "is", "in", "like", "limit", "gte", "lt"]) q[m] = () => q;
-    q.range = (f: number) => Promise.resolve({ data: f > 0 ? [] : table === "companies" ? st.companies : table === "agents" ? st.agents : table === "agent_fires" ? st.claims : table === "deal_warning_snapshots" ? st.stored : [], error: null });
+    q.range = (f: number) => (table === "agents" && FAIL.agents) ? Promise.resolve({ data: null, error: { message: "agents down" } }) : Promise.resolve({ data: f > 0 ? [] : table === "companies" ? st.companies : table === "agents" ? st.agents : table === "agent_fires" ? st.claims : table === "deal_warning_snapshots" ? st.stored : [], error: null });
     // the "already recorded today?" count
     q.maybeSingle = async () => ({ data: table === "deal_stage_lists" ? st.stageList : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r({ data: table === "profiles" ? st.people : null, count: table === "deal_warning_snapshots" ? st.doneCount : 0, error: null });
@@ -46,6 +47,7 @@ const admin = {
   },
 } as never;
 beforeEach(() => {
+  FAIL.agents = false;
   st.deals = {};
   st.companies = [{ id: "co1", timezone: "UTC" }, { id: "co2", timezone: null }];
   st.doneCount = 0;
@@ -200,6 +202,16 @@ describe("runRevenueDaily", () => {
     const r = await runRevenueDaily(admin, NOW);
     expect(r).toMatchObject({ renewals: 1, snapshots: 2, failedCompanies: 0 });
     expect(st.upserts.flat()).toContainEqual({ company_id: "co1", recipient_id: "r1", agent_id: "r1", type: "renewal_due", payload: { deal_id: "rn", close_date: "2026-12-20" } });
+  });
+  it("the date agents failing writes no snapshots, so a later slot retries the company (review 2026-12-14)", async () => {
+    st.companies = [{ id: "co1", timezone: "UTC" }];
+    st.deals = { co1: [deal("a")] };
+    FAIL.agents = true;
+    const r = await runRevenueDaily(admin, NOW);
+    expect(r).toMatchObject({ failedCompanies: 1, snapshots: 0 });
+    expect(st.upserts.flat().filter((x) => (x as { prospect_id?: string }).prospect_id === "a" && "level" in (x as object))).toEqual([]);
+    FAIL.agents = false;
+    expect(await runRevenueDaily(admin, NOW)).toMatchObject({ failedCompanies: 0, snapshots: 1 });
   });
   it("one company throwing is counted; the next still runs", async () => {
     st.companies = [{ id: "co1", timezone: "UTC" }, { id: "co2", timezone: "UTC" }];
