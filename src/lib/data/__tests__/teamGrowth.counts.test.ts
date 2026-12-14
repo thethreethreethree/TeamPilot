@@ -29,7 +29,7 @@ vi.mock("@/lib/supabase/server", () => {
       if (opts?.head) (b as { _head: boolean })._head = true;
       return b;
     };
-    for (const m of ["eq", "or", "in", "not", "gte"]) b[m] = () => b;
+    for (const m of ["eq", "or", "in", "not", "gte", "order", "range"]) b[m] = () => b;
     b.then = (resolve: (v: unknown) => void) => {
       if ((b as { _head: boolean })._head) {
         resolve({ count: COUNT_BY_TABLE[table] ?? 0, data: null, error: null });

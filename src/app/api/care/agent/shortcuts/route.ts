@@ -15,7 +15,7 @@ export async function GET() {
   if (!auth.companyId) {
     return NextResponse.json({ error: "Agent only." }, { status: 403 });
   }
-  const shortcuts = await listCannedResponses();
+  const shortcuts = await listCannedResponses(auth.companyId);
   return NextResponse.json({ shortcuts });
 }
 

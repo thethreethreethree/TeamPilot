@@ -326,11 +326,14 @@ export async function getCareTenantConfigByCompanyId(
   companyId: string
 ): Promise<CareTenantConfig | null> {
   const admin = createAdminClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from("care_tenant_config")
     .select("*")
     .eq("company_id", companyId)
     .maybeSingle();
+  // A failed read is NOT "no config": callers gate pausing (410), quotas and the AI persona on this
+  // value, so reading an error as null silently lifted the pause and the quota. Fail loud instead.
+  if (error) throw new Error(`care_tenant_config read failed: ${error.message}`);
   if (!data) return null;
   return mapConfig(data);
 }

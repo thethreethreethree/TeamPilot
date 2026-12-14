@@ -656,7 +656,13 @@ export async function runAiFirstResponder(args: {
     const productContext = await getProductContextForTenant(args.companyId);
     // ACMS (0193): current active client-uploaded knowledge, fenced as untrusted
     // DATA inside buildCareSystemPrompt. Same wiring as the widget messages route.
-    const referenceKnowledge = await getActiveKnowledgeForCompany(args.companyId);
+    // A knowledge read error degrades the customer reply to product-context-only (logged), rather
+    // than failing a customer turn whose message is already saved.
+    const referenceKnowledge = await getActiveKnowledgeForCompany(args.companyId).catch((e: unknown) => {
+      // eslint-disable-next-line no-console
+      console.error("[care] knowledge read failed; replying without it", e instanceof Error ? e.message : e);
+      return null;
+    });
     // Per the 2026-06-24 audit (H2): email-channel customers were
     // always getting "Jeff" because this caller didn't pass the
     // per-tenant agent name. Load the tenant config and thread the

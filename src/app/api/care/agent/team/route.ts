@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireCareAgent } from "@/lib/api/careAgentAuth";
+import { requireCareAgent, deriveCareAccess } from "@/lib/api/careAgentAuth";
 import { byOrgRank } from "@/lib/roles";
 
 /**
@@ -16,10 +16,14 @@ import { byOrgRank } from "@/lib/roles";
  * without any further filtering:
  *   { agents: [{ id, fullName, isSupportAgent, role }, ...] }
  *
- * Includes everyone in the company so a non-agent CEO/COO can
- * still be assigned (it happens — someone with admin role takes
- * a high-profile conversation personally). The consumer can
- * filter further if it wants.
+ * Lists only the people who may actually hold a conversation, by the one
+ * access verdict (deriveCareAccess, §2.2): support agents and admins
+ * (CEO/COO/admin are agents by that verdict, so a leader can still take a
+ * conversation personally), never a removed member. Listing everyone let an
+ * agent hand a customer to someone with no C.A.R.E access, or to a removed
+ * member, and the assign call then failed or the customer waited on nobody.
+ * A failed read is a 500 (the inbox keeps its previous roster), never an
+ * empty team.
  */
 export async function GET() {
   const auth = await requireCareAgent();
@@ -32,13 +36,24 @@ export async function GET() {
       { status: 403 }
     );
   }
-  const { data: profiles } = await auth.sb
+  const { data: profiles, error } = await auth.sb
     .from("profiles")
-    .select("id, full_name, role, is_support_agent")
+    .select("id, full_name, role, is_support_agent, status")
     .eq("company_id", auth.companyId)
     .order("full_name", { ascending: true });
+  if (error) {
+    return NextResponse.json({ error: "Couldn't load the team." }, { status: 500 });
+  }
+  const eligible = (profiles ?? []).filter(
+    (r) =>
+      deriveCareAccess({
+        role: (r.role as string | null) ?? null,
+        isSupportAgent: r.is_support_agent as boolean | null,
+        isRemoved: (r.status as string | null) === "removed",
+      }).isAgent
+  );
   // Order the roster TOP-TO-BOTTOM by org rank (C-Suite → Frontline), then A→Z within a tier (founder 2026-08-29).
-  const ordered = [...(profiles ?? [])].sort(
+  const ordered = [...eligible].sort(
     byOrgRank((r) => r.role as string | null, (r) => r.full_name as string | null)
   );
   return NextResponse.json({

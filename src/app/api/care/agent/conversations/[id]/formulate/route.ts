@@ -3,7 +3,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { z } from "zod";
 import { readBody } from "@/lib/api/validate";
 import { fetchAgentConversation } from "@/lib/data/care";
-import { getProductContextForTenant } from "@/lib/care/config";
+import { getAgentGroundingForCompany } from "@/lib/care/knowledgeDocs";
 import { generateCareReply } from "@/lib/claude";
 import { coerceJsonText } from "@/lib/llm/coerceJson";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
@@ -116,7 +116,7 @@ export async function POST(
     })
     .join("\n");
 
-  const productContext = await getProductContextForTenant(
+  const productContext = await getAgentGroundingForCompany(
     detail.conversation.companyId
   );
 
@@ -169,8 +169,14 @@ export async function POST(
         { status: 502 }
       );
     }
+    const draft = (parsed.draft ?? "").trim();
+    // An empty draft is a failed generation, not a result: a 200 with "" left the agent an empty box and no
+    // reason. Same 502 as an unparseable reply, so the composer shows its retry message.
+    if (!draft) {
+      return NextResponse.json({ error: "The AI returned an empty draft. Try again." }, { status: 502 });
+    }
     return NextResponse.json({
-      draft: (parsed.draft ?? "").trim(),
+      draft,
       reasoning: (parsed.reasoning ?? "").trim(),
     });
   } catch (err) {

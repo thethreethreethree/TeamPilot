@@ -289,9 +289,13 @@ export async function POST(
   const productContext = await getProductContextForTenant(conversation.companyId);
   // ACMS (0193): the tenant's current active client-uploaded knowledge, fenced as
   // untrusted DATA inside buildCareSystemPrompt. null when none/retracted → no block.
-  const referenceKnowledge = await getActiveKnowledgeForCompany(
-    conversation.companyId
-  );
+  // A knowledge read error degrades the customer reply to product-context-only (logged), rather
+  // than failing a customer turn whose message is already saved.
+  const referenceKnowledge = await getActiveKnowledgeForCompany(conversation.companyId).catch((e: unknown) => {
+    // eslint-disable-next-line no-console
+    console.error("[care] knowledge read failed; replying without it", e instanceof Error ? e.message : e);
+    return null;
+  });
   const medium = body.medium ?? "text";
   // Per migration 0064: pass the per-tenant agent name. tenant is
   // already loaded above for the active-check. Falls back to 'Jeff'

@@ -6,7 +6,7 @@ import {
   findSimilarResolutions,
   formatVisibleThreadForPrompt,
 } from "@/lib/data/care";
-import { getProductContextForTenant } from "@/lib/care/config";
+import { getAgentGroundingForCompany } from "@/lib/care/knowledgeDocs";
 import { generateCareReply } from "@/lib/claude";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { getExperienceMode } from "@/lib/experience/mode";
@@ -80,7 +80,7 @@ export async function POST(
   // without a cap one long chat made every Summarize click bill the whole thread, or fail past the model's window.
   const turns = newestPart(formatVisibleThreadForPrompt(detail.messages), SUMMARY_SOURCE_CHARS);
 
-  const productContext = await getProductContextForTenant(
+  const productContext = await getAgentGroundingForCompany(
     detail.conversation.companyId
   );
 

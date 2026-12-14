@@ -4,7 +4,7 @@ import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createAdminClient as createServiceRoleClient } from "@/lib/supabase/admin";
 import { careQualityScore } from "@/lib/care/careQualityGrade";
 import { strictMutate } from "@/lib/supabase/strictUpdate";
-import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { notifyAssignedAgentOfCustomerMessage, notifyManagersOfHandoff } from "@/lib/notifications/careNotify";
 import { sanitizeOrIlikeTerm } from "@/lib/data/searchTerm";
 import {
@@ -1322,12 +1322,15 @@ export async function clearSupervisorGuidanceRequest(
   );
 }
 
-export async function listCannedResponses(): Promise<CannedResponse[]> {
+export async function listCannedResponses(companyId: string): Promise<CannedResponse[]> {
   const sb = await createServerClient();
-  const { data } = await sb
+  const { data, error } = await sb
     .from("support_canned_responses")
     .select("*")
+    .eq("company_id", companyId)
     .order("shortcut", { ascending: true });
+  // An error is not "no shortcuts": the agent would think the team's saved replies were gone.
+  if (error) throw new Error(`Failed to load the canned responses: ${error.message}`);
   return (data ?? []).map(mapCanned);
 }
 
@@ -1492,19 +1495,28 @@ export async function listKnowledgeResolutions(args: {
   const sb = await createServerClient();
   const limit = args.limit ?? 50;
 
+  // The outcome filter runs IN the query (an inner join on the durability check), not after the limit:
+  // filtering the newest 50 afterwards returned an empty or short list whenever the matching resolutions
+  // were older than the newest 50, though the company had them.
   let query = sb
     .from("support_resolutions")
-    .select("*, profiles(full_name)")
+    .select(
+      args.outcome
+        ? "*, profiles(full_name), support_durability_checks!inner(outcome)"
+        : "*, profiles(full_name)"
+    )
     .eq("company_id", args.companyId)
     .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(limit);
 
+  if (args.outcome) query = query.eq("support_durability_checks.outcome", args.outcome);
   if (args.category) query = query.eq("category", args.category);
   if (args.capturedBy) query = query.eq("captured_by", args.capturedBy);
 
   const { data: rows, error: rowsErr } = await query;
   // Error-as-no-data guard: an error would blank the institutional-memory knowledge base (false "no memory yet").
-  // Fail closed; reserve [] for a genuinely empty corpus. (The durability/category joins below degrade gracefully.)
+  // Fail closed; reserve [] for a genuinely empty corpus. The durability and category reads below fail closed too.
   if (rowsErr) throw new Error(`Failed to load the knowledge resolutions: ${rowsErr.message}`);
   type Row = {
     id: string;
@@ -1518,15 +1530,27 @@ export async function listKnowledgeResolutions(args: {
     created_at: string;
     profiles: { full_name: string | null } | null;
   };
-  const resolutionRows = (rows ?? []) as Row[];
+  const resolutionRows = (rows ?? []) as unknown as Row[];
   const resolutionIds = resolutionRows.map((r) => r.id);
 
   // Join durability outcomes — each resolution may have a
-  // scheduled check that's still pending or has resolved.
-  const { data: durs } = await sb
-    .from("support_durability_checks")
-    .select("resolution_id, scheduled_for, checked_at, outcome")
-    .in("resolution_id", resolutionIds.length > 0 ? resolutionIds : ["00000000-0000-0000-0000-000000000000"]);
+  // scheduled check that's still pending or has resolved. A failed read throws: showing every
+  // resolution as "no check yet" would read as an unproven playbook.
+  const durs =
+    resolutionIds.length > 0
+      ? await fetchAllPagedIn(
+          resolutionIds,
+          (chunk, from, to) =>
+            sb
+              .from("support_durability_checks")
+              .select("id, resolution_id, scheduled_for, checked_at, outcome")
+              .eq("company_id", args.companyId)
+              .in("resolution_id", chunk)
+              .order("id", { ascending: true })
+              .range(from, to),
+          { label: "Failed to load the knowledge durability checks" }
+        )
+      : [];
 
   type DurRow = {
     resolution_id: string;
@@ -1569,11 +1593,17 @@ export async function listKnowledgeResolutions(args: {
 
   // Categories for the filter dropdown — all distinct
   // categories the company has used. Separate cheap query.
-  const { data: catRows } = await sb
-    .from("support_resolutions")
-    .select("category")
-    .eq("company_id", args.companyId)
-    .not("category", "is", null);
+  const catRows = await fetchAllPaged(
+    (from, to) =>
+      sb
+        .from("support_resolutions")
+        .select("id, category")
+        .eq("company_id", args.companyId)
+        .not("category", "is", null)
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "Failed to load the knowledge categories" }
+  );
   type CatRow = { category: string };
   const categories = Array.from(
     new Set(
@@ -1620,9 +1650,12 @@ export async function findSimilarResolutions(args: {
       .join(",");
     if (ors) query = query.or(ors);
   }
-  const { data } = await query
+  const { data, error } = await query
     .order("created_at", { ascending: false })
     .limit(args.limit ?? 5);
+  // An error is not "no precedent": the Co-Pilot and Read panel would present the company as having
+  // no institutional memory for this issue. Fail loud.
+  if (error) throw new Error(`Failed to load similar resolutions: ${error.message}`);
   return (data ?? []).map(mapResolution);
 }
 
@@ -1667,11 +1700,13 @@ export async function fetchCustomerPriorConversations(args: {
  */
 export async function markReadingComplete(conversationId: string): Promise<void> {
   const sb = await createServerClient();
-  await sb
+  const { error } = await sb
     .from("support_conversations")
     .update({ reading_complete_at: new Date().toISOString() })
     .eq("id", conversationId)
     .is("reading_complete_at", null);
+  // The route answered ok:true even when the stamp failed, so the Read Phase looked done and was not.
+  if (error) throw new Error(`Failed to mark the read phase complete: ${error.message}`);
 }
 
 /**
@@ -1746,7 +1781,7 @@ export async function captureCoPilotEdit(args: {
   agentSent: string;
 }): Promise<void> {
   const sb = await createServerClient();
-  await sb.from("support_ai_co_pilot_edits").insert({
+  const { error } = await sb.from("support_ai_co_pilot_edits").insert({
     conversation_id: args.conversationId,
     company_id: args.companyId,
     agent_id: args.agentId,
@@ -1754,6 +1789,9 @@ export async function captureCoPilotEdit(args: {
     ai_reasoning: args.aiReasoning,
     agent_sent: args.agentSent,
   });
+  // The caller logs a capture failure (the learning corpus must not degrade invisibly, §3.6); it can
+  // only do that if the failure reaches it.
+  if (error) throw new Error(`Failed to capture the Co-Pilot edit: ${error.message}`);
 }
 
 /**
@@ -3469,17 +3507,29 @@ export async function fetchTeamGrowth(
       .select("id", { count: "exact", head: true })
       .eq("company_id", companyId)
       .gte("created_at", since),
-    sb
-      .from("support_durability_checks")
-      .select("outcome")
-      .eq("company_id", companyId)
-      .not("outcome", "is", null)
-      .gte("checked_at", since),
-    sb
-      .from("support_ai_co_pilot_edits")
-      .select("edit_magnitude")
-      .eq("company_id", companyId)
-      .gte("created_at", since),
+    fetchAllPagedResult(
+      (from, to) =>
+        sb
+          .from("support_durability_checks")
+          .select("id, outcome")
+          .eq("company_id", companyId)
+          .not("outcome", "is", null)
+          .gte("checked_at", since)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "team growth durability" }
+    ),
+    fetchAllPagedResult(
+      (from, to) =>
+        sb
+          .from("support_ai_co_pilot_edits")
+          .select("id, edit_magnitude")
+          .eq("company_id", companyId)
+          .gte("created_at", since)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "team growth edits" }
+    ),
     sb
       .from("support_conversations")
       .select("id", { count: "exact", head: true })
@@ -3499,14 +3549,20 @@ export async function fetchTeamGrowth(
       .eq("is_internal_note", false)
       .eq("support_conversations.company_id", companyId)
       .gte("created_at", since),
-    sb
-      .from("support_messages")
-      .select("coach_counts, support_conversations!inner(company_id)")
-      .eq("author_type", "agent")
-      .eq("is_internal_note", false)
-      .eq("support_conversations.company_id", companyId)
-      .not("coach_counts", "is", null)
-      .gte("created_at", since),
+    fetchAllPagedResult(
+      (from, to) =>
+        sb
+          .from("support_messages")
+          .select("id, coach_counts, support_conversations!inner(company_id)")
+          .eq("author_type", "agent")
+          .eq("is_internal_note", false)
+          .eq("support_conversations.company_id", companyId)
+          .not("coach_counts", "is", null)
+          .gte("created_at", since)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "team growth coach counts" }
+    ),
   ]);
 
   // §3.4 honest-error-state (audit 2026-07-09): if ANY parallel growth read
@@ -3881,17 +3937,29 @@ export async function fetchAgentGrowth(
       .select("id", { count: "exact", head: true })
       .eq("captured_by", agentId)
       .gte("created_at", since),
-    sb
-      .from("support_durability_checks")
-      .select("outcome, support_resolutions!inner(captured_by)")
-      .eq("support_resolutions.captured_by", agentId)
-      .not("outcome", "is", null)
-      .gte("checked_at", since),
-    sb
-      .from("support_ai_co_pilot_edits")
-      .select("edit_magnitude")
-      .eq("agent_id", agentId)
-      .gte("created_at", since),
+    fetchAllPagedResult(
+      (from, to) =>
+        sb
+          .from("support_durability_checks")
+          .select("id, outcome, support_resolutions!inner(captured_by)")
+          .eq("support_resolutions.captured_by", agentId)
+          .not("outcome", "is", null)
+          .gte("checked_at", since)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "agent growth durability" }
+    ),
+    fetchAllPagedResult(
+      (from, to) =>
+        sb
+          .from("support_ai_co_pilot_edits")
+          .select("id, edit_magnitude")
+          .eq("agent_id", agentId)
+          .gte("created_at", since)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "agent growth edits" }
+    ),
     // §A6 Pillar 2 — conversations the agent claimed in the
     // window. Includes already-resolved and still-open.
     sb
@@ -3920,14 +3988,20 @@ export async function fetchAgentGrowth(
     // messages graded under v6 (coach_counts not null) are
     // counted; v5-graded messages are excluded so the aggregate
     // is honest about which rubric produced it.
-    sb
-      .from("support_messages")
-      .select("coach_counts, created_at")
-      .eq("author_id", agentId)
-      .eq("author_type", "agent")
-      .eq("is_internal_note", false)
-      .not("coach_counts", "is", null)
-      .gte("created_at", since),
+    fetchAllPagedResult(
+      (from, to) =>
+        sb
+          .from("support_messages")
+          .select("id, coach_counts, created_at")
+          .eq("author_id", agentId)
+          .eq("author_type", "agent")
+          .eq("is_internal_note", false)
+          .not("coach_counts", "is", null)
+          .gte("created_at", since)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "agent growth coach counts" }
+    ),
   ]);
 
   // §3.4 honest-error-state (audit 2026-07-09): if ANY parallel growth read

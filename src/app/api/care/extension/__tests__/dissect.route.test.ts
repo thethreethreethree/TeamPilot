@@ -3,20 +3,23 @@ import { NextResponse } from "next/server";
 
 /**
  * Endpoint wiring for the dissect tool route. Same security property as summarize: an unentitled (or rate-
- * limited) request is turned away before the engine runs. Note dissect's engine (generateConversationDissect)
- * is contracted to NEVER throw — it returns an empty (hasSignal:false) result on failure — so this route has no
- * 502 branch by design (unlike summarize, whose engine can throw). These tests document and lock that.
+ * limited) request is turned away before the engine runs. Since review 2026-12-14 the engine throws a typed
+ * DissectUnavailableError when the AI call fails (an empty result read as "nothing to diagnose"); the route
+ * answers 502 for it. Thin input still returns hasSignal:false with 200.
  */
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: vi.fn(() => null) }));
 vi.mock("@/lib/api/validate", () => ({ readBody: vi.fn(async () => ({ conversation: "a customer thread" })) }));
 vi.mock("@/lib/api/extensionAuth", () => ({ requireEntitledExtensionUser: vi.fn() }));
-vi.mock("@/lib/dissect/engine", () => ({ generateConversationDissect: vi.fn() }));
+vi.mock("@/lib/dissect/engine", () => {
+  class DissectUnavailableError extends Error {}
+  return { generateConversationDissect: vi.fn(), DissectUnavailableError };
+});
 
 import { POST } from "@/app/api/care/extension/dissect/route";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { requireEntitledExtensionUser } from "@/lib/api/extensionAuth";
-import { generateConversationDissect } from "@/lib/dissect/engine";
+import { generateConversationDissect, DissectUnavailableError } from "@/lib/dissect/engine";
 
 const entitled = {
   ok: true,
@@ -69,5 +72,12 @@ describe("POST /api/care/extension/dissect — gate ordering", () => {
     const res = await POST(req);
     expect(res.status).toBe(200);
     expect((await res.json()).dissect.hasSignal).toBe(false);
+  });
+
+  it("502s when the AI call failed, instead of an empty 'nothing to diagnose' (review 2026-12-14)", async () => {
+    vi.mocked(requireEntitledExtensionUser).mockResolvedValue(entitled as never);
+    vi.mocked(generateConversationDissect).mockRejectedValue(new DissectUnavailableError("provider down"));
+    const res = await POST(req);
+    expect(res.status).toBe(502);
   });
 });

@@ -278,13 +278,19 @@ export async function generateConversationDissect(args: {
     });
     return parseConversationDissect(r.text, source);
   } catch (err) {
-    // Fail-soft to EMPTY (the never-throws contract callers rely on) but do NOT
-    // swallow SILENTLY — a provider outage rendering as "nothing to diagnose" is
-    // indistinguishable from a genuinely thin thread (§3.4). Logging keeps the
-    // real cause visible to operators (2026-07-25 class sweep — the DeepSeek
-    // model-rename outage was hard to trace precisely because catches were mute).
+    // A provider failure is NOT "nothing to diagnose": returning EMPTY here showed the agent an honest-looking
+    // "no clear problem in this thread" when the AI never answered (review 2026-12-14). Throw a typed error;
+    // each route turns it into a 502 the agent can retry. Logged so operators see the real cause.
     const detail = err instanceof Error ? err.message : String(err);
-    console.error("[dissect.engine] generation failed → empty dissect:", detail);
-    return EMPTY_DISSECT;
+    console.error("[dissect.engine] generation failed:", detail);
+    throw new DissectUnavailableError(detail);
+  }
+}
+
+/** The dissect AI call failed (provider outage, timeout). Routes answer 502, never an empty dissect. */
+export class DissectUnavailableError extends Error {
+  constructor(detail: string) {
+    super(`Dissect AI unavailable: ${detail}`);
+    this.name = "DissectUnavailableError";
   }
 }

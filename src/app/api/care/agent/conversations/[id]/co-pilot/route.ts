@@ -5,7 +5,7 @@ import {
   fetchEnrichedConversation,
   findSimilarResolutions,
 } from "@/lib/data/care";
-import { getProductContextForTenant } from "@/lib/care/config";
+import { getAgentGroundingForCompany } from "@/lib/care/knowledgeDocs";
 import { generateCareReply } from "@/lib/claude";
 import { copilotModeInstruction, lastSpeakerFromAuthorType } from "@/lib/care/copilotMode";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
@@ -111,7 +111,7 @@ export async function POST(
         }
       : null;
 
-  const productContext = await getProductContextForTenant(enriched.companyId);
+  const productContext = await getAgentGroundingForCompany(enriched.companyId);
 
   // Pull similar past resolutions so the Co-Pilot can draw on the
   // company's institutional memory. The reasoning surface will cite

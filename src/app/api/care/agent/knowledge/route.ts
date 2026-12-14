@@ -35,6 +35,10 @@ export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams;
   const category = searchParams.get("category");
   const capturedBy = searchParams.get("capturedBy");
+  // A non-uuid agent id would reach Postgres as a cast error and come back as a 500.
+  if (capturedBy && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(capturedBy)) {
+    return NextResponse.json({ error: "capturedBy must be an agent id." }, { status: 400 });
+  }
   const outcomeParam = searchParams.get("outcome");
   const outcome =
     outcomeParam === "held" ||

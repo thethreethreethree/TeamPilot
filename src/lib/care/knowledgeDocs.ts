@@ -21,6 +21,8 @@
 import { createHash } from "node:crypto";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getProductContextForTenant } from "@/lib/care/config";
+import { buildKnowledgeBlock } from "@/lib/care/prompt";
 
 const TABLE = "care_knowledge_documents";
 
@@ -199,14 +201,31 @@ export async function getActiveKnowledgeForCompany(
   companyId: string
 ): Promise<string | null> {
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data, error } = await sb
     .from(TABLE)
     .select("content, status")
     .eq("company_id", companyId)
     .order("version", { ascending: false })
     .limit(1)
     .maybeSingle();
+  // A failed read is not "no knowledge". Throw; each caller decides whether to degrade.
+  if (error) throw new Error(`care knowledge read failed: ${error.message}`);
   if (!data || data.status !== "active") return null;
   const content = (data.content as string) ?? "";
   return content.trim() ? content : null;
+}
+
+/**
+ * Grounding for the AGENT-side AI tools (Co-Pilot, Formulate, Ask-Coach, Summarize): the tenant
+ * product context PLUS the admin-uploaded knowledge, fenced as untrusted data exactly as the
+ * customer reply path fences it (buildKnowledgeBlock). Before this the agent tools saw only the
+ * product context, so an agent could get a draft that contradicted what the auto-reply told the
+ * same customer from the uploaded knowledge. A knowledge read error throws (the route returns 500).
+ */
+export async function getAgentGroundingForCompany(companyId: string): Promise<string> {
+  const [productContext, knowledge] = await Promise.all([
+    getProductContextForTenant(companyId),
+    getActiveKnowledgeForCompany(companyId),
+  ]);
+  return knowledge ? productContext + buildKnowledgeBlock(knowledge) : productContext;
 }

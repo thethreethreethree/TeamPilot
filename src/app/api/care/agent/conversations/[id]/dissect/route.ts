@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { fetchAgentConversation, formatVisibleThreadForPrompt } from "@/lib/data/care";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
-import { generateConversationDissect } from "@/lib/dissect/engine";
+import { generateConversationDissect, DissectUnavailableError } from "@/lib/dissect/engine";
 
 /**
  * POST /api/care/agent/conversations/[id]/dissect
@@ -58,10 +58,16 @@ export async function POST(
 
   // The engine guards thin input itself (returns hasSignal:false when there's too little to
   // diagnose honestly), so no separate short-circuit here — one honest path.
-  const dissect = await generateConversationDissect({
-    companyId: detail.conversation.companyId,
-    sourceText,
-  });
+  let dissect;
+  try {
+    dissect = await generateConversationDissect({
+      companyId: detail.conversation.companyId,
+      sourceText,
+    });
+  } catch (e) {
+    if (!(e instanceof DissectUnavailableError)) throw e;
+    return NextResponse.json({ error: "Dissect couldn't reach the AI. Try again in a moment." }, { status: 502 });
+  }
 
   return NextResponse.json({ dissect });
 }

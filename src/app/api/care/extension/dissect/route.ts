@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { guardExtensionRequest } from "@/lib/api/extensionGuard";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { generateConversationDissect } from "@/lib/dissect/engine";
+import { generateConversationDissect, DissectUnavailableError } from "@/lib/dissect/engine";
 
 /**
  * POST /api/care/extension/dissect — Dissect, for the C.A.R.E browser extension.
@@ -44,9 +44,15 @@ export async function POST(req: NextRequest) {
     /* best-effort */
   }
 
-  const dissect = await generateConversationDissect({
-    sourceText: body.conversation,
-    agentName,
-  });
+  let dissect;
+  try {
+    dissect = await generateConversationDissect({
+      sourceText: body.conversation,
+      agentName,
+    });
+  } catch (e) {
+    if (!(e instanceof DissectUnavailableError)) throw e;
+    return NextResponse.json({ error: "Dissect couldn't reach the AI. Try again in a moment." }, { status: 502 });
+  }
   return NextResponse.json({ dissect });
 }

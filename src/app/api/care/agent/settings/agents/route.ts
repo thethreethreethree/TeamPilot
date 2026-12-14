@@ -5,6 +5,7 @@ import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { OPEN_CONVERSATION_STATUSES } from "@/lib/data/care";
 import { byOrgRank } from "@/lib/roles";
+import { fetchAllPaged } from "@/lib/supabase/paginate";
 
 async function requireCompanyAdmin() {
   const auth = await requireCareAgent();
@@ -22,10 +23,12 @@ export async function GET() {
   if ("error" in ctx) {
     return NextResponse.json({ error: ctx.error }, { status: ctx.status });
   }
-  const [{ data: profiles }, { data: states }] = await Promise.all([
+  // Every read here fails loud (500). Before, a failed read showed an empty roster, or every agent as
+  // offline with zero load, and the admin would act on that false picture.
+  const [profRes, stateRes] = await Promise.all([
     ctx.sb
       .from("profiles")
-      .select("id, full_name, role, is_support_agent")
+      .select("id, full_name, role, is_support_agent, status")
       .eq("company_id", ctx.companyId)
       .order("full_name", { ascending: true }),
     ctx.sb
@@ -33,6 +36,11 @@ export async function GET() {
       .select("agent_id, status, max_concurrent, channels, last_seen_at")
       .eq("company_id", ctx.companyId),
   ]);
+  if (profRes.error || stateRes.error) {
+    return NextResponse.json({ error: "Couldn't load the agents." }, { status: 500 });
+  }
+  // A removed member is not someone the admin can make an agent; they stay off the roster.
+  const profiles = (profRes.data ?? []).filter((r) => (r.status as string | null) !== "removed");
   type StateRow = {
     agent_id: string;
     status: string;
@@ -41,28 +49,38 @@ export async function GET() {
     last_seen_at: string;
   };
   const stateByAgent = new Map<string, StateRow>();
-  for (const s of (states ?? []) as StateRow[]) {
+  for (const s of (stateRes.data ?? []) as StateRow[]) {
     stateByAgent.set(s.agent_id, s);
   }
 
-  // Compute current open-load per agent in a single query.
-  const agentIds = (profiles ?? []).map((r) => r.id as string);
+  // Current open load per agent: every open conversation in the company, paged (a single read capped at
+  // 1000 rows under-counted a busy team, and a long .in() of agent ids could exceed the URL limit).
   const loadByAgent = new Map<string, number>();
-  if (agentIds.length > 0) {
-    const { data: convs } = await ctx.sb
-      .from("support_conversations")
-      .select("assigned_agent_id")
-      .in("assigned_agent_id", agentIds)
-      .in("status", OPEN_CONVERSATION_STATUSES);
-    for (const c of convs ?? []) {
-      const id = c.assigned_agent_id as string | null;
-      if (!id) continue;
-      loadByAgent.set(id, (loadByAgent.get(id) ?? 0) + 1);
-    }
+  let convs: Array<{ assigned_agent_id: string | null }>;
+  try {
+    convs = await fetchAllPaged<{ assigned_agent_id: string | null }>(
+      (from, to) =>
+        ctx.sb
+          .from("support_conversations")
+          .select("id, assigned_agent_id")
+          .eq("company_id", ctx.companyId)
+          .not("assigned_agent_id", "is", null)
+          .in("status", OPEN_CONVERSATION_STATUSES)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "agent load" }
+    );
+  } catch {
+    return NextResponse.json({ error: "Couldn't load the agents." }, { status: 500 });
+  }
+  for (const c of convs) {
+    const id = c.assigned_agent_id;
+    if (!id) continue;
+    loadByAgent.set(id, (loadByAgent.get(id) ?? 0) + 1);
   }
 
   // Order the roster TOP-TO-BOTTOM by org rank (C-Suite → Frontline), then A→Z within a tier (founder 2026-08-29).
-  const orderedProfiles = [...(profiles ?? [])].sort(
+  const orderedProfiles = [...profiles].sort(
     byOrgRank((r) => r.role as string | null, (r) => r.full_name as string | null)
   );
   return NextResponse.json({

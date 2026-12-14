@@ -3,7 +3,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { z } from "zod";
 import { readBody } from "@/lib/api/validate";
 import { fetchAgentConversation } from "@/lib/data/care";
-import { getProductContextForTenant } from "@/lib/care/config";
+import { getAgentGroundingForCompany } from "@/lib/care/knowledgeDocs";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { followUpCoachV5 } from "@/lib/claude";
 import {
@@ -138,7 +138,7 @@ export async function POST(
     body: m.body,
     timestamp: m.createdAt ?? "",
   }));
-  const productContext = await getProductContextForTenant(
+  const productContext = await getAgentGroundingForCompany(
     detail.conversation.companyId
   );
 

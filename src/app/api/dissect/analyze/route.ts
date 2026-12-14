@@ -5,7 +5,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import {
-  generateConversationDissect,
+  generateConversationDissect, DissectUnavailableError,
   MAX_SOURCE_CHARS,
 } from "@/lib/dissect/engine";
 
@@ -47,10 +47,16 @@ export async function POST(req: NextRequest) {
   // No company (signed out of a team, or removed): refuse before any paid AI call. Leaving companyId
   // out would skip the §3.4 control gate and bill nobody (review 2026-12-14).
   if (!companyId) return NextResponse.json({ error: "Your account is not on a team." }, { status: 403 });
-  const dissect = await generateConversationDissect({
-    companyId,
-    sourceText: body.content,
-  });
+  let dissect;
+  try {
+    dissect = await generateConversationDissect({
+      companyId,
+      sourceText: body.content,
+    });
+  } catch (e) {
+    if (!(e instanceof DissectUnavailableError)) throw e;
+    return NextResponse.json({ error: "Dissect couldn't reach the AI. Try again in a moment." }, { status: 502 });
+  }
 
   return NextResponse.json({ dissect });
 }

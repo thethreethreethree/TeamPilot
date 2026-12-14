@@ -221,7 +221,7 @@ export function sanitizeKnowledgeContent(raw: string): string {
     .replace(/={5,}/g, "===");
 }
 
-function buildKnowledgeBlock(referenceKnowledge: string): string {
+export function buildKnowledgeBlock(referenceKnowledge: string): string {
   const nonce = knowledgeNonce();
   const body = sanitizeKnowledgeContent(referenceKnowledge.trim());
   const START = `===== BUSINESS_KNOWLEDGE_START ${nonce} =====`;

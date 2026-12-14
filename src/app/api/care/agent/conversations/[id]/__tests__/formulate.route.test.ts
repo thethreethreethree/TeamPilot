@@ -15,7 +15,7 @@ vi.mock("@/lib/api/validate", () => ({
   readBody: vi.fn(async () => ({ intent: "tell them the refund is approved" })),
 }));
 vi.mock("@/lib/data/care", () => ({ fetchAgentConversation: vi.fn() }));
-vi.mock("@/lib/care/config", () => ({ getProductContextForTenant: vi.fn(async () => "PRODUCT CONTEXT") }));
+vi.mock("@/lib/care/knowledgeDocs", () => ({ getAgentGroundingForCompany: vi.fn(async () => "PRODUCT CONTEXT") }));
 vi.mock("@/lib/claude", () => ({ generateCareReply: vi.fn() }));
 
 import { POST } from "@/app/api/care/agent/conversations/[id]/formulate/route";
@@ -84,5 +84,13 @@ describe("POST /api/care/agent/conversations/[id]/formulate", () => {
     setConv(okConv);
     setReply({ text: "I'm not sure what you want me to draft." });
     expect((await POST(req, ctx)).status).toBe(502);
+  });
+
+  it("502s an EMPTY draft instead of handing the agent a blank box as a 200 (review 2026-12-14)", async () => {
+    setAuth(okAuth);
+    setConv(okConv);
+    setReply({ text: '{"draft":"   ","reasoning":"x"}' });
+    const res = await POST(req, ctx);
+    expect(res.status).toBe(502);
   });
 });

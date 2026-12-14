@@ -15,7 +15,7 @@ let SERVER: { data: unknown; error: { message: string } | null } = { data: null,
 // itself must not be, or `await createServerClient()` would collapse to the query result.
 function client(getResult: () => unknown) {
   const q: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "neq", "is", "in", "not", "gte", "lte", "order", "limit", "range", "maybeSingle"]) {
+  for (const m of ["select", "eq", "neq", "is", "in", "not", "gte", "lte", "order", "limit", "range", "maybeSingle", "or", "update", "insert"]) {
     q[m] = () => q;
   }
   (q as { then: unknown }).then = (resolve: (v: unknown) => void) => resolve(getResult());
@@ -34,6 +34,10 @@ import {
   listKnowledgeResolutions,
   detectSupportPatterns,
   detectCoachRiskPatterns,
+  listCannedResponses,
+  findSimilarResolutions,
+  markReadingComplete,
+  captureCoPilotEdit,
 } from "../care";
 
 const ERR = { data: null, error: { message: "connection reset" } };
@@ -95,4 +99,33 @@ describe("C.A.R.E MEDIUM reads — classify the error (no error-as-no-data)", ()
       /Failed to load messages for coach-risk detection/i
     );
   });
+
+describe("C.A.R.E agent helpers fail loud (review 2026-12-14)", () => {
+  it("listCannedResponses THROWS on error (not 'the team has no saved replies')", async () => {
+    SERVER = ERR;
+    await expect(listCannedResponses("co1")).rejects.toThrow(/Failed to load the canned responses/i);
+  });
+  it("findSimilarResolutions THROWS on error (not 'no precedent')", async () => {
+    SERVER = ERR;
+    await expect(findSimilarResolutions({ companyId: "co1", searchTerms: ["refund"] })).rejects.toThrow(
+      /Failed to load similar resolutions/i
+    );
+  });
+  it("markReadingComplete THROWS on error (the route no longer answers ok for an unstamped read phase)", async () => {
+    SERVER = ERR;
+    await expect(markReadingComplete("c1")).rejects.toThrow(/Failed to mark the read phase complete/i);
+  });
+  it("captureCoPilotEdit THROWS on error so the caller can log the lost learning sample", async () => {
+    SERVER = ERR;
+    await expect(
+      captureCoPilotEdit({ conversationId: "c1", companyId: "co1", agentId: "a1", aiDraft: "d", aiReasoning: null, agentSent: "s" })
+    ).rejects.toThrow(/Failed to capture the Co-Pilot edit/i);
+  });
+  it("the happy paths still resolve", async () => {
+    SERVER = { data: [], error: null };
+    expect(await listCannedResponses("co1")).toEqual([]);
+    expect(await findSimilarResolutions({ companyId: "co1", searchTerms: [] })).toEqual([]);
+    await expect(markReadingComplete("c1")).resolves.toBeUndefined();
+  });
+});
 });
