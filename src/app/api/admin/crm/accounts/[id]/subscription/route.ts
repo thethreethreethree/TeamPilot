@@ -108,10 +108,12 @@ export async function PATCH(
   // Setting an account ACTIVE must make it TRULY active — open the AI gate + advance the stage out of the
   // control month — so "active" means every AI feature is available + functional, not just the day-1 Sales Coach
   // engines (founder 2026-08-14). Best-effort: the subscription status is already saved.
+  // aiGuidanceOpened (review 2026-12-14): reported so the page can say when AI was not switched on.
+  let aiGuidanceOpened: boolean | null = null;
   if (body.status === "active") {
-    await activateAccountGuidance(id);
+    aiGuidanceOpened = await activateAccountGuidance(id);
   }
-  return NextResponse.json({ subscription: updated });
+  return NextResponse.json({ subscription: updated, aiGuidanceOpened });
 }
 
 /**

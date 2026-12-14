@@ -54,4 +54,16 @@ describe("activateAccountGuidance", () => {
     expect(updatePayload(calls, "ai_guidance_enabled")?.ai_guidance_enabled).toBe(true); // gate still opened
     expect(updatePayload(calls, "lifecycle_stage")).toBeUndefined(); // stage NOT changed
   });
+
+  it("a failed account read opens nothing and reports false (2026-12-14)", async () => {
+    const calls: Array<[string, unknown[]]> = [];
+    vi.mocked(createAdminClient).mockReturnValue(
+      makeSupabaseClient({ crm_accounts: { data: null, error: { message: "timeout" } }, companies: { data: {} } }, calls) as never
+    );
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await activateAccountGuidance("acct1")).toBe(false);
+    expect(updatePayload(calls, "ai_guidance_enabled")).toBeUndefined();
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
 });

@@ -272,11 +272,18 @@ export async function updateSubscription(
  */
 export async function activateAccountGuidance(accountId: string): Promise<boolean> {
   const sb = createAdminClient();
-  const { data: acct } = await sb
+  const { data: acct, error: acctErr } = await sb
     .from("crm_accounts")
     .select("company_id, lifecycle_stage")
     .eq("id", accountId)
     .maybeSingle();
+  // A failed read is not "no such account" (review 2026-12-14): logged, so a status saved as active with the AI gate
+  // left shut is traceable.
+  if (acctErr) {
+    // eslint-disable-next-line no-console
+    console.error(`[crm.activate] account read failed account=${accountId}: ${acctErr.message}`);
+    return false;
+  }
   const companyId = acct?.company_id as string | undefined;
   if (!companyId) return false;
 

@@ -152,8 +152,11 @@ export async function PATCH(
   // "6 in Control month" view flips THIS, not the subscription status). Advancing an account
   // to a live stage must open the AI gate too, so "activated" means all AI is functional — the
   // same guarantee the subscription-status PATCH gives. Best-effort; the stage is already saved.
+  // aiGuidanceOpened (review 2026-12-14): the stage save stands either way, but the page says when AI was not switched
+  // on, so "activated" never silently means the AI gate is still shut.
+  let aiGuidanceOpened: boolean | null = null;
   if (body.lifecycleStage === "activated" || body.lifecycleStage === "paying") {
-    await activateAccountGuidance(id);
+    aiGuidanceOpened = await activateAccountGuidance(id);
   }
-  return NextResponse.json({ account: updated });
+  return NextResponse.json({ account: updated, aiGuidanceOpened });
 }

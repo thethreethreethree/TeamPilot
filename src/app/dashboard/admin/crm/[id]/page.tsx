@@ -412,6 +412,9 @@ function LifecycleSwitcher({
       toast.error("Couldn't change the lifecycle stage", "Please try again.");
       return;
     }
+    if ((await res.json().catch(() => null))?.aiGuidanceOpened === false) {
+      toast.warn("Saved, but AI features weren't switched on", "Set it to active again in a moment to retry.");
+    }
     onChanged();
   };
   return (
@@ -960,6 +963,9 @@ function SubscriptionTab({
     if (!res.ok) {
       toast.error("Couldn't save the subscription", "Please try again.");
       return;
+    }
+    if ((await res.json().catch(() => null))?.aiGuidanceOpened === false) {
+      toast.warn("Saved, but AI features weren't switched on", "Set it to active again in a moment to retry.");
     }
     onChanged();
   };

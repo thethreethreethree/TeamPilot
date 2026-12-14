@@ -240,7 +240,13 @@ export async function runWeeklyManagerDigest(deps?: {
     const email = renderManagerDigestEmail(summary, { companyName, weekLabel, boardUrl });
     for (const m of mgrs) {
       const id = String((m as { id: string }).id);
-      const { data: userRes } = await admin.auth.admin.getUserById(id);
+      const { data: userRes, error: userErr } = await admin.auth.admin.getUserById(id);
+      // A failed lookup is not "no email on file" (review 2026-12-14): counted as a send failure, so the run says it fell short.
+      if (userErr) {
+        console.error(`[weeklyDigest] manager email lookup failed user=${id}: ${userErr.message}`);
+        result.sendFailures += 1;
+        continue;
+      }
       const to = userRes?.user?.email;
       if (!to) {
         result.skippedNoEmail += 1;
