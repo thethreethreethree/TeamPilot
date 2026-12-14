@@ -18,17 +18,19 @@ function shortDate(iso: string): string {
 
 export function MeetingHistoryList() {
   const [rows, setRows] = useState<MeetingRow[] | null>(null);
+  // A failed read used to hide the list, so someone with meetings saw none and no reason (review 2026-12-15).
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         const res = await fetch("/api/coach/meeting-session");
-        if (!res.ok) return;
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as { meetings: MeetingRow[] };
         if (!cancelled) setRows(Array.isArray(data.meetings) ? data.meetings : []);
       } catch {
-        /* silent — the list is supplementary */
+        if (!cancelled) setFailed(true);
       }
     })();
     return () => {
@@ -36,6 +38,7 @@ export function MeetingHistoryList() {
     };
   }, []);
 
+  if (failed) return <p className="text-xs text-muted">Couldn&apos;t load your meetings. Refresh to try again.</p>;
   if (!rows || rows.length === 0) return null;
 
   return (

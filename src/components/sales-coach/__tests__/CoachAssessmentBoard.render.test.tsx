@@ -335,6 +335,14 @@ describe("what the rebuild had to keep", () => {
     render(<CoachAssessmentBoard />);
     expect((await screen.findAllByText(/No coaching signal yet/i)).length).toBe(2);
   });
+
+  it("a failed notes read says so, never that the rep has no coaching signal (review 2026-12-15)", async () => {
+    respond(wire());
+    fetchMock.mockImplementation(async () => ({ ok: false, status: 500, json: async () => ({ error: "x" }) }));
+    render(<CoachAssessmentBoard />);
+    expect((await screen.findAllByText(/Couldn't load the coaching notes/i)).length).toBe(2);
+    expect(screen.queryByText(/No coaching signal yet/i)).toBeNull();
+  });
 });
 
 describe("the period toggle", () => {

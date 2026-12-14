@@ -139,6 +139,9 @@ export function CoachAssessmentBoard() {
   const [period, setPeriod] = useState<Wire["period"]>("week");
   const [state, setState] = useState<State>({ kind: "loading" });
   const [coaching, setCoaching] = useState<Map<string, Coaching>>(new Map());
+  // "loading" | "ready" | "failed". Before (review 2026-12-15) a failed read and a read still on its way both drew
+  // "No coaching signal yet for this rep", a claim about the rep that nothing had checked.
+  const [coachingState, setCoachingState] = useState<"loading" | "ready" | "failed">("loading");
   const [selected, setSelected] = useState<string | null>(null);
   // The rep panel's two tabs, as the board shows them: the assessment, and "Recordings (n)".
   // Resets to the assessment when the manager picks a different rep — carrying "Recordings" over
@@ -191,12 +194,14 @@ export function CoachAssessmentBoard() {
     void (async () => {
       try {
         const res = await fetch("/api/coach/sales-session/coach-assessment");
-        if (!res.ok) return;
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const body = (await res.json()) as { team?: Coaching[] };
         if (!live) return;
         setCoaching(new Map((body.team ?? []).map((t) => [t.agentId, t])));
+        setCoachingState("ready");
       } catch {
-        /* the panel below simply stays empty; nothing else depends on it */
+        // Only this panel says so; nothing else on the board depends on it.
+        if (live) setCoachingState("failed");
       }
     })();
     return () => {
@@ -746,7 +751,11 @@ export function CoachAssessmentBoard() {
                       </ul>
                     ) : (
                       <p className="mt-1 text-xs text-muted">
-                        No coaching signal yet for this rep.
+                        {coachingState === "failed"
+                          ? "Couldn't load the coaching notes. Refresh to try again."
+                          : coachingState === "loading"
+                            ? "Loading…"
+                            : "No coaching signal yet for this rep."}
                       </p>
                     )}
                   </div>
@@ -762,7 +771,11 @@ export function CoachAssessmentBoard() {
                       </ul>
                     ) : (
                       <p className="mt-1 text-xs text-muted">
-                        No coaching signal yet for this rep.
+                        {coachingState === "failed"
+                          ? "Couldn't load the coaching notes. Refresh to try again."
+                          : coachingState === "loading"
+                            ? "Loading…"
+                            : "No coaching signal yet for this rep."}
                       </p>
                     )}
                   </div>
