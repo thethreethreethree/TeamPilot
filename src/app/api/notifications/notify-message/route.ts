@@ -61,11 +61,16 @@ export async function POST(req: NextRequest) {
   // notifications for that message. RLS would block reading a
   // message the user doesn't have access to, so an unauthorized
   // caller will get null here.
-  const { data: msg } = await supabase
+  const { data: msg, error: msgErr } = await supabase
     .from("chat_messages")
     .select("author_id, company_id, topic_id, body")
     .eq("id", body.messageId)
     .maybeSingle();
+  // A failed read is not a refusal (review 2026-12-14): it answered 403 Not allowed to the message's own author.
+  if (msgErr) {
+    console.error(`[notify-message] message read failed: ${msgErr.message}`);
+    return NextResponse.json({ error: "Couldn't send notifications just now." }, { status: 500 });
+  }
   if (!msg || msg.author_id !== auth.user.id || msg.topic_id !== body.topicId) {
     return NextResponse.json({ error: "Not allowed" }, { status: 403 });
   }
@@ -87,7 +92,7 @@ export async function POST(req: NextRequest) {
   // explicit participants (chat_participants, left_at IS NULL, member/admin — an
   // observer isn't "actively engaged") with the recent authors. Strictly additive:
   // no one previously notified loses it; the missing case is now covered.
-  const [{ data: recentAuthors }, { data: parts }] = await Promise.all([
+  const [{ data: recentAuthors, error: authorsErr }, { data: parts, error: partsErr }] = await Promise.all([
     admin
       .from("chat_messages")
       .select("author_id")
@@ -104,6 +109,12 @@ export async function POST(req: NextRequest) {
       .eq("topic_id", body.topicId),
   ]);
 
+  // A failed recipients read left nobody to notify and answered notified 0, so the people added to a topic missed
+  // its first message with nothing in the logs (review 2026-12-14). Now it fails loud.
+  if (authorsErr || partsErr) {
+    console.error(`[notify-message] recipients read failed: ${(authorsErr ?? partsErr)?.message}`);
+    return NextResponse.json({ error: "Couldn't send notifications just now." }, { status: 500 });
+  }
   const rows = (parts ?? []) as Array<{ user_id: string | null; role: string; left_at: string | null }>;
   const recipientIds = deriveNotifyRecipients({
     authorIds: (recentAuthors ?? []).map((r) => r.author_id as string | null),

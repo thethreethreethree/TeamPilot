@@ -14,11 +14,16 @@ export async function GET() {
   if (!auth.user) {
     return NextResponse.json({ userId: null });
   }
-  const { data: profile } = await sb
+  const { data: profile, error } = await sb
     .from("profiles")
     .select("role, full_name")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read answered a signed-in person with no role and no name (review 2026-12-14); every caller checks ok.
+  if (error) {
+    console.error(`[me/identity] profile read failed: ${error.message}`);
+    return NextResponse.json({ error: "Couldn't load your profile." }, { status: 500 });
+  }
   return NextResponse.json({
     userId: auth.user.id,
     role: profile?.role ?? null,

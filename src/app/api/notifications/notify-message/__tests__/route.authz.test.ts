@@ -24,16 +24,16 @@ import { sendPushToUsers } from "@/lib/notifications/sender";
 import { POST } from "../route";
 
 /** User client: auth + the RLS-scoped message read. */
-function userSb(userId: string | null, msg: unknown) {
+function userSb(userId: string | null, msg: unknown, fail = false) {
   return {
     auth: { getUser: async () => ({ data: { user: userId ? { id: userId } : null } }) },
     from: () => ({
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: msg, error: null }) }) }),
+      select: () => ({ eq: () => ({ maybeSingle: async () => (fail ? { data: null, error: { message: "down" } } : { data: msg, error: null }) }) }),
     }),
   };
 }
 /** Admin client: the authors, participants, author-name and topic-title reads (only reached past authz). */
-function adminSb(o: { parts?: unknown[]; authors?: unknown[] } = {}) {
+function adminSb(o: { parts?: unknown[]; authors?: unknown[]; failing?: string } = {}) {
   const data: Record<string, unknown> = {
     chat_messages: o.authors ?? [{ author_id: "author" }],
     chat_participants: o.parts ?? [{ user_id: "author", role: "member", left_at: null }, { user_id: "other", role: "member", left_at: null }],
@@ -44,7 +44,7 @@ function adminSb(o: { parts?: unknown[]; authors?: unknown[] } = {}) {
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq", "not", "order", "limit", "is", "in"]) q[m] = () => q;
       q.maybeSingle = async () => ({ data: single[table] ?? null, error: null });
-      q.then = (r: (v: unknown) => unknown) => r({ data: data[table] ?? [], error: null });
+      q.then = (r: (v: unknown) => unknown) => r(o.failing === table ? { data: null, error: { message: "down" } } : { data: data[table] ?? [], error: null });
       return q;
     },
   };
@@ -114,5 +114,24 @@ describe("notify-message anti-spoof authz", () => {
     await POST(req(valid));
     const arg = vi.mocked(sendPushToUsers).mock.calls[0]![0] as { userIds: string[] };
     expect(arg.userIds).toEqual(["other"]);
+  });
+});
+
+describe("notify-message — a failed read fails loud (review 2026-12-14)", () => {
+  const own = { author_id: "author", company_id: "c", topic_id: valid.topicId, body: "hi" };
+  it("a failed message read is a 500, not Not allowed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(createClient).mockResolvedValue(userSb("author", null, true) as never);
+    const res = await POST(req(valid));
+    expect(res.status).toBe(500);
+    expect(sendPushToUsers).not.toHaveBeenCalled();
+  });
+  it("a failed participants read is a 500, not notified 0", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(createClient).mockResolvedValue(userSb("author", own) as never);
+    vi.mocked(createAdminClient).mockReturnValue(adminSb({ failing: "chat_participants" }) as never);
+    const res = await POST(req(valid));
+    expect(res.status).toBe(500);
+    expect(sendPushToUsers).not.toHaveBeenCalled();
   });
 });
