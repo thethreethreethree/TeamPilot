@@ -1129,7 +1129,8 @@ for (const f of FILES) {
 // manager who was allowed was told otherwise. treeAllowsRepChecked returns null for a fault; the route answers 503.
 const TREE_UNCHECKED = /\b(treeAllowsRep|treeFilterReps)\(/g;
 for (const f of FILES) {
-  if (!/^src\/app\/api\/.*route\.ts$/.test(f.path)) continue;
+  // Routes and every library they call (2026-12-14); treeAccess.ts itself defines the unchecked forms.
+  if (!/^src\/.*\.tsx?$/.test(f.path) || /__tests__|\.test\.tsx?$/.test(f.path) || f.path === "src/lib/api/treeAccess.ts") continue;
   for (const m of f.sql.matchAll(TREE_UNCHECKED)) {
     const line = f.sql.slice(0, m.index).split("\n").length;
     const text = f.sql.split("\n")[line - 1];

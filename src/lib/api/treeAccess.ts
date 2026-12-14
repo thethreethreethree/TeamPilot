@@ -23,6 +23,7 @@ async function callerDb(req: Request): Promise<SupabaseClient> {
   return callerScopedDb(req) ?? (await createClient());
 }
 
+/** @deprecated A failed tree call reads as not allowed. Use the Checked form (gate 14q forbids this one outside tests). */
 export async function treeAllowsRep(req: Request, repId: string): Promise<boolean> {
   try {
     const db = await callerDb(req);
@@ -39,7 +40,7 @@ export async function treeAllowsRep(req: Request, repId: string): Promise<boolea
   }
 }
 
-/** The subset of `repIds` the caller may see. Order is preserved. */
+/** The subset of `repIds` the caller may see. Order is preserved. @deprecated A failed tree call reads as not allowed. Use the Checked form (gate 14q forbids this one outside tests). */
 export async function treeFilterReps(req: Request, repIds: readonly string[]): Promise<string[]> {
   if (repIds.length === 0) return [];
   try {

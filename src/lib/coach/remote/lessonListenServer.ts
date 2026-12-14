@@ -4,7 +4,7 @@ import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { canPlay, shareBySession } from "@/lib/coach/remote/library";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeFilterReps } from "@/lib/api/treeAccess";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { assetUrlToStoragePath, signAssetUrl } from "@/lib/storage/assets";
 import { listenNeedMs } from "./lessonListen";
 import { activeTrimsBySession } from "./trimRead";
@@ -80,7 +80,10 @@ export async function openListenItem(args: { req: Request; admin: SupabaseClient
   if (hidden.has(sessionId)) return unavailable;
   const viewerIsRep = String(f.row.rep_id) === userId;
   // As the library route: tree reach counts only for a manager.
-  const viewerCanViewRep = !viewerIsRep && (await requireSalesCoachManager(args.req)) !== null ? (await treeFilterReps(args.req, [String(f.row.rep_id)])).includes(String(f.row.rep_id)) : false;
+  // The checked tree form (review 2026-12-14): a failed check is "try again", never "isn't available to you".
+  const repInTree = !viewerIsRep && (await requireSalesCoachManager(args.req)) !== null ? await treeFilterRepsChecked(args.req, [String(f.row.rep_id)]) : [];
+  if (repInTree === null) return { ok: false, status: 500, error: "Couldn't open the recording — try again." };
+  const viewerCanViewRep = repInTree.includes(String(f.row.rep_id));
   if (!canPlay({ viewerIsRep, viewerCanViewRep, inCompanyFolder: true, shareable: share.get(sessionId)?.share.shareable ?? false })) return unavailable;
   if (f.needMs === null) return { ok: false, status: 409, error: "This recording's length isn't known, so it can't be a must-listen lesson. Ask your manager." };
   // Trims (0284): the lesson player can't skip a cut, so a recording a trim touches isn't handed out. A failed read

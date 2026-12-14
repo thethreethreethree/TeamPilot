@@ -19,7 +19,7 @@ vi.mock("@/lib/coach/remote/library", async (orig) => ({
   shareBySession: vi.fn(async (_a: unknown, _c: string, ids: string[]) => new Map(ids.map((id) => [id, { pitchId: null, share: { shareable: st.shareable } }]))),
 }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (st.manager ? { userId: "m" } : null)) }));
-vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async (_r: unknown, ids: string[]) => ids.filter((i) => st.tree.includes(i))) }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeFilterRepsChecked: vi.fn(async (_r: unknown, ids: string[]) => ids.filter((i) => st.tree.includes(i))) }));
 vi.mock("@/lib/storage/assets", () => ({
   assetUrlToStoragePath: (u: string | null) => (u?.startsWith("storage:") ? u.slice(8) : null),
   signAssetUrl: vi.fn(async ({ storagePath }: { storagePath: string }) => `https://signed/${storagePath}`),
@@ -90,6 +90,13 @@ describe("openListenItem", () => {
     expect(await open("m")).toMatchObject({ ok: false });
     st.tree = ["rep1"];
     expect(await open("m")).toMatchObject({ ok: true });
+  });
+  it("a failed tree check is \"try again\", never \"isn't available to you\" (review 2026-12-14)", async () => {
+    st.shareable = false;
+    st.manager = true;
+    const { treeFilterRepsChecked } = await import("@/lib/api/treeAccess");
+    vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce(null);
+    expect(await open("m")).toMatchObject({ ok: false, status: 500 });
   });
   it("refused: removed from the library, hidden from this rep, or not in a company folder", async () => {
     st.tables.library_item_removals = [{ company_id: "co1", item_id: "li1" }];

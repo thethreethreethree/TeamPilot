@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeFilterReps } from "@/lib/api/treeAccess";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { canPlay, shareBySession } from "@/lib/coach/remote/library";
 
@@ -37,7 +37,11 @@ export async function libraryItemAccess(
   if (folder.error) throw new Error(`folder: ${folder.error.message}`);
   if ((removed.data ?? []).length > 0 || !folder.data) return { ok: false };
   const viewerIsRep = repId === ctx.userId;
-  const viewerCanViewRep = !viewerIsRep && (await requireSalesCoachManager(req)) !== null && (await treeFilterReps(req, [repId])).length === 1;
+  // The checked tree form (review 2026-12-14): a failed check throws like the reads above (the caller answers 500),
+  // never "this manager can't play it".
+  const repInTree = !viewerIsRep && (await requireSalesCoachManager(req)) !== null ? await treeFilterRepsChecked(req, [repId]) : [];
+  if (repInTree === null) throw new Error("tree: reporting tree check failed");
+  const viewerCanViewRep = repInTree.length === 1;
   const shareable = (await shareBySession(admin, ctx.companyId, [sessionId])).get(sessionId)?.share.shareable ?? false;
   if (!canPlay({ viewerIsRep, viewerCanViewRep, inCompanyFolder: folder.data.is_company === true, shareable })) return { ok: false };
   if ((await hiddenFrom(admin, [sessionId], ctx.userId)).has(sessionId)) return { ok: false };

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn() }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn() }));
-vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async () => []) }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeFilterRepsChecked: vi.fn(async () => []) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: vi.fn(() => null) }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async () => new Set<string>()) }));
 vi.mock("@/lib/coach/remote/library", async (orig) => ({
@@ -14,7 +14,7 @@ vi.mock("@/lib/coach/remote/library", async (orig) => ({
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeFilterReps } from "@/lib/api/treeAccess";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { shareBySession } from "@/lib/coach/remote/library";
 import { GET } from "../route";
@@ -50,7 +50,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   asMock(resolveApiAuth).mockResolvedValue({ userId: "peer", companyId: "co1" });
   asMock(requireSalesCoachManager).mockResolvedValue(null);
-  asMock(treeFilterReps).mockResolvedValue([]);
+  asMock(treeFilterRepsChecked).mockResolvedValue([]);
   asMock(hiddenFrom).mockResolvedValue(new Set<string>());
   share(true);
   filters = [];
@@ -119,10 +119,12 @@ describe("the same rule as playing it", () => {
   it("a manager whose tree holds the rep reads it; one whose tree does not, does not", async () => {
     share(false);
     asMock(requireSalesCoachManager).mockResolvedValue({ userId: "peer", companyId: "co1" });
-    asMock(treeFilterReps).mockResolvedValue(["john"]);
+    asMock(treeFilterRepsChecked).mockResolvedValue(["john"]);
     expect((await get()).status).toBe(200);
-    asMock(treeFilterReps).mockResolvedValue([]);
+    asMock(treeFilterRepsChecked).mockResolvedValue([]);
     expect((await get()).status).toBe(404);
+    asMock(treeFilterRepsChecked).mockResolvedValue(null); // a failed check: an error, not "not found" (review 2026-12-14)
+    expect((await get()).status).toBe(500);
   });
   it("a call hidden from the viewer (a company phrase, or the rep made it private) → 404", async () => {
     asMock(hiddenFrom).mockResolvedValue(new Set(["s1"]));
