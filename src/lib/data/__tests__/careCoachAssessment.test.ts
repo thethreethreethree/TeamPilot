@@ -27,10 +27,14 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/supabase/server", () => {
-  const query = (result: unknown) => {
+  const query = (result: { data: unknown[] | null; error: unknown }) => {
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "or", "not", "gte"]) b[m] = () => b;
-    b.then = (resolve: (v: unknown) => void) => resolve(result);
+    let lo = 0;
+    let hi = 999; // the API's cap on one read
+    for (const m of ["select", "eq", "or", "not", "gte", "order"]) b[m] = () => b;
+    b.range = (a: number, z: number) => ((lo = a), (hi = z), b);
+    b.then = (resolve: (v: unknown) => void) =>
+      resolve(result.data ? { data: result.data.slice(lo, hi + 1), error: result.error } : result);
     return b;
   };
   return {
@@ -132,4 +136,13 @@ describe("fetchCoachAssessmentRoster", () => {
     state.rows = [{ author_id: "a", coach_counts: counts(), created_at: daysAgo(1) }];
     expect((await fetchCoachAssessmentRoster("c1")).bounded).toBe(false);
   });
+
+  it("counts every graded reply past the API's 1000-row page, and says nothing is missing", async () => {
+    state.agents = [{ id: "a", full_name: "Alice" }];
+    state.rows = Array.from({ length: 1250 }, () => ({ author_id: "a", coach_counts: counts(), created_at: daysAgo(1) }));
+    const r = await fetchCoachAssessmentRoster("c1");
+    expect(r.bounded).toBe(false);
+    expect(r.agents[0]!.aggregate.repliesGraded).toBe(1250);
+  });
 });
+

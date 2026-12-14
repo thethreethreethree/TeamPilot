@@ -57,7 +57,13 @@ type CoachCountsShape = {
   };
 } | null;
 
-const SCAN_CAP = 1000;
+/**
+ * The most graded replies one roster reads. It was 1000, which is also the API's cap on a single read, so any team that
+ * sent more than 1000 replies in 30 days was graded on an unordered sample and told "may undercount" (review
+ * 2026-12-15). The read is now paged up to this ceiling; the notice appears only if a team really passes it.
+ */
+const SCAN_CAP = 50_000;
+const SCAN_PAGE = 1000;
 
 /**
  * Per-agent coaching roster for a company's C.A.R.E managers. Reads the last 30 days of graded agent
@@ -71,6 +77,29 @@ export async function fetchCoachAssessmentRoster(
   const sb = await createServerClient();
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
+  // Paged by id, newest first, up to SCAN_CAP: every graded reply in the window counts, not whichever 1000 came back.
+  const readGraded = async () => {
+    const all: unknown[] = [];
+    for (let from = 0; all.length < SCAN_CAP; from += SCAN_PAGE) {
+      const page = await sb
+        .from("support_messages")
+        .select("id, author_id, coach_counts, created_at, support_conversations!inner(company_id)")
+        .eq("author_type", "agent")
+        .eq("is_internal_note", false)
+        .eq("support_conversations.company_id", companyId)
+        .not("coach_counts", "is", null)
+        .not("author_id", "is", null)
+        .gte("created_at", since)
+        .order("id", { ascending: false })
+        .range(from, from + SCAN_PAGE - 1);
+      if (page.error) return { data: null, error: page.error };
+      const rows = page.data ?? [];
+      all.push(...rows);
+      if (rows.length < SCAN_PAGE) break;
+    }
+    return { data: all, error: null };
+  };
+
   const [agentsRes, coachRes] = await Promise.all([
     sb
       .from("profiles")
@@ -79,15 +108,7 @@ export async function fetchCoachAssessmentRoster(
       // CFO folded into the coach-eligible admin set (2026-08-29 — CFO is C-Suite/admin like CEO/COO); a CFO who
       // coaches would otherwise be silently excluded from this roster. Kept in step with roles.ts ADMIN_ROLES.
       .or("is_support_agent.eq.true,role.in.(CEO,CFO,COO,admin)"),
-    sb
-      .from("support_messages")
-      .select("author_id, coach_counts, created_at, support_conversations!inner(company_id)")
-      .eq("author_type", "agent")
-      .eq("is_internal_note", false)
-      .eq("support_conversations.company_id", companyId)
-      .not("coach_counts", "is", null)
-      .not("author_id", "is", null)
-      .gte("created_at", since),
+    readGraded(),
   ]);
 
   // §3.4 — a failed read throws (route 500s → honest error state), never a false empty roster.
