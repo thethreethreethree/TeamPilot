@@ -249,6 +249,7 @@ export function AdaptiveKnowledgePanel() {
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <input
+                aria-label={current ? "Upload a new version" : "Upload knowledge"}
                 ref={fileRef}
                 type="file"
                 accept=".md,.markdown,.txt,.html,.htm,.rtf,.docx,.odt,.epub,.pdf"

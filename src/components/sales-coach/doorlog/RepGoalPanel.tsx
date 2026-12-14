@@ -114,7 +114,7 @@ export function RepGoalPanel() {
         {repId && (
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <input
+              <input aria-label="Sales per day goal"
                 type="number"
                 inputMode="numeric"
                 min={1}
@@ -129,7 +129,7 @@ export function RepGoalPanel() {
             {/* $-per-sale (optional) — powers the door screen's "Earned today" cash box. Blank = no dollars shown. */}
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted">$</span>
-              <input
+              <input aria-label="Dollars per sale"
                 type="number"
                 inputMode="decimal"
                 min={0}

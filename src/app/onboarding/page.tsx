@@ -610,7 +610,7 @@ export default function OnboardingPage() {
                 how="Name the features customers ask about and what to always hand off. Skip it if you don't have polished copy yet — an empty value is a valid choice, and the AI stays safe by handing off until you fill it."
                 principle="The system would rather hand off than fabricate — honesty about what it doesn't know is the feature, not a gap."
               >
-              <textarea
+              <textarea aria-label="What your business offers"
                 value={form.aiProductContext}
                 onChange={(e) =>
                   update("aiProductContext", e.target.value)

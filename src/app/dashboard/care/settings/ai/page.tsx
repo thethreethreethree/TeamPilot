@@ -223,7 +223,7 @@ export default function CareAiSettingsPage() {
                         />
                       </div>
                     )}
-                    <textarea
+                    <textarea aria-label="Product context"
                       value={draft.ai_product_context ?? ""}
                       onChange={(e) =>
                         setDraft({ ...draft, ai_product_context: e.target.value || null })

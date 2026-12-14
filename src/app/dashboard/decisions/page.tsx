@@ -407,7 +407,7 @@ export default function DecisionsPage() {
               </div>
             </>
           )}
-          <textarea
+          <textarea aria-label="Describe the situation"
             value={situation}
             onChange={(e) => setSituation(e.target.value)}
             disabled={phase !== "situation"}

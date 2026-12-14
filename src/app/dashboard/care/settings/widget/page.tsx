@@ -365,7 +365,7 @@ export default function CareWidgetSettingsPage() {
                 </p>
               </div>
             )}
-          <textarea
+          <textarea aria-label="Allowed origins, one per line"
             value={originsRaw}
             onChange={(e) => setOriginsRaw(e.target.value)}
             rows={4}
@@ -587,7 +587,7 @@ export default function CareWidgetSettingsPage() {
                   </button>
                 </div>
               ) : null}
-              <input
+              <input aria-label="Upload a widget logo"
                 type="file"
                 accept="image/png,image/jpeg,image/svg+xml,image/webp,image/x-icon,image/vnd.microsoft.icon"
                 onChange={async (e) => {

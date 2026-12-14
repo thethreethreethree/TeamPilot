@@ -352,7 +352,7 @@ export default function ScheduleImportPage() {
                 CSV flow. A .csv the manager EXPORTED from this system re-imports by picking the file here. */}
             <div className="border-t border-white/10 pt-3">
               <div className="text-[11px] text-muted mb-1">Or upload a schedule <span className="text-secondary">.csv</span> / <span className="text-secondary">.pdf</span> / <span className="text-secondary">.docx</span> / <span className="text-secondary">.xlsx</span> (staff down the side, dates across the top)</div>
-              <input type="file" accept=".csv,.pdf,.docx,.xlsx"
+              <input aria-label="Upload a schedule file" type="file" accept=".csv,.pdf,.docx,.xlsx"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (!f) return;
@@ -449,7 +449,7 @@ export default function ScheduleImportPage() {
               server reads it, coalesces each person’s on-duty blocks into shifts, and applies them to the week
               you pick.
             </p>
-            <input type="file" accept=".docx,.pdf" onChange={(e) => { setVaFile(e.target.files?.[0] ?? null); setVaPreview(null); }}
+            <input aria-label="Upload the schedule file" type="file" accept=".docx,.pdf" onChange={(e) => { setVaFile(e.target.files?.[0] ?? null); setVaPreview(null); }}
               className="block w-full text-xs text-secondary file:mr-3 file:rounded-lg file:border-0 file:bg-surface file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary" />
             <div>
               <div className="text-[11px] text-muted mb-1">Target week (any day in it — the Monday is used)</div>
