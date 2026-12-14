@@ -31,7 +31,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const { id } = await params;
   if (!UUID.test(id)) return NextResponse.json({ error: "Call not found." }, { status: 404 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data: s } = await db.from("coaching_sessions").select("id").eq("id", id).maybeSingle();
+  const { data: s, error: sReadErr } = await db.from("coaching_sessions").select("id").eq("id", id).maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (sReadErr) throw new Error(`[coach/remote/[id]/contacts] read failed: ${sReadErr.message}`);
   if (!s) return NextResponse.json({ error: "Call not found." }, { status: 404 });
   try {
     const contacts = await contactsOfCall(db, id);
@@ -81,7 +83,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   if (!UUID.test(id)) return NextResponse.json({ error: "Call not found." }, { status: 404 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data: s } = await db.from("coaching_sessions").select("id, company_id").eq("id", id).maybeSingle();
+  const { data: s, error: sErr } = await db.from("coaching_sessions").select("id, company_id").eq("id", id).maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (sErr) throw new Error(`[coach/remote/[id]/contacts] read failed: ${sErr.message}`);
   if (!s) return NextResponse.json({ error: "Call not found." }, { status: 404 });
   const { error } = await db.from("call_contacts").insert({ session_id: id, contact_id: body.contactId, company_id: s.company_id, linked: body.linked, actor_id: ctx.userId });
   if (error) {

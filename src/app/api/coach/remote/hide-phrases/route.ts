@@ -112,7 +112,9 @@ export async function DELETE(req: NextRequest) {
   if ("res" in g) return g.res;
   const body = await readBody(req, Del);
   if (body instanceof NextResponse) return body;
-  const { data: p } = await g.admin.from("hide_phrases").select("id").eq("id", body.phraseId).eq("company_id", g.ctx.companyId).maybeSingle();
+  const { data: p, error: pReadErr } = await g.admin.from("hide_phrases").select("id").eq("id", body.phraseId).eq("company_id", g.ctx.companyId).maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (pReadErr) throw new Error(`[coach/remote/hide-phrases] read failed: ${pReadErr.message}`);
   if (!p) return NextResponse.json({ error: "Phrase not found." }, { status: 404 });
   const { error } = await g.admin.from("hide_phrase_retirements").insert({ phrase_id: body.phraseId, company_id: g.ctx.companyId, retired_by: g.ctx.userId });
   if (error && error.code !== "23505") {

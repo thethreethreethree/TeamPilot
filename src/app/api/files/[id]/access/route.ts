@@ -37,12 +37,14 @@ export async function GET(
   // membership; here we check ownership-or-admin explicitly.
   const { createAdminClient } = await import("@/lib/supabase/admin");
   const admin = createAdminClient();
-  const { data: file } = await admin
+  const { data: file, error: fileErr } = await admin
     .from("files")
     .select("uploader_id, company_id")
     .eq("id", id)
     .is("deprecated_at", null)
     .maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (fileErr) throw new Error(`[files/[id]/access] read failed: ${fileErr.message}`);
   if (!file) {
     return NextResponse.json({ error: "File not found." }, { status: 404 });
   }

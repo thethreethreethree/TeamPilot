@@ -192,7 +192,9 @@ export async function PUT(req: NextRequest) {
   const parsed = parseSteps(b.steps, randomUUID);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const admin = createAdminClient();
-  const { data: course } = await admin.from("training_courses").select("id, retired_at").eq("company_id", mgr.companyId).eq("id", b.courseId).maybeSingle();
+  const { data: course, error: courseErr } = await admin.from("training_courses").select("id, retired_at").eq("company_id", mgr.companyId).eq("id", b.courseId).maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (courseErr) throw new Error(`[coach/remote/courses] read failed: ${courseErr.message}`);
   if (!course || course.retired_at) return NextResponse.json({ error: "Course not found." }, { status: 404 });
   const bad = await badScenarios(admin, mgr.companyId, parsed.steps);
   if (bad) return bad;

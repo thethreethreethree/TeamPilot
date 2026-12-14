@@ -36,12 +36,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const session = await getSession(id, db);
   if (!session) return NextResponse.json({ error: "Session not found or not accessible." }, { status: 404 });
 
-  const { data: ft } = await db
+  const { data: ft, error: ftErr } = await db
     .from("session_follow_through")
     .select("id, callbacks")
     .eq("id", ftId)
     .eq("session_id", id)
     .maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (ftErr) throw new Error(`[coach/remote/[id]/callbacks] read failed: ${ftErr.message}`);
   const item = ((ft?.callbacks ?? []) as Callback[])[index];
   if (!ft || !item) return NextResponse.json({ error: "Callback not found." }, { status: 404 });
 

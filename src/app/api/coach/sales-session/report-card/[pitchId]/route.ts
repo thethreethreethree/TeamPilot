@@ -24,11 +24,13 @@ export async function GET(
 
   // RLS gates the pitch read to owner-or-manager; a non-null row proves access (mirrors the coach
   // sales-session readback discipline — no separate ownership check needed, RLS is the gate here).
-  const { data: pitch } = await sb
+  const { data: pitch, error: pitchErr } = await sb
     .from("pitches")
     .select("id, name, status, error, recorded_at, duration_ms, audio_path, door_knocks!inner(outcome)")
     .eq("id", pitchId)
     .maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (pitchErr) throw new Error(`[coach/sales-session/report-card/[pitchId]] read failed: ${pitchErr.message}`);
   if (!pitch) {
     return NextResponse.json({ error: "Pitch not found or not accessible." }, { status: 404 });
   }

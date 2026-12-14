@@ -211,7 +211,9 @@ export async function PATCH(req: NextRequest) {
   const dueAt = parseDue(b.dueAt);
   if (typeof b.assignmentId !== "string" || !dueAt) return NextResponse.json({ error: "Which assignment, and a due date within the next year." }, { status: 400 });
   const admin = createAdminClient();
-  const { data: a } = await admin.from("training_assignments").select("id, rep_id").eq("company_id", mgr.companyId).eq("id", b.assignmentId).maybeSingle();
+  const { data: a, error: aErr } = await admin.from("training_assignments").select("id, rep_id").eq("company_id", mgr.companyId).eq("id", b.assignmentId).maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (aErr) throw new Error(`[coach/remote/assignments] read failed: ${aErr.message}`);
   if (!a || (await treeFilterReps(req, [String(a.rep_id)])).length === 0) return NextResponse.json({ error: "Assignment not found." }, { status: 404 });
   const { error } = await admin.from("training_due_changes").insert({ company_id: mgr.companyId, assignment_id: a.id, due_at: dueAt, changed_by: mgr.userId });
   if (error) {

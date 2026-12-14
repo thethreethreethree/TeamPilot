@@ -59,11 +59,13 @@ export async function POST(req: NextRequest) {
   // The pattern, read with the service role because the answer decides authorisation and must not
   // itself depend on the caller's visibility.
   const admin = createAdminClient();
-  const { data: pattern } = await admin
+  const { data: pattern, error: patternErr } = await admin
     .from("patterns")
     .select("id, company_id, rep_id, item_id, item_kind, fixed_at")
     .eq("id", patternId)
     .maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (patternErr) throw new Error(`[coach/sales-session/patterns/event] read failed: ${patternErr.message}`);
 
   // Same company or nothing. An admin-client read means RLS is not carrying this.
   if (!pattern || pattern.company_id !== ctx.companyId) {

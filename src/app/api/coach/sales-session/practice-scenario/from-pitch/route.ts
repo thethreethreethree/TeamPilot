@@ -48,11 +48,13 @@ export async function POST(req: NextRequest) {
 
   // RLS gates the pitch read to owner-or-manager; a non-null row proves access (mirrors the report-card detail —
   // no separate ownership check needed). A pitch the caller can't see returns 404, never another rep's transcript.
-  const { data: pitch } = await sb
+  const { data: pitch, error: pitchErr } = await sb
     .from("pitches")
     .select("id, door_knocks!inner(outcome)")
     .eq("id", body.pitchId)
     .maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (pitchErr) throw new Error(`[coach/sales-session/practice-scenario/from-pitch] read failed: ${pitchErr.message}`);
   if (!pitch) return NextResponse.json({ error: "Pitch not found or not accessible." }, { status: 404 });
 
   const [{ data: tr }, { data: an }] = await Promise.all([

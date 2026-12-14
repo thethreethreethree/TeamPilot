@@ -180,7 +180,7 @@ export async function POST(req: NextRequest) {
    * above), so a session with no summary IN THIS COMPANY was never a legitimate target. 404, not
    * 403: a foreign session id must not be confirmable as existing.
    */
-  const { data: ap } = await admin
+  const { data: ap, error: apReadErr } = await admin
     .from("after_pitch_summaries")
     .select("payload")
     .eq("company_id", mgr.companyId)
@@ -188,15 +188,19 @@ export async function POST(req: NextRequest) {
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (apReadErr) throw new Error(`[coach/gamification/calibration] read failed: ${apReadErr.message}`);
   if (!ap) return NextResponse.json({ error: "Session not found." }, { status: 404 });
 
   // Reporting tree (RSS Phase 0 step 8): only a session of a rep this manager may see.
-  const { data: sess } = await admin
+  const { data: sess, error: sessErr } = await admin
     .from("coaching_sessions")
     .select("agent_id")
     .eq("company_id", mgr.companyId)
     .eq("id", body.sessionId)
     .maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (sessErr) throw new Error(`[coach/gamification/calibration] read failed: ${sessErr.message}`);
   if (!sess || !(await treeAllowsRep(req, String(sess.agent_id)))) {
     return NextResponse.json({ error: "Session not found." }, { status: 404 });
   }

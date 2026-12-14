@@ -64,11 +64,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   // Read BEFORE checking the role, so a cross-company caller gets the same 404 a manager would — never a 403
   // that confirms another tenant's session exists.
   const admin = createAdminClient();
-  const { data: session } = await admin
+  const { data: session, error: sessionErr } = await admin
     .from("coaching_sessions")
     .select("id, company_id, agent_id, audio_asset_url")
     .eq("id", id)
     .maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (sessionErr) throw new Error(`[coach/sales-session/[id]/delete-recording] read failed: ${sessionErr.message}`);
   if (!session || session.company_id !== companyId) {
     return NextResponse.json({ error: "Session not found." }, { status: 404 });
   }

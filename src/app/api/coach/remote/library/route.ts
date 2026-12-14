@@ -351,12 +351,14 @@ export async function POST(req: NextRequest) {
   if (body.action === "remove") {
     const itemId = typeof body.itemId === "string" ? body.itemId : "";
     if (!itemId) return NextResponse.json({ error: "Which item?" }, { status: 400 });
-    const { data: item } = await admin
+    const { data: item, error: itemReadErr } = await admin
       .from("library_items")
       .select("id, folder_id, rep_id, added_by")
       .eq("company_id", ctx.companyId)
       .eq("id", itemId)
       .maybeSingle();
+    // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+    if (itemReadErr) throw new Error(`[coach/remote/library] read failed: ${itemReadErr.message}`);
     if (!item) return NextResponse.json({ error: "Item not found." }, { status: 404 });
     const { data: folder } = await admin
       .from("library_folders")

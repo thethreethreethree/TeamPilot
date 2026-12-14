@@ -834,6 +834,29 @@ const PROFILE_READ_ALLOWLIST = new Map([
   }
 }
 
+// INVARIANT 14d (2026-12-14) — a failed read must not answer Not found. 17 route sites read a row taking only `data`
+// and answered 403/404 when it was missing, so a database fault told a person their call, file, course or agent did
+// not exist. A read whose absence becomes a 403/404 must take `error` too, or be allowlisted here WITH the reason.
+const GATE_READ_RE = /const \{ data: ([A-Za-z_$][\w$]*) \} = await [\w$.()]*\s*\n?\s*\.from\("(\w+)"\)[^;]*;/g;
+const GATE_READ_ALLOWLIST = new Map([]);
+for (const f of FILES) {
+  if (!/\/route\.ts$/.test(f.path)) continue;
+  for (const m of f.sql.matchAll(GATE_READ_RE)) {
+    if (m[2] === "profiles") continue; // INVARIANT 14c
+    const after = f.sql.slice(m.index + m[0].length, m.index + m[0].length + 400);
+    if (!new RegExp(`if \\(!${m[1].replace(/\$/g, "\\$")}\\b[^\\n]*\\n?[^\\n]*status: 40[34]`).test(after)) continue;
+    const key = `${f.path}::${m[1]}`;
+    if (GATE_READ_ALLOWLIST.has(key)) continue;
+    findings.push({
+      rule: "A failed read answers Not found",
+      file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length}`,
+      why:
+        "a row read taking only `data` answers 403/404 when the row is missing, so a database fault tells the person it does\n" +
+        "      not exist. Take `error` and fail loud, or allowlist WITH the reason.",
+    });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a

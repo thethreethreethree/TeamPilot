@@ -266,7 +266,9 @@ export async function PUT(req: NextRequest) {
   if (typeof b.assignmentId !== "string" || typeof b.stepUid !== "string") return NextResponse.json({ error: "Which lesson?" }, { status: 400 });
   const admin = createAdminClient();
   // Only the rep it was given to marks a lesson done — a manager can't tick a rep's training for them.
-  const { data: a } = await admin.from("training_course_assignments").select("id, course_id").eq("company_id", ctx.companyId).eq("id", b.assignmentId).eq("rep_id", ctx.userId).maybeSingle();
+  const { data: a, error: aReadErr } = await admin.from("training_course_assignments").select("id, course_id").eq("company_id", ctx.companyId).eq("id", b.assignmentId).eq("rep_id", ctx.userId).maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (aReadErr) throw new Error(`[coach/remote/course-assignments] read failed: ${aReadErr.message}`);
   if (!a) return NextResponse.json({ error: "Course not found." }, { status: 404 });
   const steps = await stepsFor(admin, ctx.companyId, [String(a.course_id)]);
   if (!steps) return NextResponse.json({ error: "Couldn't save that." }, { status: 500 });
@@ -306,7 +308,9 @@ export async function PATCH(req: NextRequest) {
   const dueAt = parseDue(b.dueAt);
   if (typeof b.assignmentId !== "string" || !dueAt) return NextResponse.json({ error: "Which course, and a due date within the next year." }, { status: 400 });
   const admin = createAdminClient();
-  const { data: a } = await admin.from("training_course_assignments").select("id, rep_id, course_id").eq("company_id", mgr.companyId).eq("id", b.assignmentId).maybeSingle();
+  const { data: a, error: aErr } = await admin.from("training_course_assignments").select("id, rep_id, course_id").eq("company_id", mgr.companyId).eq("id", b.assignmentId).maybeSingle();
+  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
+  if (aErr) throw new Error(`[coach/remote/course-assignments] read failed: ${aErr.message}`);
   if (!a) return NextResponse.json({ error: "Course not found." }, { status: 404 });
   const allowed = await treeAllowsRepChecked(req, String(a.rep_id));
   if (allowed === null) return NextResponse.json({ error: "Couldn't check your reporting tree — try again." }, { status: 503 });
