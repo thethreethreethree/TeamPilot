@@ -662,6 +662,9 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
   const [err, setErr] = useState<string | null>(null);
   // 0482 (C-DEAL-77): the trackers a stage's checklist can require — switched on and not drafts (the gate ignores others).
   const [trackers, setTrackers] = useState<Array<{ id: string; name: string }> | null>(null);
+  // A failed read hides the checklists (they can't be named or edited), so it says so: otherwise every stage reads as
+  // having none. The stages' own `requires` stay in `rows` and save unchanged.
+  const [trackersFailed, setTrackersFailed] = useState(false);
   useEffect(() => {
     let live = true;
     fetch("/api/coach/remote/trackers", { cache: "no-store" })
@@ -670,7 +673,11 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
         const j = (await r.json()) as { trackers?: Array<{ id: string; name: string; active: boolean; draft?: boolean | null }> };
         if (live) setTrackers((j.trackers ?? []).filter((t) => t.active && !t.draft).map((t) => ({ id: t.id, name: t.name })));
       })
-      .catch(() => live && setTrackers([]));
+      .catch(() => {
+        if (!live) return;
+        setTrackers([]);
+        setTrackersFailed(true);
+      });
     return () => {
       live = false;
     };
@@ -702,6 +709,7 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
     <div className="space-y-2 rounded-xl border border-default bg-surface p-3 text-xs">
       <p className="font-semibold text-primary">Your company&apos;s deal stages</p>
       <p className="text-secondary">In the order a deal moves through them. Everyone picks from this list on a deal. Renaming a stage keeps its deals in it; a removed stage&apos;s name stays on its deals as it was. A limit on an open stage flags a deal that sits there longer (leave it empty for no limit). A checklist names trackers that must be heard on a deal&apos;s calls before anyone can move it into that stage. From the first stage that needs a contract on, an open deal with none recorded is flagged to its owners.</p>
+      {trackersFailed && <p role="alert" className="text-amber-700 dark:text-amber-300">Couldn&apos;t load your trackers, so stage checklists are hidden. Any checklist already set is kept when you save.</p>}
       <ol className="space-y-1">
         {rows.map((s, i) => (
           <li key={i} className="flex flex-wrap items-center gap-2">
