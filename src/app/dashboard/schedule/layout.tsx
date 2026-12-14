@@ -1,6 +1,13 @@
 import { redirect } from "next/navigation";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
+import type { Metadata } from "next";
+
+// The tab reads "Schedule · ELOSTATE"; each section's own layout names itself, e.g. "Pipeline · Schedule · ELOSTATE"
+// (2026-12-15). Before, every tab in the module read "ELOSTATE".
+export const metadata: Metadata = {
+  title: { default: "Schedule", template: "%s · Schedule · ELOSTATE" },
+};
 
 /**
  * Manager-only gate for every /dashboard/schedule/* route (founder decision 2026-08-19: "Manager-only").

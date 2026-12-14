@@ -5,6 +5,13 @@ import { lockFromPilotModule, moduleGateDecision } from "@/lib/auth/moduleAccess
 import { isSalesCoachMember } from "@/lib/coach/v5/skillAccess";
 import { ModuleNoAccess } from "@/components/auth/ModuleNoAccess";
 import { RemoteSalesShell } from "@/components/remote-sales/RemoteSalesShell";
+import type { Metadata } from "next";
+
+// The tab reads "Remote Sales · ELOSTATE"; each section's own layout names itself, e.g. "Pipeline · Remote Sales · ELOSTATE"
+// (2026-12-15). Before, every tab in the module read "ELOSTATE".
+export const metadata: Metadata = {
+  title: { default: "Remote Sales", template: "%s · Remote Sales · ELOSTATE" },
+};
 
 /**
  * Remote Sales — the home of the RSS build (docs/rss: phone and video sales calls, coaching loop, search and

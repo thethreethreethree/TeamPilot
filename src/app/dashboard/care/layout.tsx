@@ -5,6 +5,13 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { deriveCareAccess } from "@/lib/api/careAgentAuth";
 import { lockFromPilotModule, moduleGateDecision } from "@/lib/auth/moduleAccess";
 import { ModuleNoAccess } from "@/components/auth/ModuleNoAccess";
+import type { Metadata } from "next";
+
+// The tab reads "C.A.R.E · ELOSTATE"; each section's own layout names itself, e.g. "Pipeline · C.A.R.E · ELOSTATE"
+// (2026-12-15). Before, every tab in the module read "ELOSTATE".
+export const metadata: Metadata = {
+  title: { default: "C.A.R.E", template: "%s · C.A.R.E · ELOSTATE" },
+};
 
 /**
  * Layout for every route under /dashboard/care/*.
