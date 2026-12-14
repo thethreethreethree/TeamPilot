@@ -13,7 +13,12 @@ export type SetRoleResult = { ok: true; from: string | null } | { ok: false; sta
 
 export async function setMemberRole(sb: SupabaseClient, companyId: string, memberId: string, role: string): Promise<SetRoleResult> {
   if (!isAssignableOrgRole(role)) return { ok: false, status: 400, error: `"${role}" isn't a role you can set on the Team page.` };
-  const { data: target } = await sb.from("profiles").select("id, role, company_id, status").eq("id", memberId).maybeSingle();
+  const { data: target, error: tErr } = await sb.from("profiles").select("id, role, company_id, status").eq("id", memberId).maybeSingle();
+  // A failed read is not "not in your company" (review 2026-12-14).
+  if (tErr) {
+    console.error(`[setMemberRole] member read failed member=${memberId}: ${tErr.message}`);
+    return { ok: false, status: 500, error: "Couldn't change the role. Try again." };
+  }
   if (!target || (target.company_id as string | null) !== companyId) {
     return { ok: false, status: 404, error: "Member not found in your company." };
   }
@@ -37,10 +42,19 @@ export async function setMemberRole(sb: SupabaseClient, companyId: string, membe
       return { ok: false, status: 409, error: "This is your company's only admin — promote someone to a C-Suite role first, then change this one." };
     }
   }
-  const { error } = await sb.from("profiles").update({ role }).eq("id", memberId).eq("company_id", companyId);
+  // Only while still active, and counted (review 2026-12-14): a member removed between the read above and this write
+  // kept the new role and the admin was told it worked — the case the status check above refuses.
+  const { data: changed, error } = await sb
+    .from("profiles")
+    .update({ role })
+    .eq("id", memberId)
+    .eq("company_id", companyId)
+    .eq("status", "active")
+    .select("id");
   if (error) {
     console.error(`[setMemberRole] update failed member=${memberId}: ${error.message}`);
     return { ok: false, status: 500, error: "Couldn't update the role." };
   }
+  if (!changed?.length) return { ok: false, status: 409, error: "That person was removed from the team. Add them back first, then set their role." };
   return { ok: true, from };
 }

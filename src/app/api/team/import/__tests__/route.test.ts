@@ -19,7 +19,8 @@ vi.mock("@/lib/supabase/admin", () => ({
         db.updates.push(row);
         const u: Record<string, unknown> = {};
         u.eq = () => u;
-        u.then = (res: (v: unknown) => unknown) => res({ error: null });
+        u.select = () => u;
+        u.then = (res: (v: unknown) => unknown) => res({ data: [{ id: "x" }], error: null });
         return u;
       };
       return b;

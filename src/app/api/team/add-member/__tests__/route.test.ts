@@ -81,6 +81,14 @@ describe("POST /api/team/add-member", () => {
     expect(patch.role).toBeUndefined(); // role omitted → left unchanged (no demotion)
     expect(patch.company_id).toBe("c1");
   });
+  it("existing mode: re-adding a REMOVED former admin brings them back as a Member, not admin (review 2026-12-14)", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue(admin);
+    findByEmail.mockResolvedValue({ id: "u9", email: "a@b.com" });
+    profileLookup.mockResolvedValue({ data: { role: "CEO", company_id: "c1", status: "removed" }, error: null });
+    upsert.mockResolvedValue({ error: null });
+    await POST(req({ mode: "existing", email: "a@b.com", salesCoachRole: null }));
+    expect((upsert.mock.calls[0]![0] as Record<string, unknown>).role).toBe("Member");
+  });
   it("existing mode: the admin adding their OWN email is not demoted", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue(admin); // userId u1
     findByEmail.mockResolvedValue({ id: "u1", email: "self@b.com" }); // same id as caller

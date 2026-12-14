@@ -140,8 +140,21 @@ export async function POST(req: NextRequest) {
       out.push({ line: p.line, email: p.email, ok: false, result: "More than one account uses this email; add them on the Team page." });
     }
     if (p.manager === "set" && p.personId && p.managerId && !loops.has(p.line)) {
-      const { error } = await sb.from("profiles").update({ manager_id: p.managerId }).eq("id", p.personId).eq("company_id", ctx.companyId);
-      out.push(error ? { line: p.line, email: p.email, ok: false, result: "Couldn't set their manager." } : { line: p.line, email: p.email, ok: true, result: `now reports to ${p.managerEmail}` });
+      // Counted, active only (review 2026-12-14): a member removed during the import was reported as "now reports to".
+      const { data: set, error } = await sb
+        .from("profiles")
+        .update({ manager_id: p.managerId })
+        .eq("id", p.personId)
+        .eq("company_id", ctx.companyId)
+        .eq("status", "active")
+        .select("id");
+      out.push(
+        error
+          ? { line: p.line, email: p.email, ok: false, result: "Couldn't set their manager." }
+          : !set?.length
+            ? { line: p.line, email: p.email, ok: false, result: "Not an active member now — manager not set." }
+            : { line: p.line, email: p.email, ok: true, result: `now reports to ${p.managerEmail}` },
+      );
       if (error) console.error(`[team/import] manager update failed member=${p.personId}: ${error.message}`);
     }
   }

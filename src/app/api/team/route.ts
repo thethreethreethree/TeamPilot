@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId, isAdminRole } from "@/lib/supabase/auth-helpers";
 import { removeMember } from "@/lib/team/removeMember";
@@ -30,18 +31,29 @@ export async function GET() {
   const c = await ctx();
   if ("error" in c) return NextResponse.json({ error: c.error }, { status: c.status });
 
+  // Paged (review 2026-12-14): the API's 1000-row limit cut the roster silently, dropping the newest members.
   const [membersRes, invitesRes] = await Promise.all([
-    c.supabase
-      .from("profiles")
-      .select("id, full_name, role, status, removed_at, created_at")
-      .eq("status", "active")
-      .order("created_at", { ascending: true }),
-    c.supabase
-      .from("team_invitations")
-      .select(
-        "id, email, role, code, invited_at, expires_at, accepted_at, revoked_at"
-      )
-      .order("invited_at", { ascending: false }),
+    fetchAllPagedResult<{ id: string; full_name: string | null; role: string | null; status: string; removed_at: string | null; created_at: string }>(
+      (from, to) =>
+        c.supabase
+          .from("profiles")
+          .select("id, full_name, role, status, removed_at, created_at")
+          .eq("status", "active")
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "team members" },
+    ),
+    fetchAllPagedResult<{ id: string; email: string; role: string; code: string; invited_at: string; expires_at: string | null; accepted_at: string | null; revoked_at: string | null }>(
+      (from, to) =>
+        c.supabase
+          .from("team_invitations")
+          .select("id, email, role, code, invited_at, expires_at, accepted_at, revoked_at")
+          .order("invited_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+      { label: "team invitations" },
+    ),
   ]);
 
   if (membersRes.error || invitesRes.error) {

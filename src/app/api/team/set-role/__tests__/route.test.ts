@@ -11,7 +11,7 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 
 const targetLookup = vi.fn(); // the target profile { role, company_id }
 const adminCount = vi.fn(); // { count } of company admins
-const updateResult = vi.fn().mockResolvedValue({ error: null });
+const updateResult = vi.fn().mockResolvedValue({ data: [{ id: "m" }], error: null });
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -20,7 +20,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         opts?.head
           ? { eq: () => ({ eq: () => ({ in: async () => adminCount() }) }) } // admin count query (company, active, admin roles)
           : { eq: () => ({ maybeSingle: async () => targetLookup() }) }, // target lookup
-      update: () => ({ eq: () => ({ eq: async () => updateResult() }) }),
+      update: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ select: async () => updateResult() }) }) }) }),
     }),
   }),
 }));
@@ -35,7 +35,7 @@ const req = (body: unknown) => ({ json: async () => body }) as unknown as Parame
 
 beforeEach(() => {
   vi.clearAllMocks();
-  updateResult.mockResolvedValue({ error: null });
+  updateResult.mockResolvedValue({ data: [{ id: "m" }], error: null });
 });
 
 describe("POST /team/set-role", () => {

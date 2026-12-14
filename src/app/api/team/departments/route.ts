@@ -81,12 +81,13 @@ export async function POST(req: NextRequest) {
   // WHY, and "not found in your company" is the honest answer to an id from another tenant. This
   // read is caller-scoped too, so it cannot see outside the company either.
   const sb = await createClient();
-  const { data: target } = await sb
+  const { data: target, error: targetErr } = await sb
     .from("profiles")
     .select("id")
     .eq("id", body.memberId)
     .eq("company_id", ctx.companyId)
     .maybeSingle();
+  if (targetErr) return NextResponse.json({ error: "Couldn't read this member." }, { status: 500 });
   if (!target) {
     return NextResponse.json({ error: "Member not found in your company." }, { status: 404 });
   }
@@ -102,6 +103,17 @@ export async function POST(req: NextRequest) {
   const wanted = new Set(body.departmentIds);
   const toAdd = [...wanted].filter((id) => !currentIds.has(id));
   const toRemove = [...currentIds].filter((id) => !wanted.has(id));
+
+  // DEPARTMENT PIN (review 2026-12-14): the insert policy checks the member's company, not the department's, so a
+  // department id from another company would be accepted. Every department added must be one of this company's.
+  if (toAdd.length) {
+    const { data: own, error: ownErr } = await sb.from("departments").select("id").eq("company_id", ctx.companyId).in("id", toAdd);
+    if (ownErr) return NextResponse.json({ error: "Couldn't check those departments." }, { status: 500 });
+    const ownIds = new Set((own ?? []).map((d) => String(d.id)));
+    if (toAdd.some((id) => !ownIds.has(id))) {
+      return NextResponse.json({ error: "One of those departments isn't in your company." }, { status: 400 });
+    }
+  }
 
   /**
    * A DIFF, NOT A REPLACE-ALL, and the reason is `assigned_by` / `assigned_at`.

@@ -58,7 +58,7 @@ export async function createInvitation(
   // email in this company. Two invitations to the same email produce
   // confusing state (two copy-links, two journeys) — reject early with
   // a clear message so the inviter knows to use the existing one.
-  const { data: existingInvite } = await c.supabase
+  const { data: existingInvite, error: inviteErr } = await c.supabase
     .from("team_invitations")
     .select("id, expires_at")
     .eq("company_id", c.companyId)
@@ -74,6 +74,11 @@ export async function createInvitation(
     // A DB partial-unique index is the structural fix — see the remediation plan.
     .limit(1)
     .maybeSingle();
+  // A failed read is not "no pending invite" (review 2026-12-14): it fell through to the insert and a raw 500.
+  if (inviteErr) {
+    console.error("[createInvitation] pending-invite read failed:", inviteErr.message);
+    return { ok: false, error: "Couldn't check for an existing invitation. Try again.", status: 503 };
+  }
   if (existingInvite) {
     if (new Date(existingInvite.expires_at) > new Date()) {
       // A LIVE pending invite exists → reject (unchanged behaviour).
@@ -87,7 +92,7 @@ export async function createInvitation(
     // invite first so re-inviting works AND the app agrees with the index (A16 —
     // two enforcement layers must compose). The DB index remains the backstop for
     // the concurrent-double-POST race.
-    await c.supabase
+    const { error: supersedeErr } = await c.supabase
       .from("team_invitations")
       .update({
         revoked_at: new Date().toISOString(),
@@ -96,6 +101,10 @@ export async function createInvitation(
       })
       .eq("id", existingInvite.id)
       .is("accepted_at", null);
+    if (supersedeErr) {
+      console.error("[createInvitation] expired-invite revoke failed:", supersedeErr.message);
+      return { ok: false, error: "Couldn't replace the expired invitation. Try again.", status: 503 };
+    }
   }
 
   // Duplicate-prevention #2: the email already belongs to an active
@@ -116,12 +125,17 @@ export async function createInvitation(
     return { ok: false, error: "Couldn't check whether this person already has an account. Try again.", status: 503 };
   }
   if (authUser) {
-    const { data: existingMember } = await c.supabase
+    const { data: existingMember, error: memberErr } = await c.supabase
       .from("profiles")
       .select("id, full_name, status")
       .eq("id", authUser.id)
       .eq("company_id", c.companyId)
       .maybeSingle();
+    // A failed read is not "not a member" (review 2026-12-14): it would invite someone already on the team.
+    if (memberErr) {
+      console.error("[createInvitation] member read failed:", memberErr.message);
+      return { ok: false, error: "Couldn't check whether this person is already on the team. Try again.", status: 503 };
+    }
     if (existingMember && existingMember.status === "active") {
       return { ok: false, error: `${existingMember.full_name ?? normalizedEmail} is already a member of this company.`, status: 409 };
     }

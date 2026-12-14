@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { setMemberRole } from "../setMemberRole";
 
 /** The one place the role rules live (2026-11-25): company pin and never the last admin. */
-function db(target: Record<string, unknown> | null, admins: number) {
+function db(target: Record<string, unknown> | null, admins: number, changedRows: unknown[] = [{ id: "u" }]) {
   const updates: unknown[] = [];
   return {
     updates,
@@ -16,7 +16,8 @@ function db(target: Record<string, unknown> | null, admins: number) {
           updates.push(row);
           const u: Record<string, unknown> = {};
           u.eq = () => u;
-          u.then = (res: (v: unknown) => unknown) => res({ error: null });
+          u.select = () => u;
+          u.then = (res: (v: unknown) => unknown) => res({ data: changedRows, error: null });
           return u;
         };
         return b;
@@ -50,5 +51,9 @@ describe("setMemberRole", () => {
     const d = db({ id: "u", role: "Member", company_id: "co1", status: "active" }, 2);
     expect(await setMemberRole(d.sb, "co1", "u", "Lead")).toMatchObject({ ok: false, status: 400 });
     expect(d.updates).toEqual([]);
+  });
+  it("a member removed between the read and the write: 409, not ok (review 2026-12-14)", async () => {
+    const d = db({ id: "u", role: "Member", company_id: "co1", status: "active" }, 2, []);
+    expect(await setMemberRole(d.sb, "co1", "u", "Manager")).toMatchObject({ ok: false, status: 409 });
   });
 });

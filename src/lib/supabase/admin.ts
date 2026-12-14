@@ -63,6 +63,7 @@ export async function findAuthUserByEmail(email: string): Promise<{
   // auth row for one email (a stale signup + the active account); returning the
   // first is a coin-flip that could pick the stale row.
   const matches: Array<{ id: string; email: string }> = [];
+  let complete = false;
   for (let page = 1; page <= 50; page++) {
     const { data, error } = await admin.auth.admin.listUsers({
       page,
@@ -77,8 +78,14 @@ export async function findAuthUserByEmail(email: string): Promise<{
         matches.push({ id: u.id, email: u.email });
       }
     }
-    if (data.users.length < PER_PAGE) break; // last page reached
+    if (data.users.length < PER_PAGE) {
+      complete = true; // last page reached
+      break;
+    }
   }
+  // Past the page bound the listing was cut short (review 2026-12-14): "no match" is then unknown, not absent, as the
+  // sibling findAuthUsersByEmails already says. Throwing keeps a caller from creating a duplicate of someone who exists.
+  if (!complete && matches.length === 0) throw new Error(`auth user listing exceeded ${50 * PER_PAGE} accounts; email lookup incomplete`);
   if (matches.length === 0) return null;
   if (matches.length > 1) {
     // This helper is company-agnostic, so it cannot pick the company-linked row

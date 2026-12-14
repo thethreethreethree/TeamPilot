@@ -44,13 +44,17 @@ const MEMBER = "11111111-1111-4111-8111-111111111111";
 const D_ONE = "22222222-2222-4222-8222-222222222222";
 const D_TWO = "33333333-3333-4333-8333-333333333333";
 
+/** Department ids that belong to ANOTHER company (the department pin reads only the caller's). */
+const foreign = new Set<string>();
+
 /** The tenant-pin read: a row when the member is in the caller's company, null otherwise. */
 function mockDb(found: boolean) {
   const chain: Record<string, unknown> = {};
   Object.assign(chain, {
     select: () => chain,
     eq: () => chain,
-    maybeSingle: async () => ({ data: found ? { id: MEMBER } : null }),
+    in: async (_c: string, ids: string[]) => ({ data: ids.filter((id) => !foreign.has(id)).map((id) => ({ id })), error: null }),
+    maybeSingle: async () => ({ data: found ? { id: MEMBER } : null, error: null }),
   });
   vi.mocked(createClient).mockResolvedValue({ from: () => chain } as never);
 }
@@ -68,6 +72,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   assignUserToDepartment.mockResolvedValue(true);
   removeUserFromDepartment.mockResolvedValue(true);
+  foreign.clear();
   mockDb(true);
 });
 
@@ -163,6 +168,13 @@ describe("the tenant pin", () => {
 
     expect(res.status).toBe(404);
     expect(listProfileDepartments).not.toHaveBeenCalled();
+    expect(assignUserToDepartment).not.toHaveBeenCalled();
+  });
+  it("answers 400 for another company's department, before writing anything (review 2026-12-14)", async () => {
+    foreign.add(D_TWO);
+    listProfileDepartments.mockResolvedValue([]);
+    const res = await post({ memberId: MEMBER, departmentIds: [D_ONE, D_TWO] });
+    expect(res.status).toBe(400);
     expect(assignUserToDepartment).not.toHaveBeenCalled();
   });
 });

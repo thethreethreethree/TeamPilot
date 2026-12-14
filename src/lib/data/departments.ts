@@ -200,10 +200,12 @@ export async function removeUserFromDepartment(args: {
   departmentId: string;
 }): Promise<boolean> {
   const sb = await createClient();
-  const { error } = await sb
+  // Counted (review 2026-12-14): RLS refuses a delete by returning 0 rows and no error, which read as removed.
+  const { data, error } = await sb
     .from("profile_departments")
     .delete()
     .eq("profile_id", args.profileId)
-    .eq("department_id", args.departmentId);
-  return !error;
+    .eq("department_id", args.departmentId)
+    .select("profile_id");
+  return !error && (data?.length ?? 0) > 0;
 }

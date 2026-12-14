@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
     // their OWN email, or someone already an admin of THIS company) must KEEP their role — omitting `role` from
     // the upsert leaves it unchanged. company_id pinned to the caller's session (INV15); service-role bypasses
     // the privileged-column guard. (Deferred: reassigning a person already on another team — founder's future item.)
-    const { data: cur, error: curErr } = await sb.from("profiles").select("role, company_id").eq("id", existing.id).maybeSingle();
+    const { data: cur, error: curErr } = await sb.from("profiles").select("role, company_id, status").eq("id", existing.id).maybeSingle();
     // Fail CLOSED. An unread profile is not "no company" — treating it as one would move a person we could not see.
     if (curErr) {
       console.error("[team/add-member existing] profile read failed:", curErr.message);
@@ -127,7 +127,11 @@ export async function POST(req: NextRequest) {
       if (!inv.ok) return NextResponse.json({ error: inv.error }, { status: inv.status });
       return NextResponse.json({ ok: true, mode: "invited", code: inv.code, invitationId: inv.invitationId });
     }
-    const keepRole = existing.id === ctx.userId || (cur?.company_id === ctx.companyId && isAdminRole(cur?.role ?? null));
+    // An admin role is kept only for someone still active here (review 2026-12-14): re-adding a REMOVED former admin
+    // used to hand admin back without saying so. They come back as a Member; an admin can promote them on purpose.
+    const keepRole =
+      existing.id === ctx.userId ||
+      (cur?.company_id === ctx.companyId && cur?.status !== "removed" && isAdminRole(cur?.role ?? null));
     const patch: Record<string, string | boolean | null> = { id: existing.id, company_id: ctx.companyId, sales_coach_role: salesCoachRole, status: "active", removed_at: null };
     if (!keepRole) patch.role = "Member";
     const { error } = await sb.from("profiles").upsert(patch, { onConflict: "id" });
