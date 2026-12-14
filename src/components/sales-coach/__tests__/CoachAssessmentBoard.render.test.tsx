@@ -370,3 +370,22 @@ describe("a rep with no counted pitches", () => {
     expect(await screen.findByText(/No counted pitches for this period yet/)).toBeTruthy();
   });
 });
+
+describe("a brief that could not be read is not a brief that does not exist", () => {
+  it("says the brief failed to load, and never asks for a rebuild over it", async () => {
+    respond(wire({ briefFailed: true, reps: [rep({ focus: null })] }));
+    andNotes();
+    render(<CoachAssessmentBoard />);
+    await screen.findByText(/Couldn.t load the training brief/);
+    expect(screen.queryByText(/No training brief yet/)).toBeNull();
+    expect(screen.queryByText(/Rebuild the brief/)).toBeNull();
+    expect(screen.getByText(/Couldn.t load the brief\./)).toBeTruthy();
+  });
+  it("with no brief yet, still says so and offers the rebuild", async () => {
+    respond(wire({ reps: [rep({ focus: null })] }));
+    andNotes();
+    render(<CoachAssessmentBoard />);
+    await screen.findByText(/No training brief yet/);
+    expect(screen.getByText(/Rebuild the brief to generate a focus/)).toBeTruthy();
+  });
+});

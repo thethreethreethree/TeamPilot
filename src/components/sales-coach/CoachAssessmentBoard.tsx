@@ -73,6 +73,8 @@ type Wire = {
   capped: boolean;
   unattributed: number;
   briefGeneratedAt: string | null;
+  /** The brief couldn't be read (absent from an older server). Said, never drawn as "no brief yet". */
+  briefFailed?: boolean;
   /** In-person pitches this period hidden from this manager by the company's score visibility setting (0406);
    *  null = couldn't be counted. Said, so hidden pitches never read as none. */
   hiddenBySetting?: number | null;
@@ -468,7 +470,11 @@ export function CoachAssessmentBoard() {
                   </p>
                 )}
               </div>
-              {wire.priorities.length === 0 ? (
+              {wire.briefFailed ? (
+                <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                  Couldn&apos;t load the training brief. Refresh the page to try again.
+                </p>
+              ) : wire.priorities.length === 0 ? (
                 <p className="mt-2 text-xs text-muted">
                   No training brief yet. These cards reshape the brief the Training page generates —
                   once one exists, the team&apos;s three priorities appear here with the points each
@@ -566,7 +572,9 @@ export function CoachAssessmentBoard() {
                           <td className="px-3 py-2.5 text-secondary max-w-[22rem]">
                             {r.focus ?? (
                               <span className="text-muted">
-                                Not in this brief. Rebuild the brief to generate a focus.
+                                {wire.briefFailed
+                                  ? "Couldn't load the brief."
+                                  : "Not in this brief. Rebuild the brief to generate a focus."}
                               </span>
                             )}
                           </td>

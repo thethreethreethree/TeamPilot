@@ -84,6 +84,8 @@ export async function GET(req: NextRequest) {
   let themes: BriefTheme[] = [];
   const focusByName = new Map<string, string>();
   let briefGeneratedAt: string | null = null;
+  // A failed read is not "no brief yet": that empty state sends a manager to rebuild (a paid run) a brief that exists.
+  let briefFailed = false;
   try {
     const cached = await getLatestTeamBrief(manager.companyId);
     if (cached && cached.result.ok) {
@@ -92,6 +94,7 @@ export async function GET(req: NextRequest) {
       briefGeneratedAt = cached.generatedAt;
     }
   } catch (e) {
+    briefFailed = true;
     console.error(
       `[coach-assessment-dashboard] brief read failed company=${manager.companyId}: ${e instanceof Error ? e.message : String(e)}`
     );
@@ -155,6 +158,8 @@ export async function GET(req: NextRequest) {
     window,
     /** Null when no brief exists yet — the surface says so rather than drawing three empty cards. */
     briefGeneratedAt,
+    /** True when the brief couldn't be read — the board says so instead of "no brief yet". */
+    briefFailed,
     /**
      * Rude-or-dismissive flags awaiting a human. `null` = the read failed, `[]` = none outstanding.
      * The board must keep those apart; they render identically and mean opposite things.
