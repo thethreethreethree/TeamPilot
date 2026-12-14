@@ -129,6 +129,9 @@ function MyFeedbackInner() {
   );
 
   useEffect(() => {
+    // Rows for a status filter no longer selected are dropped (review 2026-12-14): quick filter clicks start one
+    // read each, and the slowest answer used to win.
+    let live = true;
     void (async () => {
       setLoading(true);
       setLoadError(false);
@@ -136,21 +139,27 @@ function MyFeedbackInner() {
         const params = new URLSearchParams({ mine: "1" });
         if (statusFilter !== "all") params.set("status", statusFilter);
         const res = await fetch(`/api/feedback?${params.toString()}`);
+        if (!live) return;
         if (!res.ok) {
           toast.error("Couldn't load your feedback");
           setLoadError(true);
           return;
         }
         const data = (await res.json()) as { feedback: FeedbackRow[] };
+        if (!live) return;
         setRows(data.feedback);
       } catch {
+        if (!live) return;
         // Network throw / non-JSON body — the toast branch above never fired,
         // so without this the page would silently show the empty state.
         setLoadError(true);
       } finally {
-        setLoading(false);
+        if (live) setLoading(false);
       }
     })();
+    return () => {
+      live = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusFilter]);
 

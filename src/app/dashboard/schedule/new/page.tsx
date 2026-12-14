@@ -37,6 +37,9 @@ export default function ScheduleBuildPage() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [conflicts, setConflicts] = useState<Record<string, string[]>>({}); // employeeId -> conflict reasons
+  // The conflict check could not run. Distinct from "no conflicts": an empty warning list after a failed check would
+  // tell the manager the people they picked are free when nobody checked (review 2026-12-14).
+  const [conflictCheckFailed, setConflictCheckFailed] = useState(false);
   const [suggestions, setSuggestions] = useState<ResolutionCandidate[] | null>(null);
   const [suggesting, setSuggesting] = useState(false);
 
@@ -62,22 +65,35 @@ export default function ScheduleBuildPage() {
   // Surface assignment conflicts BEFORE creating (the plan: evaluate changes + surface impact). Debounced;
   // reuses the authority server-side. Manager-overridable — this warns, it doesn't block the create.
   useEffect(() => {
-    if (!date || !hhmm.test(start) || !hhmm.test(end) || selected.size === 0) { setConflicts({}); return; }
+    if (!date || !hhmm.test(start) || !hhmm.test(end) || selected.size === 0) { setConflicts({}); setConflictCheckFailed(false); return; }
     const ids = [...selected];
+    // A check for times or people the manager has since changed is dropped, so the warnings always describe the
+    // shift as it is on screen.
+    let live = true;
     const t = setTimeout(async () => {
       try {
         const res = await fetch("/api/schedule/assign/evaluate", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ date, start, end, requiredHeadcount: Number(headcount) || 0, employeeIds: ids }),
         });
-        if (!res.ok) { setConflicts({}); return; }
+        if (!live) return;
+        if (!res.ok) { setConflicts({}); setConflictCheckFailed(true); return; }
         const { impacts } = (await res.json()) as { impacts: AssignmentImpact[] };
+        if (!live) return;
         const map: Record<string, string[]> = {};
         for (const im of impacts) if (im.violations.length > 0) map[im.employeeId] = im.violations.map(describeViolation);
         setConflicts(map);
-      } catch { setConflicts({}); }
+        setConflictCheckFailed(false);
+      } catch {
+        if (!live) return;
+        setConflicts({});
+        setConflictCheckFailed(true);
+      }
     }, 350);
-    return () => clearTimeout(t);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date, start, end, headcount, selected]);
 
@@ -240,6 +256,11 @@ export default function ScheduleBuildPage() {
                   );
                 })}
               </div>
+            )}
+            {conflictCheckFailed && (
+              <p role="status" className="mt-2 text-[11px] text-amber-300">
+                Couldn&apos;t check these people for conflicts. You can still create the shift; check their schedules first.
+              </p>
             )}
             {Object.keys(conflicts).length > 0 && (
               <div className="mt-2 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 space-y-0.5">
