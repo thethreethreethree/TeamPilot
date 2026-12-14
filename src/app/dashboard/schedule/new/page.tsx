@@ -24,6 +24,8 @@ type Done = { assigned: number; total: number };
 
 export default function ScheduleBuildPage() {
   const [roster, setRoster] = useState<Employee[]>([]);
+  // A failed roster load said "No active staff" (review 2026-12-14).
+  const [rosterFailed, setRosterFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [date, setDate] = useState("");
   const [start, setStart] = useState("");
@@ -42,8 +44,11 @@ export default function ScheduleBuildPage() {
     setLoading(true);
     try {
       const res = await fetch("/api/schedule/employees");
-      if (res.ok) setRoster(((await res.json()).employees ?? []).filter((e: Employee) => e.status === "active"));
-    } catch { /* the form still works; assignment just has no roster to pick from */ }
+      if (res.ok) {
+        setRoster(((await res.json()).employees ?? []).filter((e: Employee) => e.status === "active"));
+        setRosterFailed(false);
+      } else setRosterFailed(true);
+    } catch { setRosterFailed(true); /* the form still works; assignment just has no roster to pick from */ }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -213,6 +218,8 @@ export default function ScheduleBuildPage() {
             )}
             {loading ? (
               <div className="flex items-center gap-2 text-xs text-muted py-3"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Loading roster…</div>
+            ) : rosterFailed ? (
+              <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the roster. You can create the shift now and assign people later, or reload to try again.</p>
             ) : roster.length === 0 ? (
               <p className="text-xs text-muted">No active staff. Add staff on the Roster tab, or create the shift now and assign later.</p>
             ) : (

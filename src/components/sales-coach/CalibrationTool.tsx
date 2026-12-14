@@ -32,6 +32,8 @@ const EMPTY: Scores = { opener: 5, objection: 5, tone: 5, close: 5, next_step: 5
 
 export function CalibrationTool() {
   const [data, setData] = useState<Data | null>(null);
+  // A failed load spun on Loading forever (review 2026-12-14).
+  const [loadFailed, setLoadFailed] = useState(false);
   const [scores, setScores] = useState<Scores>(EMPTY);
   const [reveal, setReveal] = useState<{ human: Scores; model: Partial<Scores> } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -41,9 +43,12 @@ export function CalibrationTool() {
     setScores(EMPTY);
     try {
       const res = await fetch("/api/coach/gamification/calibration");
-      if (res.ok) setData((await res.json()) as Data);
+      if (res.ok) {
+        setData((await res.json()) as Data);
+        setLoadFailed(false);
+      } else setLoadFailed(true);
     } catch {
-      /* transient */
+      setLoadFailed(true);
     }
   }, []);
   useEffect(() => {
@@ -68,6 +73,7 @@ export function CalibrationTool() {
     }
   }, [data, scores, busy]);
 
+  if (!data && loadFailed) return <p role="alert" className="p-8 text-sm text-amber-700 dark:text-amber-300">Calibration couldn&apos;t be loaded. Reload to try again.</p>;
   if (!data) return <div className="flex items-center gap-2 p-8 text-sm text-muted"><Loader2 className="animate-spin" size={16} /> Loading…</div>;
 
   return (

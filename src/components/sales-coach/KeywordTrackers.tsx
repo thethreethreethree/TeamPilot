@@ -64,6 +64,8 @@ const API = "/api/coach/remote/trackers";
 
 export function KeywordTrackers() {
   const [read, setRead] = useState<Read | null>(null);
+  // A failed load spun on Loading forever (review 2026-12-14).
+  const [loadFailed, setLoadFailed] = useState(false);
   // Which tracker's adoption panel is open (2026-11-23).
   const [adoptionFor, setAdoptionFor] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -127,9 +129,12 @@ export function KeywordTrackers() {
   const load = useCallback(async () => {
     try {
       const r = await fetch(API);
-      if (r.ok) setRead((await r.json()) as Read);
+      if (r.ok) {
+        setRead((await r.json()) as Read);
+        setLoadFailed(false);
+      } else setLoadFailed(true);
     } catch {
-      /* the section stays as it was */
+      setLoadFailed(true); // a loaded section stays as it was; an unloaded one says it failed
     }
   }, []);
   useEffect(() => {
@@ -275,7 +280,9 @@ export function KeywordTrackers() {
         Exact words or phrases to listen for on phone and video calls — competitors, products, required disclosures.
         Each call shows where they were said. Reps see this list too.
       </p>
-      {!read ? (
+      {!read && loadFailed ? (
+        <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">Trackers couldn&apos;t be loaded. Reload to try again.</p>
+      ) : !read ? (
         <p className="text-sm text-muted">Loading…</p>
       ) : !read.available ? (
         <p className="text-sm text-muted">{read.reason}</p>

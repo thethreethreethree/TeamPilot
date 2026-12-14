@@ -31,6 +31,8 @@ export default function TimeOffReviewPage() {
   const [done, setDone] = useState<string | null>(null);
 
   const [timeOff, setTimeOff] = useState<TimeOffRow[]>([]);
+  // A failed load hid the recorded list, so a manager saw nothing pending (review 2026-12-14).
+  const [timeOffFailed, setTimeOffFailed] = useState(false);
   const [covering, setCovering] = useState<string | null>(null); // `${shiftId}:${employeeId}` being assigned
   const [covered, setCovered] = useState<Set<string>>(new Set()); // candidates assigned to cover, this eval
   const coverRef = useRef(false);
@@ -47,8 +49,11 @@ export default function TimeOffReviewPage() {
   const loadTimeOff = useCallback(async () => {
     try {
       const res = await fetch("/api/schedule/timeoff");
-      if (res.ok) setTimeOff((await res.json()).timeOff ?? []);
-    } catch { /* the list just stays empty */ }
+      if (res.ok) {
+        setTimeOff((await res.json()).timeOff ?? []);
+        setTimeOffFailed(false);
+      } else setTimeOffFailed(true);
+    } catch { setTimeOffFailed(true); }
   }, []);
   useEffect(() => { void loadRoster(); void loadTimeOff(); }, [loadRoster, loadTimeOff]);
 
@@ -221,6 +226,9 @@ export default function TimeOffReviewPage() {
       {error && <p className="text-sm text-red-300 mt-2">{error}</p>}
 
       {/* Recorded time off — who is off / pending, so a manager has the picture without evaluating each one. */}
+      {timeOffFailed && (
+        <p role="alert" className="mt-6 text-xs text-amber-700 dark:text-amber-300">Recorded time off couldn&apos;t be loaded. Reload to see who is off or pending.</p>
+      )}
       {timeOff.length > 0 && (
         <div className="mt-6">
           <div className="text-sm font-semibold text-secondary mb-2">Recorded time off</div>

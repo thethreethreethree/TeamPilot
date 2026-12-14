@@ -571,11 +571,12 @@ export function DoorLog() {
       )}
       {state === "idle" && (
         <div className="grid grid-cols-4 gap-2 mb-2">
+          {/* Not loaded (or the load failed): a dash, never a confident 0 (review 2026-12-14). */}
           {[
-            { label: "Knocked", val: kpi?.doorsKnocked ?? 0, accent: false },
-            { label: "Sold", val: kpi?.sold ?? 0, accent: true },
-            { label: "Go-Backs", val: kpi?.goBacks ?? 0, accent: false },
-            { label: "Not Int.", val: kpi?.notInterested ?? 0, accent: false },
+            { label: "Knocked", val: kpi ? kpi.doorsKnocked ?? 0 : "—", accent: false },
+            { label: "Sold", val: kpi ? kpi.sold ?? 0 : "—", accent: true },
+            { label: "Go-Backs", val: kpi ? kpi.goBacks ?? 0 : "—", accent: false },
+            { label: "Not Int.", val: kpi ? kpi.notInterested ?? 0 : "—", accent: false },
           ].map((t) => (
             <div
               key={t.label}
