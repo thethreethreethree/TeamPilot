@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeAllowsRepChecked, treeFilterReps, treeFilterRepsChecked } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked, treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { assignmentStatus, currentDue, type Attempt } from "@/lib/coach/remote/training";
 
@@ -161,7 +161,9 @@ export async function POST(req: NextRequest) {
   if (sErr && MISSING.has(String(sErr.code))) return NextResponse.json({ error: NOT_READY }, { status: 503 });
   if (!scen || scen.retired_at) return NextResponse.json({ error: "Scenario not found." }, { status: 404 });
 
-  const allowed = await treeFilterReps(req, repIds);
+  // A failed tree check is not "none of those reps are on your team" (review 2026-12-14): a 503 to retry.
+  const allowed = await treeFilterRepsChecked(req, repIds);
+  if (allowed === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
   const { data: members, error: mErr } = await admin.from("profiles").select("id").eq("company_id", mgr.companyId).eq("status", "active").in("id", allowed);
   // A failed read is an error, not "none of those reps are on your team" (review 2026-11-26).
   if (mErr) {
@@ -217,7 +219,10 @@ export async function PATCH(req: NextRequest) {
   const { data: a, error: aErr } = await admin.from("training_assignments").select("id, rep_id").eq("company_id", mgr.companyId).eq("id", b.assignmentId).maybeSingle();
   // A failed read is not a missing row (review 2026-12-14): it answered Not found.
   if (aErr) throw new Error(`[coach/remote/assignments] read failed: ${aErr.message}`);
-  if (!a || (await treeFilterReps(req, [String(a.rep_id)])).length === 0) return NextResponse.json({ error: "Assignment not found." }, { status: 404 });
+  if (!a) return NextResponse.json({ error: "Assignment not found." }, { status: 404 });
+  const inTree = await treeFilterRepsChecked(req, [String(a.rep_id)]); // a fault is a 503, not "not found" (review 2026-12-14)
+  if (inTree === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
+  if (inTree.length === 0) return NextResponse.json({ error: "Assignment not found." }, { status: 404 });
   const { error } = await admin.from("training_due_changes").insert({ company_id: mgr.companyId, assignment_id: a.id, due_at: dueAt, changed_by: mgr.userId });
   if (error) {
     console.error(`[assignments] due change failed: ${error.message}`);

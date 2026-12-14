@@ -65,7 +65,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeFilterReps, treeFilterRepsChecked } from "@/lib/api/treeAccess";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { scanSessionTrackers } from "@/lib/coach/remote/trackerScan";
 import { scanSmartTrackers } from "@/lib/coach/remote/smartTrackerScan";
 import { GET, POST, PATCH } from "../route";
@@ -169,7 +169,7 @@ describe("POST — smart trackers (0329)", () => {
       { id: "s2", agent_id: "r-outside", session_kind: "sales" },
       { id: "s3", agent_id: "r1", session_kind: null },
     ];
-    mock(treeFilterReps).mockResolvedValueOnce(["r1"]);
+    mock(treeFilterRepsChecked).mockResolvedValueOnce(["r1"]);
     const res = await POST(req({ name: "Locked in", kind: "smart", side: "customer", phrases: ["  We're locked into a contract ", "We're locked into a contract", "Our deal ends in June"] }));
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ id: "t-new", backfilling: 2 });

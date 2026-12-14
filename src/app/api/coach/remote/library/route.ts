@@ -12,7 +12,7 @@ import { trimTouches, type TrimRow } from "@/lib/coach/remote/trim";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeFilterReps } from "@/lib/api/treeAccess";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { getSession } from "@/lib/data/salesCoach";
 import { archivedFolderIds, canPlay, folderPathParts, FolderPathError, folderPaths, reusableItem, shareBySession, SnippetError, underArchived, validateSnippet } from "@/lib/coach/remote/library";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
@@ -179,7 +179,7 @@ export async function GET(req: NextRequest) {
   const sessionIds = [...new Set(items.map((i) => String(i.session_id)))];
   const snippetIds = items.map((i) => i.snippet_id).filter((x): x is string => !!x);
   const [visibleReps, consent, { data: sessions, error: sessErr }, { data: snippets, error: snipErr }, { data: people }] = await Promise.all([
-    isManager ? treeFilterReps(req, repIds) : Promise.resolve([] as string[]),
+    isManager ? treeFilterRepsChecked(req, repIds) : Promise.resolve([] as string[]),
     shareBySession(admin, ctx.companyId, sessionIds),
     admin.from("coaching_sessions").select("id, client_label, context, started_at, audio_asset_url").eq("company_id", ctx.companyId).in("id", sessionIds),
     snippetIds.length
@@ -192,6 +192,9 @@ export async function GET(req: NextRequest) {
     console.error(`[library] call or clip read failed: ${(sessErr ?? snipErr)!.message}`);
     return NextResponse.json({ error: "Couldn't load the library." }, { status: 500 });
   }
+  // A failed tree check is not "no rep of mine is in here" (review 2026-12-14): a 503 to retry, never a library
+  // quietly missing the calls this manager may open.
+  if (visibleReps === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
   const canView = new Set(visibleReps);
   const sessionById = new Map(((sessions ?? []) as Array<{ id: string; client_label: string | null; context: string; started_at: string; audio_asset_url: string | null }>).map((s) => [String(s.id), s]));
   const snippetById = new Map(((snippets ?? []) as Array<{ id: string; start_ms: number; end_ms: number; title: string }>).map((s) => [String(s.id), s]));
@@ -373,8 +376,14 @@ export async function POST(req: NextRequest) {
       .maybeSingle();
     // A failed read is not a missing row, a refusal or not-there-yet (review 2026-12-14).
     if (folderErr) throw new Error(`[coach/remote/library] read failed: ${folderErr.message}`);
-    const managerMayRemove =
-      folder?.is_company === true && (await requireSalesCoachManager(req)) !== null && (await treeFilterReps(req, [String(item.rep_id)])).length === 1;
+    // A failed tree check is not "you may not" (review 2026-12-14): asked only when it decides, and a 503 to retry.
+    const byRole = String(item.added_by) === ctx.userId || folder?.owner_id === ctx.userId;
+    const repInTree =
+      !byRole && folder?.is_company === true && (await requireSalesCoachManager(req)) !== null
+        ? await treeFilterRepsChecked(req, [String(item.rep_id)])
+        : [];
+    if (repInTree === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
+    const managerMayRemove = repInTree.length === 1;
     if (String(item.added_by) !== ctx.userId && folder?.owner_id !== ctx.userId && !managerMayRemove) {
       return NextResponse.json({ error: "Only whoever added it, the folder's owner or a manager can take it out." }, { status: 403 });
     }

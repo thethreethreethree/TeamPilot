@@ -1127,7 +1127,7 @@ for (const f of FILES) {
 // INVARIANT 14q (2026-12-14) — a route asks the reporting tree in the checked form. treeAllowsRep answers false when
 // the tree call fails, so fourteen routes answered a fault as "not found" / "only the rep or their manager", and a
 // manager who was allowed was told otherwise. treeAllowsRepChecked returns null for a fault; the route answers 503.
-const TREE_UNCHECKED = /\btreeAllowsRep\(/g;
+const TREE_UNCHECKED = /\b(treeAllowsRep|treeFilterReps)\(/g;
 for (const f of FILES) {
   if (!/^src\/app\/api\/.*route\.ts$/.test(f.path)) continue;
   for (const m of f.sql.matchAll(TREE_UNCHECKED)) {
@@ -1137,7 +1137,7 @@ for (const f of FILES) {
     findings.push({
       rule: "A route asks the reporting tree in the unchecked form",
       file: `${f.path}:${line}`,
-      why: "treeAllowsRep reads a failed tree call as not allowed. Use treeAllowsRepChecked and answer 503 on null.",
+      why: "treeAllowsRep / treeFilterReps read a failed tree call as not allowed. Use the Checked form and answer 503 on null.",
     });
   }
 }

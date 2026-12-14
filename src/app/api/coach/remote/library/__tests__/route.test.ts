@@ -9,12 +9,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // 0337: no call is hidden in these tests (the hide's own rules are tested in hidePhrases.test.ts).
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async () => new Set()), hiddenInCompanyFrom: vi.fn(async () => new Set()) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-const who = vi.hoisted(() => ({ userId: "peer", manager: false, tree: [] as string[] }));
+const who = vi.hoisted(() => ({ userId: "peer", manager: false, tree: [] as string[], treeFails: false }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: who.userId, companyId: "co1" })) }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({
   requireSalesCoachManager: vi.fn(async () => (who.manager ? { userId: who.userId, companyId: "co1" } : null)),
 }));
-vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async (_r: unknown, ids: string[]) => ids.filter((i) => who.tree.includes(i))) }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeFilterRepsChecked: vi.fn(async (_r: unknown, ids: string[]) => (who.treeFails ? null : ids.filter((i) => who.tree.includes(i)))) }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(async () => ({ id: "s1", companyId: "co1", agentId: "rep1", audioDurationSeconds: 60, endedAt: null, startedAt: "2026-11-20T10:00:00Z" })) }));
@@ -78,6 +78,7 @@ beforeEach(() => {
   who.userId = "peer";
   who.manager = false;
   who.tree = [];
+  who.treeFails = false;
 });
 
 describe("GET company library", () => {
@@ -132,6 +133,13 @@ describe("GET company library", () => {
     who.tree = ["rep1"];
     const ids = (await get()).items.map((i: { id: string }) => i.id);
     expect(ids).toEqual(["i1", "i2"]); // i2 via consent, i1 via the tree
+  });
+  it("a failed tree check is a 503, not a library missing the calls the tree allows (review 2026-12-14)", async () => {
+    who.userId = "mgr1";
+    who.manager = true;
+    who.treeFails = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await GET(new Request("http://t/x?scope=company") as never)).status).toBe(503);
   });
 });
 

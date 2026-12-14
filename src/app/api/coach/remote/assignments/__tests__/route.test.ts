@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /** GET /api/coach/remote/assignments — a manager's team view, narrowed to one manager's team with &of= (2026-12-06). */
-const st = vi.hoisted(() => ({ rows: [] as unknown[], inSizes: [] as Array<[string, number]>, failTable: "" }));
+const st = vi.hoisted(() => ({ rows: [] as unknown[], inSizes: [] as Array<[string, number]>, failTable: "", one: null as unknown }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "mgr1", companyId: "co1" })) }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "mgr1", companyId: "co1" })) }));
@@ -24,6 +24,8 @@ vi.mock("@/lib/supabase/admin", () => ({
         return b;
       };
       b.then = (res: (v: unknown) => unknown) => res(st.failTable === t ? { data: null, error: { message: "boom" } } : { data: [], error: null });
+      b.maybeSingle = async () => ({ data: st.one, error: null });
+      b.insert = async () => ({ error: null });
       return b;
     },
   }),
@@ -31,7 +33,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { NextRequest } from "next/server";
-import { GET } from "../route";
+import { GET, PATCH } from "../route";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 
 const get = (qs: string) => GET(new NextRequest(`http://x/api/coach/remote/assignments?${qs}`));
@@ -78,5 +80,23 @@ describe("assignments — the detail reads (2026-12-10)", () => {
     vi.mocked(teamFromRequest).mockResolvedValue({ ok: true, members: null });
     vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce(null);
     expect((await get("team=1")).status).toBe(503);
+  });
+});
+
+describe("PATCH a due date — the reporting tree (review 2026-12-14)", () => {
+  const due = new Date(Date.now() + 30 * 86_400_000).toISOString();
+  const patch = () =>
+    PATCH(new NextRequest("http://x/api/coach/remote/assignments", { method: "PATCH", body: JSON.stringify({ assignmentId: "a1", dueAt: due }) }));
+  beforeEach(() => {
+    st.one = { id: "a1", rep_id: "repA" };
+  });
+  it("a failed tree check is a 503, not 'Assignment not found'", async () => {
+    vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce(null);
+    expect((await patch()).status).toBe(503);
+  });
+  it("a rep outside the tree is still not found; one inside is changed", async () => {
+    vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce([]);
+    expect((await patch()).status).toBe(404);
+    expect((await patch()).status).toBe(200);
   });
 });

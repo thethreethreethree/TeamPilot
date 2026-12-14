@@ -9,7 +9,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeFilterReps, treeFilterRepsChecked } from "@/lib/api/treeAccess";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { normalisePhrases, stageAllows, TrackerError, trackerAppliesTo } from "@/lib/coach/remote/trackers";
 import { stagesAtCalls } from "@/lib/coach/remote/trackerContext";
 import { scanSessionTrackers } from "@/lib/coach/remote/trackerScan";
@@ -244,7 +244,14 @@ async function queueSmartBackfill(
   const rows = ((recent ?? []) as Array<{ id: string; agent_id: string; session_kind: string | null; started_at: string | null }>).filter(
     (r) => isSalesCall(r.session_kind ?? "sales") && trackerAppliesTo({ starts_on: startsOn, ends_on: endsOn, timeZone }, r.started_at),
   );
-  const visible = new Set(await treeFilterReps(req, [...new Set(rows.map((r) => String(r.agent_id)))]));
+  // The checked form (review 2026-12-14): a failed tree check backfills nothing and says so in the log, like the list
+  // read above — never a guess at whose calls this manager may read.
+  const visibleIds = await treeFilterRepsChecked(req, [...new Set(rows.map((r) => String(r.agent_id)))]);
+  if (visibleIds === null) {
+    console.error(`[remote/trackers] backfill tree check failed company=${companyId}`);
+    return 0;
+  }
+  const visible = new Set(visibleIds);
   let mine = rows.filter((r) => visible.has(String(r.agent_id)));
   // A staged tracker (0420) is only read on calls at its stages (scanSmartTrackers skips the rest), so the list is cut to
   // those first (2026-12-08): otherwise its places went to calls it would skip, and "backfilling" overstated the reads.
