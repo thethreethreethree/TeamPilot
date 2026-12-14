@@ -22,6 +22,10 @@ import type { MeetingAgenda, StrategyTranscriptSegment } from "@/lib/coach/strat
  * or the LLM (the sales retranscribe cost-loop lesson). `?force=1` regenerates. Owner-gated (the facilitator's
  * own meeting); meeting/huddle only.
  */
+/** A failed paid attempt (no text stored) and how long the route waits before paying for another. */
+const TRANSIENT_KIND = "meeting.dissect_transient";
+const TRANSIENT_COOLDOWN_MS = 5 * 60_000;
+
 export const maxDuration = 300; // batch diarization of a multi-minute meeting runs well past the default.
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -59,10 +63,10 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   if (!force) {
     const { data: existing, error: cacheErr } = await admin
       .from("events")
-      .select("payload, kind")
+      .select("payload, kind, created_at")
       .eq("company_id", companyId)
       .eq("subject", subject)
-      .in("kind", ["meeting.dissect_generated", "meeting.dissect_attempted"])
+      .in("kind", ["meeting.dissect_generated", "meeting.dissect_attempted", TRANSIENT_KIND])
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -77,6 +81,15 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     }
     if (existing?.kind === "meeting.dissect_attempted") {
       return NextResponse.json({ dissect: null, cached: true, empty: true });
+    }
+    // A review that just failed after paying for speech-to-text is not re-run on every view (review 2026-12-14): each
+    // mount or Retry of a long meeting that keeps failing used to pay the full transcription again. Inside the
+    // cooldown it answers retryable without any paid work; after it, the next view tries again.
+    if (existing?.kind === TRANSIENT_KIND && Date.now() - Date.parse(String(existing.created_at)) < TRANSIENT_COOLDOWN_MS) {
+      return NextResponse.json(
+        { dissect: null, retryable: true, error: "The last review attempt didn't finish. Try again in a few minutes." },
+        { status: 503 }
+      );
     }
   }
 
@@ -151,6 +164,15 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   // H4), so it isn't cached as a permanent empty. Tell the client the truth — it didn't generate and is
   // retryable — instead of showing the honest-looking empty state that hid a recoverable failure.
   if (dissect.outcome === "transient") {
+    // The cooldown marker: no transcript text, only that a paid attempt failed and when (read above).
+    const { error: mErr } = await admin.from("events").insert({
+      company_id: companyId,
+      actor: auth.user.id,
+      kind: TRANSIENT_KIND,
+      subject,
+      payload: { reason: "transient", coach_version: "meeting-dissect-v1" },
+    });
+    if (mErr) console.error(`[meeting-dissect] cooldown marker write failed session=${id}: ${mErr.message}`);
     return NextResponse.json(
       { dissect: null, retryable: true, error: "The review didn't generate this time — please try again." },
       { status: 503 }

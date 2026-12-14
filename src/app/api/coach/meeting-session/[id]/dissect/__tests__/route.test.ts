@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
   storagePath: "co/s1/recording.webm" as string | null,
   cacheErr: null as { message: string } | null,
   prepThrows: false,
+  cachedAt: new Date().toISOString() as string,
+  inserts: [] as Array<Record<string, unknown>>,
 }));
 vi.mock("@/lib/data/meetingPrep", () => ({
   getMeetingPrepBySession: vi.fn(async () => {
@@ -30,9 +32,10 @@ vi.mock("@/lib/supabase/admin", () => {
   const builder: Record<string, unknown> = {};
   for (const m of ["select", "eq", "in", "order", "limit"]) builder[m] = () => builder;
   builder.maybeSingle = async () => ({
-    data: state.cachedPayload ? { payload: state.cachedPayload, kind: state.cachedKind } : null,
+    data: state.cachedPayload ? { payload: state.cachedPayload, kind: state.cachedKind, created_at: state.cachedAt } : null,
     error: state.cacheErr,
   });
+  builder.insert = async (row: Record<string, unknown>) => (state.inserts.push(row), { error: null });
   return { createAdminClient: () => ({ from: () => builder }) };
 });
 vi.mock("@/lib/storage/assets", () => ({
@@ -67,6 +70,8 @@ beforeEach(() => {
   state.storagePath = "co/s1/recording.webm";
   state.cacheErr = null;
   state.prepThrows = false;
+  state.cachedAt = new Date().toISOString();
+  state.inserts = [];
   setAuth(OWNER);
   asMock(getSession).mockResolvedValue({ id: "s1", agentId: OWNER, companyId: "co1", sessionKind: "meeting", audioAssetUrl: "assets-v1/co/s1/recording.webm", clientLabel: "Sync" });
 });
@@ -105,6 +110,33 @@ describe("POST meeting-session dissect", () => {
     const json = await res.json();
     expect(json).toMatchObject({ dissect: null, cached: true, empty: true });
     expect(transcribeWithDiarization).not.toHaveBeenCalled(); // the whole point: no re-charge
+  });
+
+  it("a failed paid attempt a minute ago: 503 retryable WITHOUT re-transcribing (review 2026-12-14)", async () => {
+    state.cachedPayload = { reason: "transient" };
+    state.cachedKind = "meeting.dissect_transient";
+    state.cachedAt = new Date(Date.now() - 60_000).toISOString();
+    const res = await POST(req(), ctx);
+    expect(res.status).toBe(503);
+    expect((await res.json()).retryable).toBe(true);
+    expect(transcribeWithDiarization).not.toHaveBeenCalled();
+  });
+
+  it("a failed attempt past the cooldown: tries again", async () => {
+    state.cachedPayload = { reason: "transient" };
+    state.cachedKind = "meeting.dissect_transient";
+    state.cachedAt = new Date(Date.now() - 6 * 60_000).toISOString();
+    await POST(req(), ctx);
+    expect(transcribeWithDiarization).toHaveBeenCalled();
+  });
+
+  it("a transient outcome writes the cooldown marker, with no transcript text", async () => {
+    asMock(generateAndStoreMeetingDissect).mockResolvedValueOnce({ outcome: "transient" });
+    const res = await POST(req(), ctx);
+    expect(res.status).toBe(503);
+    expect(state.inserts).toHaveLength(1);
+    expect(state.inserts[0]).toMatchObject({ kind: "meeting.dissect_transient", subject: "meeting_session:s1" });
+    expect(JSON.stringify(state.inserts[0])).not.toContain("hi");
   });
 
   it("409 when there's no saved audio", async () => {
