@@ -15,7 +15,7 @@ import { runWeeklyManagerDigest, runWeeklyRepDigest } from "../weeklyDigest";
 
 type Row = Record<string, unknown>;
 
-function tableDb(tables: Record<string, Row[]>) {
+function tableDb(tables: Record<string, Row[]>, failTable?: string) {
   const query = (table: string) => {
     let rows = [...(tables[table] ?? [])];
     const q: Record<string, unknown> = {
@@ -28,7 +28,7 @@ function tableDb(tables: Record<string, Row[]>) {
       order: () => q,
       // Paged reads (2026-12-10): one page of everything, then empty.
       range: (from: number) => ((rows = from > 0 ? [] : rows), q),
-      then: (res: (v: unknown) => unknown) => res({ data: rows, error: null }),
+      then: (res: (v: unknown) => unknown) => res(table === failTable ? { data: null, error: { message: "db down" } } : { data: rows, error: null }),
     };
     return q;
   };
@@ -153,3 +153,21 @@ describe("the managers' weekly team digest goes to current managers only (2026-1
   });
 });
 
+describe("the managers' digest never emails a week built from a failed read (review 2026-12-14)", () => {
+  it.each(["agent_point_ledger_by_channel", "coaching_sessions", "profiles"])("a failed %s read throws and sends nothing", async (table) => {
+    const sent: unknown[] = [];
+    const admin = tableDb(
+      {
+        agent_point_ledger_by_channel: [{ company_id: "co1", agent_id: "rep-1", points: 70, channel: "in_person", reason: "session_score", created_at: THIS_WEEK }],
+        coaching_sessions: [],
+        companies: [{ id: "co1", name: "Team" }],
+        profiles: [{ id: "mgr-1", full_name: "Admin", company_id: "co1", role: "admin", sales_coach_role: null, status: "active" }],
+      },
+      table,
+    );
+    await expect(
+      runWeeklyManagerDigest({ admin, now: NOW, appBaseUrl: "https://app.test", send: (async (m: unknown) => (sent.push(m), { ok: true })) as never }),
+    ).rejects.toThrow(/read failed/);
+    expect(sent).toHaveLength(0);
+  });
+});

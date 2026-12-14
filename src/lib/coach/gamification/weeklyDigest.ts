@@ -185,12 +185,14 @@ export async function runWeeklyManagerDigest(deps?: {
   };
 
   // Companies with points activity this week.
-  const { data: weekRows } = await admin
+  const { data: weekRows, error: weekErr } = await admin
     .from("agent_point_ledger_by_channel")
     .select("company_id, agent_id, points, created_at")
     .in("channel", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
     .eq("reason", "session_score")
     .gte("created_at", sinceIso);
+  // A failed read is not a quiet week (review 2026-12-14): thrown, and the cron answers 500.
+  if (weekErr) throw new Error(`[weeklyDigest] points read failed: ${weekErr.message}`);
   const byCompany = new Map<string, { agent_id: string; points: number }[]>();
   for (const r of weekRows ?? []) {
     const cid = String((r as { company_id: string }).company_id);
@@ -205,13 +207,15 @@ export async function runWeeklyManagerDigest(deps?: {
     const { data: profs } = await admin.from("profiles").select("id, full_name").in("id", agentIds);
     const nameById = new Map((profs ?? []).map((p) => [String((p as { id: string }).id), (p as { full_name: string | null }).full_name]));
     // This week's sold sessions (deals) for the company.
-    const { data: sold } = await admin
+    const { data: sold, error: soldErr } = await admin
       .from("coaching_sessions")
       .select("agent_id")
       .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
       .eq("company_id", companyId)
       .eq("outcome", "sold")
       .gte("created_at", sinceIso);
+    // A failed read would email managers a week with no deals in it.
+    if (soldErr) throw new Error(`[weeklyDigest] sold read failed company=${companyId}: ${soldErr.message}`);
     const summary = summarizeTeamWeek(
       rows.map((r) => ({ agent_id: r.agent_id, agent_name: nameById.get(r.agent_id) ?? null, points: r.points })),
       (sold ?? []).map((s) => String((s as { agent_id: string }).agent_id)),
@@ -223,12 +227,13 @@ export async function runWeeklyManagerDigest(deps?: {
     // Company name + managers.
     const { data: company } = await admin.from("companies").select("name").eq("id", companyId).maybeSingle();
     const companyName = (company as { name?: string } | null)?.name ?? "Your team";
-    const { data: managers } = await admin
+    const { data: managers, error: mgrErr } = await admin
       .from("profiles")
       .select("id, full_name, role, sales_coach_role")
       .eq("company_id", companyId)
       // A removed manager is no longer on the team: no team digest (review 2026-12-14; status is active|removed).
       .neq("status", "removed");
+    if (mgrErr) throw new Error(`[weeklyDigest] managers read failed company=${companyId}: ${mgrErr.message}`);
     const mgrs = (managers ?? []).filter((m) =>
       ADMIN_ROLE_PREDICATE((m as { role: string | null }).role, (m as { sales_coach_role: string | null }).sales_coach_role),
     );

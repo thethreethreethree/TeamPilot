@@ -126,11 +126,16 @@ export async function stitchSessionAudio(args: {
   const admin = createAdminClient();
 
   // Idempotent guard — never overwrite an audio pointer a clean Stop (or a prior stitch) already set.
-  const { data: sess } = await admin
+  // THROWN, not returned (review 2026-12-14): every failure below that a retry could fix throws. A returned reason
+  // reads as "the stitch ran", and the stale-close cron then recorded the call as "No audio was saved" and never
+  // came back to it, so a passing storage or database fault cost the recording for good. Only the outcomes a retry
+  // cannot change (already has audio, no chunks, raced) are returned.
+  const { data: sess, error: sessErr } = await admin
     .from("coaching_sessions")
     .select("audio_asset_url")
     .eq("id", args.sessionId)
     .maybeSingle();
+  if (sessErr) throw new Error(`[stitch] session read failed session=${args.sessionId}: ${sessErr.message}`);
   if (!sess) return { stitched: false, reason: "session not found" };
   if (sess.audio_asset_url) return { stitched: false, reason: "already has audio" };
 
@@ -138,7 +143,7 @@ export async function stitchSessionAudio(args: {
   const { data: objects, error: listErr } = await admin.storage
     .from(ASSETS_BUCKET)
     .list(prefix, { limit: 2000 });
-  if (listErr) return { stitched: false, reason: `list: ${listErr.message}` };
+  if (listErr) throw new Error(`[stitch] chunk list failed session=${args.sessionId}: ${listErr.message}`);
   const order = orderedChunkSeqs((objects ?? []).map((o) => o.name));
   if (order.length === 0) return { stitched: false, reason: "no chunks" };
 
@@ -173,7 +178,8 @@ export async function stitchSessionAudio(args: {
     if (i > 0 && startsWithNewRecordingHeader(dl.bytes)) break;
     parts.push(dl.bytes);
   }
-  if (parts.length === 0) return { stitched: false, reason: "no readable chunks" };
+  // The first chunk exists (it was listed) but could not be read: a storage fault, not an empty recording.
+  if (parts.length === 0) throw new Error(`[stitch] no chunk could be read session=${args.sessionId}`);
   const merged = Buffer.concat(parts);
 
   const fpath = finalRecordingPath(args.companyId, args.sessionId);
@@ -185,7 +191,7 @@ export async function stitchSessionAudio(args: {
   const { error: upErr } = await admin.storage
     .from(ASSETS_BUCKET)
     .upload(fpath, merged, { contentType: chunkContentType, upsert: true });
-  if (upErr) return { stitched: false, reason: `upload: ${upErr.message}` };
+  if (upErr) throw new Error(`[stitch] upload failed session=${args.sessionId}: ${upErr.message}`);
 
   // Stamp the pointer in the SAME shape upload-recording writes + recording-purge-cron expects:
   // `${bucket}/${path}`. Re-scope to audio_asset_url IS NULL so a concurrent clean-Stop persist wins cleanly.
@@ -195,7 +201,7 @@ export async function stitchSessionAudio(args: {
     .eq("id", args.sessionId)
     .is("audio_asset_url", null)
     .select("id");
-  if (updErr) return { stitched: false, reason: `stamp: ${updErr.message}` };
+  if (updErr) throw new Error(`[stitch] pointer stamp failed session=${args.sessionId}: ${updErr.message}`);
   if ((stamped?.length ?? 0) === 0) return { stitched: false, reason: "raced — audio set concurrently" };
 
   // Best-effort: drop the chunk objects now that the canonical recording exists.

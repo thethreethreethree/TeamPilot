@@ -2974,13 +2974,15 @@ export async function routeNewConversation(args: {
   // and a closed laptop leaves it "online" — so a new conversation went to someone who would never answer, with the AI
   // switched off. Only a fresh heartbeat from someone who is still a C.A.R.E agent here counts.
   const freshSince = new Date(Date.now() - ROUTING_PRESENCE_FRESH_MS).toISOString();
-  const { data: online } = await sb
+  const { data: online, error: onlineErr } = await sb
     .from("care_agent_state")
     .select("agent_id, max_concurrent, channels, last_seen_at")
     .eq("company_id", args.companyId)
     .eq("status", "online")
     .gte("last_seen_at", freshSince)
     .contains("channels", [args.source]);
+  // Same fallback as a failed agent check below (unrouted: the AI answers first), but logged, never silent (review 2026-12-14).
+  if (onlineErr) console.error(`[routeNewConversation] presence read failed company=${args.companyId}: ${onlineErr.message}`);
   let agents: Set<string>;
   try {
     agents = await careAgentsAmong(args.companyId, (online ?? []).map((c) => String(c.agent_id)));

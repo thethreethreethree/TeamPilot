@@ -1118,11 +1118,16 @@ export async function editMessage(args: {
 
   // Existence pre-check, so a missing message gives a clearer error
   // than the generic not-allowed message below.
-  const { data: before } = await supabase
+  const { data: before, error: beforeErr } = await supabase
     .from("chat_messages")
     .select("id")
     .eq("id", args.messageId)
     .maybeSingle();
+  // A failed read is not a missing message (review 2026-12-14).
+  if (beforeErr) {
+    console.error(`[chats] message pre-check failed id=${args.messageId}: ${beforeErr.message}`);
+    return { ok: false, error: "Couldn't check that message right now. Try again." };
+  }
   if (!before) {
     return { ok: false, error: "Message not found." };
   }
@@ -1245,11 +1250,13 @@ export async function postMessage(args: {
           // returns UNIQUE fileIds, so this emits one citation event per unique
           // visible file. Same file-cite pattern as topic-decisions + resolutions.
           const ids = [...new Set(mentions.map((m) => m.fileId))];
-          const { data: visibleFiles } = await supabase
+          const { data: visibleFiles, error: filesErr } = await supabase
             .from("files")
             .select("id")
             .in("id", ids)
             .is("deprecated_at", null);
+          // The file cites are dropped on a failed read (the message itself is saved), but logged (review 2026-12-14).
+          if (filesErr) console.error(`[chats] file mention read failed; cites not saved: ${filesErr.message}`);
           const visible = new Set((visibleFiles ?? []).map((f) => f.id as string));
           const rows = mentions
             .filter((m) => visible.has(m.fileId))

@@ -48,20 +48,23 @@ export async function assignmentForRep(
   repId: string,
   assignmentId: string,
 ): Promise<{ id: string; assignedBy: string; scenario: ScenarioRow } | null> {
-  const { data: a } = await admin
+  // A failed read is not "not assigned to you" (review 2026-12-14): thrown, so the route answers 500, not 404.
+  const { data: a, error: aErr } = await admin
     .from("training_assignments")
     .select("id, assigned_by, scenario_id")
     .eq("company_id", companyId)
     .eq("rep_id", repId)
     .eq("id", assignmentId)
     .maybeSingle();
+  if (aErr) throw new Error(`[training] assignment read failed: ${aErr.message}`);
   if (!a) return null;
-  const { data: s } = await admin
+  const { data: s, error: sErr } = await admin
     .from("training_scenarios")
     .select("id, title, persona, situation, focus, channel, difficulty, length_min, pass_score, source_session_id, retired_at")
     .eq("company_id", companyId)
     .eq("id", a.scenario_id)
     .maybeSingle();
+  if (sErr) throw new Error(`[training] scenario read failed: ${sErr.message}`);
   if (!s) return null;
   return { id: String(a.id), assignedBy: String(a.assigned_by), scenario: s as ScenarioRow };
 }

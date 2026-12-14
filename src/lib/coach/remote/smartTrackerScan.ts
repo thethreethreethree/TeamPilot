@@ -133,12 +133,14 @@ async function writeHits(admin: SupabaseClient, at: { sessionId: string; company
 export async function carrySmartHits(sessionId: string, toVersion: number, editedSeq: number, client?: SupabaseClient): Promise<void> {
   try {
     const admin = client ?? createAdminClient();
-    const { data: prev } = await admin
+    const { data: prev, error: prevErr } = await admin
       .from("tracker_hits")
       .select("tracker_id, company_id, rep_id, seq, at_ms, speaker, matched, transcript_version, keyword_trackers!inner(kind)")
       .eq("session_id", sessionId)
       .eq("transcript_version", toVersion - 1)
       .eq("keyword_trackers.kind", "smart");
+    // A failed read is not "no smart hits to carry" (review 2026-12-14): thrown into the catch below, so it is logged.
+    if (prevErr) throw new Error(`previous hits read failed: ${prevErr.message}`);
     const rows = ((prev ?? []) as Array<{ tracker_id: string; company_id: string; rep_id: string; seq: number; at_ms: number | null; speaker: string; matched: string }>).filter((h) => h.seq !== editedSeq);
     if (!rows.length) return;
     await writeHits(admin, { sessionId, companyId: rows[0]!.company_id, repId: rows[0]!.rep_id, version: toVersion }, rows.map((h) => ({ trackerId: h.tracker_id, seq: h.seq, atMs: h.at_ms == null ? null : Number(h.at_ms), speaker: h.speaker, matched: h.matched })));

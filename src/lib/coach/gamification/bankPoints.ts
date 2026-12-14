@@ -24,13 +24,15 @@ export async function bankSessionPoints(sessionId: string): Promise<BankResult> 
   const admin = createAdminClient();
 
   // The after-pitch summary IS the score source (rep-private; read via service role). Latest wins.
-  const { data: ap } = await admin
+  const { data: ap, error: apErr } = await admin
     .from("after_pitch_summaries")
     .select("company_id, agent_id, payload")
     .eq("session_id", sessionId)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  // A failed read is not "no review" (review 2026-12-14): thrown, so the caller logs a failure, not a quiet no-bank.
+  if (apErr) throw new Error(`[bankPoints] review read failed session=${sessionId}: ${apErr.message}`);
   if (!ap) return { banked: false, reason: "no_after_pitch" };
 
   const scores = ((ap.payload as { scores?: ScoreCategory[] } | null)?.scores ?? []) as ScoreCategory[];

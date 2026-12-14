@@ -477,7 +477,9 @@ async function withoutUnreadFor(
 export async function notifyDoorPitchFailed(args: { pitchId: string }): Promise<number> {
   try {
     const admin = createAdminClient();
-    const { data: p } = await admin.from("pitches").select("id, company_id, rep_id, error, recorded_at").eq("id", args.pitchId).maybeSingle();
+    const { data: p, error: pErr } = await admin.from("pitches").select("id, company_id, rep_id, error, recorded_at").eq("id", args.pitchId).maybeSingle();
+    // Thrown into the catch below (logged), not a quiet 0 notices (review 2026-12-14).
+    if (pErr) throw new Error(`pitch read failed: ${pErr.message}`);
     if (!p) return 0;
     const companyId = String(p.company_id);
     const repId = String(p.rep_id);

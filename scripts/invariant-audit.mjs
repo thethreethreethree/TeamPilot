@@ -2274,8 +2274,6 @@ const SERVICE_ROLE_TENANT_ALLOWLIST = new Map([
   // ── keyed on a URL id, guarded ABOVE the statement ──────────────────────────────────────────────
   ["src/app/api/coach/sales-session/[id]/why/route.ts::events::subject",
     "readLatestWhy() has one caller, after an RLS-scoped getSession() and the owner-or-manager gate."],
-  ["src/app/api/coach/meeting-session/[id]/dissect/route.ts::coaching_sessions::id",
-    "Re-reads audio_asset_url after a stitch, behind the 'only the session's facilitator' 403."],
   ["src/app/api/coach/sales-session/patterns/event/route.ts::patterns::id",
     "Update runs after the read that 404s unless pattern.company_id === ctx.companyId."],
   ["src/app/api/chat/topics/[id]/lock/route.ts::chat_topics::id",

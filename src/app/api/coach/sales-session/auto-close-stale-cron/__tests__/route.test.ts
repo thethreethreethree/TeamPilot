@@ -81,12 +81,34 @@ describe("GET /api/coach/sales-session/auto-close-stale-cron", () => {
     expect(recordSessionFailure).toHaveBeenCalledTimes(1);
     expect(recordSessionFailure).toHaveBeenCalledWith({ sessionId: "a", companyId: "co1", context: "phone", reason: "NO_AUDIO" });
   });
-  it("a stitch that threw is not proof of no audio — nothing recorded", async () => {
+  it("a stitch that threw leaves the session active for the next run — not closed, nothing recorded (review 2026-12-14)", async () => {
     vi.stubEnv("CRON_SECRET", "s3cret");
-    selectChain.limit.mockResolvedValue({ data: [{ id: "a", company_id: "co1" }], error: null });
-    updateChain.select.mockResolvedValue({ data: [{ id: "a" }], error: null });
+    const recent = new Date(Date.now() - 8 * 3600_000).toISOString();
+    selectChain.limit.mockResolvedValue({ data: [{ id: "a", company_id: "co1", started_at: recent }, { id: "b", company_id: "co1", started_at: recent }], error: null });
+    let closedIds: string[] = [];
+    updateChain.in = ((_c: string, ids: string[]) => ((closedIds = ids), updateChain)) as typeof updateChain.in;
+    updateChain.select.mockImplementation(async () => ({ data: closedIds.map((id) => ({ id })), error: null }));
+    (stitchSessionAudio as unknown as ReturnType<typeof vi.fn>).mockImplementation(async ({ sessionId }: { sessionId: string }) => {
+      if (sessionId === "a") throw new Error("storage down");
+      return { stitched: true };
+    });
+    const j = await (await GET(req("Bearer s3cret"))).json();
+    expect(closedIds).toEqual(["b"]);
+    expect(j.held).toBe(1);
+    expect(recordSessionFailure).not.toHaveBeenCalledWith(expect.objectContaining({ sessionId: "a" }));
+  });
+  it("a stitch still failing past 72 hours is closed anyway, with no No-audio row", async () => {
+    vi.stubEnv("CRON_SECRET", "s3cret");
+    const old = new Date(Date.now() - 80 * 3600_000).toISOString();
+    selectChain.limit.mockResolvedValue({ data: [{ id: "a", company_id: "co1", started_at: old }], error: null });
+    let closedIds: string[] = [];
+    updateChain.in = ((_c: string, ids: string[]) => ((closedIds = ids), updateChain)) as typeof updateChain.in;
+    updateChain.select.mockImplementation(async () => ({ data: closedIds.map((id) => ({ id })), error: null }));
+    selectChain.maybeSingle.mockResolvedValue({ data: { context: "phone", audio_asset_url: null }, error: null });
     (stitchSessionAudio as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("storage down"));
-    await GET(req("Bearer s3cret"));
+    const j = await (await GET(req("Bearer s3cret"))).json();
+    expect(closedIds).toEqual(["a"]);
+    expect(j.held).toBe(0);
     expect(recordSessionFailure).not.toHaveBeenCalled();
   });
 });

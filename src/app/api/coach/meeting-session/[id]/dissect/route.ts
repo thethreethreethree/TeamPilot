@@ -117,13 +117,25 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   // the review self-heals from whatever streamed. Idempotent + service-role; no-op ("no chunks") if truly nothing
   // was recorded → the honest 409 below.
   if (!audioUrl) {
-    const st = await stitchSessionAudio({ companyId, sessionId: id });
+    // A stitch that threw is a passing fault, not "this meeting wasn't recorded" (review 2026-12-14): say try again.
+    let st: Awaited<ReturnType<typeof stitchSessionAudio>>;
+    try {
+      st = await stitchSessionAudio({ companyId, sessionId: id });
+    } catch (err) {
+      console.error(`[meeting-dissect] stitch failed session=${id}:`, err instanceof Error ? err.message : err);
+      return NextResponse.json({ error: "Couldn't put the meeting recording together right now — please try again." }, { status: 502 });
+    }
     if (st.stitched) {
-      const { data: restitched } = await admin
+      const { data: restitched, error: reErr } = await admin
         .from("coaching_sessions")
         .select("audio_asset_url")
         .eq("id", id)
+        .eq("company_id", companyId)
         .maybeSingle();
+      if (reErr) {
+        console.error(`[meeting-dissect] recording read failed session=${id}: ${reErr.message}`);
+        return NextResponse.json({ error: "Couldn't read the saved recording right now — please try again." }, { status: 502 });
+      }
       audioUrl = (restitched?.audio_asset_url as string | null) ?? null;
     }
   }

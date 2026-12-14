@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   stamped: false,
   headerSeqs: new Set<number>(), // seqs whose downloaded bytes begin with a NEW webm header (recreated recorder)
   mp4HeaderSeqs: new Set<number>(), // seqs that begin with a NEW mp4 ftyp init (iOS recreated recorder)
+  fail: "" as "" | "read" | "list" | "upload" | "stamp", // which step returns an error (review 2026-12-14)
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -25,13 +26,14 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: () => ({
       select: () => ({
         eq: () => ({
-          maybeSingle: async () => ({ data: { audio_asset_url: state.audioUrl }, error: null }),
+          maybeSingle: async () => (state.fail === "read" ? { data: null, error: { message: "db down" } } : { data: { audio_asset_url: state.audioUrl }, error: null }),
         }),
       }),
       update: () => ({
         eq: () => ({
           is: () => ({
             select: async () => {
+              if (state.fail === "stamp") return { data: null, error: { message: "db down" } };
               state.stamped = true;
               return { data: [{ id: "s1" }], error: null };
             },
@@ -41,8 +43,9 @@ vi.mock("@/lib/supabase/admin", () => ({
     }),
     storage: {
       from: () => ({
-        list: async () => ({ data: state.chunkNames.map((name) => ({ name })), error: null }),
+        list: async () => (state.fail === "list" ? { data: null, error: { message: "storage down" } } : { data: state.chunkNames.map((name) => ({ name })), error: null }),
         upload: async (path: string, _bytes: unknown, opts?: { contentType?: string }) => {
+          if (state.fail === "upload") return { error: { message: "storage down" } };
           state.uploaded.push(path);
           state.uploadedContentType = opts?.contentType ?? null;
           return { error: null };
@@ -76,6 +79,7 @@ beforeEach(() => {
   state.stamped = false;
   state.headerSeqs = new Set<number>();
   state.mp4HeaderSeqs = new Set<number>();
+  state.fail = "";
 });
 
 describe("startsWithEbmlHeader — detect a new webm recording (recreated-recorder seam)", () => {
@@ -229,5 +233,17 @@ describe("stitchSessionAudio idempotency + safety", () => {
     const r = await stitchSessionAudio({ companyId: "co", sessionId: "s1" });
     expect(r.stitched).toBe(true);
     expect(state.uploadedContentType).toBe("audio/webm");
+  });
+});
+
+describe("a failure a retry could fix is thrown, never returned as 'ran' (review 2026-12-14)", () => {
+  it.each(["read", "list", "upload", "stamp"] as const)("a failed %s throws, so the cron keeps the call for a retry", async (step) => {
+    state.chunkNames = ["0.webm", "1.webm"];
+    state.fail = step;
+    await expect(stitchSessionAudio({ companyId: "co", sessionId: "s1" })).rejects.toThrow(/\[stitch\]/);
+  });
+  it("no chunks is still a returned outcome (a retry cannot change it)", async () => {
+    const r = await stitchSessionAudio({ companyId: "co", sessionId: "s1" });
+    expect(r).toMatchObject({ stitched: false });
   });
 });

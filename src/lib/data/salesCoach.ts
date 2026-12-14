@@ -773,7 +773,7 @@ export async function getRepWinningLines(args: {
 }): Promise<string[]> {
   const sb = createServiceRoleClient();
   // 1. This rep's SOLD sessions (bounded).
-  const { data: sessions } = await sb
+  const { data: sessions, error: sessErr } = await sb
     .from("coaching_sessions")
     .select("id")
     .eq("company_id", args.companyId)
@@ -781,6 +781,8 @@ export async function getRepWinningLines(args: {
     .eq("outcome", "sold")
     .order("started_at", { ascending: false })
     .limit(30);
+  // Winning lines are a hint to the coach: a failed read gives none, but is logged, never silent (review 2026-12-14).
+  if (sessErr) console.error(`[winningLines] sold sessions read failed agent=${args.agentId}: ${sessErr.message}`);
   const sessionIds = (sessions ?? []).map((s) => s.id as string);
   if (sessionIds.length === 0) return [];
   // 2. Cues the rep FOLLOWED in those sessions — by the cue's LATEST outcome.
@@ -790,12 +792,13 @@ export async function getRepWinningLines(args: {
   //    determinations and collapse per cue (rep_marked authoritative, else newest —
   //    same rule as getSessionCueOutcomesAdmin), then keep only cues whose CURRENT
   //    determination is 'followed'.
-  const { data: outcomes } = await sb
+  const { data: outcomes, error: outErr } = await sb
     .from("coaching_cue_outcomes")
     .select("cue_id, created_at, source, determination")
     .in("session_id", sessionIds)
     .order("created_at", { ascending: false })
     .limit(200);
+  if (outErr) console.error(`[winningLines] cue outcomes read failed agent=${args.agentId}: ${outErr.message}`);
   const latestByCue = new Map<string, { source: string; determination: string }>();
   for (const o of outcomes ?? []) {
     const cueId = o.cue_id as string;
@@ -817,10 +820,11 @@ export async function getRepWinningLines(args: {
   const cueIds = Array.from(new Set(rows.map((o) => o.cue_id)));
   if (cueIds.length === 0) return [];
   // 3. The cue texts.
-  const { data: cues } = await sb
+  const { data: cues, error: cuesErr } = await sb
     .from("coaching_cues")
     .select("id, text")
     .in("id", cueIds);
+  if (cuesErr) console.error(`[winningLines] cue text read failed agent=${args.agentId}: ${cuesErr.message}`);
   const textById = new Map<string, string>();
   for (const c of cues ?? []) {
     const t = (c.text as string | null)?.trim();

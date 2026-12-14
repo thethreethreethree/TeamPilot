@@ -86,13 +86,15 @@ export async function dispatchOutboundEmailReply(args: {
   const admin = createAdminClient();
 
   // ─── 1. Load the conversation + tenant config + customer ────
-  const { data: conv } = await admin
+  const { data: conv, error: convErr } = await admin
     .from("support_conversations")
     .select(
       "id, company_id, customer_id, subject, source, external_thread_id"
     )
     .eq("id", args.conversationId)
     .maybeSingle();
+  // Named as what it is (review 2026-12-14): the caller logs this, and "not found" sent the search the wrong way.
+  if (convErr) return { ok: false, error: `Conversation read failed: ${convErr.message}` };
   if (!conv) {
     return { ok: false, error: "Conversation not found." };
   }

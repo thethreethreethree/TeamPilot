@@ -24,6 +24,9 @@ const STALE_HOURS = 6;
 // the on-Stop persist never ran) — capped so the extra download+concat+upload work stays inside maxDuration.
 // Steady-state closures/run are few (only sessions crossing the 6h line that hour), so the cap rarely binds.
 const STITCH_PER_RUN = 25;
+// A session whose stitch keeps failing stays active (so the next run tries again) until this many hours after it
+// started; then it is closed anyway, logged, with no "No audio" row (a failed stitch is not proof of no audio).
+const GIVE_UP_HOURS = 72;
 
 // Raised to 300 (2026-08-21): closing is a single UPDATE, but we now also stitch up to STITCH_PER_RUN sessions'
 // audio chunks (download+concat+upload each), which needs more than the old 60s ceiling under a burst.
@@ -49,7 +52,7 @@ export async function GET(req: NextRequest) {
   // mid-run past maxDuration — the `bounded` flag makes an incomplete run self-heal on the next tick.
   const { data: stale, error } = await admin
     .from("coaching_sessions")
-    .select("id, company_id")
+    .select("id, company_id, started_at")
     .eq("status", "active")
     .lt("started_at", cutoff)
     .order("started_at", { ascending: true })
@@ -63,10 +66,41 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Auto-close query failed." }, { status: 500 });
   }
 
-  const ids = (stale ?? []).slice(0, STITCH_PER_RUN).map((r) => r.id as string);
-  const companyById = new Map((stale ?? []).map((r) => [r.id as string, r.company_id as string | null]));
+  const batch = (stale ?? []).slice(0, STITCH_PER_RUN) as Array<{ id: string; company_id: string | null; started_at: string | null }>;
+  const companyById = new Map(batch.map((r) => [r.id, r.company_id]));
+  const giveUpBefore = Date.now() - GIVE_UP_HOURS * 60 * 60 * 1000;
   let closed = 0;
   let stitched = 0;
+  let held = 0;
+
+  // STITCH FIRST, while the session is still active (review 2026-12-14). This cron is the only stitcher for a call
+  // that was never Stopped, and a closed session is never picked again, so closing first turned one passing storage
+  // fault into a lost recording. Now a stitch that threw leaves the session active and the next run tries again; only
+  // a stitch that ran (or a session past GIVE_UP_HOURS) is closed.
+  const ids: string[] = [];
+  const tried = new Set<string>();
+  for (const row of batch) {
+    const companyId = row.company_id;
+    if (!companyId) {
+      ids.push(row.id);
+      continue;
+    }
+    try {
+      const r = await stitchSessionAudio({ companyId, sessionId: row.id });
+      tried.add(row.id);
+      if (r.stitched) stitched += 1;
+      ids.push(row.id);
+    } catch (e) {
+      const started = row.started_at ? Date.parse(row.started_at) : NaN;
+      if (Number.isFinite(started) && started < giveUpBefore) {
+        console.error(`[coach/auto-close-stale-cron] stitch still failing after ${GIVE_UP_HOURS}h; closing without a recording session=${row.id}:`, e);
+        ids.push(row.id);
+      } else {
+        console.error(`[coach/auto-close-stale-cron] stitch failed; left active for the next run session=${row.id}:`, e);
+        held += 1;
+      }
+    }
+  }
   if (ids.length > 0) {
     // Single UPDATE over the batch (the 0070 active→ended trigger stamps ended_at). Re-scope the WHERE to
     // status='active' so a session ended by another path between the read and write is not double-closed.
@@ -82,25 +116,16 @@ export async function GET(req: NextRequest) {
     }
     closed = updated?.length ?? 0;
 
-    // "Never lose the recording" (founder 2026-08-21): these sessions were never cleanly Stopped, so the
-    // on-Stop persist never ran — stitch their incrementally-uploaded audio chunks into the final recording.
-    // Idempotent + no-op (a cheap storage list) for pre-feature sessions with no chunks. Capped per run.
+    // "Never lose the recording" (founder 2026-08-21): these sessions were never cleanly Stopped, so the on-Stop
+    // persist never ran; their chunks were stitched above, before the close.
     for (const row of updated ?? []) {
       const companyId = companyById.get(row.id as string);
       if (!companyId) continue;
-      let tried = false;
-      try {
-        const r = await stitchSessionAudio({ companyId, sessionId: row.id as string });
-        tried = true;
-        if (r.stitched) stitched += 1;
-      } catch (e) {
-        console.error(`[coach/auto-close-stale-cron] stitch failed session=${row.id}:`, e);
-      }
       // RSS Phase 15a follow-up (F5.9): an abandoned phone/video call that still has no recording after the stitch is
       // recorded as "No audio was saved", so it shows on the managers' "Calls not processed" list instead of sitting
       // as "uploading" forever. Only after a stitch that ran (a failed stitch is not proof of no audio); door sessions
       // are skipped inside recordSessionFailure; one row per call and reason.
-      if (tried) {
+      if (tried.has(row.id as string)) {
         const { data: s, error: sErr } = await admin.from("coaching_sessions").select("context, audio_asset_url").eq("id", row.id as string).eq("company_id", companyId).maybeSingle();
         if (sErr) console.error(`[coach/auto-close-stale-cron] audio check failed session=${row.id}: ${sErr.message}`);
         else if (s && !s.audio_asset_url) await recordSessionFailure({ sessionId: row.id as string, companyId, context: (s.context as string | null) ?? null, reason: "NO_AUDIO" });
@@ -108,5 +133,6 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ closed, stitched, staleHours: STALE_HOURS, bounded: (stale ?? []).length > STITCH_PER_RUN });
+  // `held`: sessions left active because their stitch failed this run (retried next run); never silent.
+  return NextResponse.json({ closed, stitched, held, staleHours: STALE_HOURS, bounded: (stale ?? []).length > STITCH_PER_RUN });
 }

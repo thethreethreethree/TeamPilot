@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const state = vi.hoisted(() => ({
   afterPitch: null as unknown, // the maybeSingle() result for after_pitch_summaries
   insertError: null as { code?: string } | null,
+  readError: null as { message: string } | null,
   inserted: [] as Array<Record<string, unknown>>,
 }));
 
@@ -20,7 +21,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         chain.eq = () => chain;
         chain.order = () => chain;
         chain.limit = () => chain;
-        chain.maybeSingle = async () => ({ data: state.afterPitch, error: null });
+        chain.maybeSingle = async () => (state.readError ? { data: null, error: state.readError } : { data: state.afterPitch, error: null });
         return chain;
       }
       if (table === "agent_point_ledger") {
@@ -100,5 +101,13 @@ describe("bankSessionPoints", () => {
     state.afterPitch = scored([["opener", 7]]);
     state.insertError = { code: "42501" }; // e.g. permission error
     await expect(bankSessionPoints("s6")).rejects.toBeTruthy();
+  });
+
+  it("a failed review read throws — it is not 'no review', and nothing is banked (review 2026-12-14)", async () => {
+    state.afterPitch = scored([["opener", 7]]);
+    state.readError = { message: "db down" };
+    await expect(bankSessionPoints("s7")).rejects.toThrow(/review read failed/);
+    expect(state.inserted).toHaveLength(0);
+    state.readError = null;
   });
 });
