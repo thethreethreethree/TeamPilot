@@ -34,6 +34,9 @@ export async function GET(req: NextRequest) {
   if (limited) return limited;
   const ctx = await getCurrentAuthContext();
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  // Manager-only, as events GET (F4): RLS (0230) lets only managers read these tables, so a non-manager would get an
+  // empty answer that reads as "none" — a permission denial dressed as no data (review 2026-12-14).
+  if (!ctx.isAdmin) return NextResponse.json({ error: "Only a manager can view coverage." }, { status: 403 });
   const sb = await createClient();
   try {
     const [evRows, empRows, settings] = await Promise.all([

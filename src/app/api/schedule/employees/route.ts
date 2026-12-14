@@ -32,6 +32,9 @@ const EmployeeInput = z.object({
 export async function GET(_req: NextRequest) {
   const ctx = await getCurrentAuthContext();
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  // Manager-only, as events GET (F4): RLS (0230) lets only managers read these tables, so a non-manager would get an
+  // empty answer that reads as "none" — a permission denial dressed as no data (review 2026-12-14).
+  if (!ctx.isAdmin) return NextResponse.json({ error: "Only a manager can view the roster." }, { status: 403 });
   const sb = await createClient();
   try {
     const rows = await fetchAllPaged<EmployeeRow>(

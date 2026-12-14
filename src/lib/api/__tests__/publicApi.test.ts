@@ -263,6 +263,13 @@ describe("public API keys", () => {
     expect((await readResource(req("/api/v1/users?cursor=not-base64-json"), "users")).status).toBe(400);
     expect(st.or).toBeNull();
   });
+  it("a list that pages by ?page= refuses a cursor instead of ignoring it (review 2026-12-14)", async () => {
+    st.key = { ...st.key!, id: "k-cursor-4" };
+    const good = Buffer.from(JSON.stringify(["2026-12-01T00:00:00.000Z", "00000000-0000-0000-0000-000000000001"])).toString("base64url");
+    const res = await readResource(req(`/api/v1/scores?cursor=${good}`), "scores");
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/\?page=/);
+  });
   it("trusted addresses (E15): a key with a list works only from it; refused requests are recorded", async () => {
     st.key = { id: "k-ip-1", company_id: "co1", created_by: "admin-1", scopes: ["read"], revoked_at: null, allowed_ips: ["203.0.113.0/24"] };
     const at = (ip?: string) => new Request("http://x/api/v1/deals", { headers: { authorization: `Bearer ${KEY}`, ...(ip ? { "x-real-ip": ip } : {}) } });

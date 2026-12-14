@@ -53,8 +53,10 @@ export async function authenticateApiKey(req: Request, scope: "read" | "mcp" | "
     return NextResponse.json({ error: "This key can't be used from this address." }, { status: 403 });
   }
   if (!scopes.includes(scope)) return NextResponse.json({ error: `That key can't use the ${scope === "mcp" ? "MCP server" : scope === "upload" ? "call upload" : scope === "flows" ? "flows API" : scope === "meetings" ? "meetings API" : scope === "activities" ? "activities API" : "read API"}.` }, { status: 403 });
-  const { count, error: cErr } = await admin.from("api_usage").select("id", { count: "exact", head: true }).eq("company_id", caller.companyId).eq("key_id", caller.keyId).neq("status", 403).gte("at", new Date(Date.now() - 86_400_000).toISOString());
+  const { count, error: cErr } = await admin.from("api_usage").select("id", { count: "exact", head: true }).eq("company_id", caller.companyId).eq("key_id", caller.keyId).neq("status", 403).neq("status", 429).gte("at", new Date(Date.now() - 86_400_000).toISOString());
   if (cErr) return NextResponse.json({ error: "The API is unavailable. Try again." }, { status: 503 });
+  // Neither an address refusal (403) nor a per-second throttle (429) counts toward the day (review 2026-12-14): a client
+  // over the per-second limit would otherwise lock its key for a day after serving fewer than half its requests.
   if ((count ?? 0) >= API_PER_DAY) {
     return NextResponse.json({ error: `This key has made ${API_PER_DAY.toLocaleString("en-US")} requests in the last 24 hours.` }, { status: 429, headers: { "Retry-After": "3600" } });
   }

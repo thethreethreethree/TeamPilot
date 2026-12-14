@@ -67,6 +67,7 @@ export async function POST(req: NextRequest) {
       headerCells: grid.headerCells,
       codes: [...codes],
       contextHint: body.contextHint,
+      opts: { companyId: ctx.companyId },
     });
     // Prefer the deterministic date for each column; fall back to the LLM's only where the resolver couldn't.
     const headerDates = grid.headerCells.map((_, i) => detDates[i] || proposal.headerDates?.[i] || "");

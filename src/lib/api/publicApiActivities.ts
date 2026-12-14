@@ -57,7 +57,9 @@ export async function logActivity(req: Request, caller: ApiCaller, now = Date.no
     if (cErr) return done({ error: "Couldn't read the contact." }, 500);
     if (!c) return done({ error: "No such contact." }, 404);
   }
-  const refHash = externalId ? createHash("sha256").update(externalId).digest("hex") : null;
+  // The source is part of the key (review 2026-12-14): two connected tools can both use id "123", and the second was
+  // dropped as a duplicate while the caller was told it was logged.
+  const refHash = externalId ? createHash("sha256").update(`${source.trim()}\0${externalId}`).digest("hex") : null;
   const { error } = await admin.from("deal_activities").insert({
     company_id: caller.companyId, prospect_id: dealId, kind, occurred_at: new Date(at).toISOString(), source: source.trim(), ref_hash: refHash, actor_id: caller.createdBy, ...(contactId ? { contact_id: contactId } : {}),
   });

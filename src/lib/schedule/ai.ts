@@ -104,12 +104,14 @@ Never fabricate people or availability beyond the candidates you are given, and 
 export async function generateProposal(input: {
   impactSummary: string; // e.g. "Approving this leaves Fri Aug 22 AM 1 person short."
   candidates: ResolutionCandidate[];
-  opts?: { llm?: LlmFn };
+  opts?: { llm?: LlmFn; companyId?: string | null };
 }): Promise<string> {
   const llm = input.opts?.llm ?? llmCall;
   const top = input.candidates[0] ?? null;
   const res = await llm({
     systemPrompt: PROPOSE_SYSTEM,
+    // Billed to the company in the AI-cost ledger, not "unattributed" (review 2026-12-14).
+    attribution: { engine: "schedule_timeoff_proposal", companyId: input.opts?.companyId ?? null },
     messages: [
       {
         role: "user",
@@ -178,12 +180,13 @@ export async function proposeImportMapping(args: {
   headerCells: string[];
   codes: string[];
   contextHint?: string; // e.g. the title row "SCHEDULE CUT OFF (AUGUST 16-30 2026)"
-  opts?: { llm?: LlmFn };
+  opts?: { llm?: LlmFn; companyId?: string | null };
 }): Promise<ProposedMapping> {
   const llm = args.opts?.llm ?? llmCall;
   const res = await llm({
     systemPrompt: MAP_SYSTEM + (args.contextHint ? `\n\nContext from the file: ${args.contextHint}` : ""),
     messages: [{ role: "user", content: JSON.stringify({ headerLabels: args.headerCells, codes: args.codes }) }],
+    attribution: { engine: "schedule_import_mapping", companyId: args.opts?.companyId ?? null },
     expectJson: true,
     maxTokens: 600,
   });

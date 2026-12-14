@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { llmCall } from "@/lib/llm";
 import { runBrainCall } from "@/lib/brain";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
@@ -39,6 +38,8 @@ import { llmPublicMessage } from "@/lib/llm/publicMessage";
  *   { matches: Array<{ id, similarity, reason }> }  (sorted desc, ≤ 5)
  *   { error, kind? } on failure
  */
+
+const MAX_PROMPT_CHARS = 100_000;
 
 const SYSTEM_PROMPT = `You are ELOSTATE, surfacing prior team conversations whose resolution HELD that resemble a new topic a team member is starting.
 
@@ -133,6 +134,11 @@ export async function POST(req: NextRequest) {
     .filter(Boolean)
     .join("\n");
 
+  // Prompt size ceiling, as summarize has (review 2026-12-14): the catalog arrives from the client.
+  if (userTurn.length > MAX_PROMPT_CHARS) {
+    return NextResponse.json({ error: "Too much to compare in one go." }, { status: 413 });
+  }
+
   const companyId = (await getCurrentCompanyId()) ?? undefined;
   // No company (signed out of a team, or removed): refuse before any paid AI call. Leaving companyId
   // out would skip the §3.4 control gate and bill nobody (review 2026-12-14).
@@ -140,20 +146,13 @@ export async function POST(req: NextRequest) {
   const validIds = new Set(candidates.map((c) => c.id));
 
   try {
-    const result = companyId
-      ? await runBrainCall({ engine: "chat_similar",
-          companyId,
-          basePrompt: SYSTEM_PROMPT,
-          messages: [{ role: "user", content: userTurn }],
-          maxTokens: 600,
-          expectJson: true,
-        })
-      : await llmCall({ attribution: { engine: "chat_similar", companyId: companyId ?? null, },
-          systemPrompt: SYSTEM_PROMPT,
-          messages: [{ role: "user", content: userTurn }],
-          maxTokens: 600,
-          expectJson: true,
-        });
+    const result = await runBrainCall({ engine: "chat_similar",
+      companyId,
+      basePrompt: SYSTEM_PROMPT,
+      messages: [{ role: "user", content: userTurn }],
+      maxTokens: 600,
+      expectJson: true,
+    });
 
     // Per TT.md A21 audit (2026-06-18) MED finding — until this fix,
     // similar / summarize / topic-decisions each used a different
@@ -164,7 +163,9 @@ export async function POST(req: NextRequest) {
     // The matches:[] preserves backward-compat with callers that only
     // check matches; new callers can switch on `suppressed` for an
     // honest "Coach is in §3.4 control window" message.
-    if (!result.text) {
+    // Branch on the verdict runBrainCall returned (CLAUDE.md §2.2): empty text from a call that ran is a provider
+    // failure, not the control window, and must not be explained as one (review 2026-12-14).
+    if (result.suppressed) {
       return new Response(
         JSON.stringify({
           suppressed: true,
@@ -174,6 +175,10 @@ export async function POST(req: NextRequest) {
         }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
+    }
+
+    if (!result.text.trim()) {
+      return NextResponse.json({ error: "The AI returned no answer. Try again." }, { status: 502 });
     }
 
     let parsed: { matches?: unknown };

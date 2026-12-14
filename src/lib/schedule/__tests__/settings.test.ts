@@ -46,6 +46,17 @@ describe("getScheduleSettings — guarded fallback", () => {
     expect(s).toEqual(DEFAULT_SCHEDULE_SETTINGS);
   });
 
+  it("strict (the settings screen): a real read failure throws instead of showing defaults as the settings", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(getScheduleSettings(sbReturning({ data: null, error: { code: "08006", message: "connection failure" } }), "c1", { strict: true })).rejects.toThrow(/connection failure/);
+    await expect(getScheduleSettings(sbReturning(() => { throw new Error("boom"); }), "c1", { strict: true })).rejects.toThrow("boom");
+    // …a missing column (migration not applied) still falls back, strict or not.
+    expect(await getScheduleSettings(sbReturning({ data: null, error: { code: "42703", message: "column companies.timezone does not exist" } }), "c1", { strict: true })).toEqual(DEFAULT_SCHEDULE_SETTINGS);
+    // …and without strict a real failure keeps the fallback for schedule reads.
+    expect(await getScheduleSettings(sbReturning({ data: null, error: { code: "08006", message: "connection failure" } }), "c1")).toEqual(DEFAULT_SCHEDULE_SETTINGS);
+    err.mockRestore();
+  });
+
   it("coerces an invalid timezone and out-of-range workweek_start to the defaults", async () => {
     const s = await getScheduleSettings(sbReturning({ data: { timezone: "Not/AZone", workweek_start: 9 }, error: null }), "c1");
     expect(s).toEqual(DEFAULT_SCHEDULE_SETTINGS);

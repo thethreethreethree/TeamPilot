@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
   let reply: string;
   let actions: AssistantAction[];
   try {
-    ({ reply, actions } = await interpretCommand(body.message, context, { history: body.history }));
+    ({ reply, actions } = await interpretCommand(body.message, context, { history: body.history, companyId: ctx.companyId }));
   } catch (e) {
     console.error("[schedule/assistant] interpret failed:", e instanceof Error ? e.message : e);
     return NextResponse.json({ error: "The assistant is unavailable right now. Try again in a moment." }, { status: 502 });

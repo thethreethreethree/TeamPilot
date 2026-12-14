@@ -38,12 +38,14 @@ export async function GET(req: NextRequest) {
   try {
     // Confirm the employee belongs to the caller's company (explicit eq on top of RLS) before deriving —
     // a 404 for a stranger id, never another company's staff.
-    const { data: empRow } = await sb
+    const { data: empRow, error: empErr } = await sb
       .from("schedule_employee")
       .select(EMPLOYEE_COLUMNS)
       .eq("company_id", ctx.companyId)
       .eq("id", employeeId)
       .maybeSingle();
+    // A failed read is not "not on your roster" (review 2026-12-14): the catch answers 500.
+    if (empErr) throw new Error(`schedule_employee read failed: ${empErr.message}`);
     if (!empRow) return NextResponse.json({ error: "That staff member isn't on your roster." }, { status: 404 });
     const employee = rowToEmployee(empRow as EmployeeRow);
 

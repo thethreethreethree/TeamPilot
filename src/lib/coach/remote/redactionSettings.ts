@@ -65,8 +65,15 @@ const termsCache = new Map<string, { at: number; terms: string[] }>();
  * required by transcriptTextForStorage. A failed health read removes health details (healthRedactionForStorage). A
  * failed terms read uses the last list read for this company; with none read yet it stores without terms and says so
  * in the log — loud, because a line kept with a term the company listed is the failure this exists to stop.
+ *
+ * strict (a caller that can retry, such as the door-pitch worker): with no list read yet, THROW instead of storing
+ * without the terms, so the retry stores it redacted (review 2026-12-14).
  */
-export async function redactionForStorage(db: SupabaseClient, companyId: string | null | undefined): Promise<{ health: boolean; terms: string[] }> {
+export async function redactionForStorage(
+  db: SupabaseClient,
+  companyId: string | null | undefined,
+  opts: { strict?: boolean } = {},
+): Promise<{ health: boolean; terms: string[] }> {
   const health = await healthRedactionForStorage(db, companyId);
   if (!companyId) return { health, terms: [] };
   const hit = termsCache.get(companyId);
@@ -82,6 +89,7 @@ export async function redactionForStorage(db: SupabaseClient, companyId: string 
       console.error(`[redaction] terms unreadable company=${companyId}: ${why}; using the last list read`);
       return { health, terms: hit.terms };
     }
+    if (opts.strict) throw new Error(`redaction terms unreadable company=${companyId}: ${why}`);
     console.error(`[redaction] terms unreadable company=${companyId}: ${why}; NO list read yet — this line is stored without the company's custom terms`);
     return { health, terms: [] };
   }

@@ -20,6 +20,9 @@ const st = vi.hoisted(() => ({
   eqs: [] as Array<[string, string, unknown]>,
   inserts: [] as Array<{ table: string; row: unknown }>,
   updates: [] as Array<{ table: string; patch: unknown }>,
+  // Rows the conditional pointer write returns: empty when another finalize already set it.
+  updatedRows: [{ id: "x" }] as unknown[],
+  auditOk: true,
   transcribe: { ok: true, segments: [{ speakerId: "speaker_0", text: "hi" }], durationSeconds: 60 } as unknown,
 }));
 vi.mock("server-only", () => ({}));
@@ -40,7 +43,7 @@ vi.mock("@/lib/storage/assets", () => ({
   EXECUTABLE_EXTENSIONS: [".exe"],
 }));
 vi.mock("@/lib/coach/v5/transcribeUpload", () => ({ transcribeUploadedAudio: vi.fn(async () => st.transcribe) }));
-vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => true) }));
+vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => st.auditOk) }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
@@ -50,9 +53,10 @@ vi.mock("@/lib/supabase/admin", () => ({
       q.eq = (c: string, v: unknown) => (st.eqs.push([table, c, v]), q);
       q.limit = () => q;
       q.maybeSingle = async () => ({ data: table === "profiles" ? st.rep : table === "coaching_sessions" ? st.call : table === "audit_log" ? st.prior : null, error: null });
-      q.update = (patch: unknown) => (st.updates.push({ table, patch }), q);
+      q.update = (patch: unknown) => (st.updates.push({ table, patch }), (q.__upd = true), q);
+      q.is = () => q;
       // counts: audit_log is read for the daily cap (by key) and for "made through the API" (by object id)
-      q.then = (r: (v: unknown) => unknown) => r({ error: null, count: table === "audit_log" ? (st.eqs.some(([t, c]) => t === "audit_log" && c === "object_id") ? st.apiMade : st.uploadsToday) : 0 });
+      q.then = (r: (v: unknown) => unknown) => r({ error: null, data: q.__upd ? st.updatedRows : undefined, count: table === "audit_log" ? (st.eqs.some(([t, c]) => t === "audit_log" && c === "object_id") ? st.apiMade : st.uploadsToday) : 0 });
       q.insert = async (row: unknown) => (st.inserts.push({ table, row }), { error: null });
       return q;
     },
@@ -82,10 +86,20 @@ beforeEach(() => {
   st.eqs = [];
   st.inserts = [];
   st.updates = [];
+  st.updatedRows = [{ id: CALL }];
+  st.auditOk = true;
   vi.clearAllMocks();
 });
 
 describe("POST /api/v1/calls", () => {
+  it("the upload record failing to write → 500 before any upload target is handed out (review 2026-12-14)", async () => {
+    st.auditOk = false;
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await CREATE(json(META));
+    err.mockRestore();
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(await res.json())).not.toContain("upload/sign");
+  });
   it("a key without the upload scope is refused before anything happens", async () => {
     st.auth = NextResponse.json({ error: "no" }, { status: 403 });
     expect((await CREATE(json(META))).status).toBe(403);
@@ -144,6 +158,12 @@ describe("Idempotency-Key (review 2026-11-27)", () => {
 });
 
 describe("POST /api/v1/calls/:id/finalize", () => {
+  it("two finalize requests at once: the one that loses the pointer write gets 409 and nothing is transcribed (review 2026-12-14)", async () => {
+    st.updatedRows = [];
+    const res = await fin(`co1/2026/11/${CALL}.mp3`);
+    expect(res.status).toBe(409);
+    expect(transcribeUploadedAudio).not.toHaveBeenCalled();
+  });
   it("only this call's own file, in this company's space", async () => {
     expect((await fin(`co2/2026/11/${CALL}.mp3`)).status).toBe(403);
     expect((await fin(`co1/2026/11/33333333-3333-4333-8333-333333333333.mp3`)).status).toBe(403);

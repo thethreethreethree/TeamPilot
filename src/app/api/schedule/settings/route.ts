@@ -30,7 +30,12 @@ export async function GET() {
   const ctx = await getCurrentAuthContext();
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const sb = await createClient();
-  return NextResponse.json(await getScheduleSettings(sb, ctx.companyId));
+  try {
+    return NextResponse.json(await getScheduleSettings(sb, ctx.companyId, { strict: true }));
+  } catch (e) {
+    console.error("[schedule/settings] GET read failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "Couldn't load the schedule settings. Try again." }, { status: 503 });
+  }
 }
 
 export async function PATCH(req: NextRequest) {

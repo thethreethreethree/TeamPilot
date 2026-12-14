@@ -54,6 +54,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // A problem already resolved is not closed again (review 2026-12-14): close_problem appends a second resolution
+    // and a second problem.resolved event, which inflates resolution counts (§3.5). The SQL function has no such check
+    // yet; this catches a retried request or a direct call.
+    const { data: prob, error: probErr } = await supabase
+      .from("problems")
+      .select("status")
+      .eq("id", problemId)
+      .maybeSingle();
+    if (probErr) {
+      console.error("[diagnosis/close] problem read failed:", probErr);
+      return NextResponse.json({ error: "Couldn't close the diagnosis." }, { status: 500 });
+    }
+    if (!prob) return NextResponse.json({ error: "That diagnosis wasn't found." }, { status: 404 });
+    if (prob.status === "resolved") {
+      return NextResponse.json({ error: "This diagnosis is already closed." }, { status: 409 });
+    }
+
     const { data, error } = await supabase.rpc("close_problem", {
       p_problem_id: problemId,
       p_action_taken: action,

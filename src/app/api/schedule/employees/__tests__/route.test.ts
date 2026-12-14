@@ -63,8 +63,14 @@ describe("POST /api/schedule/employees — RQ6 manager gate + tenant-pin", () =>
 });
 
 describe("GET /api/schedule/employees", () => {
-  it("returns the roster for a company member", async () => {
-    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "co1", role: "Member", isAdmin: false });
+  it("GET answers 403 for a non-manager, not an empty list (RLS lets only managers read it)", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u2", companyId: "co1", role: "Member", isAdmin: false });
+    const res = await GET({ headers: new Headers() } as unknown as Parameters<typeof GET>[0]);
+    expect(res.status).toBe(403);
+  });
+
+  it("returns the roster for a manager", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "co1", role: "admin", isAdmin: true });
     const res = await GET({} as Parameters<typeof GET>[0]);
     expect(res.status).toBe(200);
     const json = await res.json();

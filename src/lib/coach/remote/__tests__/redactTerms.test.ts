@@ -108,4 +108,15 @@ describe("redactionForStorage", () => {
     expect(err.mock.calls.some((c) => String(c[0]).includes("NO list read yet"))).toBe(true);
     err.mockRestore();
   });
+  it("strict (a caller that can retry): no list ever read and the read fails → throws, never stores without terms", async () => {
+    const { redactionForStorage } = await import("../redactionSettings");
+    await expect(redactionForStorage(db(() => ({ data: null, error: { message: "down" } })) as never, "co4", { strict: true })).rejects.toThrow(/terms unreadable/);
+    // …and with a list already read, strict still uses it.
+    await redactionForStorage(db(() => ({ data: [{ terms: ["Falcon"] }], error: null })) as never, "co5", { strict: true });
+    const { forgetRedactionSetting } = await import("../redactionSettings");
+    forgetRedactionSetting("co5");
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await redactionForStorage(db(() => ({ data: null, error: { message: "down" } })) as never, "co5", { strict: true })).terms).toEqual(["Falcon"]);
+    err.mockRestore();
+  });
 });

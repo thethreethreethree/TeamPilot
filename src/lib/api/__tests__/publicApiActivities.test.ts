@@ -68,9 +68,16 @@ describe("POST /api/v1/activities", () => {
     expect(st.eqs).toContainEqual(["remote_prospects", "company_id", "co1"]);
     expect(st.inserts).toEqual([{ table: "deal_activities", row: {
       company_id: "co1", prospect_id: D, kind: "email_sent", occurred_at: "2026-12-01T09:00:00.000Z", source: "HubSpot",
-      ref_hash: createHash("sha256").update("<abc@mail.example>").digest("hex"), actor_id: "admin-1",
+      ref_hash: createHash("sha256").update("HubSpot\0<abc@mail.example>").digest("hex"), actor_id: "admin-1",
     } }]);
     expect(JSON.stringify(st.inserts)).not.toContain("abc@mail");
+  });
+  it("the same externalId from two tools is two activities, not a duplicate (review 2026-12-14)", async () => {
+    await log({ ...ok, externalId: "123" });
+    await log({ ...ok, externalId: "123", source: "Outreach" });
+    const hashes = st.inserts.map((i) => (i.row as { ref_hash: string }).ref_hash);
+    expect(hashes).toHaveLength(2);
+    expect(hashes[0]).not.toBe(hashes[1]);
   });
   it("without an externalId nothing is hashed", async () => {
     expect((await log(ok)).status).toBe(201);

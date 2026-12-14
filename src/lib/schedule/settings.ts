@@ -40,7 +40,14 @@ const isValidTz = (tz: unknown): tz is string => {
  * log, because date math must not crash a schedule read over a settings lookup. An out-of-range or unknown
  * value is coerced to its default (defensive — the column has a CHECK, but a fallback path must be total).
  */
-export async function getScheduleSettings(sb: SbClient, companyId: string): Promise<ScheduleSettings> {
+export async function getScheduleSettings(
+  sb: SbClient,
+  companyId: string,
+  // strict: the settings screen, where the values read are shown and saved back. A real read failure THROWS there
+  // instead of showing the defaults as the company's settings, which a save would then write over the real ones
+  // (review 2026-12-14). Schedule reads keep the fallback.
+  opts: { strict?: boolean } = {},
+): Promise<ScheduleSettings> {
   let data: unknown = null;
   let error: { message?: string; code?: string } | null = null;
   try {
@@ -51,6 +58,7 @@ export async function getScheduleSettings(sb: SbClient, companyId: string): Prom
       .maybeSingle());
   } catch (e) {
     // A settings lookup must NEVER break a schedule read — fall back to defaults on any thrown error.
+    if (opts.strict) throw e;
     console.error("[schedule/settings] read threw, using defaults:", e instanceof Error ? e.message : e);
     return DEFAULT_SCHEDULE_SETTINGS;
   }
@@ -59,6 +67,7 @@ export async function getScheduleSettings(sb: SbClient, companyId: string): Prom
     // Migration-coupled: any of the 0224/0234 columns missing → the whole select errors; detect THOSE
     // specifically and fall back to defaults quietly (never assert the migration is applied — A34).
     const known = isMissingColumnError(error, "timezone") || isMissingColumnError(error, "workweek_start") || isMissingColumnError(error, "schedule_name");
+    if (!known && opts.strict) throw new Error(`schedule settings read failed: ${error.message}`);
     if (!known) console.error("[schedule/settings] read failed, using defaults:", error.message);
     return DEFAULT_SCHEDULE_SETTINGS;
   }

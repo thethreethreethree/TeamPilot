@@ -104,23 +104,41 @@ async function earlierCall(admin: ReturnType<typeof createAdminClient>, caller: 
 async function startCall(admin: ReturnType<typeof createAdminClient>, caller: ApiCaller, m: Meta, idem: string | null): Promise<SalesSession | null> {
   const session = await createSession({ companyId: caller.companyId, agentId: m.repId, context: m.channel, clientLabel: m.title, startedAt: m.startedAt });
   if (!session) return null;
-  await recordAudit(admin, { companyId: caller.companyId, actorId: caller.createdBy, action: "call.api_upload", objectType: "coaching_session", objectId: session.id, meta: { keyId: caller.keyId, repId: m.repId, ...(idem ? { idem } : {}) } });
+  const recorded = await recordAudit(admin, { companyId: caller.companyId, actorId: caller.createdBy, action: "call.api_upload", objectType: "coaching_session", objectId: session.id, meta: { keyId: caller.keyId, repId: m.repId, ...(idem ? { idem } : {}) } });
+  // The record is what finalize, the daily count and a retry's Idempotency-Key lookup read (review 2026-12-14). Without
+  // it finalize would refuse the call as "not made through the API" and a retry would make a second one, so the caller
+  // is told to try again now, before any upload. The empty call left behind is ended by the auto-close job.
+  if (!recorded) {
+    console.error(`[api-upload] upload record not written session=${session.id}; refusing before the upload`);
+    return null;
+  }
   return session;
 }
 
 /** A retry with an Idempotency-Key already used: the first call, as it stands (never a second one). */
 async function replay(admin: ReturnType<typeof createAdminClient>, caller: ApiCaller, id: string) {
-  const { data } = await admin.from("coaching_sessions").select("id, audio_asset_url").eq("company_id", caller.companyId).eq("id", id).maybeSingle();
+  const { data, error } = await admin.from("coaching_sessions").select("id, audio_asset_url").eq("company_id", caller.companyId).eq("id", id).maybeSingle();
+  // A failed read is not "no recording yet" (review 2026-12-14).
+  if (error) return done(caller, { error: "Couldn't read the earlier call. Try again." }, 503);
   return done(caller, { id, replayed: true, hasRecording: !!data?.audio_asset_url, finalize: `/api/v1/calls/${id}/finalize`, note: "This Idempotency-Key already made this call; nothing new was created." }, 200);
 }
 
 /** The audio is stored: point the call at it, end it, transcribe it, tell the rep. */
 async function finishCall(admin: ReturnType<typeof createAdminClient>, caller: ApiCaller, session: { id: string; agentId: string; startedAt: string | null; context: string; clientLabel?: string | null }, storagePath: string, audio: Buffer, mimeType: string, route: string) {
-  const { error: pErr } = await admin.from("coaching_sessions").update({ audio_asset_url: `${ASSETS_BUCKET}/${storagePath}` }).eq("id", session.id).eq("company_id", caller.companyId);
+  // The pointer write is the gate (review 2026-12-14): only the request that sets it from empty goes on, so two finalize
+  // requests at once transcribe (and notify) once, not twice.
+  const { data: set, error: pErr } = await admin
+    .from("coaching_sessions")
+    .update({ audio_asset_url: `${ASSETS_BUCKET}/${storagePath}` })
+    .eq("id", session.id)
+    .eq("company_id", caller.companyId)
+    .is("audio_asset_url", null)
+    .select("id");
   if (pErr) {
     console.error(`[api-upload] audio pointer not set session=${session.id}: ${pErr.message}`);
     return done(caller, { error: "Couldn't attach the recording. Try finalize again.", id: session.id }, 500, route);
   }
+  if (!set?.length) return done(caller, { error: "This call already has its recording.", id: session.id }, 409, route);
   // Recorded elsewhere, so over: ended, it reads as a finished call (and the rep's "Pick your voice" shows on it).
   const ended = (await setSessionStatus({ sessionId: session.id, status: "ended", actorId: session.agentId })) ?? (await setSessionStatus({ sessionId: session.id, status: "ended", actorId: session.agentId }));
   if (!ended) console.error(`[api-upload] couldn't end session=${session.id}; the auto-close job will`);

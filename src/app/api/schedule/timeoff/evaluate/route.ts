@@ -81,6 +81,7 @@ export async function POST(req: NextRequest) {
       proposal = await generateProposal({
         impactSummary: `Approving this would leave ${gapShiftIds.length} shift(s) short.`,
         candidates: topCandidates,
+        opts: { companyId: ctx.companyId },
       });
     } catch (e) {
       console.error("[schedule/timeoff/evaluate] proposal failed (non-fatal):", e instanceof Error ? e.message : e);

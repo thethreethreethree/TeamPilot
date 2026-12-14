@@ -14,9 +14,14 @@ import { POST } from "../route";
 
 // Default: an authenticated user (the real caller is the signed-in dashboard). Pass
 // `{ user: null }` to simulate an anon caller and exercise the auth gate.
-const setRpc = (result: { data?: unknown; error?: unknown; user?: unknown }) =>
+// The problem's status read before the RPC: open by default.
+const problemsTable = (prob: { data: unknown; error: unknown }) => ({
+  select: () => ({ eq: () => ({ maybeSingle: async () => prob }) }),
+});
+const setRpc = (result: { data?: unknown; error?: unknown; user?: unknown; problem?: { data: unknown; error: unknown } }) =>
   (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: "user" in result ? result.user : { id: "u1" } } }) },
+    from: () => problemsTable(result.problem ?? { data: { status: "open" }, error: null }),
     rpc: async () => ({ data: result.data ?? null, error: result.error ?? null }),
   });
 
@@ -50,6 +55,29 @@ describe("POST /api/diagnosis/close", () => {
   it("400 when reasoning is shorter than 40 chars (a WHY is required)", async () => {
     setRpc({});
     expect((await POST(req({ problemId: "p1", action: "x", reasoning: "too short" }))).status).toBe(400);
+  });
+
+  it("409 when the problem is already resolved, and the RPC is not called (no second resolution)", async () => {
+    let rpcCalled = false;
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
+      from: () => problemsTable({ data: { status: "resolved" }, error: null }),
+      rpc: async () => { rpcCalled = true; return { data: "res-x", error: null }; },
+    });
+    expect((await POST(req(OK))).status).toBe(409);
+    expect(rpcCalled).toBe(false);
+  });
+
+  it("500 when the status read fails, not a close", async () => {
+    setRpc({ data: "res-1", problem: { data: null, error: { message: "boom" } } });
+    const res = await POST(req(OK));
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(await res.json())).not.toContain("boom");
+  });
+
+  it("404 when the problem is not found", async () => {
+    setRpc({ data: "res-1", problem: { data: null, error: null } });
+    expect((await POST(req(OK))).status).toBe(404);
   });
 
   it("200 returns the resolutionId from the RPC", async () => {

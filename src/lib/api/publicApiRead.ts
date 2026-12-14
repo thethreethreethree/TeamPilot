@@ -17,6 +17,9 @@ import { feedbackTotals, loadCoachingEvents, type CoachingEvent } from "@/lib/co
  * company (the service role bypasses RLS, so this filter is the tenant boundary), lists are ordered by a unique key
  * last, and calls with an active hide are left out (OUTSIDE_READER). No transcripts leave through this API.
  */
+/** The lists read newest-first by (created_at, id): the only ones a cursor pages. */
+const CURSOR_RESOURCES: ReadonlySet<string> = new Set(["deals", "accounts", "contacts", "users"]);
+
 export type Resource = "deals" | "accounts" | "contacts" | "calls" | "audit" | "users" | "stats" | "scores" | "todos" | "library" | "flows" | "coaching" | "activities";
 
 /**
@@ -60,6 +63,9 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
   };
   const ks = readCursor(url);
   if (ks === "bad") return done({ error: "That cursor isn't one this API gave out." }, 400);
+  // Only the newest-first lists read a cursor (review 2026-12-14). Elsewhere it was accepted and ignored, so a tool that
+  // passed one got the first page forever; it is refused instead, pointing at ?page=.
+  if (ks && !CURSOR_RESOURCES.has(resource)) return done({ error: `${resource} pages with ?page=, not ?cursor=.` }, 400);
   const nextOf = (rows: Array<{ created_at?: unknown; id?: unknown }>) => (rows.length === limit ? cursorOf(rows.at(-1)) : null);
   if (resource === "deals") {
     const dq = admin
@@ -333,8 +339,10 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
       : [{ data: [], error: null }, { data: [], error: null }];
     if (stepsRead.error || actsRead.error) return done({ error: "Couldn't read flows." }, 500);
     const stepsOf = new Map(((stepsRead.data ?? []) as Array<{ id: string; steps: Step[] }>).map((f) => [String(f.id), f.steps ?? []]));
-    // Business days are the company's (review 2026-12-14), as on the Today screen; an unreadable zone is UTC.
-    const { data: co } = await admin.from("companies").select("timezone").eq("id", caller.companyId).maybeSingle();
+    // Business days are the company's (review 2026-12-14), as on the Today screen. A failed read is refused, not read as
+    // UTC: due dates in the wrong zone would read as real ones. A company with no zone set is UTC.
+    const { data: co, error: coErr } = await admin.from("companies").select("timezone").eq("id", caller.companyId).maybeSingle();
+    if (coErr) return done({ error: "Couldn't read flows." }, 500);
     const zone = (co as { timezone?: string | null } | null)?.timezone || "UTC";
     const actsOf = new Map<string, Activity[]>();
     for (const a of actsRead.data ?? []) actsOf.set(String(a.enrolment_id), [...(actsOf.get(String(a.enrolment_id)) ?? []), { stepIndex: a.step_index, action: a.action as Activity["action"], createdAt: a.created_at, snoozeUntil: a.snooze_until ?? null }]);

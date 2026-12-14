@@ -22,6 +22,8 @@ const Body = z.union([
   z.object({ revoke: z.string().uuid() }),
 ]);
 
+const KEY_LIST_MAX = 100;
+
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "api-keys-read", windowMs: 60_000, max: 60 });
   if (limited) return limited;
@@ -29,7 +31,13 @@ export async function GET(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   if (!ctx.isAdmin) return NextResponse.json({ error: "Only a company admin can manage API keys." }, { status: 403 });
   const admin = createAdminClient();
-  const { data, error } = await admin.from("api_keys").select("id, name, prefix, scopes, created_at, revoked_at, allowed_ips, created_by").eq("company_id", ctx.companyId).order("created_at", { ascending: false }).limit(100);
+  const { data, error } = await admin.from("api_keys").select("id, name, prefix, scopes, created_at, revoked_at, allowed_ips, created_by").eq("company_id", ctx.companyId)
+    // Live keys first, then newest, id last (review 2026-12-14): revoked keys pile up, and a list cut at 100 by date alone
+    // could hide an older live key an admin needs to find and revoke.
+    .order("revoked_at", { ascending: false, nullsFirst: true })
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(KEY_LIST_MAX);
   if (error) return NextResponse.json({ error: "Couldn't load API keys." }, { status: 500 });
   // Which makers are still active members: the same rule the key check applies, so the list never shows a dead key as live.
   const makerIds = [...new Set((data ?? []).map((k) => String(k.created_by)))];
@@ -49,7 +57,8 @@ export async function GET(req: NextRequest) {
     if (cErr || lErr) return NextResponse.json({ error: "Couldn't load API key usage." }, { status: 500 });
     keys.push({ id: k.id, name: k.name, prefix: k.prefix, scopes: k.scopes, createdAt: k.created_at, revokedAt: k.revoked_at, requests24h: count ?? 0, lastUsedAt: last?.at ?? null, allowedIps: k.allowed_ips ?? null, makerLeft: !active.has(String(k.created_by)) });
   }
-  return NextResponse.json({ keys });
+  // capped: more keys exist than are listed (all of them revoked unless a company has KEY_LIST_MAX live keys).
+  return NextResponse.json({ keys, capped: (data ?? []).length >= KEY_LIST_MAX });
 }
 
 export async function POST(req: NextRequest) {

@@ -76,8 +76,14 @@ describe("GET /api/schedule/timeoff (the list)", () => {
     };
   }
 
+  it("GET answers 403 for a non-manager, not an empty list (RLS lets only managers read it)", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u2", companyId: "c1", role: "Member", isAdmin: false });
+    const res = await GET({ headers: new Headers() } as unknown as Parameters<typeof GET>[0]);
+    expect(res.status).toBe(403);
+  });
+
   it("returns the derived time off with the staff member's name", async () => {
-    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "Member", isAdmin: false });
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
     asMock(createClient).mockResolvedValue(readSb(
       [
         // far-future dates so the GET's "current/upcoming" filter (end >= today) keeps them on any run date.

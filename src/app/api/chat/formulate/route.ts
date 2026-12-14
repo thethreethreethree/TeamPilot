@@ -23,6 +23,8 @@ import { llmPublicMessage } from "@/lib/llm/publicMessage";
  * SSE events: delta / gate / done / error  (same shape as /chat/guide).
  */
 
+const MAX_PROMPT_CHARS = 100_000;
+
 const SYSTEM_PROMPT = `You are ELOSTATE, composing a draft chat message FROM the team member's own reading of the conversation.
 
 You will receive their answers to three short prompts:
@@ -98,6 +100,13 @@ export async function POST(req: NextRequest) {
   ]
     .filter(Boolean)
     .join("\n");
+  // Prompt size ceiling, as summarize has (review 2026-12-14): the answers and thread arrive from the client.
+  if (userTurn.length > MAX_PROMPT_CHARS) {
+    return new Response(JSON.stringify({ error: "This is too long to draft from in one go." }), {
+      status: 413,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
 
   const companyId = (await getCurrentCompanyId()) ?? undefined;
   // No company (signed out of a team, or removed): refuse before any paid AI call. Leaving companyId

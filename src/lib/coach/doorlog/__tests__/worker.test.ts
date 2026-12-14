@@ -6,6 +6,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * volatile claim-time status, so a pitch that already has a transcript skips straight to analysis.
  */
 const scripts: Record<string, unknown> = {};
+// A read that FAILS (table:cols → error message).
+const readErrors: Record<string, string> = {};
 
 function fakeChain(table: string) {
   const chain: Record<string, unknown> = { __cols: "" };
@@ -15,9 +17,11 @@ function fakeChain(table: string) {
   };
   for (const m of ["eq", "in", "lte", "order", "limit", "update"]) chain[m] = () => chain;
   chain.upsert = async () => ({ error: null });
-  chain.maybeSingle = async () => ({
-    data: scripts[`${table}:${(chain as { __cols: string }).__cols}`] ?? null,
-  });
+  chain.maybeSingle = async () => {
+    const key = `${table}:${(chain as { __cols: string }).__cols}`;
+    if (readErrors[key]) return { data: null, error: { message: readErrors[key] } };
+    return { data: scripts[key] ?? null, error: null };
+  };
   return chain;
 }
 
@@ -98,6 +102,7 @@ const PITCH = {
 beforeEach(() => {
   vi.clearAllMocks();
   for (const k of Object.keys(scripts)) delete scripts[k];
+  for (const k of Object.keys(readErrors)) delete readErrors[k];
   // Both tests need the analyze inputs available.
   scripts["pitch_transcripts:text, lines"] = { text: "the pitch transcript" };
   scripts["pitches:duration_ms, door_knocks!inner(outcome)"] = {
@@ -184,6 +189,34 @@ describe("processPitch — H1: empty/silent audio never fabricates a 'complete' 
     expect(failedWith(/no speech was detected/i)).toBe(false);
     expect(writePitchTranscript).toHaveBeenCalled();
     expect(analyzePitch).toHaveBeenCalled(); // the guard must not cost a real pitch its coaching
+  });
+
+  it("a FAILED transcript read is not an empty transcript: never marked No speech (review 2026-12-14)", async () => {
+    scripts["pitch_transcripts:pitch_id"] = { pitch_id: "p1" };
+    readErrors["pitch_transcripts:text, lines"] = "connection reset";
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await processPitch({ ...PITCH });
+    err.mockRestore();
+    expect(failedWith(/no speech was detected/i)).toBe(false);
+    expect(analyzePitch).not.toHaveBeenCalled();
+  });
+
+  it("a FAILED transcript-existence read does not re-run paid speech-to-text", async () => {
+    readErrors["pitch_transcripts:pitch_id"] = "connection reset";
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await processPitch({ ...PITCH });
+    err.mockRestore();
+    expect(transcribeSpeech).not.toHaveBeenCalled();
+  });
+
+  it("a FAILED outcome read does not score the pitch as outcome unknown", async () => {
+    scripts["pitch_transcripts:pitch_id"] = { pitch_id: "p1" };
+    readErrors["pitches:duration_ms, door_knocks!inner(outcome)"] = "connection reset";
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await processPitch({ ...PITCH });
+    err.mockRestore();
+    expect(analyzePitch).not.toHaveBeenCalled();
+    expect(writePitchAnalysis).not.toHaveBeenCalled();
   });
 
   it("a previously-persisted EMPTY transcript is not analyzed either (defense-in-depth)", async () => {

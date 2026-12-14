@@ -25,6 +25,8 @@ import { llmPublicMessage } from "@/lib/llm/publicMessage";
  *   - error: { error, kind?, provider? }
  */
 
+const MAX_PROMPT_CHARS = 100_000;
+
 const BASE_SYSTEM_PROMPT = `You are ELOSTATE, helping a team member sharpen their draft chat message.
 
 Your task: produce a clearer, more specific, less hedged version of their draft — IN THEIR VOICE. You are not writing a new message; you are surfacing what they were trying to say more precisely.
@@ -170,6 +172,11 @@ export async function POST(req: NextRequest) {
   ]
     .filter(Boolean)
     .join("\n");
+  // Prompt size ceiling, as summarize has (review 2026-12-14): the draft, thread and Coach citations arrive from the
+  // client, so bound what reaches the model.
+  if (context.length + systemPrompt.length > MAX_PROMPT_CHARS) {
+    return NextResponse.json({ error: "This draft is too long to sharpen in one go." }, { status: 413 });
+  }
 
   const companyId = (await getCurrentCompanyId()) ?? undefined;
   // No company (signed out of a team, or removed): refuse before any paid AI call. Leaving companyId

@@ -57,11 +57,14 @@ type PitchRow = {
 /** Read the pitch's outcome + duration (from its knock) for the analysis step. */
 async function pitchContext(pitchId: string): Promise<{ outcome: string; durationMs: number | null } | null> {
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data, error } = await sb
     .from("pitches")
     .select("duration_ms, door_knocks!inner(outcome)")
     .eq("id", pitchId)
     .maybeSingle();
+  // A failed read must not score the pitch as outcome "unknown" and store it complete (review 2026-12-14): throw, so
+  // the worker's retry runs.
+  if (error) throw new Error(`pitch context read failed: ${error.message}`);
   if (!data) return null;
   const knock = data.door_knocks as unknown as { outcome: string } | { outcome: string }[];
   const outcome = Array.isArray(knock) ? knock[0]?.outcome : knock?.outcome;
@@ -115,11 +118,13 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
     // F4: skip the (paid) STT step if a transcript ALREADY exists. A retry after an analyze-stage failure
     // must not re-run ElevenLabs — gate transcription on transcript-existence, not the volatile claim-time
     // status (which resets to "uploading" on a mid-pipeline failure and would otherwise re-transcribe).
-    const { data: existingTr } = await sb
+    const { data: existingTr, error: existingErr } = await sb
       .from("pitch_transcripts")
       .select("pitch_id")
       .eq("pitch_id", pitch.id)
       .maybeSingle();
+    // A failed read is not "no transcript": it would re-run paid speech-to-text over a stored one (review 2026-12-14).
+    if (existingErr) throw new Error(`transcript existence read failed: ${existingErr.message}`);
 
     // 1. Transcribe (only if there's no transcript yet).
     if (!existingTr && ["uploading", "recorded", "transcribing"].includes(pitch.status)) {
@@ -215,7 +220,7 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
       // Stored as every transcript line is (review 2026-11-29): D15 numbers, and the company's health-detail setting
       // (0404). Before this, a door pitch's transcript — and the analysis read from it — kept both. The analysis
       // below reads the stored text.
-      const policy = await redactionForStorage(createAdminClient(), pitch.company_id);
+      const policy = await redactionForStorage(createAdminClient(), pitch.company_id, { strict: true });
       const redact = (t: string) => transcriptTextForStorage(t, policy);
       text = redact(text);
       // RSS Phase 25: the word times Scribe returned, as timed lines, redacted the same way (null when line-by-line
@@ -233,11 +238,14 @@ export async function processPitch(pitch: PitchRow): Promise<void> {
     }
 
     // 2. Analyze (reuses the rubric). Read back the transcript + outcome.
-    const { data: tr } = await sb
+    const { data: tr, error: trErr } = await sb
       .from("pitch_transcripts")
       .select("text, lines")
       .eq("pitch_id", pitch.id)
       .maybeSingle();
+    // A failed read is not an empty transcript: it would mark a real recording "No speech" for good (review
+    // 2026-12-14). Throw, so the retry reads it again.
+    if (trErr) throw new Error(`transcript read failed: ${trErr.message}`);
     const transcript = (tr?.text as string | undefined) ?? "";
     // Timed lines when the transcript kept them (pitches transcribed from 2026-12-06), else the text's sentences
     // (counts, no times).

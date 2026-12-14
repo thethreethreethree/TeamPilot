@@ -47,8 +47,14 @@ describe("schedule coverage API", () => {
     expect(appended).toBeNull();
   });
 
+  it("GET answers 403 for a non-manager, not an empty list (RLS lets only managers read it)", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u2", companyId: "c1", role: "Member", isAdmin: false });
+    const res = await GET({ headers: new Headers() } as unknown as Parameters<typeof GET>[0]);
+    expect(res.status).toBe(403);
+  });
+
   it("GET returns the derived requirements replayed from the event log", async () => {
-    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "Member", isAdmin: false });
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
     asMock(createClient).mockResolvedValue(fakeSb([
       { id: "e1", company_id: "c1", type: "COVERAGE_REQ_DEFINED", actor_id: null, payload: { requirementId: R, appliesTo: "day", minHeadcount: 2 }, occurred_at: "2026-08-19T00:00:00Z", seq: 1 },
     ]));
