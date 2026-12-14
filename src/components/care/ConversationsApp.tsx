@@ -3811,7 +3811,7 @@ function humanizeConcern(topic: string): string {
   return t.length === 0 ? t : t.charAt(0).toUpperCase() + t.slice(1);
 }
 
-function CustomerPanel({
+export function CustomerPanel({
   conversation,
   events,
   width,
@@ -3831,17 +3831,22 @@ function CustomerPanel({
     topConcerns: Array<{ topic: string; count: number }>;
     enoughData: boolean;
   } | null>(null);
+  // Review 2026-12-14: a failed read is not "not enough conversations yet" — say it couldn't load.
+  const [patternsFailed, setPatternsFailed] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setPatterns(null);
+    setPatternsFailed(false);
     void (async () => {
       try {
         const res = await fetch(
           `/api/care/conversations/${conversation.id}/customer-patterns`
         );
-        if (res.ok && !cancelled) setPatterns(await res.json());
+        if (cancelled) return;
+        if (res.ok) setPatterns(await res.json());
+        else setPatternsFailed(true);
       } catch {
-        /* leave null → honest 'need more data' fallback renders */
+        if (!cancelled) setPatternsFailed(true);
       }
     })();
     return () => {
@@ -3953,6 +3958,10 @@ function CustomerPanel({
               them.
             </p>
           </div>
+        ) : patternsFailed ? (
+          <p className="text-[11px] text-secondary leading-relaxed italic">
+            Couldn&apos;t load this customer&apos;s history. Reopen the conversation to try again.
+          </p>
         ) : (
           <p className="text-[11px] text-secondary leading-relaxed italic">
             We need a few more conversations with this customer before

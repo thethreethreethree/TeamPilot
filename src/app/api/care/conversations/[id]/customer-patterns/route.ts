@@ -40,6 +40,11 @@ export async function GET(
     return NextResponse.json(aggregateCustomerPatterns([]));
   }
 
-  const patterns = await fetchCustomerPatterns(auth.companyId, customerId);
-  return NextResponse.json(patterns);
+  try {
+    return NextResponse.json(await fetchCustomerPatterns(auth.companyId, customerId));
+  } catch (e) {
+    // A failed read is not "not enough conversations yet" (review 2026-12-14): the panel says it couldn't load.
+    console.error("[care/customer-patterns] read failed", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "Couldn't load this customer's history. Try again." }, { status: 500 });
+  }
 }

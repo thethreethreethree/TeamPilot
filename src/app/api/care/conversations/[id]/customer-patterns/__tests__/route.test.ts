@@ -79,4 +79,15 @@ describe("GET customer-patterns — tenant scoping", () => {
     expect(body.totalConversations).toBe(4);
     expect(fetchCustomerPatterns).toHaveBeenCalledWith("c1", "cust1");
   });
+
+  it("500 when the history read fails — not an empty below-threshold answer", async () => {
+    vi.mocked(requireCareAgent).mockResolvedValue(agent as never);
+    vi.mocked(fetchAgentConversation).mockResolvedValue(conv("c1", "cust1") as never);
+    vi.mocked(fetchCustomerPatterns).mockRejectedValue(new Error("customer patterns: timeout"));
+    const res = await GET({} as never, ctx("conv1"));
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.enoughData).toBeUndefined();
+    expect(body.error).toMatch(/Couldn't load/);
+  });
 });

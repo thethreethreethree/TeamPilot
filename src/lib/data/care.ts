@@ -3249,8 +3249,8 @@ export async function touchAgentHeartbeat(agentId: string): Promise<void> {
  *
  * A34 migration-coupling: handoff_topic (0188) may be unapplied. We try the full select; if that
  * column is missing we retry WITHOUT it so the counts (total/resolved) still work — topics just
- * stay empty until 0188 lands. Any other failure returns an honest empty aggregate (→ "need more
- * data"), never a crash.
+ * stay empty until 0188 lands. Any other failure THROWS (review 2026-12-14): an empty aggregate read as
+ * "we need a few more conversations with this customer" for a customer with a long history.
  */
 export async function fetchCustomerPatterns(
   companyId: string,
@@ -3274,11 +3274,12 @@ export async function fetchCustomerPatterns(
 
   // 0188 not applied — keep the counts, drop the (missing) topic column.
   if (isMissingColumnError(error, "handoff_topic")) {
-    const { data: countsOnly } = await sb
+    const { data: countsOnly, error: countsError } = await sb
       .from("support_conversations")
       .select("resolved_at")
       .eq("company_id", companyId)
       .eq("customer_id", customerId);
+    if (countsError) throw new Error(`customer patterns: ${countsError.message}`);
     return aggregateCustomerPatterns(
       (countsOnly ?? []).map((r) => ({
         resolvedAt: (r as { resolved_at: string | null }).resolved_at,
@@ -3287,8 +3288,7 @@ export async function fetchCustomerPatterns(
     );
   }
 
-  // Any other error → honest empty aggregate ("need more data"), never a crash.
-  return aggregateCustomerPatterns([]);
+  throw new Error(`customer patterns: ${error.message}`);
 }
 
 // ─────────────────────────────────────────────────────────────
