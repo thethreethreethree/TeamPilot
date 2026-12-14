@@ -32,7 +32,14 @@ export async function GET(
   // check could not. If getFile is ever switched to the admin client, this silently
   // becomes a cross-tenant file-bytes leak (any authenticated user GETs any file id and
   // receives a signed URL). Keep getFile RLS-bound, or add an explicit check here first.
-  const file = await getFile(id);
+  // A failed read is a 500, not "Not found." (review 2026-12-14); null stays not there or not yours.
+  let file;
+  try {
+    file = await getFile(id);
+  } catch (e) {
+    console.error(`[files/[id]] ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't load this file. Try again." }, { status: 500 });
+  }
   if (!file) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }

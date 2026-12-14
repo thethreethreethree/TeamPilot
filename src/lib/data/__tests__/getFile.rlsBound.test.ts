@@ -12,19 +12,19 @@ import { fileURLToPath } from "node:url";
  * comment warns: "If getFile is ever switched to the admin client, this silently becomes a cross-tenant
  * file-bytes leak (any authenticated user GETs any file id and receives a signed URL)." That was a
  * comment-only invariant; this pins it. files.ts legitimately uses createAdminClient elsewhere
- * (createFileRecord), so this is scoped to the getFile function body specifically.
+ * (createFileRecord), so this is scoped to the getFile and readFile function bodies specifically.
  */
 const here = dirname(fileURLToPath(import.meta.url));
 const SRC = readFileSync(join(here, "../files.ts"), "utf8");
 
-/** The body of `export async function getFile` up to the next top-level export. */
-function getFileBody(): string {
+/** The body of a top-level function (exported or not), up to the next top-level declaration. */
+function bodyOf(name: string): string {
   const lines = SRC.split(/\r?\n/);
-  const start = lines.findIndex((l) => /^export\s+(async\s+)?function\s+getFile\b/.test(l));
+  const start = lines.findIndex((l) => new RegExp(`^(export\\s+)?(async\\s+)?function\\s+${name}\\b`).test(l));
   if (start < 0) return "";
   let end = lines.length;
   for (let i = start + 1; i < lines.length; i++) {
-    if (/^export\s/.test(lines[i]!)) {
+    if (/^(export\s|async\s+function\s|function\s|\/\*\*)/.test(lines[i]!)) {
       end = i;
       break;
     }
@@ -33,18 +33,27 @@ function getFileBody(): string {
 }
 
 describe("getFile stays RLS-bound (files/[id] signed-URL access control)", () => {
-  const body = getFileBody();
+  // getFile delegates its read to readFile (2026-12-14: so a failed read throws while a missing row stays null).
+  // The guard follows the read: getFile must go through readFile, and readFile must use the user client.
+  const getFile = bodyOf("getFile");
+  const readFile = bodyOf("readFile");
 
-  it("the getFile function is found (the guard is anchored)", () => {
-    expect(body.length).toBeGreaterThan(0);
-    expect(body).toMatch(/getFile/);
+  it("both functions are found (the guard is anchored)", () => {
+    expect(getFile).toMatch(/getFile/);
+    expect(readFile).toMatch(/readFile/);
   });
 
-  it("uses the RLS-bound user client (createClient)", () => {
-    expect(body).toMatch(/\bcreateClient\b/);
+  it("getFile reads through readFile and nothing else", () => {
+    expect(getFile).toMatch(/\breadFile\(/);
+    expect(getFile).not.toMatch(/\.from\(/);
   });
 
-  it("does NOT use the admin client (createAdminClient bypasses RLS → cross-tenant file-bytes leak)", () => {
-    expect(body).not.toMatch(/\bcreateAdminClient\b/);
+  it("readFile uses the RLS-bound user client (createClient)", () => {
+    expect(readFile).toMatch(/\bcreateClient\b/);
+  });
+
+  it("neither uses the admin client (createAdminClient bypasses RLS → cross-tenant file-bytes leak)", () => {
+    expect(getFile).not.toMatch(/\bcreateAdminClient\b/);
+    expect(readFile).not.toMatch(/\bcreateAdminClient\b/);
   });
 });

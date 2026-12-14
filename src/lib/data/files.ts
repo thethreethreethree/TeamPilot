@@ -409,7 +409,8 @@ export async function listFiles(opts: ListFilesOpts = {}): Promise<FileRecord[] 
   });
 }
 
-export async function getFile(id: string): Promise<FileRecord | null> {
+/** The file row and the read's error, kept apart: "not there (or not yours)" and "couldn't read" are different answers. */
+async function readFile(id: string): Promise<{ file: FileRecord | null; error: string | null }> {
   const sb = await createClient();
   const { data, error } = await sb
     .from("files")
@@ -417,8 +418,18 @@ export async function getFile(id: string): Promise<FileRecord | null> {
     .eq("id", id)
     .is("deprecated_at", null)
     .maybeSingle();
-  if (error || !data) return null;
-  return hydrate(data as DbRow);
+  if (error) return { file: null, error: error.message };
+  return { file: data ? await hydrate(data as DbRow) : null, error: null };
+}
+
+/**
+ * One file, or null when it is not there or the caller may not see it (RLS). A failed read throws (review 2026-12-14):
+ * as null it reached /api/files/[id] as "Not found."
+ */
+export async function getFile(id: string): Promise<FileRecord | null> {
+  const { file, error } = await readFile(id);
+  if (error) throw new Error(`[getFile] read failed: ${error}`);
+  return file;
 }
 
 /**
@@ -521,7 +532,11 @@ export async function classifyFile(args: {
       if (insErr) return null;
     }
   }
-  return getFile(args.fileId);
+  // Read back after the writes. A failed read-back stays null ("Update failed"), as before: throwing here would fail an
+  // upload whose file was already saved, and the uploader would upload it again.
+  const after = await readFile(args.fileId);
+  if (after.error) console.error(`[classifyFile] read-back failed file=${args.fileId}: ${after.error}`);
+  return after.file;
 }
 
 export async function deprecateFile(id: string): Promise<boolean> {
