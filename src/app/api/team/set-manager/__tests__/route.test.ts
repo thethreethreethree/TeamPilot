@@ -21,8 +21,13 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: () => ({
       select: () => ({
-        eq: async (k: string, v: unknown) =>
-          state.readError ? { data: null, error: state.readError } : { data: state.rows.filter((r) => r[k] === v), error: null },
+        // Paged read: .eq(company).order(id).range(from, to).
+        eq: (k: string, v: unknown) => ({
+          order: () => ({
+            range: async () =>
+              state.readError ? { data: null, error: state.readError } : { data: state.rows.filter((r) => r[k] === v), error: null },
+          }),
+        }),
       }),
       update: (patch: Record<string, unknown>) => {
         const filters: Array<[string, unknown]> = [];

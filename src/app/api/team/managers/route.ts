@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -26,12 +27,14 @@ export async function GET(req: NextRequest) {
   const ctx = await getCurrentAuthContext();
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
 
-  const { data, error } = await createAdminClient()
-    .from("profiles")
-    .select("id, manager_id")
-    .eq("company_id", ctx.companyId);
+  // Paged (review 2026-12-14): the API's 1000-row limit cut the tree silently.
+  const sbAdmin = createAdminClient();
+  const { data, error } = await fetchAllPagedResult<{ id: string; manager_id: string | null }>(
+    (from, to) => sbAdmin.from("profiles").select("id, manager_id").eq("company_id", ctx.companyId).order("id").range(from, to),
+    { label: "team managers" },
+  );
   if (error) {
-    if (MISSING_COLUMN.has(String(error.code))) {
+    if (MISSING_COLUMN.has(String((error as { code?: string }).code))) {
       return NextResponse.json({ available: false, reason: "Reporting lines are waiting on database migration 0272." });
     }
     // eslint-disable-next-line no-console

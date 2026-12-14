@@ -8,7 +8,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     rpc: async (fn: string) => db.rpc[fn] ?? { data: null, error: { message: "missing" } },
     from: () => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq"]) b[m] = () => b;
+      for (const m of ["select", "eq", "order", "range"]) b[m] = () => b;
       b.then = (res: (v: unknown) => unknown) => res({ data: [{ id: "r1", manager_id: null }], error: null });
       return b;
     },

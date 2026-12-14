@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { z } from "zod";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -46,12 +47,19 @@ export async function POST(req: NextRequest) {
   const sb = createAdminClient();
 
   // The whole company's tree, so loops are checked against the real chain. Company-pinned.
-  const { data: rows, error: readErr } = await sb
-    .from("profiles")
-    .select("id, company_id, manager_id, role, sales_coach_role, status")
-    .eq("company_id", ctx.companyId);
+  // Paged (review 2026-12-14): the API's 1000-row limit would check loops against a cut tree.
+  const { data: rows, error: readErr } = await fetchAllPagedResult<{ id: string; company_id: string; manager_id: string | null; role: string | null; sales_coach_role: string | null; status: string }>(
+    (from, to) =>
+      sb
+        .from("profiles")
+        .select("id, company_id, manager_id, role, sales_coach_role, status")
+        .eq("company_id", ctx.companyId)
+        .order("id")
+        .range(from, to),
+    { label: "set-manager tree" },
+  );
   if (readErr) {
-    if (MISSING_COLUMN.has(String(readErr.code))) {
+    if (MISSING_COLUMN.has(String((readErr as { code?: string }).code))) {
       return NextResponse.json({ error: "Reporting lines are waiting on database migration 0272." }, { status: 503 });
     }
     // eslint-disable-next-line no-console

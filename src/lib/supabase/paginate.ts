@@ -34,7 +34,8 @@ export async function fetchAllPaged<T>(
   const all: T[] = [];
   for (let from = 0; ; from += pageSize) {
     const { data, error } = await makePage(from, from + pageSize - 1);
-    if (error) throw new Error(`${label} failed: ${error.message}`);
+    // The database's code rides along (review 2026-12-14), so a caller can still tell a missing column from an outage.
+    if (error) throw Object.assign(new Error(`${label} failed: ${error.message}`), { code: (error as { code?: string }).code });
     const rows = data ?? [];
     all.push(...rows);
     if (rows.length < pageSize) break; // a short (or empty) page is the end

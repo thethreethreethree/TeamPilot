@@ -13,7 +13,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "is", "gt"]) b[m] = () => b;
+      for (const m of ["select", "eq", "is", "gt", "order", "range"]) b[m] = () => b;
       b.then = (res: (v: unknown) => unknown) => res({ data: table === "profiles" ? db.profiles : [], error: null });
       b.update = (row: unknown) => {
         db.updates.push(row);

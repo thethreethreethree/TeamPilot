@@ -26,6 +26,7 @@ export default function SecurityReportsPage() {
   const [reports, setReports] = useState<Report[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [notReady, setNotReady] = useState<string | null>(null);
+  const [capped, setCapped] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,8 +37,9 @@ export default function SecurityReportsPage() {
     try {
       const r = await fetch("/api/admin/security-reports", { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
-      const j = (await r.json()) as { reports: Report[]; notReady?: string };
+      const j = (await r.json()) as { reports: Report[]; notReady?: string; capped?: boolean };
       setNotReady(j.notReady ?? null);
+      setCapped(!!j.capped);
       setReports(j.reports);
     } catch {
       setFailed(true);
@@ -90,7 +92,9 @@ export default function SecurityReportsPage() {
         <p className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">No reports yet.</p>
       ) : (
         <>
-          <p className="text-xs text-secondary">{fresh} new · {reports.length} in total</p>
+          <p className="text-xs text-secondary">
+            {fresh} new · {capped ? `the newest ${reports.length} shown` : `${reports.length} in total`}
+          </p>
           <ul className="space-y-2">
             {reports.map((r) => (
               <li key={r.id} className={`rounded-xl border bg-surface p-3 ${r.status === "received" ? "border-brand" : "border-default"}`}>

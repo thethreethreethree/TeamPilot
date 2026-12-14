@@ -13,12 +13,14 @@ import { currentStatus, REPORT_STATUSES, type ReportStatus } from "@/lib/securit
  * The tables are sealed (no policy); the service role is the only reader, behind requireVendorAdmin.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
+/** The newest reports listed; `capped` says when there are more (review 2026-12-14: the page called the list the total). */
+const REPORTS_SHOWN = 500;
 
 export async function GET() {
   const gate = await requireVendorAdmin();
   if (gate instanceof NextResponse) return gate;
   const admin = createAdminClient();
-  const reports = await admin.from("security_reports").select("id, summary, details, affected, reporter_name, reporter_contact, received_at").order("received_at", { ascending: false }).limit(500);
+  const reports = await admin.from("security_reports").select("id, summary, details, affected, reporter_name, reporter_contact, received_at").order("received_at", { ascending: false }).order("id", { ascending: false }).limit(REPORTS_SHOWN);
   if (reports.error && MISSING.has(String(reports.error.code))) return NextResponse.json({ reports: [], notReady: "Waiting on database migration 0312." });
   if (reports.error) {
     console.error(`[security-reports] read failed: ${reports.error.message}`);
@@ -58,6 +60,7 @@ export async function GET() {
         statusAt: s?.at ?? null,
       };
     }),
+    capped: (reports.data ?? []).length >= REPORTS_SHOWN,
   });
 }
 

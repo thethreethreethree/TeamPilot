@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, findAuthUsersByEmails } from "@/lib/supabase/admin";
@@ -57,10 +58,17 @@ export async function POST(req: NextRequest) {
     console.error("[team/import] account lookup failed:", err);
     return NextResponse.json({ error: "Couldn't check which of these people already have accounts. Nothing was imported." }, { status: 503 });
   }
-  const { data: profs, error: pErr } = await sb
-    .from("profiles")
-    .select("id, company_id, manager_id, role, sales_coach_role, status")
-    .eq("company_id", ctx.companyId);
+  // Paged (review 2026-12-14): the API's 1000-row limit would plan against a cut team.
+  const { data: profs, error: pErr } = await fetchAllPagedResult<{ id: string; company_id: string; manager_id: string | null; role: string | null; sales_coach_role: string | null; status: string }>(
+    (from, to) =>
+      sb
+        .from("profiles")
+        .select("id, company_id, manager_id, role, sales_coach_role, status")
+        .eq("company_id", ctx.companyId)
+        .order("id")
+        .range(from, to),
+    { label: "import team" },
+  );
   const { data: invs, error: iErr } = await sb
     .from("team_invitations")
     .select("email")
