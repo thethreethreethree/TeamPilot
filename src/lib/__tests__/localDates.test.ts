@@ -41,12 +41,13 @@ describe("a screen's today is the viewer's day", () => {
 
   // Review 2026-12-15: a stored instant shown as its first ten characters is its UTC date — a member who joined,
   // a decision made or a meeting held on a US evening read as the next day. Screens format it in a zone.
-  it("no screen shows a timestamp's UTC date by slicing it", () => {
+  it("no screen shows a timestamp's UTC date or time by slicing it", () => {
     const offenders: string[] = [];
     for (const f of files(join(process.cwd(), "src"))) {
       const rel = relative(process.cwd(), f);
       const code = readFileSync(f, "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\{\/\*)/.test(l)).join("\n");
-      if (/[A-Za-z_](At|_at)\??\.slice\(0,\s*10\)/.test(code)) offenders.push(rel);
+      // …and its UTC clock time, sliced to 16 or 19 characters with the "T" swapped for a space.
+      if (/[A-Za-z_](At|_at)\??\.slice\(0,\s*10\)|\.slice\(0,\s*(16|19)\)\.replace\("T",\s*" "\)/.test(code)) offenders.push(rel);
     }
     expect(offenders).toEqual([]);
   });

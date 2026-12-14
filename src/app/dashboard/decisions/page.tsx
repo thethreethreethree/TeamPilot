@@ -28,6 +28,7 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import type { CoachContextPayload } from "@/lib/coach/v5/types";
 import TaskRefinementPanel from "@/components/tasks/TaskRefinementPanel";
 import type { SpawnContextPayload } from "@/lib/taskSpawn/types";
+import { formatInTimeZone } from "@/lib/datetime/format";
 
 interface DialogueResponse {
   engagement: string;
@@ -360,7 +361,7 @@ export default function DecisionsPage() {
         {restoredFrom && (
           <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/20">
             <p className="text-xs text-primary">
-              Restored from local save ({restoredFrom.slice(0, 19).replace("T", " ")}).
+              Restored from local save ({formatInTimeZone(restoredFrom)}).
               Continue or reset to start fresh.
             </p>
             <button

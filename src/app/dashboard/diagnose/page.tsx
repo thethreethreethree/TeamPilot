@@ -37,6 +37,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { formatInTimeZone } from "@/lib/datetime/format";
 
 const STEP_META: Record<
   DiagnosisStep,
@@ -383,7 +384,7 @@ export default function DiagnosePage() {
         {restoredFrom && (
           <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/20">
             <p className="text-xs text-primary">
-              Restored from local save ({restoredFrom.slice(0, 19).replace("T", " ")}).
+              Restored from local save ({formatInTimeZone(restoredFrom)}).
               Continue or reset to start fresh.
             </p>
             <button

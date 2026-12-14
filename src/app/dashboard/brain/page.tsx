@@ -257,7 +257,7 @@ export default function BrainPage() {
               )}
               {state.brain.lastLearningAt && (
                 <p className="text-[10px] text-muted mt-2 font-mono">
-                  Last run: {state.brain.lastLearningAt.slice(0, 19).replace("T", " ")} ·{" "}
+                  Last run: {formatInTimeZone(state.brain.lastLearningAt)} ·{" "}
                   {state.brain.lastLearningSummary}
                 </p>
               )}
@@ -350,7 +350,7 @@ export default function BrainPage() {
                         {e.reasoning}
                       </p>
                       <p className="text-[10px] text-muted mt-1 font-mono">
-                        {e.createdAt.slice(0, 19).replace("T", " ")}
+                        {formatInTimeZone(e.createdAt)}
                       </p>
                     </li>
                   ))}
