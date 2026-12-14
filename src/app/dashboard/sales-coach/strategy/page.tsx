@@ -35,6 +35,9 @@ type CorrectLine = {
 };
 type Data = {
   methodology: string | null;
+  /** The playbook / product read failed (absent from an older server). Said, never "no playbook yet". */
+  methodologyFailed?: boolean;
+  productFailed?: boolean;
   product: string | null;
   booksGrounded: boolean;
   correctLines: CorrectLine[];
@@ -154,6 +157,10 @@ export default function SalesCoachStrategyPage() {
                     <p className="text-xs text-secondary leading-relaxed whitespace-pre-wrap">
                       {data.methodology}
                     </p>
+                  ) : data.methodologyFailed ? (
+                    <p className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
+                      Couldn&apos;t load your team&apos;s playbook. Refresh the page to try again.
+                    </p>
                   ) : (
                     <p className="text-xs text-muted leading-relaxed">
                       Your team hasn&apos;t added a custom playbook yet.
@@ -177,6 +184,11 @@ export default function SalesCoachStrategyPage() {
             </section>
 
             {/* ── Product knowledge (product corpus, 0078) — if present ─ */}
+            {data.productFailed && !data.product && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                Couldn&apos;t load your product knowledge. Refresh the page to try again.
+              </p>
+            )}
             {data.product && (
               <section className="space-y-2.5">
                 <SectionLabel icon={Package}>Product knowledge</SectionLabel>

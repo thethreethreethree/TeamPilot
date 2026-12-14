@@ -67,9 +67,21 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "No company context." }, { status: 403 });
   }
 
+  // A failed read is not "no playbook yet" (review 2026-12-14): that told the rep their team had none and sent an admin
+  // to write it again. The read throws on a fault; the page says it couldn't load.
+  let methodologyFailed = false;
+  let productFailed = false;
   const [methodology, product] = await Promise.all([
-    getCurrentSalesCorpus(companyId, "methodology").catch(() => null),
-    getCurrentSalesCorpus(companyId, "product").catch(() => null),
+    getCurrentSalesCorpus(companyId, "methodology").catch((e) => {
+      methodologyFailed = true;
+      console.error(`[strategy-library] methodology read failed: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }),
+    getCurrentSalesCorpus(companyId, "product").catch((e) => {
+      productFailed = true;
+      console.error(`[strategy-library] product read failed: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }),
   ]);
   const booksGrounded = getSalesKnowledgeBase().length > 0;
 
@@ -135,6 +147,8 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     methodology: methodology?.content ?? null,
     product: product?.content ?? null,
+    methodologyFailed,
+    productFailed,
     booksGrounded,
     correctLines: correctLines.slice(0, 30),
   });
