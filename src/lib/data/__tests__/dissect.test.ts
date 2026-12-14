@@ -162,4 +162,18 @@ describe("dissect data layer (DB-mock)", () => {
     expect(inserted.company_id).toBe("co1");
     expect(inserted.user_id).toBe("u1");
   });
+
+  // Review 2026-12-14: a real read error is not "nothing saved" and not "not found".
+  it("listDissectTopics throws on a real read error instead of returning []", async () => {
+    vi.mocked(createClient).mockResolvedValue(
+      makeSupabaseClient({ dissect_topics: { data: null, error: { code: "57014", message: "timeout" } } }, calls) as never
+    );
+    await expect(listDissectTopics()).rejects.toThrow(/saved topics/);
+  });
+  it("getDissectTopic throws on a real read error instead of returning null", async () => {
+    vi.mocked(createClient).mockResolvedValue(
+      makeSupabaseClient({ dissect_topics: { data: null, error: { code: "57014", message: "timeout" } } }, calls) as never
+    );
+    await expect(getDissectTopic("d1")).rejects.toThrow(/saved topic/);
+  });
 });

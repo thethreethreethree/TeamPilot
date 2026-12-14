@@ -22,8 +22,12 @@ export async function GET() {
   if (!auth?.user) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
-  const topics = await listDissectTopics();
-  return NextResponse.json({ topics });
+  try {
+    return NextResponse.json({ topics: await listDissectTopics() });
+  } catch (e) {
+    console.error(`[dissect/topics] list failed: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't load your saved dissections." }, { status: 500 });
+  }
 }
 
 const SaveBody = z.object({

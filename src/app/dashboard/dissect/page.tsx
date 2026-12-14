@@ -52,6 +52,8 @@ export default function DissectPage() {
   const [savedId, setSavedId] = useState<string | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const [saved, setSaved] = useState<SavedItem[]>([]);
+  // The saved list couldn't be read — said, never "Nothing saved yet" over saved work.
+  const [savedFailed, setSavedFailed] = useState(false);
   const [readonly, setReadonly] = useState(false); // viewing a loaded saved topic
 
   const threadEndRef = useRef<HTMLDivElement | null>(null);
@@ -66,11 +68,15 @@ export default function DissectPage() {
   const loadSavedList = useCallback(async () => {
     try {
       const res = await fetch("/api/dissect/topics");
-      if (!res.ok) return;
+      if (!res.ok) {
+        setSavedFailed(true);
+        return;
+      }
       const d = await res.json();
       setSaved((d.topics ?? []) as SavedItem[]);
+      setSavedFailed(false);
     } catch {
-      /* non-fatal — the list just stays empty */
+      setSavedFailed(true);
     }
   }, []);
 
@@ -223,7 +229,10 @@ export default function DissectPage() {
     try {
       const res = await fetch(`/api/dissect/topics/${id}`);
       if (seq !== requestSeq.current) return; // superseded (Close / another load) — drop
-      if (!res.ok) return;
+      if (!res.ok) {
+        setAnalyzeErr(res.status === 404 ? "That saved dissection isn't available." : "Couldn't open that saved dissection. Try again.");
+        return;
+      }
       const d = await res.json();
       if (seq !== requestSeq.current) return;
       const topic = d.topic as {
@@ -237,7 +246,7 @@ export default function DissectPage() {
       setReadonly(true);
       setAnalyzeErr(null);
     } catch {
-      /* non-fatal */
+      if (seq === requestSeq.current) setAnalyzeErr("Couldn't open that saved dissection. Try again.");
     }
   }
 
@@ -619,7 +628,11 @@ export default function DissectPage() {
           <h2 className="text-xs font-medium text-secondary uppercase tracking-wide flex items-center gap-1.5">
             <History className="w-3.5 h-3.5" aria-hidden /> Saved dissections
           </h2>
-          {saved.length === 0 ? (
+          {savedFailed && saved.length === 0 ? (
+            <p className="text-[12px] text-amber-700 dark:text-amber-300">
+              Couldn&apos;t load your saved dissections. Refresh the page to try again.
+            </p>
+          ) : saved.length === 0 ? (
             <p className="text-[12px] text-muted">
               Nothing saved yet. Dissect a conversation, then Save the topic to keep
               it here.

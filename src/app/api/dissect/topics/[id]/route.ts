@@ -18,7 +18,13 @@ export async function GET(
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
   const { id } = await context.params;
-  const topic = await getDissectTopic(id);
+  let topic: Awaited<ReturnType<typeof getDissectTopic>>;
+  try {
+    topic = await getDissectTopic(id);
+  } catch (e) {
+    console.error(`[dissect/topics/:id] read failed id=${id}: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't open that saved dissection." }, { status: 500 });
+  }
   if (!topic) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }

@@ -81,14 +81,15 @@ export async function listDissectTopics(): Promise<SavedDissectListItem[]> {
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) {
-    // Return [] either way (the surface stays up, analyze still works), but a REAL
-    // error must be diagnosable — never silently indistinguishable from "no saved
-    // topics yet". Live-error vs live-empty (Team Chat outage, 2026-07-03 / §3.4).
-    // eslint-disable-next-line no-console
-    console.error(
-      `[dissect.listDissectTopics] ${isMissingTable(error) ? "dissect_topics missing — migration 0097 not applied" : "query failed"}: ${error.message}`
-    );
-    return [];
+    // A missing table (0097 not applied) is the expected "no saved topics" state. Any other error THROWS (review
+    // 2026-12-14): returning [] drew "Nothing saved yet" over a rep's saved work. The route answers 500 and the
+    // page says the list couldn't load. Live-error vs live-empty (§3.4).
+    if (isMissingTable(error)) {
+      // eslint-disable-next-line no-console
+      console.error(`[dissect.listDissectTopics] dissect_topics missing — migration 0097 not applied: ${error.message}`);
+      return [];
+    }
+    throw new Error(`Failed to load the saved topics: ${error.message}`);
   }
   if (!data) return [];
   return data.map((r) => ({
@@ -109,14 +110,10 @@ export async function getDissectTopic(
     .eq("id", id)
     .maybeSingle();
   if (error) {
-    // A genuine error is logged; a plain not-found (data null, no error — the RLS
-    // result for a topic that isn't the caller's) returns null SILENTLY, because
-    // that's an expected 404, not a failure. Live-error vs live-empty (§3.4).
-    // eslint-disable-next-line no-console
-    console.error(
-      `[dissect.getDissectTopic] ${isMissingTable(error) ? "dissect_topics missing — migration 0097 not applied" : "query failed"} id=${id}: ${error.message}`
-    );
-    return null;
+    // A plain not-found (data null, no error — the RLS result for a topic that isn't the caller's) is null: an
+    // expected 404. A genuine error THROWS (review 2026-12-14): null answered it as "Not found." on a topic that exists.
+    if (isMissingTable(error)) return null;
+    throw new Error(`Failed to load the saved topic: ${error.message}`);
   }
   if (!data) return null;
   return {
