@@ -1,3 +1,4 @@
+import { emailConfigured } from "@/lib/care/email/configured";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { readBody } from "@/lib/api/validate";
@@ -77,6 +78,9 @@ export async function GET() {
     config: data,
     inboundEmailAddress,
     emailHostDomain,
+    // Review 2026-12-14: the address needs only the host domain, but agent replies also need the Postmark token. The
+    // page said replies are emailed back whenever an address showed; this lets it say when they will not be.
+    outboundEmailConfigured: emailConfigured(),
     // True for the ELOSTATE tenant: its product context is authoritative in code
     // (ELOSTATE_PRODUCT_KNOWLEDGE), so an edit to `ai_product_context` here has no effect.
     // The settings UI reads this to say so, rather than the edit silently doing nothing.

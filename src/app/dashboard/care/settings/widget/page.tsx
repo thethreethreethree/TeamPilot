@@ -80,6 +80,8 @@ export default function CareWidgetSettingsPage() {
   // Phase 4 email channel — surfaced from the tenant config
   // endpoint. Null when the deployment doesn't have
   // CARE_EMAIL_HOST_DOMAIN configured (the channel is off).
+  // Whether agent replies are actually emailed back (review 2026-12-14); assumed on until the server says otherwise.
+  const [outboundEmailOn, setOutboundEmailOn] = useState(true);
   const [inboundEmailAddress, setInboundEmailAddress] = useState<string | null>(
     null
   );
@@ -93,6 +95,7 @@ export default function CareWidgetSettingsPage() {
         setDraft(data.config);
         setOriginsRaw((data.config.allowed_origins ?? []).join("\n"));
         setInboundEmailAddress(data.inboundEmailAddress ?? null);
+        setOutboundEmailOn(data.outboundEmailConfigured !== false);
       }
       // On a non-ok response we leave config null; the render below
       // distinguishes "still loading" from "loaded but empty" and shows
@@ -428,6 +431,12 @@ export default function CareWidgetSettingsPage() {
                 this dashboard get dispatched as outbound email,
                 threaded back to the customer&apos;s original message.
               </p>
+              {!outboundEmailOn && (
+                <p className="text-[11px] text-amber-300 mt-2 leading-relaxed">
+                  Outbound email isn&apos;t switched on for this deployment yet, so incoming emails arrive here but replies
+                  are not emailed back. Reply to the customer another way until an operator sets it up.
+                </p>
+              )}
               <p className="text-[10px] text-muted mt-2 italic">
                 §3.1 — each email is an immutable event in the chain.
                 §A16 — Coach + Co-Pilot grade and draft email replies
