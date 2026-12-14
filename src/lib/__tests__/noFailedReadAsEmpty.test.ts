@@ -135,3 +135,65 @@ describe("the else form of a failed read", () => {
     expect(hits).toEqual([]);
   });
 });
+
+/**
+ * THE UNGUARDED WRITE (2026-12-15). `const res = await fetch(url, { method: "POST" … }); const j = await res.json();`
+ * with no enclosing try: a dropped connection or an HTML error page throws before the failure branch, so the click does
+ * nothing visible and a busy flag set first stays set. Swept on 2026-12-15 (49 Finance writes, the Accounts Save tab,
+ * the problem dismissal, the widget logo upload) onto sendJson, which never throws. A write's answer is read with
+ * sendJson, inside a try, or with `.json().catch(...)`.
+ */
+export function unguardedWrites(src: string): number[] {
+  const lines = src.split("\n");
+  const out: number[] = [];
+  lines.forEach((line, i) => {
+    const m = line.match(/const (\w+) = await fetch\(/);
+    if (!m) return;
+    const v = m[1]!;
+    // The fetch's own segment: up to the next fetch, at most 20 lines.
+    const seg: string[] = [];
+    for (let k = i; k < Math.min(lines.length, i + 20); k++) {
+      if (k > i && /await fetch\(/.test(lines[k]!)) break;
+      seg.push(lines[k]!);
+    }
+    const text = seg.join("\n");
+    // The method must be in the fetch call itself (up to the line that closes it), not a later signature.
+    const closeAt = seg.findIndex((l) => /\);\s*$/.test(l));
+    const call = seg.slice(0, closeAt < 0 ? seg.length : closeAt + 1).join("\n");
+    if (!/method:\s*"(POST|PATCH|PUT|DELETE)"/.test(call)) return;
+    if (!new RegExp(`await ${v}\\.json\\(\\)(?!\\.catch)`).test(text)) return;
+    const indent = line.length - line.trimStart().length;
+    const tried = lines.slice(Math.max(0, i - 60), i).some((a) => /^\s*try \{/.test(a) && a.length - a.trimStart().length < indent);
+    if (!tried) out.push(i + 1);
+  });
+  return out;
+}
+
+const WRITE_ALLOWED: Record<string, string> = {
+  "src/app/dashboard/files/page.tsx": "uploadOneFile throws on purpose; ClassificationModal catches and shows the error inline",
+};
+
+describe("the unguarded write", () => {
+  it("catches the Finance shape, not a guarded one", () => {
+    const bad = `async function save() {\n  const res = await fetch("/x", {\n    method: "POST",\n  });\n  const j = await res.json();\n}`;
+    const tried = `async function save() {\n  try {\n    const res = await fetch("/x", {\n      method: "POST",\n    });\n    const j = await res.json();\n  } catch {}\n}`;
+    const caught = `const res = await fetch("/x", { method: "POST" });\nconst j = await res.json().catch(() => ({}));`;
+    const read = `const res = await fetch("/x");\nconst j = await res.json();`;
+    expect(unguardedWrites(bad)).toEqual([2]);
+    expect(unguardedWrites(tried)).toEqual([]);
+    expect(unguardedWrites(caught)).toEqual([]);
+    expect(unguardedWrites(read)).toEqual([]);
+  });
+  it("no screen has it", () => {
+    const root = process.cwd();
+    const hits: string[] = [];
+    for (const dir of ["src/components", "src/app"]) {
+      for (const f of files(join(root, dir))) {
+        const rel = relative(root, f);
+        if (rel in WRITE_ALLOWED) continue;
+        for (const n of unguardedWrites(readFileSync(f, "utf8"))) hits.push(`${rel}:${n}`);
+      }
+    }
+    expect(hits).toEqual([]);
+  });
+});
