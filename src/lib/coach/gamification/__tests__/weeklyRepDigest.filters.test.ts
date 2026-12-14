@@ -167,7 +167,57 @@ describe("the managers' digest never emails a week built from a failed read (rev
     );
     await expect(
       runWeeklyManagerDigest({ admin, now: NOW, appBaseUrl: "https://app.test", send: (async (m: unknown) => (sent.push(m), { ok: true })) as never }),
-    ).rejects.toThrow(/read failed/);
+    ).rejects.toThrow(/failed/);
     expect(sent).toHaveLength(0);
   });
 });
+
+describe("the managers' digest reads past the API's 1000-row page (review 2026-12-15)", () => {
+  it("a company whose rows sit past the first 1000 is emailed, and deals past 1000 are counted", async () => {
+    // A fake that honours range(from, to) the way the API does; with no range it stops at 1000 rows.
+    const tables: Record<string, Row[]> = {
+      agent_point_ledger_by_channel: [
+        ...Array.from({ length: 1100 }, () => ({ company_id: "co1", agent_id: "rep-1", points: 10, channel: "in_person", reason: "session_score", created_at: THIS_WEEK })),
+        { company_id: "co2", agent_id: "rep-2", points: 50, channel: "in_person", reason: "session_score", created_at: THIS_WEEK },
+      ],
+      coaching_sessions: Array.from({ length: 1005 }, () => ({ company_id: "co1", agent_id: "rep-1", context: "in_person", outcome: "sold", created_at: THIS_WEEK })),
+      companies: [{ id: "co1", name: "One" }, { id: "co2", name: "Two" }],
+      profiles: [
+        { id: "mgr-1", full_name: "Admin One", company_id: "co1", role: "admin", sales_coach_role: null, status: "active" },
+        { id: "mgr-2", full_name: "Admin Two", company_id: "co2", role: "admin", sales_coach_role: null, status: "active" },
+        { id: "rep-1", full_name: "Rep One", company_id: "co1", role: "member", sales_coach_role: null, status: "active" },
+        { id: "rep-2", full_name: "Rep Two", company_id: "co2", role: "member", sales_coach_role: null, status: "active" },
+      ],
+    };
+    const admin = {
+      from: (table: string) => {
+        let rows = [...(tables[table] ?? [])];
+        let lo = 0;
+        let hi = 999;
+        const q: Record<string, unknown> = {
+          select: () => q,
+          in: (col: string, vals: unknown[]) => ((rows = rows.filter((r) => vals.includes(r[col]))), q),
+          eq: (col: string, val: unknown) => ((rows = rows.filter((r) => r[col] === val)), q),
+          neq: (col: string, val: unknown) => ((rows = rows.filter((r) => r[col] !== val)), q),
+          gte: (col: string, val: string) => ((rows = rows.filter((r) => String(r[col]) >= val)), q),
+          order: () => q,
+          range: (a: number, b: number) => ((lo = a), (hi = b), q),
+          maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
+          then: (res: (v: unknown) => unknown) => res({ data: rows.slice(lo, hi + 1), error: null }),
+        };
+        return q;
+      },
+      auth: { admin: { getUserById: async (id: string) => ({ data: { user: { email: `${id}@example.test` } } }) } },
+    } as never;
+    const sent: Array<{ to: string; textBody: string }> = [];
+    await runWeeklyManagerDigest({
+      admin,
+      now: NOW,
+      appBaseUrl: "https://app.test",
+      send: (async (m: { to: string; textBody: string }) => (sent.push(m), { ok: true })) as never,
+    });
+    expect(sent.map((m) => m.to).sort()).toEqual(["mgr-1@example.test", "mgr-2@example.test"]);
+    expect(sent.find((m) => m.to === "mgr-1@example.test")!.textBody).toContain("Deals: 1005");
+  });
+});
+

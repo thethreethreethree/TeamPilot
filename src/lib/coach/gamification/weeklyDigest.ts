@@ -185,16 +185,23 @@ export async function runWeeklyManagerDigest(deps?: {
   };
 
   // Companies with points activity this week.
-  const { data: weekRows, error: weekErr } = await admin
-    .from("agent_point_ledger_by_channel")
-    .select("company_id, agent_id, points, created_at")
-    .in("channel", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
-    .eq("reason", "session_score")
-    .gte("created_at", sinceIso);
-  // A failed read is not a quiet week (review 2026-12-14): thrown, and the cron answers 500.
-  if (weekErr) throw new Error(`[weeklyDigest] points read failed: ${weekErr.message}`);
+  // Paged (review 2026-12-15): this read spans EVERY company's week, and one read stops at the API's 1000 rows, so a
+  // busy week would have left whole companies out of the digest and undercounted the rest.
+  // A failed page throws (fetchAllPaged), so a failed read is still not a quiet week: the cron answers 500.
+  const weekRows = await fetchAllPaged<{ company_id: string; agent_id: string; points: number }>(
+    (from, to) =>
+      admin
+        .from("agent_point_ledger_by_channel")
+        .select("id, company_id, agent_id, points, created_at")
+        .in("channel", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
+        .eq("reason", "session_score")
+        .gte("created_at", sinceIso)
+        .order("id")
+        .range(from, to),
+    { label: "digest week points" },
+  );
   const byCompany = new Map<string, { agent_id: string; points: number }[]>();
-  for (const r of weekRows ?? []) {
+  for (const r of weekRows) {
     const cid = String((r as { company_id: string }).company_id);
     if (!byCompany.has(cid)) byCompany.set(cid, []);
     byCompany.get(cid)!.push({ agent_id: String((r as { agent_id: string }).agent_id), points: Number((r as { points: number }).points) });
@@ -207,18 +214,23 @@ export async function runWeeklyManagerDigest(deps?: {
     const { data: profs } = await admin.from("profiles").select("id, full_name").in("id", agentIds);
     const nameById = new Map((profs ?? []).map((p) => [String((p as { id: string }).id), (p as { full_name: string | null }).full_name]));
     // This week's sold sessions (deals) for the company.
-    const { data: sold, error: soldErr } = await admin
-      .from("coaching_sessions")
-      .select("agent_id")
-      .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
-      .eq("company_id", companyId)
-      .eq("outcome", "sold")
-      .gte("created_at", sinceIso);
-    // A failed read would email managers a week with no deals in it.
-    if (soldErr) throw new Error(`[weeklyDigest] sold read failed company=${companyId}: ${soldErr.message}`);
+    // Paged for the same reason; a failed page throws, because a failed read would email managers a week with no deals.
+    const sold = await fetchAllPaged<{ agent_id: string }>(
+      (from, to) =>
+        admin
+          .from("coaching_sessions")
+          .select("id, agent_id")
+          .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
+          .eq("company_id", companyId)
+          .eq("outcome", "sold")
+          .gte("created_at", sinceIso)
+          .order("id")
+          .range(from, to),
+      { label: "digest company deals" },
+    );
     const summary = summarizeTeamWeek(
       rows.map((r) => ({ agent_id: r.agent_id, agent_name: nameById.get(r.agent_id) ?? null, points: r.points })),
-      (sold ?? []).map((s) => String((s as { agent_id: string }).agent_id)),
+      sold.map((s) => String(s.agent_id)),
     );
     if (summary.activeReps === 0) {
       result.skippedNoActivity += 1;
