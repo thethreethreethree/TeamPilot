@@ -58,7 +58,7 @@ export type TodayItem = {
 
 export async function listEngage(
   db: SupabaseClient,
-  opts: { repId?: string; prospectId?: string; /** C-ENG-44: one person's flows, for their contact page. */ contactId?: string; managerEmails?: (ids: string[]) => Promise<Map<string, string> | "failed"> } = {},
+  opts: { repId?: string; prospectId?: string; /** C-ENG-44: one person's flows, for their contact page. */ contactId?: string; managerEmails?: (ids: string[]) => Promise<Map<string, string> | "failed">; /** companies.timezone: business days are the company's. */ timeZone?: string } = {},
 ): Promise<TodayItem[]> {
   let enrolments: Array<{ id: string; flow_id: string; prospect_id: string; contact_id: string; rep_id: string; created_at: string }>;
   try {
@@ -170,7 +170,7 @@ export async function listEngage(
   }
   // F24.3 preset recipients: only the managers a current email step copies are looked up (emails live in auth). Without
   // a lookup (callers that don't open email) the copy reads as failed, never as "no manager".
-  const replays = new Map(enrolments.map((e) => [e.id, replayEnrolment(flows.get(e.flow_id)?.steps ?? [], e.created_at, acts.get(e.id) ?? [])]));
+  const replays = new Map(enrolments.map((e) => [e.id, replayEnrolment(flows.get(e.flow_id)?.steps ?? [], e.created_at, acts.get(e.id) ?? [], opts.timeZone ?? "UTC")]));
   const copies = (e: (typeof enrolments)[number]) => {
     const r = replays.get(e.id)!;
     const step = (flows.get(e.flow_id)?.steps ?? [])[r.stepIndex];

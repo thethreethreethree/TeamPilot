@@ -304,12 +304,15 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
       : [{ data: [], error: null }, { data: [], error: null }];
     if (stepsRead.error || actsRead.error) return done({ error: "Couldn't read flows." }, 500);
     const stepsOf = new Map(((stepsRead.data ?? []) as Array<{ id: string; steps: Step[] }>).map((f) => [String(f.id), f.steps ?? []]));
+    // Business days are the company's (review 2026-12-14), as on the Today screen; an unreadable zone is UTC.
+    const { data: co } = await admin.from("companies").select("timezone").eq("id", caller.companyId).maybeSingle();
+    const zone = (co as { timezone?: string | null } | null)?.timezone || "UTC";
     const actsOf = new Map<string, Activity[]>();
     for (const a of actsRead.data ?? []) actsOf.set(String(a.enrolment_id), [...(actsOf.get(String(a.enrolment_id)) ?? []), { stepIndex: a.step_index, action: a.action as Activity["action"], createdAt: a.created_at, snoozeUntil: a.snooze_until ?? null }]);
     return done({
       flows: (flows.data ?? []).map((f) => ({ id: f.id, name: f.name, steps: f.steps, ownerId: f.owner_id, createdAt: f.created_at })),
       enrolments: ens.map((e) => {
-        const r = replayEnrolment(stepsOf.get(String(e.flow_id)) ?? [], e.created_at, actsOf.get(String(e.id)) ?? []);
+        const r = replayEnrolment(stepsOf.get(String(e.flow_id)) ?? [], e.created_at, actsOf.get(String(e.id)) ?? [], zone);
         return { id: e.id, flowId: e.flow_id, dealId: e.prospect_id, contactId: e.contact_id, repId: e.rep_id, createdAt: e.created_at, state: r.state, step: r.stepIndex, dueAt: r.dueAt };
       }),
       page,

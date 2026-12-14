@@ -27,23 +27,43 @@ export function checkSteps(steps: Step[]): Step[] {
   return steps;
 }
 
-/** Add business days (Mon–Fri) to a UTC instant; 0 keeps the day but moves a weekend to Monday. */
-export function addBusinessDays(fromIso: string, days: number): string {
-  const d = new Date(fromIso);
-  const isWeekend = () => d.getUTCDay() === 0 || d.getUTCDay() === 6;
-  while (isWeekend()) d.setUTCDate(d.getUTCDate() + 1);
+const WEEKDAY: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+/** The weekday (0 = Sunday) of an instant in `timeZone`; an unknown zone reads as UTC. */
+function weekdayIn(ms: number, timeZone: string): number {
+  try {
+    const w = WEEKDAY[new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(ms)];
+    if (w !== undefined) return w;
+  } catch {
+    /* unknown zone: UTC below */
+  }
+  return new Date(ms).getUTCDay();
+}
+
+/**
+ * Add business days (Mon–Fri) to an instant; 0 keeps the day but moves a weekend to Monday. Weekends are the company's
+ * (`timeZone`, companies.timezone; review 2026-12-14): judged in UTC, a Friday-evening enrolment on the US west coast
+ * was already Saturday, and its step fell due on the rep's Sunday. Days are whole 24-hour steps.
+ */
+export function addBusinessDays(fromIso: string, days: number, timeZone = "UTC"): string {
+  const DAY = 86_400_000;
+  let t = Date.parse(fromIso);
+  const isWeekend = () => {
+    const w = weekdayIn(t, timeZone);
+    return w === 0 || w === 6;
+  };
+  while (isWeekend()) t += DAY;
   let left = days;
   while (left > 0) {
-    d.setUTCDate(d.getUTCDate() + 1);
+    t += DAY;
     if (!isWeekend()) left -= 1;
   }
-  return d.toISOString();
+  return new Date(t).toISOString();
 }
 
 /** When a step falls due, from the moment the one before it was done (or the enrolment started). */
-export function dueAfter(prevDoneIso: string, step: Step): string {
+export function dueAfter(prevDoneIso: string, step: Step, timeZone = "UTC"): string {
   if (step.delay.unit === "hours") return new Date(Date.parse(prevDoneIso) + step.delay.amount * 3_600_000).toISOString();
-  return addBusinessDays(prevDoneIso, step.delay.amount);
+  return addBusinessDays(prevDoneIso, step.delay.amount, timeZone);
 }
 
 // ── Enrolment states ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -144,7 +164,7 @@ export type Activity = { stepIndex: number; action: EnrolAction; createdAt: stri
  * Replay an enrolment's activities (oldest first) into its state, current step and when that step falls due. An
  * activity that doesn't apply where it lands is ignored (like the playbook's replay), so a double click can't skip two.
  */
-export function replayEnrolment(steps: Step[], startedAt: string, acts: Activity[]): { state: EnrolState; stepIndex: number; dueAt: string | null; snoozedUntil: string | null } {
+export function replayEnrolment(steps: Step[], startedAt: string, acts: Activity[], timeZone = "UTC"): { state: EnrolState; stepIndex: number; dueAt: string | null; snoozedUntil: string | null } {
   let state: EnrolState = "active";
   let stepIndex = 0;
   let base = startedAt;
@@ -167,7 +187,7 @@ export function replayEnrolment(steps: Step[], startedAt: string, acts: Activity
   }
   const step = steps[stepIndex];
   if (state !== "active" || !step) return { state, stepIndex, dueAt: null, snoozedUntil: null };
-  const due = dueAfter(base, step);
+  const due = dueAfter(base, step, timeZone);
   // A snooze can only put a step off — never bring it forward (snoozing a step not yet due changes nothing).
   const snoozed = snooze !== null && Date.parse(snooze) > Date.parse(due);
   return { state, stepIndex, dueAt: snoozed ? snooze : due, snoozedUntil: snoozed ? snooze : null };

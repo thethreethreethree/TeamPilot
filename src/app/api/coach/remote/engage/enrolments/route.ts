@@ -49,7 +49,10 @@ export async function GET(req: NextRequest) {
   if ((scope !== "mine" && scope !== "team" && !UUID.test(scope)) || (prospectId && !UUID.test(prospectId)) || (contactId && !UUID.test(contactId))) return NextResponse.json({ error: "Unknown scope." }, { status: 400 });
   const db = callerScopedDb(req) ?? (await createClient());
   try {
-    const items = await listEngage(db, { repId: prospectId || contactId ? undefined : scope === "team" ? undefined : scope === "mine" ? ctx.userId : scope, prospectId: prospectId ?? undefined, contactId: contactId ?? undefined, managerEmails: (ids) => managerEmails(ctx.companyId, ids) });
+    // Business days are the company's (review 2026-12-14); an unreadable zone falls back to UTC, the old rule.
+    const { data: co } = await db.from("companies").select("timezone").eq("id", ctx.companyId).maybeSingle();
+    const timeZone = (co as { timezone?: string | null } | null)?.timezone || "UTC";
+    const items = await listEngage(db, { timeZone, repId: prospectId || contactId ? undefined : scope === "team" ? undefined : scope === "mine" ? ctx.userId : scope, prospectId: prospectId ?? undefined, contactId: contactId ?? undefined, managerEmails: (ids) => managerEmails(ctx.companyId, ids) });
     // 0465 (C-ENG-23): a person flagged do-not-contact after they were enrolled — the verdict (optOut.ts), consumed. The
     // screen holds back the send and call links; null = couldn't be checked, said on the step.
     const ids = [...new Set(items.map((i) => i.contactId))];
