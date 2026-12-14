@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useSubmitLatch } from "@/lib/hooks/useSubmitLatch";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
@@ -72,10 +72,15 @@ export default function BankingPage() {
     void load();
   }, [load]);
 
+  // The account whose lines were asked for last. A slower answer for an account the clerk already clicked away from
+  // is dropped, so one account's lines never show under another's name (review 2026-12-14).
+  const txnsFor = useRef<string | null>(null);
   const loadTxns = useCallback(async (bankId: string) => {
+    txnsFor.current = bankId;
     // A failed read is not "no transactions imported yet": that empty state invites a second import of the
     // same statement. Say the lines couldn't be loaded instead.
     const r = await getJson(`/api/finance/bank/accounts/${bankId}/transactions`).catch(() => null);
+    if (txnsFor.current !== bankId) return;
     if (!r || !Array.isArray(r.transactions)) {
       setTxnLoadFailed(true);
       setTxns([]);
@@ -89,6 +94,7 @@ export default function BankingPage() {
   useEffect(() => {
     if (sel) void loadTxns(sel);
     else {
+      txnsFor.current = null;
       setTxns([]);
       setTxnTrunc({ truncated: false, total: 0 });
     }

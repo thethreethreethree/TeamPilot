@@ -60,3 +60,39 @@ describe("Banking — a failed transaction read is not an empty register", () =>
     expect(screen.queryByText(/Couldn't load this account's transactions/i)).toBeNull();
   });
 });
+
+describe("Banking — a slow answer for the previous account is dropped", () => {
+  it("click A then B; A answers last: B's lines show, not A's", async () => {
+    let releaseA: () => void = () => {};
+    const aGate = new Promise<void>((r) => (releaseA = r));
+    const line = (id: string, description: string) => ({ id, txn_date: "2026-12-01", amount: 10, description, status: "unmatched" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const ok = (b: unknown) => ({ ok: true, status: 200, json: async () => b });
+        if (url.includes("/bA/transactions")) {
+          await aGate;
+          return ok({ transactions: [line("tA", "Line from account A")], truncated: false, total: 1 });
+        }
+        if (url.includes("/bB/transactions")) return ok({ transactions: [line("tB", "Line from account B")], truncated: false, total: 1 });
+        if (url.includes("/api/finance/bank/accounts")) {
+          return ok({
+            accounts: [
+              { id: "bA", name: "Account A", institution: null, mask: null, gl_account_id: "g1", gl_balance: 0, unmatched_count: 1 },
+              { id: "bB", name: "Account B", institution: null, mask: null, gl_account_id: "g1", gl_balance: 0, unmatched_count: 1 },
+            ],
+          });
+        }
+        return ok({ accounts: [{ id: "g1", code: "1000", name: "Cash", type: "asset" }] });
+      }),
+    );
+    render(<BankingPage />);
+    fireEvent.click(await screen.findByText("Account A"));
+    fireEvent.click(screen.getByText("Account B"));
+    await waitFor(() => expect(screen.getByText("Line from account B")).toBeTruthy());
+    releaseA();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText("Line from account B")).toBeTruthy();
+    expect(screen.queryByText("Line from account A")).toBeNull();
+  });
+});
