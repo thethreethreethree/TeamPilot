@@ -27,11 +27,17 @@ export async function notifyAssignedAgentOfCustomerMessage(args: {
 }): Promise<void> {
   try {
     const admin = createAdminClient();
-    const { data: conv } = await admin
+    const { data: conv, error: convErr } = await admin
       .from("support_conversations")
       .select("assigned_agent_id, customer_id")
       .eq("id", args.conversationId)
       .maybeSingle();
+    // A failed read is not "unassigned" (review 2026-12-14): still non-blocking, but no longer silent.
+    if (convErr) {
+      // eslint-disable-next-line no-console
+      console.error(`[careNotify] conversation read failed conv=${args.conversationId}: ${convErr.message}`);
+      return;
+    }
 
     const agentId = conv?.assigned_agent_id as string | null | undefined;
     if (!agentId) return; // unassigned → no push, per the chosen scope.

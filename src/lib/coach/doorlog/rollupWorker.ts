@@ -130,13 +130,20 @@ export async function rollupRep(args: { companyId: string; repId: string; todayI
   // F5: the rep's LOCAL "today" = their most recent knock's local_date (device-tz, already captured), so the
   // period windows anchor to the rep's own sales day — matching the KPI strip — WITHOUT storing per-rep tz.
   // The cron's UTC `todayIso` is only the fallback for a rep with no knocks yet (no window to compute anyway).
-  const { data: latest } = await sb
+  const { data: latest, error: latestErr } = await sb
     .from("door_knocks")
     .select("local_date")
     .eq("rep_id", args.repId)
     .order("local_date", { ascending: false })
     .limit(1)
     .maybeSingle();
+  // A failed read is not "no knocks yet" (review 2026-12-14): the UTC fallback would window every period on the
+  // wrong day and store it. Skip this pass, logged; the next cron pass retries.
+  if (latestErr) {
+    // eslint-disable-next-line no-console
+    console.error(`[doorlog/rollup] latest knock read failed for rep=${args.repId}: ${latestErr.message}`);
+    return;
+  }
   const repTodayIso = (latest?.local_date as string | undefined) ?? args.todayIso;
   for (const period of ["day", "week", "month", "all_time"] as Period[]) {
     try {

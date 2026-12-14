@@ -66,9 +66,12 @@ export async function stitchPitchAudio(args: {
   const finalPath = pitchRecordingPath(args.companyId, args.recordingId);
 
   // Idempotent: a prior stitch (worker retry / cron) already produced the recording.
-  const { data: existing } = await admin.storage
+  const { data: existing, error: existingErr } = await admin.storage
     .from(ASSETS_BUCKET)
     .list(`${args.companyId}/doorlog/${args.recordingId}`, { limit: 100 });
+  // A failed list is not "not stitched yet" (review 2026-12-14): a re-stitch after the chunks were cleaned up finds
+  // none and fails a recording that exists. Not ok, with the reason; the worker or cron retries.
+  if (existingErr) return { ok: false, reason: `list existing: ${existingErr.message}` };
   if ((existing ?? []).some((o) => o.name === "recording.webm")) {
     return { ok: true, storagePath: finalPath, reason: "already stitched" };
   }
