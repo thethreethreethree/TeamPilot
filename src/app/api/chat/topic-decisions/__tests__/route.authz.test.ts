@@ -93,4 +93,17 @@ describe("POST /api/chat/topic-decisions — participant AND (topic-admin OR com
     expect(status).not.toBe(403);
     expect(status).toBe(409);
   });
+  it("500, not 404, when the topic read fails (review 2026-12-14)", async () => {
+    const client = sb({ id: "u1" }, {});
+    const from = client.from;
+    client.from = (t: string) => {
+      const c = from(t);
+      if (t === "chat_topics") c.maybeSingle = async () => ({ data: null, error: { message: "boom" } });
+      return c;
+    };
+    asMock(createClient).mockResolvedValue(client);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await POST(req())).status).toBe(500);
+    err.mockRestore();
+  });
 });

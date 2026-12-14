@@ -60,7 +60,12 @@ export async function POST(req: NextRequest) {
     .select("id, company_id, status")
     .eq("id", body.topicId)
     .maybeSingle();
-  if (topicErr || !topic) {
+  // A failed read is not a missing topic (review 2026-12-14): it answered 404.
+  if (topicErr) {
+    console.error(`[chat/topic-decisions] read failed: ${topicErr.message}`);
+    return NextResponse.json({ error: "Couldn't load this right now. Try again." }, { status: 500 });
+  }
+  if (!topic) {
     return NextResponse.json({ error: "Topic not found." }, { status: 404 });
   }
   if (topic.status === "closed") {

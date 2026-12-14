@@ -69,7 +69,12 @@ export async function PATCH(
     .select(FIELDS_SELECT)
     .eq("id", id)
     .maybeSingle();
-  if (fetchErr || !row) {
+  // A failed read is not a missing row (review 2026-12-14): it answered 404.
+  if (fetchErr) {
+    console.error(`[chat/topic-decisions/[id]] read failed: ${fetchErr.message}`);
+    return NextResponse.json({ error: "Couldn't load this right now. Try again." }, { status: 500 });
+  }
+  if (!row) {
     return NextResponse.json({ error: "Dialogue not found." }, { status: 404 });
   }
 
