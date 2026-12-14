@@ -52,7 +52,8 @@ export async function GET(req: NextRequest) {
 
   try {
     const result = await sweepDurabilityChecks();
-    return NextResponse.json(result);
+    // A notice that failed to go out fails the run (review 2026-12-14); the check stays unstamped and is retried.
+    return NextResponse.json(result, { status: result.ok ? 200 : 500 });
   } catch (err) {
     console.error("[care/durability-sweep-cron] failed:", err);
     return NextResponse.json(

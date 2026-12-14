@@ -79,6 +79,7 @@ describe("sweepDurabilityChecks — §3.5 due-check sweep", () => {
     expect(res.emittedAttempts).toBe(1);
     // ...and the failure is counted and logged, not silent (review 2026-12-14).
     expect(res.failed).toBe(1);
+    expect(res.ok).toBe(false); // the routes answer 500 on it
     expect(err).toHaveBeenCalledWith(expect.stringContaining("emit failed check=k1"));
   });
 

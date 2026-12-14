@@ -6,7 +6,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
  * 401 on a wrong or absent X-Care-Sweep-Secret header — a public URL that must not be triggerable by
  * anyone. constantTimeEqual is the real primitive; the sweep is mocked so the gate is tested in isolation.
  */
-vi.mock("@/lib/care/durabilitySweep", () => ({ sweepDurabilityChecks: vi.fn(async () => ({ swept: 0 })) }));
+vi.mock("@/lib/care/durabilitySweep", () => ({ sweepDurabilityChecks: vi.fn(async () => ({ ok: true, scanned: 0 })) }));
 
 import { POST } from "../route";
 

@@ -23,7 +23,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 const DUE_SCAN_LIMIT = 500;
 
 export async function sweepDurabilityChecks(): Promise<{
-  ok: true;
+  /** False when any notice failed: the routes answer 500 so the scheduler's log shows it (review 2026-12-14). */
+  ok: boolean;
   scanned: number;
   emittedAttempts: number;
   /** Checks whose notice could not be raised this run (logged); they stay unstamped and are retried next run. */
@@ -50,6 +51,7 @@ export async function sweepDurabilityChecks(): Promise<{
     // scheduled_for ASC guarantees every due check is eventually processed, oldest
     // first. No policy choice — oldest-due-first is the only correct order here.
     .order("scheduled_for", { ascending: true })
+    .order("id", { ascending: true }) // ties broken the same way every run
     .is("checked_at", null)
     // 0529: a check whose notice already went out is done for the sweep. Without this filter the oldest 500 unanswered
     // checks were re-selected on every run forever and newer ones never got their notice.
@@ -84,7 +86,7 @@ export async function sweepDurabilityChecks(): Promise<{
     }
   }
   return {
-    ok: true,
+    ok: failed === 0,
     scanned: checks.length,
     emittedAttempts: emitted,
     failed,

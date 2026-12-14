@@ -3021,6 +3021,24 @@ async function run() {
   // C-SEC-15: a list is in shape (2-60 plain characters each, no repeats ignoring case, at most 100); only the service
   // role reads or writes it (a signed-in user, admin or not, gets nothing and writes nothing); kept as written.
   results.push(
+    await claim(c, "0536: the durability notice takes the check row lock and an already-notified check raises nothing", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000536${n}`;
+      const [C, V, K] = ["c1", "71", "81"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0536')`);
+      await c.query(`insert into support_conversations (id, company_id) values ('${V}','${C}')`);
+      // Notified by an overlapping sweep that committed first: stamped, and that sweep's event is its own.
+      await c.query(`insert into support_durability_checks (id, conversation_id, company_id, scheduled_for, due_notified_at) values ('${K}','${V}','${C}', now() - interval '1 day', now())`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`select emit_care_durability_due_event('${K}')`);
+      const ev = (await c.query(`select count(*)::int n from events where company_id = '${C}' and kind = 'care.conversation.durability_due'`)).rows[0].n;
+      must(ev === 0, `a check already notified raised another notice (${ev})`);
+      const def = (await c.query(`select pg_get_functiondef('emit_care_durability_due_event(uuid)'::regprocedure) d`)).rows[0].d;
+      must(/where id = p_check_id for update/i.test(def), "the notice no longer locks the check row before checking for an existing event");
+    })
+  );
+
+  results.push(
     await claim(c, "0535: kpi_agent_pairs lists each (company, agent) pair once, in the given contexts only", async () => {
       const id = (n) => `fe000000-0000-4000-8000-0000000535${n}`;
       const [C, C2, A, B] = ["c1", "c2", "a1", "b1"].map(id);
