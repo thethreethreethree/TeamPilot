@@ -46,6 +46,8 @@ export function TeamCsvImport({ onDone }: { onDone: () => void | Promise<void> }
       const r = await fetch("/api/team/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ csv: text, apply }) });
       const j = (await r.json().catch(() => ({}))) as { plan?: PlanRow[] | null; errors?: Array<{ line: number; message: string }>; warnings?: string[]; results?: Result[]; error?: string };
       if (j.error) setMsg(j.error);
+      // A failed answer with no message (review 2026-12-14) showed nothing at all, as if the file had no rows.
+      else if (!r.ok) setMsg(`Couldn't process that file (HTTP ${r.status}). Try again.`);
       setErrors(j.errors ?? []);
       setWarnings(j.warnings ?? []);
       setPlan(j.plan ?? null);
