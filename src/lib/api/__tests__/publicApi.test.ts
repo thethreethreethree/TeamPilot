@@ -22,6 +22,7 @@ const st = vi.hoisted(() => ({
   selects: [] as Array<[string, string]>,
   t: {} as Record<string, unknown[]>,
   invisible: new Set<string>(),
+  or: null as unknown,
   viewer: null as unknown,
 }));
 vi.mock("server-only", () => ({}));
@@ -33,6 +34,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       for (const m of ["order", "in", "neq"]) q[m] = () => q;
+      q.or = (f: string) => ((st.or = f), q);
       q.gte = (col: string, v: unknown) => (st.gte.push([table, col, v]), q);
       q.select = (cols: string) => (st.selects.push([table, cols]), q);
       q.eq = (col: string, v: unknown) => (st.eqs.push([table, col, v]), q);
@@ -70,6 +72,7 @@ beforeEach(() => {
   st.selects = [];
   st.t = {};
   st.invisible = new Set();
+  st.or = null;
   st.viewer = null;
 });
 
@@ -240,6 +243,25 @@ describe("public API keys", () => {
     const j = await (await readResource(req("/api/v1/scores"), "scores")).json();
     expect(j.data.map((p: { id: string }) => p.id)).toEqual(["p-ok"]);
     expect(st.viewer).toBe("admin-1");
+  });
+  it("people page by cursor: `next` points past the last row, and ?cursor reads strictly older ones (review 2026-12-14)", async () => {
+    st.key = { ...st.key!, id: "k-cursor-1" };
+    st.people = [
+      { id: "u2", full_name: "B", role: "member", created_at: "2026-12-02T00:00:00+00:00" },
+      { id: "u1", full_name: "A", role: "member", created_at: "2026-12-01T00:00:00+00:00" },
+    ];
+    const j = await (await readResource(req("/api/v1/users?limit=2"), "users")).json();
+    expect(j.next).toBeTruthy();
+    st.key = { ...st.key!, id: "k-cursor-2" };
+    expect((await readResource(req(`/api/v1/users?limit=2&cursor=${j.next}`), "users")).status).toBe(200);
+    expect(st.or).toBe(`created_at.lt."2026-12-01T00:00:00+00:00",and(created_at.eq."2026-12-01T00:00:00+00:00",id.lt.u1)`);
+  });
+  it("a cursor the API didn't give out is a 400, never put into the query", async () => {
+    st.key = { ...st.key!, id: "k-cursor-3" };
+    const evil = Buffer.from(JSON.stringify(["2026-12-01", "x),id.gt.(0"])).toString("base64url");
+    expect((await readResource(req(`/api/v1/users?cursor=${evil}`), "users")).status).toBe(400);
+    expect((await readResource(req("/api/v1/users?cursor=not-base64-json"), "users")).status).toBe(400);
+    expect(st.or).toBeNull();
   });
   it("trusted addresses (E15): a key with a list works only from it; refused requests are recorded", async () => {
     st.key = { id: "k-ip-1", company_id: "co1", created_by: "admin-1", scopes: ["read"], revoked_at: null, allowed_ips: ["203.0.113.0/24"] };

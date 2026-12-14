@@ -7,12 +7,14 @@ export type ApiScope = "read" | "upload" | "flows" | "meetings" | "activities";
 export type ApiEndpoint = { method: "GET" | "POST"; path: string; scope: ApiScope; what: string; params?: string };
 
 const PAGED = "?limit (1–100, default 50), ?page (0–100,000)";
+/** Lists that also take a cursor (review 2026-12-14): `next` in the answer, sent back as ?cursor, never repeats a row. */
+const CURSORED = "?limit (1–100, default 50), ?page (0–100,000), or ?cursor (the previous answer's `next`: reads on without repeating a row while the list grows)";
 
 export const API_REFERENCE: readonly ApiEndpoint[] = [
-  { method: "GET", path: "/api/v1/deals", scope: "read", what: "Deals: name, status, stage, amount, close date, next call, last call, last reply and last meeting logged by other tools, account, rep.", params: PAGED },
-  { method: "GET", path: "/api/v1/accounts", scope: "read", what: "Accounts: name and when added.", params: PAGED },
-  { method: "GET", path: "/api/v1/contacts", scope: "read", what: "Contacts: name, title, account, email, phone.", params: PAGED },
-  { method: "GET", path: "/api/v1/users", scope: "read", what: "People: name, role, status, manager.", params: PAGED },
+  { method: "GET", path: "/api/v1/deals", scope: "read", what: "Deals: name, status, stage, amount, close date, next call, last call, last reply and last meeting logged by other tools, account, rep.", params: CURSORED },
+  { method: "GET", path: "/api/v1/accounts", scope: "read", what: "Accounts: name and when added.", params: CURSORED },
+  { method: "GET", path: "/api/v1/contacts", scope: "read", what: "Contacts: name, title, account, email, phone.", params: CURSORED },
+  { method: "GET", path: "/api/v1/users", scope: "read", what: "People: name, role, status, manager.", params: CURSORED },
   { method: "GET", path: "/api/v1/calls", scope: "read", what: "Phone and video calls, newest first: rep, channel, start, end, outcome. Calls with an active hide are left out; read on while `more` is true.", params: `${PAGED}, ?since, ?until (ISO times on the call's start; until is exclusive), ?repId` },
   { method: "GET", path: "/api/v1/calls/{id}", scope: "read", what: "One call: the list's fields plus length, linked deal and talk numbers from the latest transcript. A hidden or unknown call is 404." },
   { method: "POST", path: "/api/v1/meetings", scope: "meetings", what: "Book a deal's next call: {dealId, date: \"YYYY-MM-DD\", time?: \"HH:MM\" (the rep's local time)} → {ok, nextCall}; date null clears it. The same next call the pipeline shows." },

@@ -19,6 +19,34 @@ import { feedbackTotals, loadCoachingEvents, type CoachingEvent } from "@/lib/co
  */
 export type Resource = "deals" | "accounts" | "contacts" | "calls" | "audit" | "users" | "stats" | "scores" | "todos" | "library" | "flows" | "coaching" | "activities";
 
+/**
+ * A keyset cursor for the newest-first lists (review 2026-12-14): page offsets over a list that grows while a tool reads
+ * it repeat the last row of a page on the next one. `?cursor=` (the previous answer's `next`) reads the rows strictly
+ * older than the last one returned, by (created_at, id) — both fixed when a row is made. `?page` still works.
+ */
+type Keyset = { at: string; id: string };
+const KEY_ID = /^[0-9a-zA-Z-]{1,64}$/;
+const KEY_AT = /^[0-9T:.+\-Z ]{10,40}$/;
+function readCursor(url: URL): Keyset | null | "bad" {
+  const raw = url.searchParams.get("cursor");
+  if (!raw) return null;
+  try {
+    const [at, id] = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as [unknown, unknown];
+    if (typeof at !== "string" || Number.isNaN(Date.parse(at)) || !KEY_AT.test(at) || typeof id !== "string" || !KEY_ID.test(id)) return "bad";
+    return { at, id };
+  } catch {
+    return "bad";
+  }
+}
+const cursorOf = (row: { created_at?: unknown; id?: unknown } | undefined): string | null =>
+  row && typeof row.created_at === "string" && row.id != null ? Buffer.from(JSON.stringify([row.created_at, String(row.id)])).toString("base64url") : null;
+/** Newest-first by (created_at, id), from the cursor when there is one, else by page offset. */
+type Orderable<Q> = { order: (c: string, o: { ascending: boolean }) => Q; or: (f: string) => Q; limit: (n: number) => Q; range: (a: number, b: number) => Q };
+function newestFirst<Q extends Orderable<Q>>(q: Q, ks: Keyset | null, from: number, to: number, limit: number): Q {
+  const ordered = q.order("created_at", { ascending: false }).order("id", { ascending: false });
+  return ks ? ordered.or(`created_at.lt."${ks.at}",and(created_at.eq."${ks.at}",id.lt.${ks.id})`).limit(limit) : ordered.range(from, to);
+}
+
 export async function readResource(req: Request, resource: Resource): Promise<NextResponse> {
   const route = `/api/v1/${resource}`;
   const caller = await authenticateApiKey(req, "read", route);
@@ -30,32 +58,33 @@ export async function readResource(req: Request, resource: Resource): Promise<Ne
     await recordApiUsage(caller, route, status);
     return NextResponse.json(body, { status });
   };
+  const ks = readCursor(url);
+  if (ks === "bad") return done({ error: "That cursor isn't one this API gave out." }, 400);
+  const nextOf = (rows: Array<{ created_at?: unknown; id?: unknown }>) => (rows.length === limit ? cursorOf(rows.at(-1)) : null);
   if (resource === "deals") {
-    const { data, error } = await admin
+    const dq = admin
       .from("remote_prospects_current")
       .select("id, rep_id, name, status, stage_label, amount, close_date, next_call_date, last_call_at, last_reply_at, last_meeting_at, account_id, created_at")
-      .eq("company_id", caller.companyId)
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .range(from, to);
+      .eq("company_id", caller.companyId);
+    const { data, error } = await newestFirst(dq, ks, from, to, limit);
     if (error) return done({ error: "Couldn't read deals." }, 500);
-    return done({ data: (data ?? []).map((d) => ({ id: d.id, name: d.name, status: d.status, stage: d.stage_label, amount: d.amount, closeDate: d.close_date, nextCallDate: d.next_call_date, lastCallAt: d.last_call_at, lastReplyAt: d.last_reply_at, lastMeetingAt: d.last_meeting_at, accountId: d.account_id, repId: d.rep_id, createdAt: d.created_at })), page, limit });
+    return done({ data: (data ?? []).map((d) => ({ id: d.id, name: d.name, status: d.status, stage: d.stage_label, amount: d.amount, closeDate: d.close_date, nextCallDate: d.next_call_date, lastCallAt: d.last_call_at, lastReplyAt: d.last_reply_at, lastMeetingAt: d.last_meeting_at, accountId: d.account_id, repId: d.rep_id, createdAt: d.created_at })), page, limit, next: nextOf(data ?? []) });
   }
   if (resource === "accounts") {
-    const { data, error } = await admin.from("accounts_current").select("id, name, created_at").eq("company_id", caller.companyId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
+    const { data, error } = await newestFirst(admin.from("accounts_current").select("id, name, created_at").eq("company_id", caller.companyId), ks, from, to, limit);
     if (error) return done({ error: "Couldn't read accounts." }, 500);
-    return done({ data: (data ?? []).map((a) => ({ id: a.id, name: a.name, createdAt: a.created_at })), page, limit });
+    return done({ data: (data ?? []).map((a) => ({ id: a.id, name: a.name, createdAt: a.created_at })), page, limit, next: nextOf(data ?? []) });
   }
   if (resource === "contacts") {
-    const { data, error } = await admin.from("contacts_current").select("id, name, title, account_id, email, phone, created_at").eq("company_id", caller.companyId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
+    const { data, error } = await newestFirst(admin.from("contacts_current").select("id, name, title, account_id, email, phone, created_at").eq("company_id", caller.companyId), ks, from, to, limit);
     if (error) return done({ error: "Couldn't read contacts." }, 500);
-    return done({ data: (data ?? []).map((c) => ({ id: c.id, name: c.name, title: c.title, accountId: c.account_id, email: c.email, phone: c.phone, createdAt: c.created_at })), page, limit });
+    return done({ data: (data ?? []).map((c) => ({ id: c.id, name: c.name, title: c.title, accountId: c.account_id, email: c.email, phone: c.phone, createdAt: c.created_at })), page, limit, next: nextOf(data ?? []) });
   }
   if (resource === "users") {
     // The company's people (Engage plan E7; Gong F31.2): who they are in EloState, not how to reach them (no email here).
-    const { data, error } = await admin.from("profiles").select("id, full_name, role, sales_coach_role, status, manager_id, created_at").eq("company_id", caller.companyId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
+    const { data, error } = await newestFirst(admin.from("profiles").select("id, full_name, role, sales_coach_role, status, manager_id, created_at").eq("company_id", caller.companyId), ks, from, to, limit);
     if (error) return done({ error: "Couldn't read people." }, 500);
-    return done({ data: (data ?? []).map((u) => ({ id: u.id, name: u.full_name, role: u.role, salesCoachRole: u.sales_coach_role, status: u.status, managerId: u.manager_id, createdAt: u.created_at })), page, limit });
+    return done({ data: (data ?? []).map((u) => ({ id: u.id, name: u.full_name, role: u.role, salesCoachRole: u.sales_coach_role, status: u.status, managerId: u.manager_id, createdAt: u.created_at })), page, limit, next: nextOf(data ?? []) });
   }
   if (resource === "coaching") {
     // Coaching activity per manager (F31.3, 2026-12-06): over 7 / 30 / 90 days, the same D8 rule and the same function
