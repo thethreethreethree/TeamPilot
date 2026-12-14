@@ -20,6 +20,12 @@ export async function GET() {
   if (!auth?.user) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
-  const series = await getCueRelianceSeries(auth.user.id);
+  let series: Awaited<ReturnType<typeof getCueRelianceSeries>>;
+  try {
+    series = await getCueRelianceSeries(auth.user.id);
+  } catch (e) {
+    console.error(`[sales-session/progress] cue reliance read failed: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't load your cue reliance. Try again." }, { status: 500 });
+  }
   return NextResponse.json({ series, sessions: series.length });
 }

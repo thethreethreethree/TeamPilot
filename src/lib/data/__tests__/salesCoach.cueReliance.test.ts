@@ -91,4 +91,24 @@ describe("getCueRelianceSeries (DB-mock)", () => {
     const series = await getCueRelianceSeries("agent-1", 30);
     expect(series.map((p) => p.cueCount)).toEqual([900, 400]);
   });
+
+  // Review 2026-12-14: a failed read is not "no sessions" and not "zero cues" — a false falling trend.
+  it("throws when the sessions read fails, instead of returning an empty series", async () => {
+    vi.mocked(createClient).mockResolvedValue(
+      makeSupabaseClient({ coaching_sessions: { data: null, error: { message: "timeout" } } }, calls) as never
+    );
+    await expect(getCueRelianceSeries("agent-1")).rejects.toThrow(/cue-reliance sessions/);
+  });
+  it("throws when the cue read fails, instead of drawing every session at zero cues", async () => {
+    vi.mocked(createClient).mockResolvedValue(
+      makeSupabaseClient(
+        {
+          coaching_sessions: { data: [{ id: "s1", started_at: "2026-07-01T00:00:00Z" }] },
+          coaching_cues: { data: null, error: { message: "timeout" } },
+        },
+        calls
+      ) as never
+    );
+    await expect(getCueRelianceSeries("agent-1")).rejects.toThrow();
+  });
 });

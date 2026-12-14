@@ -215,6 +215,8 @@ export default function SalesCoachSessionsPage() {
   // from the filter-driven list so filtering never re-hits these endpoints.
   const [stats, setStats] = useState<Stats | null>(null);
   const [series, setSeries] = useState<ProgressPoint[]>([]);
+  // The cue-reliance read failed (series: null from the route) — said, never "not enough sessions yet".
+  const [seriesFailed, setSeriesFailed] = useState(false);
   const [patternsState, setPatternsState] = useState<{
     stored: WhyPatternSet | null;
     whysAvailable: number;
@@ -236,6 +238,7 @@ export default function SalesCoachSessionsPage() {
         const d = await dRes.json();
         setStats(d.stats ?? null);
         setSeries(d.series ?? []);
+        setSeriesFailed(d.series === null);
       }
       if (pRes && pRes.ok) setPatternsState(await pRes.json());
     })();
@@ -353,7 +356,11 @@ export default function SalesCoachSessionsPage() {
               </span>
             )}
           </div>
-          {trend ? (
+          {seriesFailed ? (
+            <p className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
+              Couldn&apos;t load your cue reliance. Refresh the page to try again.
+            </p>
+          ) : trend ? (
             <p className="text-xs text-secondary leading-relaxed">
               Across your sessions, live cues went from{" "}
               <span className="text-primary font-semibold">{trend.first}</span>{" "}

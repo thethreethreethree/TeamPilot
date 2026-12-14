@@ -1025,17 +1025,10 @@ export async function getCueRelianceSeries(
     .order("started_at", { ascending: false })
     .order("id", { ascending: false })
     .limit(limit);
+  // A failed read THROWS (review 2026-12-14). Returning [] drew "no sessions yet", and a failed cue read drew every
+  // session at 0 cues — a false "training wheels are off" trend. The callers catch it and say it couldn't load.
+  if (eSessions) throw new Error(`Failed to load the cue-reliance sessions: ${eSessions.message}`);
   const sessions = newestFirst ? [...newestFirst].reverse() : newestFirst;
-  if (eSessions) {
-    // §3.4 observability (audit 2026-07-09): this read is swallowed (returns []
-    // below on error, rendering the cue-reliance chart's soft "not enough
-    // sessions" empty state). Kept non-throwing (2 callers), but LOG the real
-    // cause so a failure isn't invisible — matching the cue-row cap log below.
-    // eslint-disable-next-line no-console
-    console.error(
-      `[salesCoach.getCueRelianceSeries] sessions read failed for agent=${agentId} — reliance series renders empty. ${eSessions.message}`
-    );
-  }
   if (!sessions || sessions.length === 0) return [];
 
   // Perf (audit "same class elsewhere", 2026-07-06): was N+1 — a count query per
@@ -1046,19 +1039,12 @@ export async function getCueRelianceSeries(
   // a 5,000-row limit, but max_rows (1000, supabase/config.toml) caps a request whatever its limit, so past 1000 cues the
   // tail was still cut and the "hit the cap" log (length === 5000) could never fire (2026-12-10). Paged now, in id
   // order, until a short page.
-  let cueRows: Array<{ session_id: string }> | null = null;
-  try {
-    cueRows = await fetchAllPagedIn<{ session_id: string }>(
-      sessionIds,
-      (chunk, from, to) => sb.from("coaching_cues").select("id, session_id").in("session_id", chunk).order("id").range(from, to),
-      { label: "cue reliance rows" },
-    );
-  } catch (eCueRows) {
-    // eslint-disable-next-line no-console
-    console.error(
-      `[salesCoach.getCueRelianceSeries] cue rows read failed for agent=${agentId} — reliance counts render as zero. ${eCueRows instanceof Error ? eCueRows.message : String(eCueRows)}`
-    );
-  }
+  // fetchAllPagedIn throws on a read error — left to propagate (see above).
+  const cueRows = await fetchAllPagedIn<{ session_id: string }>(
+    sessionIds,
+    (chunk, from, to) => sb.from("coaching_cues").select("id, session_id").in("session_id", chunk).order("id").range(from, to),
+    { label: "cue reliance rows" },
+  );
   const countBySession = new Map<string, number>();
   for (const r of cueRows ?? []) {
     const sid = r.session_id as string;

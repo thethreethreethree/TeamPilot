@@ -133,7 +133,13 @@ export async function GET() {
   }
 
   // Cue-reliance trend (§3.5 "training wheels come off").
-  const series = await getCueRelianceSeries(agentId);
+  // A failed read is null (said on the page), never an empty or all-zero trend; the stats above still answer.
+  let series: Awaited<ReturnType<typeof getCueRelianceSeries>> | null = null;
+  try {
+    series = await getCueRelianceSeries(agentId);
+  } catch (e) {
+    console.error(`[sales-session/dashboard] cue reliance read failed agent=${agentId}: ${e instanceof Error ? e.message : String(e)}`);
+  }
 
   return NextResponse.json({
     stats: {

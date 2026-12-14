@@ -85,6 +85,8 @@ export default function SalesCoachAnalyticsPage() {
   // Your-own-stats fetch failed. Kept separate from "no sessions yet" so a transient error never renders as
   // Sessions 0 · Reviews 0 · Cues 0 (error-as-no-data / INV22) — mirrors teamDegraded for the team half.
   const [ownError, setOwnError] = useState(false);
+  // The cue-reliance read failed (the route sends series: null) — said, never an empty or all-zero chart.
+  const [seriesFailed, setSeriesFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Standard (spec p3): Analytics is "all about the user" — six per-skill /10
@@ -131,6 +133,7 @@ export default function SalesCoachAnalyticsPage() {
         const d = await ownRes.json();
         setStats(d.stats ?? null);
         setSeries(d.series ?? []);
+        setSeriesFailed(d.series === null);
       } else {
         // Network error or a 5xx — an ERROR, not a rep with zero activity (INV22). The render shows an
         // honest "couldn't load" instead of all-zero cells.
@@ -406,7 +409,11 @@ export default function SalesCoachAnalyticsPage() {
                   Cue reliance over time
                 </h2>
               </div>
-              {series.length === 0 ? (
+              {seriesFailed ? (
+                <p className="text-xs text-amber-700 dark:text-amber-300">
+                  Couldn&apos;t load your cue reliance. Refresh the page to try again.
+                </p>
+              ) : series.length === 0 ? (
                 <p className="text-xs text-muted">
                   No completed sessions yet. This fills in as you finish
                   sessions — each bar is one session, and the goal is the bars

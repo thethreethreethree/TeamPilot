@@ -14,6 +14,7 @@ vi.mock("@/lib/data/salesCoach", () => ({ getCueRelianceSeries: vi.fn(async () =
 
 import { createClient } from "@/lib/supabase/server";
 import { GET } from "../route";
+import { getCueRelianceSeries } from "@/lib/data/salesCoach";
 
 function fakeSb(o: {
   user?: { id: string } | null;
@@ -175,5 +176,18 @@ describe("GET /api/coach/sales-session/dashboard", () => {
     const body = await (await GET()).json();
     expect(Math.max(...cueBatches)).toBeLessThanOrEqual(100);
     expect(body.stats.cuesTotal).toBe(500);
+  });
+
+  // Review 2026-12-14: the cue-reliance read failing is said (series: null), not drawn as an empty or all-zero trend;
+  // the stats still answer.
+  it("a failed cue-reliance read keeps the stats and sends series null", async () => {
+    vi.mocked(getCueRelianceSeries).mockRejectedValueOnce(new Error("Failed to load the cue-reliance sessions: timeout"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mock(fakeSb({ sessions: [{ id: "s1", status: "ended", started_at: new Date().toISOString() }], cuesCount: 2, reviews: [] }));
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.series).toBeNull();
+    expect(body.stats.sessionsTotal).toBe(1);
   });
 });

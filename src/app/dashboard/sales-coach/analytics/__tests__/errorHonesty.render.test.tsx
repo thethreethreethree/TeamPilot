@@ -28,8 +28,8 @@ vi.mock("@/components/experience/ExperienceModeProvider", () => ({
 
 import AnalyticsPage from "../page";
 
-function stubFetch(opts: { dashboardOk?: boolean; skillsOk?: boolean } = {}) {
-  const { dashboardOk = true, skillsOk = true } = opts;
+function stubFetch(opts: { dashboardOk?: boolean; skillsOk?: boolean; series?: unknown } = {}) {
+  const { dashboardOk = true, skillsOk = true, series = [] } = opts;
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() })));
   vi.stubGlobal(
     "fetch",
@@ -42,7 +42,7 @@ function stubFetch(opts: { dashboardOk?: boolean; skillsOk?: boolean } = {}) {
       }
       if (url.includes("/dashboard")) {
         return dashboardOk
-          ? { ok: true, status: 200, json: async () => ({ stats: { sessionsTotal: 42, reviewsGenerated: 5, cuesTotal: 100, recentGrowth: [] }, series: [] }) }
+          ? { ok: true, status: 200, json: async () => ({ stats: { sessionsTotal: 42, reviewsGenerated: 5, cuesTotal: 100, recentGrowth: [] }, series }) }
           : { ok: false, status: 500, json: async () => ({}) };
       }
       if (url.includes("/team-analytics")) return { ok: true, status: 200, json: async () => ({ degraded: false, team: null, series: [] }) };
@@ -80,5 +80,20 @@ describe("Analytics — fetch errors never render as no-data (founder 2026-08-18
     render(<AnalyticsPage />);
     await waitFor(() => expect(screen.getByText(/Couldn't read your recent calls/i)).toBeTruthy());
     expect(screen.queryByText(/Reading your recent calls/i)).toBeNull();
+  });
+});
+
+describe("Analytics — a failed cue-reliance read (review 2026-12-14)", () => {
+  it("series null says it couldn't load, never 'No completed sessions yet'", async () => {
+    stubFetch({ series: null });
+    render(<AnalyticsPage />);
+    await waitFor(() => expect(screen.getByText(/Couldn.t load your cue reliance/)).toBeTruthy());
+    expect(screen.queryByText(/No completed sessions yet/)).toBeNull();
+  });
+  it("an empty series still reads as no sessions yet", async () => {
+    stubFetch({ series: [] });
+    render(<AnalyticsPage />);
+    await waitFor(() => expect(screen.getByText(/No completed sessions yet/)).toBeTruthy());
+    expect(screen.queryByText(/Couldn.t load your cue reliance/)).toBeNull();
   });
 });
