@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient as createServerClient } from "@/lib/supabase/server";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { bandFor } from "../pitchScore/storePitchScore";
 import {
   keyMoments,
@@ -132,11 +132,26 @@ export async function readPitchRecordings(
   const openItems = new Set((patternData ?? []).map((p: { item_id: string }) => p.item_id));
 
   // One read of the missed elements across every listed pitch, rather than one per row.
-  const { data: missed, error: missedError } = await supabase
-    .from("pitch_score_elements")
-    .select("pitch_id, element_id")
-    .in("pitch_id", pitches.map((p) => p.id))
-    .eq("grade", "missed");
+  // Paged (review 2026-12-15): 100 pitches can hold well over the API's 1000 rows of misses in one read, and the
+  // pitches past the cut showed "0 pattern moments", which reads as clean. A failed page is the same `missedError`.
+  let missed: Array<{ pitch_id: string; element_id: string }> | null = null;
+  let missedError: { message: string } | null = null;
+  try {
+    missed = await fetchAllPagedIn<{ pitch_id: string; element_id: string }>(
+      pitches.map((p) => p.id),
+      (chunk, from, to) =>
+        supabase
+          .from("pitch_score_elements")
+          .select("id, pitch_id, element_id")
+          .in("pitch_id", chunk)
+          .eq("grade", "missed")
+          .order("id")
+          .range(from, to),
+      { label: "recordings missed elements" },
+    );
+  } catch (e) {
+    missedError = { message: e instanceof Error ? e.message : String(e) };
+  }
   // A failed read here is not "no pattern moments" (2026-11-23): every row would show 0 and read as clean. Say the list
   // could not load instead (the route's 500).
   if (patternError || missedError) {
