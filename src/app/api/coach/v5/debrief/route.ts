@@ -64,7 +64,7 @@ export async function GET(req: NextRequest) {
 
   // Latest stored debrief authored by THIS user for THIS conversation.
   // RLS scopes events to the company; actor narrows to the user's own.
-  const { data } = await supabase
+  const { data, error: readErr } = await supabase
     .from("events")
     .select("payload")
     .eq("actor", auth.user.id)
@@ -74,6 +74,11 @@ export async function GET(req: NextRequest) {
     .limit(1)
     .maybeSingle();
 
+  // A failed read is not "nothing stored yet" (review 2026-12-14): debrief:null offers a paid regenerate.
+  if (readErr) {
+    console.error(`[debrief] stored debrief read failed: ${readErr.message}`);
+    return NextResponse.json({ error: "Couldn't load this right now. Try again." }, { status: 500 });
+  }
   if (!data?.payload) {
     return NextResponse.json({ debrief: null });
   }

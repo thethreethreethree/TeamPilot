@@ -209,13 +209,15 @@ export async function storeTeamBrief(companyId: string, result: TeamBriefResult,
 // The most recent cached brief for a company (the pre-generated one). null if none yet.
 export async function getLatestTeamBrief(companyId: string): Promise<CachedTeamBrief | null> {
   const admin = createAdminClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from("events")
     .select("payload, created_at")
     .eq("kind", TEAM_BRIEF_EVENT_KIND)
     .eq("company_id", companyId)
     .order("created_at", { ascending: false })
     .limit(1);
+  // A failed read is not "no brief yet" (review 2026-12-14): thrown, so callers say it failed.
+  if (error) throw new Error(`[teamTrainingBrief] cached brief read failed: ${error.message}`);
   const row = (data ?? [])[0] as { payload: unknown; created_at: unknown } | undefined;
   if (!row) return null;
   const p = (row.payload ?? {}) as Record<string, unknown>;

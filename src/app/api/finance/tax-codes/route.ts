@@ -11,7 +11,13 @@ export async function GET() {
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  const { data } = await sb.from("fin_tax_codes").select("id, code, name, jurisdiction, rate_pct, kind, direction, is_active").order("code");
+  const { data, error } = await sb.from("fin_tax_codes").select("id, code, name, jurisdiction, rate_pct, kind, direction, is_active").order("code");
+  // A failed read is not "no tax codes" (review 2026-12-14): an empty picker enters a bill untaxed, and the setup page
+  // invites a duplicate code.
+  if (error) {
+    console.error(`[finance/tax-codes] read failed user=${auth.user.id}: ${error.message}`);
+    return NextResponse.json({ error: "Could not load tax codes." }, { status: 500 });
+  }
   return NextResponse.json({ taxCodes: data ?? [] });
 }
 

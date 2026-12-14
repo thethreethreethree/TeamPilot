@@ -28,23 +28,27 @@ export async function recordSessionFailure(args: {
     const admin = createAdminClient();
     let context = args.context;
     if (context === undefined) {
-      const { data } = await admin
+      const { data, error: ctxErr } = await admin
         .from("coaching_sessions")
         .select("context")
         .eq("id", args.sessionId)
         .eq("company_id", args.companyId)
         .maybeSingle();
+      // Thrown into the catch below (logged), not read as "not a remote call" and skipped (review 2026-12-14).
+      if (ctxErr) throw new Error(`context read failed: ${ctxErr.message}`);
       context = (data?.context as string | null) ?? null;
     }
     if (!isRemoteContext(context)) return;
 
-    const { data: existing } = await admin
+    const { data: existing, error: existErr } = await admin
       .from("session_failures")
       .select("id")
       .eq("session_id", args.sessionId)
       .eq("company_id", args.companyId)
       .eq("reason_code", args.reason)
       .limit(1);
+    // A failed read would record the same reason twice; logged instead (review 2026-12-14).
+    if (existErr) throw new Error(`existing reason read failed: ${existErr.message}`);
     if ((existing?.length ?? 0) > 0) return;
 
     const { error } = await admin.from("session_failures").insert({

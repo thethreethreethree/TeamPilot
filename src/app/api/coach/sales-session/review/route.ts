@@ -179,7 +179,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const { data } = await supabase
+  const { data, error: readErr } = await supabase
     .from("events")
     .select("payload")
     .eq("kind", "coach.sales_review_generated")
@@ -188,6 +188,11 @@ export async function GET(req: NextRequest) {
     .limit(1)
     .maybeSingle();
 
+  // A failed read is not "nothing stored yet" (review 2026-12-14): review:null offers a paid regenerate.
+  if (readErr) {
+    console.error(`[sales-review] stored review read failed: ${readErr.message}`);
+    return NextResponse.json({ error: "Couldn't load this right now. Try again." }, { status: 500 });
+  }
   if (!data?.payload) {
     return NextResponse.json({ review: null });
   }

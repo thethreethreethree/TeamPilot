@@ -383,13 +383,16 @@ export async function getTodaysMetrics(
  *  NOTE: this is only the CANDIDATE list; `claimPitchForProcessing` below is the atomic per-pitch gate. */
 export async function claimPitchesToProcess(limit = 10) {
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data, error } = await sb
     .from("pitches")
     .select("id, company_id, rep_id, audio_path, status, attempts, created_at")
     .in("status", ["uploading", "recorded", "transcribing", "analyzing"])
     .lte("run_after", new Date().toISOString())
     .order("run_after", { ascending: true })
     .limit(limit);
+  // A failed read is not an empty queue (review 2026-12-14): the cron then ran the paid old-pitch backfill ahead of
+  // new pitches still waiting. Thrown, so that minute's run answers 500.
+  if (error) throw new Error(`[doorlog] pitch queue read failed: ${error.message}`);
   return data ?? [];
 }
 
@@ -416,13 +419,15 @@ export async function claimPitchForProcessing(
   // and increments. A win means the row was still due (run_after <= now) at lease time, so `currentAttempts`
   // (read moments earlier in the candidate sweep) is the row's live value and `currentAttempts + 1` is correct.
   const nextAttempts = currentAttempts + 1;
-  const { data } = await sb
+  const { data, error: leaseErr } = await sb
     .from("pitches")
     .update({ run_after: new Date(Date.now() + leaseMs).toISOString(), attempts: nextAttempts })
     .eq("id", pitchId)
     .lte("run_after", new Date().toISOString())
     .in("status", ["uploading", "recorded", "transcribing", "analyzing"])
     .select("attempts");
+  // A failed lease write is a lost claim (safe: the pitch stays due), but logged, never silent (review 2026-12-14).
+  if (leaseErr) console.error(`[doorlog] pitch lease write failed pitch=${pitchId}: ${leaseErr.message}`);
   const won = (data?.length ?? 0) > 0;
   return { won, attempts: won ? ((data![0]!.attempts as number) ?? nextAttempts) : currentAttempts };
 }

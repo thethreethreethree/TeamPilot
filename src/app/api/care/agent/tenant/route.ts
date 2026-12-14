@@ -49,11 +49,17 @@ export async function GET() {
       { company_id: ctx.companyId },
       { onConflict: "company_id", ignoreDuplicates: true }
     );
-  const { data } = await admin
+  const { data, error: cfgErr } = await admin
     .from("care_tenant_config")
     .select("*")
     .eq("company_id", ctx.companyId)
     .single();
+  // A failed read is not an empty config (review 2026-12-14): the settings form would show defaults, and a save from
+  // it would write them over the real settings.
+  if (cfgErr) {
+    console.error(`[care/agent/tenant] config read failed company=${ctx.companyId}: ${cfgErr.message}`);
+    return NextResponse.json({ error: "Couldn't load your settings right now." }, { status: 500 });
+  }
   // Derive the full inbound email address from the tenant's
   // local part + the deployment-level host domain. The host
   // domain isn't a tenant-config column because it's the same

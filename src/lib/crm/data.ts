@@ -30,6 +30,18 @@ import type {
 
 // ─── Account fetchers ────────────────────────────────────────
 
+
+/**
+ * Every read and write here goes through this (review 2026-12-14): Supabase returns a failure instead of throwing, and
+ * these functions turned it into an empty list, a missing account or a quiet null, so a fault read as "no customers".
+ * Thrown, so the admin route answers 500.
+ */
+function must<T extends { error: { message: string; code?: string } | null }>(r: T, what: string): T {
+  // PGRST116 is `.single()` matching no row: "not found", which callers already answer as such (data stays null).
+  if (r.error && r.error.code !== "PGRST116") throw new Error(`[crm] ${what} failed: ${r.error.message}`);
+  return r;
+}
+
 export async function listAccounts(args?: {
   search?: string;
   lifecycleStage?: CrmLifecycleStage;
@@ -60,7 +72,7 @@ export async function listAccounts(args?: {
       `company_name.ilike.${term},primary_contact_email.ilike.${term}`
     );
   }
-  const { data } = await query;
+  const { data } = must(await query, "account search");
   return (data ?? []).map(mapAccountSummary);
 }
 
@@ -68,11 +80,11 @@ export async function fetchAccount(
   accountId: string
 ): Promise<CrmAccount | null> {
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data } = must(await sb
     .from("crm_accounts")
     .select("*")
     .eq("id", accountId)
-    .maybeSingle();
+    .maybeSingle(), "crm_accounts read");
   if (!data) return null;
   return mapAccount(data);
 }
@@ -81,11 +93,11 @@ export async function fetchAccountByCompanyId(
   companyId: string
 ): Promise<CrmAccount | null> {
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data } = must(await sb
     .from("crm_accounts")
     .select("*")
     .eq("company_id", companyId)
-    .maybeSingle();
+    .maybeSingle(), "crm_accounts read");
   if (!data) return null;
   return mapAccount(data);
 }
@@ -124,12 +136,12 @@ export async function updateAccount(
   if (patch.billingStatus !== undefined) row.billing_status = patch.billingStatus;
   if (patch.sourceNote !== undefined) row.source_note = patch.sourceNote;
   if (patch.isTestAccount !== undefined) row.is_test_account = patch.isTestAccount;
-  const { data } = await sb
+  const { data } = must(await sb
     .from("crm_accounts")
     .update(row)
     .eq("id", accountId)
     .select("*")
-    .single();
+    .single(), "crm_accounts write");
   if (!data) return null;
   return mapAccount(data);
 }
@@ -138,12 +150,12 @@ export async function updateAccount(
 
 export async function listContacts(accountId: string): Promise<CrmContact[]> {
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data } = must(await sb
     .from("crm_contacts")
     .select("*")
     .eq("account_id", accountId)
     .order("is_primary", { ascending: false })
-    .order("created_at", { ascending: true });
+    .order("created_at", { ascending: true }), "crm_contacts read");
   return (data ?? []).map(mapContact);
 }
 
@@ -166,7 +178,7 @@ export async function addContact(args: {
       .eq("account_id", args.accountId)
       .eq("is_primary", true);
   }
-  const { data } = await sb
+  const { data } = must(await sb
     .from("crm_contacts")
     .insert({
       account_id: args.accountId,
@@ -178,7 +190,7 @@ export async function addContact(args: {
       notes: args.notes ?? null,
     })
     .select("*")
-    .single();
+    .single(), "crm_contacts write");
   if (!data) return null;
   return mapContact(data);
 }
@@ -195,13 +207,13 @@ export async function fetchActiveSubscription(
   accountId: string
 ): Promise<CrmSubscription | null> {
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data } = must(await sb
     .from("crm_subscriptions")
     .select("*")
     .eq("account_id", accountId)
     .order("created_at", { ascending: false })
     .limit(1)
-    .maybeSingle();
+    .maybeSingle(), "crm_subscriptions read");
   if (!data) return null;
   return mapSubscription(data);
 }
@@ -210,11 +222,11 @@ export async function listSubscriptions(
   accountId: string
 ): Promise<CrmSubscription[]> {
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data } = must(await sb
     .from("crm_subscriptions")
     .select("*")
     .eq("account_id", accountId)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false }), "crm_subscriptions read");
   return (data ?? []).map(mapSubscription);
 }
 
@@ -239,12 +251,12 @@ export async function updateSubscription(
   if (patch.seatCount !== undefined) row.seat_count = patch.seatCount;
   if (patch.monthlyRecurringRevenueCents !== undefined)
     row.monthly_recurring_revenue_cents = patch.monthlyRecurringRevenueCents;
-  const { data } = await sb
+  const { data } = must(await sb
     .from("crm_subscriptions")
     .update(row)
     .eq("id", subscriptionId)
     .select("*")
-    .single();
+    .single(), "crm_subscriptions write");
   if (!data) return null;
   return mapSubscription(data);
 }
@@ -292,11 +304,11 @@ export async function activateAccountGuidance(accountId: string): Promise<boolea
 
 export async function listInvoices(accountId: string): Promise<CrmInvoice[]> {
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data } = must(await sb
     .from("crm_invoices")
     .select("*")
     .eq("account_id", accountId)
-    .order("issued_at", { ascending: false });
+    .order("issued_at", { ascending: false }), "crm_invoices read");
   return (data ?? []).map(mapInvoice);
 }
 
@@ -312,14 +324,14 @@ export async function generateInvoiceStub(args: {
   // global; collisions are caught by the unique constraint.
   const stamp = new Date(args.periodStart);
   const yymm = `${stamp.getUTCFullYear()}${String(stamp.getUTCMonth() + 1).padStart(2, "0")}`;
-  const { count } = await sb
+  const { count } = must(await sb
     .from("crm_invoices")
     .select("id", { count: "exact", head: true })
-    .like("invoice_number", `INV-${yymm}-%`);
+    .like("invoice_number", `INV-${yymm}-%`), "crm_invoices read");
   const seq = String((count ?? 0) + 1).padStart(4, "0");
   const invoiceNumber = `INV-${yymm}-${seq}`;
 
-  const { data } = await sb
+  const { data } = must(await sb
     .from("crm_invoices")
     .insert({
       account_id: args.accountId,
@@ -331,7 +343,7 @@ export async function generateInvoiceStub(args: {
       period_end: args.periodEnd,
     })
     .select("*")
-    .single();
+    .single(), "crm_invoices write");
   if (!data) return null;
   return mapInvoice(data);
 }
@@ -343,12 +355,12 @@ export async function listActivity(
   limit = 50
 ): Promise<CrmActivityEvent[]> {
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data } = must(await sb
     .from("crm_activity_events")
     .select("*")
     .eq("account_id", accountId)
     .order("created_at", { ascending: false })
-    .limit(limit);
+    .limit(limit), "crm_activity_events read");
   return (data ?? []).map(mapActivity);
 }
 
@@ -356,12 +368,12 @@ export async function listActivity(
 
 export async function listNotes(accountId: string): Promise<CrmNote[]> {
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data } = must(await sb
     .from("crm_notes")
     .select("*")
     .eq("account_id", accountId)
     .order("pinned", { ascending: false })
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false }), "crm_notes read");
   return (data ?? []).map(mapNote);
 }
 
@@ -372,7 +384,7 @@ export async function addNote(args: {
   pinned?: boolean;
 }): Promise<CrmNote | null> {
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data } = must(await sb
     .from("crm_notes")
     .insert({
       account_id: args.accountId,
@@ -381,7 +393,7 @@ export async function addNote(args: {
       pinned: args.pinned ?? false,
     })
     .select("*")
-    .single();
+    .single(), "crm_notes write");
   if (!data) return null;
   return mapNote(data);
 }

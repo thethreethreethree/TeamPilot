@@ -160,12 +160,14 @@ export async function rollupDueReps(todayIso: string, limit = 20): Promise<numbe
   const sb = createAdminClient();
   // Candidate reps: any complete pitch in the last day (bounded), tracking each rep's LATEST completion.
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const { data } = await sb
+  const { data, error: candErr } = await sb
     .from("pitches")
     .select("rep_id, company_id, updated_at")
     .eq("status", "complete")
     .gte("updated_at", since)
     .limit(500);
+  // A failed read is not "nobody is due" (review 2026-12-14): thrown, so the cron's run says it failed.
+  if (candErr) throw new Error(`[rollupWorker] candidate read failed: ${candErr.message}`);
   const candidates = new Map<string, { companyId: string; latestPitch: string }>();
   for (const r of data ?? []) {
     const repId = r.rep_id as string;

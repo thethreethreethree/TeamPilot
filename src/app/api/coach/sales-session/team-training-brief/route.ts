@@ -49,8 +49,14 @@ export async function GET() {
   if (!ctx.ok) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   if (!ctx.companyId) return NextResponse.json({ error: "No company context." }, { status: 403 });
   if (!ctx.isManager) return NextResponse.json({ error: "The team training brief is for managers." }, { status: 403 });
-  const cached = await getLatestTeamBrief(ctx.companyId).catch(() => null);
-  return NextResponse.json({ cached });
+  // A failed read is a failure, not "no brief yet" (review 2026-12-14): that offered a paid regenerate.
+  try {
+    const cached = await getLatestTeamBrief(ctx.companyId);
+    return NextResponse.json({ cached });
+  } catch (e) {
+    console.error(`[coach/team-training-brief] cached read failed: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't load the brief right now. Try again." }, { status: 500 });
+  }
 }
 
 export async function POST(req: NextRequest) {

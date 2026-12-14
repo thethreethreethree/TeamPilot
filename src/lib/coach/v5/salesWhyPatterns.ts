@@ -276,13 +276,15 @@ export async function readStoredWhyPatterns(
   agentId: string
 ): Promise<WhyPatterns | null> {
   const admin = createAdminClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from("events")
     .select("payload")
     .eq("kind", PATTERNS_KIND)
     .eq("subject", `sales_agent:${agentId}`)
     .order("created_at", { ascending: false })
     .limit(1);
+  // A failed read is not "no patterns yet" (review 2026-12-14): that offered a paid regenerate.
+  if (error) throw new Error(`[salesWhyPatterns] stored patterns read failed: ${error.message}`);
   const row = (data ?? [])[0];
   if (!row) return null;
   // Validate the stored shape before trusting it (audit 2026-07-09): a shape-drifted

@@ -87,7 +87,7 @@ export async function listCompanySessions(
 ): Promise<MonitoredSession[]> {
   if (!(await isCompanyMonitorable(companyId))) return [];
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data, error: listErr } = await sb
     .from("coaching_sessions")
     .select(
       "id, agent_id, client_label, context, status, started_at, ended_at, outcome"
@@ -95,6 +95,8 @@ export async function listCompanySessions(
     .eq("company_id", companyId)
     .order("started_at", { ascending: false })
     .limit(limit);
+  // A failed read is not "no calls" (review 2026-12-14).
+  if (listErr) throw new Error(`[vendorMonitoring] session list read failed: ${listErr.message}`);
   // 0337: vendor staff never see a call a company phrase hid (they are neither its rep nor the company's admin). A
   // failed hide check fails safe — nothing listed — like an unmonitorable company.
   let hidden: Set<string>;

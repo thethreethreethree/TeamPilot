@@ -115,7 +115,7 @@ export async function GET(req: NextRequest) {
   // Read side of sales-only (2026-10-13): 6 sales reviews were stored on meetings and huddles before the write
   // guard. They stay in the log (append-only) but are not served: a meeting answers as if nothing is stored.
   if (!isSalesCall(session.sessionKind)) return NextResponse.json({ dissect: null });
-  const { data } = await supabase
+  const { data, error: readErr } = await supabase
     .from("events")
     .select("payload")
     .eq("kind", "coach.dissect_generated")
@@ -124,6 +124,11 @@ export async function GET(req: NextRequest) {
     .limit(1)
     .maybeSingle();
 
+  // A failed read is not "nothing stored yet" (review 2026-12-14): dissect:null offers a paid regenerate.
+  if (readErr) {
+    console.error(`[sales-dissect] stored dissect read failed: ${readErr.message}`);
+    return NextResponse.json({ error: "Couldn't load this right now. Try again." }, { status: 500 });
+  }
   if (!data?.payload) {
     return NextResponse.json({ dissect: null });
   }
