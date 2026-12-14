@@ -210,7 +210,7 @@ function RedeemInner() {
               <form onSubmit={createAccount} className="space-y-3">
                 <div>
                   <label className="text-xs text-secondary mb-1 block">Company name</label>
-                  <input
+                  <input aria-label="Company name"
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
                     required
@@ -221,7 +221,7 @@ function RedeemInner() {
                 </div>
                 <div>
                   <label className="text-xs text-secondary mb-1 block">Work email</label>
-                  <input
+                  <input aria-label="Work email"
                     type="email"
                     autoComplete="email"
                     inputMode="email"

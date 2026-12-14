@@ -170,7 +170,7 @@ export default function CareAiSettingsPage() {
                     <label className="block text-[10px] uppercase tracking-widest text-muted mb-1">
                       Agent name
                     </label>
-                    <input
+                    <input aria-label="Agent name"
                       type="text"
                       value={draft.ai_name}
                       onChange={(e) =>
@@ -275,7 +275,7 @@ Always hand off to a human for:
                       <label className="block text-[10px] uppercase tracking-widest text-muted mb-1">
                         Tone
                       </label>
-                      <select
+                      <select aria-label="Tone"
                         value={draft.ai_tone}
                         onChange={(e) =>
                           setDraft({ ...draft, ai_tone: e.target.value as AiDraft["ai_tone"] })
@@ -302,7 +302,7 @@ Always hand off to a human for:
                       <label className="block text-[10px] uppercase tracking-widest text-muted mb-1">
                         Response length
                       </label>
-                      <select
+                      <select aria-label="Response length"
                         value={draft.ai_response_length}
                         onChange={(e) =>
                           setDraft({

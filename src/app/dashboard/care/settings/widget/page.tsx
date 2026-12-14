@@ -518,7 +518,7 @@ export default function CareWidgetSettingsPage() {
                 <label className="block text-[10px] uppercase tracking-widest text-muted mb-1">
                   Position
                 </label>
-                <select
+                <select aria-label="Position"
                   value={draft.widget_position}
                   onChange={(e) =>
                     setDraft({
@@ -672,7 +672,7 @@ export default function CareWidgetSettingsPage() {
             <label className="block text-[10px] uppercase tracking-widest text-muted mb-1">
               Business type
             </label>
-            <select
+            <select aria-label="Business type"
               value={draft.business_type ?? "general"}
               onChange={(e) =>
                 setDraft({
@@ -711,7 +711,7 @@ export default function CareWidgetSettingsPage() {
             <label className="block text-[10px] uppercase tracking-widest text-muted mb-1">
               Voice
             </label>
-            <select
+            <select aria-label="Voice"
               value={draft.voice_id ?? ""}
               onChange={(e) =>
                 setDraft({ ...draft, voice_id: e.target.value || null })

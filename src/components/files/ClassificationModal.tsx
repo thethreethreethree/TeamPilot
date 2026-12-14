@@ -404,7 +404,7 @@ export function ClassificationModal({
           <label className="text-[10px] uppercase tracking-widest text-muted font-bold mb-1 block">
             Short description
           </label>
-          <textarea
+          <textarea aria-label="Short description"
             value={description}
             onChange={(e) => setDescription(e.target.value.slice(0, 500))}
             rows={3}
@@ -583,7 +583,7 @@ export function ClassificationModal({
           <label className="text-[10px] uppercase tracking-widest text-muted font-bold mb-1 block">
             Who can see this file?
           </label>
-          <select
+          <select aria-label="Who can see this file?"
             value={accessRole}
             onChange={(e) =>
               setAccessRole(e.target.value as ClassificationDraft["accessRole"])

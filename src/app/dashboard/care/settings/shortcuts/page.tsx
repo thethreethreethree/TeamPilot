@@ -101,7 +101,7 @@ export default function CareShortcutsPage() {
                 <label className="block text-[10px] uppercase tracking-widest text-muted mb-1">
                   Shortcut
                 </label>
-                <input
+                <input aria-label="Shortcut"
                   type="text"
                   autoComplete="off"
                   value={draft.shortcut}
@@ -129,7 +129,7 @@ export default function CareShortcutsPage() {
                 <label className="block text-[10px] uppercase tracking-widest text-muted mb-1">
                   Title
                 </label>
-                <input
+                <input aria-label="Title"
                   type="text"
                   value={draft.title}
                   onChange={(e) => setDraft({ ...draft, title: e.target.value })}
@@ -152,7 +152,7 @@ export default function CareShortcutsPage() {
               <label className="block text-[10px] uppercase tracking-widest text-muted mb-1">
                 Body
               </label>
-              <textarea
+              <textarea aria-label="Body"
                 value={draft.body}
                 onChange={(e) => setDraft({ ...draft, body: e.target.value })}
                 rows={4}

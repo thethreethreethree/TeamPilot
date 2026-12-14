@@ -165,7 +165,7 @@ export function AvatarCustomizationPanel() {
           <label className="block text-xs font-medium text-secondary">
             Initials (1–3 characters)
           </label>
-          <input
+          <input aria-label="Initials (1–3 characters)"
             type="text"
             value={initials}
             onChange={(e) => setInitials(e.target.value.slice(0, 3))}

@@ -311,7 +311,7 @@ function RoutingControls({
           <label className="block text-[10px] uppercase tracking-widest text-muted mb-1">
             Max concurrent
           </label>
-          <input
+          <input aria-label="Max concurrent"
             type="number"
             inputMode="numeric"
             min={0}

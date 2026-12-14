@@ -144,7 +144,7 @@ export default function RecurringPage() {
           </div>
           <div className="flex items-center gap-2 mt-2">
             <label className="text-xs text-muted">Next date</label>
-            <input type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Next date" type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <button onClick={create} disabled={busy} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
               <Plus className="w-4 h-4" /> Create
             </button>

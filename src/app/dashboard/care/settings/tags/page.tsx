@@ -98,7 +98,7 @@ export default function CareTagsPage() {
                 <label className="block text-[10px] uppercase tracking-widest text-muted mb-1">
                   Name
                 </label>
-                <input
+                <input aria-label="Name"
                   type="text"
                   autoComplete="off"
                   value={newName}

@@ -126,7 +126,7 @@ export function ResolutionCaptureModal({
             <label className="block text-[10px] uppercase tracking-widest text-muted mb-1.5">
               What was the actual issue?
             </label>
-            <textarea
+            <textarea aria-label="What was the actual issue?"
               value={issueSummary}
               onChange={(e) => setIssueSummary(e.target.value)}
               rows={2}
@@ -148,7 +148,7 @@ export function ResolutionCaptureModal({
             <label className="block text-[10px] uppercase tracking-widest text-muted mb-1.5">
               What worked?
             </label>
-            <textarea
+            <textarea aria-label="What worked?"
               value={whatWorked}
               onChange={(e) => setWhatWorked(e.target.value)}
               rows={3}

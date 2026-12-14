@@ -91,7 +91,7 @@ export function QuotaTargetPanel() {
               <label className="block text-[10px] uppercase tracking-widest text-muted mb-1">
                 Deals / month
               </label>
-              <input
+              <input aria-label="Deals / month"
                 type="number"
                 min="1"
                 step="1"

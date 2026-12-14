@@ -854,7 +854,7 @@ export default function AfterPitchPage() {
                       <label className="block text-[10px] uppercase tracking-widest text-muted mb-1">
                         Deal value (optional)
                       </label>
-                      <input
+                      <input aria-label="Deal value (optional)"
                         type="number"
                         min="0"
                         step="any"

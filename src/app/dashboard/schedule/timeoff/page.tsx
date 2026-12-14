@@ -137,22 +137,29 @@ export default function TimeOffReviewPage() {
 
       <div className="glass-card p-4 mb-4 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <select value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); clearEval(); }}
+          <select aria-label="Staff member" value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); clearEval(); }}
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary">
             <option value="">Select staff…</option>
             {roster.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
           </select>
-          <select value={type} onChange={(e) => { setType(e.target.value); clearEval(); }}
+          <select aria-label="Type of time off" value={type} onChange={(e) => { setType(e.target.value); clearEval(); }}
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary">
             <option value="vacation">Vacation</option>
             <option value="sick">Sick</option>
             <option value="personal">Personal</option>
             <option value="day_off">Day off</option>
           </select>
-          <input type="date" value={start} onChange={(e) => { setStart(e.target.value); clearEval(); }}
-            className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary" />
-          <input type="date" value={end} onChange={(e) => { setEnd(e.target.value); clearEval(); }}
-            className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary" />
+          {/* Labelled (review 2026-12-14): two bare date boxes gave no sign which was the first day and which the last. */}
+          <label className="flex flex-col gap-1 text-[11px] text-muted">
+            First day off
+            <input type="date" value={start} onChange={(e) => { setStart(e.target.value); clearEval(); }}
+              className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary" />
+          </label>
+          <label className="flex flex-col gap-1 text-[11px] text-muted">
+            Last day off
+            <input type="date" value={end} onChange={(e) => { setEnd(e.target.value); clearEval(); }}
+              className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary" />
+          </label>
         </div>
         <button type="button" onClick={evaluate} disabled={!canEval}
           className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">

@@ -86,10 +86,10 @@ export function AvailabilityEditor({ employeeId, initial, onSaved }: {
               <input type="checkbox" checked={r.on} onChange={(e) => setRow(i, { on: e.target.checked })} className="accent-brand" />
               {DAYS[i]}
             </label>
-            <input type="time" value={r.from} disabled={!r.on} onChange={(e) => setRow(i, { from: e.target.value })}
+            <input type="time" aria-label={`${DAYS[i]} available from`} value={r.from} disabled={!r.on} onChange={(e) => setRow(i, { from: e.target.value })}
               className="rounded bg-surface border border-white/10 px-2 py-1 text-primary disabled:opacity-40" />
             <span className="text-muted">to</span>
-            <input type="time" value={r.to} disabled={!r.on} onChange={(e) => setRow(i, { to: e.target.value })}
+            <input type="time" aria-label={`${DAYS[i]} available until`} value={r.to} disabled={!r.on} onChange={(e) => setRow(i, { to: e.target.value })}
               className="rounded bg-surface border border-white/10 px-2 py-1 text-primary disabled:opacity-40" />
           </div>
         ))}
@@ -98,7 +98,7 @@ export function AvailabilityEditor({ employeeId, initial, onSaved }: {
       <div className="mb-4">
         <div className="text-[11px] font-semibold text-secondary mb-1.5">Specific days off</div>
         <div className="flex items-center gap-2 mb-2">
-          <input type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)}
+          <input type="date" aria-label="Day off to add" value={newDate} onChange={(e) => setNewDate(e.target.value)}
             className="rounded-lg bg-surface border border-white/10 px-3 py-1.5 text-xs text-primary" />
           <button type="button" onClick={addDate} disabled={!newDate}
             className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-surface border border-white/10 text-secondary disabled:opacity-40">

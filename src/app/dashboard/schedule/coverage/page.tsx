@@ -114,7 +114,7 @@ export default function CoveragePage() {
       <form onSubmit={submit} className="glass-card p-4 mb-6 space-y-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-secondary"><Plus className="w-4 h-4" aria-hidden /> Add a requirement</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <select value={form.appliesTo} onChange={(e) => setForm((f) => ({ ...f, appliesTo: e.target.value as Form["appliesTo"] }))}
+          <select aria-label="Applies to" value={form.appliesTo} onChange={(e) => setForm((f) => ({ ...f, appliesTo: e.target.value as Form["appliesTo"] }))}
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary">
             <option value="day">Every day</option>
             <option value="shift">Per shift</option>

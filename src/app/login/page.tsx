@@ -195,7 +195,7 @@ function LoginPage() {
             >
             <div>
               <label className="block text-xs font-medium text-secondary mb-1.5">Email</label>
-              <input
+              <input aria-label="Email"
                 type="email"
                 autoComplete="email"
                 inputMode="email"

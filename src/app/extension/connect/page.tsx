@@ -212,7 +212,7 @@ export default function ExtensionConnectPage() {
         {panel === "care-token" && (
           <div className="glass-card p-6">
             <label className="text-[10px] uppercase tracking-widest text-muted font-semibold">Your session token</label>
-            <textarea
+            <textarea aria-label="Your session token"
               readOnly
               value={token ?? ""}
               onFocus={(e) => e.currentTarget.select()}

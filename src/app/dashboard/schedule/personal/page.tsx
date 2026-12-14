@@ -76,7 +76,7 @@ function PersonalInner() {
         <p className="text-xs text-muted mb-4">Pick a staff member to see and print just their shifts. No account needed.</p>
 
         <div className="flex items-center gap-2 mb-5">
-          <select value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}
+          <select aria-label="Staff member" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary">
             <option value="">Select staff…</option>
             {roster.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
