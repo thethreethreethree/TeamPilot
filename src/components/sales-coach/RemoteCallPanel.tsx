@@ -136,6 +136,22 @@ export function RemoteCallPanel({
   const playedFrom = useRef<number | null>(null);
   const trimRangesRef = useRef<Array<{ start_ms: number; end_ms: number }>>([]);
   const lastAt = useRef(0);
+  // The recording is signed for an hour. A rep who paused a long call and came back later pressed play or seeked on a
+  // dead link and nothing happened (2026-12-15). A failure reads the stats again for a fresh link, at most once per two
+  // minutes, and picks up where the rep was; otherwise it says so. The transcript is unaffected either way.
+  const audioRefreshedAt = useRef(0);
+  const resumeAt = useRef<number | null>(null);
+  const [audioFailed, setAudioFailed] = useState(false);
+  const onAudioError = (el: HTMLAudioElement) => {
+    const now = Date.now();
+    if (now - audioRefreshedAt.current < 120_000) {
+      setAudioFailed(true);
+      return;
+    }
+    audioRefreshedAt.current = now;
+    resumeAt.current = el.currentTime || lastAt.current || null;
+    setStatsRead((n) => n + 1);
+  };
 
   const flushListen = useCallback(
     (endSeconds: number) => {
@@ -211,8 +227,12 @@ export function RemoteCallPanel({
       .then(async (r) => (r.ok ? ((await r.json()) as Wire) : null))
       .then((w) => {
         if (live && w) setWire(w);
+        // A re-read for a fresh recording link that came back empty: say so rather than leave a dead player.
+        else if (live && resumeAt.current !== null) setAudioFailed(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (live && resumeAt.current !== null) setAudioFailed(true);
+      });
     return () => {
       live = false;
     };
@@ -455,7 +475,15 @@ export function RemoteCallPanel({
               if (!e.currentTarget.paused) playedFrom.current = e.currentTarget.currentTime;
             }}
             onEnded={(e) => flushListen(e.currentTarget.currentTime)}
+            onError={(e) => onAudioError(e.currentTarget)}
             onLoadedMetadata={(e) => {
+              setAudioFailed(false);
+              if (resumeAt.current !== null) {
+                e.currentTarget.currentTime = resumeAt.current;
+                setAt(resumeAt.current);
+                resumeAt.current = null;
+                return;
+              }
               const t = Number(new URLSearchParams(window.location.search).get("t"));
               if (Number.isFinite(t) && t > 0) {
                 e.currentTarget.currentTime = t;
@@ -463,6 +491,7 @@ export function RemoteCallPanel({
               }
             }}
           />
+          {audioFailed && <p role="alert" className="mt-1 text-xs text-secondary">Couldn&apos;t play the recording. Refresh the page to try again — the transcript below is unaffected.</p>}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => seek(at - skip)} aria-label={`Back ${skip} seconds`} className="rounded-lg border border-default p-2 text-muted hover:text-primary">
               <RotateCcw className="h-4 w-4" aria-hidden />
