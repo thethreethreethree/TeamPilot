@@ -29,20 +29,24 @@ export async function backfillPitchStats(pitchId: string): Promise<BackfillResul
   const sb = createAdminClient();
   const skip = (reason: string): BackfillResult => ({ pitchId, done: false, reason });
 
-  const { data: pitch } = await sb
+  const { data: pitch, error: pitchErr } = await sb
     .from("pitches")
     .select("id, company_id, audio_path, duration_ms, door_knocks!inner(outcome)")
     .eq("id", pitchId)
     .maybeSingle();
+  // A failed read throws (review 2026-12-14): a skip logs a result, which ends the pitch for good, and a failed transcript
+  // read would have paid to transcribe the recording again. A throw is caught by the sweep without a result, so it retries.
+  if (pitchErr) throw new Error(`pitch read failed: ${pitchErr.message}`);
   if (!pitch) return skip("no such pitch");
   const row = pitch;
   const companyId = pitch.company_id as string;
   if (!pitch.audio_path) return skip("no recording");
 
-  const [{ data: tr }, { data: an }] = await Promise.all([
+  const [{ data: tr, error: trErr }, { data: an, error: anErr }] = await Promise.all([
     sb.from("pitch_transcripts").select("text, lines").eq("pitch_id", pitchId).eq("company_id", companyId).maybeSingle(),
     sb.from("pitch_analyses").select("field_stats").eq("pitch_id", pitchId).eq("company_id", companyId).maybeSingle(),
   ]);
+  if (trErr || anErr) throw new Error(`transcript or analysis read failed: ${(trErr ?? anErr)?.message}`);
   if (!an) return skip("never analyzed");
   if (Array.isArray(tr?.lines) && tr.lines.length && an.field_stats) return skip("already has stats");
   const kept = Array.isArray(tr?.lines) && tr.lines.length ? (tr.lines as PitchLine[]) : null;

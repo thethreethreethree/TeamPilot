@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   lists: {} as Record<string, unknown[]>,
   reads: [] as Array<{ table: string; filters: Record<string, unknown> }>,
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
+  failing: null as string | null,
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -28,7 +29,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         in: (k: string, v: unknown) => ((filters[`in:${k}`] = v), chain),
         limit: async () => (h.reads.push({ table, filters }), { data: h.lists[table] ?? [], error: null }),
         insert: async (row: Record<string, unknown>) => (h.inserts.push({ table, row }), { error: null }),
-        maybeSingle: async () => ({ data: h.rows[table] ?? null, error: null }),
+        maybeSingle: async () => (h.failing === table ? { data: null, error: { message: "down" } } : { data: h.rows[table] ?? null, error: null }),
         update: (patch: Record<string, unknown>) => {
           const u = { table, patch, filters: {} as Record<string, unknown> };
           h.updates.push(u);
@@ -60,6 +61,22 @@ beforeEach(() => {
   h.words = [W("Hi", 0, 0.3, "r"), W("there.", 0.4, 0.8, "r"), W("Got", 1, 1.2, "r"), W("fiber?", 1.3, 1.8, "r")];
   h.rows = { pitches: pitch, pitch_transcripts: { text: "Hi there. Got fiber?", lines: null }, pitch_analyses: { field_stats: null } };
   vi.mocked(transcribeSpeechTimed).mockClear();
+  h.failing = null;
+});
+
+describe("backfillPitchStats — a failed read (review 2026-12-14)", () => {
+  it("a failed transcript read throws: no paid re-transcription, no write, and no result that would end the pitch", async () => {
+    h.failing = "pitch_transcripts";
+    await expect(backfillPitchStats("p1")).rejects.toThrow(/read failed/);
+    expect(transcribeSpeechTimed).not.toHaveBeenCalled();
+    expect(h.updates).toEqual([]);
+  });
+  it("a failed analysis or pitch read throws instead of skipping for good", async () => {
+    h.failing = "pitch_analyses";
+    await expect(backfillPitchStats("p1")).rejects.toThrow(/read failed/);
+    h.failing = "pitches";
+    await expect(backfillPitchStats("p1")).rejects.toThrow(/read failed/);
+  });
 });
 
 describe("backfillPitchStats", () => {

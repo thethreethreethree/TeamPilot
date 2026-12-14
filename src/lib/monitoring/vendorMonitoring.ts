@@ -130,13 +130,15 @@ export async function getMonitoredSession(
   sessionId: string
 ): Promise<MonitoredSessionDetail | null> {
   const sb = createAdminClient();
-  const { data: session } = await sb
+  const { data: session, error: sessionErr } = await sb
     .from("coaching_sessions")
     .select(
       "id, company_id, agent_id, client_label, context, status, started_at, ended_at, outcome"
     )
     .eq("id", sessionId)
     .maybeSingle();
+  // A failed read is not a missing call (review 2026-12-14); the route answers 500.
+  if (sessionErr) throw new Error(`[vendorMonitoring] session read failed: ${sessionErr.message}`);
   if (!session) return null;
   const companyId = session.company_id as string;
   if (!(await isCompanyMonitorable(companyId))) return null;
@@ -148,7 +150,7 @@ export async function getMonitoredSession(
     return null;
   }
 
-  const [{ data: segs }, { data: profs }] = await Promise.all([
+  const [{ data: segs, error: segsErr }, { data: profs }] = await Promise.all([
     sb
       .from("coaching_transcript_segments_current")
       .select("speaker, text, seq")
@@ -156,6 +158,8 @@ export async function getMonitoredSession(
       .order("seq", { ascending: true }),
     sb.from("profiles").select("id, full_name").eq("id", session.agent_id as string),
   ]);
+  // A failed transcript read served the call with no transcript (review 2026-12-14). The name stays best-effort.
+  if (segsErr) throw new Error(`[vendorMonitoring] transcript read failed: ${segsErr.message}`);
   const nameById = agentNameMap(profs as Array<{ id: string; full_name: string | null }>);
   return {
     company_id: companyId,

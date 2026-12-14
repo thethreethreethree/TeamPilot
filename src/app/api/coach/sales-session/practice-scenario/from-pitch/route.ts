@@ -57,11 +57,13 @@ export async function POST(req: NextRequest) {
   if (pitchErr) throw new Error(`[coach/sales-session/practice-scenario/from-pitch] read failed: ${pitchErr.message}`);
   if (!pitch) return NextResponse.json({ error: "Pitch not found or not accessible." }, { status: 404 });
 
-  const [{ data: tr }, { data: an }] = await Promise.all([
+  const [{ data: tr, error: trErr }, { data: an, error: anErr }] = await Promise.all([
     sb.from("pitch_transcripts").select("text").eq("pitch_id", body.pitchId).maybeSingle(),
     sb.from("pitch_analyses").select("improvements").eq("pitch_id", body.pitchId).maybeSingle(),
   ]);
 
+  // A failed read is not no transcript (review 2026-12-14): it answered scenario null, the honest no-transcript answer.
+  if (trErr || anErr) throw new Error(`[practice-scenario/from-pitch] read failed: ${(trErr ?? anErr)?.message}`);
   const transcript = ((tr?.text as string | undefined) ?? "").trim();
   // No transcript → nothing to reconstruct. Honest null (not an error): the client falls back to a plain roleplay.
   if (!transcript) return NextResponse.json({ scenario: null, focus: null });
