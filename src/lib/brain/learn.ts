@@ -113,6 +113,11 @@ async function gatherEvidence(supabase: Awaited<ReturnType<typeof createClient>>
       .limit(500),
   ]);
 
+  // A failed read is not "no evidence" (review 2026-12-14): a dropped reopened/partial read would hand the model the
+  // successes without the measured failures (§1.1, §4), and all of them failing read as "Brain unchanged".
+  const failed = [heldRes, reopenedRes, partialRes, dismissedRes, signalsRes].find((r) => r.error);
+  if (failed?.error) throw new Error(`learning evidence read failed: ${failed.error.message}`);
+
   // §4 evidence gate — a signal kind counts as a "pattern" only at >= 5
   // observations (pure + tested in frequentSignals.ts).
   const frequentSignalKinds = computeFrequentSignalKinds(
@@ -208,7 +213,14 @@ export async function runLearningCycle(_companyId: string): Promise<{
   error?: string;
 }> {
   const supabase = await createClient();
-  const evidence = await gatherEvidence(supabase);
+  let evidence: LearningEvidence;
+  try {
+    evidence = await gatherEvidence(supabase);
+  } catch (err) {
+    console.error(`[brain/learn] ${err instanceof Error ? err.message : String(err)}`);
+    const none: LearningEvidence = { heldResolutions: [], reopenedResolutions: [], partialResolutions: [], dismissedProblems: [], frequentSignalKinds: [] };
+    return { ok: false, summary: "", evidence: none, error: "Couldn't read the evidence to learn from. Nothing was changed; try again." };
+  }
 
   // If nothing changed in the chain, don't burn an LLM call.
   if (

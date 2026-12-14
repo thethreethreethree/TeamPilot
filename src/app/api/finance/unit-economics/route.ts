@@ -35,6 +35,11 @@ export async function GET() {
   ]);
 
   if (be.error) return NextResponse.json({ error: "Could not compute break-even." }, { status: 500 });
+  // A failed per-project read is not "no project loses money per sale" (review 2026-12-14).
+  if (ue.error) {
+    console.error(`[finance/unit-economics] per-project read failed user=${auth.user.id}: ${ue.error.message}`);
+    return NextResponse.json({ error: "Could not compute unit economics." }, { status: 500 });
+  }
 
   return NextResponse.json({ months: be.data ?? [], projects: ue.data ?? [] });
 }

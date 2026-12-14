@@ -44,6 +44,12 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  // The commitments ARE the forecast's inputs; a failed read is not "nothing committed" (review 2026-12-14).
+  if (commitments.error) {
+    console.error(`[finance/forecast] commitments read failed user=${auth.user.id}: ${commitments.error.message}`);
+    return NextResponse.json({ error: "Couldn't compute the forecast right now — please try again in a moment." }, { status: 500 });
+  }
+
   return NextResponse.json({
     days: fc.data ?? [],
     // null (not zero) when we could not compute it. A gap of 0 means "committed cash covers you"; a gap we

@@ -322,7 +322,7 @@ export async function getTodaysMetrics(
     // The pattern rollup is precomputed per FIXED period — a custom range has none, so we skip it and leave
     // focus/opportunities honestly empty (never a fabricated read of an arbitrary window).
     custom
-      ? Promise.resolve({ data: null as { patterns_bad?: unknown } | null })
+      ? Promise.resolve({ data: null as { patterns_bad?: unknown } | null, error: null })
       : sb
           .from("rep_pattern_summaries")
           .select("patterns_bad")
@@ -364,6 +364,8 @@ export async function getTodaysMetrics(
     if (scores) scoresList.push(scores);
   }
 
+  // The rollup's opportunities are a footnote to the numbers above; a failed read shows none, but is logged, not silent.
+  if (summaryRes.error) console.error(`[doorlog] rollup summary read failed rep=${repId}: ${summaryRes.error.message}`);
   const opportunities = (summaryRes.data?.patterns_bad as string[] | undefined) ?? [];
 
   return {

@@ -35,6 +35,14 @@ export async function GET() {
     ),
   ]);
 
+  // A failed read is not "no projects" / "no unallocated overhead" (review 2026-12-14). The overhead read keeps its
+  // own honest fallback below (a failed read leaves every loaded margin null), so it is not in this list.
+  const failed = [pr, cc, cu, un].find((r) => r.error);
+  if (failed?.error) {
+    console.error(`[finance/profitability] read failed user=${auth.user.id}: ${failed.error.message}`);
+    return NextResponse.json({ error: "Could not load profitability. Try again." }, { status: 500 });
+  }
+
   // Sum each project's allocated overhead across months. NULL months (overhead existed but no direct cost
   // to divide it by) are NOT counted as 0 — they are counted as UNKNOWN, and a project with any unknown
   // month reports a null loaded margin rather than a flattering one.

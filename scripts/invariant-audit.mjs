@@ -892,6 +892,36 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14g (2026-12-14) — a batch of reads fired together checks every result it uses. `const [a, b] = await
+// Promise.all([...])` hands back each read's `{ data, error }`; using `a.data ?? []` without reading `a.error` showed a
+// failed read as an empty list — profitability with no projects, segments with no idle resources (a false all clear),
+// a forecast with nothing committed, and a learning run handed the successes without the measured failures. Each
+// result whose `.data` is used must have its `.error` read, directly or in a loop / .find / .some over the results.
+const BATCH_RE = /const \[([^\]]+)\] = await Promise\.all\(\[/g;
+for (const f of FILES) {
+  if (!/^src\/.*\.tsx?$/.test(f.path) || f.path.includes("__tests__")) continue;
+  for (const m of f.sql.matchAll(BATCH_RE)) {
+    const body = f.sql.slice(m.index + m[0].length, m.index + m[0].length + 1500);
+    if (!body.includes('.from("')) continue;
+    const rest = f.sql.slice(m.index + m[0].length, m.index + m[0].length + 5000);
+    const lines = rest.split("\n");
+    for (const raw of m[1].split(",")) {
+      const n = raw.trim();
+      if (!/^\w+$/.test(n) || !rest.includes(`${n}.data`)) continue;
+      if (rest.includes(`${n}.error`)) continue;
+      const word = new RegExp(`\\b${n}\\b`);
+      if (lines.some((l) => word.test(l) && /\.find\(|\.some\(|for \(const/.test(l))) continue;
+      // A checker that throws on the error (crmExport's `must(r, "what")`).
+      if (new RegExp(`\\b(?:must|assert\\w*|check\\w*)\\(${n}\\b`).test(rest)) continue;
+      findings.push({
+        rule: "A batched read whose error is never read",
+        file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length} (${n})`,
+        why: "A failed read in Promise.all comes back as { data: null, error }; `data ?? []` shows it as an empty list. Read its error.",
+      });
+    }
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a

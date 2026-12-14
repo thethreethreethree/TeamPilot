@@ -14,7 +14,7 @@ import { createClient } from "@/lib/supabase/server";
 
 const req = () => ({ url: "http://localhost/api/finance/forecast?days=90" }) as never;
 
-function fakeSb(opts: { user: boolean; fcError?: { message: string } | null }) {
+function fakeSb(opts: { user: boolean; fcError?: { message: string } | null; commitError?: { message: string } | null }) {
   return {
     auth: {
       getUser: async () => ({ data: { user: opts.user ? { id: "user-1" } : null } }),
@@ -23,7 +23,7 @@ function fakeSb(opts: { user: boolean; fcError?: { message: string } | null }) {
     from: () => ({
       select: () => ({
         maybeSingle: async () => ({ data: null }),
-        order: () => ({ limit: async () => ({ data: [] }) }),
+        order: () => ({ limit: async () => ({ data: opts.commitError ? null : [], error: opts.commitError ?? null }) }),
       }),
     }),
   };
@@ -51,5 +51,18 @@ describe("GET /api/finance/forecast — CWE-209", () => {
     expect(body.error).toBe(
       "Couldn't compute the forecast right now — please try again in a moment."
     );
+  });
+
+  it("a failed commitments read is a 500, not a forecast with nothing committed (review 2026-12-14)", async () => {
+    vi.mocked(createClient).mockResolvedValue(fakeSb({ user: true, commitError: { message: "boom" } }) as never);
+    const res = await GET(req());
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).not.toContain("boom");
+  });
+
+  it("answers 200 when every read succeeds", async () => {
+    vi.mocked(createClient).mockResolvedValue(fakeSb({ user: true }) as never);
+    const res = await GET(req());
+    expect(res.status).toBe(200);
   });
 });

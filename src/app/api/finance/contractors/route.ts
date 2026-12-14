@@ -43,6 +43,11 @@ export async function GET(req: NextRequest) {
   ]);
 
   if (ws.error) return NextResponse.json({ error: "Could not load the 1099 worksheet." }, { status: 500 });
+  // The vendor list is what 1099 flags are set on; a failed read is not "no vendors" (review 2026-12-14).
+  if (vendors.error) {
+    console.error(`[finance/contractors] vendor read failed user=${auth.user.id}: ${vendors.error.message}`);
+    return NextResponse.json({ error: "Could not load the 1099 worksheet." }, { status: 500 });
+  }
 
   return NextResponse.json({
     year,

@@ -29,6 +29,11 @@ export async function GET() {
   ]);
 
   if (sum.error) return NextResponse.json({ error: "Could not compute cost per outcome." }, { status: 500 });
+  // The per-problem list is the breakdown of the headline; a failed read is not "no problem carries cost" (review 2026-12-14).
+  if (byProblem.error) {
+    console.error(`[finance/cost-per-outcome] by-problem read failed user=${auth.user.id}: ${byProblem.error.message}`);
+    return NextResponse.json({ error: "Could not compute cost per outcome." }, { status: 500 });
+  }
 
   return NextResponse.json({
     summary: sum.data,

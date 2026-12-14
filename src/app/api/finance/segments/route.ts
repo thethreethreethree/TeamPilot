@@ -27,7 +27,11 @@ export async function GET() {
     sb.from("fin_fully_depreciated_assets").select("asset_id, name, cost, accumulated"),
   ]);
 
-  if (cu.error && cc.error) {
+  // Any failed read is a failed page (review 2026-12-14): one failure used to show an empty list ("no customers", or
+  // "no idle resources" / "nothing fully depreciated" — a false all-clear) beside the sections that did load.
+  const failed = [cu, cc, idle, depr].find((r) => r.error);
+  if (failed?.error) {
+    console.error(`[finance/segments] read failed user=${auth.user.id}: ${failed.error.message}`);
     return NextResponse.json({ error: "Could not load segment profitability." }, { status: 500 });
   }
 

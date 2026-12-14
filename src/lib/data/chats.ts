@@ -772,6 +772,8 @@ export async function fetchMessages(topicId: string): Promise<ChatMessage[]> {
     supabase,
     data.map((m) => m.author_id as string | null)
   );
+  // Same rule as the marks: a pin is a footnote, so a failed read shows the thread unpinned, but logged, never silent.
+  if (pinRes.error) console.error("chat_pins read failed; pins hidden", pinRes.error.message);
   const pinnedIds = new Set(
     (pinRes.data ?? []).map((p) => p.message_id as string)
   );

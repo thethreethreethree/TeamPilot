@@ -33,6 +33,11 @@ export async function GET() {
       .order("created_at", { ascending: false })
       .limit(100),
   ]);
+  // Not a 500 (AP, AR and expenses load this beside everything else, and the rule above holds: a missing TAG is the
+  // smaller failure), but never silent (review 2026-12-14): logged so an empty picker has a cause on the record.
+  for (const [name, r] of [["cost centers", cc], ["projects", pr], ["problems", pb]] as const) {
+    if (r.error) console.error(`[finance/dimensions] ${name} read failed user=${auth.user.id}: ${r.error.message}`);
+  }
   return NextResponse.json({
     costCenters: cc.data ?? [],
     projects: pr.data ?? [],
