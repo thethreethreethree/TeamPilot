@@ -126,7 +126,7 @@ export function AvailabilityEditor({ employeeId, initial, onSaved }: {
           {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Check className="w-3.5 h-3.5" aria-hidden />}
           Save availability
         </button>
-        {saved && <span className="text-xs text-emerald-400">Saved.</span>}
+        {saved && <span role="status" className="text-xs text-emerald-400">Saved.</span>}
       </div>
     </div>
   );

@@ -435,7 +435,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
           ) : (
             <button type="button" onClick={() => setEditing(null)} className="text-muted hover:text-primary">Close</button>
           )}
-          {msg && <p className="text-amber-700 dark:text-amber-300">{msg}</p>}
+          {msg && <p role="status" className="text-amber-700 dark:text-amber-300">{msg}</p>}
         </div>
       )}
       {/* C-FCST-17: renewals and retention for the quarter, once deals are typed as renewals (0476). */}

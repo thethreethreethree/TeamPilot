@@ -113,7 +113,7 @@ export function ContactBrief({ contactId, name }: { contactId: string; name: str
           {at && <p className="text-[10px] text-muted">Written {new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · not saved — it&apos;s gone when you leave this page</p>}
         </div>
       )}
-      {msg && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
+      {msg && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
     </section>
   );
 }
@@ -365,7 +365,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
           {data.createdAt && <p className="text-[10px] text-muted">Written {new Date(data.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</p>}
         </div>
       )}
-      {msg && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
+      {msg && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
     </div>
   );
 }

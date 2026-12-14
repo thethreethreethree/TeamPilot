@@ -132,7 +132,7 @@ export function DealPlaybook({ dealId }: { dealId: string }) {
           </div>
         </div>
       )}
-      {msg && <p className="mt-1 text-xs text-secondary">{msg}</p>}
+      {msg && <p role="status" className="mt-1 text-xs text-secondary">{msg}</p>}
     </div>
   );
 }

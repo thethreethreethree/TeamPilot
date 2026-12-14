@@ -446,7 +446,7 @@ export function CoachAssessmentBoard() {
                     {backfilling ? "Generating…" : "Generate missing"}
                   </button>
                 </div>
-                {backfillMsg && <p className="text-[11px] text-muted">{backfillMsg}</p>}
+                {backfillMsg && <p role="status" className="text-[11px] text-muted">{backfillMsg}</p>}
 
                 {/* The rubric's one escalated violation, now wired. It was named-not-faked here
                     for three builds; the line that said so has been replaced by the thing it was

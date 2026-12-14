@@ -148,7 +148,7 @@ export function DealAiFields({ dealId }: { dealId: string }) {
           );
         })}
       </ul>
-      {msg && <p className="mt-1 text-xs text-secondary">{msg}</p>}
+      {msg && <p role="status" className="mt-1 text-xs text-secondary">{msg}</p>}
     </div>
   );
 }

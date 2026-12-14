@@ -143,9 +143,9 @@ export default function ScheduleSettingsPage() {
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Check className="w-3.5 h-3.5" aria-hidden />}
               Save settings
             </button>
-            {saved && <span className="text-xs text-emerald-400">Saved.</span>}
+            {saved && <span role="status" className="text-xs text-emerald-400">Saved.</span>}
           </div>
-          {notice && <p className="text-xs text-amber-300">{notice}</p>}
+          {notice && <p role="status" className="text-xs text-amber-300">{notice}</p>}
           {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
         </div>
       )}
@@ -175,7 +175,7 @@ export default function ScheduleSettingsPage() {
                 className="rounded-lg bg-surface border border-white/10 px-4 py-2 text-sm font-semibold text-primary disabled:opacity-50">Cancel</button>
             </div>
           )}
-          {clearMsg && <p className="text-xs text-secondary">{clearMsg}</p>}
+          {clearMsg && <p role="status" className="text-xs text-secondary">{clearMsg}</p>}
         </div>
       )}
     </div>

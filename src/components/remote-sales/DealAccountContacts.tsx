@@ -388,7 +388,7 @@ function ContactReach({ dealId, contact, onSaved }: { dealId: string; contact: D
       </select>
       <button type="button" disabled={saving || !flowId} onClick={() => void enrol()} className="rounded-lg border border-default px-2 py-1 text-xs text-primary disabled:opacity-50">Add</button>
       <button type="button" onClick={() => setOpen(false)} className="px-1 text-[11px] text-muted hover:text-primary">Close</button>
-      {msg && <span className="w-full text-[11px] text-secondary">{msg}</span>}
+      {msg && <span role="status" className="w-full text-[11px] text-secondary">{msg}</span>}
     </div>
   );
 }

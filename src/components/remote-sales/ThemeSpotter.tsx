@@ -147,7 +147,7 @@ export function ThemeSpotter() {
           {busy ? "Starting…" : "Find themes"}
         </button>
       </div>
-      {msg && <p className="mt-2 text-xs text-secondary">{msg}</p>}
+      {msg && <p role="status" className="mt-2 text-xs text-secondary">{msg}</p>}
       {failed ? (
         <p role="alert" className="mt-3 text-xs text-secondary">
           Couldn&apos;t load Theme Spotter.{" "}

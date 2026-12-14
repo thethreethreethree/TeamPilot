@@ -422,7 +422,7 @@ export function DealBoard({
           </span>
         )}
       </div>
-      {msg && <p className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
+      {msg && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
       {editPlaybook && canEditStages && <PlaybookPicker onSaved={() => { setEditPlaybook(false); onStagesSaved(); }} />}
       {editAiFields && canEditStages && <AiFieldsEditor onSaved={() => { setEditAiFields(false); void loadAiFields(); }} />}
       {aiFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the AI fields; the board is shown without them.</p>}

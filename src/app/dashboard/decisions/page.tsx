@@ -699,7 +699,7 @@ export default function DecisionsPage() {
                       )}
                   </div>
                   {persistMsg && (
-                    <p className="mt-2 text-xs text-secondary">{persistMsg}</p>
+                    <p role="status" className="mt-2 text-xs text-secondary">{persistMsg}</p>
                   )}
                 </div>
               )}

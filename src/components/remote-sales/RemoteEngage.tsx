@@ -997,7 +997,7 @@ function Agents() {
           </div>
         </div>
       )}
-      {msg && <p className="text-secondary">{msg}</p>}
+      {msg && <p role="status" className="text-secondary">{msg}</p>}
       {data.agents.length === 0 ? <p className="text-secondary">No agents yet. An agent does things for you when a deal reaches a stage — for example, writes the brief and adds a to-do when a deal reaches “Proposal”.</p> : (
         <ul className="space-y-2">
           {data.agents.map((a) => (
@@ -1126,7 +1126,7 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
       </details>
       {docHalf && <p className="text-amber-700 dark:text-amber-300">{docName.trim() ? "Add the document's text (at least 20 characters), or clear its name." : "Give the document a name, or clear its text."}</p>}
       <button type="button" disabled={!name.trim() || instruction.trim().length < 10 || docHalf} onClick={() => void post({ name: name.trim(), instruction: instruction.trim(), ...(docName.trim() && docText.trim() ? { reference: { name: docName.trim(), text: docText.trim() } } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Add on-demand agent</button>
-      {msg && <p className="text-amber-700 dark:text-amber-300">{msg}</p>}
+      {msg && <p role="status" className="text-amber-700 dark:text-amber-300">{msg}</p>}
       {list === "failed" ? <p className="text-secondary">Couldn&apos;t load on-demand agents. Refresh to try again.</p> : list && list.length > 0 && (
         <ul className="space-y-1">
           {list.map((a) => (

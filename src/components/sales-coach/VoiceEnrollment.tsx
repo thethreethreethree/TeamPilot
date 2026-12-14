@@ -254,7 +254,7 @@ export function VoiceEnrollment() {
         </>
       )}
 
-      {message && <p className="text-xs text-amber-600 dark:text-amber-300 mt-2">{message}</p>}
+      {message && <p role="status" className="text-xs text-amber-600 dark:text-amber-300 mt-2">{message}</p>}
     </section>
   );
 }

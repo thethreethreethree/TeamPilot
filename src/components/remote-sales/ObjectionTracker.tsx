@@ -95,7 +95,7 @@ export function ObjectionTracker() {
           </div>
         </div>
       </div>
-      {msg && <p className="mt-2 text-xs text-secondary">{msg}</p>}
+      {msg && <p role="status" className="mt-2 text-xs text-secondary">{msg}</p>}
       {failed ? (
         <p className="mt-3 text-xs text-secondary" role="alert">
           Couldn&apos;t load the objection tracker.{" "}

@@ -102,7 +102,7 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
           </p>
         </details>
       )}
-      {msg && <p className="mt-1 text-amber-700 dark:text-amber-300">{msg}</p>}
+      {msg && <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">{msg}</p>}
       {state.links.length > 0 && (
         <ul className="mt-2 space-y-1">
           {state.links.map((l) => {

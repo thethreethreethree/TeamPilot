@@ -372,7 +372,7 @@ export default function SearchCallsPage() {
               <button type="button" onClick={() => { setF(EMPTY); void run(EMPTY); }} className="rounded-lg px-2 py-1.5 text-xs text-muted hover:text-primary">Clear</button>
             </div>
 
-            {listFailed.saved && <p className="border-t border-default pt-3 text-[11px] text-muted">Couldn&apos;t load your saved searches. Refresh to try again.</p>}
+            {listFailed.saved && <p role="status" className="border-t border-default pt-3 text-[11px] text-muted">Couldn&apos;t load your saved searches. Refresh to try again.</p>}
             {savedAvailable && !listFailed.saved && (
               <div className="space-y-1 border-t border-default pt-3">
                 <div className="flex gap-1">

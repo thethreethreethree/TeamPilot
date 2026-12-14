@@ -11,9 +11,13 @@ import ts from "typescript";
  * carries role="alert". This keeps the next one from shipping silent.
  *
  * The rule: `<errorish> && <p|div|span>` must give the element role or aria-live, or sit inside an element that does.
- * "Errorish" is a condition named error / err / *Error / *Err / failed / *Failed / *Failure.
+ * "Errorish" is a condition named error / err / *Error / *Err / failed / *Failed / *Failure. A notice condition
+ * (notice / msg / message / saved / sent / success / done and their suffixed forms) follows the same rule; 28 such lines
+ * gained role="status" the same day.
  */
 const ERR = /^(error|err|[a-z]\w*Error|[a-z]\w*Err|failed|[a-z]\w*Failed|[a-z]\w*Failure)$/;
+/** A notice ("Saved", "Sent", or a msg that may carry either outcome) is announced politely with role="status". */
+const NOTICE = /^(notice|msg|message|saved|sent|success|done|[a-z]\w*Notice|[a-z]\w*Msg|[a-z]\w*Saved|[a-z]\w*Sent)$/;
 
 function files(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -45,7 +49,7 @@ export function silentErrors(source: string, file = "x.tsx"): number[] {
       let r: ts.Expression = n.right;
       while (ts.isParenthesizedExpression(r)) r = r.expression;
       const el = ts.isJsxElement(r) ? r.openingElement : ts.isJsxSelfClosingElement(r) ? r : null;
-      if (name && ERR.test(name) && el && ["p", "div", "span"].includes(el.tagName.getText())) {
+      if (name && (ERR.test(name) || NOTICE.test(name)) && el && ["p", "div", "span"].includes(el.tagName.getText())) {
         if (!announces(el.attributes) && !insideLive(n)) lines.push(sf.getLineAndCharacterOfPosition(el.getStart()).line + 1);
       }
     }
@@ -61,7 +65,9 @@ describe("an error that appears is announced", () => {
     expect(silentErrors(`const a = <div>{saveFailed && (<span>Couldn't save</span>)}</div>;`)).toEqual([1]);
     expect(silentErrors(`const a = <div>{error && <p role="alert">{error}</p>}</div>;`)).toEqual([]);
     expect(silentErrors(`const a = <div aria-live="polite">{error && <p>{error}</p>}</div>;`)).toEqual([]);
-    expect(silentErrors(`const a = <div>{notice && <p>{notice}</p>}</div>;`)).toEqual([]);
+    expect(silentErrors(`const a = <div>{notice && <p>{notice}</p>}</div>;`)).toEqual([1]);
+    expect(silentErrors(`const a = <div>{msg && <p role="status">{msg}</p>}</div>;`)).toEqual([]);
+    expect(silentErrors(`const a = <div>{loading && <p>Loading</p>}</div>;`)).toEqual([]);
   });
 
   it("no screen shows an error a screen reader never hears", () => {

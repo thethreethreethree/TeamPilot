@@ -193,7 +193,7 @@ export function RemoteAccounts() {
         <label className="inline-flex items-center gap-1 text-secondary"><input type="checkbox" checked={!!f.openOnly} onChange={(e) => setF({ ...f, openOnly: e.currentTarget.checked || undefined })} /> Open deals only</label>
         <input value={viewName} onChange={(e) => setViewName(e.currentTarget.value)} maxLength={40} placeholder="Name this tab" aria-label="Tab name" className="w-32 rounded-lg border border-default bg-base px-2 py-1 text-primary" />
         <button type="button" disabled={!viewName.trim()} onClick={() => void saveView({ name: viewName.trim(), filters: { ...f, scope } })} title="Saves the filters and Mine/Team; the search box isn't kept (a search is often a customer's name)" className="rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">Save tab</button>
-        {viewMsg && <span className="text-amber-700 dark:text-amber-300">{viewMsg}</span>}
+        {viewMsg && <span role="status" className="text-amber-700 dark:text-amber-300">{viewMsg}</span>}
       </div>
 
       {/* C-AI-34: Ask across these accounts — shown once there are accounts to ask about. */}

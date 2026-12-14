@@ -489,7 +489,7 @@ export default function ScheduleGridPage() {
       </div>
 
       {exportMsg && (
-        <div className="flex items-center justify-between gap-3 mb-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2">
+        <div role="status" className="flex items-center justify-between gap-3 mb-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2">
           <span className="text-xs text-amber-300">{exportMsg}</span>
           <button type="button" onClick={() => setExportMsg(null)} className="text-xs font-semibold text-amber-300 hover:underline">Dismiss</button>
         </div>

@@ -132,7 +132,7 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
           )}
         </>
       )}
-      {msg && <p className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
+      {msg && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
     </section>
   );
 }

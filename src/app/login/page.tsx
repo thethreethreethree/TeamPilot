@@ -244,7 +244,7 @@ function LoginPage() {
             )}
 
             {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
-            {notice && <p className="text-xs text-emerald-400">{notice}</p>}
+            {notice && <p role="status" className="text-xs text-emerald-400">{notice}</p>}
 
             <LearningHint
               as="block"

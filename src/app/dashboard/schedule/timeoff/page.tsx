@@ -169,7 +169,7 @@ export default function TimeOffReviewPage() {
       </div>
 
       {done && (
-        <div className="glass-card p-4 mb-4 border border-emerald-500/30 text-sm text-emerald-400 flex items-center gap-2">
+        <div role="status" className="glass-card p-4 mb-4 border border-emerald-500/30 text-sm text-emerald-400 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4" aria-hidden /> {done}.
         </div>
       )}

@@ -126,7 +126,7 @@ export function RemoteAccount({ id }: { id: string }) {
             <button type="button" onClick={() => { setName(d.account.name); setRenaming(true); }} className="text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline">Rename</button>
           </div>
         )}
-        {msg && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
+        {msg && <p role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
         <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
           <div><dt className="text-muted">Open deals</dt><dd className="text-sm font-semibold tabular-nums text-primary">{totals.open}</dd></div>
           <div><dt className="text-muted">Open amount</dt><dd className="text-sm font-semibold tabular-nums text-primary">{totals.openAmount ? money(totals.openAmount) : "—"}</dd></div>

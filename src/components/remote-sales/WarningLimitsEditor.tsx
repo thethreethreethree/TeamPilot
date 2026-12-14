@@ -77,7 +77,7 @@ export function WarningLimitsEditor({ onSaved }: { onSaved: () => void }) {
         </label>
       ))}
       {bad.length > 0 && <p className="text-amber-700 dark:text-amber-300">Each is a whole number in its range (for example 1–365 days).</p>}
-      {msg && <p className="text-amber-700 dark:text-amber-300">{msg}</p>}
+      {msg && <p role="status" className="text-amber-700 dark:text-amber-300">{msg}</p>}
       <div className="flex gap-2">
         <button type="button" disabled={saving || bad.length > 0} onClick={() => void save(parsed)} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Save limits</button>
         <button type="button" disabled={saving} onClick={() => void save(DEFAULT_RISK_LIMITS)} className="rounded-lg border border-default px-3 py-1 text-primary disabled:opacity-50">Use the standard limits</button>
