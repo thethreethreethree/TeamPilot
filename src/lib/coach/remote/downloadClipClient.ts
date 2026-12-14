@@ -1,3 +1,5 @@
+import { downloadFile } from "@/lib/http/downloadFile";
+
 /**
  * Download one clip as MP3 in the browser (Gong F9.13): asks the download route to cut it (kind=clip), then saves the
  * file under the server's name. Shared by the call page and the library so both behave the same.
@@ -9,22 +11,6 @@ export function clipDownloadPath(sessionId: string, startMs: number, endMs: numb
   return `/api/coach/remote/${encodeURIComponent(sessionId)}/download?kind=clip&start=${Math.round(startMs)}&end=${Math.round(endMs)}`;
 }
 
-export async function downloadClip(sessionId: string, startMs: number, endMs: number): Promise<string | null> {
-  try {
-    const r = await fetch(clipDownloadPath(sessionId, startMs, endMs));
-    if (!r.ok) {
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
-      return j.error ?? "Couldn't download the clip.";
-    }
-    const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? "clip.mp3";
-    const href = URL.createObjectURL(await r.blob());
-    const a = document.createElement("a");
-    a.href = href;
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(href), 10_000);
-    return null;
-  } catch {
-    return "Couldn't reach the server.";
-  }
+export function downloadClip(sessionId: string, startMs: number, endMs: number): Promise<string | null> {
+  return downloadFile(clipDownloadPath(sessionId, startMs, endMs), "clip.mp3", "Couldn't download the clip.");
 }

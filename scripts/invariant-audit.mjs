@@ -68,6 +68,8 @@ const CSV_EXPORT_ALLOWLIST = new Map([
   // injected into a spreadsheet by us.
   ["src/app/dashboard/finance/banking/page.tsx", "CSV file INPUT (bank statement import), not an export."],
   ["src/app/dashboard/finance/cards/page.tsx", "CSV file INPUT (card statement import), not an export."],
+  // A screen that only DOWNLOADS a file the server built writes no cells itself (review 2026-12-15).
+  ["src/app/dashboard/remote-sales/search/page.tsx", "Downloads the CSV the search export route builds (callSearchCsv → toCsv → csvSafe); the page writes no cells, it only names the fallback file."],
   ["src/app/dashboard/schedule/import/page.tsx", "CSV file INPUT (re-import an exported schedule: reads a .csv into the grid), not an export. The schedule CSV EXPORT is produced by gridToCsv→toCsv→csvSafe elsewhere."],
 ]);
 

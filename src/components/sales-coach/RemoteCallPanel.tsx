@@ -6,6 +6,7 @@ import Link from "next/link";
 import { BookmarkPlus, Download, EyeOff, Pause, Play, RotateCcw, RotateCw, Scissors, Undo2 } from "lucide-react";
 import { skipTo } from "@/lib/coach/remote/trim";
 import { downloadClip } from "@/lib/coach/remote/downloadClipClient";
+import { downloadFile } from "@/lib/http/downloadFile";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { useCallMediaSession } from "@/lib/hooks/useCallMediaSession";
 
@@ -529,10 +530,16 @@ export function RemoteCallPanel({
           </div>
           {isManager && !simple && (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]" aria-label="Download this call">
-              <a href={`/api/coach/remote/${encodeURIComponent(sessionId)}/download?kind=transcript`}
+              {/* Read first, then save: a link took a refused download off the app to a raw error page (review 2026-12-15). */}
+              <button type="button"
+                onClick={async () => {
+                  setDownloadNote(null);
+                  const note = await downloadFile(`/api/coach/remote/${encodeURIComponent(sessionId)}/download?kind=transcript`, "transcript.txt", "Couldn't download the transcript.");
+                  if (note) setDownloadNote(note);
+                }}
                 className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-muted hover:text-primary">
                 <Download className="h-3.5 w-3.5" aria-hidden /> Download transcript
-              </a>
+              </button>
               <button type="button"
                 onClick={async () => {
                   setDownloadNote(null);
@@ -548,7 +555,7 @@ export function RemoteCallPanel({
                 className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-muted hover:text-primary">
                 <Download className="h-3.5 w-3.5" aria-hidden /> Download audio
               </button>
-              {downloadNote && <span className="text-secondary">{downloadNote}</span>}
+              {downloadNote && <span role="alert" className="text-secondary">{downloadNote}</span>}
             </div>
           )}
           {!simple && <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">

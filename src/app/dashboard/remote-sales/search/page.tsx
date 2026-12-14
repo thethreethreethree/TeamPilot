@@ -10,6 +10,7 @@ import { AskCalls } from "@/components/remote-sales/AskCalls";
 import { WordsTrend } from "@/components/remote-sales/WordsTrend";
 import { ELEMENTS } from "@/lib/coach/pitchScore/rubric";
 import { REMOTE_ELEMENTS } from "@/lib/coach/pitchScore/rubricRemote";
+import { downloadFile } from "@/lib/http/downloadFile";
 
 /**
  * Sales Coach → Search calls (RSS Phase 5; docs/rss/docs/06-UI-SPEC.md "Find").
@@ -443,9 +444,18 @@ export default function SearchCallsPage() {
                 {busy ? "Searching…" : rows ? `${rows.length} call${rows.length === 1 ? "" : "s"}${truncated ? " (showing the newest 200)" : ""}${narrower ? " · more calls may match than one search reads; add a rep, channel or date to narrow it" : ""}` : ""}
               </span>
               {isManager && rows && rows.length > 0 && (
-                <a href={`/api/coach/remote/search/export?${query}`} className="ml-auto inline-flex items-center gap-1 text-xs text-brand hover:underline">
+                // Read first, then save: a link took a refused export off the app to a raw error page (review 2026-12-15).
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setErr(null);
+                    const note = await downloadFile(`/api/coach/remote/search/export?${query}`, "call-search.csv", "Couldn't export the results.");
+                    if (note) setErr(note);
+                  }}
+                  className="ml-auto inline-flex items-center gap-1 text-xs text-brand hover:underline"
+                >
                   <Download className="h-3.5 w-3.5" aria-hidden /> Export CSV
-                </a>
+                </button>
               )}
             </div>
             {err && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{err}</p>}

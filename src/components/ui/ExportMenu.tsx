@@ -4,6 +4,7 @@ import { Download } from "lucide-react";
 import { useRef, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import { FloatingMenu } from "@/components/ui/FloatingMenu";
+import { downloadFile } from "@/lib/http/downloadFile";
 
 /**
  * Small "Export" dropdown that triggers download of the current entity in CSV
@@ -28,20 +29,14 @@ export default function ExportMenu({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const toast = useToast();
 
-  const download = (format: "csv" | "json") => {
+  // Read the answer first: a link navigated the tab to the route, so a refused export left the app for a raw error
+  // page while this menu had already said "Export started" (review 2026-12-15).
+  const download = async (format: "csv" | "json") => {
     setOpen(false);
     if (disabled) return;
-    const url = `/api/export/${entity}?format=${format}`;
-    const a = document.createElement("a");
-    a.href = url;
-    a.rel = "noopener";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    toast.success(
-      "Export started",
-      `${entity}.${format} — check your downloads folder`
-    );
+    const note = await downloadFile(`/api/export/${entity}?format=${format}`, `${entity}.${format}`, `Couldn't export your ${entity}.`);
+    if (note) toast.error("Export failed", note);
+    else toast.success("Export downloaded", `${entity}.${format} — check your downloads folder`);
   };
 
   return (
@@ -72,7 +67,7 @@ export default function ExportMenu({
           <button
             type="button"
             role="menuitem"
-            onClick={() => download("csv")}
+            onClick={() => void download("csv")}
             className="w-full text-left text-xs text-primary hover:bg-surface-raised px-3 py-2"
           >
             CSV
@@ -80,7 +75,7 @@ export default function ExportMenu({
           <button
             type="button"
             role="menuitem"
-            onClick={() => download("json")}
+            onClick={() => void download("json")}
             className="w-full text-left text-xs text-primary hover:bg-surface-raised px-3 py-2"
           >
             JSON
