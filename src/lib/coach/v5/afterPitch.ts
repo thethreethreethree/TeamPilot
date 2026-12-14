@@ -223,8 +223,12 @@ export async function generateAfterPitchSummary(args: {
     const focus: NextDoorFocus = deriveFocus(scores, narrative.growthAreas[0]);
 
     return { hasSignal: true, narrative, moments, scores, cueLoop, focus, objections: momentsRes.objections, processBreakdown };
-  } catch {
-    return EMPTY;
+  } catch (e) {
+    // A failure is not a thin call (2026-12-15). Returning EMPTY here told the rep there was nothing to read on a
+    // call that had a transcript — the "no after-pitch feedback" complaint's other cause. Logged and rethrown: the
+    // page's route says it couldn't build the feedback, and the backfill already catches and moves on.
+    console.error(`[after-pitch] generation failed session=${args.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
+    throw e;
   }
 }
 

@@ -126,3 +126,13 @@ describe("GET after-pitch on a meeting or huddle (read side of sales-only, 2026-
     expect(getLatestAfterPitchSummaryAdmin).not.toHaveBeenCalled();
   });
 });
+
+describe("POST after-pitch — a failed build (2026-12-15)", () => {
+  it("is a 500 that says so, never a 200 with an empty read", async () => {
+    setCaller("rep1", { role: "member", company_id: "co1", sales_coach_role: null });
+    (generateAndStoreAfterPitch as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("transcript read failed"));
+    const res = await POST(req, ctx);
+    expect(res.status).toBe(500);
+    expect((await res.json()).failure).toBe("generation_failed");
+  });
+});

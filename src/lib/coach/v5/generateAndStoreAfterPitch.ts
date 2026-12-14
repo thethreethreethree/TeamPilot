@@ -19,7 +19,8 @@ import type { ExperienceMode } from "@/lib/experience/mode";
  * The summary is ALWAYS owned by the rep (agent_id), even when a manager triggers it — the row stays
  * rep-private (3 privacy). `actorId` is who triggered generation (a viewing manager, or the agent for a
  * backfill) and only labels the coarse event. A thin/one-sided transcript honestly yields hasSignal:false
- * and stores NOTHING (3.4 — no fabrication). Never throws — the event emit is best-effort.
+ * and stores NOTHING (3.4 — no fabrication). Throws only when the summary itself could not be built (a failed
+ * transcript read or engine — not a thin call); the points, notifications and event emit are best-effort.
  */
 export async function generateAndStoreAfterPitch(args: {
   companyId: string;

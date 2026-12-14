@@ -156,6 +156,7 @@ export async function POST(
   // Generate + persist + emit the coarse event via the shared helper (A16 drift-guard — the backfill runs
   // the identical sequence). The summary is ALWAYS owned by the rep (agent_id), even when a manager triggers
   // it; actorId only labels the event.
+  // A failed build is said, never answered as "nothing to read" (2026-12-15); generation logs the reason.
   const result = await generateAndStoreAfterPitch({
     companyId: session.companyId,
     sessionId: id,
@@ -165,7 +166,10 @@ export async function POST(
     outcome: session.outcome,
     mode,
     sessionKind: session.sessionKind,
-  });
+  }).catch(() => null);
+  if (result === null) {
+    return NextResponse.json({ error: "Couldn't build the feedback for this call just now. Try again in a minute.", failure: "generation_failed" }, { status: 500 });
+  }
   if (!result.summary) return NextResponse.json(NOT_A_SALES_CALL, { status: 409 });
   const { summary } = result;
 

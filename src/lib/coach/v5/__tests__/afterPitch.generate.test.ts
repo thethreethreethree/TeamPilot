@@ -104,3 +104,11 @@ describe("generateAfterPitchSummary — the assembler seam", () => {
     expect(out.focus).toBeNull();
   });
 });
+
+describe("generateAfterPitchSummary — a failure is not a thin call (2026-12-15)", () => {
+  it("a failed transcript read rejects instead of answering EMPTY", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    asMock(getSessionTranscriptAdmin).mockRejectedValue(new Error("read failed"));
+    await expect(generateAfterPitchSummary({ companyId: "co1", sessionId: "s1" })).rejects.toThrow("read failed");
+  });
+});
