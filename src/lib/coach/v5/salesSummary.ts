@@ -50,13 +50,15 @@ export async function runAndStoreSummary(args: {
 
   try {
     const admin = createAdminClient();
-    await admin.from("events").insert({
+    const { error: storeErr } = await admin.from("events").insert({
       company_id: args.companyId,
       actor: args.actorId,
       kind: "coach.session_summary_generated",
       subject: `sales_session:${args.sessionId}`,
       payload: { summary, coach_version: "summary-v1" },
     });
+    // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+    if (storeErr) console.error(`[coach/v5/salesSummary] events insert not saved: ${storeErr.message}`);
   } catch {
     /* best-effort — the summary still returns */
   }

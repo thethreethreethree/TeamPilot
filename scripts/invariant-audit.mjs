@@ -875,6 +875,23 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14f (2026-12-14) — a try/catch does not guard a Supabase write. Supabase RETURNS a failed write; it does
+// not throw. 19 writes sat in `try { await sb.from(x).insert(...) } catch` and so failed silently — the stored AI read a
+// rep later opens, and the transcript recovery tally, whose silent loss let a paid retry loop run unbounded. A bare
+// write directly inside a try must keep `{ error }` and act on it.
+const TRY_BARE_WRITE_RE = /try \{\s*\n(?:\s*(?:const \w+ = createAdminClient\(\);|\/\/[^\n]*)\n)*\s*(?:void )?await [\w$.()]+\s*\n?\s*\.from\("\w+"\)\s*\n?\s*\.(?:insert|update|upsert|delete)\(/g;
+for (const f of FILES) {
+  if (!/^src\/.*\.tsx?$/.test(f.path) || f.path.includes("__tests__")) continue;
+  for (const m of f.sql.matchAll(TRY_BARE_WRITE_RE)) {
+    findings.push({
+      rule: "A try/catch around a Supabase write that discards its result",
+      file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length}`,
+      why:
+        "Supabase returns a failed write instead of throwing, so the catch never runs. Keep `{ error }` and handle it.",
+    });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a

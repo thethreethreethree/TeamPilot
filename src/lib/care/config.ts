@@ -309,13 +309,15 @@ async function logLoadEvent(
   }
 ): Promise<void> {
   try {
-    await admin.from("care_widget_load_events").insert({
+    const { error: storeErr } = await admin.from("care_widget_load_events").insert({
       company_id: args.companyId,
       embed_token: args.embedToken,
       origin: args.origin,
       result: args.result,
       user_agent: args.userAgent,
     });
+    // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+    if (storeErr) console.error(`[care/config] care_widget_load_events insert not saved: ${storeErr.message}`);
   } catch {
     /* telemetry is best-effort */
   }

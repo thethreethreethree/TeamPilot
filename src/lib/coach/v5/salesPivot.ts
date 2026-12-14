@@ -82,13 +82,15 @@ export async function runAndStorePivot(args: {
 
   try {
     const admin = createAdminClient();
-    await admin.from("events").insert({
+    const { error: storeErr } = await admin.from("events").insert({
       company_id: args.companyId,
       actor: args.actorId,
       kind: "coach.session_pivot_generated",
       subject: `sales_session:${args.sessionId}`,
       payload: { pivot: result.pivot, coach_version: "pivot-v1" },
     });
+    // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+    if (storeErr) console.error(`[coach/v5/salesPivot] events insert not saved: ${storeErr.message}`);
   } catch {
     /* best-effort — the pivot still returns */
   }

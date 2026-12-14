@@ -165,7 +165,7 @@ export async function recordPracticeScore(args: {
 }): Promise<void> {
   try {
     const admin = createAdminClient();
-    await admin.from("events").insert({
+    const { error: storeErr } = await admin.from("events").insert({
       company_id: args.companyId,
       actor: args.repId,
       kind: PRACTICE_EVENT_KIND,
@@ -177,6 +177,8 @@ export async function recordPracticeScore(args: {
         coach_version: "practice-v1",
       },
     });
+    // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+    if (storeErr) console.error(`[coach/v5/practiceAnalytics] events insert not saved: ${storeErr.message}`);
   } catch {
     /* best-effort — analytics is additive; a missed event just isn't in the trend */
   }

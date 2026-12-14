@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
   // Subject scopes the event to its session when there is one; otherwise to the reporting user.
   const subject = parsed.data.sessionId ? `coaching_session:${parsed.data.sessionId}` : `rep:${auth.user.id}`;
   try {
-    await createAdminClient()
+    const { error: storeErr } = await createAdminClient()
       .from("events")
       .insert({
         company_id: companyId, // pinned to the caller's company, never client-supplied (INV15)
@@ -64,6 +64,8 @@ export async function POST(req: NextRequest) {
         subject,
         payload: { surface: parsed.data.surface, ...parsed.data.diag },
       });
+    // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+    if (storeErr) console.error(`[coach/capture-diag] events insert not saved: ${storeErr.message}`);
   } catch (e) {
     console.error(`[coach capture-diag] insert failed:`, e instanceof Error ? e.message : e);
     return NextResponse.json({ ok: false }, { status: 200 });

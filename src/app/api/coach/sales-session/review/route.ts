@@ -124,7 +124,7 @@ export async function POST(req: NextRequest) {
     try {
       // Written by the server (the caller read the call through their own RLS above): a stored AI verdict is not
       // something a member's session may hand-make, and migration 0526 refuses this kind from one.
-      await createAdminClient().from("events").insert({
+      const { error: storeErr } = await createAdminClient().from("events").insert({
         company_id: companyId,
         actor: auth.user.id,
         kind: "coach.sales_review_generated",
@@ -138,6 +138,8 @@ export async function POST(req: NextRequest) {
           coach_version: "sales-v1",
         },
       });
+      // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+      if (storeErr) console.error(`[coach/sales-session/review] events insert not saved: ${storeErr.message}`);
     } catch {
       /* event emit is best-effort; the review still returns */
     }

@@ -76,7 +76,7 @@ export async function generateAndStoreAfterPitch(args: {
   // Company-visible event — COARSE COUNTS ONLY, never the private scores.
   try {
     const admin = createAdminClient();
-    await admin.from("events").insert({
+    const { error: storeErr } = await admin.from("events").insert({
       company_id: args.companyId,
       actor: args.actorId,
       kind: "coach.after_pitch_summary_generated",
@@ -89,6 +89,8 @@ export async function generateAndStoreAfterPitch(args: {
         coach_version: "after-pitch-v1",
       },
     });
+    // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+    if (storeErr) console.error(`[coach/v5/generateAndStoreAfterPitch] events insert not saved: ${storeErr.message}`);
   } catch {
     /* event emit is best-effort; the summary is already saved */
   }

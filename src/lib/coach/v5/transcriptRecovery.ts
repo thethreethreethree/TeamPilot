@@ -453,13 +453,15 @@ export async function recoverSessionTranscript(args: {
     // hand, and a persisted decline would wrongly close that door.
     if (assign.reason === "single-cluster") {
       try {
-        await admin.from("events").insert({
+        const { error: storeErr } = await admin.from("events").insert({
           company_id: companyId,
           actor: actorId,
           kind: "coach.auto_recover_declined",
           subject: `sales_session:${sessionId}`,
           payload: { reason: "single-cluster", coach_version: "transcript-recovery-v1" },
         });
+        // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+        if (storeErr) console.error(`[coach/v5/transcriptRecovery] events insert not saved: ${storeErr.message}`);
       } catch {
         /* best-effort — the decline response still returns */
       }
@@ -534,13 +536,15 @@ export async function recoverSessionTranscript(args: {
         `[transcriptRecovery] TIMING LOST session=${sessionId} — replace_session_transcript is pre-0249; words saved, spoken_at dropped`
       );
       try {
-        await admin.from("events").insert({
+        const { error: storeErr } = await admin.from("events").insert({
           company_id: companyId,
           actor: actorId,
           kind: "coach.transcript_recovery_timing_lost",
           subject: `sales_session:${sessionId}`,
           payload: { reason: "rpc-pre-0249", coach_version: "transcript-recovery-v1" },
         });
+        // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+        if (storeErr) console.error(`[coach/v5/transcriptRecovery] events insert not saved: ${storeErr.message}`);
       } catch {
         /* best-effort — the log line above still records it */
       }

@@ -107,13 +107,15 @@ export async function runAndStoreMoments(args: {
 
   try {
     const admin = createAdminClient();
-    await admin.from("events").insert({
+    const { error: storeErr } = await admin.from("events").insert({
       company_id: args.companyId,
       actor: args.actorId,
       kind: "coach.session_moments_generated",
       subject: `sales_session:${args.sessionId}`,
       payload: { moments: result.moments, coach_version: "moments-v1" },
     });
+    // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+    if (storeErr) console.error(`[coach/v5/salesMoments] events insert not saved: ${storeErr.message}`);
   } catch {
     /* best-effort — the timeline still returns */
   }

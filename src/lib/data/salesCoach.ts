@@ -336,13 +336,15 @@ export async function setSessionStatus(args: {
   // F2 (§3.1) — the lifecycle transition on the append-only record, mirroring
   // setSessionOutcome. Best-effort: the column write is the visible result.
   try {
-    await sb.from("events").insert({
+    const { error: storeErr } = await sb.from("events").insert({
       company_id: data.company_id,
       actor: args.actorId ?? (data.agent_id as string),
       kind: "coach.session_status_changed",
       subject: `sales_session:${args.sessionId}`,
       payload: { status: args.status },
     });
+    // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+    if (storeErr) console.error(`[data/salesCoach] events insert not saved: ${storeErr.message}`);
   } catch {
     /* best-effort — the status column is already set */
   }
@@ -381,7 +383,7 @@ export async function setSessionOutcome(args: {
   // Append-only record of the consequence (§3.1/§3.5). Best-effort: the
   // column write is the user-visible result; a failed event must not undo it.
   try {
-    await sb.from("events").insert({
+    const { error: storeErr } = await sb.from("events").insert({
       company_id: data.company_id,
       actor: args.actorId,
       kind: "coach.session_outcome_recorded",
@@ -391,6 +393,8 @@ export async function setSessionOutcome(args: {
         ...(args.dealValue !== undefined ? { dealValue: args.dealValue } : {}),
       },
     });
+    // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+    if (storeErr) console.error(`[data/salesCoach] events insert not saved: ${storeErr.message}`);
   } catch {
     /* best-effort — the outcome column is already set */
   }

@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid diagnostics." }, { status: 400 });
 
   try {
-    await createAdminClient()
+    const { error: storeErr } = await createAdminClient()
       .from("events")
       .insert({
         company_id: companyId, // pinned to the caller's company, never client-supplied (INV15)
@@ -61,6 +61,8 @@ export async function POST(req: NextRequest) {
         subject: `rep:${auth.user.id}`,
         payload: { ...parsed.data.diag, localDate: parsed.data.localDate ?? null },
       });
+    // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+    if (storeErr) console.error(`[coach/sales-session/door-log/capture-diag] events insert not saved: ${storeErr.message}`);
   } catch (e) {
     // Best-effort: a telemetry write failure must never surface to the rep. Log it (CWE-209: no raw error out).
     console.error(`[door-log capture-diag] insert failed:`, e instanceof Error ? e.message : e);

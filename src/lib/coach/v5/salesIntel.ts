@@ -142,7 +142,7 @@ export async function runAndStoreIntel(args: {
 
   try {
     const admin = createAdminClient();
-    await admin.from("events").insert({
+    const { error: storeErr } = await admin.from("events").insert({
       company_id: args.companyId,
       actor: args.actorId,
       kind: "coach.session_intel_generated",
@@ -150,6 +150,8 @@ export async function runAndStoreIntel(args: {
       // intel-v2 (Phase 23): the intel may carry topicTime.
       payload: { intel, coach_version: intel.topicTime ? "intel-v2" : "intel-v1" },
     });
+    // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+    if (storeErr) console.error(`[coach/v5/salesIntel] events insert not saved: ${storeErr.message}`);
   } catch {
     /* best-effort — the intel still returns */
   }

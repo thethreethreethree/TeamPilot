@@ -163,7 +163,7 @@ export async function POST(
       `[summarize] engines timed out session=${id} engines=${timedOut.join(",")} words=${words}`
     );
     try {
-      await createAdminClient()
+      const { error: storeErr } = await createAdminClient()
         .from("events")
         .insert({
           company_id: companyId,
@@ -177,6 +177,8 @@ export async function POST(
             coach_version: "summarize-v1",
           },
         });
+      // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+      if (storeErr) console.error(`[coach/sales-session/[id]/summarize] events insert not saved: ${storeErr.message}`);
     } catch {
       // Best-effort: the console line still records it, and a note that cannot be taken
       // must never fail the summarize it was describing.

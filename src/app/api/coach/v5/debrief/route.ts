@@ -130,7 +130,7 @@ export async function POST(req: NextRequest) {
   // "your growth over time" surface can roll debriefs up per surface.
   if (debrief.hasSignal) {
     try {
-      await supabase.from("events").insert({
+      const { error: storeErr } = await supabase.from("events").insert({
         company_id: companyId,
         actor: auth.user.id,
         kind: "coach.debrief_generated",
@@ -145,6 +145,8 @@ export async function POST(req: NextRequest) {
           coach_version: "v5.0",
         },
       });
+      // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+      if (storeErr) console.error(`[coach/v5/debrief] events insert not saved: ${storeErr.message}`);
     } catch {
       /* event emit is best-effort; the debrief still returns */
     }

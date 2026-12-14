@@ -174,7 +174,7 @@ export async function generateSessionArtifacts(args: {
       `[generateSessionArtifacts] engines timed out session=${sessionId} engines=${timedOut.join(",")} words=${words}`
     );
     try {
-      await createAdminClient()
+      const { error: storeErr } = await createAdminClient()
         .from("events")
         .insert({
           company_id: companyId,
@@ -188,6 +188,8 @@ export async function generateSessionArtifacts(args: {
             coach_version: "artifacts-v1",
           },
         });
+      // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+      if (storeErr) console.error(`[coach/v5/generateSessionArtifacts] events insert not saved: ${storeErr.message}`);
     } catch {
       // Best-effort: the console line above still records it, and a note that cannot be
       // taken must never fail the generation it was describing.
@@ -227,7 +229,7 @@ export async function generateSessionArtifacts(args: {
       `[generateSessionArtifacts] engines produced nothing session=${sessionId} engines=${emptyNotTimedOut.join(",")} words=${words}`
     );
     try {
-      await createAdminClient()
+      const { error: storeErr } = await createAdminClient()
         .from("events")
         .insert({
           company_id: companyId,
@@ -240,6 +242,8 @@ export async function generateSessionArtifacts(args: {
             coach_version: "artifacts-v1",
           },
         });
+      // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+      if (storeErr) console.error(`[coach/v5/generateSessionArtifacts] events insert not saved: ${storeErr.message}`);
     } catch {
       // Best-effort, for the same reason as the timeout note: a record that cannot be taken
       // must never fail the generation it was describing.

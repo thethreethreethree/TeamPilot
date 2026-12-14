@@ -244,13 +244,15 @@ export async function dispatchOutboundEmailReply(args: {
   // dedicated care_email_dispatch_events table when the §4
   // readout shows it's worth structuring separately.
   try {
-    await admin.from("care_widget_load_events").insert({
+    const { error: storeErr } = await admin.from("care_widget_load_events").insert({
       company_id: conv.company_id,
       embed_token: "(email-outbound)",
       origin: null,
       result: "ok",
       user_agent: `postmark:${providerMessageId}`,
     });
+    // Supabase returns a failed write, it does not throw, so the catch never saw it (review 2026-12-14).
+    if (storeErr) console.error(`[care/email/outbound] care_widget_load_events insert not saved: ${storeErr.message}`);
   } catch {
     /* telemetry best-effort */
   }
