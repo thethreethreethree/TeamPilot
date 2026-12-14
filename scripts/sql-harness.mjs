@@ -1424,6 +1424,34 @@ async function run() {
     })
   );
 
+  // ── CLAIM — depreciation covers the whole period it is posted into (0531) ─────────────────────────────────────
+  results.push(
+    await claim(c, "0531: an asset bought mid-year depreciates for the months it was held in a year-long period, dated inside the period", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000531${n}`;
+      const [C, U, P, ASSET, A1500, A6500, A1900] = ["c1", "e1", "11", "21", "31", "32", "33"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0531')`);
+      await c.query(`insert into auth.users (id, email) values ('${U}','u@c531.test')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      await c.query(`insert into fin_settings (company_id, base_currency) values ('${C}','USD')`);
+      await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values ('${P}','${C}','2026','2026-01-01','2026-12-31','open')`);
+      await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values
+        ('${A1500}','${C}','1500','Equipment','asset','debit'),('${A6500}','${C}','6500','Depreciation Expense','expense','debit'),
+        ('${A1900}','${C}','1900','Accumulated Depreciation','asset','debit')`);
+      await c.query(`insert into fin_fixed_assets (id, company_id, name, asset_account_id, acquired_date, cost, salvage_value, useful_life_months, created_by)
+        values ('${ASSET}','${C}','Laptop','${A1500}','2026-03-15',1200,0,12,'${U}')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`set local role authenticated`);
+      await c.query(`set local "request.jwt.claim.sub" = '${U}'`);
+      const entry = (await c.query(`select fin_run_depreciation('${ASSET}','${P}') e`)).rows[0].e;
+      await c.query(`reset role`);
+      const dep = (await c.query(`select amount::numeric a from fin_depreciation_entries where asset_id = '${ASSET}'`)).rows[0].a;
+      must(Number(dep) === 1000, `expected 10 months x 100 = 1000 (March to December), got ${dep}`);
+      const date = (await c.query(`select entry_date::text d from fin_journal_entries where id = '${entry}'`)).rows[0].d;
+      must(date === "2026-03-15", `the entry should be dated at acquisition inside the period, got ${date}`);
+    })
+  );
+
   // ── CLAIM — finance entries sit in their period; period status moves only through the RPCs (0530) ─────────────
   results.push(
     await claim(c, "0530: an entry dated outside its period or in another company's period is refused; a member can't flip a period's status; a lock stamps closed_at; a line can't use another company's account", async () => {
