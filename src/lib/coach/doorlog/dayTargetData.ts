@@ -220,8 +220,13 @@ async function frozenOrNewDayTarget(args: {
       used_starter: target.usedStarter,
     })
     .then(
-      () => undefined,
-      () => undefined, // best-effort: a duplicate (already frozen by a racing open) is fine; the read path wins next time
+      // A duplicate (23505, already frozen by a racing open) is fine; anything else leaves today unfrozen, so the
+      // target is recomputed on the next open — logged so that is visible (review 2026-12-14).
+      (r) => {
+        const error = r?.error;
+        if (error && error.code !== "23505") console.error(`[day target] not frozen rep=${repId} day=${localDate}: ${error.message}`);
+      },
+      () => undefined, // best-effort: the read path wins next time
     );
 
   return {

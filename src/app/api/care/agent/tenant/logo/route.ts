@@ -204,9 +204,15 @@ export async function DELETE(req: NextRequest) {
   await admin.storage
     .from("widget-logos")
     .remove(exts.map((e) => `${auth.companyId}/widget-logo.${e}`));
-  await admin
+  const { error: clearErr } = await admin
     .from("care_tenant_config")
     .update({ widget_logo_url: null })
     .eq("company_id", auth.companyId);
+  // Review 2026-12-14: unchecked, a failed clear answered ok while the widget kept pointing at the file just removed,
+  // so customers saw a broken image.
+  if (clearErr) {
+    console.error(`[care tenant logo] clear failed company=${auth.companyId}: ${clearErr.message}`);
+    return NextResponse.json({ error: "Couldn't remove the logo. Try again." }, { status: 500 });
+  }
   return NextResponse.json({ ok: true });
 }

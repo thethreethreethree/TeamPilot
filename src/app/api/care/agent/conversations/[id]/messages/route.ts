@@ -270,7 +270,7 @@ async function gradeMessageAsync(args: {
     // All other columns get silently reverted by the trigger,
     // preserving the §3.1 append-only contract on author/content
     // while still letting the System emit observations.
-    await admin
+    const { error: gradeErr } = await admin
       .from("support_messages")
       .update({
         coach_grade: result.derivedGrade,
@@ -279,6 +279,8 @@ async function gradeMessageAsync(args: {
         coach_counts: result.counts,
       })
       .eq("id", args.messageId);
+    // Supabase answers a failed write, it does not throw, so the catch below never saw it (review 2026-12-14).
+    if (gradeErr) console.error(`[care messages] coach grade not saved message=${args.messageId}: ${gradeErr.message}`);
   } catch (e) {
     if (process.env.NODE_ENV !== "production") {
       console.warn("[care] coach grading failed", e);
