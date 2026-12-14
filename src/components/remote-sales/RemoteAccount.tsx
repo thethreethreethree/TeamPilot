@@ -239,6 +239,8 @@ export function RemoteAccount({ id }: { id: string }) {
                   {c.title && <span className="text-muted">{c.title}</span>}
                   {RANK_WORD[c.rank] && <span className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[10px] text-primary">{RANK_WORD[c.rank]}</span>}
                   {c.doNotContact === true && <span className="rounded-full border border-amber-500/40 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Do not contact</span>}
+                  {/* 0465: null = the opt-out check failed — say so, never let an unchecked contact read as contactable (same as DealAccountContacts). */}
+                  {c.doNotContact === null && <span className="text-[10px] text-muted">couldn&apos;t check contact preference</span>}
                 </li>
               ))}
             </ul>

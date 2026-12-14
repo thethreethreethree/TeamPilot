@@ -100,3 +100,24 @@ describe("RemoteAccount — timeline by person and date (C-ACCT-17)", () => {
     expect(screen.getByText(/stage Open/)).toBeTruthy();
   });
 });
+
+describe("RemoteAccount — contact preference (0465)", () => {
+  it("a contact whose opt-out could not be checked says so; a checked one stays quiet; an opted-out one is flagged", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      account: { id: "a1", name: "Acme" },
+      deals: [],
+      contacts: [
+        { id: "c1", name: "Dana", title: null, rank: "vp", doNotContact: null },
+        { id: "c2", name: "Lee", title: null, rank: "individual", doNotContact: false },
+        { id: "c3", name: "Sam", title: null, rank: "individual", doNotContact: true },
+      ],
+      timeline: [],
+    }))));
+    render(<RemoteAccount id="a1" />);
+    const contacts = await screen.findByRole("region", { name: "Contacts" });
+    const row = (name: string) => within(contacts).getByText(name).closest("li")!;
+    expect(within(row("Dana")).getByText(/couldn.t check contact preference/)).toBeTruthy();
+    expect(within(row("Lee")).queryByText(/couldn.t check|Do not contact/)).toBeNull();
+    expect(within(row("Sam")).getByText("Do not contact")).toBeTruthy();
+  });
+});
