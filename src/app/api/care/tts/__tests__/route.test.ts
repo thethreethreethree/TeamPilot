@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /** POST /api/care/tts speaks only a reply the conversation's AI actually gave (outside C.A.R.E review 2026-12-14). */
-const st = vi.hoisted(() => ({ aiSaid: [] as string[], eqs: [] as Array<[string, unknown]> }));
+const st = vi.hoisted(() => ({ aiSaid: [] as string[], eqs: [] as Array<[string, unknown]>, active: true }));
+vi.mock("@/lib/care/config", () => ({ getCareTenantConfigByCompanyId: vi.fn(async () => ({ active: st.active })) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/data/care", () => ({ getCareConversationByToken: vi.fn(async (t: string) => (t === "tok" ? { id: "conv1", companyId: "co1" } : null)) }));
 vi.mock("@/lib/care/voice/elevenlabs", () => ({ synthesizeSpeechStream: vi.fn(async () => new ReadableStream()) }));
@@ -28,6 +29,7 @@ const req = (text: string, token = "tok") =>
 beforeEach(() => {
   st.aiSaid = ["Your order ships Monday."];
   st.eqs = [];
+  st.active = true;
   vi.mocked(synthesizeSpeechStream).mockClear();
 });
 
@@ -39,6 +41,13 @@ describe("POST /api/care/tts", () => {
   });
   it("refuses any other text — no free voice service — and never calls the voice provider", async () => {
     expect((await POST(req("Read my whole audiobook chapter please"))).status).toBe(400);
+    expect(synthesizeSpeechStream).not.toHaveBeenCalled();
+  });
+  it("a paused tenant buys no more voice: 410, the voice provider is never called (review 2026-12-14)", async () => {
+    st.active = false;
+    const r = await POST(req("Your order ships Monday."));
+    expect(r.status).toBe(410);
+    expect((await r.json()).reason).toBe("tenant_inactive");
     expect(synthesizeSpeechStream).not.toHaveBeenCalled();
   });
   it("401 without a session, 404 for an unknown one", async () => {

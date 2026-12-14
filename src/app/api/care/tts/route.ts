@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { getCareConversationByToken } from "@/lib/data/care";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { synthesizeSpeechStream } from "@/lib/care/voice/elevenlabs";
+import { getCareTenantConfigByCompanyId } from "@/lib/care/config";
 
 /**
  * POST /api/care/tts
@@ -59,6 +60,12 @@ export async function POST(req: NextRequest) {
       { error: "Conversation not found." },
       { status: 404 }
     );
+  }
+
+  // A paused tenant buys no more voice (review 2026-12-14), the same gate as /stt and /messages.
+  const tenantCfg = conversation.companyId ? await getCareTenantConfigByCompanyId(conversation.companyId) : null;
+  if (tenantCfg && !tenantCfg.active) {
+    return NextResponse.json({ error: "Support is temporarily paused. We'll be back soon.", reason: "tenant_inactive" }, { status: 410 });
   }
 
   const body = await readBody(req, Body);

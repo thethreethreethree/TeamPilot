@@ -3283,12 +3283,15 @@ export async function fetchLiveVisitors(
       .lt("last_seen_at", purgeCutoff);
 
     const windowCutoff = new Date(Date.now() - windowSeconds * 1000).toISOString();
-    const { data } = await sb
+    const { data, error } = await sb
       .from("care_visitor_presence")
       .select("visitor_id, page_path, conversation_id, first_seen_at, last_seen_at")
       .eq("company_id", companyId)
       .gte("last_seen_at", windowCutoff)
       .order("last_seen_at", { ascending: false });
+    // The read's error was dropped (review 2026-12-14), so a failed read reached the caller as "no visitors" without
+    // ever reaching the catch below. Throw it: the catch keeps the pending-migration case empty and rethrows the rest.
+    if (error) throw error;
 
     return (data ?? []).map((r) => {
       const row = r as {
