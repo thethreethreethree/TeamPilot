@@ -35,6 +35,10 @@ const client = () => ({
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => client() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => client() }));
 
+// Review 2026-12-15: the call's day is the company's day, read for the call's start instant.
+const dayCalls = vi.hoisted(() => [] as Date[]);
+vi.mock("@/lib/coach/remote/revenue/daily", () => ({ companyToday: vi.fn(async (_db: unknown, _co: string, now: Date) => { dayCalls.push(now); return "2026-11-19"; }) }));
+
 import { POST } from "../route";
 
 const CALL = "11111111-1111-4111-8111-111111111111";
@@ -96,5 +100,13 @@ describe("reviewing a call's checklist", () => {
     expect(res.status).toBe(500);
     expect((await res.json()).error).toMatch(/don.t save again/i);
     expect(tables()).toContain("tasks");
+  });
+});
+
+describe("reviewing a call's checklist — the call's day (review 2026-12-15)", () => {
+  it("each to-do names the call by the company's day, not the UTC date", async () => {
+    expect((await post()).status).toBe(200);
+    expect(String((st.inserts[0]!.row as { description: string }).description)).toContain("on 2026-11-19.");
+    expect(dayCalls.at(-1)!.toISOString()).toBe("2026-11-20T10:00:00.000Z");
   });
 });

@@ -39,6 +39,10 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
+// Review 2026-12-15: the call's day is the company's day, read for the call's start instant.
+const dayCalls = vi.hoisted(() => [] as Date[]);
+vi.mock("@/lib/coach/remote/revenue/daily", () => ({ companyToday: vi.fn(async (_db: unknown, _co: string, now: Date) => { dayCalls.push(now); return "2026-11-19"; }) }));
+
 import { POST } from "../route";
 const post = (body: unknown) =>
   POST(new Request("http://t/x", { method: "POST", body: JSON.stringify(body) }) as never, { params: Promise.resolve({ id: "s1" }) });
@@ -64,5 +68,13 @@ describe("POST callbacks", () => {
   });
   it("an index past the list is 404", async () => {
     expect((await post({ followThroughId: "ft1", index: 3 })).status).toBe(404);
+  });
+});
+
+describe("POST callbacks — the call's day (review 2026-12-15)", () => {
+  it("the task names the call by the company's day, not the UTC date", async () => {
+    await post({ followThroughId: "ft1", index: 0 });
+    expect(String((st.tasks[0] as { description: string }).description)).toContain('on 2026-11-19:');
+    expect(dayCalls.at(-1)!.toISOString()).toBe("2026-11-20T10:00:00.000Z");
   });
 });

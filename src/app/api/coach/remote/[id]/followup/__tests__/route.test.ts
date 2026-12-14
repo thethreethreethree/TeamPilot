@@ -29,6 +29,10 @@ vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({ from: () =
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: () => chain({ data: { full_name: "Pat Rep" }, error: null }) }) }));
 
 import { followUpDraftCoach } from "@/lib/claude";
+// Review 2026-12-15: the call's day is the company's day, read for the call's start instant.
+const dayCalls = vi.hoisted(() => [] as Date[]);
+vi.mock("@/lib/coach/remote/revenue/daily", () => ({ companyToday: vi.fn(async (_db: unknown, _co: string, now: Date) => { dayCalls.push(now); return "2026-11-19"; }) }));
+
 import { POST } from "../route";
 
 const CALL = "11111111-1111-4111-8111-111111111111";
@@ -88,5 +92,13 @@ describe("follow-up drafts", () => {
     const body = await (await post()).json();
     expect(body).toMatchObject({ stored: false, draft: { id: null, channel: "email" } });
     expect(body.draft.body).toMatch(/pricing attached/);
+  });
+});
+
+describe("follow-up drafts — the call's day (review 2026-12-15)", () => {
+  it("dates the call by the company's day, not the UTC date", async () => {
+    expect((await post()).status).toBe(200);
+    expect(String(ai.mock.calls[0]![0].userMessage)).toContain("call date: 2026-11-19");
+    expect(dayCalls.at(-1)!.toISOString()).toBe("2026-11-20T10:00:00.000Z");
   });
 });

@@ -6,6 +6,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
 import type { Callback } from "@/lib/coach/remote/followThrough";
+import { companyToday } from "@/lib/coach/remote/revenue/daily";
 
 /**
  * POST /api/coach/remote/:id/callbacks { followThroughId, index } — turn one callback the customer asked for into a
@@ -66,8 +67,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     .eq("id", session.agentId)
     .maybeSingle();
   const at = item.atMs !== null ? `?t=${Math.floor(item.atMs / 1000)}` : "";
+  // The call's day where the company is: its UTC date put a US-evening call on the next day (review 2026-12-15).
+  const callDay = await companyToday(admin, session.companyId, new Date(session.startedAt));
   const description =
-    `From the call "${session.clientLabel ?? "Untitled"}" on ${session.startedAt.slice(0, 10)}:\n` +
+    `From the call "${session.clientLabel ?? "Untitled"}" on ${callDay}:\n` +
     `“${item.quote}”\n\nListen: /dashboard/sales-coach/${id}${at}`;
 
   const { data: task, error } = await db

@@ -7,6 +7,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { getSession } from "@/lib/data/salesCoach";
+import { companyToday } from "@/lib/coach/remote/revenue/daily";
 
 /**
  * POST /api/coach/remote/:id/brief/review { briefId, items: [{ text, due }] } — the Next Meeting checklist "must be
@@ -73,6 +74,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     .eq("id", session.agentId)
     .maybeSingle();
 
+  // The call's day where the company is: its UTC date put a US-evening call on the next day (review 2026-12-15).
+  const callDay = await companyToday(admin, session.companyId, new Date(session.startedAt));
   const kept: Array<{ text: string; due: string | null; task_id: string | null }> = [];
   for (const item of body.items) {
     const { data: task, error } = await db
@@ -80,7 +83,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       .insert({
         company_id: session.companyId,
         title: item.text,
-        description: `Before the next meeting — from the call "${session.clientLabel ?? "Untitled"}" on ${session.startedAt.slice(0, 10)}.\nCall: /dashboard/remote-sales/calls/${id}`,
+        description: `Before the next meeting — from the call "${session.clientLabel ?? "Untitled"}" on ${callDay}.\nCall: /dashboard/remote-sales/calls/${id}`,
         status: "To Do",
         priority: "Medium",
         due_date: item.due,

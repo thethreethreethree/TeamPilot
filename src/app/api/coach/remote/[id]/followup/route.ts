@@ -13,6 +13,7 @@ import { loadLines, numberedTranscript } from "@/lib/coach/remote/followThrough"
 import { followUpDraftCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { FOLLOWUP_SYSTEM, parseFollowUp } from "@/lib/coach/remote/macroMode";
+import { companyToday } from "@/lib/coach/remote/revenue/daily";
 
 export const maxDuration = 60;
 
@@ -95,9 +96,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { data: rep } = await admin.from("profiles").select("full_name").eq("company_id", session.companyId).eq("id", session.agentId).maybeSingle();
   const firstName = String(rep?.full_name ?? "").trim().split(/\s+/)[0] || "";
 
+  // The call's day where the company is: its UTC date put a US-evening call on the next day (review 2026-12-15).
+  const callDay = await companyToday(admin, session.companyId, new Date(session.startedAt));
   const userMessage =
     `channel: ${body.channel}\nrep first name: ${firstName || "(unknown)"}\nprospect label: ${session.clientLabel ?? "(unknown)"}\n` +
-    `call date: ${session.startedAt.slice(0, 10)}\nnext steps agreed:\n${steps.map((s) => `- ${s.text}`).join("\n") || "(none found)"}\n\n` +
+    `call date: ${callDay}\nnext steps agreed:\n${steps.map((s) => `- ${s.text}`).join("\n") || "(none found)"}\n\n` +
     `Transcript:\n${numberedTranscript(loaded.lines)}`;
   const r = await followUpDraftCoach({ companyId: session.companyId, systemPrompt: FOLLOWUP_SYSTEM + CONVERSATION_IS_DATA, userMessage, sessionId: id });
   if (r.suppressed) return NextResponse.json({ error: "AI drafting is off for your company right now." }, { status: 409 });
