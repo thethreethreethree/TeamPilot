@@ -36,11 +36,14 @@ export async function requireSalesCoachManager(req: Request): Promise<SalesCoach
   // The service-role read is safe and necessary here: the caller's own profile row, one column,
   // for a decision about the caller. It is not a cross-tenant read.
   const admin = createAdminClient();
-  const { data: profile } = await admin
+  const { data: profile, error: profileErr } = await admin
     .from("profiles")
     .select("sales_coach_role")
     .eq("id", ctx.userId)
     .maybeSingle();
+  // A failed read is not "no sales-coach role": answering null here told a sales-coach manager "Managers only" for a
+  // database fault (review 2026-12-14). Throw, so the route fails as a server error the caller can retry.
+  if (profileErr) throw new Error(`[requireSalesCoachManager] profile read failed: ${profileErr.message}`);
 
   // The verdict, from the authority. Note it is asked even when the profile read came back empty:
   // isSalesCoachManager still honours the company-leader half via ctx.role, and short-circuiting

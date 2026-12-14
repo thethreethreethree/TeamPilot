@@ -111,3 +111,19 @@ describe("it defers to the authority rather than re-expressing it", () => {
     expect(r?.companyId).toBe("the-real-one");
   });
 });
+
+describe("a failed profile read (review 2026-12-14)", () => {
+  it("throws instead of answering 'not a manager' for a database fault", async () => {
+    setAuth({ userId: "u1", companyId: "c1", role: "member", isAdmin: false });
+    asMock(createAdminClient).mockReturnValue({
+      from: () => {
+        const chain: Record<string, unknown> = {};
+        chain.select = () => chain;
+        chain.eq = () => chain;
+        chain.maybeSingle = async () => ({ data: null, error: { message: "statement timeout" } });
+        return chain;
+      },
+    });
+    await expect(requireSalesCoachManager(req())).rejects.toThrow(/profile read failed/);
+  });
+});
