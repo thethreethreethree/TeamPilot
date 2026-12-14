@@ -12,15 +12,13 @@ import { createClient } from "@/lib/supabase/server";
  *
  * Auth: any signed-in user with a company can see counts
  * for their company (RLS scopes the underlying queries).
- * Non-members see null and the section is hidden.
+ * A company with no support conversations gets hasActivity: false and the section is hidden.
  *
  * Returns:
- *   200 { stats: CareCommandStats | null }
+ *   200 { stats: CareCommandStats }
  *   401 if not authenticated
- *
- * Errors degrade to { stats: null } so Command Center
- * silently omits the section instead of breaking — same
- * pattern as the silently-degrading existing loaders.
+ *   503 when a count could not be read (2026-12-15) — fetchCareCommandStats answers null only on a failure, and a 200
+ *       with null hid the section silently; a 503 joins the Command Center's load-error banner, which offers a retry.
  */
 export async function GET() {
   const sb = await createClient();
@@ -29,5 +27,6 @@ export async function GET() {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
   const stats = await fetchCareCommandStats();
+  if (!stats) return NextResponse.json({ error: "Couldn't read support activity just now." }, { status: 503 });
   return NextResponse.json({ stats });
 }
