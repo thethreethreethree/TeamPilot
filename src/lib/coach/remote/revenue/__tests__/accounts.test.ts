@@ -42,6 +42,31 @@ describe("listAccounts", () => {
   });
 });
 
+describe("listAccounts — every deal of a listed account (review 2026-12-14)", () => {
+  it("team scope: 1,200 deals on one account all count, and the list is not called capped", async () => {
+    const deals = Array.from({ length: 1200 }, (_, n) => ({ id: `d${n}`, rep_id: "r1", account_id: "a1", status: n < 1100 ? "won" : "open", amount: 1, last_call_at: null, created_at: recent }));
+    const pages = (rows: unknown[]) => {
+      const from = (table: string) => {
+        const q: Record<string, unknown> = {};
+        for (const m of ["select", "not", "order", "limit", "eq", "in", "ilike"]) q[m] = () => q;
+        const all = table === "remote_prospects_current" ? rows : table === "accounts_current" ? [{ id: "a1", name: "Big", created_at: recent, created_by: "x" }] : [];
+        q.then = (r: (v: unknown) => unknown) => Promise.resolve(r({ data: all, error: null }));
+        q.range = (f: number, t: number) => Promise.resolve({ data: all.slice(f, t + 1), error: null });
+        return q;
+      };
+      return { from, rpc: async () => ({ data: [], error: null }) } as never;
+    };
+    const r = await listAccounts(pages(deals), "me", "team");
+    expect(r.accounts[0]).toMatchObject({ id: "a1", wonDeals: 1100, openDeals: 100 });
+    expect(r.capped).toBe(false);
+  });
+  it("a failed deal page throws, never a short count", async () => {
+    const base = { deals: [], accounts: [{ id: "a1", name: "Acme", created_at: recent, created_by: "me" }] };
+    await expect(listAccounts(db({ ...base, fail: "remote_prospects_current" }), "me", "team")).rejects.toBeInstanceOf(AccountReadError);
+    await expect(listAccounts(db({ ...base, fail: "remote_prospects_current" }), "me", "mine")).rejects.toBeInstanceOf(AccountReadError);
+  });
+});
+
 describe("listAccounts — logged replies (E36)", () => {
   it("carries the newest reply across the account's deals and sorts by most recent contact", async () => {
     const r = await listAccounts(db({

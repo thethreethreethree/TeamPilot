@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { currentLinks } from "./bookingLink";
 import { fillTemplate, replayEnrolment, type Activity, type EnrolState, type Step } from "./flows";
 
@@ -60,15 +60,35 @@ export async function listEngage(
   db: SupabaseClient,
   opts: { repId?: string; prospectId?: string; /** C-ENG-44: one person's flows, for their contact page. */ contactId?: string; managerEmails?: (ids: string[]) => Promise<Map<string, string> | "failed">; /** companies.timezone: business days are the company's. */ timeZone?: string } = {},
 ): Promise<TodayItem[]> {
-  let enrolments: Array<{ id: string; flow_id: string; prospect_id: string; contact_id: string; rep_id: string; created_at: string }>;
+  type Enrolment = { id: string; flow_id: string; prospect_id: string; contact_id: string; rep_id: string; created_at: string };
+  let enrolments: Enrolment[];
+  const COLS = "id, flow_id, prospect_id, contact_id, rep_id, created_at";
   try {
-    enrolments = await fetchAllPaged((from, to) => {
-      let q = db.from("engage_enrolments").select("id, flow_id, prospect_id, contact_id, rep_id, created_at").order("created_at").order("id");
-      // opts.repId is "whose steps": the deal's CURRENT rep (0457), so it's applied after the deals are read, below.
-      if (opts.prospectId) q = q.eq("prospect_id", opts.prospectId);
-      if (opts.contactId) q = q.eq("contact_id", opts.contactId);
-      return q.range(from, to);
-    }, { label: "enrolments", maxRows: 20_000 });
+    if (opts.repId && !opts.prospectId && !opts.contactId) {
+      // Review 2026-12-14: a rep's view read EVERY enrolment the caller could see before filtering to the rep, and enrolments
+      // are never deleted, so the 20,000-row bound was a dated outage of the rep's day screen. The rep's steps are on deals
+      // they hold now (0457) or, for a deal the caller can't read, enrolled under them — read just those two sets.
+      const repId = opts.repId;
+      const own = await fetchAllPaged<{ id: string }>(
+        (from, to) => db.from("remote_prospects_current").select("id").eq("rep_id", repId).order("id").range(from, to),
+        { label: "rep deals (engage)" },
+      );
+      const [byDeal, byRep] = await Promise.all([
+        fetchAllPagedIn<Enrolment>(own.map((d) => String(d.id)), (chunk, from, to) => db.from("engage_enrolments").select(COLS).in("prospect_id", chunk).order("id").range(from, to), { label: "enrolments (rep deals)" }),
+        fetchAllPaged<Enrolment>((from, to) => db.from("engage_enrolments").select(COLS).eq("rep_id", repId).order("id").range(from, to), { label: "enrolments (enrolled by rep)" }),
+      ]);
+      const byId = new Map<string, Enrolment>();
+      for (const e of [...byDeal, ...byRep]) byId.set(e.id, e);
+      enrolments = [...byId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+    } else {
+      enrolments = await fetchAllPaged<Enrolment>((from, to) => {
+        let q = db.from("engage_enrolments").select(COLS).order("created_at").order("id");
+        // opts.repId is "whose steps": the deal's CURRENT rep (0457), so it's applied after the deals are read, below.
+        if (opts.prospectId) q = q.eq("prospect_id", opts.prospectId);
+        if (opts.contactId) q = q.eq("contact_id", opts.contactId);
+        return q.range(from, to);
+      }, { label: "enrolments", maxRows: 20_000 });
+    }
   } catch (e) {
     throw new EngageReadError(e instanceof Error ? e.message : String(e));
   }

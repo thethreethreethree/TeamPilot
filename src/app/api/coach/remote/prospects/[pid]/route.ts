@@ -14,7 +14,7 @@ import { isTaskClosed } from "@/lib/tasks/statusLabels";
 import { eventValue } from "@/lib/coach/remote/macroMode";
 import { AccountReadError, contactsOfDeal, DEAL_ROLES } from "@/lib/coach/remote/revenue/accounts";
 import { dealAttendance, type Attendance } from "@/lib/coach/remote/revenue/dealAttendance";
-import { fetchAllPagedIn } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { recommendedContacts, type Suggested } from "@/lib/coach/remote/revenue/recommendedContacts";
 import { splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
@@ -117,7 +117,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   }
   const [ev, calls, links, cat, acts, mv] = await Promise.all([
     db.from("remote_prospect_events_now").select("kind, value, actor_id, created_at").eq("prospect_id", pid).order("id", { ascending: false }).limit(100),
-    db.from("remote_prospect_calls").select("session_id, created_at").eq("prospect_id", pid),
+    // Review 2026-12-14: unpaged, a deal past 1000 linked calls lost the rest; paged by the identity key now.
+    fetchAllPagedResult<{ session_id: string }>((f, t) => db.from("remote_prospect_calls").select("session_id, id").eq("prospect_id", pid).order("id", { ascending: true }).range(f, t), { label: "prospect calls" }),
     db.from("remote_prospect_tasks").select("task_id").eq("prospect_id", pid),
     // Revenue Phase 13b (0412): the deal's current forecast category, read on its own (the history window is 100 events);
     // 0463 (C-FCST-05): its region and product line the same way. Never a stage (stageEventReaders guard).
@@ -148,11 +149,19 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
     }
   }
   const taskIds = ((links.data ?? []) as Array<{ task_id: string }>).map((l) => l.task_id);
+  // Review 2026-12-14: one `.in()` of every linked call passed the URL limit near 400 calls and the deal stopped opening.
+  // Chunked under it; the newest-first order is restored after the chunks are joined.
+  const inChunks = <T,>(label: string, ids: string[], page: (chunk: string[], f: number, t: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) =>
+    ids.length
+      ? fetchAllPagedIn<T>(ids, page, { label }).then((data) => ({ data, error: null as Error | null }), (error: unknown) => ({ data: null as T[] | null, error: error instanceof Error ? error : new Error(String(error)) }))
+      : Promise.resolve({ data: [] as T[], error: null as Error | null });
   const [sess, tasks] = await Promise.all([
-    sessionIds.length
-      ? db.from("coaching_sessions").select("id, client_label, context, started_at, outcome").eq("company_id", ctx.companyId).in("id", sessionIds).order("started_at", { ascending: false })
-      : Promise.resolve({ data: [], error: null }),
-    taskIds.length ? db.from("tasks").select("id, title, status, due_date, assignee, assignee_user_id").in("id", taskIds).is("deleted_at", null) : Promise.resolve({ data: [], error: null }),
+    inChunks<{ id: string; client_label: string | null; context: string | null; started_at: string | null; outcome: string | null }>("prospect sessions", sessionIds, (chunk, f, t) =>
+      db.from("coaching_sessions").select("id, client_label, context, started_at, outcome").eq("company_id", ctx.companyId).in("id", chunk).order("id", { ascending: true }).range(f, t),
+    ).then((r) => ({ ...r, data: r.data ? [...r.data].sort((a, b) => String(b.started_at ?? "").localeCompare(String(a.started_at ?? ""))) : r.data })),
+    inChunks<{ id: string; title: string; status: string; due_date: string | null; assignee: string | null; assignee_user_id: string | null }>("prospect tasks", taskIds, (chunk, f, t) =>
+      db.from("tasks").select("id, title, status, due_date, assignee, assignee_user_id").in("id", chunk).is("deleted_at", null).order("id", { ascending: true }).range(f, t),
+    ),
   ]);
   // Not "no calls, no to-dos" (2026-11-23): a failed second read would show an empty prospect.
   if (sess.error || tasks.error) {
@@ -269,7 +278,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (!UUID.test(pid)) return NextResponse.json({ error: "Prospect not found." }, { status: 404 });
   const db = callerScopedDb(req) ?? (await createClient());
   // The deal's CURRENT rep (0457: a deal can be moved), so a new to-do goes to whoever has the deal now.
-  const { data: p } = await db.from("remote_prospects_current").select("id, rep_id, company_id").eq("id", pid).maybeSingle();
+  const { data: p, error: pErr } = await db.from("remote_prospects_current").select("id, rep_id, company_id").eq("id", pid).maybeSingle();
+  // A failed read is not "this deal doesn't exist" (review 2026-12-14).
+  if (pErr) {
+    console.error(`[prospect] write-path read failed id=${pid}: ${pErr.message}`);
+    return NextResponse.json({ error: "Couldn't save that change." }, { status: 500 });
+  }
   if (!p) return NextResponse.json({ error: "Prospect not found." }, { status: 404 });
 
   if (body.action === "set") {
@@ -315,8 +329,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     const { error } = await db.from("remote_prospect_calls").insert({ prospect_id: pid, session_id: body.sessionId, company_id: p.company_id, linked_by: ctx.userId });
     if (error) {
       if (error.code === "23505") return NextResponse.json({ error: "That call already belongs to a prospect." }, { status: 409 });
-      // 0304: a call joins only the pipeline of the rep who took it.
-      return NextResponse.json({ error: "Only a call this prospect's rep took can be linked to it." }, { status: 403 });
+      // 0304: a call joins only the pipeline of the rep who took it — RLS refuses with 42501.
+      if (error.code === "42501") return NextResponse.json({ error: "Only a call this prospect's rep took can be linked to it." }, { status: 403 });
+      if (error.code === "23503") return NextResponse.json({ error: "That call wasn't found." }, { status: 404 });
+      // Anything else is a failure, not a refusal (review 2026-12-14).
+      console.error(`[prospect] link failed id=${pid}: ${error.message}`);
+      return NextResponse.json({ error: "Couldn't link that call." }, { status: 500 });
     }
     // Engage plan E12 (0392): agents whose trigger is "a call is added to a deal", after the reply.
     after(() => runAgentsForCallLinked(createAdminClient(), { companyId: String(p.company_id), prospectId: pid, sessionId: body.sessionId }));
@@ -334,7 +352,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
       accountId = String(id);
     } else if (accountId) {
       // An existing account must be one the caller can see; else it's "not found", never a confirmation it exists.
-      const { data: seen } = await db.from("accounts").select("id").eq("id", accountId).maybeSingle();
+      const { data: seen, error: seenErr } = await db.from("accounts").select("id").eq("id", accountId).maybeSingle();
+      if (seenErr) {
+        console.error(`[prospect] account check failed id=${pid}: ${seenErr.message}`);
+        return NextResponse.json({ error: "Couldn't save that account." }, { status: 500 });
+      }
       if (!seen) return NextResponse.json({ error: "Account not found." }, { status: 404 });
     }
     const { error } = await db.from("remote_prospect_events").insert({ prospect_id: pid, company_id: p.company_id, kind: "account", value: { account_id: accountId }, actor_id: ctx.userId });
@@ -390,6 +412,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     return NextResponse.json({ error: "Couldn't check who the to-do is for." }, { status: 500 });
   }
   if (body.assigneeId && !rep) return NextResponse.json({ error: "That person isn't on your team." }, { status: 400 });
+  // The default assignee is the deal's rep; a removed rep keeps their deals until moved, and a to-do for them would never
+  // be seen (review 2026-12-14).
+  if (!rep) return NextResponse.json({ error: "This deal's rep is no longer on the team. Move the deal, or pick who the to-do is for." }, { status: 409 });
   // Review 2026-12-13: the task carries the deal's name and link, so it only goes to someone who can open the deal — the
   // database's own verdicts (rss_can_view_rep: the rep, an admin, a manager above the rep; rss_is_co_owner), consumed.
   if (body.assigneeId && assigneeId !== String(p.rep_id)) {

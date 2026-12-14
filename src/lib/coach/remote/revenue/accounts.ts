@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isTaskClosed } from "@/lib/tasks/statusLabels";
 import { lastContactAt } from "../dealRisk";
-import { fetchAllPagedIn } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { rankOf, type Rank } from "./rank";
 import { activityLevel, activityScore, disengaging, type Disengaging, type Level } from "./activity";
 import { latestDealTypes } from "./dealType";
@@ -57,18 +57,31 @@ const CAP = 1000;
 
 type ProspectLite = { id: string; rep_id: string; account_id: string | null; status: string; amount: number | null; last_call_at: string | null; last_reply_at?: string | null; name: string | null; stage_label: string | null; close_date: string | null; created_at: string };
 
-async function visibleProspects(db: SupabaseClient, scope: { repId?: string } = {}): Promise<ProspectLite[]> {
-  let q = db
-    .from("remote_prospects_current")
-    .select("id, rep_id, account_id, status, amount, last_call_at, last_reply_at, name, stage_label, close_date, created_at")
-    .not("account_id", "is", null)
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(CAP);
-  if (scope.repId) q = q.eq("rep_id", scope.repId);
-  const { data, error } = await q;
-  if (error) throw new AccountReadError(`prospects: ${error.message}`);
-  return (data ?? []) as ProspectLite[];
+const PROSPECT_COLS = "id, rep_id, account_id, status, amount, last_call_at, last_reply_at, name, stage_label, close_date, created_at";
+
+/**
+ * The deals behind the accounts list. Review 2026-12-14: this was the newest 1000 deals the caller could see, so every
+ * per-account figure (open, won, last call, churned, renewal, disengaging) of an account whose deals were older read as
+ * zero, and on "mine" such an account dropped off the list. Now: a rep scope reads ALL that rep's deals; the team scope
+ * reads every deal of the accounts actually listed. Paged by id; a failed page throws, never a short count.
+ */
+async function prospectsFor(db: SupabaseClient, scope: { repId?: string; accountIds?: string[] }): Promise<ProspectLite[]> {
+  try {
+    if (scope.repId) {
+      const repId = scope.repId;
+      return await fetchAllPaged<ProspectLite>(
+        (from, to) => db.from("remote_prospects_current").select(PROSPECT_COLS).not("account_id", "is", null).eq("rep_id", repId).order("id").range(from, to),
+        { label: "rep account deals" },
+      );
+    }
+    return await fetchAllPagedIn<ProspectLite>(
+      scope.accountIds ?? [],
+      (chunk, from, to) => db.from("remote_prospects_current").select(PROSPECT_COLS).in("account_id", chunk).order("id").range(from, to),
+      { label: "account deals" },
+    );
+  } catch (e) {
+    throw new AccountReadError(`prospects: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 /**
@@ -77,7 +90,8 @@ async function visibleProspects(db: SupabaseClient, scope: { repId?: string } = 
  */
 export async function listAccounts(db: SupabaseClient, me: string, scope: "mine" | "team" | string, search?: string): Promise<{ accounts: AccountRow[]; capped: boolean }> {
   const repId = scope === "team" ? undefined : scope === "mine" ? me : scope;
-  const deals = await visibleProspects(db, { repId });
+  // A rep scope needs that rep's deals first, to know which accounts are theirs; the team scope reads deals after the list.
+  let deals = repId ? await prospectsFor(db, { repId }) : [];
   let aq = db.from("accounts_current").select("id, name, created_at, created_by").order("created_at", { ascending: false }).order("id", { ascending: false }).limit(CAP);
   if (search?.trim()) aq = aq.ilike("name", `%${search.trim().replace(/[%_\\]/g, (c) => `\\${c}`)}%`);
   const { data: accs, error } = await aq;
@@ -87,6 +101,7 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
     (a) => scope === "team" || onDeals.has(a.id) || (scope === "mine" && a.created_by === me),
   );
   const ids = rows.map((a) => a.id);
+  if (!repId && ids.length) deals = await prospectsFor(db, { accountIds: ids });
   const contactCount = new Map<string, number>();
   if (ids.length) {
     // Every contact counted, paged past the 1000-row cap; a failed page throws rather than undercount.
@@ -156,7 +171,8 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
   // Most recent contact first — a call, or a reply/meeting another tool logged (E36; the deals' quiet rule, E29).
   const contact = (a: AccountRow) => lastContactAt({ lastCallAt: a.lastCallAt, lastReplyAt: a.lastReplyAt }) ?? a.createdAt;
   accounts.sort((x, y) => Date.parse(contact(y)) - Date.parse(contact(x)));
-  return { accounts, capped: (accs ?? []).length >= CAP || deals.length >= CAP };
+  // Only the account list is capped now; every listed account's figures come from all of its deals.
+  return { accounts, capped: (accs ?? []).length >= CAP };
 }
 
 export type TimelineItem =
@@ -169,6 +185,9 @@ export type TimelineItem =
  * One account: its deals, contacts, and one timeline of calls, deal changes, to-dos and emails / messages / meetings
  * logged from other tools (0438, F4.7), newest first (Gong F21.3).
  */
+/** The newest deals one account page reads; past it the page says its totals cover these only. */
+export const ACCOUNT_DETAIL_DEALS = 200;
+
 export async function accountDetail(db: SupabaseClient, accountId: string) {
   const { data: acc, error } = await db.from("accounts_current").select("id, name, created_at").eq("id", accountId).maybeSingle();
   if (error) throw new AccountReadError(`account: ${error.message}`);
@@ -179,9 +198,12 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
     .eq("account_id", accountId)
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
-    .limit(200);
+    .limit(ACCOUNT_DETAIL_DEALS + 1);
   if (dErr) throw new AccountReadError(`deals: ${dErr.message}`);
-  const deals = (ds ?? []) as Array<Record<string, unknown> & { id: string; rep_id: string }>;
+  // Review 2026-12-14: the cap was silent, so a large account's totals read as complete. It stays (the timeline reads put
+  // every deal id in one request), and the page now says when it was reached.
+  const dealsCapped = (ds ?? []).length > ACCOUNT_DETAIL_DEALS;
+  const deals = (ds ?? []).slice(0, ACCOUNT_DETAIL_DEALS) as Array<Record<string, unknown> & { id: string; rep_id: string }>;
   const dealIds = deals.map((d) => d.id);
   const contacts = await contactsOfAccount(db, accountId);
   const timeline: TimelineItem[] = [];
@@ -242,7 +264,7 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
     }
   }
   timeline.sort((a, b) => b.at.localeCompare(a.at));
-  return { account: { id: acc.id as string, name: (acc.name as string | null) ?? "(no name)", createdAt: acc.created_at as string }, deals, contacts, timeline: timeline.slice(0, 300) };
+  return { account: { id: acc.id as string, name: (acc.name as string | null) ?? "(no name)", createdAt: acc.created_at as string }, deals, dealsCapped, contacts, timeline: timeline.slice(0, 300) };
 }
 
 function toContact(c: { id: string; name: string | null; title: string | null; account_id: string | null; email?: string | null; phone?: string | null }): ContactRow {

@@ -21,6 +21,7 @@ function chain(table: string) {
   const q: Record<string, unknown> = {};
   for (const m of ["select", "gte", "order", "limit", "in", "eq"]) q[m] = () => q;
   q.then = (ok: (r: Res) => unknown) => Promise.resolve(res).then(ok);
+  q.range = (from: number) => (from === 0 ? q : { then: (ok: (r: Res) => unknown) => Promise.resolve({ data: [], error: null } as Res).then(ok) });
   return q;
 }
 

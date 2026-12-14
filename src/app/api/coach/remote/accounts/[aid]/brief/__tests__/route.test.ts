@@ -33,7 +33,7 @@ const q = (table: string) => {
   let inIds: string[] = [];
   for (const m of ["select", "eq", "order", "limit"]) b[m] = () => b;
   b.in = (_c: string, ids: string[]) => ((inIds = ids), b);
-  b.range = async (from: number) => ({ data: from === 0 && table === "remote_prospect_calls" ? st.links : [], error: null });
+  b.range = async (from: number) => ({ data: from !== 0 ? [] : table === "remote_prospect_calls" ? st.links : table === "remote_prospects_current" ? [{ id: "d1" }] : [], error: null });
   b.maybeSingle = async () => ({ data: table === "accounts" || table === "accounts_current" ? st.account : table === "account_briefs" ? (st.latest ?? st.stored) : null, error: null });
   b.then = (res: (v: unknown) => unknown) =>
     res(

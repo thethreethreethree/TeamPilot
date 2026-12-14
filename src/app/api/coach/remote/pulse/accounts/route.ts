@@ -31,10 +31,18 @@ export async function GET(req: NextRequest) {
   };
 
   const since = new Date(Date.now() - PULSE_ACCOUNT_DAYS * 86_400_000).toISOString();
-  const r = await db.from("account_briefs").select("id, account_id, basis, brief, created_at").gte("created_at", since).order("id", { ascending: false }).limit(ROWS);
-  if (r.error) {
-    if (MISSING.has(String(r.error.code))) return NextResponse.json({ days: PULSE_ACCOUNT_DAYS, accounts: [] });
-    return fail("briefs read", r.error.message);
+  // Review 2026-12-14: one read of 300 briefs, newest first, silently dropped every account whose latest brief this week
+  // fell past it. The week is paged now (ROWS a page); the missing-table answer is kept from the first page.
+  const first = await db.from("account_briefs").select("id, account_id, basis, brief, created_at").gte("created_at", since).order("id", { ascending: false }).range(0, ROWS - 1);
+  if (first.error) {
+    if (MISSING.has(String(first.error.code))) return NextResponse.json({ days: PULSE_ACCOUNT_DAYS, accounts: [] });
+    return fail("briefs read", first.error.message);
+  }
+  const r = { data: [...((first.data ?? []) as AccountBriefRow[])] };
+  for (let from = ROWS; (first.data ?? []).length === ROWS && r.data.length === from; from += ROWS) {
+    const next = await db.from("account_briefs").select("id, account_id, basis, brief, created_at").gte("created_at", since).order("id", { ascending: false }).range(from, from + ROWS - 1);
+    if (next.error) return fail("briefs read", next.error.message);
+    r.data.push(...((next.data ?? []) as AccountBriefRow[]));
   }
   const rows = newestPerAccount((r.data ?? []) as AccountBriefRow[]);
   if (!rows.length) return NextResponse.json({ days: PULSE_ACCOUNT_DAYS, accounts: [] });

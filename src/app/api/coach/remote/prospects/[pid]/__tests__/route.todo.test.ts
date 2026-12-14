@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * C-DEAL-53: a deal to-do goes to the deal's rep, or to a teammate in the same company; anyone else is refused (400) and
  * nothing is created.
  */
-const st = vi.hoisted(() => ({ inserts: [] as Array<{ table: string; row: Record<string, unknown> }>, profileReads: [] as Array<Record<string, unknown>> }));
+const st = vi.hoisted(() => ({ inserts: [] as Array<{ table: string; row: Record<string, unknown> }>, profileReads: [] as Array<Record<string, unknown>>, dealRep: "rep-1", pErr: false, linkCode: null as string | null }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: () => {} }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep-1", companyId: "co1" })) }));
@@ -40,13 +40,17 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq", "in", "is", "neq", "order", "limit"]) q[m] = () => q;
-      q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? { id: "d1", name: "Acme", rep_id: "rep-1", company_id: "co1" } : null, error: null });
+      q.maybeSingle = async () =>
+        st.pErr && table === "remote_prospects_current"
+          ? { data: null, error: { message: "connection reset" } }
+          : { data: table === "remote_prospects_current" ? { id: "d1", name: "Acme", rep_id: st.dealRep, company_id: "co1" } : null, error: null };
       q.then = (res: (v: unknown) => unknown) => res({ data: [], error: null });
       q.insert = (row: Record<string, unknown>) => {
         st.inserts.push({ table, row });
-        const r: Record<string, unknown> = { error: null };
+        const err = table === "remote_prospect_calls" && st.linkCode ? { code: st.linkCode, message: "x" } : null;
+        const r: Record<string, unknown> = { error: err };
         r.select = () => ({ single: async () => ({ data: { id: "t1" }, error: null }) });
-        r.then = (res: (v: unknown) => unknown) => res({ error: null });
+        r.then = (res: (v: unknown) => unknown) => res({ error: err });
         return r;
       };
       return q;
@@ -60,6 +64,37 @@ const post = (b: unknown) => POST(new Request(`http://x/api/coach/remote/prospec
 beforeEach(() => {
   st.inserts = [];
   st.profileReads = [];
+  st.dealRep = "rep-1";
+  st.pErr = false;
+  st.linkCode = null;
+});
+
+describe("deal writes fail honestly (review 2026-12-14)", () => {
+  it("a to-do on a removed rep's deal, with no one picked, is a 409 and creates nothing", async () => {
+    st.dealRep = "55555555-5555-4555-8555-555555555555";
+    const r = await post({ action: "todo", title: "Call back", due: null });
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toMatch(/no longer on the team/);
+    expect(st.inserts.some((i) => i.table === "tasks")).toBe(false);
+  });
+  it("on a removed rep's deal, picking an active teammate still works", async () => {
+    st.dealRep = "55555555-5555-4555-8555-555555555555";
+    SEES.view.add("22222222-2222-4222-8222-222222222222");
+    expect((await post({ action: "todo", title: "x", due: null, assigneeId: "22222222-2222-4222-8222-222222222222" })).status).toBe(200);
+  });
+  it("a failed deal read is a 500, never 'Prospect not found'", async () => {
+    st.pErr = true;
+    expect((await post({ action: "todo", title: "x", due: null })).status).toBe(500);
+  });
+  it("linking a call: RLS refusal 403, unknown call 404, duplicate 409, anything else 500", async () => {
+    const SID = "33333333-3333-4333-8333-333333333333";
+    for (const [code, status] of [["42501", 403], ["23503", 404], ["23505", 409], ["57014", 500]] as const) {
+      st.linkCode = code;
+      expect((await post({ action: "link", sessionId: SID })).status).toBe(status);
+    }
+    st.linkCode = null;
+    expect((await post({ action: "link", sessionId: SID })).status).toBe(200);
+  });
 });
 
 describe("deal to-do for a teammate (C-DEAL-53)", () => {

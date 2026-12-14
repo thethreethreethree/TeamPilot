@@ -13,6 +13,7 @@ vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async () =>
 const table = (name: string, caller: boolean) => {
   const q: Record<string, unknown> = {};
   for (const m of ["select", "in", "is", "neq", "order", "limit"]) q[m] = () => q;
+  q.range = (from: number) => (from === 0 ? q : { then: (res: (v: unknown) => unknown) => res({ data: [], error: null }) });
   q.eq = (c: string, v: unknown) => (caller ? null : st.eqs.push([name, c, v]), q);
   q.maybeSingle = async () => ({ data: caller || name !== "remote_prospects_current" ? null : { id: "d1", rep_id: "rep-9", name: "Acme deal", account_id: null }, error: null });
   q.then = (res: (v: unknown) => unknown) =>

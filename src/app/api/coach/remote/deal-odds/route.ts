@@ -13,7 +13,6 @@ import { MIN_AT_LEVEL, MIN_CLOSED, oddsTable } from "@/lib/coach/remote/revenue/
  * see, so a rep's history is their own deals and a manager's the reps their tree allows. A failed read is a 500,
  * never an empty history (which would read as "not enough yet").
  */
-const CLOSED_CAP = 5000;
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-deal-odds", windowMs: 60_000, max: 30 });
@@ -23,7 +22,9 @@ export async function GET(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
   const deals = await fetchAllPagedResult<{ id: string; status: string }>(
     (f, t) => db.from("remote_prospects_current").select("id, status").in("status", ["won", "lost"]).order("id").range(f, t),
-    { label: "closed deals (odds)", maxRows: CLOSED_CAP },
+    // Review 2026-12-14: a 5,000 bound turned this into a permanent 500 once a team had closed 5,000 deals (closed deals
+    // only accumulate). The helper's own backstop remains.
+    { label: "closed deals (odds)" },
   );
   if (deals.error) {
     console.error(`[deal-odds] deals read failed company=${ctx.companyId}: ${deals.error.message}`);

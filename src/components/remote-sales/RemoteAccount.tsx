@@ -23,7 +23,7 @@ type Item =
   | { kind: "deal"; at: string; dealId: string; what: string; value: Record<string, unknown> }
   | { kind: "task"; at: string; dealId: string; taskId: string; title: string; done: boolean }
   | { kind: "activity"; at: string; dealId: string; what: string; source: string };
-type Data = { account: { id: string; name: string }; deals: Deal[]; contacts: Contact[]; timeline: Item[] };
+type Data = { account: { id: string; name: string }; deals: Deal[]; dealsCapped?: boolean; contacts: Contact[]; timeline: Item[] };
 
 const RANK_WORD: Record<string, string> = { c_level: "C-level", vp: "VP", director: "Director", manager: "Manager", individual: "Individual" };
 const day = (s: string | null) => (s ? new Date(s.length === 10 ? `${s}T12:00:00Z` : s).toLocaleDateString(undefined, { dateStyle: "medium" }) : "—");
@@ -132,6 +132,7 @@ export function RemoteAccount({ id }: { id: string }) {
           <div><dt className="text-muted">Won</dt><dd className="text-sm font-semibold tabular-nums text-primary">{totals.won}</dd></div>
           <div><dt className="text-muted">Lost</dt><dd className="text-sm font-semibold tabular-nums text-primary">{totals.lost}</dd></div>
         </dl>
+        {d.dealsCapped && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">This account has more than {d.deals.length} deals. These figures and the list below cover the {d.deals.length} newest.</p>}
       </header>
 
       <section aria-label="Account brief" className="rounded-xl border border-default bg-surface p-4">

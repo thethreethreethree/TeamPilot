@@ -42,7 +42,9 @@ async function accountCalls(db: SupabaseClient, aid: string, since?: string): Pr
   const { data: acc, error: aErr } = await db.from("accounts_current").select("id").eq("id", aid).maybeSingle();
   if (aErr) throw new AccountReadError(`account: ${aErr.message}`);
   if (!acc) return null;
-  const { data: ds, error: dErr } = await db.from("remote_prospects_current").select("id").eq("account_id", aid).order("id").limit(500);
+  // Review 2026-12-14: `.limit(500)` on random uuids dropped an arbitrary set of a large account's deals, and the brief's
+  // newest calls and its staleness check read only the rest. Every deal now, paged.
+  const { data: ds, error: dErr } = await fetchAllPagedResult<{ id: string }>((from, to) => db.from("remote_prospects_current").select("id").eq("account_id", aid).order("id").range(from, to), { label: "account deals" });
   if (dErr) throw new AccountReadError(`deals: ${dErr.message}`);
   const dealIds = ((ds ?? []) as Array<{ id: string }>).map((d) => String(d.id));
   const ids: string[] = [];
@@ -78,7 +80,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ aid:
   const frame = sinceFromRequest(req.nextUrl);
   if (!frame) return NextResponse.json({ error: "Pick a time frame from the list." }, { status: 400 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data: acc } = await db.from("accounts").select("id").eq("id", aid).maybeSingle();
+  const { data: acc, error: accErr } = await db.from("accounts").select("id").eq("id", aid).maybeSingle();
+  // A failed read is not "no such account" (review 2026-12-14).
+  if (accErr) {
+    console.error(`[account-brief] account read failed account=${aid}: ${accErr.message}`);
+    return NextResponse.json({ error: "Couldn't read this account." }, { status: 500 });
+  }
   if (!acc) return NextResponse.json({ error: "Account not found." }, { status: 404 });
   const { data, error } = await db.from("account_briefs").select("basis, brief, created_at").eq("account_id", aid).order("id", { ascending: false }).limit(1).maybeSingle();
   if (error) {
@@ -117,7 +124,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ aid
   const frame = sinceFromRequest(req.nextUrl);
   if (!frame) return NextResponse.json({ error: "Pick a time frame from the list." }, { status: 400 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data: acc } = await db.from("accounts").select("id, company_id").eq("id", aid).maybeSingle();
+  const { data: acc, error: accErr } = await db.from("accounts").select("id, company_id").eq("id", aid).maybeSingle();
+  // A failed read is not "no such account" (review 2026-12-14).
+  if (accErr) {
+    console.error(`[account-brief] account read failed account=${aid}: ${accErr.message}`);
+    return NextResponse.json({ error: "Couldn't read this account." }, { status: 500 });
+  }
   if (!acc) return NextResponse.json({ error: "Account not found." }, { status: 404 });
   let ac: Awaited<ReturnType<typeof accountCalls>>;
   try {
