@@ -705,6 +705,13 @@ export async function fetchCareCommandStats(): Promise<CareCommandStats | null> 
         .lte("scheduled_for", new Date().toISOString()),
     ]);
 
+    // A failed probe is not a zero (2026-12-15): "0 need guidance" on the hub would tell a supervisor nothing is waiting
+    // on them. Any failure answers null, the same as a failed total, and the section is left out instead.
+    const failed = openProbe.error ?? guidanceProbe.error ?? newProbe.error ?? durabilityProbe.error;
+    if (failed) {
+      console.error(`[care] command stats probe failed: ${failed.message}`);
+      return null;
+    }
     return {
       hasActivity: true,
       openCount: openProbe.count ?? 0,

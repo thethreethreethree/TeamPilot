@@ -107,3 +107,21 @@ describe("fetchCareCommandStats probe filters", () => {
     expect(stats?.openCount).toBe(0);
   });
 });
+
+describe("fetchCareCommandStats — a failed probe (2026-12-15)", () => {
+  it("answers null, never a zero that says nothing is waiting", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const calls: Calls = { in: [], eq: [] };
+    const sb = makeSb({ total: 10, open: 7, guidance: 2, new: 3, durability: 1 }, calls);
+    const from = sb.from.bind(sb);
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      from(table: string) {
+        const b = from(table) as Record<string, unknown>;
+        // The guidance probe (the only .not) fails.
+        b.not = () => ({ ...b, neq: () => ({ then: (r: (v: unknown) => void) => r({ count: null, error: { message: "timeout" } }) }) });
+        return b;
+      },
+    });
+    expect(await fetchCareCommandStats()).toBeNull();
+  });
+});
