@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, act } from "@testing-library/react";
+import { render, screen, cleanup, act, fireEvent } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 /**
@@ -66,4 +66,26 @@ describe("Read Phase — switching conversations", () => {
     expect(screen.queryByText(/router/)).toBeNull();
     expect(screen.getByText(/billing/)).toBeTruthy();
   });
+
+  it("marking the previous conversation reviewed, answered after a switch, leaves the new one open and unreviewed", async () => {
+    let releasePost: (v: unknown) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        if (init?.method === "POST") return new Promise((r) => (releasePost = r));
+        return Promise.resolve(ok(read({ keywords: [url.includes("/convA/") ? "router" : "billing"] })));
+      }),
+    );
+    const { rerender } = render(<ReadPhasePanel conversationId="convA" />);
+    expect(await screen.findByText(/router/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /reviewed/i }));
+    rerender(<ReadPhasePanel conversationId="convB" />);
+    expect(await screen.findByText(/billing/)).toBeTruthy();
+    await act(async () => {
+      releasePost({ ok: true, status: 200, json: async () => ({}) });
+    });
+    expect(screen.getByText(/billing/)).toBeTruthy(); // still expanded
+    expect(screen.queryByText("Reviewed")).toBeNull();
+  });
 });
+

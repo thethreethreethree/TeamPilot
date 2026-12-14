@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageSquarePlus, CheckCircle2, Dumbbell, CalendarClock, Flag, Film } from "lucide-react";
 import Link from "next/link";
 import type { PatternRow } from "@/lib/coach/patterns/readPatterns";
@@ -56,7 +56,14 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
     setForPattern(pattern.id);
     setDraft("");
     setSaid(null);
+    setBusy(false);
   }
+  // The pattern on screen now, for a write that answers after a switch: its result belongs to the pattern it was
+  // written on, so it must not clear the note being typed here or show its message here.
+  const showing = useRef(pattern.id);
+  useEffect(() => {
+    showing.current = pattern.id;
+  }, [pattern.id]);
 
   const ownsIt = viewerId !== null && pattern.repId === viewerId;
   const notes = (pattern.events ?? []).filter(isNote);
@@ -94,6 +101,10 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
         }),
       });
       const d = (await res.json()) as { error?: string; closed?: boolean };
+      if (showing.current !== pattern.id) {
+        onWritten(); // the board still re-reads, so the other pattern's status is right
+        return;
+      }
       if (!res.ok) {
         setSaid(d.error ?? "Could not record that.");
         return;
@@ -104,9 +115,9 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
       // "Mark as coached" — the pattern moves from New to Coaching and the manager sees it.
       onWritten();
     } catch {
-      setSaid("Could not reach the server.");
+      if (showing.current === pattern.id) setSaid("Could not reach the server.");
     } finally {
-      setBusy(false);
+      if (showing.current === pattern.id) setBusy(false);
     }
   };
 

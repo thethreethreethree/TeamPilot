@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
+import { useToast } from "@/components/ui/toast";
 
 /**
  * CalibrationTool — Phase 6. A manager hand-scores a transcript BLIND on the five judged dimensions, submits, then
@@ -37,6 +38,7 @@ export function CalibrationTool() {
   const [scores, setScores] = useState<Scores>(EMPTY);
   const [reveal, setReveal] = useState<{ human: Scores; model: Partial<Scores> } | null>(null);
   const [busy, setBusy] = useState(false);
+  const toast = useToast();
 
   const load = useCallback(async () => {
     setReveal(null);
@@ -67,11 +69,16 @@ export function CalibrationTool() {
       if (res.ok) {
         const d = (await res.json()) as { model: Partial<Scores> };
         setReveal({ human: scores, model: d.model });
+      } else {
+        // A refused submit used to leave the form as it was with no word (review 2026-12-15).
+        toast.error("Your scores weren't saved", ((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Try again.");
       }
+    } catch {
+      toast.error("Your scores weren't saved", "Couldn't reach the server. Try again.");
     } finally {
       setBusy(false);
     }
-  }, [data, scores, busy]);
+  }, [data, scores, busy, toast]);
 
   if (!data && loadFailed) return <p role="alert" className="p-8 text-sm text-amber-700 dark:text-amber-300">Calibration couldn&apos;t be loaded. Reload to try again.</p>;
   if (!data) return <div className="flex items-center gap-2 p-8 text-sm text-muted"><Loader2 className="animate-spin" size={16} /> Loading…</div>;

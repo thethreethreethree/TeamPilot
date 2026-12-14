@@ -285,5 +285,20 @@ describe("switching patterns", () => {
     expect(body).toMatchObject({ patternId: "p2", kind: "coached" });
     expect(body.body).toBeUndefined();
   });
+
+  it("a write that answers after a switch leaves the new pattern's note and message alone", async () => {
+    let release: (v: unknown) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise((r) => (release = r)));
+    const props = { isManager: true, viewerId: "mgr-1", nameByActor: {}, onWritten };
+    const { rerender } = render(<PatternActions pattern={pattern({ id: "p1" })} {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: /Mark as coached/i }));
+    rerender(<PatternActions pattern={pattern({ id: "p2" })} {...props} />);
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Pause after the price." } });
+    release({ ok: false, json: async () => ({ error: "Could not record that." }) });
+    await waitFor(() => expect(onWritten).toHaveBeenCalled());
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Pause after the price.");
+    expect(screen.queryByText("Could not record that.")).toBeNull();
+  });
 });
 

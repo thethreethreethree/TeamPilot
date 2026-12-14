@@ -120,10 +120,14 @@ export function ReadPhasePanel({
         { method: "POST" }
       );
       if (res.ok) {
-        setData((d) =>
-          d ? { ...d, readingCompleteAt: new Date().toISOString() } : d
-        );
-        setCollapsed(true);
+        // The mark is saved either way; only the panel's own state waits on the agent still being here. A late answer
+        // for the conversation they left must not collapse, or mark Reviewed, the one they opened next.
+        if (showing.current === conversationId) {
+          setData((d) =>
+            d ? { ...d, readingCompleteAt: new Date().toISOString() } : d
+          );
+          setCollapsed(true);
+        }
         onReadComplete?.();
       } else {
         // §3.4 / 558ce56 class: marking the Read phase complete is a workflow gate

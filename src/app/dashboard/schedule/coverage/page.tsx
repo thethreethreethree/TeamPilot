@@ -5,6 +5,7 @@ import { Loader2, ShieldCheck, Plus, AlertTriangle } from "lucide-react";
 import type { CoverageRequirement } from "@/lib/schedule/types";
 import type { ShiftCoverageGap } from "@/lib/schedule/coverageStatus";
 import { ScheduleNav } from "@/components/schedule/ScheduleNav";
+import { useToast } from "@/components/ui/toast";
 
 /**
  * Schedule Management System — coverage requirements editor (Phase 5). Set the "no lapse" rules the System
@@ -22,6 +23,7 @@ export default function CoveragePage() {
   const [gaps, setGaps] = useState<GapWithCandidates[]>([]);
   const [covering, setCovering] = useState<string | null>(null);
   const coverRef = useRef(false);
+  const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [form, setForm] = useState<Form>(EMPTY);
@@ -56,8 +58,12 @@ export default function CoveragePage() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "EMPLOYEE_ASSIGNED", payload: { shiftId, employeeId: c.employeeId } }),
       });
+      // A refused assignment used to leave the gap with no word (review 2026-12-15): say why, the gap stays.
       if (res.ok) await load(); // reload — the gap shrinks or disappears
-    } catch { /* leave the gap; the manager can retry */ }
+      else toast.error("Couldn't assign that shift", ((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Try again.");
+    } catch {
+      toast.error("Couldn't reach the server", "The gap is still open. Try again.");
+    }
     finally { coverRef.current = false; setCovering(null); }
   };
 

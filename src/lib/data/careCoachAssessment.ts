@@ -77,7 +77,7 @@ export async function fetchCoachAssessmentRoster(
   const sb = await createServerClient();
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
-  // Paged by id, newest first, up to SCAN_CAP: every graded reply in the window counts, not whichever 1000 came back.
+  // Paged newest first (time, then id so the order is total), up to SCAN_CAP: every graded reply in the window counts, not whichever 1000 came back.
   const readGraded = async () => {
     const all: unknown[] = [];
     for (let from = 0; all.length < SCAN_CAP; from += SCAN_PAGE) {
@@ -90,6 +90,7 @@ export async function fetchCoachAssessmentRoster(
         .not("coach_counts", "is", null)
         .not("author_id", "is", null)
         .gte("created_at", since)
+        .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .range(from, from + SCAN_PAGE - 1);
       if (page.error) return { data: null, error: page.error };

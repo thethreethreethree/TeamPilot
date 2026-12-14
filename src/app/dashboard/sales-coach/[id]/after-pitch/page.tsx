@@ -37,6 +37,7 @@ import {
 import { LinkProgress } from "@/components/sales-coach/ui/NavigationProgress";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { useExperienceMode } from "@/components/experience/ExperienceModeProvider";
+import { useToast } from "@/components/ui/toast";
 // §A13 — the moment/score shapes live once in summaryTypes (imported, not
 // re-declared) so a new field like `sentiment` can't silently drift this page.
 import type {
@@ -171,6 +172,7 @@ export default function AfterPitchPage() {
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
   // The EXACT cause of a generation failure (incl. a 504 timeout), rendered as a rep-facing explanation instead
   // of a raw "HTTP 504" (founder request 2026-08-14). Set only by generate(); kept separate from `error` (which
   // other flows like Start Next Door also use) so those keep their own messages.
@@ -215,11 +217,13 @@ export default function AfterPitchPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ clientLabel: label }),
       });
+      // A refused rename used to keep the old name with no word (review 2026-12-15).
       if (res.ok) setSession((await res.json()).session);
+      else toast.error("The new name wasn't saved", "The call keeps its old name. Try again.");
     } catch {
-      /* best-effort; the label just stays as it was */
+      toast.error("The new name wasn't saved", "Couldn't reach the server. Try again.");
     }
-  }, [id, labelDraft]);
+  }, [id, labelDraft, toast]);
 
   // Log the call's result. Append-only, same endpoint the session page uses:
   // re-selecting records a correction, never erases the earlier read. This is the
@@ -242,13 +246,17 @@ export default function AfterPitchPage() {
           // Send dealValue only when provided (omit = leave unchanged) — mirrors the session page's chokepoint.
           body: JSON.stringify({ outcome, ...(dealValue !== undefined ? { dealValue } : {}) }),
         });
+        // A refused result used to look saved for a moment and then simply not be there (review 2026-12-15).
         if (res.ok) setSession((await res.json()).session);
+        else toast.error("The result wasn't saved", ((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Try again.");
+      } catch {
+        toast.error("The result wasn't saved", "Couldn't reach the server. Try again.");
       } finally {
         setSavingOutcome(null);
         outcomeSubmitRef.current = false;
       }
     },
-    [id]
+    [id, toast]
   );
   // Deal value — only meaningful on a 'sold' outcome (Layer-1 KPI, 0205). Optional; routes through recordOutcome
   // (the append-only chokepoint), mirroring the session page so both surfaces validate + save the value identically.

@@ -475,9 +475,17 @@ function Flows() {
   useEffect(() => {
     void load();
   }, [load]);
+  // A failed retire used to do nothing at all: the flow stayed listed and nobody was told (review 2026-12-15).
+  const [retireErr, setRetireErr] = useState<{ id: string; msg: string } | null>(null);
   const retire = async (id: string) => {
-    const r = await fetch("/api/coach/remote/engage/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ retire: id }) });
-    if (r.ok) void load();
+    setRetireErr(null);
+    try {
+      const r = await fetch("/api/coach/remote/engage/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ retire: id }) });
+      if (r.ok) return void load();
+      setRetireErr({ id, msg: ((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't retire that flow. Try again." });
+    } catch {
+      setRetireErr({ id, msg: "Couldn't reach the server. Try again." });
+    }
   };
   const share = async (flowId: string, userId: string, shared: boolean) => {
     setShareErr(null);
@@ -503,6 +511,7 @@ function Flows() {
                   {(f.mine || (f.isCompany && isManager)) && <button type="button" onClick={() => void retire(f.id)} className="text-[11px] text-muted hover:text-primary">Retire</button>}
                 </span>
               </div>
+              {retireErr?.id === f.id && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{retireErr.msg}</p>}
               {f.mine && !f.isCompany && (f.sharedWith?.length ?? 0) > 0 && <p className="mt-1 text-muted">Shared with {f.sharedWith!.map((u) => nameOf(u)).join(", ")}</p>}
               {sharing === f.id && (
                 <fieldset className="mt-2 rounded-lg border border-default p-2">
