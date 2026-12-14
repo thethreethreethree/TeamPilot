@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Activity, ArrowRight, CircleHelp } from "lucide-react";
 
@@ -8,6 +9,9 @@ import { Activity, ArrowRight, CircleHelp } from "lucide-react";
  * voice: no apologetic fluff, no "Oops!", no animations. Honest empty state
  * with two real next steps.
  */
+// The browser tab says what happened, under the root template: "Page not found · ELOSTATE" (review 2026-12-15).
+export const metadata: Metadata = { title: "Page not found" };
+
 export default function NotFound() {
   return (
     <div className="min-h-screen bg-base text-primary flex items-center justify-center px-6">

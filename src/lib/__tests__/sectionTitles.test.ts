@@ -49,4 +49,8 @@ describe("every module section names its tab", () => {
   it("the sign-in page names its tab", () => {
     expect(readFileSync(join(process.cwd(), "src/app/login/layout.tsx"), "utf8")).toMatch(/title: "Sign in"/);
   });
+
+  it("the not-found page names its tab (review 2026-12-15)", () => {
+    expect(readFileSync(join(process.cwd(), "src/app/not-found.tsx"), "utf8")).toMatch(/export const metadata: Metadata = \{ title: "Page not found" \}/);
+  });
 });
