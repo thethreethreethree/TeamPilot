@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { createClient } from "@/lib/supabase/server";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -59,7 +60,7 @@ async function resolve() {
   };
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   const ctx = await resolve();
   if (!ctx.ok) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
@@ -80,21 +81,33 @@ export async function GET() {
   // degrade, since it's a directional visual, not a headline number.
   let degraded = false;
 
-  // Company agents — for the actor-keyed review count. Bounded naturally
-  // by company headcount.
+  // REPORTING-TREE SCOPE (review 2026-12-14): every number below is over the reps this manager may see — the database's
+  // rule (rss_tree_filter, 0273), as team-activity already applies. Before, a sub-team manager saw whole-company totals.
+  // Removed members are out of the team too.
   const profRes = await admin
     .from("profiles")
-    .select("id")
+    .select("id, status")
     .eq("company_id", ctx.companyId);
   if (profRes.error) degraded = true;
-  const agentIds = (profRes.data ?? []).map((p) => p.id as string);
+  const companyAgents = (profRes.data ?? [])
+    .filter((p) => (p.status as string | null) !== "removed")
+    .map((p) => p.id as string);
+  const scoped = await treeFilterRepsChecked(req, companyAgents);
+  if (scoped === null) {
+    return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
+  }
+  const agentIds = scoped;
+  // No one in scope: the honest answer is zeros, without querying with an empty filter.
+  const none = agentIds.length === 0;
+  const scopeIds = none ? ["00000000-0000-0000-0000-000000000000"] : agentIds;
 
   // Exact headline totals (sessions has company_id → count-head is exact).
   const totalRes = await admin
     .from("coaching_sessions")
     .select("id", { count: "exact", head: true })
     .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
-    .eq("company_id", ctx.companyId);
+    .eq("company_id", ctx.companyId)
+    .in("agent_id", scopeIds);
   if (totalRes.error) degraded = true;
   const sessionsTotal = totalRes.count ?? 0;
 
@@ -106,12 +119,13 @@ export async function GET() {
     .select("id", { count: "exact", head: true })
     .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
     .eq("company_id", ctx.companyId)
+    .in("agent_id", scopeIds)
     .gte("started_at", weekAgoIso);
   if (weekRes.error) degraded = true;
   const sessionsThisWeek = weekRes.count ?? 0;
 
   let reviewsGenerated = 0;
-  if (agentIds.length > 0) {
+  if (!none) {
     const revRes = await admin
       .from("events")
       .select("id", { count: "exact", head: true })
@@ -121,13 +135,15 @@ export async function GET() {
     reviewsGenerated = revRes.count ?? 0;
   }
 
-  // Bounded session-detail window (active coaches, cue total, trend).
+  // Bounded session-detail window (active coaches, trend).
   const sessRes = await admin
     .from("coaching_sessions")
     .select("id, status, started_at, agent_id")
     .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
     .eq("company_id", ctx.companyId)
+    .in("agent_id", scopeIds)
     .order("started_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(SESSION_WINDOW);
   if (sessRes.error) degraded = true;
   const windowSessions = sessRes.data ?? [];
@@ -136,28 +152,17 @@ export async function GET() {
   // not a ranking.
   const activeCoaches = new Set(windowSessions.map((s) => s.agent_id)).size;
 
-  // Cue total — prefer the EXACT company-scoped count (0073 added
-  // coaching_cues.company_id). Fall back to the windowed count if the
-  // column isn't there yet (migration not applied), so this never breaks
-  // during the deploy → migration window and self-heals once 0073 lands.
-  const windowIds = windowSessions.map((s) => s.id as string);
-  let cuesTotal = 0;
-  let cuesExact = false;
-  const exactCues = await admin
+  // Cue total — exact, over the SAME sessions the totals count: in-person calls of in-scope reps (review 2026-12-14:
+  // it counted every cue in the company, Remote Sales and meetings included, beside an in-person session total).
+  const cuesRes = await admin
     .from("coaching_cues")
-    .select("id", { count: "exact", head: true })
-    .eq("company_id", ctx.companyId);
-  if (!exactCues.error) {
-    cuesTotal = exactCues.count ?? 0;
-    cuesExact = true;
-  } else if (windowIds.length > 0) {
-    const cuesRes = await admin
-      .from("coaching_cues")
-      .select("id", { count: "exact", head: true })
-      .in("session_id", windowIds);
-    if (cuesRes.error) degraded = true;
-    cuesTotal = cuesRes.count ?? 0;
-  }
+    .select("id, coaching_sessions!inner(id)", { count: "exact", head: true })
+    .eq("company_id", ctx.companyId)
+    .in("coaching_sessions.context", [...contextsOf("sales_coach")])
+    .in("coaching_sessions.agent_id", scopeIds);
+  if (cuesRes.error) degraded = true;
+  const cuesTotal = cuesRes.count ?? 0;
+  const cuesExact = true;
 
   if (degraded) {
     return NextResponse.json({ degraded: true });
