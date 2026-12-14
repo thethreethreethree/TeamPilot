@@ -23,10 +23,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
   const q = (req.nextUrl.searchParams.get("q") ?? "").trim();
-  const limit = Math.min(
-    parseInt(req.nextUrl.searchParams.get("limit") ?? "10", 10) || 10,
-    25
-  );
+  // Between 1 and 25: a zero or negative limit used to reach .limit() and fail the search with a 500.
+  const limit = Math.max(1, Math.min(parseInt(req.nextUrl.searchParams.get("limit") ?? "10", 10) || 10, 25));
   const sb = await createClient();
   let query = sb
     .from("files")
