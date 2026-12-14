@@ -36,6 +36,19 @@ describe("GET /api/coach/sales-session/auto-close-stale-cron", () => {
     expect(j.closed).toBe(2);
     expect(j.bounded).toBe(false);
   });
+  it("closes only as many as it can stitch (25) and says more are waiting (cron review 2026-12-14)", async () => {
+    vi.stubEnv("CRON_SECRET", "s3cret");
+    const rows = Array.from({ length: 26 }, (_, i) => ({ id: `s${i}`, company_id: "co1" }));
+    selectChain.limit.mockResolvedValue({ data: rows, error: null });
+    let closedIds: string[] = [];
+    updateChain.in = ((_c: string, ids: string[]) => ((closedIds = ids), updateChain)) as typeof updateChain.in;
+    updateChain.select.mockImplementation(async () => ({ data: closedIds.map((id) => ({ id })), error: null }));
+    (stitchSessionAudio as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ stitched: true });
+    const j = await (await GET(req("Bearer s3cret"))).json();
+    expect(closedIds).toHaveLength(25);
+    expect(stitchSessionAudio).toHaveBeenCalledTimes(25);
+    expect(j.bounded).toBe(true);
+  });
   it("no stale sessions → closes 0 without an update call", async () => {
     vi.stubEnv("CRON_SECRET", "s3cret");
     selectChain.limit.mockResolvedValue({ data: [], error: null });

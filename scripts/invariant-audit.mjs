@@ -2021,7 +2021,6 @@ st("INV26 reachability is TRANSITIVE, not one hop", (() => {
 // a tenant filter carried by a variable whose name does not contain "company". Those need a human; this
 // catches the common direct shape, which is the one both of today's defects had.
 const SERVICE_ROLE_TENANT_ALLOWLIST = new Map([
-  ["src/app/api/coach/kpi/compute-cron/route.ts::kpi_snapshot::period", "the KPI cron is cross-company by design (CRON_SECRET, no caller); it reads only agent_id and computed_at of current snapshots to pick the stalest agents for this run (2026-12-14), and returns nothing to any person."],
   ["src/app/api/care/conversations/[id]/messages/route.ts::support_messages::conversation_id", "the per-conversation AI ceiling (2026-12-14): support_messages has no company_id; the conversation id is the caller's own, matched to their session token by getCareConversationByToken just above, and the read is a head count — no row leaves."],
   ["src/app/api/care/tts/route.ts::support_messages::conversation_id", "the customer TTS reply check (2026-12-14): support_messages has no company_id; the conversation id comes from getCareConversationByToken (the caller's own session token), so the read is pinned to that one conversation, and it returns only whether an AI message with this exact body exists — never another row's data."],
   ["src/app/api/team/accept/route.ts::team_invitations::code", "the invite page's pre-sign-up status check (2026-12-10): the caller holds no company yet; the lookup is by the unguessable 32-char invite code (0008), rate-limited, and returns only the link's status and, for a usable link, the invited email the code was sent to — never another row's data."],
@@ -2129,7 +2128,7 @@ const SERVICE_ROLE_TENANT_ALLOWLIST = new Map([
   ...[
     "care/rcd/retention-cron::care_rcd_conversations::none", "care/rcd/retention-cron::care_rcd_media::conversation_id",
     "care/rcd/retention-cron::care_rcd_conversations::id", "coach/kpi/compute-cron::coaching_sessions::none",
-    "coach/kpi/compute-cron::kpi_snapshot::agent_id", "coach/kpi/compute-cron::kpi_snapshot::write", "coach/sales-session/auto-close-stale-cron::coaching_sessions::id",
+    "coach/kpi/compute-cron::kpi_snapshot::write", "coach/sales-session/auto-close-stale-cron::coaching_sessions::id",
     "coach/sales-session/recording-purge-cron::coaching_sessions::id",
     "coach/sales-session/recording-purge-cron::coaching_transcript_segments_current::session_id",
   ].map((k) => {

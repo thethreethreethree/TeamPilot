@@ -20,9 +20,6 @@ import { recordSessionFailure } from "@/lib/coach/remote/session/failures";
  */
 
 const STALE_HOURS = 6;
-// 300, not 500 (2026-12-10): the batch's ids go into ONE update request, and a request URL fails past ~390 uuids
-// (measured on production) — a backlog of 500 would fail every run and never drain. A larger backlog drains over runs.
-const BATCH = 300;
 // Stitch the incrementally-uploaded audio chunks for the sessions we close (the never-Stopped population, where
 // the on-Stop persist never ran) — capped so the extra download+concat+upload work stays inside maxDuration.
 // Steady-state closures/run are few (only sessions crossing the 6h line that hour), so the cap rarely binds.
@@ -56,13 +53,17 @@ export async function GET(req: NextRequest) {
     .eq("status", "active")
     .lt("started_at", cutoff)
     .order("started_at", { ascending: true })
-    .limit(BATCH);
+    .order("id", { ascending: true })
+    // Only as many as this run can stitch (cron review 2026-12-14): this is the only stitcher, and a session closed
+    // here is never 'active' again — it closed up to 300 and stitched 25, so the rest kept their chunks unassembled,
+    // with no recording and no "No audio" row, for good. One extra row tells whether more are waiting.
+    .limit(STITCH_PER_RUN + 1);
   if (error) {
     console.error("[coach/auto-close-stale-cron] query failed:", error.message);
     return NextResponse.json({ error: "Auto-close query failed." }, { status: 500 });
   }
 
-  const ids = (stale ?? []).map((r) => r.id as string);
+  const ids = (stale ?? []).slice(0, STITCH_PER_RUN).map((r) => r.id as string);
   const companyById = new Map((stale ?? []).map((r) => [r.id as string, r.company_id as string | null]));
   let closed = 0;
   let stitched = 0;
@@ -84,7 +85,7 @@ export async function GET(req: NextRequest) {
     // "Never lose the recording" (founder 2026-08-21): these sessions were never cleanly Stopped, so the
     // on-Stop persist never ran — stitch their incrementally-uploaded audio chunks into the final recording.
     // Idempotent + no-op (a cheap storage list) for pre-feature sessions with no chunks. Capped per run.
-    for (const row of (updated ?? []).slice(0, STITCH_PER_RUN)) {
+    for (const row of updated ?? []) {
       const companyId = companyById.get(row.id as string);
       if (!companyId) continue;
       let tried = false;
@@ -107,5 +108,5 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ closed, stitched, staleHours: STALE_HOURS, bounded: ids.length === BATCH });
+  return NextResponse.json({ closed, stitched, staleHours: STALE_HOURS, bounded: (stale ?? []).length > STITCH_PER_RUN });
 }

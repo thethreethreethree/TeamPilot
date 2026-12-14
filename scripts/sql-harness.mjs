@@ -3021,6 +3021,73 @@ async function run() {
   // C-SEC-15: a list is in shape (2-60 plain characters each, no repeats ignoring case, at most 100); only the service
   // role reads or writes it (a signed-in user, admin or not, gets nothing and writes nothing); kept as written.
   results.push(
+    await claim(c, "0535: kpi_agent_pairs lists each (company, agent) pair once, in the given contexts only", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000535${n}`;
+      const [C, C2, A, B] = ["c1", "c2", "a1", "b1"].map(id);
+      const sid = (i) => `fe000000-0000-4000-8000-00000535${String(i).padStart(4, "0")}`;
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0535 Co'),('${C2}','Claim 0535 Other')`);
+      await c.query(`insert into auth.users (id) values ('${A}'),('${B}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${A}','${C2}','Member','active'),('${B}','${C}','Member','active')`);
+      // A moved companies: sessions in both. B has only a phone session, outside the asked context.
+      const rows = [[C, A, "in_person"], [C, A, "in_person"], [C2, A, "in_person"], [C, B, "phone"]];
+      for (const [i, [co, ag, ctx]] of rows.entries()) {
+        await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at) values ($1, $2, $3, $4, now())`, [sid(i), co, ag, ctx]);
+      }
+      await c.query(`set local session_replication_role = origin`);
+      const got = (await c.query(`select company_id, agent_id from kpi_agent_pairs(array['in_person']) where agent_id in ('${A}','${B}') order by company_id`)).rows.map((r) => `${r.company_id.slice(-2)}:${r.agent_id.slice(-2)}`);
+      must(JSON.stringify(got) === JSON.stringify(["c1:a1", "c2:a1"]), `pairs were ${JSON.stringify(got)}, wanted one per company for the moved agent and none for the phone-only one`);
+      const granted = (await c.query(`select has_function_privilege('authenticated', 'kpi_agent_pairs(text[])', 'execute') g`)).rows[0].g;
+      must(granted === false, "a signed-in user can call kpi_agent_pairs");
+    })
+  );
+
+  results.push(
+    await claim(c, "0534: transcript_recovery_candidates mirrors isRecoverable — healthy calls never fill the window", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000534${n}`;
+      const [C, C2, REP] = ["c1", "c2", "a1"].map(id);
+      // One session per branch: name → [speakers, has audio, marker set, company].
+      const cases = {
+        blank: [[], true, false, C],
+        two_sided: [["agent", "customer"], true, false, C],
+        two_sided_unknown: [["agent", "customer", "unknown"], true, false, C],
+        customer_only: [["customer"], true, false, C],
+        agent_only: [["agent"], true, false, C],
+        customer_unknown: [["customer", "unknown"], true, false, C],
+        unknown_only: [["unknown"], true, false, C],
+        marker_set: [[], true, true, C],
+        no_audio: [[], false, false, C],
+        other_company: [[], true, false, C2],
+      };
+      const names = Object.keys(cases);
+      const sid = (i) => `fe000000-0000-4000-8000-00000534${String(i).padStart(4, "0")}`;
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0534 Co'),('${C2}','Claim 0534 Other')`);
+      await c.query(`insert into auth.users (id) values ('${REP}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${REP}','${C}','Member','active')`);
+      for (const [i, name] of names.entries()) {
+        const [speakers, audio, marker, co] = cases[name];
+        await c.query(
+          `insert into coaching_sessions (id, company_id, agent_id, context, started_at, audio_asset_url, auto_recover_attempted_at)
+           values ($1, $2, $3, 'phone', $4, $5, $6)`,
+          [sid(i), co, REP, `2026-11-${String(10 + i).padStart(2, "0")}T10:00:00Z`, audio ? `assets-v1/${co}/x.webm` : null, marker ? "2026-12-01T00:00:00Z" : null],
+        );
+        for (const [j, sp] of speakers.entries()) {
+          await c.query(`insert into coaching_transcript_segments (session_id, speaker, text, seq, version) values ($1, $2, 'x', $3, 1)`, [sid(i), sp, j + 1]);
+        }
+      }
+      await c.query(`set local session_replication_role = origin`);
+      const got = (await c.query(`select id from transcript_recovery_candidates(200, '${C}')`)).rows.map((r) => names[parseInt(r.id.slice(-4), 10)]);
+      const want = ["blank", "agent_only", "customer_unknown", "unknown_only"];
+      must(JSON.stringify(got) === JSON.stringify(want), `candidates were ${JSON.stringify(got)}, wanted ${JSON.stringify(want)} oldest first`);
+      const all = (await c.query(`select id from transcript_recovery_candidates(200)`)).rows.map((r) => names[parseInt(r.id.slice(-4), 10)]);
+      must(all.includes("other_company"), "with no company the other company's candidate was missing");
+      const granted = (await c.query(`select has_function_privilege('authenticated', 'transcript_recovery_candidates(int, uuid)', 'execute') g`)).rows[0].g;
+      must(granted === false, "a signed-in user can call the candidates function");
+    })
+  );
+
+  results.push(
     await claim(c, "0533: a company with active members keeps an active admin; a stale same-company invitation does not demote", async () => {
       const id = (n) => `fe000000-0000-4000-8000-0000000533${n}`;
       const [C, A1, A2, M, SOLO_C, SOLO] = ["c1", "a1", "a2", "b1", "c2", "a3"].map(id);

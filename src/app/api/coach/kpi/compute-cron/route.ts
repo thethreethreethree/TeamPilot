@@ -67,51 +67,40 @@ export async function GET(req: NextRequest) {
   const monthKey = monthKeyUtc(new Date());
   const periods = [PERIOD, monthKey];
 
-  // Distinct agents with >=1 session. PAGED (was a fixed 5000-row cap → PostgREST returned <=1000, so a company
-  // past 1000 sessions had agents whose sessions sort LATE dropped from the batch entirely — and this bites even
-  // with far fewer than BATCH_AGENTS agents: heavy per-agent session counts (e.g. 100 agents × 11 sessions =
-  // 1100 rows) push the 100th agent past the 1000-row cutoff, so it silently never gets a KPI snapshot. Page by
-  // the uuid `id` (stable unique key) to enumerate EVERY distinct agent, then take the first BATCH_AGENTS by a
-  // deterministic agent_id sort — same batch semantics as before, minus the truncation. (Durable fix if this
-  // grows costly: a `SELECT DISTINCT agent_id` RPC — fetches nothing but the agent list. Tracked for when live.)
-  let agentRows;
-  try {
-    agentRows = await fetchAllPaged<{ company_id: string; agent_id: string }>(
-      (from, to) =>
-        admin
-          .from("coaching_sessions")
-          .select("company_id, agent_id")
-          .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
-          .order("id")
-          .range(from, to),
-      { label: "cron KPI agent enumeration" },
-    );
-  } catch {
-    return NextResponse.json({ computed: 0, note: "no coaching_sessions or read error" });
+  // The (company, agent) pairs with >=1 in-person session, in ONE query (0535, cron review 2026-12-14). This used to
+  // page through every session ever recorded just to find the agents — unbounded, and past the run's time well before
+  // the pager's ceiling — and it kept one company per agent, so a person who moved companies had both companies'
+  // sessions blended under one. Work is now keyed by the pair: each company's sessions are computed on their own.
+  const { data: pairRows, error: pairErr } = await admin.rpc("kpi_agent_pairs", { p_contexts: [...contextsOf("sales_coach")] });
+  if (pairErr) {
+    console.error(`[coach/kpi/compute-cron] agent list read failed: ${pairErr.message}`);
+    return NextResponse.json({ error: "KPI agent list read failed." }, { status: 500 });
   }
-  const agentToCompany = new Map<string, string>();
-  for (const r of agentRows) agentToCompany.set(r.agent_id, r.company_id);
-  // Rotate (review 2026-12-14): this was the first BATCH_AGENTS by agent_id every run, so past 100 agents the same
-  // 100 were recomputed nightly and everyone after them never got a snapshot. Now: agents with no 'current'
-  // snapshot first, then the stalest, agent_id as the tie-break. Each run refreshes the 100 most out of date, so
-  // every agent is reached within ceil(agents / BATCH_AGENTS) runs.
+  const keyOf = (companyId: string, agentId: string) => `${companyId}:${agentId}`;
+  const pairByKey = new Map<string, { companyId: string; agentId: string }>();
+  for (const r of (pairRows ?? []) as Array<{ company_id: string; agent_id: string }>) {
+    pairByKey.set(keyOf(r.company_id, r.agent_id), { companyId: r.company_id, agentId: r.agent_id });
+  }
+  // Rotate (review 2026-12-14): pairs with no 'current' snapshot first, then the stalest, the key as the tie-break.
+  // Each run refreshes the BATCH_AGENTS most out of date, so every pair is reached within ceil(pairs / BATCH_AGENTS) runs.
   let lastRun: Map<string, string>;
   try {
-    const snapRows = await fetchAllPaged<{ agent_id: string; computed_at: string }>(
+    const snapRows = await fetchAllPaged<{ company_id: string; agent_id: string; computed_at: string }>(
       (from, to) =>
         admin
           .from("kpi_snapshot")
-          .select("agent_id, computed_at")
+          .select("company_id, agent_id, computed_at")
           .eq("period", PERIOD)
           .order("id")
           .range(from, to),
       { label: "cron KPI last-run read" },
     );
-    lastRun = latestRunByAgent(snapRows);
+    lastRun = latestRunByAgent(snapRows.map((r) => ({ agent_id: keyOf(r.company_id, r.agent_id), computed_at: r.computed_at })));
   } catch {
-    lastRun = new Map(); // unreadable: fall back to the agent_id order, as before
+    lastRun = new Map(); // unreadable: fall back to the key order, as before
   }
-  const agents = pickAgentBatch([...agentToCompany.keys()], lastRun, BATCH_AGENTS);
+  const batchKeys = pickAgentBatch([...pairByKey.keys()], lastRun, BATCH_AGENTS);
+  const agents = [...new Set(batchKeys.map((k) => pairByKey.get(k)!.agentId))];
 
   // Batch the whole batch's sessions in ONE read, grouped by agent in memory — avoids an N+1 (a
   // separate coaching_sessions query per agent), mirroring how the /team rollup reads its team. The
@@ -128,7 +117,7 @@ export async function GET(req: NextRequest) {
           // Cast the dynamic select to the with-column literal so the typed client infers the row shape; the
           // without-column variant omits it at runtime and the mapper reads `?? null` (A34 degrade).
           .select(
-            `id, agent_id, outcome, deal_value, started_at, ended_at${durCol}` as "id, agent_id, outcome, deal_value, started_at, ended_at, audio_duration_seconds",
+            `id, company_id, agent_id, outcome, deal_value, started_at, ended_at${durCol}` as "id, company_id, agent_id, outcome, deal_value, started_at, ended_at, audio_duration_seconds",
           )
           .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
           .in("agent_id", agents)
@@ -144,9 +133,10 @@ export async function GET(req: NextRequest) {
       allSessRows = await loadAllSess("");
     } else throw e;
   }
+  // Grouped by (company, agent): a session counts only toward the company it was recorded in.
   const rowsByAgent = new Map<string, KpiSessionRow[]>();
   for (const s of allSessRows ?? []) {
-    const aid = s.agent_id as string;
+    const aid = keyOf(s.company_id as string, s.agent_id as string);
     const list = rowsByAgent.get(aid) ?? [];
     list.push({
       sessionId: s.id as string,
@@ -162,9 +152,9 @@ export async function GET(req: NextRequest) {
   let computed = 0;
   let snapshots = 0;
   let snapshotErrors = 0;
-  for (const agentId of agents) {
-    const companyId = agentToCompany.get(agentId) as string;
-    const rows = rowsByAgent.get(agentId) ?? [];
+  for (const key of batchKeys) {
+    const { companyId, agentId } = pairByKey.get(key)!;
+    const rows = rowsByAgent.get(key) ?? [];
 
     const toWrite: { metric: string; layer: number; res: MetricResult }[] = [];
     for (const [metric, fn] of Object.entries(LAYER1)) toWrite.push({ metric, layer: 1, res: fn(rows) });
@@ -183,7 +173,7 @@ export async function GET(req: NextRequest) {
      * counted and logged, never silent.
      */
     const metrics = toWrite.map((w) => w.metric);
-    // Each row carries the agent's own company_id (agentToCompany, from this job's own session read); the job is
+    // Each row carries the pair's company_id (kpi_agent_pairs, from the sessions themselves); the job is
     // cross-tenant by design and CRON_SECRET-gated (invariant-audit SERVICE_ROLE_TENANT_ALLOWLIST, system crons).
     const fresh = toWrite.flatMap((w) =>
       periods.map((period) => ({
@@ -200,6 +190,7 @@ export async function GET(req: NextRequest) {
     const { error: delErr } = await admin
       .from("kpi_snapshot")
       .delete()
+      .eq("company_id", companyId)
       .eq("agent_id", agentId)
       .in("metric", metrics)
       .in("period", periods);
@@ -224,7 +215,7 @@ export async function GET(req: NextRequest) {
     computed,
     snapshots,
     snapshotErrors, // non-zero = some KPI snapshots were dropped this run (self-heals next run); never silent
-    scannedAgents: agentToCompany.size,
-    bounded: agentToCompany.size > BATCH_AGENTS, // true = more agents remain than this run covered
-  });
+    scannedAgents: pairByKey.size,
+    bounded: pairByKey.size > BATCH_AGENTS, // true = more agents remain than this run covered
+  }, { status: snapshotErrors > 0 ? 500 : 200 }); // dropped snapshots show as a failed run, not a quiet one
 }

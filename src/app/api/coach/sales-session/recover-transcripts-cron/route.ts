@@ -55,7 +55,8 @@ export async function GET(req: NextRequest) {
 
   try {
     const result = await runTranscriptRecoverySweep({ companyId: null, cap: CRON_CAP });
-    return NextResponse.json(result);
+    // A read the run needed failed: 500, so the hour shows as failed, not as a quiet one (cron review 2026-12-14).
+    return NextResponse.json(result, { status: result.readFailed ? 500 : 200 });
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error("[coach/recover-transcripts-cron] failed:", err);

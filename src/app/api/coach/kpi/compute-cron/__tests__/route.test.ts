@@ -41,6 +41,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
   it("runs cleanly with no agents → computed:0 (no crash on empty data)", async () => {
     process.env.CRON_SECRET = "s3cret-value";
     (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      rpc: async () => ({ data: [], error: null }),
       from: () => {
         const chain: Record<string, unknown> = {};
         chain.select = (c: unknown) => { chain._enum = typeof c === "string" && c.includes("company_id"); return chain; };
@@ -62,6 +63,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
     const inserts: { metric: string; period: string }[] = [];
     let insertCalls = 0;
     (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      rpc: async () => ({ data: [{ company_id: "co1", agent_id: "a1" }], error: null }),
       from: (t: string) => {
         const chain: Record<string, unknown> = {};
         chain.select = (c: unknown) => { chain._enum = typeof c === "string" && c.includes("company_id"); return chain; };
@@ -85,6 +87,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
                     data: [
                       {
                         id: "s1",
+                        company_id: "co1",
                         agent_id: "a1",
                         outcome: "sold",
                         deal_value: 100,
@@ -122,6 +125,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
     process.env.CRON_SECRET = "s3cret-value";
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      rpc: async () => ({ data: [{ company_id: "co1", agent_id: "a1" }], error: null }),
       from: (t: string) => {
         const chain: Record<string, unknown> = {};
         chain.select = (c: unknown) => { chain._enum = typeof c === "string" && c.includes("company_id"); return chain; };
@@ -142,6 +146,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
                     data: [
                       {
                         id: "s1",
+                        company_id: "co1",
                         agent_id: "a1",
                         outcome: "sold",
                         deal_value: 100,
@@ -160,7 +165,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
     });
 
     const res = await GET(req("Bearer s3cret-value"));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(500) // dropped snapshots fail the run;
     const body = (await res.json()) as { snapshots: number; snapshotErrors: number };
     // 6 Layer-1/2 metrics × 2 periods = 12 attempted inserts, all failing → 0 snapshots, 12 surfaced errors.
     expect(body.snapshots).toBe(0);
@@ -179,6 +184,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
     process.env.CRON_SECRET = "s3cret-value";
     const deletes: { periodScoped: boolean; periods: string[] }[] = [];
     (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      rpc: async () => ({ data: [{ company_id: "co1", agent_id: "a1" }], error: null }),
       from: (t: string) => {
         const chain: Record<string, unknown> = {};
         let isDelete = false;
@@ -210,6 +216,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
                     data: [
                       {
                         id: "s1",
+                        company_id: "co1",
                         agent_id: "a1",
                         outcome: "sold",
                         deal_value: 100,
@@ -255,6 +262,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
     let inserted = 0;
     const agents = ["a1", "a2", "a3"];
     (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      rpc: async () => ({ data: agents.map((a) => ({ company_id: "co1", agent_id: a })), error: null }),
       from: (t: string) => {
         const chain: Record<string, unknown> = {};
         let isDelete = false;
@@ -270,7 +278,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
             return resolve(
               chain._enum
                 ? { data: agents.map((a) => ({ company_id: "co1", agent_id: a })), error: null }
-                : { data: agents.map((a, i) => ({ id: `s${i}`, agent_id: a, outcome: "sold", deal_value: 100, started_at: "2026-07-01T10:00:00.000Z", ended_at: "2026-07-01T10:30:00.000Z" })), error: null }
+                : { data: agents.map((a, i) => ({ id: `s${i}`, company_id: "co1", agent_id: a, outcome: "sold", deal_value: 100, started_at: "2026-07-01T10:00:00.000Z", ended_at: "2026-07-01T10:30:00.000Z" })), error: null }
             );
           }
           if (isDelete) { deleteCalls += 1; isDelete = false; }
@@ -292,6 +300,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     let insertCalls = 0;
     (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      rpc: async () => ({ data: [{ company_id: "co1", agent_id: "a1" }], error: null }),
       from: (t: string) => {
         const chain: Record<string, unknown> = {};
         let isDelete = false;
@@ -307,7 +316,7 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
             return resolve(
               chain._enum
                 ? { data: [{ company_id: "co1", agent_id: "a1" }], error: null }
-                : { data: [{ id: "s1", agent_id: "a1", outcome: "sold", deal_value: 100, started_at: "2026-07-01T10:00:00.000Z", ended_at: "2026-07-01T10:30:00.000Z" }], error: null }
+                : { data: [{ id: "s1", company_id: "co1", agent_id: "a1", outcome: "sold", deal_value: 100, started_at: "2026-07-01T10:00:00.000Z", ended_at: "2026-07-01T10:30:00.000Z" }], error: null }
             );
           }
           if (isDelete) { isDelete = false; return resolve({ data: null, error: { message: "delete failed" } }); }
@@ -321,5 +330,52 @@ describe("GET /api/coach/kpi/compute-cron — auth", () => {
     expect(body.snapshots).toBe(0);
     expect(body.snapshotErrors).toBe(12);
     expect(errSpy).toHaveBeenCalled();
+  });
+  // Cron review 2026-12-14: an agent who moved companies had both companies' sessions blended into one snapshot
+  // under one company_id. Work is keyed by (company, agent): each company gets its own snapshot from its own sessions.
+  it("keeps a moved agent's companies apart — one clear and one insert per company, each from its own sessions", async () => {
+    process.env.CRON_SECRET = "s3cret-value";
+    const deletesByCompany: string[] = [];
+    const insertsByCompany = new Map<string, number>();
+    (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      rpc: async () => ({ data: [{ company_id: "co1", agent_id: "a1" }, { company_id: "co2", agent_id: "a1" }], error: null }),
+      from: (t: string) => {
+        const chain: Record<string, unknown> = {};
+        let isDelete = false;
+        let co = "";
+        chain.select = () => chain;
+        chain.order = () => chain;
+        chain.range = () => chain;
+        chain.in = () => chain;
+        chain.eq = (col: string, val: string) => { if (col === "company_id") co = val; return chain; };
+        chain.delete = () => { isDelete = true; return chain; };
+        chain.insert = (rows: { company_id: string; metric: string; value: number | null }[]) => {
+          for (const r of rows) insertsByCompany.set(r.company_id, (insertsByCompany.get(r.company_id) ?? 0) + 1);
+          return Promise.resolve({ error: null });
+        };
+        chain.then = (resolve: (v: unknown) => unknown) => {
+          if (t === "coaching_sessions") {
+            return resolve({
+              data: [
+                { id: "s1", company_id: "co1", agent_id: "a1", outcome: "sold", deal_value: 100, started_at: "2026-07-01T10:00:00.000Z", ended_at: "2026-07-01T10:30:00.000Z" },
+                { id: "s2", company_id: "co2", agent_id: "a1", outcome: "not_sold", deal_value: null, started_at: "2026-07-02T10:00:00.000Z", ended_at: "2026-07-02T10:30:00.000Z" },
+              ],
+              error: null,
+            });
+          }
+          if (isDelete) { deletesByCompany.push(co); isDelete = false; }
+          return resolve({ data: [], error: null });
+        };
+        return chain;
+      },
+    });
+    const res = await GET(req("Bearer s3cret-value"));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { computed: number; scannedAgents: number };
+    expect(body.computed).toBe(2);
+    expect(body.scannedAgents).toBe(2);
+    expect(deletesByCompany.sort()).toEqual(["co1", "co2"]);
+    expect(insertsByCompany.get("co1")).toBe(12);
+    expect(insertsByCompany.get("co2")).toBe(12);
   });
 });

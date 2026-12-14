@@ -81,6 +81,11 @@ export type SweepResult = {
    * be mistaken for "nothing needed doing" (§3.4).
    */
   waitingForMigration?: string;
+  /**
+   * Set when a read the run depends on failed (the migration ledger or the candidates). The cron answers 500 then, so
+   * an unread hour is never reported as "nothing needed doing" (cron review 2026-12-14).
+   */
+  readFailed?: boolean;
 };
 
 /** How many candidate sessions to read per run. Cheap: one row each, no audio touched. */
@@ -105,6 +110,7 @@ export async function runTranscriptRecoverySweep(args: {
   const timingReady = await timingMigrationApplied(admin);
   if (timingReady !== true) {
     out.waitingForMigration = TIMING_MIGRATION;
+    if (timingReady === null) out.readFailed = true;
     // eslint-disable-next-line no-console
     console.error(
       timingReady === null
@@ -116,19 +122,17 @@ export async function runTranscriptRecoverySweep(args: {
 
   // Candidates: saved audio, never attempted. Both conditions are indexed columns on the
   // session row, so this stays cheap however large the table gets.
-  let q = admin
-    .from("coaching_sessions")
-    .select("id, company_id, agent_id")
-    .not("audio_asset_url", "is", null)
-    .is("auto_recover_attempted_at", null)
-    .order("started_at", { ascending: true }) // oldest first — closest to the purge edge
-    .limit(SCAN_LIMIT);
-  if (args.companyId) q = q.eq("company_id", args.companyId);
-
-  const { data: rows, error } = await q;
+  // 0534: healthy recordings are excluded in SQL (mirroring isRecoverable). Before, the oldest 200 sessions with audio
+  // filled this window whether or not they needed anything — healthy ones are never stamped — so once 200 healthy
+  // recordings existed a newer dropped call was never reached. Oldest first: closest to the purge edge.
+  const { data: rows, error } = await admin.rpc("transcript_recovery_candidates", {
+    p_limit: SCAN_LIMIT,
+    p_company: args.companyId,
+  });
   if (error) {
     // eslint-disable-next-line no-console
     console.error(`[transcriptRecoverySweep] candidate query failed: ${error.message}`);
+    out.readFailed = true;
     return out;
   }
 
@@ -143,7 +147,7 @@ export async function runTranscriptRecoverySweep(args: {
    * account prefixes. See sweepFairness.ts for why it takes turns rather than scoring.
    */
   const ordered = interleaveByCompany(
-    (rows ?? []).map((r) => ({ ...r, companyId: (r.company_id as string | null) ?? null }))
+    ((rows ?? []) as Array<{ id: string; company_id: string | null; agent_id: string | null }>).map((r) => ({ ...r, companyId: (r.company_id as string | null) ?? null }))
   );
 
   for (const row of ordered) {
