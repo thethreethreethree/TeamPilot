@@ -178,6 +178,9 @@ export async function GET(req: Request) {
       { label: "KPI after-pitch summaries" },
     ).catch(() => null),
   ]);
+  // A failed after-pitch read is not "no scored calls" (2026-12-15): quality, objections and uptake would read as
+  // having nothing to measure. Same answer as a failed sessions read.
+  if (apRows === null) return NextResponse.json({ error: "Couldn't load your sessions." }, { status: 500 });
   // Collapse the append-only rows to the latest per session BEFORE any payload metric reads them (no double-count).
   const apLatest = latestSummaryPerSession(apRows ?? []);
   if (!coErr) monthlyTarget = (co?.sales_coach_monthly_deal_target as number | null) ?? null;
@@ -276,6 +279,11 @@ export async function GET(req: Request) {
         { label: "my KPI segments" },
       ).catch(() => null),
     ]);
+    // A failed read is not zero cues (2026-12-15): every coached session at 0 cues reads as the rep no longer needing
+    // the coach, and acceptance as nothing to accept. Same answer as a failed sessions read.
+    if (cueRows === null || outcomeRows === null || segRows === null) {
+      return NextResponse.json({ error: "Couldn't load your sessions." }, { status: 500 });
+    }
     // "Coach ran this session" = it produced ≥1 transcript segment. A session with no segments is a
     // no-coaching call (rep didn't use the live coach) — its 0 cues are not a reliance signal, so exclude it.
     const coachedSessions = new Set((segRows ?? []).map((s) => s.session_id as string));

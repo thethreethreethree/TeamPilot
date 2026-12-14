@@ -214,6 +214,9 @@ export default function KpiAnalyticsPage() {
   // F23.8: the chosen team, a request sequence (a slower earlier response must not overwrite a newer team's rows), and
   // an error for a team that couldn't load (review 2026-11-26).
   const [teamErr, setTeamErr] = useState<string | null>(null);
+  // The roster's first load failing for a manager (a 5xx — the route answers 403 to anyone else before any read) is
+  // said on its own line: the section is hidden until rows exist, so its error line never showed (2026-12-15).
+  const [teamFailed, setTeamFailed] = useState(false);
   const teamSeq = useRef(0);
   const loadTeam = useCallback(async (initial: boolean, pick = "") => {
     const seq = ++teamSeq.current;
@@ -225,10 +228,11 @@ export default function KpiAnalyticsPage() {
         if (pick) {
           setTeam([]);
           setTeamErr(res.status === 404 ? "That team isn't one you can see." : "Couldn't load that team. Try again.");
-        }
+        } else if (res.status >= 500) setTeamFailed(true);
         return;
       }
       setTeamErr(null);
+      setTeamFailed(false);
       const j = (await res.json()) as {
         agents: TeamAgent[];
         alertDropPct?: number;
@@ -738,6 +742,9 @@ export default function KpiAnalyticsPage() {
         })}
       </div>
 
+      {!team && teamFailed && (
+        <p role="alert" className="mt-6 text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your team&apos;s numbers. Refresh to try again.</p>
+      )}
       {team && (
         <section className="mt-6 rounded-2xl border border-default bg-surface p-4">
           <div className="flex items-center gap-2 mb-1">

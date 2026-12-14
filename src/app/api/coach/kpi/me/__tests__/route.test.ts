@@ -242,3 +242,20 @@ describe("GET /api/coach/kpi/me — one manager's team in the company view (F23.
   });
 });
 
+
+describe("GET /api/coach/kpi/me — a failed secondary read (2026-12-15)", () => {
+  const base = () => ({
+    coaching_sessions: { data: [sess("s1", "2026-07-01")] },
+    after_pitch_summaries: { data: [] },
+    coaching_cues: { data: [] },
+    coaching_cue_outcomes: { data: [] },
+    coaching_transcript_segments_current: { data: [{ session_id: "s1" }] },
+  });
+  for (const table of ["coaching_cues", "coaching_cue_outcomes", "coaching_transcript_segments_current", "after_pitch_summaries"]) {
+    it(`${table} failing is a 500, not zeros`, async () => {
+      setAuth({ userId: "u1", companyId: "co1", isAdmin: false });
+      setTables({ ...base(), [table]: { data: null, error: { message: "timeout" } } });
+      expect((await GET(req())).status).toBe(500);
+    });
+  }
+});

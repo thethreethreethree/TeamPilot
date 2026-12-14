@@ -40,3 +40,33 @@ describe("GET /api/coach/kpi/team?team= (F23.8)", () => {
     expect(asked.agentIds).toEqual([]);
   });
 });
+
+describe("GET /api/coach/kpi/team — a failed secondary read (2026-12-15)", () => {
+  function tables(failing: string | null) {
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      from: (t: string) => {
+        const c: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "not", "order", "range", "in"]) c[m] = () => c;
+        c.maybeSingle = async () => ({ data: t === "profiles" ? { role: "CEO", sales_coach_role: "admin", company_id: "co1" } : null, error: null });
+        c.then = (res: (v: unknown) => unknown) => {
+          if (t === failing) return res({ data: null, error: { message: "timeout" } });
+          if (t === "profiles") return res({ data: [{ id: "r1", full_name: "Rae", role: "Member" }], error: null });
+          if (t === "coaching_sessions") return res({ data: [{ id: "s1", agent_id: "r1", outcome: "sold", deal_value: 1, started_at: "2026-12-01T10:00:00Z", ended_at: null, audio_duration_seconds: null, client_label: null }], error: null });
+          return res({ data: [], error: null });
+        };
+        return c;
+      },
+    });
+  }
+  it("all reads working: 200", async () => {
+    tables(null);
+    expect((await GET(new Request("http://x/api/coach/kpi/team"))).status).toBe(200);
+  });
+  for (const t of ["coaching_cues", "coaching_transcript_segments_current", "after_pitch_summaries"]) {
+    it(`${t} failing is a 500, not zeros`, async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      tables(t);
+      expect((await GET(new Request("http://x/api/coach/kpi/team"))).status).toBe(500);
+    });
+  }
+});

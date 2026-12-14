@@ -164,6 +164,8 @@ export async function GET(req: Request) {
         sb.from("coaching_cues").select("id, session_id").in("session_id", chunk).order("id").range(from, to),
       { label: "team KPI cues" },
     ).catch(() => null);
+    // A failed cues read is not an empty one (2026-12-15): it skewed reliance or switched the quality alert off.
+    if (cueRows === null) return NextResponse.json({ error: "Couldn't load your team right now. Try again." }, { status: 500 });
     for (const c of cueRows ?? []) {
       const sid = c.session_id as string;
       cueCountBySession.set(sid, (cueCountBySession.get(sid) ?? 0) + 1);
@@ -185,6 +187,8 @@ export async function GET(req: Request) {
         sb.from("coaching_transcript_segments_current").select("id, session_id").in("session_id", chunk).order("id").range(from, to),
       { label: "team KPI segments" },
     ).catch(() => null);
+    // A failed segments read is not an empty one (2026-12-15): it skewed reliance or switched the quality alert off.
+    if (segRows === null) return NextResponse.json({ error: "Couldn't load your team right now. Try again." }, { status: 500 });
     for (const s of segRows ?? []) coachedSessions.add(s.session_id as string);
   }
 
@@ -209,6 +213,8 @@ export async function GET(req: Request) {
         sb.from("after_pitch_summaries").select("session_id, agent_id, created_at, payload").in("agent_id", memberIds).order("id").range(from, to),
       { label: "team KPI after-pitch summaries" },
     ).catch(() => null);
+    // A failed after-pitch read is not an empty one (2026-12-15): it skewed reliance or switched the quality alert off.
+    if (apRows === null) return NextResponse.json({ error: "Couldn't load your team right now. Try again." }, { status: 500 });
     for (const r of latestSummaryPerSession(apRows ?? [])) {
       const sid = r.session_id as string;
       const aid = r.agent_id as string;
