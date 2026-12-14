@@ -7,6 +7,7 @@ import type { PitchRecordingRow, PitchRecordingDetail } from "@/lib/coach/record
 import type { MomentKind } from "@/lib/coach/recordings/keyMoments";
 import type { ShareState } from "@/lib/coach/recordings/shareState";
 import { linesAround } from "@/lib/coach/recordings/keyMoments";
+import { momentLabel } from "@/lib/coach/recordings/momentLabel";
 import { loadPeaks } from "@/lib/coach/recordings/peaks";
 import { useCallMediaSession } from "@/lib/hooks/useCallMediaSession";
 
@@ -542,8 +543,8 @@ function MarkerStrip({
             key={m.id}
             type="button"
             onClick={() => onSeek(m.atSeconds ?? 0)}
-            title={`${clock(m.atSeconds ?? 0)} · ${m.label}`}
-            aria-label={`Jump to ${clock(m.atSeconds ?? 0)}, ${m.label}`}
+            title={`${clock(m.atSeconds ?? 0)} · ${momentLabel(m)}`}
+            aria-label={`Jump to ${clock(m.atSeconds ?? 0)}, ${momentLabel(m)}`}
             className="absolute top-0 h-3 w-3 -translate-x-1/2 rounded-full ring-2 ring-base"
             style={{ left: `${((m.atSeconds ?? 0) / duration) * 100}%` }}
           >
@@ -595,7 +596,7 @@ function KeyMoments({ wire, onSeek }: { wire: Wire; onSeek: (s: number) => void 
                     {placed ? clock(m.atSeconds ?? 0) : "—"}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm text-strong">{m.label}</span>
+                    <span className="block text-sm text-strong">{momentLabel(m)}</span>
                     {m.detail && <span className="block truncate text-xs text-muted">{m.detail}</span>}
                   </span>
                   {m.points !== null && (

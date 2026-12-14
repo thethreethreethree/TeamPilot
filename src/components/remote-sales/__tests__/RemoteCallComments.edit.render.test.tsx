@@ -55,3 +55,20 @@ describe("RemoteCallComments — edit and remove (0333)", () => {
     await waitFor(() => expect(patches).toEqual([{ commentId: "c1", remove: true }]));
   });
 });
+
+describe("RemoteCallComments — the date shown (review 2026-12-15)", () => {
+  it("a comment left on a New York evening is dated that day, not the UTC day", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      vi.stubGlobal("fetch", vi.fn((url: string) => url.startsWith("/api/coach/sales-session/pitch-recordings/comment?sessionId=")
+        ? json({ moments: [{ id: "c9", kind: "comment", atSeconds: 5, label: "Comment", detail: "Late note", points: null, authorId: "x", createdAt: "2026-12-15T01:30:00Z" }], viewerId: "mgr", pitchId: "p1", repId: "rep1" })
+        : json({ members: [] })));
+      render(<RemoteCallComments sessionId="s1" />);
+      expect(await screen.findByText("Late note")).toBeTruthy();
+      expect(document.body.textContent).toMatch(/Comment · Dec 14, 2026/);
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+});

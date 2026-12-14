@@ -52,7 +52,10 @@ export type KeyMoment = {
   edited?: boolean;
   /** Comments only (0467): set on a reply — the id of the thread's first comment. */
   parentId?: string;
+  /** Comments only: when it was written, an instant; `momentLabel` (./momentLabel) shows it on the viewer's day. */
+  createdAt?: string;
 };
+
 
 /**
  * The values `pitch_score_events.type` is allowed to hold (migration 0254's CHECK).
@@ -109,6 +112,7 @@ export type MomentSource = {
     edited?: boolean;
     /** 0467: a reply's thread (its first comment). */
     parentId?: string | null;
+    createdAt?: string;
   }>;
 };
 
@@ -174,6 +178,7 @@ export function keyMoments(src: MomentSource): KeyMoment[] {
       ...(c.authorId ? { authorId: c.authorId } : {}),
       ...(c.edited ? { edited: true } : {}),
       ...(c.parentId ? { parentId: c.parentId } : {}),
+      ...(c.createdAt ? { createdAt: c.createdAt } : {}),
     });
   }
 

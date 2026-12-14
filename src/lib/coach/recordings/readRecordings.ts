@@ -344,6 +344,8 @@ export type CallCommentInput = {
   authorId: string;
   edited?: boolean;
   parentId: string | null;
+  /** The instant it was written; the screen dates it in the viewer's zone (`momentLabel`). */
+  createdAt: string;
 };
 
 /**
@@ -393,7 +395,9 @@ export async function readCallComments(
     id: c.id,
     timestampS: c.timestampS,
     body: c.body,
-    authorLabel: `Comment · ${new Date(c.createdAt).toLocaleDateString()}`,
+    // The date is added by the screen, in the viewer's zone: formatted here it was the server's UTC day (review 2026-12-15).
+    authorLabel: "Comment",
+    createdAt: c.createdAt,
     authorId: c.authorId,
     edited: c.edited,
     parentId: c.parentId ?? null,

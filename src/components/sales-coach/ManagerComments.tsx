@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { MessageSquare } from "lucide-react";
 import type { KeyMoment } from "@/lib/coach/recordings/keyMoments";
+import { momentLabel } from "@/lib/coach/recordings/momentLabel";
 
 /**
  * The rep's half of guide Step 4, item 6.
@@ -58,7 +59,7 @@ export function ManagerComments({ pitchId }: { pitchId: string }) {
         {comments.map((c) => (
           <li key={c.id} className="rounded-xl border border-subtle bg-surface p-3">
             <p className="text-[11px] tabular-nums text-muted">
-              {c.atSeconds !== null ? `At ${clock(c.atSeconds)}` : "On this pitch"} · {c.label}
+              {c.atSeconds !== null ? `At ${clock(c.atSeconds)}` : "On this pitch"} · {momentLabel(c)}
               {c.edited ? " · edited" : ""}
             </p>
             <p className="mt-1 text-sm text-strong">{c.detail}</p>

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { MessageSquare, Send } from "lucide-react";
 import { useIsSalesCoachManager, useCurrentUserRole, isCompanyAdminRole } from "@/lib/hooks/useCurrentUserRole";
 import type { KeyMoment } from "@/lib/coach/recordings/keyMoments";
+import { momentLabel } from "@/lib/coach/recordings/momentLabel";
 
 /**
  * Comments on a Remote Sales call (gap found in the 2026-11-22 Gong re-grade, F9.8 / F16.4).
@@ -345,7 +346,7 @@ function CommentItem({ c, mine, onSeek, onChanged, reply = false, children }: { 
         ) : (
           "On this call"
         )}{" "}
-        · {c.label}
+        · {momentLabel(c)}
         {c.edited ? " · edited" : ""}
       </p>
       {editing ? (
