@@ -162,12 +162,14 @@ export async function DELETE(
   // regardless of any RLS subtlety.
   const { createAdminClient } = await import("@/lib/supabase/admin");
   const admin = createAdminClient();
-  const { data: file } = await admin
+  const { data: file, error: fileErr } = await admin
     .from("files")
     .select("uploader_id, company_id")
     .eq("id", id)
     .is("deprecated_at", null)
     .maybeSingle();
+  // A failed read is not a missing row, a refusal or not-there-yet (review 2026-12-14).
+  if (fileErr) throw new Error(`[files/[id]] read failed: ${fileErr.message}`);
   if (!file) {
     return NextResponse.json(
       { error: "File not found or already deleted." },

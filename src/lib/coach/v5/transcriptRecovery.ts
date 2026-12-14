@@ -313,12 +313,15 @@ export async function recoverSessionTranscript(args: {
     // declined because the audio genuinely holds ONE voice, say so: a reload must render
     // the honest terminal, not a generic "already attempted" that offers a re-transcribe
     // card which only reproduces the one voice and dead-ends (2026-08-14 finding 8).
-    const { data: declined } = await admin
+    const { data: declined, error: declinedErr } = await admin
       .from("events")
       .select("id")
       .eq("kind", "coach.auto_recover_declined")
       .eq("subject", `sales_session:${sessionId}`)
       .limit(1);
+    // Nothing is spent either way; a failed read only shows the general label, but is logged (review 2026-12-14).
+    // eslint-disable-next-line no-console
+    if (declinedErr) console.error(`[transcriptRecovery] declined marker read failed session=${sessionId}: ${declinedErr.message}`);
     if ((declined?.length ?? 0) > 0) {
       return { status: "still-one-sided", reason: "single-cluster" };
     }
@@ -521,13 +524,17 @@ export async function recoverSessionTranscript(args: {
   let timingLost = false;
   const sentTiming = labeled.some((l) => l.spokenAt !== null);
   if (sentTiming) {
-    const { data: back } = await admin
+    const { data: back, error: backErr } = await admin
       .from("coaching_transcript_segments_current")
       .select("spoken_at")
       .eq("session_id", sessionId)
       .not("spoken_at", "is", null)
       .limit(1);
-    if ((back?.length ?? 0) === 0) {
+    // A failed read-back proves nothing about the timing (review 2026-12-14): it recorded TIMING LOST on a call whose
+    // timing was saved. Logged and left unjudged.
+    // eslint-disable-next-line no-console
+    if (backErr) console.error(`[transcriptRecovery] timing read-back failed session=${sessionId}; not judged: ${backErr.message}`);
+    if (!backErr && (back?.length ?? 0) === 0) {
       // Returned to the caller as well as recorded here. The events row is how these sessions
       // are found again once the migration lands; this is how the PERSON who asked finds out.
       timingLost = true;

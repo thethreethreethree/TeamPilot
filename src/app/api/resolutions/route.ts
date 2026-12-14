@@ -50,11 +50,13 @@ export async function PATCH(req: NextRequest) {
   // promised write-once: a resolution is reviewed exactly once. (If it later reopens,
   // that is recorded here as durability="reopened" at review time — reviews are meant
   // to run AFTER the durability window, when the signal exists.)
-  const { data: existing } = await supabase
+  const { data: existing, error: existingErr } = await supabase
     .from("resolutions")
     .select("id, reviewed_at")
     .eq("id", id)
     .maybeSingle();
+  // A failed read is not a missing row, a refusal or not-there-yet (review 2026-12-14).
+  if (existingErr) throw new Error(`[resolutions] read failed: ${existingErr.message}`);
   if (!existing) {
     return NextResponse.json(
       { error: "That resolution isn't accessible, or no longer exists." },

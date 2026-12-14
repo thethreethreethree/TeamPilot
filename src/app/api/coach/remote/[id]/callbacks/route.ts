@@ -48,13 +48,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!ft || !item) return NextResponse.json({ error: "Callback not found." }, { status: 404 });
 
   const admin = createAdminClient();
-  const { data: existing } = await admin
+  const { data: existing, error: existingErr } = await admin
     .from("callback_tasks")
     .select("task_id")
     .eq("company_id", session.companyId)
     .eq("follow_through_id", ftId)
     .eq("item_index", index)
     .maybeSingle();
+  // A failed read is not a missing row, a refusal or not-there-yet (review 2026-12-14).
+  if (existingErr) throw new Error(`[coach/remote/[id]/callbacks] read failed: ${existingErr.message}`);
   if (existing) return NextResponse.json({ taskId: existing.task_id, already: true });
 
   const { data: rep } = await admin

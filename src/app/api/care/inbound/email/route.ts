@@ -226,12 +226,20 @@ export async function POST(req: NextRequest) {
   // Look up or create a support_customers row keyed on email.
   const customerEmail = body.From.toLowerCase();
   let customerId: string | null = null;
-  const { data: existingCustomer } = await admin
+  // Review 2026-12-14: the customer and thread lookups run BEFORE anything about this message is stored, so a failed
+  // read answers 503 (as the dedup and tenant reads do) and the provider redelivers it, instead of filing the email
+  // under no customer or in a split-off thread.
+  const lookupFailed = (what: string, err: { message: string }) => {
+    console.error(`[care inbound email] ${what} lookup failed company=${tenant.company_id}: ${err.message}`);
+    return NextResponse.json({ error: "Couldn't file this email right now." }, { status: 503 });
+  };
+  const { data: existingCustomer, error: custErr } = await admin
     .from("support_customers")
     .select("id")
     .eq("company_id", tenant.company_id)
     .eq("email", customerEmail)
     .maybeSingle();
+  if (custErr) return lookupFailed("customer", custErr);
   if (existingCustomer) {
     customerId = existingCustomer.id;
   } else {
@@ -252,12 +260,13 @@ export async function POST(req: NextRequest) {
       // SAME customer won the unique(company_id, email) race (23505). Re-select the
       // now-existing row so this email still links to the customer instead of
       // orphaning with customer_id=null.
-      const { data: raced } = await admin
+      const { data: raced, error: racedErr } = await admin
         .from("support_customers")
         .select("id")
         .eq("company_id", tenant.company_id)
         .eq("email", customerEmail)
         .maybeSingle();
+      if (racedErr) return lookupFailed("customer re-read", racedErr);
       customerId = raced?.id ?? null;
     }
   }
@@ -282,7 +291,7 @@ export async function POST(req: NextRequest) {
   // who knew a Message-ID (a CC'd party, a forwarded mail) write into that customer's conversation and reopen it.
   // Anyone else starts a conversation of their own.
   if (threadIdCandidates.length > 0 && customerId) {
-    const { data: threadHit } = await admin
+    const { data: threadHit, error: threadErr } = await admin
       .from("support_conversations")
       .select("id, status")
       .eq("company_id", tenant.company_id)
@@ -291,6 +300,7 @@ export async function POST(req: NextRequest) {
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (threadErr) return lookupFailed("thread", threadErr);
     if (threadHit) {
       conversationId = threadHit.id;
       // If the conversation had been resolved/closed, reopen it.
@@ -538,11 +548,13 @@ export async function runAiFirstResponder(args: {
     // human reply from the inbox (§3.3 — guide, don't overtake). The
     // email route previously skipped this check, so the AI kept
     // auto-replying over an agent who had already taken the thread.
-    const { data: conv } = await admin
+    const { data: conv, error: convErr } = await admin
       .from("support_conversations")
       .select("ai_responding")
       .eq("id", args.conversationId)
       .maybeSingle();
+    // Fail closed (no AI reply when the takeover flag can't be read), but logged (review 2026-12-14).
+    if (convErr) console.error(`[care inbound email] takeover flag read failed conv=${args.conversationId}; no AI reply: ${convErr.message}`);
     if (!conv || conv.ai_responding === false) return;
 
     // Honest hand-off detection — if the customer asked for a

@@ -17,6 +17,7 @@ let recentAiReplyCount = 0;
 let existingDedup: { id: string } | null = null; // a prior support_messages row with the same external_message_id
 let dedupError: { message: string } | null = null;
 let tenantRead: { data: unknown; error: { message: string } | null } = { data: null, error: null };
+let customerReadError: { message: string } | null = null;
 const insertSpy = vi.fn().mockResolvedValue({ error: null });
 const updateEqSpy = vi.fn().mockResolvedValue({ error: null });
 
@@ -45,6 +46,12 @@ const adminMock = {
       };
     }
     if (table === "support_conversation_events") return { insert: insertSpy };
+    if (table === "support_customers") {
+      const c: Record<string, unknown> = {};
+      for (const m of ["select", "eq"]) c[m] = () => c;
+      c.maybeSingle = () => Promise.resolve(customerReadError ? { data: null, error: customerReadError } : { data: { id: "cust-1" }, error: null });
+      return c;
+    }
     if (table === "care_tenant_config") {
       return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve(tenantRead) }) }) };
     }
@@ -74,6 +81,7 @@ beforeEach(() => {
   existingDedup = null;
   dedupError = null;
   tenantRead = { data: null, error: null };
+  customerReadError = null;
   insertSpy.mockResolvedValue({ error: null });
   updateEqSpy.mockResolvedValue({ error: null });
 });
@@ -227,6 +235,13 @@ describe("POST /api/care/inbound/email — webhook retry idempotency (dedup)", (
     tenantRead = { data: null, error: { message: "connection reset" } };
     const res = await POST(postReq(validBody));
     expect(res.status).toBe(503);
+  });
+  it("a customer lookup that FAILS is a 503 before anything is stored — not an email filed under no customer (review 2026-12-14)", async () => {
+    tenantRead = { data: { company_id: "co-1", active: true }, error: null };
+    customerReadError = { message: "connection reset" };
+    const res = await POST(postReq(validBody));
+    expect(res.status).toBe(503);
+    expect(insertSpy).not.toHaveBeenCalled();
   });
   it("a genuinely unknown tenant is still 200 ignored", async () => {
     tenantRead = { data: null, error: null };

@@ -39,6 +39,7 @@ import { POST } from "../route";
 
 // The dissect-marker idempotency read (supabase.from("events")…). Default empty = "not yet generated".
 let priorDissect: unknown[] = [];
+let priorReadError: { message: string } | null = null;
 const setAuth = (userId: string | null) =>
   (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: userId ? { id: userId } : null } }) },
@@ -46,7 +47,7 @@ const setAuth = (userId: string | null) =>
       if (t === "events") {
         return {
           select: () => ({
-            eq: () => ({ eq: () => ({ limit: async () => ({ data: priorDissect }) }) }),
+            eq: () => ({ eq: () => ({ limit: async () => (priorReadError ? { data: null, error: priorReadError } : { data: priorDissect, error: null }) }) }),
           }),
         };
       }
@@ -64,6 +65,7 @@ const BODY = { segments: [{ speaker: "agent", text: "Hi, thanks for your time.",
 beforeEach(() => {
   vi.clearAllMocks();
   priorDissect = []; // default: not yet generated
+  priorReadError = null;
 });
 
 describe("POST /finalize — owner-only (A18 transcript-injection defense)", () => {
@@ -124,5 +126,18 @@ describe("POST /finalize — owner-only (A18 transcript-injection defense)", () 
     (setSessionStatus as unknown as ReturnType<typeof vi.fn>).mockClear();
     expect((await POST(req(BODY), ctx)).status).toBe(200);
     expect(setSessionStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /finalize — a failed review-marker read is not 'not generated yet' (review 2026-12-14)", () => {
+  it("saves the transcript, answers deferred, and runs NO paid engine (the backfill makes the review once)", async () => {
+    setAuth("rep1");
+    setSession({ agentId: "rep1", context: "in_person" });
+    priorReadError = { message: "db down" };
+    const res = await POST(req(BODY), ctx);
+    expect(res.status).toBe(200);
+    expect((await res.json()).deferred).toBe(true);
+    expect(appendTranscriptSegment).toHaveBeenCalled();
+    expect(runAndStoreDissect).not.toHaveBeenCalled();
   });
 });

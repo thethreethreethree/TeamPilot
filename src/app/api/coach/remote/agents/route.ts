@@ -67,7 +67,9 @@ export async function POST(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
   if ("name" in body) {
     if (body.trigger.kind === "tracker_heard") {
-      const { data: t } = await db.from("keyword_trackers").select("id").eq("id", body.trigger.tracker_id).maybeSingle();
+      const { data: t, error: tErr } = await db.from("keyword_trackers").select("id").eq("id", body.trigger.tracker_id).maybeSingle();
+      // A failed read is not a missing row, a refusal or not-there-yet (review 2026-12-14).
+      if (tErr) throw new Error(`[coach/remote/agents] read failed: ${tErr.message}`);
       if (!t) return NextResponse.json({ error: "Pick one of your company's trackers." }, { status: 400 });
     }
     // 0432: a flow the manager can use — the caller's RLS (0377 engage_flows_select) plus canUseFlow, the run-time rule.

@@ -143,12 +143,19 @@ export async function POST(
   // `coach.dissect_generated` marker the backfill cron keys on (readable via RLS as the owner's own session
   // event). A FAILED first generation leaves NO marker, so a legitimate retry still runs. The transcript append
   // above is independently idempotent (unique (session_id, seq)).
-  const { data: priorDissect } = await supabase
+  const { data: priorDissect, error: priorErr } = await supabase
     .from("events")
     .select("id")
     .eq("kind", "coach.dissect_generated")
     .eq("subject", `sales_session:${id}`)
     .limit(1);
+  // A failed read is not "not generated yet" (review 2026-12-14): it re-ran all five paid engines. The transcript is
+  // already saved above, so the answer is still a saved call; the review is left to the backfill-dissects cron, which
+  // produces it for an ended call with a transcript and no review — never twice.
+  if (priorErr) {
+    console.error(`[finalize] dissect marker read failed session=${id}; review left to the backfill: ${priorErr.message}`);
+    return NextResponse.json({ appended, transcriptSegments: segments.length, deferred: true });
+  }
   if ((priorDissect?.length ?? 0) > 0) {
     return NextResponse.json({
       appended,

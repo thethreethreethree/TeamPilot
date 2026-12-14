@@ -77,12 +77,14 @@ export async function PATCH(
   // participant gate. RLS catches it at the DB layer, but route-layer
   // check returns a clear 403 and makes the auth boundary auditable
   // instead of silent.
-  const { data: participation } = await supabase
+  const { data: participation, error: participationErr } = await supabase
     .from("chat_participants")
     .select("user_id, left_at")
     .eq("topic_id", row.topic_id)
     .eq("user_id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing row, a refusal or not-there-yet (review 2026-12-14).
+  if (participationErr) throw new Error(`[chat/topic-decisions/[id]] read failed: ${participationErr.message}`);
   // A participant who left is refused here, as the open route does (review 2026-12-14): the update rule requires
   // left_at is null, so without this a leaver ran the paid model and then failed to save.
   if (!participation || participation.left_at) {

@@ -134,11 +134,13 @@ type SessionRow = { id: string; company_id: string; agent_id: string; context: s
 export async function runCallBrief(sessionId: string, client?: SupabaseClient): Promise<string | null> {
   try {
     const admin = client ?? createAdminClient();
-    const { data: s } = await admin
+    const { data: s, error: sErr } = await admin
       .from("coaching_sessions")
       .select("id, company_id, agent_id, context, session_kind, started_at, audio_started_at")
       .eq("id", sessionId)
       .maybeSingle();
+    // Thrown into the catch below (logged), not read as "not a remote sales call" (review 2026-12-14).
+    if (sErr) throw new Error(`session read failed: ${sErr.message}`);
     const session = s as SessionRow | null;
     if (!session || !isRemoteContext(session.context) || !isSalesCall(session.session_kind ?? "sales")) return null;
     const loaded = await loadLines(admin, sessionId, audioBaseIso(session.started_at, session.audio_started_at) ?? session.started_at);

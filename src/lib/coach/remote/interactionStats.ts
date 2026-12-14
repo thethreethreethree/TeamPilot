@@ -25,11 +25,14 @@ export type SessionTiming = {
 };
 
 export async function loadSessionTiming(db: SupabaseClient, sessionId: string): Promise<SessionTiming | null> {
-  const { data: s } = await db
+  // THROWN on a failed read (review 2026-12-14): null means "not a remote sales call", and the stats route answered
+  // remote:false — the call's talk stats hidden as if it were a door call. The background store catches and logs.
+  const { data: s, error: sErr } = await db
     .from("coaching_sessions")
     .select("id, company_id, agent_id, context, session_kind, started_at, audio_started_at, audio_duration_seconds")
     .eq("id", sessionId)
     .maybeSingle();
+  if (sErr) throw new Error(`[interactionStats] session read failed session=${sessionId}: ${sErr.message}`);
   if (!s || !isRemoteContext(s.context) || !isSalesCall((s.session_kind as string | null) ?? "sales")) return null;
 
   const { data: rows, error } = await db
@@ -37,10 +40,7 @@ export async function loadSessionTiming(db: SupabaseClient, sessionId: string): 
     .select("*")
     .eq("session_id", sessionId)
     .order("seq", { ascending: true });
-  if (error) {
-    console.error(`[interactionStats] transcript read failed session=${sessionId}: ${error.message}`);
-    return null;
-  }
+  if (error) throw new Error(`[interactionStats] transcript read failed session=${sessionId}: ${error.message}`);
   const list = (rows ?? []) as Array<{ speaker: string; text: string; spoken_at?: string | null; ended_at?: string | null; version?: number }>;
   const t = timedSegments(list, audioBaseIso((s.started_at as string | null) ?? null, (s.audio_started_at as string | null) ?? null), (s.audio_duration_seconds as number | null) ?? null);
   return {

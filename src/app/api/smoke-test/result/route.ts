@@ -69,11 +69,13 @@ export async function POST(req: NextRequest) {
 
   // Verify the version exists + is in this company (defense-in-depth
   // beyond RLS; helps return a clear error rather than a 0-row insert).
-  const { data: version } = await supabase
+  const { data: version, error: versionErr } = await supabase
     .from("smoke_test_versions")
     .select("id, company_id")
     .eq("id", body.version_id)
     .maybeSingle();
+  // A failed read is not a missing row, a refusal or not-there-yet (review 2026-12-14).
+  if (versionErr) throw new Error(`[smoke-test/result] read failed: ${versionErr.message}`);
   if (!version || version.company_id !== profile.company_id) {
     return NextResponse.json(
       { error: "Version not found." },

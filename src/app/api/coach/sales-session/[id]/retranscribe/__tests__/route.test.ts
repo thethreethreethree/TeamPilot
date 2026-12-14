@@ -66,12 +66,14 @@ const VALID_POINTER = "assets-v1/co1/rec.webm";
 const durationUpdates: Array<Record<string, unknown>> = [];
 // The retranscribe CACHE (finding ④): the row a read returns (null = miss) + the writes an upsert records.
 let cacheRow: { result: unknown; audio_asset_url: string } | null = null;
+let cacheReadFails = false;
 const cacheWrites: Array<Record<string, unknown>> = [];
 
 beforeEach(() => {
   vi.clearAllMocks();
   durationUpdates.length = 0;
   cacheRow = null; // default: cache MISS
+  cacheReadFails = false;
   cacheWrites.length = 0;
   setManager(false);
   // The admin client serves two tables: coaching_sessions (duration stamp) and coaching_retranscribe_cache
@@ -80,7 +82,7 @@ beforeEach(() => {
     from: (t: string) => {
       if (t === "coaching_retranscribe_cache") {
         return {
-          select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: cacheRow }) }) }) }),
+          select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => (cacheReadFails ? { data: null, error: { message: "db down" } } : { data: cacheRow, error: null }) }) }) }),
           upsert: (payload: Record<string, unknown>) => {
             cacheWrites.push(payload);
             return Promise.resolve({ error: null });
@@ -247,5 +249,16 @@ describe("POST /retranscribe — recovery, owner-or-manager, read-only", () => {
     const res = await POST(req(), ctx);
     expect(res.status).toBe(502);
     expect((await res.json()).audioSaved).toBe(true);
+  });
+});
+
+describe("POST /retranscribe — a failed cache read is not a cache miss (review 2026-12-14)", () => {
+  it("answers 503 and never pays for a transcription", async () => {
+    setAuth("rep1");
+    setSession({ agentId: "rep1", audioAssetUrl: VALID_POINTER });
+    cacheReadFails = true;
+    const res = await POST(req(), ctx);
+    expect(res.status).toBe(503);
+    expect(transcribeWithDiarization).not.toHaveBeenCalled();
   });
 });

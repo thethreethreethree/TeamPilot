@@ -27,11 +27,13 @@ export async function scanSessionTrackers(sessionId: string, client?: SupabaseCl
   try {
     // Resolved INSIDE the try: a missing service key must not throw into the transcript-landing path.
     const admin = client ?? createAdminClient();
-    const { data: s } = await admin
+    const { data: s, error: sessErr } = await admin
       .from("coaching_sessions")
       .select("id, company_id, agent_id, context, session_kind, started_at, audio_started_at, audio_duration_seconds, ended_at")
       .eq("id", sessionId)
       .maybeSingle();
+    // Thrown into the catch below (logged), not read as "not a remote sales call" (review 2026-12-14).
+    if (sessErr) throw new Error(`session read failed: ${sessErr.message}`);
     if (!s || !isRemoteContext(s.context) || !isSalesCall((s.session_kind as string | null) ?? "sales")) return 0;
     const companyId = String(s.company_id);
 

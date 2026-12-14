@@ -70,12 +70,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { data: participant } = await supabase
+  const { data: participant, error: participantErr } = await supabase
     .from("chat_participants")
     .select("role, left_at")
     .eq("topic_id", body.topicId)
     .eq("user_id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing row, a refusal or not-there-yet (review 2026-12-14).
+  if (participantErr) throw new Error(`[chat/topic-decisions] read failed: ${participantErr.message}`);
   if (!participant || participant.left_at) {
     return NextResponse.json(
       { error: "You must be an active participant of this topic." },
@@ -110,12 +112,14 @@ export async function POST(req: NextRequest) {
   // The partial unique index would block at the DB layer; we check
   // here to return a 409 with a useful message instead of a generic
   // RLS / constraint error.
-  const { data: existing } = await supabase
+  const { data: existing, error: existingErr } = await supabase
     .from("chat_topic_decisions")
     .select("id, phase")
     .eq("topic_id", body.topicId)
     .neq("phase", "decided")
     .maybeSingle();
+  // A failed read is not a missing row, a refusal or not-there-yet (review 2026-12-14).
+  if (existingErr) throw new Error(`[chat/topic-decisions] read failed: ${existingErr.message}`);
   if (existing) {
     return NextResponse.json(
       {

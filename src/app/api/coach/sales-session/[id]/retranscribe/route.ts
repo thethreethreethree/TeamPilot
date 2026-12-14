@@ -132,12 +132,17 @@ export async function POST(
   // uploaded (upload-recording clears it).
   const force = new URL(req.url).searchParams.get("force") === "1";
   if (!force) {
-    const { data: cached } = await admin
+    const { data: cached, error: cacheErr } = await admin
       .from("coaching_retranscribe_cache")
       .select("result, audio_asset_url")
       .eq("session_id", id)
       .eq("company_id", companyId)
       .maybeSingle();
+    // A failed read is not a cache miss (review 2026-12-14): it paid for a full re-transcription. Say try again.
+    if (cacheErr) {
+      console.error(`[retranscribe] cache read failed session=${id}: ${cacheErr.message}`);
+      return NextResponse.json({ error: "Couldn't check for an earlier transcription right now. Try again." }, { status: 503 });
+    }
     const cachedResult = cached?.result as { segments?: unknown[] } | null | undefined;
     // Serve the cache ONLY if it was produced from the CURRENT recording — a re-upload changes audio_asset_url,
     // so a stale cache is ignored and re-diarized (self-invalidating; no invalidation hook needed elsewhere).

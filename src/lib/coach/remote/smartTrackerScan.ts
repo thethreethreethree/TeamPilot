@@ -24,7 +24,9 @@ import { MAX_SMART_TRACKERS, parseSmartHits, smartPrompt, SMART_SYSTEM, type Lin
 export async function scanSmartTrackers(sessionId: string, client?: SupabaseClient, opts: { onlyTrackerId?: string } = {}): Promise<number | null> {
   try {
     const admin = client ?? createAdminClient();
-    const { data: s } = await admin.from("coaching_sessions").select("id, company_id, agent_id, context, session_kind, started_at, audio_started_at, audio_duration_seconds, ended_at").eq("id", sessionId).maybeSingle();
+    const { data: s, error: sessErr } = await admin.from("coaching_sessions").select("id, company_id, agent_id, context, session_kind, started_at, audio_started_at, audio_duration_seconds, ended_at").eq("id", sessionId).maybeSingle();
+    // Thrown into the catch below (logged), not read as "not a remote sales call" (review 2026-12-14).
+    if (sessErr) throw new Error(`session read failed: ${sessErr.message}`);
     if (!s || !isRemoteContext(s.context) || !isSalesCall((s.session_kind as string | null) ?? "sales")) return 0;
     const companyId = String(s.company_id);
     let tq = admin.from("keyword_trackers_live").select("id, name, phrases, side, kind, mode, within_first_seconds, within_last_seconds, window_percent, window_from, stages, starts_on, ends_on, channels").eq("company_id", companyId).eq("kind", "smart"); // 0352: live only

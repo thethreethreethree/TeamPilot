@@ -47,12 +47,14 @@ export async function GET() {
     );
   }
 
-  const { data: version } = await supabase
+  const { data: version, error: versionErr } = await supabase
     .from("smoke_test_versions")
     .select("id, label, items, created_at")
     .eq("company_id", profile.company_id)
     .eq("is_active", true)
     .maybeSingle();
+  // A failed read is not a missing row, a refusal or not-there-yet (review 2026-12-14).
+  if (versionErr) throw new Error(`[smoke-test/active] read failed: ${versionErr.message}`);
 
   if (!version) {
     return NextResponse.json({ version: null, myResults: {} });

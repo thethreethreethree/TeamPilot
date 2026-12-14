@@ -365,12 +365,14 @@ export async function POST(req: NextRequest) {
     // A failed read is not a missing row (review 2026-12-14): it answered Not found.
     if (itemReadErr) throw new Error(`[coach/remote/library] read failed: ${itemReadErr.message}`);
     if (!item) return NextResponse.json({ error: "Item not found." }, { status: 404 });
-    const { data: folder } = await admin
+    const { data: folder, error: folderErr } = await admin
       .from("library_folders")
       .select("owner_id, is_company")
       .eq("company_id", ctx.companyId)
       .eq("id", item.folder_id)
       .maybeSingle();
+    // A failed read is not a missing row, a refusal or not-there-yet (review 2026-12-14).
+    if (folderErr) throw new Error(`[coach/remote/library] read failed: ${folderErr.message}`);
     const managerMayRemove =
       folder?.is_company === true && (await requireSalesCoachManager(req)) !== null && (await treeFilterReps(req, [String(item.rep_id)])).length === 1;
     if (String(item.added_by) !== ctx.userId && folder?.owner_id !== ctx.userId && !managerMayRemove) {

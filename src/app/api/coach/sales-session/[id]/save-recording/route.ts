@@ -54,11 +54,13 @@ export async function POST(
   }
 
   const admin = createAdminClient();
-  const { data: session } = await admin
+  const { data: session, error: sessionErr } = await admin
     .from("coaching_sessions")
     .select("id, agent_id, company_id")
     .eq("id", id)
     .maybeSingle();
+  // A failed read is not a missing row, a refusal or not-there-yet (review 2026-12-14).
+  if (sessionErr) throw new Error(`[coach/sales-session/[id]/save-recording] read failed: ${sessionErr.message}`);
   if (!session || session.company_id !== companyId) {
     // Cross-company or missing → indistinguishable 404 (never confirm another tenant's session exists).
     return NextResponse.json({ error: "Session not found." }, { status: 404 });
