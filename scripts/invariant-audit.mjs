@@ -922,6 +922,34 @@ for (const f of FILES) {
   }
 }
 
+// 14g, second shape: `const [{ data: a }, { data: b }] = await Promise.all([...])` drops each error at the destructure
+// (the report card showed a scored pitch with no transcript or analysis; the library listed items with no call). Each
+// `{ data }` taken from a batch of reads must also take `error`, unless it is a best-effort display read listed here.
+const BATCH_DATA_ONLY_ALLOWLIST = new Map([
+  ["src/app/api/notifications/notify-message/route.ts:author", "push title name; a missing name reads 'A teammate'"],
+  ["src/app/api/notifications/notify-message/route.ts:topic", "push title topic; a missing title reads 'a topic'"],
+  ["src/lib/coach/remote/search.ts:people", "rep display names on search results; the scores read beside it is checked"],
+  ["src/lib/monitoring/vendorMonitoring.ts:profs", "rep display name; the transcript read beside it is checked"],
+  ["src/app/api/coach/remote/library/route.ts:people", "rep and curator display names; the call and clip reads beside it are checked"],
+]);
+const BATCH_DESTRUCTURE_RE = /const \[((?:[^\[\]]|\[[^\]]*\])+?)\] = await Promise\.all\(\[/g;
+for (const f of FILES) {
+  if (!/^src\/.*\.tsx?$/.test(f.path) || f.path.includes("__tests__")) continue;
+  for (const m of f.sql.matchAll(BATCH_DESTRUCTURE_RE)) {
+    const body = f.sql.slice(m.index + m[0].length, m.index + m[0].length + 1500);
+    if (!body.includes('.from("') && !body.includes(".rpc(")) continue;
+    for (const d of m[1].matchAll(/\{\s*data(?::\s*(\w+))?\s*(?:,\s*count(?::\s*\w+)?)?\s*\}/g)) {
+      const n = d[1] ?? "data";
+      if (BATCH_DATA_ONLY_ALLOWLIST.has(`${f.path}:${n}`)) continue;
+      findings.push({
+        rule: "A batched read destructured without its error",
+        file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length} (${n})`,
+        why: "`{ data }` from a Promise.all read drops the error, so a failed read is shown as nothing. Take `error` and act on it, or allowlist a display-only read with its reason.",
+      });
+    }
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a

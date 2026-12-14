@@ -39,6 +39,7 @@ vi.mock("@/lib/coach/remote/library", async (orig) => ({
   ),
 }));
 
+const failRead = { table: "" };
 const DATA: Record<string, unknown[]> = {
   library_folders: [{ id: "f1", owner_id: "mgr1", is_company: true, name: "Team examples" }],
   library_items: [
@@ -59,7 +60,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       b.maybeSingle = async () => ({ data: null, error: null });
       // 0360: folders are read through library_folders_current (current parent = parent here).
       const rows = () => (t === "library_folders_current" ? ((DATA.library_folders ?? []) as Array<Record<string, unknown>>).map((f) => ({ ...f, current_parent_id: f.parent_id ?? null })) : DATA[t] ?? []);
-      b.then = (res: (v: unknown) => unknown) => res({ data: rows(), error: null });
+      b.then = (res: (v: unknown) => unknown) => res(failRead.table === t ? { data: null, error: { message: "down" } } : { data: rows(), error: null });
       b.range = async (f: number) => ({ data: f > 0 ? [] : rows(), error: null }); // paged reads (0346 events)
       return b;
     },
@@ -70,6 +71,7 @@ import { GET, POST } from "../route";
 const get = async () => (await GET(new Request("http://t/x?scope=company") as never)).json();
 
 beforeEach(() => {
+  failRead.table = "";
   vi.mocked(signAssetUrls).mockClear();
   copies.exist = new Set();
   bg.clips = [];
@@ -217,3 +219,10 @@ describe("GET — folder usage for managers (F12.9, 2026-11-26)", () => {
   });
 });
 
+describe("a failed call or clip read (review 2026-12-14)", () => {
+  it("a failed calls read is a 500, not items with no call behind them", async () => {
+    failRead.table = "coaching_sessions";
+    const res = await GET(new Request("http://t/x?scope=company") as never);
+    expect(res.status).toBe(500);
+  });
+});

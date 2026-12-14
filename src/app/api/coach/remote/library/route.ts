@@ -178,15 +178,20 @@ export async function GET(req: NextRequest) {
   const repIds = [...new Set(items.map((i) => String(i.rep_id)))];
   const sessionIds = [...new Set(items.map((i) => String(i.session_id)))];
   const snippetIds = items.map((i) => i.snippet_id).filter((x): x is string => !!x);
-  const [visibleReps, consent, { data: sessions }, { data: snippets }, { data: people }] = await Promise.all([
+  const [visibleReps, consent, { data: sessions, error: sessErr }, { data: snippets, error: snipErr }, { data: people }] = await Promise.all([
     isManager ? treeFilterReps(req, repIds) : Promise.resolve([] as string[]),
     shareBySession(admin, ctx.companyId, sessionIds),
     admin.from("coaching_sessions").select("id, client_label, context, started_at, audio_asset_url").eq("company_id", ctx.companyId).in("id", sessionIds),
     snippetIds.length
       ? admin.from("snippets").select("id, start_ms, end_ms, title").eq("company_id", ctx.companyId).in("id", snippetIds)
-      : Promise.resolve({ data: [] as unknown[] }),
+      : Promise.resolve({ data: [] as unknown[], error: null }),
     admin.from("profiles").select("id, full_name").eq("company_id", ctx.companyId).in("id", [...new Set([...repIds, ...items.map((i) => String(i.added_by))])]),
   ]);
+  // A failed call or clip read is not "no call" / "whole call" (review 2026-12-14); names stay best-effort.
+  if (sessErr || snipErr) {
+    console.error(`[library] call or clip read failed: ${(sessErr ?? snipErr)!.message}`);
+    return NextResponse.json({ error: "Couldn't load the library." }, { status: 500 });
+  }
   const canView = new Set(visibleReps);
   const sessionById = new Map(((sessions ?? []) as Array<{ id: string; client_label: string | null; context: string; started_at: string; audio_asset_url: string | null }>).map((s) => [String(s.id), s]));
   const snippetById = new Map(((snippets ?? []) as Array<{ id: string; start_ms: number; end_ms: number; title: string }>).map((s) => [String(s.id), s]));

@@ -40,7 +40,7 @@ export async function GET(
   // storage path itself is never returned. No recording (never uploaded, erased, or trimmed by retention) → null,
   // and the page shows no player rather than a dead one. Audio is not redacted (D15: transcripts only).
   const audioPath = (pitch.audio_path as string | null) ?? null;
-  const [{ data: tr }, { data: an }, audioUrl] = await Promise.all([
+  const [{ data: tr, error: trErr }, { data: an, error: anErr }, audioUrl] = await Promise.all([
     sb.from("pitch_transcripts").select("text, word_count, lines").eq("pitch_id", pitchId).maybeSingle(),
     sb
       .from("pitch_analyses")
@@ -50,6 +50,8 @@ export async function GET(
     audioPath ? signAssetUrl({ storagePath: audioPath, expiresInSeconds: AUDIO_LINK_SECONDS }).catch(() => null) : null,
   ]);
 
+  // A failed read is not "no transcript yet" / "not analysed yet" (review 2026-12-14): it showed a scored pitch bare.
+  if (trErr || anErr) throw new Error(`[coach/sales-session/report-card/[pitchId]] read failed: ${(trErr ?? anErr)!.message}`);
   const lines = Array.isArray(tr?.lines) ? (tr.lines as PitchLine[]) : null;
   const fieldStats = readFieldStats(an?.field_stats);
   const knock = pitch.door_knocks as unknown as { outcome: string } | { outcome: string }[];

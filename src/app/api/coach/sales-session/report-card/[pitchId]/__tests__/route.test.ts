@@ -17,14 +17,14 @@ import { GET } from "../route";
 
 const PATH = "co1/doorlog/rec-12345678/recording.webm";
 
-function fakeSb(pitch: Record<string, unknown> | null) {
-  const one = (data: unknown) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data, error: null }) }) }) });
+function fakeSb(pitch: Record<string, unknown> | null, failTable?: string) {
+  const one = (data: unknown, table?: string) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => (table && table === failTable ? { data: null, error: { message: "down" } } : { data, error: null }) }) }) });
   return {
     auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
     from: (table: string) => {
       if (table === "pitches") return one(pitch);
-      if (table === "pitch_transcripts") return one({ text: "Hi.", word_count: 1, lines: [{ startMs: 0, endMs: 500, text: "Hi." }] });
-      if (table === "pitch_analyses") return one(null);
+      if (table === "pitch_transcripts") return one({ text: "Hi.", word_count: 1, lines: [{ startMs: 0, endMs: 500, text: "Hi." }] }, table);
+      if (table === "pitch_analyses") return one(null, table);
       throw new Error(`unexpected table ${table}`);
     },
   };
@@ -71,5 +71,12 @@ describe("door conversation on the detail", () => {
   it("no rep named by the read → no conversation numbers", async () => {
     vi.mocked(createClient).mockResolvedValue(fakeSb(row(null)) as never);
     expect((await (await call()).json()).conversation).toBeNull();
+  });
+});
+
+describe("a failed transcript or analysis read (review 2026-12-14)", () => {
+  it.each(["pitch_transcripts", "pitch_analyses"])("a failed %s read throws (a 500), never a bare scored pitch", async (table) => {
+    vi.mocked(createClient).mockResolvedValue(fakeSb(row(null), table) as never);
+    await expect(call()).rejects.toThrow(/read failed/);
   });
 });
