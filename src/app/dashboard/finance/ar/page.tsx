@@ -58,8 +58,14 @@ export default function ArPage() {
     if (openInv === id) return setOpenInv(null);
     setOpenInv(id);
     if (!invLines[id]) {
-      const r = await fetch(`/api/finance/ar/invoices/${id}`).then((x) => x.json());
-      setInvLines((m) => ({ ...m, [id]: r.lines ?? [] }));
+      // getJson throws on a non-2xx: a failed read is said, never drawn as an empty invoice (review 2026-12-14).
+      try {
+        const r = await getJson(`/api/finance/ar/invoices/${id}`);
+        setInvLines((m) => ({ ...m, [id]: r.lines ?? [] }));
+      } catch {
+        setOpenInv(null);
+        toast.error("Couldn't load this invoice", "Try again in a moment.");
+      }
     }
   };
 

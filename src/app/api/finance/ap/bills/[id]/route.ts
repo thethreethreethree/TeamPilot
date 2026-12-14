@@ -15,28 +15,36 @@ export async function GET(
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  const fail = (what: string, message: string) => {
+    console.error(`[finance/bill] ${what} read failed id=${id}: ${message}`);
+    return NextResponse.json({ error: "Couldn't load this bill." }, { status: 500 });
+  };
 
-  const { data: lines } = await sb
+  const { data: lines, error: linesErr } = await sb
     .from("fin_bill_lines")
     .select("line_no, account_id, description, amount, tax_amount")
     .eq("bill_id", id)
     .order("line_no");
 
   // The GL entry this bill posted (via the source-posting link) → its lines with account context.
-  const { data: posting } = await sb
+  const { data: posting, error: postingErr } = await sb
     .from("fin_source_postings")
     .select("entry_id")
     .eq("source_type", "ap_bill")
     .eq("source_id", id)
     .maybeSingle();
 
+  // Review 2026-12-14: a failed read showed "no lines" or "not posted to the ledger" — on a finance record. Now a 500.
+  if (linesErr) return fail("lines", linesErr.message);
+  if (postingErr) return fail("posting link", postingErr.message);
   let gl: unknown[] = [];
   if (posting?.entry_id) {
-    const { data: glLines } = await sb
+    const { data: glLines, error: glErr } = await sb
       .from("fin_journal_lines")
       .select("line_no, account_id, base_debit, base_credit, memo")
       .eq("entry_id", posting.entry_id)
       .order("line_no");
+    if (glErr) return fail("ledger lines", glErr.message);
     gl = glLines ?? [];
   }
 

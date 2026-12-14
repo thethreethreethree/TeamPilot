@@ -69,8 +69,10 @@ export default function OpeningBalancesPage() {
       fetch("/api/finance/periods").then((x) => x.json()),
       fetch("/api/finance/opening-balances").then((x) => x.json()),
     ]);
-    if (o.error) {
-      setLoadError(o.error);
+    // The accounts and periods lists feed the parser and the period picker: an error there would parse every line as an
+    // unknown account and offer no period (review 2026-12-14).
+    if (o.error || a.error || p.error) {
+      setLoadError(o.error || a.error || p.error);
       return;
     }
     setLoadError(null);

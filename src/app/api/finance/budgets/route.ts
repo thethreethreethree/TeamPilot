@@ -11,7 +11,12 @@ export async function GET() {
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  const { data } = await sb.from("fin_budgets").select("id, name, fiscal_year, granularity, status").order("fiscal_year", { ascending: false });
+  const { data, error } = await sb.from("fin_budgets").select("id, name, fiscal_year, granularity, status").order("fiscal_year", { ascending: false }).order("id");
+  // A failed read is not "no budgets" (review 2026-12-14).
+  if (error) {
+    console.error(`[finance/budgets] list read failed: ${error.message}`);
+    return NextResponse.json({ error: "Couldn't load budgets." }, { status: 500 });
+  }
   return NextResponse.json({ budgets: data ?? [] });
 }
 

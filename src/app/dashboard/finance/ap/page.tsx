@@ -60,8 +60,14 @@ export default function ApPage() {
     if (openBill === id) return setOpenBill(null);
     setOpenBill(id);
     if (!billLines[id]) {
-      const r = await fetch(`/api/finance/ap/bills/${id}`).then((x) => x.json());
-      setBillLines((m) => ({ ...m, [id]: r.lines ?? [] }));
+      // getJson throws on a non-2xx: a failed read is said, never drawn as an empty bill (review 2026-12-14).
+      try {
+        const r = await getJson(`/api/finance/ap/bills/${id}`);
+        setBillLines((m) => ({ ...m, [id]: r.lines ?? [] }));
+      } catch {
+        setOpenBill(null);
+        toast.error("Couldn't load this bill", "Try again in a moment.");
+      }
     }
   };
 

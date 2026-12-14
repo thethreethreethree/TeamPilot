@@ -55,9 +55,15 @@ export default function BudgetsPage() {
   useEffect(() => { void load(); }, [load]);
 
   const loadLines = useCallback(async (id: string) => {
-    const r = await fetch(`/api/finance/budgets/${id}`).then((x) => x.json());
-    setLines(r.lines ?? []);
-  }, []);
+    // getJson throws on a non-2xx: a failed read is said, never drawn as a budget with no lines (review 2026-12-14).
+    try {
+      const r = await getJson(`/api/finance/budgets/${id}`);
+      setLines(r.lines ?? []);
+    } catch {
+      setLines([]);
+      toast.error("Couldn't load this budget", "Try again in a moment.");
+    }
+  }, [toast]);
   useEffect(() => { if (sel) void loadLines(sel); else setLines([]); }, [sel, loadLines]);
 
   const plAccounts = accounts.filter((a) => a.type === "revenue" || a.type === "expense");

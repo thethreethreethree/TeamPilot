@@ -15,7 +15,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  const { data } = await sb
+  const { data, error } = await sb
     .from("fin_budget_variance")
     // 0182: is_alert is DIRECTION-AWARE (an expense breaches by going OVER, a revenue line by coming in
     // UNDER) and variance_pct is NULL against a zero budget — a percentage of nothing is undefined, and a 0
@@ -23,6 +23,11 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
     .select("budget_line_id, account_id, code, account_name, type, cost_center_id, period_index, budget, actual, variance_pct, is_alert, alert_threshold_pct")
     .eq("budget_id", id)
     .order("code");
+  // A failed read is not "this budget has no lines" (review 2026-12-14).
+  if (error) {
+    console.error(`[finance/budgets] lines read failed id=${id}: ${error.message}`);
+    return NextResponse.json({ error: "Couldn't load this budget." }, { status: 500 });
+  }
   return NextResponse.json({ lines: data ?? [] });
 }
 

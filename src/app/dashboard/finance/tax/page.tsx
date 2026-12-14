@@ -20,6 +20,7 @@ export default function TaxPage() {
   const [accountsCount, setAccountsCount] = useState<number | null>(null);
   const [codes, setCodes] = useState<TaxCode[]>([]);
   const [report, setReport] = useState<TaxReport | null>(null);
+  const [reportFailed, setReportFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see accountsFrom / FinanceLoadFailed).
@@ -51,8 +52,15 @@ export default function TaxPage() {
     const qs = new URLSearchParams();
     if (from) qs.set("from", from);
     if (to) qs.set("to", to);
-    const r = await fetch(`/api/finance/tax-report?${qs.toString()}`).then((x) => x.json());
-    setReport(r.report ?? null);
+    // A failed read is said, never drawn as "no tax activity" (review 2026-12-14).
+    try {
+      const r = await getJson(`/api/finance/tax-report?${qs.toString()}`);
+      setReport(r.report ?? null);
+      setReportFailed(false);
+    } catch {
+      setReport(null);
+      setReportFailed(true);
+    }
   }, [from, to]);
   useEffect(() => { void loadReport(); }, [loadReport]);
 
@@ -120,7 +128,9 @@ export default function TaxPage() {
             owed (the ledger&apos;s Taxes Payable is correct; this report isn&apos;t netted yet). Netting
             is pending a decision on how to attribute a credit note&apos;s tax to a jurisdiction.
           </p>
-          {!report || report.rows.length === 0 ? (
+          {reportFailed ? (
+            <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">Couldn&apos;t load the tax report. Try again in a moment.</p>
+          ) : !report || report.rows.length === 0 ? (
             <p className="text-xs text-muted">No tax in this period. Output tax comes from issued invoices, input tax from approved bills.</p>
           ) : (
             <table className="w-full text-sm">
