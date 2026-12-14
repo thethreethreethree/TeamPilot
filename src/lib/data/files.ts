@@ -566,7 +566,7 @@ export async function countPurposelessUploadsToday(
   const sb = await createClient();
   const startOfDay = new Date();
   startOfDay.setUTCHours(0, 0, 0, 0);
-  const { count } = await sb
+  const { count, error } = await sb
     .from("files")
     .select("id", { count: "exact", head: true })
     .eq("uploader_id", userId)
@@ -576,6 +576,8 @@ export async function countPurposelessUploadsToday(
     .is("linked_conversation_id", null)
     .is("linked_task_id", null)
     .gte("created_at", startOfDay.toISOString());
+  // A failed count read as 0 and let uploads past the daily cap (review 2026-12-14).
+  if (error) throw new Error(`Couldn't count today's uploads: ${error.message}`);
   return count ?? 0;
 }
 

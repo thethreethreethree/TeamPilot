@@ -93,6 +93,11 @@ describe("GET /api/notifications — per-user targeting (privacy)", () => {
     expect(await ids(await GET())).toEqual(["m-old"]);
   });
 
+  it("?want=1 (the unread dot) returns just the newest of mine", async () => {
+    mock(fakeSb({ events: [ev("a", "mention.created", "other", { target_user_id: "me" }), ev("b", "mention.created", "other", { target_user_id: "me" })] }));
+    expect(await ids(await GET(new Request("http://x/api/notifications?want=1")))).toEqual(["a"]);
+  });
+
   it("task.participant_added: mine in; another user's out; my own self-add out", async () => {
     mock(
       fakeSb({

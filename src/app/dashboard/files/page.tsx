@@ -52,6 +52,8 @@ export default function FilesLibraryPage() {
   // A failed library load must not read as "No assets yet".
   const [loadError, setLoadError] = useState(false);
   const [casual, setCasual] = useState<CasualSnap>({ today: 0, cap: 3, remaining: 3 });
+  // The server sends no allowance when it couldn't count today's uploads: say so, never show a made-up 0 (review 2026-12-14).
+  const [casualKnown, setCasualKnown] = useState(true);
   const [classifyingId, setClassifyingId] = useState<string | null>(null);
   // Pre-upload classify (2026-06-26 audit Finding B): the picked file is
   // held here while the classify-before-upload modal collects fields,
@@ -87,6 +89,7 @@ export default function FilesLibraryPage() {
       if (filesRes.ok) {
         const data = await filesRes.json();
         setFiles(data.files ?? []);
+        setCasualKnown(!!data.casual);
         setCasual(data.casual ?? { today: 0, cap: 3, remaining: 3 });
       } else {
         // The primary library fetch failed — flag it so the render shows an
@@ -385,8 +388,14 @@ export default function FilesLibraryPage() {
             >
               <span className="text-[11px] text-muted">
                 Casual today:{" "}
-                <span className="text-brand font-semibold">{casual.today}</span>/
-                {casual.cap}
+                {casualKnown ? (
+                  <>
+                    <span className="text-brand font-semibold">{casual.today}</span>/
+                    {casual.cap}
+                  </>
+                ) : (
+                  <span title="Couldn't count today's uploads">—</span>
+                )}
               </span>
             </LearningHint>
           </div>

@@ -21,7 +21,7 @@ export function useUnreadNotifications(): boolean {
 
     const check = async () => {
       try {
-        const res = await fetch("/api/notifications", { cache: "no-store" });
+        const res = await fetch("/api/notifications?want=1", { cache: "no-store" });
         if (!res.ok) return;
         const data = (await res.json()) as {
           notifications: { occurredAt: string }[];

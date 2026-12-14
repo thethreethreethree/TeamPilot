@@ -52,7 +52,7 @@ const CARE_KINDS = [
 ] as const;
 type CareKind = (typeof CARE_KINDS)[number];
 
-export async function GET() {
+export async function GET(req?: Request) {
   if (!supabaseEnabled) {
     return NextResponse.json({ notifications: [] });
   }
@@ -165,7 +165,9 @@ export async function GET() {
   // (every customer message is an event) a mention from a few hours ago fell outside the 200 and the bell showed
   // nothing. Page back until this user has WANT notifications, or SCAN_MAX events have been looked at.
   const PAGE = 200;
-  const WANT = 50;
+  // The unread dot asks for the newest one only (?want=1), every minute per user: it stops at the first match.
+  const wantParam = req ? Number(new URL(req.url).searchParams.get("want")) : NaN;
+  const WANT = Number.isInteger(wantParam) && wantParam >= 1 && wantParam <= 50 ? wantParam : 50;
   const SCAN_MAX = 2000;
   const mine: ChainEventRow[] = [];
   for (let from = 0; from < SCAN_MAX && mine.length < WANT; from += PAGE) {
@@ -184,6 +186,8 @@ export async function GET() {
     for (const e of rows) if (isMine(e)) mine.push(e);
     if (rows.length < PAGE) break;
   }
+  // An explicit ?want=N returns at most N (the newest); the bell page keeps every match it scanned.
+  if (WANT < 50 && mine.length > WANT) mine.length = WANT;
 
   // Resolve actor display names in one batch.
   const actorIds = Array.from(

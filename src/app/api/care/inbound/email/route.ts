@@ -590,12 +590,15 @@ export async function runAiFirstResponder(args: {
     // answering a machine; §A16 — an email-specific guard the live
     // widget doesn't need).
     const since = new Date(Date.now() - AI_LOOP_WINDOW_MS).toISOString();
-    const { count: recentAiReplies } = await admin
+    const { count: recentAiReplies, error: loopErr } = await admin
       .from("support_messages")
       .select("id", { count: "exact", head: true })
       .eq("conversation_id", args.conversationId)
       .eq("author_type", "ai")
       .gte("created_at", since);
+    // A failed count reads 0 and lets the AI reply, as the sender guard below does (that choice is filed); it is now
+    // at least visible (review 2026-12-14).
+    if (loopErr) console.error(`[care] email loop breaker count failed conv=${args.conversationId}: ${loopErr.message}`);
     if ((recentAiReplies ?? 0) >= AI_LOOP_BREAKER_MAX) {
       await admin
         .from("support_conversations")

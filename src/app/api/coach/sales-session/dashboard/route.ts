@@ -57,10 +57,15 @@ export async function GET() {
     // 100 ids a request (2026-12-10): every session the rep ever recorded in one `.in()` outgrew the URL limit at a
     // few hundred sessions, and the refused count read as 0 cues. Each chunk's exact count is summed.
     for (let i = 0; i < ids.length; i += IN_CHUNK) {
-      const { count } = await supabase
+      const { count, error: cueErr } = await supabase
         .from("coaching_cues")
         .select("id", { count: "exact", head: true })
         .in("session_id", ids.slice(i, i + IN_CHUNK));
+      // A failed chunk was summed as 0 — a silent undercount on the rep's dashboard (review 2026-12-14).
+      if (cueErr) {
+        console.error(`[sales-session/dashboard] cue count failed: ${cueErr.message}`);
+        return NextResponse.json({ error: "Couldn't load the dashboard." }, { status: 500 });
+      }
       cuesTotal += count ?? 0;
     }
   }

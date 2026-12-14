@@ -22,12 +22,17 @@ export async function setMemberRole(sb: SupabaseClient, companyId: string, membe
   if (target.status !== "active") return { ok: false, status: 409, error: "That person was removed from the team. Add them back first, then set their role." };
   const from = (target.role as string | null) ?? null;
   if (isAdminRole(from) && !isAdminRole(role)) {
-    const { count } = await sb
+    const { count, error: cErr } = await sb
       .from("profiles")
       .select("id", { count: "exact", head: true })
       .eq("company_id", companyId)
       .eq("status", "active") // a removed admin can't sign in to fix things (2026-11-26)
       .in("role", [...ADMIN_ROLES]);
+    // A failed count was read as 0 and answered "your only admin" — wrong reason (review 2026-12-14). As removeMember does.
+    if (cErr) {
+      console.error(`[setMemberRole] admin count failed company=${companyId}: ${cErr.message}`);
+      return { ok: false, status: 500, error: "Couldn't change the role. Try again." };
+    }
     if ((count ?? 0) <= 1) {
       return { ok: false, status: 409, error: "This is your company's only admin — promote someone to a C-Suite role first, then change this one." };
     }

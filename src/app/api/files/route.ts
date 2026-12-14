@@ -75,10 +75,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't load your files." }, { status: 500 });
   }
 
-  const casualToday = await countPurposelessUploadsToday(auth.userId);
+  // Display only: a failed count shows no allowance figure rather than failing the file list.
+  const casualToday = await countPurposelessUploadsToday(auth.userId).catch((e: unknown) => {
+    console.error(`[files GET] casual count failed: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  });
   return NextResponse.json({
     files,
-    casual: {
+    casual: casualToday === null ? null : {
       today: casualToday,
       cap: CASUAL_DAILY_CAP,
       remaining: Math.max(0, CASUAL_DAILY_CAP - casualToday),
@@ -306,7 +310,15 @@ export async function POST(req: NextRequest) {
     !!linkedTopicId || !!linkedConversationId || !!linkedTaskIdRaw;
   const isPurposeless = !willClassify && !hasContextLink;
   if (isPurposeless) {
-    const used = await countPurposelessUploadsToday(auth.userId);
+    // The cap is a gate: a failed count refuses (and removes the bytes already uploaded), never lets it through.
+    let used: number;
+    try {
+      used = await countPurposelessUploadsToday(auth.userId);
+    } catch (e) {
+      console.error(`[files POST] casual count failed: ${e instanceof Error ? e.message : String(e)}`);
+      if (preUploadedPath) await deleteAssetBytes(preUploadedPath);
+      return NextResponse.json({ error: "Couldn't check today's uploads. Try again." }, { status: 503 });
+    }
     if (used >= CASUAL_DAILY_CAP) {
       // F3 — a signed-URL object is already in storage; don't orphan it.
       if (preUploadedPath) await deleteAssetBytes(preUploadedPath);
@@ -453,13 +465,14 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const used = await countPurposelessUploadsToday(auth.userId);
+  // The file is saved: a failed count must not turn that into an error. No allowance figure instead.
+  const usedAfter = await countPurposelessUploadsToday(auth.userId).catch(() => null);
   return NextResponse.json({
     file: row,
-    casual: {
-      today: used,
+    casual: usedAfter === null ? null : {
+      today: usedAfter,
       cap: CASUAL_DAILY_CAP,
-      remaining: Math.max(0, CASUAL_DAILY_CAP - used),
+      remaining: Math.max(0, CASUAL_DAILY_CAP - usedAfter),
     },
   });
 }

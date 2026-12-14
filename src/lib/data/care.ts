@@ -3107,11 +3107,13 @@ export async function fetchAgentPresence(
   if (error) throw new Error(`Failed to load the agent's presence: ${error.message}`);
   if (!state) return null;
 
-  const { count } = await sb
+  const { count, error: loadErr } = await sb
     .from("support_conversations")
     .select("id", { count: "exact", head: true })
     .eq("assigned_agent_id", agentId)
     .in("status", OPEN_CONVERSATION_STATUSES);
+  // A failed count read as 0 open conversations — an agent at capacity shown as free (review 2026-12-14).
+  if (loadErr) throw new Error(`Failed to load the agent's open conversations: ${loadErr.message}`);
 
   return {
     agentId: state.agent_id as string,
