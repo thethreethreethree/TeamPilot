@@ -5,6 +5,7 @@ import { HidePhrasesPanel } from "@/components/remote-sales/HidePhrasesPanel";
 import { CallCategoriesPanel } from "@/components/remote-sales/CallCategoriesPanel";
 import { ApiKeysPanel } from "@/components/remote-sales/ApiKeysPanel";
 import { AiUsagePanel } from "@/components/remote-sales/AiUsagePanel";
+import { VoicePracticePanel } from "@/components/sales-coach/VoicePracticePanel";
 import { HealthRedactionPanel } from "@/components/remote-sales/HealthRedactionPanel";
 import { CustomRedactionPanel } from "@/components/remote-sales/CustomRedactionPanel";
 import { ScoreVisibilityPanel } from "@/components/sales-coach/ScoreVisibilityPanel";
@@ -50,6 +51,7 @@ const ACTION_WORDS: Record<string, string> = {
   "recording.orphan_purge": "Removed recordings no call or file pointed to",
   "redaction.health_set": "Changed health-detail redaction",
   "redaction.terms_set": "Changed the custom redaction terms",
+  "voice_practice.set": "Changed voice practice minutes",
 };
 // Actions the system takes on its own (actor_id null) — named as such, not as "someone no longer on the team".
 const SYSTEM_ACTIONS = new Set(["recording.orphan_purge"]);
@@ -66,6 +68,8 @@ function detail(r: AuditRow): string {
     case "retention.set":
       if (m.transcriptOnly) return "Keep transcripts only (audio removed after transcription)";
       return m.useDefault ? (m.defaultDays == null ? "Back to the standard: keep everything" : `Back to the standard ${String(m.defaultDays)} days`) : `Keep the last ${String(m.keepLastPerRep)} per rep`;
+    case "voice_practice.set":
+      return m.off ? "Turned off" : `${Number(m.minutesPerMonth).toLocaleString()} minutes a month`;
     case "vocabulary.set":
       return Number(m.count) ? `${String(m.count)} term${m.count === 1 ? "" : "s"}` : "Turned off";
     case "recording.trim":
@@ -312,6 +316,7 @@ export function ProtectionSettings() {
       <ApiKeysPanel />
       {/* AI use by month and feature (0403, Gong F28.1). Company admins only; counts, no prices. */}
       <AiUsagePanel />
+      <VoicePracticePanel />
     </div>
   );
 }

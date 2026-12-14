@@ -25,7 +25,10 @@ import {
   Award,
   GraduationCap,
   Phone,
+  Mic,
+  Volume2,
 } from "lucide-react";
+import { usePushToTalk } from "@/lib/coach/v5/usePushToTalk";
 import { PracticeFollowUp } from "@/components/sales-coach/PracticeFollowUp";
 import { InteractionStatsCard } from "@/components/sales-coach/InteractionStatsCard";
 
@@ -107,6 +110,53 @@ export default function SalesCoachRoleplayPage() {
   const scenarioAttemptedRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Voice practice (0538; D9, founder picker 2026-12-15 "Build, capped"): the rep speaks, the prospect answers in a
+  // voice. Offered only when the company's minutes allow it (the route's verdict, voicePractice.ts — never re-derived
+  // here). The spoken line becomes an ordinary typed turn, so the review and score are the same as typed practice.
+  const [voiceAllowed, setVoiceAllowed] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(false);
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [hearing, setHearing] = useState(false);
+  const playing = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => {
+    let live = true;
+    // A check that fails offers no voice (a spend gate) and says so; typing is unaffected.
+    fetch("/api/coach/remote/settings/voice-practice", { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const j = (await r.json()) as { state?: string };
+        if (live) setVoiceAllowed(j.state === "ok");
+      })
+      .catch(() => live && setVoiceNote("Couldn't check whether voice practice is on. Type your lines."));
+    return () => {
+      live = false;
+      playing.current?.pause();
+    };
+  }, []);
+  /** A voice route refused or failed: say why, and go back to typing (the text turn is never lost). */
+  const voiceFailed = async (res: Response) => {
+    const b = (await res.json().catch(() => null)) as { error?: string } | null;
+    setVoiceNote(b?.error ?? "Voice isn't available right now. Type your lines.");
+    if (res.status === 403 || res.status === 429) {
+      setVoiceOn(false);
+      setVoiceAllowed(false);
+    }
+  };
+  const speak = async (text: string) => {
+    try {
+      const res = await fetch("/api/coach/sales-session/roleplay/voice/speak", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+      if (!res.ok) return void (await voiceFailed(res));
+      const url = URL.createObjectURL(await res.blob());
+      playing.current?.pause();
+      const a = new Audio(url);
+      playing.current = a;
+      a.onended = () => URL.revokeObjectURL(url);
+      await a.play().catch(() => setVoiceNote("Your browser blocked the prospect's voice. Their reply is shown as text."));
+    } catch {
+      setVoiceNote("Couldn't voice the prospect. Their reply is shown as text.");
+    }
+  };
 
   useEffect(() => {
     scrollRef.current?.scrollTo({
@@ -380,8 +430,8 @@ export default function SalesCoachRoleplayPage() {
     return res.json();
   };
 
-  const send = async () => {
-    const text = input.trim();
+  const send = async (spoken?: string) => {
+    const text = (spoken ?? input).trim();
     if (!text || sending) return;
     const next: Msg[] = [...messages, { role: "rep", text }];
     setMessages(next);
@@ -391,6 +441,7 @@ export default function SalesCoachRoleplayPage() {
     try {
       const { reply } = await post("turn", next);
       setMessages((m) => [...m, { role: "prospect", text: reply as string }]);
+      if (voiceOn) void speak(reply as string);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       // Roll back the optimistic rep turn — a failed send must not strand an
@@ -403,6 +454,23 @@ export default function SalesCoachRoleplayPage() {
       setSending(false);
     }
   };
+
+  // The rep's spoken line, heard and sent as their turn.
+  const hear = async (audio: Blob) => {
+    setHearing(true);
+    setVoiceNote(null);
+    try {
+      const res = await fetch("/api/coach/sales-session/roleplay/voice/listen", { method: "POST", headers: { "Content-Type": audio.type || "audio/webm" }, body: audio });
+      if (!res.ok) return void (await voiceFailed(res));
+      const { text } = (await res.json()) as { text: string };
+      await send(text);
+    } catch {
+      setVoiceNote("Couldn't hear that. Try again, or type your line.");
+    } finally {
+      setHearing(false);
+    }
+  };
+  const ptt = usePushToTalk((a) => void hear(a));
 
   const endReview = async () => {
     if (reviewing) return;
@@ -687,6 +755,9 @@ export default function SalesCoachRoleplayPage() {
               {error && (
                 <p className="text-[11px] text-amber-600 dark:text-amber-300 text-center">{error}</p>
               )}
+              {(voiceNote || ptt.micError) && (
+                <p role="status" className="text-[11px] text-amber-600 dark:text-amber-300 text-center">{ptt.micError ?? voiceNote}</p>
+              )}
             </div>
 
             <div className="flex-shrink-0 border-t border-white/[0.08] bg-brand-shell px-3 md:px-8 py-2.5 pb-[max(0.6rem,env(safe-area-inset-bottom))]">
@@ -700,6 +771,32 @@ export default function SalesCoachRoleplayPage() {
                 >
                   {reviewing ? "Reviewing…" : "End & review"}
                 </button>
+                {voiceAllowed && (
+                  <button
+                    type="button"
+                    aria-pressed={voiceOn}
+                    onClick={() => {
+                      setVoiceOn((v) => !v);
+                      setVoiceNote(null);
+                      if (voiceOn) playing.current?.pause();
+                    }}
+                    title={voiceOn ? "Voice on: speak your lines, hear the prospect" : "Practice out loud"}
+                    className={`shrink-0 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] ${voiceOn ? "bg-ember-400/20 text-ember-400" : "text-ink-400 hover:text-ember-400"}`}
+                  >
+                    <Volume2 className="w-3.5 h-3.5" aria-hidden /> Voice
+                  </button>
+                )}
+                {voiceAllowed && voiceOn && (
+                  <button
+                    type="button"
+                    onClick={() => (ptt.recording ? ptt.stop() : void ptt.start())}
+                    disabled={sending || reviewing || hearing}
+                    aria-label={ptt.recording ? "Stop and send your line" : "Speak your line"}
+                    className={`shrink-0 w-10 h-10 rounded-xl flex items-center justify-center transition-colors disabled:opacity-40 ${ptt.recording ? "bg-red-500 text-white animate-pulse" : "bg-black/30 border border-white/10 text-white hover:border-ember-400/50"}`}
+                  >
+                    {hearing ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <Mic className="w-4 h-4" aria-hidden />}
+                  </button>
+                )}
                 <input
                   type="text"
                   value={input}

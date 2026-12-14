@@ -24,6 +24,8 @@ export const ENGINE_LABEL: Record<string, string> = {
   coaching_material: "Coaching material",
   skills_breakdown: "Skills breakdown",
   roleplay: "Roleplay practice",
+  roleplay_voice_stt: "Voice practice: hearing the rep",
+  roleplay_voice_tts: "Voice practice: the prospect's voice",
   dissect: "Dissect",
   extension_text_dissect: "Browser extension call reads",
   sales_why: "Why a call went the way it did",

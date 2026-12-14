@@ -20,6 +20,8 @@ export const AUDIT_ACTIONS = [
   // A manager downloaded one call's audio or transcript (RSS Phase 5, F9.15).
   "session.download",
   "retention.set",
+  // A company admin set or turned off the monthly voice practice minutes (0538, D9).
+  "voice_practice.set",
   // A company admin changed the transcription vocabulary (0306, Gong F8.9).
   "vocabulary.set",
   // ...and fixed past calls with its "heard as" corrections (2026-11-26, founder picker; a new transcript version each).

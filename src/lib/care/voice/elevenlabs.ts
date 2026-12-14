@@ -303,6 +303,9 @@ const TTS_MAX_CHARS = 800;
 export async function synthesizeSpeechStream(args: {
   text: string;
   voiceId?: string | null;
+  /** A fixed output format (e.g. "mp3_44100_128"), for a caller that measures the audio by its byte count (voice
+   *  practice, 0538). Absent = the provider default, as every caller before it. */
+  outputFormat?: string;
 }): Promise<ReadableStream<Uint8Array>> {
   const apiKey = getApiKey();
   const voiceId = args.voiceId ?? getDefaultVoiceId();
@@ -332,7 +335,8 @@ export async function synthesizeSpeechStream(args: {
     }
   }
 
-  const response = await fetch(`${TTS_ENDPOINT}/${voiceId}/stream`, {
+  const query = args.outputFormat ? `?output_format=${encodeURIComponent(args.outputFormat)}` : "";
+  const response = await fetch(`${TTS_ENDPOINT}/${voiceId}/stream${query}`, {
     method: "POST",
     headers: {
       "xi-api-key": apiKey,
