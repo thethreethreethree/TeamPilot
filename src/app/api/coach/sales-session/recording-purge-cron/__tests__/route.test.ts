@@ -60,9 +60,32 @@ let library: Library = {};
 const libraryRead = (rows: () => unknown[]) => ({
   select: () => ({ in: () => ({ order: () => ({ range: async (from: number) => (library.error ? { data: null, error: { message: library.error } } : { data: from === 0 ? rows() : [], error: null }) }) }) }),
 });
+// The pre-delete re-check (review 2026-12-14): select("id").in().eq("recording_saved", false).order().range(). Answers
+// every asked id as still unsaved except those in `savedSinceRead`. The pointer clear is .update().eq(id).eq(pointer).
+let savedSinceRead: string[] = [];
+const recheckRead = () => {
+  let asked: string[] = [];
+  const b: Record<string, unknown> = {};
+  b.in = (_c: string, ids: string[]) => { asked = ids; return b; };
+  b.eq = () => b;
+  b.order = () => b;
+  b.range = async (from: number) => ({ data: from === 0 ? asked.filter((id) => !savedSinceRead.includes(id)).map((id) => ({ id })) : [], error: null });
+  return b;
+};
+const sessionsTable = (base: Record<string, unknown>) => ({
+  ...base,
+  select: (cols: string) => (cols === "id" ? recheckRead() : (base.select as (c: string) => unknown)(cols)),
+  update: (vals: unknown) => {
+    const u = (base.update as (v: unknown) => { eq: (c: string, v: string) => unknown })(vals);
+    return { eq: (c: string, val: string) => ({ eq: async () => u.eq(c, val) }) };
+  },
+});
 const withRetention = (v: Record<string, unknown>, r: Retention = {}) => ({
   ...v,
   from: (table: string) =>
+    table === "coaching_sessions"
+      ? sessionsTable((v.from as (t: string) => Record<string, unknown>)(table))
+      :
     table === "library_items"
       ? libraryRead(() => library.items ?? [])
       : table === "library_item_removals"
@@ -93,6 +116,7 @@ afterEach(() => {
   vi.clearAllMocks();
   retention = {};
   library = {};
+  savedSinceRead = [];
 });
 
 const purgeFakeTop = (rows: unknown[], removed: string[], updated: string[]) => ({
@@ -334,6 +358,51 @@ describe("library calls keep their recording", () => {
     const { res, updated } = await purgeOldest();
     expect(res.status).toBe(500);
     expect(updated).toEqual([]);
+  });
+
+  // Review 2026-12-14: the candidate read can be minutes old when the delete runs.
+  const purgeOne = (updErr: unknown, removed: string[], updated: string[]) => ({
+    from: () => ({
+      select: () => ({
+        not: () => ({ eq: () => ({ order: () => chainOrder(async (from: number) => ({ data: from === 0 ? repRows(21, { oldestDaysAgo: 91 }) : [], error: null })) }) }),
+      }),
+      update: () => ({ eq: async (_c: string, val: string) => { updated.push(val); return { error: updErr }; } }),
+    }),
+    storage: {
+      from: () => ({
+        remove: async (paths: string[]) => { removed.push(...paths); return { error: null }; },
+        list: async () => ({ data: [], error: null }),
+      }),
+    },
+  });
+
+  it("a recording saved while the run was working is left alone", async () => {
+    process.env.CRON_SECRET = "s3cret";
+    retention = { rows: [{ id: 1, company_id: "co1", keep_last_per_rep: 20 }] };
+    savedSinceRead = ["s21"];
+    const removed: string[] = [];
+    const updated: string[] = [];
+    setAdmin(purgeOne(null, removed, updated));
+    const res = await GET(req("Bearer s3cret"));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(removed).toEqual([]);
+    expect(updated).toEqual([]);
+    expect(body.keptSinceRead).toBe(1);
+  });
+
+  it("audio removed but the pointer not cleared fails the run and is counted", async () => {
+    process.env.CRON_SECRET = "s3cret";
+    retention = { rows: [{ id: 1, company_id: "co1", keep_last_per_rep: 20 }] };
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const removed: string[] = [];
+    const updated: string[] = [];
+    setAdmin(purgeOne({ message: "update failed" }, removed, updated));
+    const res = await GET(req("Bearer s3cret"));
+    const body = await res.json();
+    expect(res.status).toBe(500);
+    expect(body).toMatchObject({ ok: false, purged: 0, pointerErrors: 1 });
+    errSpy.mockRestore();
   });
 });
 

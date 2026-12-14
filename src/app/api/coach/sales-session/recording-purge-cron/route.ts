@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { constantTimeEqual } from "@/lib/api/constantTime";
 import { removeRecordingAudio } from "@/lib/coach/v5/removeRecordingAudio";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { DEFAULT_RETENTION_DAYS, loadRetention, outsideRetention, ruleFor, TRANSCRIPT_ONLY_GRACE_HOURS } from "@/lib/coach/remote/retention";
 
 /**
@@ -116,9 +116,35 @@ export async function GET(req: NextRequest) {
   const beyondWindow = outsideRetention(candidates, retention.settings, Date.now());
   // Purge OLDEST-first (candidates were newest-first, so the tail is oldest) and cap the batch; `bounded` self-heals.
   beyondWindow.reverse();
-  const expired = beyondWindow.slice(0, BATCH);
+  let expired = beyondWindow.slice(0, BATCH);
+
+  // Re-check just before deleting (review 2026-12-14): the candidate read above can be minutes old by now (up to 500
+  // transcript checks), and a rep who saved the recording, or a manager who put the call in a library, in that time
+  // would have lost the audio they just chose to keep. Still unsaved and still not in a library, or it is left alone.
+  // A failed re-check deletes nothing.
+  let keptSinceRead = 0;
+  if (expired.length) {
+    try {
+      const ids = expired.map((r) => r.id);
+      const unsaved = await fetchAllPagedIn<{ id: string }>(
+        ids,
+        (chunk, from, to) =>
+          admin.from("coaching_sessions").select("id").in("id", chunk).eq("recording_saved", false).order("id").range(from, to),
+        { label: "recording-purge-recheck" },
+      );
+      const stillUnsaved = new Set(unsaved.map((r) => String(r.id)));
+      const inLibraryNow = await librarySessions(admin, ids);
+      const before = expired.length;
+      expired = expired.filter((r) => stillUnsaved.has(r.id) && !inLibraryNow.has(r.id));
+      keptSinceRead = before - expired.length;
+    } catch (e) {
+      console.error("[coach/recording-purge-cron] re-check failed; purging nothing:", e);
+      return NextResponse.json({ error: "Re-check failed; nothing purged." }, { status: 500 });
+    }
+  }
 
   let purged = 0;
+  let pointerErrors = 0;
   let assetErrors = 0;
   let malformed = 0;
   for (const row of expired ?? []) {
@@ -146,15 +172,27 @@ export async function GET(req: NextRequest) {
       continue;
     }
 
+    // The audio is gone; clear the pointer only if it is still the one removed. A failed clear leaves a pointer to
+    // nothing (the player would show a broken recording): counted and logged, and the next run clears it, because
+    // removing a missing file reports no error (review 2026-12-14).
     const { error: updErr } = await admin
       .from("coaching_sessions")
       .update({ audio_asset_url: null })
-      .eq("id", row.id as string);
+      .eq("id", row.id as string)
+      .eq("audio_asset_url", row.audio_asset_url);
     if (!updErr) purged += 1;
+    else {
+      pointerErrors += 1;
+      console.error(`[coach/recording-purge-cron] audio removed but pointer not cleared session=${row.id}: ${updErr.message}`);
+    }
   }
 
+  const failed = assetErrors + pointerErrors > 0;
   return NextResponse.json({
+    ok: !failed,
     purged,
+    pointerErrors, // audio removed, pointer not cleared: cleared on the next run
+    keptSinceRead, // saved or put in a library while this run was working: left alone
     assetErrors,
     // Rows whose pointer isn't in the shape this cron understands, so their audio could NOT be verified gone.
     // Non-zero means the retention promise is NOT being kept for those rows — surfaced, never swallowed (§3.4).
@@ -168,7 +206,7 @@ export async function GET(req: NextRequest) {
     transcriptChecks,
     transcriptCheckErrors, // non-zero: those calls kept their audio this run (fail closed), retried next run
     retentionTable: retention.tableMissing ? "not_applied" : "ok",
-  });
+  }, { status: failed ? 500 : 200 }); // storage or pointer failures fail the run, so the scheduler log shows them
 }
 
 /** Of these calls, the ones with a library item (any folder) that hasn't been removed. Throws on a failed read. */

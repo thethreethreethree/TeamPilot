@@ -124,5 +124,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ due: (due ?? []).length, sent, failed, recordErrors });
+  // An unrecorded delivery is sent again on the next run, so it fails this one (review 2026-12-14). A recipient with no
+  // push subscription is a recorded "failed" delivery, a normal state, and does not fail the run.
+  return NextResponse.json({ due: (due ?? []).length, sent, failed, recordErrors }, { status: recordErrors > 0 ? 500 : 200 });
 }

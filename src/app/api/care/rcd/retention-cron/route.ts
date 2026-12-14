@@ -55,6 +55,7 @@ export async function GET(req: NextRequest) {
     .select("id")
     .lt("captured_at", cutoff)
     .order("captured_at", { ascending: true })
+    .order("id", { ascending: true }) // ties broken the same way every run
     .limit(BATCH);
   if (error) {
     // Missing table (0194 unapplied): nothing to purge. Any other read error is a failure the scheduler must see
@@ -122,5 +123,7 @@ export async function GET(req: NextRequest) {
     scanned: expired?.length ?? 0,
     bounded: (expired?.length ?? 0) >= BATCH, // true = more may remain; not a silent "all clear"
     retentionDays: days,
-  });
+    // Review 2026-12-14: a capture that cannot be removed stays oldest and is retried first every run, so a stuck one
+    // holds a place in each batch. The run now fails when any removal failed, so the scheduler log shows it.
+  }, { status: storageErrors > 0 ? 500 : 200 });
 }

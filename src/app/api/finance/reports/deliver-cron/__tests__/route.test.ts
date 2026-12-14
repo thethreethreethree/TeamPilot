@@ -75,7 +75,7 @@ describe("GET /api/finance/reports/deliver-cron", () => {
 
     // The regression assertion: all three recipients were attempted despite the throw on s2 (batch not aborted).
     expect(asMock(sendPushToUsers).mock.calls.length).toBe(3);
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(500); // s2's outcome was not recorded, so the run fails (review 2026-12-14)
     const body = (await res.json()) as { due: number; sent: number; failed: number };
     expect(body.due).toBe(3);
     expect(body.sent).toBe(2); // s1 + s3 delivered
@@ -96,6 +96,7 @@ describe("GET /api/finance/reports/deliver-cron", () => {
     const body = (await res.json()) as { sent: number; recordErrors: number };
     expect(body.sent).toBe(1);
     expect(body.recordErrors).toBe(1);
+    expect(res.status).toBe(500); // an unrecorded delivery is sent again next run, so it fails this one
     expect(log).toHaveBeenCalled();
   });
 

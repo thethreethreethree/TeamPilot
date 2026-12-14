@@ -23,7 +23,7 @@ const req = (authHeader?: string) =>
 const adminRead = (o: { data?: unknown; error?: unknown }) => ({
   from: () => ({
     select: () => ({
-      lt: () => ({ order: () => ({ limit: async () => ({ data: o.data ?? null, error: o.error ?? null }) }) }),
+      lt: () => ({ order: () => ({ order: () => ({ limit: async () => ({ data: o.data ?? null, error: o.error ?? null }) }) }) }),
     }),
   }),
 });
@@ -77,7 +77,7 @@ describe("GET /api/care/rcd/retention-cron", () => {
       if (t === "care_rcd_conversations") {
         return {
           select: () => ({
-            lt: () => ({ order: () => ({ limit: async () => ({ data: o.conversations, error: null }) }) }),
+            lt: () => ({ order: () => ({ order: () => ({ limit: async () => ({ data: o.conversations, error: null }) }) }) }),
           }),
           delete: () => ({ eq: async (_c: string, id: string) => (o.deleted?.push(id), { error: o.deleteError ?? null }) }),
         };
@@ -115,6 +115,7 @@ describe("GET /api/care/rcd/retention-cron", () => {
     const body = await res.json();
     expect(body.purged).toBe(0); // row NOT deleted while its bytes may still exist
     expect(body.storageErrors).toBe(1);
+    expect(res.status).toBe(500); // a failed removal fails the run (review 2026-12-14)
   });
 
   it("purges (removes bytes THEN deletes the row) on the happy path", async () => {

@@ -49,7 +49,14 @@ function adminWith(rows: unknown[], opts: { removeError?: { message: string } } 
   b.range = (from: number) => Promise.resolve(from === 0 ? { data: rows, error: null } : { data: [], error: null });
   b.limit = () => Promise.resolve({ data: rows, error: null });
   b.list = () => Promise.resolve({ data: [], error: null }); // chunk-cleanup list (best-effort; no chunks here)
-  b.update = () => ({ eq: () => Promise.resolve({ error: null }) });
+  b.in = () => b; // the pre-delete re-check (review 2026-12-14): every row is still unsaved
+  // The pointer clear is .update().eq(id).eq(pointer), awaited.
+  b.update = () => {
+    const u: Record<string, unknown> = {};
+    u.eq = () => u;
+    u.then = (resolve: (v: unknown) => unknown) => resolve({ error: null });
+    return u;
+  };
   // Library calls keep their recording (F33.2): no library items in these fixtures.
   const none: Record<string, unknown> = {};
   none.select = () => none;
