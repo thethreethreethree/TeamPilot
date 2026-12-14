@@ -76,9 +76,16 @@ export async function POST(
   // surfaces (the graded categories are LLM, so a fresh run would drift). Safe
   // to read the owner's own after-pitch payload here — ownership is verified
   // above. Only generate fresh when there is no prior After Pitch to reuse.
-  const priorPayload = (await getLatestAfterPitchSummaryAdmin(id).catch(
-    () => null
-  )) as { scores?: unknown } | null;
+  // A failed read is NOT "no After Pitch yet": treating it so would run a fresh (paid) LLM score whose numbers can
+  // differ from the ones the rep already saw (§A21). The helper throws on a read error on purpose — answer 500 so the
+  // panel says it couldn't load and retries, instead of showing a second set of scores.
+  let priorPayload: { scores?: unknown } | null;
+  try {
+    priorPayload = (await getLatestAfterPitchSummaryAdmin(id)) as { scores?: unknown } | null;
+  } catch (e) {
+    console.error(`[summary-scores] after-pitch read failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't load the scores. Try again." }, { status: 500 });
+  }
   const priorScores = Array.isArray(priorPayload?.scores)
     ? priorPayload.scores
     : null;
