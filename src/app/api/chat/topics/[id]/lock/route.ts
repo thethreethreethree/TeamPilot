@@ -44,11 +44,16 @@ export async function POST(
   const admin = createAdminClient();
 
   // Only the creator can lock.
-  const { data: topic } = await admin
+  const { data: topic, error: topicErr } = await admin
     .from("chat_topics")
     .select("id, created_by")
     .eq("id", id)
     .maybeSingle();
+  // A failed read is not "no such topic" (review 2026-12-14).
+  if (topicErr) {
+    console.error(`[chat/lock] topic read failed id=${id}: ${topicErr.message}`);
+    return NextResponse.json({ error: "Couldn't lock this chat. Try again." }, { status: 500 });
+  }
   if (!topic) {
     return NextResponse.json({ error: "Topic not found." }, { status: 404 });
   }
@@ -62,12 +67,18 @@ export async function POST(
   // Creator lock is for a chat with 2 OR FEWER active participants (incl. a
   // solo topic). 3+ participants need admin permission — a separate, not-yet-
   // built step — so reject creator locks there for now (founder 2026-07-03).
-  const { count } = await admin
+  const { count, error: countErr } = await admin
     .from("chat_participants")
     .select("user_id", { count: "exact", head: true })
     .eq("topic_id", id)
     .is("left_at", null);
-  if ((count ?? 0) > 2) {
+  // Fail closed (review 2026-12-14): `count ?? 0` turned a failed count into 0, which passed the 2-person limit and let
+  // a creator lock a 6-person topic away from the company's admins.
+  if (countErr || count === null) {
+    console.error(`[chat/lock] participant count failed id=${id}: ${countErr?.message ?? "no count"}`);
+    return NextResponse.json({ error: "Couldn't lock this chat. Try again." }, { status: 500 });
+  }
+  if (count > 2) {
     return NextResponse.json(
       {
         error:

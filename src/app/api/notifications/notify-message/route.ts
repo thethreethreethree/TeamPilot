@@ -33,9 +33,11 @@ const NotifyMessageSchema = z.object({
   messageId: z.string().uuid(),
   /** Truncated body for the notification preview. Client sends ≤120
    *  chars; we cap server-side anyway. */
-  bodyPreview: z.string().min(1).max(200),
-  authorName: z.string().min(1).max(200),
-  topicTitle: z.string().min(1).max(200),
+  // Accepted for older clients and IGNORED (review 2026-12-14): the push used these as sent, so a member could make
+  // every participant's lock screen show text under any name and any topic title. The server reads all three now.
+  bodyPreview: z.string().max(200).optional(),
+  authorName: z.string().max(200).optional(),
+  topicTitle: z.string().max(200).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -61,7 +63,7 @@ export async function POST(req: NextRequest) {
   // caller will get null here.
   const { data: msg } = await supabase
     .from("chat_messages")
-    .select("author_id, company_id, topic_id")
+    .select("author_id, company_id, topic_id, body")
     .eq("id", body.messageId)
     .maybeSingle();
   if (!msg || msg.author_id !== auth.user.id || msg.topic_id !== body.topicId) {
@@ -95,17 +97,18 @@ export async function POST(req: NextRequest) {
       .not("author_id", "is", null)
       .order("created_at", { ascending: false })
       .limit(50),
+    // Every participant row, left ones included: an author who LEFT is excluded below.
     admin
       .from("chat_participants")
       .select("user_id, role, left_at")
-      .eq("topic_id", body.topicId)
-      .is("left_at", null)
-      .in("role", ["admin", "member"]),
+      .eq("topic_id", body.topicId),
   ]);
 
+  const rows = (parts ?? []) as Array<{ user_id: string | null; role: string; left_at: string | null }>;
   const recipientIds = deriveNotifyRecipients({
     authorIds: (recentAuthors ?? []).map((r) => r.author_id as string | null),
-    participantIds: (parts ?? []).map((p) => p.user_id as string | null),
+    participantIds: rows.filter((p) => !p.left_at && (p.role === "admin" || p.role === "member")).map((p) => p.user_id),
+    leftIds: rows.filter((p) => !!p.left_at).map((p) => p.user_id),
     senderId: auth.user!.id,
   });
 
@@ -113,9 +116,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ notified: 0 });
   }
 
+  // The words come from the record, not the request: the saved message, the author's own name, the topic's title.
+  const [{ data: author }, { data: topic }] = await Promise.all([
+    admin.from("profiles").select("full_name").eq("company_id", msg.company_id).eq("id", auth.user.id).maybeSingle(),
+    admin.from("chat_topics").select("title").eq("company_id", msg.company_id).eq("id", body.topicId).maybeSingle(),
+  ]);
+  const preview = String(msg.body ?? "").trim();
   const payload: PushPayload = {
-    title: `${body.authorName} in ${body.topicTitle}`,
-    body: body.bodyPreview.slice(0, 120),
+    title: `${(author?.full_name as string | null) || "A teammate"} in ${(topic?.title as string | null) || "a topic"}`,
+    body: (preview || "New message").slice(0, 120),
     url: `/dashboard/chats/${body.topicId}`,
     // Same tag for all messages in a topic — multiple new messages
     // collapse into a single notification per device.

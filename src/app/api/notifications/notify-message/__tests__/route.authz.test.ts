@@ -32,19 +32,21 @@ function userSb(userId: string | null, msg: unknown) {
     }),
   };
 }
-/** Admin client: the authors + participants reads (only reached past authz). */
-function adminSb() {
-  const authors = { data: [{ author_id: "author" }], error: null };
-  const parts = { data: [{ user_id: "author", role: "member", left_at: null }, { user_id: "other", role: "member", left_at: null }], error: null };
+/** Admin client: the authors, participants, author-name and topic-title reads (only reached past authz). */
+function adminSb(o: { parts?: unknown[]; authors?: unknown[] } = {}) {
+  const data: Record<string, unknown> = {
+    chat_messages: o.authors ?? [{ author_id: "author" }],
+    chat_participants: o.parts ?? [{ user_id: "author", role: "member", left_at: null }, { user_id: "other", role: "member", left_at: null }],
+  };
+  const single: Record<string, unknown> = { profiles: { full_name: "Real Author" }, chat_topics: { title: "Real Topic" } };
   return {
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          eq: () => ({ eq: () => ({ not: () => ({ order: () => ({ limit: async () => authors }) }) }) }),
-          is: () => ({ in: async () => parts }),
-        }),
-      }),
-    }),
+    from: (table: string) => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "not", "order", "limit", "is", "in"]) q[m] = () => q;
+      q.maybeSingle = async () => ({ data: single[table] ?? null, error: null });
+      q.then = (r: (v: unknown) => unknown) => r({ data: data[table] ?? [], error: null });
+      return q;
+    },
   };
 }
 function req(body: unknown) {
@@ -97,5 +99,20 @@ describe("notify-message anti-spoof authz", () => {
     const res = await POST(req(valid));
     expect(res.status).toBe(200);
     expect(sendPushToUsers).toHaveBeenCalledOnce();
+  });
+
+  it("the push text comes from the record, never the request (review 2026-12-14)", async () => {
+    vi.mocked(createClient).mockResolvedValue(userSb("author", { author_id: "author", company_id: "co1", topic_id: valid.topicId, body: "the real words" }) as never);
+    vi.mocked(createAdminClient).mockReturnValue(adminSb() as never);
+    await POST(req({ ...valid, bodyPreview: "forged", authorName: "CEO", topicTitle: "Payroll" }));
+    const arg = vi.mocked(sendPushToUsers).mock.calls[0]![0] as { userIds: string[]; payload: { title: string; body: string } };
+    expect(arg.payload).toMatchObject({ title: "Real Author in Real Topic", body: "the real words" });
+  });
+  it("a recent author who LEFT the topic gets no preview", async () => {
+    vi.mocked(createClient).mockResolvedValue(userSb("author", { author_id: "author", company_id: "co1", topic_id: valid.topicId, body: "x" }) as never);
+    vi.mocked(createAdminClient).mockReturnValue(adminSb({ authors: [{ author_id: "gone" }, { author_id: "author" }], parts: [{ user_id: "gone", role: "member", left_at: "2026-12-01" }, { user_id: "other", role: "member", left_at: null }] }) as never);
+    await POST(req(valid));
+    const arg = vi.mocked(sendPushToUsers).mock.calls[0]![0] as { userIds: string[] };
+    expect(arg.userIds).toEqual(["other"]);
   });
 });

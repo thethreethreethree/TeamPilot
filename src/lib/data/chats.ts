@@ -595,11 +595,15 @@ export async function toggleCoach(
 ): Promise<void> {
   if (!supabaseEnabled) return;
   const supabase = createClient();
-  const { error } = await supabase
+  // RLS (topic admins only) filters a refused update to 0 rows with NO error: count them, or a refusal read as saved
+  // (review 2026-12-14).
+  const { data: changed, error } = await supabase
     .from("chat_topics")
     .update({ coach_enabled: enabled })
-    .eq("id", topicId);
+    .eq("id", topicId)
+    .select("id");
   if (error) throw new Error(error.message);
+  if (!changed?.length) throw new Error("Only a topic admin can change this.");
   // Fire-and-forget audit event. Non-fatal.
   void (async () => {
     const { data: auth } = await supabase.auth.getUser();
@@ -1366,12 +1370,15 @@ export async function reviewDurability(args: {
     return true;
   }
   const supabase = createClient();
-  const { error } = await supabase
+  // RLS (topic admins only) filters a refused update to 0 rows with NO error: count them, or a refusal read as saved
+  // (review 2026-12-14).
+  const { data: changed, error } = await supabase
     .from("chat_topics")
     .update({ close_durability: args.durability })
-    .eq("id", args.topicId);
+    .eq("id", args.topicId)
+    .select("id");
   if (error) throw new Error(error.message);
-  return true;
+  return (changed?.length ?? 0) > 0;
 }
 
 export async function closeTopic(args: {
@@ -1383,7 +1390,9 @@ export async function closeTopic(args: {
   }
   const ctx = await loadUserContext();
   const supabase = createClient();
-  const { error } = await supabase
+  // RLS (topic admins only) filters a refused update to 0 rows with NO error: count them, or a refusal read as saved
+  // (review 2026-12-14).
+  const { data: changed, error } = await supabase
     .from("chat_topics")
     .update({
       status: "closed",
@@ -1391,9 +1400,10 @@ export async function closeTopic(args: {
       closed_by: ctx.userId,
       close_summary: args.summary,
     })
-    .eq("id", args.topicId);
+    .eq("id", args.topicId)
+    .select("id");
   if (error) throw new Error(error.message);
-  return true;
+  return (changed?.length ?? 0) > 0;
 }
 
 export function demoCloseTopic(args: {

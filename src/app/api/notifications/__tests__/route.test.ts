@@ -44,7 +44,7 @@ function fakeSb(o: {
       if (t === "events") {
         return {
           select: () => ({
-            in: () => ({ order: () => ({ limit: async () => ({ data: o.events ?? [], error: null }) }) }),
+            in: () => ({ order: () => ({ order: () => ({ range: async (from: number, to: number) => ({ data: (o.events ?? []).slice(from, to + 1), error: null }) }) }) }),
           }),
         };
       }
@@ -85,6 +85,12 @@ describe("GET /api/notifications — per-user targeting (privacy)", () => {
       })
     );
     expect(await ids(await GET())).toEqual(["m-mine"]);
+  });
+
+  it("a mention past the newest 200 company events still reaches the bell (review 2026-12-14)", async () => {
+    const noise = Array.from({ length: 450 }, (_, i) => ev(`n${i}`, "mention.created", "other", { target_user_id: "someone-else" }));
+    mock(fakeSb({ events: [...noise, ev("m-old", "mention.created", "other", { target_user_id: "me" })] }));
+    expect(await ids(await GET())).toEqual(["m-old"]);
   });
 
   it("task.participant_added: mine in; another user's out; my own self-add out", async () => {

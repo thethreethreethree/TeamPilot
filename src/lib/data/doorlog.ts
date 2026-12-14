@@ -540,7 +540,9 @@ export async function upsertRepPatternSummary(args: {
   promptVersion: string;
 }): Promise<void> {
   const sb = createAdminClient();
-  await sb.from("rep_pattern_summaries").upsert(
+  // Checked (review 2026-12-14): an unchecked failure left generated_at old, so the rep read as due again next minute
+  // and another AI rollup ran — the 2026-10-01 runaway, silently. Throwing reaches rollupRep's per-period log.
+  const { error } = await sb.from("rep_pattern_summaries").upsert(
     {
       company_id: args.companyId,
       rep_id: args.repId,
@@ -562,4 +564,5 @@ export async function upsertRepPatternSummary(args: {
     },
     { onConflict: "rep_id,period,period_start" }
   );
+  assertNoWriteError(error, "upsertRepPatternSummary");
 }

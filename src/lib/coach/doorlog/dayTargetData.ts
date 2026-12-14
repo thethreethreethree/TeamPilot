@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { deriveDailySalesGoal, type GoalBasis } from "./deriveGoal";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { calculateDayTarget, type DayTarget } from "./dayTarget";
 
 /**
@@ -168,7 +169,12 @@ async function frozenOrNewDayTarget(args: {
     // The DAYS THE REP ACTUALLY WORKED, not the window length. Dividing by 30
     // when somebody worked five days hands them a goal a sixth of what they can
     // do, and they would meet it before lunch on day one.
-    db.from("door_knocks_live").select("local_date").eq("rep_id", repId).gte("local_date", since).lte("local_date", localDate),
+    // Paged (review 2026-12-14): one row per knock stopped at PostgREST's 1000 cap, so a rep doing 80 doors a day read
+    // ~13 worked days of 30 and their derived goal more than doubled — then froze for the day.
+    fetchAllPagedResult<{ local_date: string }>(
+      (f, t) => db.from("door_knocks_live").select("id, local_date").eq("rep_id", repId).gte("local_date", since).lte("local_date", localDate).order("local_date").order("id").range(f, t),
+      { label: "worked days" },
+    ),
   ]);
   const countError = [doorsRes, soldRes, presRes, daysRes].find((r) => r.error)?.error;
   if (countError) throw countError;

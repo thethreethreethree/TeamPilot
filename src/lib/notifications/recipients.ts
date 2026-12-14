@@ -16,10 +16,16 @@ export function deriveNotifyRecipients(args: {
   participantIds: (string | null | undefined)[];
   /** The message sender — always excluded. */
   senderId: string;
+  /**
+   * People who LEFT the topic (a participant row with left_at set). Review 2026-12-14: a recent author who has since
+   * left kept getting every new message's preview on their phone, though RLS hides the topic's messages from them.
+   */
+  leftIds?: (string | null | undefined)[];
 }): string[] {
   const engaged = new Set<string>();
   for (const id of args.authorIds) if (id) engaged.add(id);
   for (const id of args.participantIds) if (id) engaged.add(id);
+  for (const id of args.leftIds ?? []) if (id) engaged.delete(id);
   engaged.delete(args.senderId); // never notify the sender of their own message
   return Array.from(engaged);
 }

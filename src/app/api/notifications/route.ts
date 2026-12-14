@@ -67,11 +67,16 @@ export async function GET() {
   // care.* events: support agents see message_added / assigned /
   // durability_due for their own conversations; admins additionally
   // see guidance_requested for any conversation in the company.
-  const { data: myProfile } = await supabase
+  const { data: myProfile, error: profileErr } = await supabase
     .from("profiles")
     .select("is_support_agent, role")
     .eq("id", userId)
     .maybeSingle();
+  // Review 2026-12-14: a failed read made a support agent a non-agent and dropped every care notification, with a 200.
+  if (profileErr) {
+    console.error("[notifications GET] profile read failed:", profileErr);
+    return NextResponse.json({ error: "Couldn't load notifications." }, { status: 500 });
+  }
   const isSupportAgent =
     Boolean(myProfile?.is_support_agent) || isAdminRole(myProfile?.role);
   const isCompanyAdmin = isAdminRole(myProfile?.role);
@@ -80,11 +85,16 @@ export async function GET() {
   // gate decision.* events to rooms the user is actually in. Doing
   // it as one round trip means the per-event filter below is a Set
   // lookup, not a per-event DB hit.
-  const { data: myTopicsRaw } = await supabase
+  const { data: myTopicsRaw, error: topicsErr } = await supabase
     .from("chat_participants")
     .select("topic_id")
     .eq("user_id", userId)
     .is("left_at", null);
+  // A failed read would drop every decision notification with a 200 (review 2026-12-14).
+  if (topicsErr) {
+    console.error("[notifications GET] topic membership read failed:", topicsErr);
+    return NextResponse.json({ error: "Couldn't load notifications." }, { status: 500 });
+  }
   const myTopicIds = new Set(
     (myTopicsRaw ?? []).map((r) => r.topic_id as string)
   );
@@ -100,20 +110,8 @@ export async function GET() {
     TASK_PARTICIPANT_KIND,
     ...CARE_KINDS,
   ];
-  const { data: events, error } = await supabase
-    .from("events")
-    .select("id, kind, subject, actor, payload, occurred_at")
-    .in("kind", kinds)
-    .order("occurred_at", { ascending: false })
-    .limit(200);
-  if (error) {
-    console.error("[notifications GET] failed to load events:", error);
-    return NextResponse.json({ error: "Couldn't load notifications." }, { status: 500 });
-  }
-  const rows = (events ?? []) as ChainEventRow[];
-
   // Filter to events that actually belong to THIS user.
-  const mine = rows.filter((e) => {
+  const isMine = (e: ChainEventRow): boolean => {
     const p = (e.payload ?? {}) as Record<string, unknown>;
     if (e.kind === "mention.created") {
       return p.target_user_id === userId;
@@ -161,7 +159,31 @@ export async function GET() {
       return false;
     }
     return false;
-  });
+  };
+
+  // Review 2026-12-14: the newest 200 company events were read and THEN filtered to this user, so in a busy company
+  // (every customer message is an event) a mention from a few hours ago fell outside the 200 and the bell showed
+  // nothing. Page back until this user has WANT notifications, or SCAN_MAX events have been looked at.
+  const PAGE = 200;
+  const WANT = 50;
+  const SCAN_MAX = 2000;
+  const mine: ChainEventRow[] = [];
+  for (let from = 0; from < SCAN_MAX && mine.length < WANT; from += PAGE) {
+    const { data: events, error } = await supabase
+      .from("events")
+      .select("id, kind, subject, actor, payload, occurred_at")
+      .in("kind", kinds)
+      .order("occurred_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, from + PAGE - 1);
+    if (error) {
+      console.error("[notifications GET] failed to load events:", error);
+      return NextResponse.json({ error: "Couldn't load notifications." }, { status: 500 });
+    }
+    const rows = (events ?? []) as ChainEventRow[];
+    for (const e of rows) if (isMine(e)) mine.push(e);
+    if (rows.length < PAGE) break;
+  }
 
   // Resolve actor display names in one batch.
   const actorIds = Array.from(

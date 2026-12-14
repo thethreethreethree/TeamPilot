@@ -68,7 +68,8 @@ export async function POST(req: NextRequest) {
   }
 
   if (Array.isArray(signalIds) && signalIds.length > 0) {
-    const links = signalIds.map((sid: string) => ({
+    // Deduped (review 2026-12-14): a repeated id hit the primary key and failed the whole link.
+    const links = [...new Set(signalIds as string[])].map((sid: string) => ({
       problem_id: data.id,
       signal_id: sid,
       weight: 1.0,
@@ -78,7 +79,11 @@ export async function POST(req: NextRequest) {
       .insert(links);
     if (linkErr) {
       console.error("[problems POST] failed to link signals:", linkErr);
-      return NextResponse.json({ error: "Couldn't link signals to the problem." }, { status: 500 });
+      // Problems are append-only (0108), so the draft stays. Say so, with its id, so a retry doesn't make another one.
+      return NextResponse.json(
+        { error: "The problem was saved as a draft, but its signals couldn't be linked. Open it from Problems instead of creating it again.", problemId: data.id },
+        { status: 500 },
+      );
     }
   }
 

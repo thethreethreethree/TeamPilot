@@ -1,4 +1,5 @@
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 export type ResolutionRecord = {
   id: string;
@@ -11,6 +12,12 @@ export type ResolutionRecord = {
   durability: "held" | "reopened" | "partial" | "unknown" | null;
   reviewedAt: string | null;
   decidedAt: string;
+};
+
+type ResolutionRow = {
+  id: string; problem_id: string; action_taken: string; reasoning: string; expected_outcome: string | null;
+  observed_outcome: string | null; durability: ResolutionRecord["durability"]; reviewed_at: string | null; decided_at: string;
+  problems: unknown;
 };
 
 /** Per TT.md A21 Command Center audit — distinct "live-error"
@@ -62,12 +69,17 @@ export async function fetchResolutions(): Promise<{
     return { resolutions: demoFixtures, mode: "demo-fixtures" };
   }
   const supabase = createClient();
-  const { data, error } = await supabase
-    .from("resolutions")
-    .select(
+  // Paged (review 2026-12-14): one read stopped at 1000 rows, dropping the OLDEST — the ones most due for review.
+  const { data, error } = await fetchAllPagedResult<ResolutionRow>((f, t) =>
+    supabase
+      .from("resolutions")
+      .select(
       "id, problem_id, action_taken, reasoning, expected_outcome, observed_outcome, durability, reviewed_at, decided_at, problems(title)"
     )
-    .order("decided_at", { ascending: false });
+      .order("decided_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(f, t),
+  );
 
   if (error) return { resolutions: [], mode: "live-error" };
   if (!data) return { resolutions: [], mode: "live-empty" };

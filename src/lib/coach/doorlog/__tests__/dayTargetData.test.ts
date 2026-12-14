@@ -37,6 +37,8 @@ function mockDb(opts: {
     // 0455's latest-choice read (.order().limit().maybeSingle()); no table branch, so it resolves to "no choice".
     builder.order = chain;
     builder.limit = chain;
+    // The worked-days read is paged (review 2026-12-14): page 0 is the builder itself; any later page is empty.
+    builder.range = (from: number) => (from === 0 ? builder : { then: (res: (v: unknown) => unknown) => Promise.resolve(res({ data: [], error: null })) });
     builder.maybeSingle = async () => {
       if (opts.failTable === table) return { data: null, error: { code: "XX000", message: `${table} read failed` } };
       if (table === "rep_day_target") return { data: opts.frozen ?? null, error: null };

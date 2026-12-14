@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Lock, ShieldCheck } from "lucide-react";
 import Modal from "@/components/ui/Modal";
+import { useToast } from "@/components/ui/toast";
 import { Field, Textarea } from "@/components/ui/Field";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { closeTopic, type ChatTopic } from "@/lib/data/chats";
@@ -31,6 +32,7 @@ export function CloseTopicModal({
   onClose: () => void;
   onClosed: () => void;
 }) {
+  const toast = useToast();
   const [summary, setSummary] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const { enabled: coachEnabled } = useCoachEnabled();
@@ -57,7 +59,11 @@ export function CloseTopicModal({
         topicId: topic.id,
         summary: summary.trim(),
       });
+      // A close that changed no row (only a topic admin may close) or failed is said, never silent (review 2026-12-14).
       if (ok) onClosed();
+      else toast.error("Couldn't close this topic", "Only a topic admin can close it.");
+    } catch {
+      toast.error("Couldn't close this topic", "Try again in a moment.");
     } finally {
       setSubmitting(false);
     }

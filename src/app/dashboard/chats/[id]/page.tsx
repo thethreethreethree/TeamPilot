@@ -377,8 +377,9 @@ export default function TeamChatTopicPage() {
   // company without needing an explicit chat_participants.role flip.
   // Per-topic admin remains meaningful for non-company-admins who get
   // promoted in a specific topic.
+  // A topic admin who LEFT keeps their participant row (left_at set) and is not an admin any more (review 2026-12-14).
   const iAmAdmin =
-    me?.role === "admin" || isCompanyAdminRole(currentUserRole);
+    (me?.role === "admin" && !me.leftAt) || isCompanyAdminRole(currentUserRole);
   const isClosed = topic?.status === "closed";
 
   // Generate the end-of-conversation debrief (§3.6) once the topic is
@@ -872,10 +873,13 @@ export default function TeamChatTopicPage() {
                   // the row update fails the next refresh will revert.
                   const next = !topic.coachEnabled;
                   setTopic({ ...topic, coachEnabled: next });
-                  await toggleCoach(topic.id, next).catch(() => {
+                  // A failure returns here (review 2026-12-14): it used to fall through to the success toast too.
+                  const saved = await toggleCoach(topic.id, next).then(() => true, () => false);
+                  if (!saved) {
                     setTopic({ ...topic, coachEnabled: !next });
                     toast.error("Couldn't toggle Coach");
-                  });
+                    return;
+                  }
                   toast.success(
                     next
                       ? "Conversational Coach: on"
@@ -1718,7 +1722,7 @@ export default function TeamChatTopicPage() {
           onClose={() => setReviewOpen(false)}
           onReviewed={async (durability) => {
             try {
-              await reviewDurability({ topicId: topic.id, durability });
+              if (!(await reviewDurability({ topicId: topic.id, durability }))) throw new Error("Only a topic admin can record the outcome.");
               setReviewOpen(false);
               toast.success(
                 "Outcome recorded",

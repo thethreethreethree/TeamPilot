@@ -1,4 +1,5 @@
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 export type ProblemStatus =
   | "draft"
@@ -48,6 +49,11 @@ export type ProblemRecord = {
   signalCount: number;
 };
 
+type ProblemRow = {
+  id: string; kind: ProblemRecord["kind"]; title: string; diagnosis: string | null; status: string; surfaced_at: string | null;
+  resolved_at: string | null; created_at: string; problem_signals: unknown;
+};
+
 /** Per TT.md A21 Command Center audit — distinct "live-error"
  *  so the UI surfaces "couldn't load" honestly. */
 export type ProblemsMode =
@@ -91,12 +97,17 @@ export async function fetchProblems(): Promise<{
     return { problems: demoFixtures, mode: "demo-fixtures" };
   }
   const supabase = createClient();
-  const { data, error } = await supabase
-    .from("problems")
-    .select(
+  // Paged (review 2026-12-14): one read stopped at 1000 rows, dropping the OLDEST — the ones most due for review.
+  const { data, error } = await fetchAllPagedResult<ProblemRow>((f, t) =>
+    supabase
+      .from("problems")
+      .select(
       "id, kind, title, diagnosis, status, surfaced_at, resolved_at, created_at, problem_signals(signal_id)"
     )
-    .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(f, t),
+  );
 
   if (error) return { problems: [], mode: "live-error" };
   if (!data) return { problems: [], mode: "live-empty" };

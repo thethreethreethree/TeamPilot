@@ -23,18 +23,20 @@ function fakeAdmin(o: {
   topic?: { id: string; created_by: string } | null;
   participantCount?: number;
   updateError?: unknown;
+  countFails?: boolean;
+  topicFails?: boolean;
 }) {
   return {
     from: (t: string) => {
       if (t === "chat_topics") {
         return {
-          select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: o.topic ?? null }) }) }),
+          select: () => ({ eq: () => ({ maybeSingle: async () => (o.topicFails ? { data: null, error: { message: "x" } } : { data: o.topic ?? null, error: null }) }) }),
           update: () => ({ eq: async () => ({ error: o.updateError ?? null }) }),
         };
       }
       if (t === "chat_participants") {
         return {
-          select: () => ({ eq: () => ({ is: async () => ({ count: o.participantCount ?? 0 }) }) }),
+          select: () => ({ eq: () => ({ is: async () => (o.countFails ? { count: null, error: { message: "x" } } : { count: o.participantCount ?? 0, error: null }) }) }),
         };
       }
       throw new Error(`unexpected table ${t}`);
@@ -87,5 +89,16 @@ describe("POST /api/chat/topics/[id]/lock", () => {
     const res = await POST(req({ locked: true }), ctx);
     expect(res.status).toBe(200);
     expect((await res.json()).locked).toBe(true);
+  });
+
+  it("a failed participant count is a 500, never a lock (review 2026-12-14)", async () => {
+    setUser({ id: "u1" });
+    setAdmin({ topic: { id: "topic-1", created_by: "u1" }, countFails: true });
+    expect((await POST(req({ locked: true }), ctx)).status).toBe(500);
+  });
+  it("a failed topic read is a 500, not 'not found'", async () => {
+    setUser({ id: "u1" });
+    setAdmin({ topicFails: true });
+    expect((await POST(req({ locked: true }), ctx)).status).toBe(500);
   });
 });
