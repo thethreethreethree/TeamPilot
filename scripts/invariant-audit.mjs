@@ -1074,6 +1074,22 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14n (2026-12-14) — a read error is not "not found" or a bad request. `if (error || !row) return 404` (or
+// 400/403) answers a database fault as a missing record or the user's mistake: the topic decision dialogues said
+// "not found", add-member said "pick a valid team password". Split them: the error is a logged 500.
+const ERR_OR_MISSING_4XX =
+  /if\s*\(\s*(\w*[eE]rr\w*|error)\s*\|\|\s*!\s*[\w?.]+\s*\)\s*\{?\s*(?:\/\/[^\n]*\n\s*)*return\s+NextResponse\.json\([\s\S]{0,200}?status:\s*40\d/g;
+for (const f of FILES) {
+  if (!/^src\/app\/api\/.*\.ts$/.test(f.path) || f.path.includes("__tests__")) continue;
+  for (const m of f.sql.matchAll(ERR_OR_MISSING_4XX)) {
+    findings.push({
+      rule: "A read error answered as not found or a bad request",
+      file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length}`,
+      why: "A database fault tells the user the record is gone or their input is wrong. Log the error and answer 500; keep the 4xx for the missing row.",
+    });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a
