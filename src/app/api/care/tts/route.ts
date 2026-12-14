@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { getCareConversationByToken } from "@/lib/data/care";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { synthesizeSpeechStream } from "@/lib/care/voice/elevenlabs";
+import { meteredSpeech, TTS_FORMAT } from "@/lib/care/voice/meterSpeech";
 import { getCareTenantConfigByCompanyId } from "@/lib/care/config";
 
 /**
@@ -110,7 +111,7 @@ export async function POST(req: NextRequest) {
   // waiting for the full reply to download.
   let stream: ReadableStream<Uint8Array>;
   try {
-    stream = await synthesizeSpeechStream({ text: body.text, voiceId });
+    stream = await synthesizeSpeechStream({ text: body.text, voiceId, outputFormat: TTS_FORMAT });
   } catch (e) {
     console.error("[care/tts] synthesis failed:", e);
     // Customer-facing (C.A.R.E widget voice reply) — plain English, not "TTS" dev jargon. The customer
@@ -121,7 +122,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  return new NextResponse(stream, {
+  // Metered on the tenant's AI usage (review 2026-12-15): Care voice replies used to leave no row.
+  return new NextResponse(meteredSpeech(stream, { engine: "care_voice_reply", companyId: conversation.companyId ?? null }), {
     status: 200,
     headers: {
       "Content-Type": "audio/mpeg",

@@ -18,9 +18,8 @@ export const VOICE_ENGINE_SPEAK = "roleplay_voice_tts";
 export const VOICE_ENGINES: readonly string[] = [VOICE_ENGINE_LISTEN, VOICE_ENGINE_SPEAK];
 export const CAP_MIN = 1;
 export const CAP_MAX = 100_000;
-/** The audio format the prospect's voice is asked for; its fixed bitrate turns a byte count into seconds. */
-export const SPEAK_FORMAT = "mp3_44100_128";
-export const SPEAK_BYTES_PER_SECOND = 128_000 / 8;
+/** The audio format the prospect's voice is asked for; its fixed bitrate turns a byte count into seconds (meterSpeech). */
+export { TTS_FORMAT as SPEAK_FORMAT, TTS_BYTES_PER_SECOND as SPEAK_BYTES_PER_SECOND } from "@/lib/care/voice/meterSpeech";
 
 export type VoiceAllowance =
   | { state: "off" | "ok" | "used_up"; capMinutes: number | null; usedSeconds: number; setAt: string | null; notReady?: string }

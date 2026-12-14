@@ -59,8 +59,8 @@ export function AiUsagePanel() {
       </div>
       <p className="text-xs text-secondary leading-relaxed">
         Which features used AI for your company, and how much: calls made, text read and written (in tokens — about ¾ of a
-        word each) and audio transcribed from recordings. Counts only. Live calls&apos; audio (the live transcript and spoken
-        replies) isn&apos;t counted yet.
+        word each), audio transcribed from recordings, and spoken audio (coach cues, Care voice replies, voice practice).
+        Counts only. The live transcript on calls isn&apos;t counted yet.
       </p>
       {state === "loading" ? (
         <p className="text-xs text-muted">Loading…</p>
