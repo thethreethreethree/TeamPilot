@@ -12,13 +12,26 @@ export async function GET() {
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  const { data, error } = await sb.from("fin_budgets").select("id, name, fiscal_year, granularity, status").order("fiscal_year", { ascending: false }).order("id");
+  const companyId = await getCurrentCompanyId();
+  if (!companyId) return NextResponse.json({ error: "No company." }, { status: 400 });
+  const [{ data, error }, settings] = await Promise.all([
+    sb.from("fin_budgets").select("id, name, fiscal_year, granularity, status").order("fiscal_year", { ascending: false }).order("id"),
+    // The variance threshold the page edits is read from where it is stored, not from the first budget line: a
+    // budget with no lines, or lines that load after the field, used to show 10 and save 10 over the real value
+    // (review 2026-12-15).
+    sb.from("fin_settings").select("variance_alert_pct").eq("company_id", companyId).maybeSingle(),
+  ]);
   // A failed read is not "no budgets" (review 2026-12-14).
   if (error) {
     console.error(`[finance/budgets] list read failed: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load budgets." }, { status: 500 });
   }
-  return NextResponse.json({ budgets: data ?? [] });
+  if (settings.error) {
+    console.error(`[finance/budgets] threshold read failed: ${settings.error.message}`);
+    return NextResponse.json({ error: "Couldn't load budgets." }, { status: 500 });
+  }
+  const pct = settings.data?.variance_alert_pct;
+  return NextResponse.json({ budgets: data ?? [], varianceAlertPct: pct == null ? null : Number(pct) });
 }
 
 const CreateSchema = z
@@ -68,10 +81,15 @@ export async function PATCH(req: NextRequest) {
   );
   if (b instanceof NextResponse) return b;
 
-  const { error } = await sb
+  const companyId = await getCurrentCompanyId();
+  if (!companyId) return NextResponse.json({ error: "No company." }, { status: 400 });
+  const { data, error } = await sb
     .from("fin_settings")
     .update({ variance_alert_pct: b.varianceAlertPct })
-    .not("company_id", "is", null);   // RLS scopes this to the caller's own company row.
+    .eq("company_id", companyId)   // this company's row only; RLS still decides whether the caller may write it
+    .select("company_id");
   if (error) return finDbError(error, 403, "finance/budgets");
-  return NextResponse.json({ ok: true });
+  // No row written is not a save: say so rather than report a threshold that changed nothing (review 2026-12-15).
+  if (!data?.length) return NextResponse.json({ error: "Finance settings weren't found for this company." }, { status: 404 });
+  return NextResponse.json({ ok: true, varianceAlertPct: b.varianceAlertPct });
 }

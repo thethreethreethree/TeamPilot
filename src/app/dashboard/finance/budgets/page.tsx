@@ -27,6 +27,10 @@ export default function BudgetsPage() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [lines, setLines] = useState<VarRow[]>([]);
+  // The company's variance threshold as stored (null until read); `pctDraft` is what the field shows while editing.
+  const [alertPct, setAlertPct] = useState<number | null>(null);
+  const [pctDraft, setPctDraft] = useState("");
+  const [pctError, setPctError] = useState<string | null>(null);
   const [runway, setRunway] = useState<Runway | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -45,6 +49,9 @@ export default function BudgetsPage() {
       setAccounts(accountsFrom(a));
       setCostCenters(dim.costCenters ?? []);
       setBudgets(b.budgets ?? []);
+      const stored = typeof b.varianceAlertPct === "number" ? b.varianceAlertPct : null;
+      setAlertPct(stored);
+      setPctDraft(stored == null ? "" : String(stored));
       setRunway(rw.runway ?? null);
     } catch {
       toast.error("Couldn't load budgets", "Check your connection and refresh.");
@@ -77,6 +84,35 @@ export default function BudgetsPage() {
       setLines([]);
     }
   }, [sel, loadLines]);
+
+  // An empty field is not 0% (that would flag every line), and a save that failed must not look saved: either way
+  // the field goes back to the stored value and says why (review 2026-12-15).
+  const saveAlertPct = async () => {
+    if (alertPct == null) return;
+    const text = pctDraft.trim();
+    const pct = Number(text);
+    if (text === String(alertPct)) return;
+    if (!text || !Number.isFinite(pct) || pct < 0 || pct > 100) {
+      setPctDraft(String(alertPct));
+      setPctError("Enter a percentage from 0 to 100. The threshold is unchanged.");
+      return;
+    }
+    const res = await sendJson("/api/finance/budgets", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ varianceAlertPct: pct }),
+    });
+    if (!res.ok) {
+      setPctDraft(String(alertPct));
+      setPctError(`Couldn't save the threshold${res.j?.error ? ` (${res.j.error})` : ""}. It's still ${alertPct}%.`);
+      return;
+    }
+    setAlertPct(pct);
+    setPctDraft(String(pct));
+    // Reload the LINES, not the budget list — is_alert is computed per line by the view, so refreshing the wrong
+    // query would leave the badges showing the old threshold.
+    if (sel) void loadLines(sel);
+  };
 
   const plAccounts = accounts.filter((a) => a.type === "revenue" || a.type === "expense");
   const ccName = (id: string | null) => (id ? costCenters.find((c) => c.id === id)?.name ?? "—" : "(company-wide)");
@@ -170,24 +206,18 @@ export default function BudgetsPage() {
               <label className="text-xs text-muted">
                 Flag when off plan by more than{" "}
                 <input
-                  defaultValue={String(lines[0]?.alert_threshold_pct ?? 10)}
-                  onBlur={async (e) => {
-                    const pct = Number(e.target.value);
-                    if (!Number.isFinite(pct) || pct < 0 || pct > 100) return;
-                    const res = await sendJson("/api/finance/budgets", {
-                      method: "PATCH",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ varianceAlertPct: pct }),
-                    });
-                    // Reload the LINES, not the budget list — is_alert is computed per line by the view, so
-                    // refreshing the wrong query would leave the badges showing the old threshold.
-                    if (res.ok && sel) void loadLines(sel);
-                  }}
+                  aria-label="Variance alert threshold, percent"
+                  value={pctDraft}
+                  disabled={alertPct == null}
+                  onChange={(e) => { setPctDraft(e.target.value); setPctError(null); }}
+                  onBlur={() => void saveAlertPct()}
+                  onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
                   inputMode="decimal"
-                  className="w-12 rounded border border-default bg-surface px-1 py-0.5 text-center text-xs text-primary"
+                  className="w-12 rounded border border-default bg-surface px-1 py-0.5 text-center text-xs text-primary disabled:opacity-50"
                 />{" "}
                 %
               </label>
+              {pctError && <p role="alert" className="w-full text-right text-xs text-red-400">{pctError}</p>}
             </div>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4">
               <select aria-label="Account" value={lAcct} onChange={(e) => setLAcct(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">

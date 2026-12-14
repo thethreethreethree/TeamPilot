@@ -4,11 +4,12 @@ import { NextRequest } from "next/server";
 /** Review 2026-12-14: an invoice / bill drill-down or a budget read that failed answered "no lines" / "not posted". */
 const st = vi.hoisted(() => ({ fail: null as string | null }));
 vi.mock("@/lib/supabase/config", () => ({ supabaseEnabled: true }));
+vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: async () => "c1" }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
     auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
     from: (table: string) => {
-      const res = st.fail === table ? { data: null, error: { message: "boom" } } : { data: table === "fin_source_postings" ? { entry_id: "e1" } : [{ line_no: 1 }], error: null };
+      const res = st.fail === table ? { data: null, error: { message: "boom" } } : { data: table === "fin_source_postings" ? { entry_id: "e1" } : table === "fin_settings" ? { variance_alert_pct: "25.00" } : [{ line_no: 1 }], error: null };
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq", "order"]) q[m] = () => q;
       q.maybeSingle = async () => res;
@@ -46,6 +47,11 @@ describe("finance detail reads fail loud", () => {
   it("budgets: a failed list read is a 500; success is 200", async () => {
     expect((await budgets()).status).toBe(200);
     st.fail = "fin_budgets";
+    expect((await budgets()).status).toBe(500);
+  });
+  it("budgets: carries the stored variance threshold; a failed threshold read is a 500, not a default (review 2026-12-15)", async () => {
+    expect(await (await budgets()).json()).toMatchObject({ varianceAlertPct: 25 });
+    st.fail = "fin_settings";
     expect((await budgets()).status).toBe(500);
   });
 });
