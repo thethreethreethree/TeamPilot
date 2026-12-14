@@ -14,16 +14,22 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * a whole run — but the run now says which zero it is.
  */
 
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: () => ({
-      select: () => ({ eq: () => ({ gte: () => ({ range: () => ({}) }) }) }),
-    }),
-  }),
-}));
-vi.mock("@/lib/supabase/paginate", () => ({ fetchAllPaged: vi.fn() }));
+// Every builder call returns the chain; awaiting it gives no rows. Company filters are recorded, so a test can see
+// which companies a run actually worked on.
+const seen = vi.hoisted(() => ({ companies: [] as string[] }));
+vi.mock("@/lib/supabase/admin", () => {
+  const chain: Record<string, unknown> = {};
+  for (const m of ["from", "select", "gte", "in", "order", "limit", "range", "insert"]) chain[m] = () => chain;
+  chain.eq = (col: string, val: string) => {
+    if (col === "company_id") seen.companies.push(val);
+    return chain;
+  };
+  chain.then = (resolve: (v: unknown) => unknown) => resolve({ data: [], error: null });
+  return { createAdminClient: () => chain };
+});
+vi.mock("@/lib/supabase/paginate", () => ({ fetchAllPaged: vi.fn(), fetchAllPagedIn: vi.fn() }));
 
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { runTeamBriefPregeneration } from "../teamTrainingBrief";
 
 const mk = <T,>(fn: T) => fn as unknown as ReturnType<typeof vi.fn>;
@@ -67,5 +73,21 @@ describe("runTeamBriefPregeneration", () => {
     const r = await runTeamBriefPregeneration(2);
     expect(r.companies).toBe(2); // deduped to 3, capped to 2
     expect(r.lookupFailed).toBeUndefined();
+  });
+
+  // Review 2026-12-14: the cap always took the same first companies; the rest were never briefed.
+  it("rotates past the cap — unbriefed companies first, then the stalest", async () => {
+    mk(fetchAllPaged).mockResolvedValue([{ company_id: "a" }, { company_id: "b" }, { company_id: "c" }]);
+    mk(fetchAllPagedIn).mockResolvedValue([
+      { id: "1", company_id: "a", created_at: "2026-12-13T05:00:00Z" },
+      { id: "2", company_id: "b", created_at: "2026-12-10T05:00:00Z" },
+    ]);
+    seen.companies.length = 0;
+    const r = await runTeamBriefPregeneration(2);
+    // c has no brief, b's is older than a's: c then b; a waits for the next run.
+    expect([...new Set(seen.companies)]).toEqual(["c", "b"]);
+    expect(r.companies).toBe(2);
+    expect(r.failed).toBe(0); // too little signal is an honest "insufficient", not a failure
+    expect(r.bounded).toBe(true);
   });
 });

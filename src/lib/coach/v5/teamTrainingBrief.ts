@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { debriefCoachV5 } from "@/lib/claude";
 import { aggregateDissectContent } from "@/lib/coach/v5/coachAssessmentAggregate";
 import {
@@ -182,19 +182,27 @@ export function parseTeamBrief(text: string, periodLabel: string, validReps: str
 export type CachedTeamBrief = { result: TeamBriefResult; periodDays: number; generatedAt: string };
 
 // Persist a generated brief as an append-only event (§3.1) so a manager sees the latest one "ready" without clicking
-// Build — the overnight pre-generation writes it. Best-effort (a missed cache just means the manager clicks Build).
-export async function storeTeamBrief(companyId: string, result: TeamBriefResult, periodDays: number): Promise<void> {
+// Build — the overnight pre-generation writes it. Best-effort for the caller (a missed cache just means the manager
+// clicks Build), but it says whether it landed: the insert reports a failure as a returned error, not a throw, so this
+// used to count a brief that was paid for and never stored as generated (review 2026-12-14).
+export async function storeTeamBrief(companyId: string, result: TeamBriefResult, periodDays: number): Promise<boolean> {
   try {
     const admin = createAdminClient();
-    await admin.from("events").insert({
+    const { error } = await admin.from("events").insert({
       company_id: companyId,
       actor: null, // system-generated (the cron), no human actor
       kind: TEAM_BRIEF_EVENT_KIND,
       subject: `team_brief:${companyId}`,
       payload: { result, period_days: periodDays, coach_version: "team-brief-v1" },
     });
-  } catch {
-    /* best-effort — a missed cache just means the manager clicks Build */
+    if (error) {
+      console.error(`[teamTrainingBrief] brief not stored company=${companyId}: ${error.message}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error(`[teamTrainingBrief] brief not stored company=${companyId}: ${err instanceof Error ? err.message : "unknown"}`);
+    return false;
   }
 }
 
@@ -225,7 +233,7 @@ export async function getLatestTeamBrief(companyId: string): Promise<CachedTeamB
 // over nightly runs. Best-effort per company (one failure never stops the sweep).
 export async function runTeamBriefPregeneration(
   cap = 10
-): Promise<{ companies: number; generated: number; lookupFailed?: true }> {
+): Promise<{ companies: number; generated: number; failed: number; bounded: boolean; lookupFailed?: true }> {
   const admin = createAdminClient();
   const cutoff = new Date(Date.now() - PERIOD_DAYS * 86_400_000).toISOString();
 
@@ -257,21 +265,58 @@ export async function runTeamBriefPregeneration(
     );
     return [] as { company_id: string }[];
   });
-  const companyIds = [...new Set(rows.map((r) => String(r.company_id)).filter(Boolean))].slice(0, cap);
+  const candidates = [...new Set(rows.map((r) => String(r.company_id)).filter(Boolean))];
+  // Rotate (review 2026-12-14): this took the first `cap` companies in event order every night, so past `cap` the same
+  // companies were briefed each run and the rest never were. Companies with no brief come first, then the stalest,
+  // the id as the tie-break, so every active company is reached within ceil(companies / cap) runs. An unreadable
+  // history falls back to the id order and is logged.
+  const lastBrief = new Map<string, string>();
+  if (candidates.length > cap) {
+    try {
+      const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+      const briefs = await fetchAllPagedIn<{ id: string; company_id: string; created_at: string }>(
+        candidates,
+        (chunk, from, to) =>
+          admin.from("events").select("id, company_id, created_at").eq("kind", TEAM_BRIEF_EVENT_KIND).in("company_id", chunk).gte("created_at", since).order("id").range(from, to),
+        { label: "team-brief-pregen-last-brief" },
+      );
+      for (const b of briefs) {
+        const prev = lastBrief.get(b.company_id);
+        if (!prev || b.created_at > prev) lastBrief.set(b.company_id, b.created_at);
+      }
+    } catch (err) {
+      console.error(`[teamTrainingBrief] last-brief read failed, using id order: ${err instanceof Error ? err.message : "unknown"}`);
+    }
+  }
+  const companyIds = candidates
+    .sort((a, b) => {
+      const la = lastBrief.get(a) ?? "";
+      const lb = lastBrief.get(b) ?? "";
+      return la === lb ? (a < b ? -1 : a > b ? 1 : 0) : la < lb ? -1 : 1;
+    })
+    .slice(0, cap);
   let generated = 0;
+  let failed = 0;
   for (const companyId of companyIds) {
     try {
       const result = await generateTeamTrainingBrief(companyId, PERIOD_DAYS);
       if (result.ok) {
-        await storeTeamBrief(companyId, result, PERIOD_DAYS);
-        generated += 1;
+        if (await storeTeamBrief(companyId, result, PERIOD_DAYS)) generated += 1;
+        else failed += 1;
       }
     } catch (err) {
-      // Best-effort per company — one failure never stops the sweep — but said, not swallowed.
+      // Best-effort per company — one failure never stops the sweep — but said, not swallowed, and counted.
+      failed += 1;
       console.error(`[teamTrainingBrief] pregeneration failed company=${companyId}: ${err instanceof Error ? err.message : "unknown"}`);
     }
   }
   // `lookupFailed` is present only when it is true, so a healthy run's shape is unchanged
   // and a caller reading `result.lookupFailed` gets undefined rather than a false alarm.
-  return { companies: companyIds.length, generated, ...(lookupFailed ? { lookupFailed: true as const } : {}) };
+  return {
+    companies: companyIds.length,
+    generated,
+    failed,
+    bounded: candidates.length > cap,
+    ...(lookupFailed ? { lookupFailed: true as const } : {}),
+  };
 }

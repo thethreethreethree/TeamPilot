@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   process.env.CRON_SECRET = "s3cret";
   run.mockResolvedValue({ companies: 1, managersEmailed: 2, skippedNoActivity: 0, skippedNoEmail: 0, sendFailures: 0, emailConfigured: true });
-  runReps.mockResolvedValue({ repsEmailed: 5, skippedNoActivity: 0, skippedNoEmail: 0, sendFailures: 0, emailConfigured: true });
+  runReps.mockResolvedValue({ repsEmailed: 5, skippedNoActivity: 0, skippedNoEmail: 0, sendFailures: 0, emailReadFailures: 0, emailConfigured: true });
 });
 afterEach(() => {
   if (OLD === undefined) delete process.env.CRON_SECRET;
@@ -50,5 +50,19 @@ describe("GET weekly-digest-cron", () => {
     expect(runReps).toHaveBeenCalledOnce();
     const body = await res.json();
     expect(body).toMatchObject({ ok: true, managers: { skipped: "D10: manager alerts are in-app only" }, reps: { repsEmailed: 5 } });
+  });
+
+  it("an unconfigured mail provider fails the run — the D10 manager stub no longer hides it", async () => {
+    runReps.mockResolvedValueOnce({ repsEmailed: 0, skippedNoActivity: 0, skippedNoEmail: 0, sendFailures: 0, emailReadFailures: 0, emailConfigured: false });
+    const res = await GET(req("Bearer s3cret"));
+    expect(res.status).toBe(500);
+    expect((await res.json()).ok).toBe(false);
+  });
+
+  it("a failed send or a failed address lookup fails the run", async () => {
+    runReps.mockResolvedValueOnce({ repsEmailed: 4, skippedNoActivity: 0, skippedNoEmail: 0, sendFailures: 1, emailReadFailures: 0, emailConfigured: true });
+    expect((await GET(req("Bearer s3cret"))).status).toBe(500);
+    runReps.mockResolvedValueOnce({ repsEmailed: 4, skippedNoActivity: 0, skippedNoEmail: 0, sendFailures: 0, emailReadFailures: 1, emailConfigured: true });
+    expect((await GET(req("Bearer s3cret"))).status).toBe(500);
   });
 });

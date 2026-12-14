@@ -37,6 +37,9 @@ export async function GET(req: NextRequest) {
         { status: 500 }
       );
     }
+    // A company whose brief failed (the AI call threw, or the brief was not stored) fails the run, so a cron monitor
+    // sees it rather than a success with a lower count (review 2026-12-14).
+    if (result.failed > 0) return NextResponse.json({ ok: false, ...result }, { status: 500 });
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
     console.error("[coach/team-brief-cron] failed:", err);

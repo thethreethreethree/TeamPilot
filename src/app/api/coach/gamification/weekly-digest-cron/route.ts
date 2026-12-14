@@ -33,11 +33,17 @@ export async function GET(req: NextRequest) {
     // The reps' own progress email was not part of D10 and still runs.
     const managers = MANAGER_DIGEST_EMAIL ? await runWeeklyManagerDigest() : { skipped: "D10: manager alerts are in-app only", emailConfigured: true };
     const reps = await runWeeklyRepDigest();
-    if (!managers.emailConfigured) {
+    // Review 2026-12-14: under D10 the manager result is a stub that always says configured, so the check on it alone
+    // let an unconfigured provider send no rep email while the run answered 200 ok. Each result is judged on its own,
+    // and a run where any email was not sent answers 500 so the cron log shows it.
+    const configured = managers.emailConfigured && reps.emailConfigured;
+    if (!configured) {
       // eslint-disable-next-line no-console
       console.warn("[gamification/weekly-digest-cron] Postmark not configured (POSTMARK_SERVER_TOKEN / CARE_EMAIL_HOST_DOMAIN) — no email sent.");
     }
-    return NextResponse.json({ ok: true, managers, reps });
+    const managerFailures = "sendFailures" in managers ? managers.sendFailures : 0;
+    const ok = configured && reps.sendFailures === 0 && reps.emailReadFailures === 0 && managerFailures === 0;
+    return NextResponse.json({ ok, managers, reps }, { status: ok ? 200 : 500 });
   } catch (err) {
     console.error("[gamification/weekly-digest-cron] failed:", err);
     return NextResponse.json({ error: "Weekly digest run failed." }, { status: 500 });

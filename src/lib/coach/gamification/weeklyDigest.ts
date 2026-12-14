@@ -344,6 +344,8 @@ export interface RepDigestRunResult {
   skippedNoActivity: number;
   skippedNoEmail: number;
   sendFailures: number;
+  /** The rep's sign-in address could not be read (a failed auth lookup, not a rep with no email). */
+  emailReadFailures: number;
   emailConfigured: boolean;
 }
 
@@ -366,8 +368,11 @@ export async function runWeeklyRepDigest(deps?: {
     skippedNoActivity: 0,
     skippedNoEmail: 0,
     sendFailures: 0,
+    emailReadFailures: 0,
     emailConfigured: emailConfigured(),
   };
+  // No mail provider configured: nothing can be sent, so read nothing and say so (the cron answers 500 on it).
+  if (!result.emailConfigured) return result;
 
   // Paged by id, and a failed read throws to the cron's 500 (2026-12-10): this reads a week across EVERY company, so an
   // unpaged read stopped at 1000 rows (reps missing from the digest or under-counted), and a failed read sent nobody
@@ -434,7 +439,13 @@ export async function runWeeklyRepDigest(deps?: {
       result.skippedNoActivity += 1;
       continue;
     }
-    const { data: userRes } = await admin.auth.admin.getUserById(agentId);
+    const { data: userRes, error: userErr } = await admin.auth.admin.getUserById(agentId);
+    if (userErr) {
+      // A failed lookup is not a rep without an address (review 2026-12-14): counted apart, so it fails the run.
+      result.emailReadFailures += 1;
+      console.error(`[weeklyDigest] rep email lookup failed agent=${agentId}: ${userErr.message}`);
+      continue;
+    }
     const to = userRes?.user?.email;
     if (!to) {
       result.skippedNoEmail += 1;
