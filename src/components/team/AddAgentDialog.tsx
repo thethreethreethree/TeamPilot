@@ -87,7 +87,7 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
             <UserPlus className="w-4 h-4 text-brand" aria-hidden />
             <h2 className="text-sm font-semibold text-primary">Add agent</h2>
           </div>
-          <button type="button" onClick={onClose} className="text-muted hover:text-primary"><X className="w-4 h-4" aria-hidden /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-muted hover:text-primary"><X className="w-4 h-4" aria-hidden /></button>
         </div>
 
         {/* Mode toggle */}

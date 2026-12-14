@@ -77,7 +77,7 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
             <KeyRound className="w-4 h-4 text-brand" aria-hidden />
             <h2 className="text-sm font-semibold text-primary">Team passwords</h2>
           </div>
-          <button type="button" onClick={onClose} className="text-muted hover:text-primary"><X className="w-4 h-4" aria-hidden /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-muted hover:text-primary"><X className="w-4 h-4" aria-hidden /></button>
         </div>
         <p className="text-[11px] text-muted mb-4 leading-relaxed">
           A shared password you hand to a new team member. When you add them as a new user, this becomes their
