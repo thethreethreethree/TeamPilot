@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { contextsOf } from "@/lib/coach/sessionContext";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/coach/sales-session/team-analytics
@@ -170,10 +171,10 @@ export async function GET(req: Request) {
     return NextResponse.json({ degraded: true });
   }
 
-  // Anonymized trend — most-recent TREND_N completed sessions, oldest →
-  // newest, per-session count-head (same method as getCueRelianceSeries,
-  // §A21). Best-effort: a single failed count shows that bar as 0 rather
-  // than failing the whole view.
+  // Anonymized trend — most-recent TREND_N completed sessions, oldest → newest, each with its cue count. One paged read
+  // of those sessions' cue ids, counted here (2026-12-15): it was one count query per session, 50 in a row, and a count
+  // that failed drew that bar as 0 — a session with cues shown as needing none, pulling the average down. A failed
+  // read now answers degraded, the same as every other read on this view.
   const completed = windowSessions
     .filter((s) => s.status === "ended" || s.status === "reviewed")
     .slice(0, TREND_N)
@@ -182,22 +183,31 @@ export async function GET(req: Request) {
         new Date(a.started_at as string).getTime() -
         new Date(b.started_at as string).getTime()
     );
-  const series: Array<{
-    sessionId: string;
-    startedAt: string;
-    cueCount: number;
-  }> = [];
-  for (const s of completed) {
-    const cRes = await admin
-      .from("coaching_cues")
-      .select("id", { count: "exact", head: true })
-      .eq("session_id", s.id as string);
-    series.push({
-      sessionId: s.id as string,
-      startedAt: s.started_at as string,
-      cueCount: cRes.count ?? 0,
-    });
+  const trendIds = completed.map((s) => s.id as string);
+  const perSession = new Map<string, number>();
+  if (trendIds.length) {
+    const cueRows = await fetchAllPagedResult<{ id: string; session_id: string }>(
+      (from, to) =>
+        admin
+          .from("coaching_cues")
+          .select("id, session_id")
+          .eq("company_id", ctx.companyId)
+          .in("session_id", trendIds)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "team-analytics trend cues", maxRows: 200_000 },
+    );
+    if (cueRows.error) {
+      console.error(`[team-analytics] trend cues read failed company=${ctx.companyId}: ${cueRows.error.message}`);
+      return NextResponse.json({ degraded: true });
+    }
+    for (const c of cueRows.data ?? []) perSession.set(String(c.session_id), (perSession.get(String(c.session_id)) ?? 0) + 1);
   }
+  const series = completed.map((s) => ({
+    sessionId: s.id as string,
+    startedAt: s.started_at as string,
+    cueCount: perSession.get(s.id as string) ?? 0,
+  }));
   const avgCues =
     series.length > 0
       ? Math.round(

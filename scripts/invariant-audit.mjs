@@ -2459,8 +2459,6 @@ const SERVICE_ROLE_TENANT_ALLOWLIST = new Map([
     "`.in(\"subject\", subjects)` — subjects built from sessions read with .eq(\"company_id\", ctx.companyId)."],
   ["src/app/api/coach/sales-session/team-analytics/route.ts::events::kind",
     "`.in(\"actor\", agentIds)` — agentIds from profiles read with .eq(\"company_id\", ctx.companyId)."],
-  ["src/app/api/coach/sales-session/team-analytics/route.ts::coaching_cues::session_id",
-    "Session ids (windowIds / completed) from coaching_sessions read with .eq(\"company_id\", ctx.companyId)."],
   ["src/app/api/coach/sales-session/coach-assessment/route.ts::events::kind",
     "`.eq(\"actor\", a.id)` per agent — agents from profiles read with .eq(\"company_id\", ctx.companyId)."],
 
