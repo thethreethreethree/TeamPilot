@@ -379,7 +379,7 @@ export default function ScheduleImportPage() {
               )}
               <div>
                 <div className="text-[11px] text-muted mb-1">Dates (one per column, ISO YYYY-MM-DD, comma separated)</div>
-                <input value={dates} onChange={(e) => setDates(e.target.value)}
+                <input aria-label="Dates" value={dates} onChange={(e) => setDates(e.target.value)}
                   className="w-full rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary" />
               </div>
               <div className="space-y-2">
@@ -453,7 +453,7 @@ export default function ScheduleImportPage() {
               className="block w-full text-xs text-secondary file:mr-3 file:rounded-lg file:border-0 file:bg-surface file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary" />
             <div>
               <div className="text-[11px] text-muted mb-1">Target week (any day in it — the Monday is used)</div>
-              <input type="date" value={vaWeek} onChange={(e) => { setVaWeek(e.target.value); setVaPreview(null); }}
+              <input aria-label="Target week" type="date" value={vaWeek} onChange={(e) => { setVaWeek(e.target.value); setVaPreview(null); }}
                 className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary" />
             </div>
             <button type="button" onClick={vaRunPreview} disabled={!vaFile || !vaWeek || busy !== null}

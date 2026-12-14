@@ -286,7 +286,7 @@ export function MessageRow({
             /* Queue #8 inline editor. Replaces the body while the
                sender edits; Save calls onEdit (-> editMessage). */
             <div className="space-y-1.5">
-              <textarea
+              <textarea aria-label="Edit message"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {

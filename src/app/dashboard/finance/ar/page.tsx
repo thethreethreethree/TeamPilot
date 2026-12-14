@@ -284,12 +284,12 @@ export default function ArPage() {
         <section className="glass-card p-5">
           <h2 className="text-sm font-semibold text-primary mb-3">New invoice</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2 mb-3">
-            <select value={iCust} onChange={(e) => setICust(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+            <select aria-label="Customer" value={iCust} onChange={(e) => setICust(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
               <option value="">Customer…</option>
               {customers.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
             </select>
             <input value={iNum} onChange={(e) => setINum(e.target.value)} placeholder="Invoice #" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <input type="date" value={iDate} onChange={(e) => setIDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Invoice date" type="date" value={iDate} onChange={(e) => setIDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
           </div>
           <div className="space-y-2">
             <div className="hidden md:grid grid-cols-12 gap-2 text-[10px] uppercase tracking-wider text-muted px-1">
@@ -301,7 +301,7 @@ export default function ArPage() {
             </div>
             {iLines.map((l, i) => (
               <div key={i} className="grid grid-cols-12 gap-2 items-center">
-                <select value={l.revenueAccountId} onChange={(e) => setILine(i, { revenueAccountId: e.target.value })} className="col-span-12 md:col-span-4 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+                <select aria-label="Revenue account" value={l.revenueAccountId} onChange={(e) => setILine(i, { revenueAccountId: e.target.value })} className="col-span-12 md:col-span-4 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
                   <option value="">Revenue account…</option>
                   {revenueAccounts.map((a) => (<option key={a.id} value={a.id}>{a.code} {a.name}</option>))}
                 </select>
@@ -312,13 +312,13 @@ export default function ArPage() {
                 {(costCenters.length > 0 || projects.length > 0 || taxCodes.length > 0 || stock.length > 0) && (
                   <div className="col-span-12 flex flex-wrap gap-2 pl-1">
                     {costCenters.length > 0 && (
-                      <select value={l.costCenterId} onChange={(e) => setILine(i, { costCenterId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
+                      <select aria-label="Cost center" value={l.costCenterId} onChange={(e) => setILine(i, { costCenterId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
                         <option value="">Cost center…</option>
                         {costCenters.map((c) => (<option key={c.id} value={c.id}>{c.code} {c.name}</option>))}
                       </select>
                     )}
                     {projects.length > 0 && (
-                      <select value={l.projectId} onChange={(e) => setILine(i, { projectId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
+                      <select aria-label="Project" value={l.projectId} onChange={(e) => setILine(i, { projectId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
                         <option value="">Project…</option>
                         {projects.map((p) => (<option key={p.id} value={p.id}>{p.code} {p.name}</option>))}
                       </select>
@@ -329,7 +329,7 @@ export default function ArPage() {
                         revenue with no cost — a 100% gross margin that would balance perfectly. */}
                     {stock.length > 0 && (
                       <>
-                        <select value={l.itemId} onChange={(e) => setILine(i, { itemId: e.target.value, qty: e.target.value ? l.qty : "" })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
+                        <select aria-label="Stock item" value={l.itemId} onChange={(e) => setILine(i, { itemId: e.target.value, qty: e.target.value ? l.qty : "" })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
                           <option value="">Not stock…</option>
                           {stock.map((it) => (<option key={it.id} value={it.id}>{it.sku} ({it.qty_on_hand} left)</option>))}
                         </select>
@@ -340,7 +340,7 @@ export default function ArPage() {
                       </>
                     )}
                     {taxCodes.length > 0 && (
-                      <select value={l.taxCodeId} onChange={(e) => setILineTaxed(i, { taxCodeId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
+                      <select aria-label="Tax code" value={l.taxCodeId} onChange={(e) => setILineTaxed(i, { taxCodeId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
                         <option value="">Tax code…</option>
                         {taxCodes.map((t) => (<option key={t.id} value={t.id}>{t.code} ({t.rate_pct}%)</option>))}
                       </select>

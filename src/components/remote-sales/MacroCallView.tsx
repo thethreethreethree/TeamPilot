@@ -722,7 +722,7 @@ function Checklist({ sessionId, b, onChanged, own }: { sessionId: string; b: Bri
               aria-label={`Keep: ${it.text}`}
               className="accent-brand"
             />
-            <input
+            <input aria-label={`Edit: ${it.text}`}
               value={it.text}
               onChange={(e) => {
                 const text = e.currentTarget.value;

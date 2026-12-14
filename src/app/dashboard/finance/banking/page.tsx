@@ -275,7 +275,7 @@ export default function BankingPage() {
             <input value={nName} onChange={(e) => setNName(e.target.value)} placeholder="Account name" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <input value={nInst} onChange={(e) => setNInst(e.target.value)} placeholder="Institution" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <input value={nMask} onChange={(e) => setNMask(e.target.value)} placeholder="Last 4" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <select value={nGl} onChange={(e) => setNGl(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+            <select aria-label="Cash GL account" value={nGl} onChange={(e) => setNGl(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
               <option value="">Cash GL account…</option>
               {cashAccounts.map((a) => (<option key={a.id} value={a.id}>{a.code} {a.name}</option>))}
             </select>
@@ -345,7 +345,7 @@ export default function BankingPage() {
                           <div className="flex items-center justify-end gap-1.5">
                             {/* What was this FOR? The clerk chooses the account; the DB derives Dr/Cr from
                                 the line's sign. There is deliberately no way here to pick a direction. */}
-                            <select
+                            <select aria-label="What was this for?"
                               value={entryAcct[t.id] ?? ""}
                               onChange={(e) => setEntryAcct((m) => ({ ...m, [t.id]: e.target.value }))}
                               className="text-xs bg-surface-raised border border-default rounded-md px-1.5 py-1 max-w-[11rem]"

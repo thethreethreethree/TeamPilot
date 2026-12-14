@@ -684,7 +684,7 @@ Always hand off to a human for:
                       placeholder="teammate@company.com"
                       className="flex-1 bg-surface border border-default rounded-lg px-3 py-2 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-ember-400/50 focus:ring-1 focus:ring-ember-400/30 transition-colors"
                     />
-                    <select
+                    <select aria-label="Role"
                       value={row.role}
                       onChange={(e) =>
                         updateInviteRow(idx, { role: e.target.value })

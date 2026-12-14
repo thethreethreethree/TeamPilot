@@ -175,27 +175,27 @@ export default function ReportsPage() {
           </h2>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
             <span className="text-neutral-600">Show me</span>
-            <select value={measure} onChange={(e) => setMeasure(e.target.value)}
+            <select aria-label="Measure" value={measure} onChange={(e) => setMeasure(e.target.value)}
               className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm">
               {Object.entries(MEASURE_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
               ))}
             </select>
             <span className="text-neutral-600">by</span>
-            <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)}
+            <select aria-label="Group by" value={groupBy} onChange={(e) => setGroupBy(e.target.value)}
               className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm">
               {Object.entries(GROUP_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
               ))}
             </select>
             <span className="text-neutral-600">for</span>
-            <select value={period} onChange={(e) => setPeriod(e.target.value)}
+            <select aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value)}
               className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm">
               {Object.entries(PERIOD_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
               ))}
             </select>
-            <select value={accountType} onChange={(e) => setAccountType(e.target.value)}
+            <select aria-label="Account type" value={accountType} onChange={(e) => setAccountType(e.target.value)}
               className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm">
               <option value="">all accounts</option>
               {["asset", "liability", "equity", "revenue", "expense"].map((t) => (

@@ -122,13 +122,13 @@ export default function PosPage() {
         <section className="glass-card p-5">
           <h2 className="text-sm font-semibold text-primary mb-3">New purchase order</h2>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-            <select value={vendor} onChange={(e) => setVendor(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+            <select aria-label="Vendor" value={vendor} onChange={(e) => setVendor(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
               <option value="">Vendor…</option>
               {vendors.map((v) => (<option key={v.id} value={v.id}>{v.name}</option>))}
             </select>
             <input value={num} onChange={(e) => setNum(e.target.value)} placeholder="PO #" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <select value={account} onChange={(e) => setAccount(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+            <input aria-label="Order date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <select aria-label="Account" value={account} onChange={(e) => setAccount(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
               <option value="">Account…</option>
               {expenseAccounts.map((a) => (<option key={a.id} value={a.id}>{a.code} {a.name}</option>))}
             </select>

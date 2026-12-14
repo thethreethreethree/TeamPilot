@@ -178,15 +178,15 @@ export default function BudgetsPage() {
               </label>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4">
-              <select value={lAcct} onChange={(e) => setLAcct(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+              <select aria-label="Account" value={lAcct} onChange={(e) => setLAcct(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
                 <option value="">Account…</option>
                 {plAccounts.map((a) => (<option key={a.id} value={a.id}>{a.code} {a.name}</option>))}
               </select>
-              <select value={lCc} onChange={(e) => setLCc(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+              <select aria-label="Cost center" value={lCc} onChange={(e) => setLCc(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
                 <option value="">Company-wide</option>
                 {costCenters.map((c) => (<option key={c.id} value={c.id}>{c.code} {c.name}</option>))}
               </select>
-              <select value={lQ} onChange={(e) => setLQ(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+              <select aria-label="Quarter" value={lQ} onChange={(e) => setLQ(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
                 <option value="0">Whole year</option>
                 <option value="1">Q1</option><option value="2">Q2</option><option value="3">Q3</option><option value="4">Q4</option>
               </select>

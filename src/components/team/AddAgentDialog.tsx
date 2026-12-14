@@ -107,7 +107,7 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
               open it while signed in as {invite.email} and accept.
             </p>
             <div className="flex items-center gap-2">
-              <input readOnly value={invite.url} onFocus={(e) => e.currentTarget.select()}
+              <input aria-label="Invitation link" readOnly value={invite.url} onFocus={(e) => e.currentTarget.select()}
                 className="flex-1 rounded-lg bg-base border border-default px-3 py-2 text-[11px] text-primary" />
               <button type="button"
                 onClick={async () => {
@@ -172,7 +172,7 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
               ) : (
                 <div className="relative">
                   <KeyRound className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden />
-                  <select value={teamPasswordId} onChange={(e) => setTeamPasswordId(e.target.value)}
+                  <select aria-label="Team password" value={teamPasswordId} onChange={(e) => setTeamPasswordId(e.target.value)}
                     className="w-full appearance-none rounded-lg bg-base border border-default pl-8 pr-3 py-2 text-xs text-primary">
                     {passwords.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
                   </select>

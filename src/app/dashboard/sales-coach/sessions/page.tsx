@@ -583,6 +583,7 @@ export default function SalesCoachSessionsPage() {
             principle="An ended call with no review is time logged but growth left on the table."
           >
             <Select
+              label="Status"
               value={status}
               onChange={(v) => setStatus(v as typeof status)}
               options={[
@@ -603,6 +604,7 @@ export default function SalesCoachSessionsPage() {
             principle="Measure the change against the window it happened in, not against your whole past."
           >
             <Select
+              label="Time period"
               value={period}
               onChange={(v) => setPeriod(v as typeof period)}
               options={[
@@ -968,13 +970,17 @@ function Select({
   value,
   onChange,
   options,
+  label,
 }: {
+  /** The select's accessible name (review 2026-12-14): its first option alone named it for no one. */
+  label: string;
   value: string;
   onChange: (v: string) => void;
   options: [string, string][];
 }) {
   return (
     <select
+      aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       className="bg-surface border border-default rounded-xl px-2.5 py-2 text-xs text-secondary focus:outline-none focus:border-ember-400/50"

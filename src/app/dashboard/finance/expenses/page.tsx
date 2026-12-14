@@ -159,7 +159,7 @@ export default function ExpensesPage() {
             </div>
             {items.map((x, i) => (
               <div key={i} className="grid grid-cols-12 gap-2 items-center">
-                <select value={x.accountId} onChange={(e) => setItem(i, { accountId: e.target.value })} className="col-span-12 md:col-span-4 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+                <select aria-label="Expense account" value={x.accountId} onChange={(e) => setItem(i, { accountId: e.target.value })} className="col-span-12 md:col-span-4 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
                   <option value="">Expense account…</option>
                   {expenseAccounts.map((a) => (<option key={a.id} value={a.id}>{a.code} {a.name}</option>))}
                 </select>
@@ -170,18 +170,18 @@ export default function ExpensesPage() {
                 <button onClick={() => rmItem(i)} disabled={items.length === 1} title="Remove item" className="col-span-2 md:col-span-1 text-xs text-muted hover:text-red-400 disabled:opacity-30 py-1">✕</button>
                 {(costCenters.length > 0 || projects.length > 0 || problems.length > 0) && (
                   <div className="col-span-12 flex flex-wrap gap-2 pl-1">
-                    <select value={x.costCenterId} onChange={(e) => setItem(i, { costCenterId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
+                    <select aria-label="Cost center" value={x.costCenterId} onChange={(e) => setItem(i, { costCenterId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
                       <option value="">Cost center…</option>
                       {costCenters.map((c) => (<option key={c.id} value={c.id}>{c.code} {c.name}</option>))}
                     </select>
-                    <select value={x.projectId} onChange={(e) => setItem(i, { projectId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
+                    <select aria-label="Project" value={x.projectId} onChange={(e) => setItem(i, { projectId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
                       <option value="">Project…</option>
                       {projects.map((p) => (<option key={p.id} value={p.id}>{p.code} {p.name}</option>))}
                     </select>
                     {/* 0179 — which problem was this spent on? Optional. Untagged spend is REPORTED as
                         untagged, never spread across problems to make cost-per-outcome look precise. */}
                     {problems.length > 0 && (
-                      <select value={x.problemId} onChange={(e) => setItem(i, { problemId: e.target.value })} title="Which problem was this spent on?" className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
+                      <select aria-label="Problem" value={x.problemId} onChange={(e) => setItem(i, { problemId: e.target.value })} title="Which problem was this spent on?" className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
                         <option value="">Problem…</option>
                         {problems.map((p) => (<option key={p.id} value={p.id}>{p.title.slice(0, 48)}</option>))}
                       </select>

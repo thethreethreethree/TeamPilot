@@ -138,13 +138,13 @@ export default function CreditNotesPage() {
         <section className="glass-card p-5">
           <h2 className="text-sm font-semibold text-primary mb-3">New credit note</h2>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-            <select value={cCust} onChange={(e) => setCCust(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+            <select aria-label="Customer" value={cCust} onChange={(e) => setCCust(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
               <option value="">Customer…</option>
               {customers.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
-            <select value={cInv} onChange={(e) => setCInv(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+            <select aria-label="Invoice" value={cInv} onChange={(e) => setCInv(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
               <option value="">Invoice…</option>
               {creditableInvoices
                 .filter((i) => !cCust || i.customer_id === cCust)
@@ -153,7 +153,7 @@ export default function CreditNotesPage() {
                 ))}
             </select>
             <input value={cNum} onChange={(e) => setCNum(e.target.value)} placeholder="Credit #" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <input type="date" value={cDate} onChange={(e) => setCDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Credit note date" type="date" value={cDate} onChange={(e) => setCDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <input value={cAmount} onChange={(e) => setCAmount(e.target.value)} inputMode="decimal" placeholder="Amount" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <input value={cReason} onChange={(e) => setCReason(e.target.value)} placeholder="Reason (optional)" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
           </div>

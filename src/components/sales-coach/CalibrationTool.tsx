@@ -123,7 +123,7 @@ export function CalibrationTool() {
               {DIMS.map((d) => (
                 <div key={d.key} className="flex items-center gap-3 py-1">
                   <label className="flex-1 text-sm text-secondary">{d.label}</label>
-                  <input
+                  <input aria-label={d.label}
                     type="range" min={0} max={10} value={scores[d.key]}
                     onChange={(e) => setScores((s) => ({ ...s, [d.key]: Number(e.target.value) }))}
                     className="w-40 accent-ember-400"

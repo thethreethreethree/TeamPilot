@@ -201,7 +201,7 @@ export default function TaskRefinementPanel({
               how="Tighten it to something specific and recognizable. You're the one who commits — nothing saves until you say so."
               principle="Name the work the way the people doing it will recognize it."
             >
-            <input
+            <input aria-label="Task title"
               type="text"
               value={draft.title}
               onChange={(e) =>
@@ -226,7 +226,7 @@ export default function TaskRefinementPanel({
               how="Add the context the draft is missing. The engine guides; you decide what's true."
               principle="The machine drafts from what it saw; you complete it from what you know."
             >
-            <textarea
+            <textarea aria-label="Task description"
               value={draft.description}
               onChange={(e) =>
                 setDraft({ ...draft, description: e.target.value })
@@ -258,7 +258,7 @@ export default function TaskRefinementPanel({
                   <span className="mt-2 text-xs text-muted shrink-0 w-5 text-right">
                     {idx + 1}.
                   </span>
-                  <textarea
+                  <textarea aria-label={`Step ${idx + 1}`}
                     value={step}
                     onChange={(e) => {
                       const next = [...draft.steps];

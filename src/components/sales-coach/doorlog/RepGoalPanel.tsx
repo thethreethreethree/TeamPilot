@@ -94,7 +94,7 @@ export function RepGoalPanel() {
       </p>
 
       <div className="flex flex-col gap-2">
-        <select
+        <select aria-label="Rep"
           value={repId}
           onChange={(e) => onPick(e.target.value)}
           className="rounded-lg border border-default bg-surface px-3 py-2 text-sm text-primary"

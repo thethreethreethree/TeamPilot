@@ -137,9 +137,9 @@ export default function StatementsPage() {
           ))}
           {period === "custom" && (
             <span className="inline-flex items-center gap-1 text-xs text-muted">
-              <input type="date" value={cFrom} onChange={(e) => setCFrom(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
+              <input aria-label="From" type="date" value={cFrom} onChange={(e) => setCFrom(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
               <span>→</span>
-              <input type="date" value={cTo} onChange={(e) => setCTo(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
+              <input aria-label="To" type="date" value={cTo} onChange={(e) => setCTo(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
             </span>
           )}
         </div>

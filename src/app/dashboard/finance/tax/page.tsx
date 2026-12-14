@@ -117,9 +117,9 @@ export default function TaxPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 className="text-sm font-semibold text-primary">Tax liability — output − input, by jurisdiction</h2>
             <span className="inline-flex items-center gap-1 text-xs text-muted">
-              <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
+              <input aria-label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
               <span>→</span>
-              <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
+              <input aria-label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
             </span>
           </div>
           <p className="text-xs text-amber-500/90 mb-3">
@@ -178,7 +178,7 @@ export default function TaxPage() {
             <input value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Name (e.g. VAT 20%)" className="md:col-span-2 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <input value={cJur} onChange={(e) => setCJur(e.target.value)} placeholder="Jurisdiction" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <input value={cRate} onChange={(e) => setCRate(e.target.value)} inputMode="decimal" placeholder="Rate %" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <select value={cDir} onChange={(e) => setCDir(e.target.value as "output" | "input")} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+            <select aria-label="Direction" value={cDir} onChange={(e) => setCDir(e.target.value as "output" | "input")} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
               <option value="output">Sales (output)</option>
               <option value="input">Purchases (input)</option>
             </select>
@@ -191,7 +191,7 @@ export default function TaxPage() {
           <h2 className="text-sm font-semibold text-primary mb-1">Year-end close</h2>
           <p className="text-[11px] text-muted mb-3">Closing a year posts the standard closing entries (zero revenue/expense into Retained Earnings) and locks its periods. Reversible via Reopen. Controller/CFO only.</p>
           <div className="flex items-center gap-2">
-            <input value={closeYear} onChange={(e) => setCloseYear(e.target.value)} inputMode="numeric" className="w-24 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Year to close" value={closeYear} onChange={(e) => setCloseYear(e.target.value)} inputMode="numeric" className="w-24 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <button onClick={() => doClose("close")} disabled={busy} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-amber-500/15 text-amber-300 text-sm disabled:opacity-60"><Lock className="w-4 h-4" /> Close year</button>
             <button onClick={() => doClose("reopen")} disabled={busy} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-surface-raised text-secondary text-sm disabled:opacity-60">Reopen</button>
           </div>

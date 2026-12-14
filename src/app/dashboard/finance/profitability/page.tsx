@@ -119,7 +119,7 @@ export default function ProfitabilityPage() {
               <div className="flex gap-2">
                 <input value={pCode} onChange={(e) => setPCode(e.target.value)} placeholder="Code" className="w-20 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
                 <input value={pName} onChange={(e) => setPName(e.target.value)} placeholder="Name" className="flex-1 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-                <select value={pCust} onChange={(e) => setPCust(e.target.value)} className="w-28 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+                <select aria-label="Client" value={pCust} onChange={(e) => setPCust(e.target.value)} className="w-28 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
                   <option value="">Client…</option>
                   {customers.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
                 </select>

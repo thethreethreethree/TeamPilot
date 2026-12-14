@@ -315,14 +315,14 @@ export default function ApPage() {
         <section className="glass-card p-5">
           <h2 className="text-sm font-semibold text-primary mb-3">New bill</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2 mb-3">
-            <select value={bVendor} onChange={(e) => setBVendor(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+            <select aria-label="Vendor" value={bVendor} onChange={(e) => setBVendor(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
               <option value="">Vendor…</option>
               {vendors.map((v) => (
                 <option key={v.id} value={v.id}>{v.name}</option>
               ))}
             </select>
             <input value={bNumber} onChange={(e) => setBNumber(e.target.value)} placeholder="Bill #" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <input type="date" value={bDate} onChange={(e) => setBDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Bill date" type="date" value={bDate} onChange={(e) => setBDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
           </div>
           <div className="space-y-2">
             <div className="hidden md:grid grid-cols-12 gap-2 text-[10px] uppercase tracking-wider text-muted px-1">
@@ -334,7 +334,7 @@ export default function ApPage() {
             </div>
             {bLines.map((l, i) => (
               <div key={i} className="grid grid-cols-12 gap-2 items-center">
-                <select value={l.accountId} onChange={(e) => setBLine(i, { accountId: e.target.value })} className="col-span-12 md:col-span-4 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
+                <select aria-label="Account" value={l.accountId} onChange={(e) => setBLine(i, { accountId: e.target.value })} className="col-span-12 md:col-span-4 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
                   <option value="">Account…</option>
                   {expenseAccounts.map((a) => (
                     <option key={a.id} value={a.id}>{a.code} {a.name}</option>
@@ -347,13 +347,13 @@ export default function ApPage() {
                 {(costCenters.length > 0 || projects.length > 0 || taxCodes.length > 0 || problems.length > 0) && (
                   <div className="col-span-12 flex flex-wrap gap-2 pl-1">
                     {costCenters.length > 0 && (
-                      <select value={l.costCenterId} onChange={(e) => setBLine(i, { costCenterId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
+                      <select aria-label="Cost center" value={l.costCenterId} onChange={(e) => setBLine(i, { costCenterId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
                         <option value="">Cost center…</option>
                         {costCenters.map((c) => (<option key={c.id} value={c.id}>{c.code} {c.name}</option>))}
                       </select>
                     )}
                     {projects.length > 0 && (
-                      <select value={l.projectId} onChange={(e) => setBLine(i, { projectId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
+                      <select aria-label="Project" value={l.projectId} onChange={(e) => setBLine(i, { projectId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
                         <option value="">Project…</option>
                         {projects.map((p) => (<option key={p.id} value={p.id}>{p.code} {p.name}</option>))}
                       </select>
@@ -363,13 +363,13 @@ export default function ApPage() {
                         so, or the spend stays untagged and is REPORTED as untagged — never spread across
                         problems to make cost-per-outcome look precise. */}
                     {problems.length > 0 && (
-                      <select value={l.problemId} onChange={(e) => setBLine(i, { problemId: e.target.value })} title="Which problem was this spent on?" className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
+                      <select aria-label="Problem" value={l.problemId} onChange={(e) => setBLine(i, { problemId: e.target.value })} title="Which problem was this spent on?" className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
                         <option value="">Problem…</option>
                         {problems.map((p) => (<option key={p.id} value={p.id}>{p.title.slice(0, 48)}</option>))}
                       </select>
                     )}
                     {taxCodes.length > 0 && (
-                      <select value={l.taxCodeId} onChange={(e) => setBLineTaxed(i, { taxCodeId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
+                      <select aria-label="Tax code" value={l.taxCodeId} onChange={(e) => setBLineTaxed(i, { taxCodeId: e.target.value })} className="text-xs bg-surface rounded px-2 py-1 text-muted border border-default">
                         <option value="">Tax code…</option>
                         {taxCodes.map((t) => (<option key={t.id} value={t.id}>{t.code} ({t.rate_pct}%)</option>))}
                       </select>
@@ -512,7 +512,7 @@ function ScheduleButton({ defaultAmount, onSchedule, disabled }: { defaultAmount
   return (
     <span className="inline-flex items-center gap-1">
       <input value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="Amt" className="w-16 bg-surface rounded px-1.5 py-1 text-xs text-primary border border-default" />
-      <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="bg-surface rounded px-1.5 py-1 text-xs text-primary border border-default" />
+      <input aria-label="Payment date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="bg-surface rounded px-1.5 py-1 text-xs text-primary border border-default" />
       <button onClick={() => onSchedule(Number(amt), date)} disabled={disabled || !amt || !date} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded bg-surface-raised text-secondary border border-default disabled:opacity-60">
         <CalendarClock className="w-3 h-3" /> Schedule
       </button>

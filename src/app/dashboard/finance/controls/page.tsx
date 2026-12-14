@@ -499,7 +499,7 @@ export default function FinanceControlsPage() {
                       <span className="font-mono text-xs text-neutral-500">{a.code}</span> {a.name}
                     </td>
                     <td className="px-3 py-2">
-                      <select
+                      <select aria-label="Cost type"
                         value={a.cost_type}
                         onChange={async (e) => {
                           const res = await fetch("/api/finance/accounts", {

@@ -318,7 +318,7 @@ export function TaskStepChecklist({
                       />
                     )}
                   </button>
-                  <textarea
+                  <textarea aria-label="Step text"
                     value={step.body}
                     onChange={(e) =>
                       void onEditBody(step, e.target.value)
