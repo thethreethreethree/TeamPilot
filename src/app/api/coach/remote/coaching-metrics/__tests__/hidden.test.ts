@@ -8,7 +8,7 @@ const hide = vi.hoisted(() => ({ ids: new Set<string>(), fail: false }));
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "mgr1", companyId: "co1" })) }));
-vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async (_r: unknown, ids: string[]) => ids) }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async (_r: unknown, ids: string[]) => ids), treeFilterRepsChecked: vi.fn(async (_r: unknown, ids: string[]) => ids) }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({
   hiddenInCompanyFrom: vi.fn(async () => {
     if (hide.fail) throw new Error("boom");
@@ -40,6 +40,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 import { GET } from "../route";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 beforeEach(() => {
   hide.ids = new Set();
   hide.fail = false;
@@ -58,6 +59,10 @@ describe("coaching metrics leave out hidden calls (0337)", () => {
   });
   it("a failed hide check is a 500, not numbers that might include a hidden call", async () => {
     hide.fail = true;
+    expect((await GET(new Request("http://t/x") as never)).status).toBe(500);
+  });
+  it("a failed tree check is a 500, not a team with no calls (review 2026-12-14)", async () => {
+    vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce(null);
     expect((await GET(new Request("http://t/x") as never)).status).toBe(500);
   });
 });

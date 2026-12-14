@@ -20,7 +20,7 @@ vi.mock("@/lib/coach/pitchScore/scoreVisibility", async (orig) => ({
 vi.mock("@/lib/api/treeAccess", () => ({
   // RSS Phase 0 step 8: pass-through here (not on the tree); the tree refusal has its own cases.
   treeAllowsRep: vi.fn(async () => true),
-  treeFilterReps: vi.fn(async (_req: unknown, ids: readonly string[]) => [...ids]),
+  treeFilterReps: vi.fn(async (_req: unknown, ids: readonly string[]) => [...ids]), treeFilterRepsChecked: vi.fn(async (_req: unknown, ids: readonly string[]) => [...ids]),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/coach/remote/teamScope", () => ({ teamFromRequest: vi.fn() }));
@@ -43,6 +43,7 @@ import { readDisputes } from "@/lib/coach/pitchScore/readDisputes";
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { GET, POST, AnswerSchema } from "../route";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 
 const asMock = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 const PITCH_ID = "11111111-1111-4111-8111-111111111111";
@@ -308,5 +309,10 @@ describe("GET — one manager's team (?team=, 2026-12-06)", () => {
     asMock(teamFromRequest).mockResolvedValue({ ok: false, status: 404, error: "Team not found." });
     expect((await GET(getReq("team=x"))).status).toBe(404);
     expect(readDisputes).not.toHaveBeenCalled();
+  });
+  it("a failed tree check is a 500, not an empty queue (review 2026-12-14)", async () => {
+    asMock(readDisputes).mockResolvedValue([{ id: "d1", pitchId: "p-door", repId: "rep1", note: "wrong", open: true }]);
+    asMock(treeFilterRepsChecked).mockResolvedValueOnce(null);
+    expect((await GET(getReq())).status).toBe(500);
   });
 });

@@ -8,7 +8,7 @@ import { getLatestTeamBrief } from "@/lib/coach/v5/teamTrainingBrief";
 import { readTeamAssessment } from "@/lib/coach/assessment/readTeamAssessment";
 import type { BriefTheme } from "@/lib/coach/assessment/teamAssessment";
 import { readReviewFlags } from "@/lib/coach/assessment/reviewFlags";
-import { treeFilterReps } from "@/lib/api/treeAccess";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { periodStartLocal } from "@/lib/coach/doorlog/period";
 
 /**
@@ -74,7 +74,10 @@ export async function GET(req: NextRequest) {
 
   // Reporting tree (RSS Phase 0 step 8): the roster is read with the service role, so only the people this
   // manager may see are kept. Not on the tree yet → everyone, as today.
-  const visibleIds = new Set(await treeFilterReps(req, (profiles ?? []).map((p) => String(p.id))));
+  // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 500 instead of an empty view.
+  const treeIds = await treeFilterRepsChecked(req, (profiles ?? []).map((p) => String(p.id)));
+  if (treeIds === null) return NextResponse.json({ error: "Couldn't check which reps are on your team. Try again." }, { status: 500 });
+  const visibleIds = new Set(treeIds);
   const nameByRep = new Map<string, string>();
   for (const p of profiles ?? []) {
     if (p.full_name && visibleIds.has(String(p.id))) nameByRep.set(String(p.id), String(p.full_name));

@@ -6,7 +6,7 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "mgr1", companyId: "co1" })) }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "mgr1", companyId: "co1" })) }));
 vi.mock("@/lib/api/treeAccess", () => ({
-  treeFilterReps: vi.fn(async (_r: unknown, ids: string[]) => ids),
+  treeFilterReps: vi.fn(async (_r: unknown, ids: string[]) => ids), treeFilterRepsChecked: vi.fn(async (_r: unknown, ids: string[]) => ids),
   treeAllowsRepChecked: vi.fn(async () => true),
 }));
 vi.mock("@/lib/coach/remote/teamScope", () => ({ teamFromRequest: vi.fn() }));
@@ -32,6 +32,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { NextRequest } from "next/server";
 import { GET } from "../route";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 
 const get = (qs: string) => GET(new NextRequest(`http://x/api/coach/remote/assignments?${qs}`));
 const row = (id: string, rep: string) => ({ id, scenario_id: "s1", rep_id: rep, assigned_by: "mgr1", due_at: "2026-12-01T00:00:00Z", created_at: "2026-11-20T00:00:00Z" });
@@ -72,5 +73,10 @@ describe("assignments — the detail reads (2026-12-10)", () => {
     st.rows = Array.from({ length: 450 }, (_, i) => row(`a${i}`, "repA"));
     expect((await get("team=1")).status).toBe(200);
     expect(Math.max(...st.inSizes.map(([, n]) => n))).toBeLessThanOrEqual(100);
+  });
+  it("a failed tree check is a 500, not a team with no assignments (review 2026-12-14)", async () => {
+    vi.mocked(teamFromRequest).mockResolvedValue({ ok: true, members: null });
+    vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce(null);
+    expect((await get("team=1")).status).toBe(500);
   });
 });

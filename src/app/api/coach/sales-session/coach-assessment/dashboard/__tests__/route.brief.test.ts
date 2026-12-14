@@ -9,7 +9,7 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({}) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
-vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async (_r: unknown, ids: string[]) => ids) }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async (_r: unknown, ids: string[]) => ids), treeFilterRepsChecked: vi.fn(async (_r: unknown, ids: string[]) => ids) }));
 vi.mock("@/lib/coach/v5/teamTrainingBrief", () => ({ getLatestTeamBrief: st.brief }));
 vi.mock("@/lib/coach/assessment/readTeamAssessment", () => ({ readTeamAssessment: vi.fn(async () => ({ period: { from: null, to: "x" }, reps: [], priorities: [] })) }));
 vi.mock("@/lib/coach/assessment/reviewFlags", () => ({ readReviewFlags: vi.fn(async () => ({ flags: [], total: 0 })) }));
@@ -19,6 +19,7 @@ vi.mock("@/lib/supabase/admin", () => {
 });
 
 import { GET } from "../route";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 
 const call = () =>
   GET({ nextUrl: new URL("https://x/api?period=week"), headers: { get: () => null } } as unknown as Parameters<typeof GET>[0]);
@@ -41,5 +42,10 @@ describe("coach-assessment dashboard — the brief", () => {
     st.brief.mockResolvedValue(null);
     const d = await (await call()).json();
     expect(d.briefFailed).toBe(false);
+  });
+  it("a failed tree check is a 500, not a board with no reps (review 2026-12-14)", async () => {
+    st.brief.mockResolvedValue(null);
+    vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce(null);
+    expect((await call()).status).toBe(500);
   });
 });

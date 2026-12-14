@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "mgr1", companyId: "co1" })) }));
-vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async (_r: unknown, ids: string[]) => ids.filter((i) => i !== "outside")) }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async (_r: unknown, ids: string[]) => ids.filter((i) => i !== "outside")), treeFilterRepsChecked: vi.fn(async (_r: unknown, ids: string[]) => ids.filter((i) => i !== "outside")) }));
 vi.mock("@/lib/coach/remote/feedback", async (orig) => ({
   ...(await orig<typeof import("@/lib/coach/remote/feedback")>()),
   loadCoachingEvents: vi.fn(async () => [
@@ -63,6 +63,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { GET } from "../route";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 
 const mock = <T,>(f: T) => f as unknown as ReturnType<typeof vi.fn>;
 beforeEach(() => {
@@ -135,5 +136,9 @@ describe("GET coaching-inbox — the per-call reads (2026-12-10)", () => {
     } finally {
       DATA.feedback_requests = saved;
     }
+  });
+  it("a failed tree check is a 500, not an empty inbox (review 2026-12-14)", async () => {
+    vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce(null);
+    expect((await GET(new Request("http://t/x") as never)).status).toBe(500);
   });
 });

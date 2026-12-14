@@ -8,7 +8,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeFilterReps, treeAllowsRepChecked } from "@/lib/api/treeAccess";
+import { treeFilterRepsChecked, treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { FEEDBACK_POLICY, LISTENED_THRESHOLD } from "@/lib/coach/remote/decisions";
 import { alertsFor, baselineFrom, MIN_BASELINE, type AlertKind, type Stats } from "@/lib/coach/remote/interactionAlerts";
 import { counted, loadCoachingEvents, coachingByRep, lastListenedByRep, responseHoursByManager, feedbackTotals } from "@/lib/coach/remote/feedback";
@@ -85,7 +85,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't load coaching metrics." }, { status: 500 });
   }
   const all = sessions ?? [];
-  const allowed = new Set(await treeFilterReps(req, [...new Set(all.map((s) => String(s.agent_id)))]));
+  // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 500 instead of an empty view.
+  const allowedIds = await treeFilterRepsChecked(req, [...new Set(all.map((s) => String(s.agent_id)))]);
+  if (allowedIds === null) return NextResponse.json({ error: "Couldn't check which reps are on your team. Try again." }, { status: 500 });
+  const allowed = new Set(allowedIds);
   // 0337: calls a company phrase hid from this manager are left out — of the counts as well as the uncoached lists,
   // so no number points at a call they can't open. The database's verdict; a failed check is a 500.
   let hidden: Set<string>;

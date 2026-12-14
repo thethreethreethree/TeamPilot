@@ -5,7 +5,7 @@ import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeFilterReps, treeAllowsRepChecked } from "@/lib/api/treeAccess";
+import { treeFilterRepsChecked, treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { isRequestOpen, listenedSeconds, loadCoachingEvents } from "@/lib/coach/remote/feedback";
 
 /**
@@ -56,7 +56,10 @@ export async function GET(req: NextRequest) {
   }
   type Row = { id: string; session_id: string; requester_id: string; recipient_id: string | null; message: string | null; created_at: string };
   const all = (reqRows ?? []) as Row[];
-  const visible = new Set(await treeFilterReps(req, [...new Set(all.map((r) => String(r.requester_id)))]));
+  // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 500 instead of an empty view.
+  const visibleIds = await treeFilterRepsChecked(req, [...new Set(all.map((r) => String(r.requester_id)))]);
+  if (visibleIds === null) return NextResponse.json({ error: "Couldn't check which reps are on your team. Try again." }, { status: 500 });
+  const visible = new Set(visibleIds);
   const inTree = all.filter((r) => visible.has(String(r.requester_id)) && inTeam(String(r.requester_id)) && String(r.requester_id) !== mgr.userId);
   // 0337: a call a company phrase hid from this manager leaves the inbox — its label and link would name a call the
   // database refuses them. The verdict is the database's (hiddenFrom → rss_call_hidden_for); a failed check is a 500.

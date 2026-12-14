@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeAllowsRepChecked, treeFilterReps } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked, treeFilterReps, treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { assignmentStatus, currentDue, type Attempt } from "@/lib/coach/remote/training";
 
@@ -55,7 +55,10 @@ export async function GET(req: NextRequest) {
   }
   let rows = (data ?? []) as A[];
   if (team) {
-    const allowed = new Set(await treeFilterReps(req, [...new Set(rows.map((r) => String(r.rep_id)))]));
+    // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 500 instead of an empty view.
+    const allowedIds = await treeFilterRepsChecked(req, [...new Set(rows.map((r) => String(r.rep_id)))]);
+    if (allowedIds === null) return NextResponse.json({ error: "Couldn't check which reps are on your team. Try again." }, { status: 500 });
+    const allowed = new Set(allowedIds);
     rows = rows.filter((r) => allowed.has(String(r.rep_id)) && (!scope.members || scope.members.has(String(r.rep_id))));
   }
   const truncated = rows.length > SHOWN;

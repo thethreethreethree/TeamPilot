@@ -9,7 +9,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeFilterReps } from "@/lib/api/treeAccess";
+import { treeFilterReps, treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { normalisePhrases, stageAllows, TrackerError, trackerAppliesTo } from "@/lib/coach/remote/trackers";
 import { stagesAtCalls } from "@/lib/coach/remote/trackerContext";
 import { scanSessionTrackers } from "@/lib/coach/remote/trackerScan";
@@ -138,7 +138,10 @@ export async function POST(req: NextRequest) {
     }
     const rows = (sessions ?? []) as Array<{ id: string; agent_id: string }>;
     // Reporting tree (RSS Phase 0 step 8): only calls of reps this manager may see.
-    const visible = new Set(await treeFilterReps(req, [...new Set(rows.map((r) => String(r.agent_id)))]));
+    // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 500 instead of an empty view.
+    const visibleIds = await treeFilterRepsChecked(req, [...new Set(rows.map((r) => String(r.agent_id)))]);
+    if (visibleIds === null) return NextResponse.json({ error: "Couldn't check which reps are on your team. Try again." }, { status: 500 });
+    const visible = new Set(visibleIds);
     let scanned = 0;
     let hits = 0;
     for (const r of rows) {

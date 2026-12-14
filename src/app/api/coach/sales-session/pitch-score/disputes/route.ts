@@ -8,7 +8,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readDisputes } from "@/lib/coach/pitchScore/readDisputes";
-import { treeAllowsRep, treeAllowsRepChecked, treeFilterReps } from "@/lib/api/treeAccess";
+import { treeAllowsRep, treeAllowsRepChecked, treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 
@@ -70,7 +70,10 @@ export async function GET(req: NextRequest) {
 
   // Reporting tree (RSS Phase 0 step 8): service-role route, so it asks the RLS question explicitly.
   // readDisputes reads the company with the service role; only the reps this manager may see are kept.
-  const visible = new Set(await treeFilterReps(req, [...new Set(disputes.map((d) => d.repId))]));
+  // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 500 instead of an empty view.
+  const visibleIds = await treeFilterRepsChecked(req, [...new Set(disputes.map((d) => d.repId))]);
+  if (visibleIds === null) return NextResponse.json({ error: "Couldn't check which reps are on your team. Try again." }, { status: 500 });
+  const visible = new Set(visibleIds);
   // 0337: disputes on a call a company phrase hid from this manager leave the queue (the database's verdict).
   let hidden: Set<string>;
   try {

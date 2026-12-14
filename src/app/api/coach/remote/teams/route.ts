@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeFilterReps } from "@/lib/api/treeAccess";
+import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { companyPeople, teamsIn } from "@/lib/coach/remote/teamScope";
 
 /**
@@ -19,7 +19,10 @@ export async function GET(req: NextRequest) {
   try {
     const people = await companyPeople(admin, mgr.companyId);
     const teams = teamsIn(people);
-    const visible = new Set(await treeFilterReps(req, teams.map((t) => t.id).filter((id) => id !== mgr.userId)));
+    // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 500 instead of an empty view.
+    const visibleIds = await treeFilterRepsChecked(req, teams.map((t) => t.id).filter((id) => id !== mgr.userId));
+    if (visibleIds === null) throw new Error("reporting tree check failed");
+    const visible = new Set(visibleIds);
     const shown = teams.filter((t) => t.id === mgr.userId || visible.has(t.id));
     const { data: profs, error } = shown.length
       ? await admin.from("profiles").select("id, full_name").eq("company_id", mgr.companyId).in("id", shown.map((t) => t.id))

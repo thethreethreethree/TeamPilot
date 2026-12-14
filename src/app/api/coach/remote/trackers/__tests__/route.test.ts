@@ -10,7 +10,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn() }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn() }));
-vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async (_r: unknown, ids: string[]) => ids) }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeFilterReps: vi.fn(async (_r: unknown, ids: string[]) => ids), treeFilterRepsChecked: vi.fn(async (_r: unknown, ids: string[]) => ids) }));
 vi.mock("@/lib/coach/remote/trackerScan", () => ({ scanSessionTrackers: vi.fn(async () => 2) }));
 vi.mock("@/lib/coach/remote/smartTrackerScan", () => ({ scanSmartTrackers: vi.fn(async () => 1) }));
 // after() runs once the response is sent; outside Next's request scope the test collects and runs it by hand.
@@ -65,7 +65,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeFilterReps } from "@/lib/api/treeAccess";
+import { treeFilterReps, treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { scanSessionTrackers } from "@/lib/coach/remote/trackerScan";
 import { scanSmartTrackers } from "@/lib/coach/remote/smartTrackerScan";
 import { GET, POST, PATCH } from "../route";
@@ -145,10 +145,19 @@ describe("POST /api/coach/remote/trackers", () => {
 
   it("scan only scans calls of reps the tree lets this manager see", async () => {
     db.sessions = [{ id: "s1", agent_id: "r1" }, { id: "s2", agent_id: "r-outside" }];
-    mock(treeFilterReps).mockResolvedValueOnce(["r1"]);
+    mock(treeFilterRepsChecked).mockResolvedValueOnce(["r1"]);
     const res = await POST(req({ action: "scan" }));
     expect(await res.json()).toEqual({ scanned: 1, hits: 2 });
     expect(mock(scanSessionTrackers).mock.calls.map((c) => c[0])).toEqual(["s1"]);
+  });
+
+  it("a failed tree check is a 500, not a scan of no calls (review 2026-12-14)", async () => {
+    db.sessions = [{ id: "s1", agent_id: "r1" }];
+    mock(treeFilterRepsChecked).mockResolvedValueOnce(null);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await POST(req({ action: "scan" }));
+    expect(res.status).toBe(500);
+    expect(scanSessionTrackers).not.toHaveBeenCalled();
   });
 });
 
