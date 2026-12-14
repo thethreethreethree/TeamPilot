@@ -168,4 +168,19 @@ describe("POST /api/team/add-member", () => {
     expect(createUser).toHaveBeenCalledWith(expect.objectContaining({ email: "new@x.com", password: "Team@2026", email_confirm: true }));
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ id: "u10", company_id: "c1", must_change_password: true }));
   });
+  it("new mode: a team password READ failure is a 500, not 'pick a valid team password' (review 2026-12-14)", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue(admin);
+    findByEmail.mockResolvedValue(null);
+    tpSingle.mockResolvedValue({ data: null, error: { code: "08006", message: "connection failure" } });
+    const res = await POST(req({ mode: "new", email: "new@x.com", teamPasswordId: "11111111-1111-4111-8111-111111111111" }));
+    expect(res.status).toBe(500);
+    expect(createUser).not.toHaveBeenCalled();
+  });
+  it("new mode: no such live team password (PGRST116) is still a 400", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue(admin);
+    findByEmail.mockResolvedValue(null);
+    tpSingle.mockResolvedValue({ data: null, error: { code: "PGRST116", message: "no rows" } });
+    const res = await POST(req({ mode: "new", email: "new@x.com", teamPasswordId: "11111111-1111-4111-8111-111111111111" }));
+    expect(res.status).toBe(400);
+  });
 });

@@ -165,7 +165,13 @@ export async function POST(req: NextRequest) {
     .eq("company_id", ctx.companyId)
     .is("revoked_at", null)
     .single();
-  if (tpErr || !tp?.secret) {
+  // A failed read is not an invalid pick (review 2026-12-14): it told the admin to choose another password. PGRST116
+  // is .single()'s "no row" — the one error that does mean the pick isn't a live password of this company.
+  if (tpErr && tpErr.code !== "PGRST116") {
+    console.error(`[team/add-member] team password read failed company=${ctx.companyId}: ${tpErr.message}`);
+    return NextResponse.json({ error: "Couldn't check that team password. Try again." }, { status: 500 });
+  }
+  if (!tp?.secret) {
     return NextResponse.json({ error: "Pick a valid team password before adding a new user." }, { status: 400 });
   }
 
