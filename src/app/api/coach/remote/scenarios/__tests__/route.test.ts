@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({}) }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => st.mgr) }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(async () => st.session) }));
-vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRep: vi.fn(async () => st.treeAllows) }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRepChecked: vi.fn(async () => st.treeAllows) }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: () => ({
@@ -60,6 +60,9 @@ describe("practice scenarios", () => {
   it("from a call outside the manager's tree → 404, nothing saved", async () => {
     st.treeAllows = false;
     expect((await post({ ...SCN, sourceSessionId: "s1" })).status).toBe(404);
+    expect(st.inserts).toEqual([]);
+    (st as { treeAllows: boolean | null }).treeAllows = null; // a failed check: 503, not "isn't available" (review 2026-12-14)
+    expect((await post({ ...SCN, sourceSessionId: "s1" })).status).toBe(503);
     expect(st.inserts).toEqual([]);
   });
 

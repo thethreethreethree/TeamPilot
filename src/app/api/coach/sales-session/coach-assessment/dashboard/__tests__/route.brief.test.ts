@@ -43,9 +43,9 @@ describe("coach-assessment dashboard — the brief", () => {
     const d = await (await call()).json();
     expect(d.briefFailed).toBe(false);
   });
-  it("a failed tree check is a 500, not a board with no reps (review 2026-12-14)", async () => {
+  it("a failed tree check is a 503, not a board with no reps (review 2026-12-14)", async () => {
     st.brief.mockResolvedValue(null);
     vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce(null);
-    expect((await call()).status).toBe(500);
+    expect((await call()).status).toBe(503);
   });
 });

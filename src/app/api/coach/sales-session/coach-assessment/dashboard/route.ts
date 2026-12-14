@@ -74,9 +74,9 @@ export async function GET(req: NextRequest) {
 
   // Reporting tree (RSS Phase 0 step 8): the roster is read with the service role, so only the people this
   // manager may see are kept. Not on the tree yet → everyone, as today.
-  // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 500 instead of an empty view.
+  // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 503 to retry instead of an empty view.
   const treeIds = await treeFilterRepsChecked(req, (profiles ?? []).map((p) => String(p.id)));
-  if (treeIds === null) return NextResponse.json({ error: "Couldn't check which reps are on your team. Try again." }, { status: 500 });
+  if (treeIds === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
   const visibleIds = new Set(treeIds);
   const nameByRep = new Map<string, string>();
   for (const p of profiles ?? []) {

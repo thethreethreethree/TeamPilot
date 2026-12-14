@@ -14,7 +14,7 @@ import {
   type DimScores,
   type JudgedDimension,
 } from "@/lib/coach/gamification/calibration";
-import { treeAllowsRep, treeFilterRepsChecked } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked, treeFilterRepsChecked } from "@/lib/api/treeAccess";
 
 /**
  * Gamification Phase 6 — the calibration tool (manager-only).
@@ -214,7 +214,10 @@ export async function POST(req: NextRequest) {
     .maybeSingle();
   // A failed read is not a missing row (review 2026-12-14): it answered Not found.
   if (sessErr) throw new Error(`[coach/gamification/calibration] read failed: ${sessErr.message}`);
-  if (!sess || !(await treeAllowsRep(req, String(sess.agent_id)))) {
+  // A failed tree check is not "not on your team" (review 2026-12-14): the checked form, and a 503 to retry.
+  const inTree = sess ? await treeAllowsRepChecked(req, String(sess.agent_id)) : false;
+  if (inTree === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
+  if (!sess || !inTree) {
     return NextResponse.json({ error: "Session not found." }, { status: 404 });
   }
   // 0337: scoring a call a company phrase hid from this manager would reveal its model scores — 404, as for a

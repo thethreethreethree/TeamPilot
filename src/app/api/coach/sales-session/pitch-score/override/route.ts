@@ -9,7 +9,7 @@ import { readPitchScore, PitchScoreReadError } from "@/lib/coach/pitchScore/read
 import { applyOverride } from "@/lib/coach/pitchScore/applyOverride";
 import { notifyPitchCorrected } from "@/lib/coach/pitchScore/notifyCorrection";
 import { rubricByVersion } from "@/lib/coach/pitchScore/rubricRegistry";
-import { treeAllowsRep } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 
@@ -96,7 +96,10 @@ export async function POST(req: NextRequest) {
   }
   // Reporting tree (RSS Phase 0 step 8): this route acts with the service role, so it asks the same question RLS
   // asks — through the caller's client — before touching a rep's data. Not on the tree yet → allowed, as today.
-  if (!(await treeAllowsRep(req, String(row.rep_id)))) {
+  // A failed tree check is not "not on your team" (review 2026-12-14): the checked form, and a 503 to retry.
+  const inTree = await treeAllowsRepChecked(req, String(row.rep_id));
+  if (inTree === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
+  if (!inTree) {
     return NextResponse.json({ error: "Pitch not found." }, { status: 404 });
   }
   // 0401 (Gong F15.12): a score this manager may not see (its scorecard set to admins only) can't be corrected by them.

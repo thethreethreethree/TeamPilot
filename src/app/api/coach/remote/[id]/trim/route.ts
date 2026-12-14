@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeAllowsRep } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
@@ -84,7 +84,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const session = await getSession(id, callerScopedDb(req) ?? (await createClient()));
   if (!session || session.companyId !== mgr.companyId) return NextResponse.json({ error: "Session not found or not accessible." }, { status: 404 });
   if (session.agentId === mgr.userId) return NextResponse.json({ error: "You can't trim your own call. Ask your manager." }, { status: 403 });
-  if (!(await treeAllowsRep(req, session.agentId))) return NextResponse.json({ error: "Session not found or not accessible." }, { status: 404 });
+  // A failed tree check is not "not on your team" (review 2026-12-14): the checked form, and a 503 to retry.
+  const inTree = await treeAllowsRepChecked(req, session.agentId);
+  if (inTree === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
+  if (!inTree) return NextResponse.json({ error: "Session not found or not accessible." }, { status: 404 });
 
   const admin = createAdminClient();
   let audited: { action: "recording.trim" | "recording.trim_restore"; meta: Record<string, unknown> };

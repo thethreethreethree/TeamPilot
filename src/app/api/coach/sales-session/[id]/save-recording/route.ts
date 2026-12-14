@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
-import { treeAllowsRep } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 
 /**
@@ -86,7 +86,10 @@ export async function POST(
   if (session.agent_id !== auth.user.id) {
     let reachable = false;
     try {
-      reachable = (await treeAllowsRep(req, String(session.agent_id))) && !(await hiddenFrom(admin, [id], auth.user.id)).has(id);
+      // The checked tree form (review 2026-12-14): a failed check lands in the catch below, never in "not found".
+      const inTree = await treeAllowsRepChecked(req, String(session.agent_id));
+      if (inTree === null) throw new Error("reporting tree check failed");
+      reachable = inTree && !(await hiddenFrom(admin, [id], auth.user.id)).has(id);
     } catch (err) {
       console.error("[save-recording] access check failed:", err);
       return NextResponse.json({ error: "Couldn't check access to this call. Nothing was changed." }, { status: 500 });

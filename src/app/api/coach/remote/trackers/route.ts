@@ -138,9 +138,9 @@ export async function POST(req: NextRequest) {
     }
     const rows = (sessions ?? []) as Array<{ id: string; agent_id: string }>;
     // Reporting tree (RSS Phase 0 step 8): only calls of reps this manager may see.
-    // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 500 instead of an empty view.
+    // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 503 to retry instead of an empty view.
     const visibleIds = await treeFilterRepsChecked(req, [...new Set(rows.map((r) => String(r.agent_id)))]);
-    if (visibleIds === null) return NextResponse.json({ error: "Couldn't check which reps are on your team. Try again." }, { status: 500 });
+    if (visibleIds === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
     const visible = new Set(visibleIds);
     let scanned = 0;
     let hits = 0;

@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 vi.mock("@/lib/api/treeAccess", () => ({
   // RSS Phase 0 step 8: pass-through here (not on the tree); the tree refusal has its own cases.
-  treeAllowsRep: vi.fn(async () => true),
+  treeAllowsRepChecked: vi.fn(async () => true),
   treeFilterReps: vi.fn(async (_req: unknown, ids: readonly string[]) => [...ids]),
   treeFilterRepsChecked: vi.fn(async (_req: unknown, ids: readonly string[]) => [...ids]),
 }));
@@ -239,8 +239,8 @@ describe("reporting tree", () => {
   });
 
   it("submitting a score for such a session is a 404, and nothing is written", async () => {
-    const { treeAllowsRep } = await import("@/lib/api/treeAccess");
-    (treeAllowsRep as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false);
+    const { treeAllowsRepChecked } = await import("@/lib/api/treeAccess");
+    (treeAllowsRepChecked as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false);
     setAuth({ userId: "mgr", companyId: "c1", role: "CEO", isAdmin: true });
     const cap = setTables({
       after_pitch_summaries: { data: { payload: { scores: [{ key: "opener", score: 9 }] } } },

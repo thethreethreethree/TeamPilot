@@ -23,7 +23,7 @@ vi.mock("@/lib/coach/v5/removeRecordingAudio", () => ({ removeRecordingAudio: vi
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => true) }));
 // 0273 + 0337: the tree and hidden-call verdicts, controllable per test (their own rules are tested in treeAccess / hidePhrases).
 const access = vi.hoisted(() => ({ tree: true, hidden: false, fail: false }));
-vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRep: vi.fn(async () => access.tree) }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRepChecked: vi.fn(async () => access.tree) }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({
   hiddenFrom: vi.fn(async (_a: unknown, ids: string[]) => {
     if (access.fail) throw new Error("hidden check failed: boom");
@@ -194,6 +194,11 @@ describe("a manager who cannot reach the call (review 2026-11-26: the service-ro
     access.tree = false;
     const res = await POST(req(), ctx("s1"));
     expect(res.status).toBe(404);
+    expect(removeRecordingAudio).not.toHaveBeenCalled();
+    expect(updates).toHaveLength(0);
+    // A failed tree check is "couldn't check access", not "not found" (review 2026-12-14), and deletes nothing.
+    (access as { tree: boolean | null }).tree = null;
+    expect((await POST(req(), ctx("s1"))).status).toBe(500);
     expect(removeRecordingAudio).not.toHaveBeenCalled();
     expect(updates).toHaveLength(0);
   });

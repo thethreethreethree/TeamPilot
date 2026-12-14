@@ -8,7 +8,7 @@ vi.mock("@/lib/coach/pitchScore/scoreVisibility", async (orig) => ({
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
-vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRep: vi.fn(async () => true) }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRepChecked: vi.fn(async () => true) }));
 vi.mock("@/lib/coach/recordings/notifyRecording", () => ({
   notifyRecordingEvent: vi.fn(async () => true),
   notifyCommentMention: vi.fn(async () => true),

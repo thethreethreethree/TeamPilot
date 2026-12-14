@@ -4,7 +4,7 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({}) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({})) }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn() }));
-vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRep: vi.fn(async () => true) }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRepChecked: vi.fn(async () => true) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => true) }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(), getSessionTranscript: vi.fn() }));
 vi.mock("@/lib/storage/assets", () => ({
@@ -32,7 +32,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeAllowsRep } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
 import { GET } from "../route";
@@ -67,8 +67,11 @@ describe("GET /api/coach/remote/[id]/download", () => {
   it("another company's call, or a rep outside the tree, is not found", async () => {
     vi.mocked(getSession).mockResolvedValueOnce({ ...SESSION, companyId: "co2" } as never);
     expect((await GET(req("kind=transcript"), ctx)).status).toBe(404);
-    vi.mocked(treeAllowsRep).mockResolvedValueOnce(false);
+    vi.mocked(treeAllowsRepChecked).mockResolvedValueOnce(false);
     expect((await GET(req("kind=transcript"), ctx)).status).toBe(404);
+    // A failed tree check is a 503 to retry, not "not found" (review 2026-12-14).
+    vi.mocked(treeAllowsRepChecked).mockResolvedValueOnce(null);
+    expect((await GET(req("kind=transcript"), ctx)).status).toBe(503);
   });
   it("transcript: the current version as text, timed from the audio clock, audited", async () => {
     const res = await GET(req("kind=transcript"), ctx);
@@ -133,7 +136,7 @@ describe("GET /api/coach/remote/[id]/download", () => {
       vi.mocked(requireSalesCoachManager).mockResolvedValue(null);
       expect((await GET(req("kind=clip&start=0&end=5000"), ctx)).status).toBe(403);
       vi.mocked(requireSalesCoachManager).mockResolvedValue({ userId: "mgr1", companyId: "co1" });
-      vi.mocked(treeAllowsRep).mockResolvedValueOnce(false);
+      vi.mocked(treeAllowsRepChecked).mockResolvedValueOnce(false);
       expect((await GET(req("kind=clip&start=0&end=5000"), ctx)).status).toBe(404);
       expect(cut.args).toEqual([]);
     });

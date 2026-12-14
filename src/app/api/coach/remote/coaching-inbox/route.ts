@@ -56,9 +56,9 @@ export async function GET(req: NextRequest) {
   }
   type Row = { id: string; session_id: string; requester_id: string; recipient_id: string | null; message: string | null; created_at: string };
   const all = (reqRows ?? []) as Row[];
-  // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 500 instead of an empty view.
+  // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 503 to retry instead of an empty view.
   const visibleIds = await treeFilterRepsChecked(req, [...new Set(all.map((r) => String(r.requester_id)))]);
-  if (visibleIds === null) return NextResponse.json({ error: "Couldn't check which reps are on your team. Try again." }, { status: 500 });
+  if (visibleIds === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
   const visible = new Set(visibleIds);
   const inTree = all.filter((r) => visible.has(String(r.requester_id)) && inTeam(String(r.requester_id)) && String(r.requester_id) !== mgr.userId);
   // 0337: a call a company phrase hid from this manager leaves the inbox — its label and link would name a call the

@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeAllowsRep } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
 import { scanSessionTrackers } from "@/lib/coach/remote/trackerScan";
@@ -40,7 +40,10 @@ async function access(req: NextRequest, id: string) {
   const session = await getSession(id, db);
   if (!session || session.companyId !== ctx.companyId) return { ok: false as const, status: 404 as const };
   const own = session.agentId === ctx.userId;
-  const canEdit = own || (!!(await requireSalesCoachManager(req)) && (await treeAllowsRep(req, session.agentId)));
+  // A failed tree check is not "you can't edit this" (review 2026-12-14): a 503 to retry.
+  const inTree = own ? true : (await requireSalesCoachManager(req)) ? await treeAllowsRepChecked(req, session.agentId) : false;
+  if (inTree === null) return { ok: false as const, status: 503 as const };
+  const canEdit = own || inTree;
   return { ok: true as const, ctx, db, session, canEdit };
 }
 
@@ -49,7 +52,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (limited) return limited;
   const { id } = await params;
   const a = await access(req, id);
-  if (!a.ok) return NextResponse.json({ error: a.status === 401 ? "Not authenticated." : "Session not found or not accessible." }, { status: a.status });
+  if (!a.ok) return NextResponse.json({ error: a.status === 401 ? "Not authenticated." : a.status === 503 ? "Couldn't check your team right now. Try again." : "Session not found or not accessible." }, { status: a.status });
   const { data: edits, error } = await a.db.from("transcript_line_edits").select("seq, from_version, to_version, edited_by, created_at").eq("session_id", id).order("id", { ascending: true }).limit(1000);
   if (error) {
     if (MISSING.has(String(error.code))) return NextResponse.json({ canEdit: false, edits: [], notReady: NOT_READY });
@@ -107,7 +110,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (limited) return limited;
   const { id } = await params;
   const a = await access(req, id);
-  if (!a.ok) return NextResponse.json({ error: a.status === 401 ? "Not authenticated." : "Session not found or not accessible." }, { status: a.status });
+  if (!a.ok) return NextResponse.json({ error: a.status === 401 ? "Not authenticated." : a.status === 503 ? "Couldn't check your team right now. Try again." : "Session not found or not accessible." }, { status: a.status });
   if (!a.canEdit) return NextResponse.json({ error: "Only the rep on this call, or their manager, can correct its transcript." }, { status: 403 });
   if (a.session.status === "active") return NextResponse.json({ error: "This call is still live. Correct the transcript once it has ended." }, { status: 409 });
   let b: { seq?: unknown; text?: unknown; speaker?: unknown };
@@ -184,7 +187,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   if (limited) return limited;
   const { id } = await params;
   const a = await access(req, id);
-  if (!a.ok) return NextResponse.json({ error: a.status === 401 ? "Not authenticated." : "Session not found or not accessible." }, { status: a.status });
+  if (!a.ok) return NextResponse.json({ error: a.status === 401 ? "Not authenticated." : a.status === 503 ? "Couldn't check your team right now. Try again." : "Session not found or not accessible." }, { status: a.status });
   if (!a.canEdit) return NextResponse.json({ error: "Only the rep on this call, or their manager, can refresh its notes." }, { status: 403 });
   if (a.session.status === "active") return NextResponse.json({ error: "This call is still live." }, { status: 409 });
   if (!isSalesCall(a.session.sessionKind)) return NextResponse.json({ error: "Only a sales call has AI notes to refresh." }, { status: 409 });

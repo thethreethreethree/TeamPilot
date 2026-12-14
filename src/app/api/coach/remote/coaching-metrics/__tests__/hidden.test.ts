@@ -61,8 +61,8 @@ describe("coaching metrics leave out hidden calls (0337)", () => {
     hide.fail = true;
     expect((await GET(new Request("http://t/x") as never)).status).toBe(500);
   });
-  it("a failed tree check is a 500, not a team with no calls (review 2026-12-14)", async () => {
+  it("a failed tree check is a 503, not a team with no calls (review 2026-12-14)", async () => {
     vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce(null);
-    expect((await GET(new Request("http://t/x") as never)).status).toBe(500);
+    expect((await GET(new Request("http://t/x") as never)).status).toBe(503);
   });
 });

@@ -151,12 +151,12 @@ describe("POST /api/coach/remote/trackers", () => {
     expect(mock(scanSessionTrackers).mock.calls.map((c) => c[0])).toEqual(["s1"]);
   });
 
-  it("a failed tree check is a 500, not a scan of no calls (review 2026-12-14)", async () => {
+  it("a failed tree check is a 503, not a scan of no calls (review 2026-12-14)", async () => {
     db.sessions = [{ id: "s1", agent_id: "r1" }];
     mock(treeFilterRepsChecked).mockResolvedValueOnce(null);
     vi.spyOn(console, "error").mockImplementation(() => {});
     const res = await POST(req({ action: "scan" }));
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(503);
     expect(scanSessionTrackers).not.toHaveBeenCalled();
   });
 });

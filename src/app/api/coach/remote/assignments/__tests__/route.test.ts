@@ -74,9 +74,9 @@ describe("assignments — the detail reads (2026-12-10)", () => {
     expect((await get("team=1")).status).toBe(200);
     expect(Math.max(...st.inSizes.map(([, n]) => n))).toBeLessThanOrEqual(100);
   });
-  it("a failed tree check is a 500, not a team with no assignments (review 2026-12-14)", async () => {
+  it("a failed tree check is a 503, not a team with no assignments (review 2026-12-14)", async () => {
     vi.mocked(teamFromRequest).mockResolvedValue({ ok: true, members: null });
     vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce(null);
-    expect((await get("team=1")).status).toBe(500);
+    expect((await get("team=1")).status).toBe(503);
   });
 });

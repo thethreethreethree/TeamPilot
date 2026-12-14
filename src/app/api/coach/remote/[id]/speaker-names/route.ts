@@ -8,7 +8,7 @@ import { readBody } from "@/lib/api/validate";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { getSession } from "@/lib/data/salesCoach";
-import { treeAllowsRep } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { cleanSpeakerName, latestSpeakerNames } from "@/lib/coach/remote/speakerNames";
 
@@ -57,7 +57,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!session || !isRemoteContext(session.context)) return NextResponse.json({ error: "Call not found." }, { status: 404 });
   // The rep names their own call; otherwise a manager whose reporting tree includes the call's rep (the service-role
   // write below bypasses RLS, so the tree is asked explicitly — treeAllowsRep, the database's own rule).
-  if (session.agentId !== ctx.userId && !((await requireSalesCoachManager(req)) && (await treeAllowsRep(req, session.agentId)))) {
+  // A failed tree check is not "not on your team" (review 2026-12-14): the checked form, and a 503 to retry.
+  const inTree = session.agentId === ctx.userId ? true : (await requireSalesCoachManager(req)) ? await treeAllowsRepChecked(req, session.agentId) : false;
+  if (inTree === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
+  if (!inTree) {
     return NextResponse.json({ error: "Only the call's rep or a manager can name its speakers." }, { status: 403 });
   }
   const name = cleanSpeakerName(body.name);

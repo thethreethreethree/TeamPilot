@@ -137,8 +137,8 @@ describe("GET coaching-inbox — the per-call reads (2026-12-10)", () => {
       DATA.feedback_requests = saved;
     }
   });
-  it("a failed tree check is a 500, not an empty inbox (review 2026-12-14)", async () => {
+  it("a failed tree check is a 503, not an empty inbox (review 2026-12-14)", async () => {
     vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce(null);
-    expect((await GET(new Request("http://t/x") as never)).status).toBe(500);
+    expect((await GET(new Request("http://t/x") as never)).status).toBe(503);
   });
 });

@@ -14,7 +14,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 vi.mock("@/lib/api/treeAccess", () => ({
   // RSS Phase 0 step 8: pass-through here (not on the tree); the tree refusal has its own cases.
-  treeAllowsRep: vi.fn(async () => true),
+  treeAllowsRepChecked: vi.fn(async () => true),
   treeFilterReps: vi.fn(async (_req: unknown, ids: readonly string[]) => [...ids]),
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));

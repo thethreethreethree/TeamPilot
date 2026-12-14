@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeAllowsRep } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { getSession } from "@/lib/data/salesCoach";
 import { DIFFICULTIES, SCENARIO_CHANNELS } from "@/lib/coach/remote/training";
 
@@ -65,7 +65,10 @@ export async function POST(req: NextRequest) {
   let sourceSessionId: string | null = null;
   if (typeof b.sourceSessionId === "string" && b.sourceSessionId) {
     const s = await getSession(b.sourceSessionId, callerScopedDb(req) ?? (await createClient()));
-    if (!s || !(await treeAllowsRep(req, s.agentId))) return NextResponse.json({ error: "That call isn't available to you." }, { status: 404 });
+    // A failed tree check is not "not on your team" (review 2026-12-14): the checked form, and a 503 to retry.
+    const inTree = s ? await treeAllowsRepChecked(req, s.agentId) : false;
+    if (inTree === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
+    if (!s || !inTree) return NextResponse.json({ error: "That call isn't available to you." }, { status: 404 });
     sourceSessionId = s.id;
   }
   const { data, error } = await createAdminClient()

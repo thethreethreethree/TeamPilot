@@ -6,7 +6,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({}) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn() }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn() }));
-vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRep: vi.fn(async () => true) }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRepChecked: vi.fn(async () => true) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => true) }));
 vi.mock("@/lib/coach/v5/generateSessionArtifacts", () => ({ generateSessionArtifacts: vi.fn() }));
 vi.mock("@/lib/coach/remote/trimRead", () => ({ activeTrimsBySession: vi.fn() }));
@@ -38,7 +38,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { after } from "next/server";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeAllowsRep } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
 import { activeTrimsBySession } from "@/lib/coach/remote/trimRead";
@@ -59,7 +59,7 @@ beforeEach(() => {
   vi.mocked(requireSalesCoachManager).mockResolvedValue(MGR);
   vi.mocked(getSession).mockResolvedValue(SESSION as never);
   vi.mocked(getSessionTranscript).mockResolvedValue(timed as never);
-  vi.mocked(treeAllowsRep).mockResolvedValue(true);
+  vi.mocked(treeAllowsRepChecked).mockResolvedValue(true);
 });
 
 describe("POST /api/coach/remote/:id/trim", () => {
@@ -74,8 +74,10 @@ describe("POST /api/coach/remote/:id/trim", () => {
     expect(db.inserts).toEqual([]);
   });
   it("a rep outside the manager's tree is not found", async () => {
-    vi.mocked(treeAllowsRep).mockResolvedValue(false);
+    vi.mocked(treeAllowsRepChecked).mockResolvedValue(false);
     expect((await POST(...post({ startMs: 0, endMs: 5000 }))).status).toBe(404);
+    vi.mocked(treeAllowsRepChecked).mockResolvedValue(null); // a failed check: 503, not "not found" (review 2026-12-14)
+    expect((await POST(...post({ startMs: 0, endMs: 5000 }))).status).toBe(503);
     expect(db.inserts).toEqual([]);
   });
   it("refuses when a transcript line has no time (the words could not be found, so 'trimmed' would be untrue)", async () => {

@@ -7,7 +7,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { notifyRecordingEvent } from "@/lib/coach/recordings/notifyRecording";
-import { treeAllowsRep } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 
 /**
@@ -94,7 +94,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Recording not found." }, { status: 404 });
   }
   // Reporting tree (RSS Phase 0 step 8): service-role route, so it asks the RLS question explicitly.
-  if (!(await treeAllowsRep(req, String(pitch.rep_id)))) {
+  // A failed tree check is not "not on your team" (review 2026-12-14): the checked form, and a 503 to retry.
+  const inTree = await treeAllowsRepChecked(req, String(pitch.rep_id));
+  if (inTree === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
+  if (!inTree) {
     return NextResponse.json({ error: "Recording not found." }, { status: 404 });
   }
   // 0401 (Gong F15.12): a score this manager may not see (its scorecard set to admins only) can't be commented on or

@@ -55,9 +55,9 @@ export async function GET(req: NextRequest) {
   }
   let rows = (data ?? []) as A[];
   if (team) {
-    // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 500 instead of an empty view.
+    // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 503 to retry instead of an empty view.
     const allowedIds = await treeFilterRepsChecked(req, [...new Set(rows.map((r) => String(r.rep_id)))]);
-    if (allowedIds === null) return NextResponse.json({ error: "Couldn't check which reps are on your team. Try again." }, { status: 500 });
+    if (allowedIds === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
     const allowed = new Set(allowedIds);
     rows = rows.filter((r) => allowed.has(String(r.rep_id)) && (!scope.members || scope.members.has(String(r.rep_id))));
   }

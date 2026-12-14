@@ -4,7 +4,7 @@ vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/ser
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn() }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn() }));
-vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRep: vi.fn() }));
+vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRepChecked: vi.fn() }));
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => true) }));
 vi.mock("@/lib/coach/remote/trackerScan", () => ({ scanSessionTrackers: vi.fn(async () => 0) }));
@@ -26,7 +26,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { treeAllowsRep } from "@/lib/api/treeAccess";
+import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { scanSessionTrackers } from "@/lib/coach/remote/trackerScan";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
@@ -44,7 +44,7 @@ beforeEach(() => {
   vi.mocked(getSession).mockResolvedValue({ id: "s1", companyId: "co1", agentId: "rep1", status: "completed" } as never);
   vi.mocked(getSessionTranscript).mockResolvedValue([{ seq: 1, text: "we can do fifty", speaker: "agent" }] as never);
   vi.mocked(requireSalesCoachManager).mockResolvedValue(null);
-  vi.mocked(treeAllowsRep).mockResolvedValue(false);
+  vi.mocked(treeAllowsRepChecked).mockResolvedValue(false);
   st.rpc.mockResolvedValue({ data: 2, error: null });
   st.edits = { data: [], error: null };
 });
@@ -60,10 +60,12 @@ describe("POST transcript-edit", () => {
   it("a manager over the rep may correct it; one outside the tree, or a peer, may not", async () => {
     asUser("mgr1");
     vi.mocked(requireSalesCoachManager).mockResolvedValue({ userId: "mgr1", companyId: "co1" });
-    vi.mocked(treeAllowsRep).mockResolvedValue(true);
+    vi.mocked(treeAllowsRepChecked).mockResolvedValue(true);
     expect((await POST(post({ seq: 1, text: "fixed" }), P)).status).toBe(200);
-    vi.mocked(treeAllowsRep).mockResolvedValue(false);
+    vi.mocked(treeAllowsRepChecked).mockResolvedValue(false);
     expect((await POST(post({ seq: 1, text: "fixed" }), P)).status).toBe(403);
+    vi.mocked(treeAllowsRepChecked).mockResolvedValue(null); // a failed check: 503, not "you can't" (review 2026-12-14)
+    expect((await POST(post({ seq: 1, text: "fixed" }), P)).status).toBe(503);
     vi.mocked(requireSalesCoachManager).mockResolvedValue(null);
     asUser("peer");
     expect((await POST(post({ seq: 1, text: "fixed" }), P)).status).toBe(403);
