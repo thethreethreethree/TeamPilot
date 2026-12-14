@@ -121,7 +121,13 @@ export async function undoKnock(args: {
   else if (args.clientKnockId) q = q.eq("client_knock_id", args.clientKnockId);
   else return { ok: false, reason: "not_found" };
   const { data: knock, error: readErr } = await q.maybeSingle();
-  if (readErr || !knock) return { ok: false, reason: "not_found" };
+  // A failed read is NOT "no such knock": the iOS outbox treats 404 as "the server never had it, nothing counts"
+  // and reports the undo done, while the knock still counts. Answer `failed` (500) so it retries instead.
+  if (readErr) {
+    console.error("[doorlog] undoKnock read failed:", readErr.code, readErr.message);
+    return { ok: false, reason: "failed" };
+  }
+  if (!knock) return { ok: false, reason: "not_found" };
 
   const age = Date.now() - Date.parse(knock.created_at as string);
   if (!(age <= UNDO_WINDOW_MS)) return { ok: false, reason: "too_late" };

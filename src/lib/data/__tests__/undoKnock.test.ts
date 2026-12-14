@@ -18,6 +18,7 @@ function fakeDb(opts: {
   knocks?: Knock[];
   undoError?: { code: string; message: string } | null;
   alreadyUndone?: boolean;
+  readError?: { code: string; message: string } | null;
 }) {
   const writes: Array<{ table: string; row: unknown; onConflict?: string }> = [];
   const db = {
@@ -29,6 +30,7 @@ function fakeDb(opts: {
       b.eq = (col: string, v: unknown) => ((filters[col] = v), b);
       b.maybeSingle = async () => {
         if (table !== "door_knocks") return { data: null, error: null };
+        if (opts.readError) return { data: null, error: opts.readError };
         const hit = (opts.knocks ?? []).find((k) =>
           Object.entries(filters).every(([c, v]) => (k as Record<string, unknown>)[c] === v)
         );
@@ -91,6 +93,12 @@ describe("undoKnock", () => {
       const { db } = fakeDb({ knocks: [fresh()], undoError: { code, message: "relation does not exist" } });
       expect(await undoKnock({ db, companyId: "co1", knockId: "k1" })).toEqual({ ok: false, reason: "unavailable" });
     }
+  });
+
+  it("a failed knock read is 'failed', never 'not_found' — iOS reads 404 as undone", async () => {
+    const { db, writes } = fakeDb({ knocks: [fresh()], readError: { code: "57014", message: "statement timeout" } });
+    expect(await undoKnock({ db, companyId: "co1", knockId: "k1" })).toEqual({ ok: false, reason: "failed" });
+    expect(writes).toHaveLength(0);
   });
 
   it("names nothing when it cannot tell which knock", async () => {
