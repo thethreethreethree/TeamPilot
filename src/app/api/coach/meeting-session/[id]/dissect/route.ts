@@ -57,7 +57,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   // consult of the attempted marker is review finding #1: without it, a no-signal meeting re-charged batch STT +
   // LLM on every single view.
   if (!force) {
-    const { data: existing } = await admin
+    const { data: existing, error: cacheErr } = await admin
       .from("events")
       .select("payload, kind")
       .eq("company_id", companyId)
@@ -66,12 +66,34 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
+    // An unread cache is not "no cache": treating it so re-ran batch STT and the LLM and appended a duplicate review
+    // (review 2026-12-14). Retryable, and nothing is charged.
+    if (cacheErr) {
+      console.error(`[meeting-dissect] cache read failed session=${id}: ${cacheErr.message}`);
+      return NextResponse.json({ error: "Couldn't load the review right now — please try again." }, { status: 503 });
+    }
     if (existing?.kind === "meeting.dissect_generated" && existing.payload) {
       return NextResponse.json({ dissect: existing.payload, cached: true });
     }
     if (existing?.kind === "meeting.dissect_attempted") {
       return NextResponse.json({ dissect: null, cached: true, empty: true });
     }
+  }
+
+  // Prep-up agenda (founder 2026-08-22): if the meeting was prepped, the dissect also measures goal attainment +
+  // which must-discuss topics were covered vs missed — against the FULL diarized transcript (§3.5). Read BEFORE any
+  // paid work and strictly (review 2026-12-14): the review is cached, so one failed read used to store an
+  // agenda-less review for good. A failure is a retryable 503 that has cost nothing yet.
+  let agenda: MeetingAgenda | undefined;
+  try {
+    const prep = await getMeetingPrepBySession(id, { strict: true });
+    if (prep) {
+      const docContext = await getPrepDocContext(prep.id);
+      agenda = { goal: prep.goal, topics: prep.topics, docContext };
+    }
+  } catch (e) {
+    console.error(`[meeting-dissect] prep read failed session=${id}:`, e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "Couldn't load the meeting prep right now — please try again." }, { status: 503 });
   }
 
   // Need the durable audio to review a meeting (there is no persisted transcript to fall back on).
@@ -114,15 +136,6 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   } catch (err) {
     console.error(`[meeting-dissect] transcription failed session=${id}:`, err instanceof Error ? err.message : err);
     return NextResponse.json({ error: "Couldn't transcribe the meeting audio right now — please try again." }, { status: 502 });
-  }
-
-  // Prep-up agenda (founder 2026-08-22): if the meeting was prepped, the dissect also measures goal attainment +
-  // which must-discuss topics were covered vs missed — against the FULL diarized transcript (§3.5). Best-effort.
-  const prep = await getMeetingPrepBySession(id);
-  let agenda: MeetingAgenda | undefined;
-  if (prep) {
-    const docContext = await getPrepDocContext(prep.id);
-    agenda = { goal: prep.goal, topics: prep.topics, docContext };
   }
 
   const dissect = await generateAndStoreMeetingDissect({

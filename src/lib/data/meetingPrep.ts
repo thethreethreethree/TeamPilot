@@ -207,9 +207,15 @@ export async function markMeetingPrepStarted(args: { prepId: string; sessionId: 
  * Brain-side read: load the agenda for a live session (by session_id), admin-scoped because it runs in the cue
  * path AFTER the session is owner-verified. Returns null when the session has no prep (a prep-less meeting).
  */
-export async function getMeetingPrepBySession(sessionId: string): Promise<MeetingPrep | null> {
+export async function getMeetingPrepBySession(
+  sessionId: string,
+  opts: { strict?: boolean } = {}
+): Promise<MeetingPrep | null> {
   const admin = createAdminClient();
   const { data, error } = await admin.from("meeting_preps").select("*").eq("session_id", sessionId).maybeSingle();
+  // strict (the meeting review, review 2026-12-14): its result is CACHED, so an agenda-less review stored after one
+  // failed read stays agenda-less for good. Throw, and the route answers a retryable 503 before any paid work.
+  if (error && opts.strict) throw new Error(`meeting prep read failed: ${error.message}`);
   // Degrade to agenda-less coaching on a transient error (the cue path must not break), but LOG it — don't
   // SILENTLY return null as if there were no prep (audit: the header claimed honesty; this now honors it).
   if (error) {

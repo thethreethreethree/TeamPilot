@@ -127,7 +127,7 @@ export async function generateAndStoreMeetingDissect(args: {
 
   if (outcome === "signal") {
     try {
-      await createAdminClient()
+      const { error } = await createAdminClient()
         .from("events")
         .insert({
           company_id: args.companyId,
@@ -145,15 +145,18 @@ export async function generateAndStoreMeetingDissect(args: {
             coach_version: "meeting-dissect-v1",
           },
         });
-    } catch {
-      /* best-effort — the dissect still returns */
+      // supabase-js returns the error, it does not throw: without this a failed cache write was invisible and every
+      // later view re-ran batch STT + the LLM (review 2026-12-14). The review still returns; the log says why it repeats.
+      if (error) console.error(`[meeting-dissect] ALERT review cache write failed session=${args.sessionId}: ${error.message}`);
+    } catch (e) {
+      console.error(`[meeting-dissect] ALERT review cache write threw session=${args.sessionId}:`, e instanceof Error ? e.message : e);
     }
   } else if (outcome === "empty") {
     // GENUINE thin meeting — the LLM ran, parsed, and found no decisions/actions (or the audio was silent). Emit
     // the ATTEMPTED backoff marker so the route BACKS OFF instead of re-running batch STT + ~20s LLM every view
     // (review finding #1; the 2026-08-14 cost loop). This is the ONLY no-signal case that should back off.
     try {
-      await createAdminClient()
+      const { error } = await createAdminClient()
         .from("events")
         .insert({
           company_id: args.companyId,
@@ -162,8 +165,9 @@ export async function generateAndStoreMeetingDissect(args: {
           subject,
           payload: { reason: "no_signal", coach_version: "meeting-dissect-v1" },
         });
-    } catch {
-      /* best-effort — the backoff just doesn't apply this run */
+      if (error) console.error(`[meeting-dissect] ALERT backoff marker write failed session=${args.sessionId}: ${error.message}`);
+    } catch (e) {
+      console.error(`[meeting-dissect] ALERT backoff marker write threw session=${args.sessionId}:`, e instanceof Error ? e.message : e);
     }
   }
   // outcome === "transient": DO NOT write a marker (audit H4). A one-off token-starvation / parse-failure / throw

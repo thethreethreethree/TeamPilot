@@ -26,7 +26,12 @@ export async function GET(req: NextRequest) {
   if (!auth.isAdmin) {
     return NextResponse.json({ error: "Admin only." }, { status: 403 });
   }
-  const windowParam = (req.nextUrl.searchParams.get("window") ?? "30d") as AssetReadoutWindow;
+  // Review 2026-12-14: an unknown window fell through windowStart to 60 days while the page labelled it as asked.
+  const rawWindow = req.nextUrl.searchParams.get("window") ?? "30d";
+  if (!["7d", "30d", "60d", "all"].includes(rawWindow)) {
+    return NextResponse.json({ error: "window must be 7d, 30d, 60d or all." }, { status: 400 });
+  }
+  const windowParam = rawWindow as AssetReadoutWindow;
   const readout = await fetchAssetReadout(windowParam);
   return NextResponse.json({ readout });
 }

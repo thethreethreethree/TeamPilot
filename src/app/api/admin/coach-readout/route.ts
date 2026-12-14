@@ -158,10 +158,21 @@ export async function GET(req: NextRequest) {
   // 3. Heuristic events. We could narrow further with a kind filter
   // but the coach event volume is small in v1. Pulling subject too so
   // we can bucket by surface (prefix before `:`).
-  const { data: coachEvents, error: eventsErr } = await supabase
-    .from("events")
-    .select("kind, payload, subject")
-    .ilike("kind", "coach.suggestion_%");
+  // Review 2026-12-14: unpaged, this read stopped at 1000 events and the acceptance rates were computed on a slice.
+  const { data: coachEvents, error: eventsErr } = await fetchAllPagedResult<{
+    kind: string;
+    payload: unknown;
+    subject: string | null;
+  }>(
+    (from, to) =>
+      supabase
+        .from("events")
+        .select("id, kind, payload, subject")
+        .ilike("kind", "coach.suggestion_%")
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "coach readout suggestion events" }
+  );
   if (eventsErr) {
     console.error("[admin/coach-readout] failed to load events:", eventsErr);
     return NextResponse.json({ error: "Couldn't load the coach readout." }, { status: 500 });

@@ -10,6 +10,15 @@ const state = vi.hoisted(() => ({
   cachedPayload: null as unknown,
   cachedKind: "meeting.dissect_generated" as string,
   storagePath: "co/s1/recording.webm" as string | null,
+  cacheErr: null as { message: string } | null,
+  prepThrows: false,
+}));
+vi.mock("@/lib/data/meetingPrep", () => ({
+  getMeetingPrepBySession: vi.fn(async () => {
+    if (state.prepThrows) throw new Error("meeting prep read failed: timeout");
+    return null;
+  }),
+  getPrepDocContext: vi.fn(async () => ""),
 }));
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -22,6 +31,7 @@ vi.mock("@/lib/supabase/admin", () => {
   for (const m of ["select", "eq", "in", "order", "limit"]) builder[m] = () => builder;
   builder.maybeSingle = async () => ({
     data: state.cachedPayload ? { payload: state.cachedPayload, kind: state.cachedKind } : null,
+    error: state.cacheErr,
   });
   return { createAdminClient: () => ({ from: () => builder }) };
 });
@@ -55,6 +65,8 @@ beforeEach(() => {
   state.cachedPayload = null;
   state.cachedKind = "meeting.dissect_generated";
   state.storagePath = "co/s1/recording.webm";
+  state.cacheErr = null;
+  state.prepThrows = false;
   setAuth(OWNER);
   asMock(getSession).mockResolvedValue({ id: "s1", agentId: OWNER, companyId: "co1", sessionKind: "meeting", audioAssetUrl: "assets-v1/co/s1/recording.webm", clientLabel: "Sync" });
 });
@@ -111,5 +123,19 @@ describe("POST meeting-session dissect", () => {
     // N-party: numSpeakers NOT pinned to 2 (auto-detect)
     expect(asMock(transcribeWithDiarization).mock.calls[0]?.[0].numSpeakers).toBeUndefined();
     expect(asMock(generateAndStoreMeetingDissect).mock.calls[0]?.[0].segments[0].speaker).toBe("speaker_0");
+  });
+
+  it("503 when the cache read FAILS — no transcription, no AI, nothing charged (review 2026-12-14)", async () => {
+    state.cacheErr = { message: "connection reset" };
+    expect((await POST(req(), ctx)).status).toBe(503);
+    expect(transcribeWithDiarization).not.toHaveBeenCalled();
+    expect(generateAndStoreMeetingDissect).not.toHaveBeenCalled();
+  });
+
+  it("503 when the prep read FAILS — before any paid work, so no agenda-less review is cached", async () => {
+    state.prepThrows = true;
+    expect((await POST(req(), ctx)).status).toBe(503);
+    expect(transcribeWithDiarization).not.toHaveBeenCalled();
+    expect(generateAndStoreMeetingDissect).not.toHaveBeenCalled();
   });
 });

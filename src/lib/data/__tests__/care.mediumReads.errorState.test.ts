@@ -10,6 +10,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 
 let SERVER: { data: unknown; error: { message: string } | null } = { data: null, error: null };
+// Per-table override for a read that must fail AFTER an earlier read succeeded.
+let BY_TABLE: Record<string, { data: unknown; error: { message: string } | null }> = {};
 
 // Only the query-builder returned by `.from(...)` is thenable (resolves to {data,error} when awaited); the client
 // itself must not be, or `await createServerClient()` would collapse to the query result.
@@ -18,8 +20,14 @@ function client(getResult: () => unknown) {
   for (const m of ["select", "eq", "neq", "is", "in", "not", "gte", "lte", "order", "limit", "range", "maybeSingle", "or", "update", "insert"]) {
     q[m] = () => q;
   }
-  (q as { then: unknown }).then = (resolve: (v: unknown) => void) => resolve(getResult());
-  return { from: () => q };
+  return {
+    from: (table: string) => {
+      const t: Record<string, unknown> = { ...q };
+      for (const m of Object.keys(q)) t[m] = () => t;
+      (t as { then: unknown }).then = (resolve: (v: unknown) => void) => resolve(BY_TABLE[table] ?? getResult());
+      return t;
+    },
+  };
 }
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => client(() => SERVER)) }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => client(() => SERVER)) }));
@@ -45,6 +53,7 @@ const ERR = { data: null, error: { message: "connection reset" } };
 
 beforeEach(() => {
   SERVER = { data: null, error: null };
+  BY_TABLE = {};
 });
 
 describe("C.A.R.E MEDIUM reads — classify the error (no error-as-no-data)", () => {
@@ -81,6 +90,13 @@ describe("C.A.R.E MEDIUM reads — classify the error (no error-as-no-data)", ()
   it("fetchTeamPresence THROWS on error (not an empty team / 'no coverage')", async () => {
     SERVER = ERR;
     await expect(fetchTeamPresence("co1")).rejects.toThrow(/Failed to load the team presence/i);
+  });
+  it("fetchTeamPresence THROWS when the open-conversation load fails (not every agent at 0 load) — review 2026-12-14", async () => {
+    BY_TABLE = {
+      care_agent_state: { data: [{ agent_id: "a1", status: "online", max_concurrent: 3, channels: ["chat"] }], error: null },
+      support_conversations: ERR,
+    };
+    await expect(fetchTeamPresence("co1")).rejects.toThrow(/team presence open conversations failed/i);
   });
   it("listKnowledgeResolutions THROWS on error (not a blank knowledge base)", async () => {
     SERVER = ERR;

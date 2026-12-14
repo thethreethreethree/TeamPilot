@@ -3166,13 +3166,23 @@ export async function fetchTeamPresence(
   let totalCurrentLoad = 0;
   let atCapacityCount = 0;
   if (agentIds.length > 0) {
-    const { data: openConvs } = await sb
-      .from("support_conversations")
-      .select("assigned_agent_id")
-      .in("assigned_agent_id", agentIds)
-      .in("status", OPEN_CONVERSATION_STATUSES);
+    // Review 2026-12-14: an unchecked, unpaged read showed every agent at 0 load on an error, and undercounted past
+    // 1000 open conversations. Paged by company + id, chunked by agent; a failure throws like the states read above.
+    const openConvs = await fetchAllPagedIn<{ assigned_agent_id: string | null }>(
+      agentIds,
+      (chunk, from, to) =>
+        sb
+          .from("support_conversations")
+          .select("assigned_agent_id")
+          .eq("company_id", companyId)
+          .in("assigned_agent_id", chunk)
+          .in("status", OPEN_CONVERSATION_STATUSES)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "team presence open conversations" }
+    );
     const loadByAgent = new Map<string, number>();
-    for (const c of openConvs ?? []) {
+    for (const c of openConvs) {
       const id = c.assigned_agent_id as string | null;
       if (!id) continue;
       loadByAgent.set(id, (loadByAgent.get(id) ?? 0) + 1);

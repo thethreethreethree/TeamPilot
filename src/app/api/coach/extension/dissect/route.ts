@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { guardExtensionRequest } from "@/lib/api/extensionGuard";
 import { resolveRepName } from "@/lib/coach/extension/repName";
-import { generateSalesTextDissect } from "@/lib/coach/extension/salesTextDissect";
+import { generateSalesTextDissect, SalesTextDissectUnavailableError } from "@/lib/coach/extension/salesTextDissect";
 
 /**
  * POST /api/coach/extension/dissect — Dissect a sales conversation, for the Sales Coach browser extension.
@@ -33,9 +33,17 @@ export async function POST(req: NextRequest) {
   // mis-attributing the prospect's words to the rep. Best-effort — a miss degrades, never fabricates.
   const repName = await resolveRepName(user.userId);
 
-  const dissect = await generateSalesTextDissect({
-    sourceText: body.conversation,
-    repName,
-  });
+  let dissect;
+  try {
+    dissect = await generateSalesTextDissect({
+      // Review 2026-12-14: without the company the call was billed to nobody and never reached the company's meter.
+      companyId: user.companyId,
+      sourceText: body.conversation,
+      repName,
+    });
+  } catch (e) {
+    if (!(e instanceof SalesTextDissectUnavailableError)) throw e;
+    return NextResponse.json({ error: "Dissect couldn't reach the AI. Try again in a moment." }, { status: 502 });
+  }
   return NextResponse.json({ dissect });
 }

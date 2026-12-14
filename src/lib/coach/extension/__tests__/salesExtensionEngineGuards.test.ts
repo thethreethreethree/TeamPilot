@@ -14,6 +14,7 @@ import { dissectCoachV5 } from "@/lib/claude";
 import {
   generateSalesTextDissect,
   EMPTY_SALES_TEXT_DISSECT,
+  SalesTextDissectUnavailableError,
 } from "@/lib/coach/extension/salesTextDissect";
 // (generateSalesReplyCoaching's guard test was removed with the coach engine in the 2026-08-09 cleanup.)
 
@@ -44,5 +45,19 @@ describe("generateSalesTextDissect — length guard (<40 chars)", () => {
     expect(dissectCoachV5).toHaveBeenCalledTimes(1);
     expect(out.hasSignal).toBe(true);
     expect(out.opportunity).toBe("quantify the pain");
+  });
+
+  it("THROWS a typed error when the AI call fails — never an empty read (review 2026-12-14)", async () => {
+    asMock(dissectCoachV5).mockRejectedValue(new Error("provider down"));
+    const longText = "Rep: what's driving the timing? Prospect: our current tool is too slow for the team.";
+    await expect(generateSalesTextDissect({ sourceText: longText, companyId: "co1" })).rejects.toBeInstanceOf(
+      SalesTextDissectUnavailableError
+    );
+  });
+  it("bills the company it is given", async () => {
+    asMock(dissectCoachV5).mockResolvedValue({ text: JSON.stringify({ hasSignal: false }) });
+    const longText = "Rep: what's driving the timing? Prospect: our current tool is too slow for the team.";
+    await generateSalesTextDissect({ sourceText: longText, companyId: "co1" });
+    expect(dissectCoachV5).toHaveBeenCalledWith(expect.objectContaining({ companyId: "co1" }));
   });
 });

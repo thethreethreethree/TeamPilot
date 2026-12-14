@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 
 /**
  * Asset System v1 — §4 readout (per spec section 2 + A2).
@@ -133,16 +134,22 @@ export async function fetchAssetReadout(
   let crossActorFiles = 0;
   if (fileIds.length > 0) {
     const subjects = fileIds.map((id) => `file:${id}`);
-    const { data: retrievalEvents, error: reErr } = await sb
-      .from("events")
-      .select("subject, actor")
-      .in("kind", ["asset.file.viewed", "asset.file.downloaded"])
-      .in("subject", subjects);
-    // Error-as-no-data guard: derived counts must not silently read zero on a read error (consistent with the
-    // headline files read, which throws). Fail closed rather than undercount.
-    if (reErr) throw new Error(`Failed to load asset retrieval events: ${reErr.message}`);
+    // Review 2026-12-14: one `.in()` of up to 1000 subjects passed the ~15 KB URL limit; chunked and paged now.
+    // A failure throws (fail closed rather than undercount, like the headline files read).
+    const retrievalEvents = await fetchAllPagedIn<{ subject: string; actor: string | null }>(
+      subjects,
+      (chunk, from, to) =>
+        sb
+          .from("events")
+          .select("id, subject, actor")
+          .in("kind", ["asset.file.viewed", "asset.file.downloaded"])
+          .in("subject", chunk)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "asset retrieval events" }
+    );
     const byFileActors = new Map<string, Set<string | null>>();
-    for (const e of retrievalEvents ?? []) {
+    for (const e of retrievalEvents) {
       const sub = e.subject as string;
       const fileId = sub.startsWith("file:") ? sub.slice("file:".length) : sub;
       const set = byFileActors.get(fileId) ?? new Set<string | null>();
@@ -179,14 +186,20 @@ export async function fetchAssetReadout(
   let citedFiles = 0;
   if (fileIds.length > 0) {
     const subjects = fileIds.map((id) => `file:${id}`);
-    const { data: citationEvents, error: ceErr } = await sb
-      .from("events")
-      .select("subject")
-      .eq("kind", "asset.file.cited")
-      .in("subject", subjects);
-    if (ceErr) throw new Error(`Failed to load asset citation events: ${ceErr.message}`);
+    const citationEvents = await fetchAllPagedIn<{ subject: string }>(
+      subjects,
+      (chunk, from, to) =>
+        sb
+          .from("events")
+          .select("id, subject")
+          .eq("kind", "asset.file.cited")
+          .in("subject", chunk)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "asset citation events" }
+    );
     const citedSet = new Set<string>();
-    for (const e of citationEvents ?? []) {
+    for (const e of citationEvents) {
       const sub = e.subject as string;
       const fileId = sub.startsWith("file:") ? sub.slice("file:".length) : sub;
       citedSet.add(fileId);
@@ -203,12 +216,18 @@ export async function fetchAssetReadout(
   let rejected = 0;
   let pending = 0;
   if (fileIds.length > 0) {
-    const { data: suggestions, error: sErr } = await sb
-      .from("file_classification_suggestions")
-      .select("user_action")
-      .in("file_id", fileIds);
-    if (sErr) throw new Error(`Failed to load file classification suggestions: ${sErr.message}`);
-    for (const s of suggestions ?? []) {
+    const suggestions = await fetchAllPagedIn<{ user_action: string }>(
+      fileIds,
+      (chunk, from, to) =>
+        sb
+          .from("file_classification_suggestions")
+          .select("id, user_action")
+          .in("file_id", chunk)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "file classification suggestions" }
+    );
+    for (const s of suggestions) {
       const action = s.user_action as string;
       if (action === "accepted_as_is") {
         acceptedAsIs++;
@@ -239,11 +258,18 @@ export async function fetchAssetReadout(
   const ruleCounts = new Map<string, number>();
   if (fileIds.length > 0) {
     try {
-      const { data: traceRows, error } = await sb
-        .from("file_classification_suggestions")
-        .select("rule_trace")
-        .in("file_id", fileIds);
-      if (!error && traceRows) {
+      const traceRows = await fetchAllPagedIn<{ rule_trace: string[] | null }>(
+        fileIds,
+        (chunk, from, to) =>
+          sb
+            .from("file_classification_suggestions")
+            .select("id, rule_trace")
+            .in("file_id", chunk)
+            .order("id", { ascending: true })
+            .range(from, to),
+        { label: "file classification rule traces" }
+      );
+      {
         for (const r of traceRows) {
           const trace = (r.rule_trace as string[] | null) ?? [];
           for (const t of trace) {

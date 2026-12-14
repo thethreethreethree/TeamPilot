@@ -139,9 +139,9 @@ export function parseSalesTextDissect(
 }
 
 /**
- * Dissect a pasted SALES conversation. Never throws — returns EMPTY on failure or
- * sparse input (§3.4 honest degradation). companyId is passed for LLM cost/routing
- * context only.
+ * Dissect a pasted SALES conversation. Returns EMPTY on sparse input (§3.4 honest degradation); throws
+ * SalesTextDissectUnavailableError when the AI call fails. companyId bills the call to the rep's company meter
+ * (dissectCoachV5 is control-exempt, so it never suppresses).
  */
 export async function generateSalesTextDissect(args: {
   companyId?: string;
@@ -161,11 +161,18 @@ export async function generateSalesTextDissect(args: {
     });
     return parseSalesTextDissect(r.text, source);
   } catch (err) {
-    // Fail-soft to EMPTY (the never-throws contract the route relies on) but do NOT
-    // swallow silently — a provider outage rendering as "nothing to read" is
-    // indistinguishable from a genuinely thin thread (§3.4). Log the real cause.
+    // A provider failure is NOT "nothing to read" (review 2026-12-14): an empty 200 looked exactly like a thin thread.
+    // Throw a typed error; the route answers 502 the rep can retry. Logged with the real cause.
     const detail = err instanceof Error ? err.message : String(err);
-    console.error("[salesTextDissect] generation failed → empty dissect:", detail);
-    return EMPTY_SALES_TEXT_DISSECT;
+    console.error("[salesTextDissect] generation failed:", detail);
+    throw new SalesTextDissectUnavailableError(detail);
+  }
+}
+
+/** The AI call behind the extension Dissect failed. The route answers 502, never an empty read. */
+export class SalesTextDissectUnavailableError extends Error {
+  constructor(detail: string) {
+    super(`Sales dissect AI unavailable: ${detail}`);
+    this.name = "SalesTextDissectUnavailableError";
   }
 }
