@@ -468,7 +468,9 @@ export async function fetchTaskParticipants(
 export async function recordEngagement(taskId: string): Promise<void> {
   if (!supabaseEnabled) return;
   const supabase = createClient();
-  await supabase.rpc("record_task_engagement", { p_task_id: taskId });
+  const { error } = await supabase.rpc("record_task_engagement", { p_task_id: taskId });
+  // Engagement is a measured signal (§3.5); a lost increment was silent (review 2026-12-14). Logged, never thrown.
+  if (error) console.error(`[tasks] engagement not recorded task=${taskId}: ${error.message}`);
 }
 
 

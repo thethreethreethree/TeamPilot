@@ -240,11 +240,13 @@ export async function runLearningCycle(_companyId: string): Promise<{
     });
     raw = r.text;
   } catch (err) {
+    // The route returns this object as JSON, so the provider's raw text stays in the log (review 2026-12-14, CWE-209).
+    console.error(`[brain learn] model call failed: ${err instanceof Error ? err.message : String(err)}`);
     return {
       ok: false,
       summary: "Learning cycle failed to call LLM provider.",
       evidence,
-      error: err instanceof Error ? err.message : "unknown",
+      error: "The learning model could not be reached. Try again later.",
     };
   }
 
@@ -280,13 +282,24 @@ export async function runLearningCycle(_companyId: string): Promise<{
     };
   }
 
-  // Persist each piece through the audited record_brain_learning RPC.
+  // Persist each piece through the audited record_brain_learning RPC. Each result is checked (review 2026-12-14): the
+  // calls discarded it, so a cycle whose writes were all refused still reported "Learning cycle completed" — the System
+  // claiming learning it did not keep (§4, §3.6). A refused write is counted and the cycle reports it.
+  let saved = 0;
+  let failed = 0;
+  const record = async (args: Record<string, unknown>) => {
+    const { error } = await supabase.rpc("record_brain_learning", args);
+    if (error) {
+      failed++;
+      console.error(`[brain learn] ${String(args.p_kind)} not recorded: ${error.message}`);
+    } else saved++;
+  };
   for (const m of parsed.validated_methods ?? []) {
     // §3.4 / integrity — JSON.parse is `any` at runtime despite the typed cast;
     // skip a malformed item (missing the method or its WHY) rather than write a
     // null-claim brain row or abort the whole cycle on an RPC constraint error.
     if (!m.method || !m.why) continue;
-    await supabase.rpc("record_brain_learning", {
+    await record({
       p_kind: "method_validated",
       p_claim: m.method,
       p_reasoning: m.why,
@@ -302,7 +315,7 @@ export async function runLearningCycle(_companyId: string): Promise<{
   }
   for (const d of parsed.disabled_suggestions ?? []) {
     if (!d.suggestion || !d.reason) continue; // skip malformed item (see above)
-    await supabase.rpc("record_brain_learning", {
+    await record({
       p_kind: "suggestion_disabled",
       p_claim: `Disabled: ${d.suggestion}`,
       p_reasoning: d.reason,
@@ -321,7 +334,7 @@ export async function runLearningCycle(_companyId: string): Promise<{
       p.confidence === "high" || p.confidence === "medium" || p.confidence === "low"
         ? p.confidence
         : "low";
-    await supabase.rpc("record_brain_learning", {
+    await record({
       p_kind: "pattern_learned",
       p_claim: p.claim,
       p_reasoning: `Distilled from ${p.derived_from ?? "recent chain activity"}.`,
@@ -340,7 +353,7 @@ export async function runLearningCycle(_companyId: string): Promise<{
   // Optional addendum is appended via one final record_brain_learning call so
   // it lands in the audit trail with a reasoning entry.
   if (parsed.addendum_delta && parsed.addendum_delta.trim().length > 0) {
-    await supabase.rpc("record_brain_learning", {
+    await record({
       p_kind: "style_calibrated",
       p_claim: "Addendum updated from recent activity",
       p_reasoning: parsed.summary ?? "Distilled by learning cycle",
@@ -349,6 +362,15 @@ export async function runLearningCycle(_companyId: string): Promise<{
     });
   }
 
+  if (failed > 0) {
+    return {
+      ok: false,
+      summary: `Saved ${saved} of ${saved + failed} learnings; ${failed} could not be saved, so the brain did not change as described.`,
+      evidence,
+      rawResponse: raw,
+      error: "Some learnings could not be saved.",
+    };
+  }
   return {
     ok: true,
     summary: parsed.summary ?? "Learning cycle completed.",
