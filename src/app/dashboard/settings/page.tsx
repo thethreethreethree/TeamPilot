@@ -127,7 +127,7 @@ export default function SettingsPage() {
     setError("");
     try {
       const body: Record<string, unknown> = {
-        name: draft.name || null,
+        name: draft.name.trim(), // blank is refused with its own message (a company always has a name)
         industry: draft.industry || null,
         size: draft.size || null,
         stage: draft.stage || null,
@@ -140,7 +140,8 @@ export default function SettingsPage() {
         body: JSON.stringify(body),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Save failed.");
+      // A refused field names its reason in issues (e.g. "Not a valid time zone"); show that, not "Validation failed."
+      if (!res.ok) throw new Error(data.issues?.[0]?.message ?? data.error ?? "Save failed.");
       setSavedAt(new Date());
       toast.success("Settings saved");
       await load();

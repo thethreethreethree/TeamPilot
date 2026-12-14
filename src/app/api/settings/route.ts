@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { isValidTz } from "@/lib/schedule/settings";
 
 // Per TT.md A21 audit (2026-06-18) HIGH finding — until this fix the
 // PATCH handler used a manual `for ... if (body[f] !== undefined)` loop
@@ -31,12 +32,15 @@ const ALLOWED_FIELDS = [
 // original Zod fix was meant to add.
 const SettingsPatchSchema = z
   .object({
-    name: z.string().max(200).nullable().optional(),
+    // A blank name left the company with no name on every screen (review 2026-12-14).
+    name: z.string().trim().min(1, "The company name can't be blank.").max(200).optional(),
     industry: z.string().max(120).nullable().optional(),
     size: z.string().max(40).nullable().optional(),
     stage: z.string().max(80).nullable().optional(),
     goals: z.array(z.string().max(200)).max(40).nullable().optional(),
-    timezone: z.string().max(80).optional(),
+    // The same check the schedule settings route makes (review 2026-12-14): an unknown zone was saved here and then
+    // read back as UTC everywhere (isValidTz in getScheduleSettings), so business days and quarters quietly shifted.
+    timezone: z.string().max(80).refine((tz) => isValidTz(tz), "Not a valid time zone (for example America/New_York).").optional(),
     llm_provider_preference: z
       .enum(["deepseek", "anthropic"])
       .nullable()
@@ -160,13 +164,16 @@ export async function PATCH(req: NextRequest) {
   }
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: saved, error } = await supabase
     .from("companies")
     .update(patch)
-    .eq("id", companyId);
+    .eq("id", companyId)
+    .select("id");
   if (error) {
     console.error("[settings PATCH] failed to save settings:", error);
     return NextResponse.json({ error: "Couldn't save settings." }, { status: 500 });
   }
+  // A write the row rules refused returns no error and no row (review 2026-12-14): it is not saved.
+  if (!saved?.length) return NextResponse.json({ error: "Settings weren't saved: you can't change this company's settings." }, { status: 403 });
   return NextResponse.json({ ok: true });
 }

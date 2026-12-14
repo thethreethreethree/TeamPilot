@@ -20,12 +20,12 @@ const setCompany = (v: string | null, isAdmin = true) =>
   );
 
 const captured: { patch?: Record<string, unknown> } = {};
-const setDb = (updateError: unknown = null) =>
+const setDb = (updateError: unknown = null, rows: unknown[] = [{ id: "co1" }]) =>
   (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
     from: () => ({
       update: (patch: Record<string, unknown>) => {
         captured.patch = patch;
-        return { eq: async () => ({ error: updateError }) };
+        return { eq: () => ({ select: async () => ({ data: updateError ? null : rows, error: updateError }) }) };
       },
     }),
   });
@@ -78,6 +78,21 @@ describe("PATCH /api/settings", () => {
     const res = await PATCH(req({ name: "Acme", timezone: "UTC", llm_provider_preference: "deepseek" }));
     expect(res.status).toBe(200);
     expect(captured.patch).toEqual({ name: "Acme", timezone: "UTC", llm_provider_preference: "deepseek" });
+  });
+
+  it("400 for an unknown time zone or a blank name — nothing is written (review 2026-12-14)", async () => {
+    setCompany("co1");
+    setDb();
+    expect((await PATCH(req({ timezone: "Mars/Olympus_Mons" }))).status).toBe(400);
+    expect((await PATCH(req({ name: "   " }))).status).toBe(400);
+    expect(captured.patch).toBeUndefined();
+    expect((await PATCH(req({ timezone: "America/New_York" }))).status).toBe(200);
+  });
+
+  it("403 when the row rules refused the write (no error, no row)", async () => {
+    setCompany("co1");
+    setDb(null, []);
+    expect((await PATCH(req({ name: "Acme" }))).status).toBe(403);
   });
 
   it("500 without leaking the raw DB error (CWE-209)", async () => {

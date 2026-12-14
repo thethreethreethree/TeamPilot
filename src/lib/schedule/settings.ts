@@ -22,7 +22,7 @@ export const normalizeScheduleName = (raw: unknown): string | null => {
   return t ? t.slice(0, 60) : null;
 };
 
-const isValidTz = (tz: unknown): tz is string => {
+export const isValidTz = (tz: unknown): tz is string => {
   if (typeof tz !== "string" || !tz) return false;
   try {
     // Intl throws RangeError on an unknown IANA zone — reject it rather than crash the date math downstream.
