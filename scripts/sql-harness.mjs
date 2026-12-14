@@ -1424,6 +1424,55 @@ async function run() {
     })
   );
 
+  // ── CLAIM — finance entries sit in their period; period status moves only through the RPCs (0530) ─────────────
+  results.push(
+    await claim(c, "0530: an entry dated outside its period or in another company's period is refused; a member can't flip a period's status; a lock stamps closed_at; a line can't use another company's account", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000530${n}`;
+      const [C, D, U, NOV, DEC, FOREIGN, ACC, XACC, E1] = ["c1", "c2", "e1", "11", "12", "13", "21", "22", "31"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0530'),('${D}','Claim 0530 other')`);
+      await c.query(`insert into auth.users (id, email) values ('${U}','u@c530.test')`);
+      await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values
+        ('${NOV}','${C}','Nov','2026-11-01','2026-11-30','closed'),('${DEC}','${C}','Dec','2026-12-01','2026-12-31','open'),
+        ('${FOREIGN}','${D}','Dec D','2026-12-01','2026-12-31','open')`);
+      await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values
+        ('${ACC}','${C}','5000','Expense','expense','debit'),('${XACC}','${D}','5000','Expense D','expense','debit')`);
+      await c.query(`set local session_replication_role = origin`);
+      const err = async (sql) => {
+        await c.query("savepoint e");
+        try { await c.query(sql); await c.query("release savepoint e"); return null; } catch (e) { await c.query("rollback to savepoint e"); return String(e?.message ?? e); }
+      };
+      const entry = (eid, date, period) => `insert into fin_journal_entries (id, company_id, entry_date, period_id, description, created_by) values ('${eid}','${C}','${date}','${period}','c530','${U}')`;
+      const dated = await err(entry(id("41"), "2026-11-28", DEC));
+      must(dated && /outside its period/.test(dated), `an entry dated in closed November posted with December's id was accepted (err=${dated})`);
+      const foreign = await err(entry(id("42"), "2026-12-05", FOREIGN));
+      must(foreign && /not one of this company/.test(foreign), `an entry in another company's period was accepted (err=${foreign})`);
+      const ok = await err(entry(E1, "2026-12-05", DEC));
+      must(!ok, `an entry dated inside its own open period was refused (err=${ok})`);
+      const line = (acc) => `insert into fin_journal_lines (company_id, entry_id, line_no, account_id, debit) values ('${C}','${E1}',1,'${acc}',10)`;
+      const xline = await err(line(XACC));
+      must(xline && /not one of this company/.test(xline), `a line on another company's account was accepted (err=${xline})`);
+      const okLine = await err(line(ACC));
+      must(!okLine, `a line on the company's own account was refused (err=${okLine})`);
+      // A member's direct status change is refused (RLS is lifted inside this rolled-back claim so the trigger is what answers).
+      await c.query(`alter table fin_periods disable row level security`);
+      await c.query(`grant select, update on fin_periods to authenticated`);
+      await c.query("savepoint m");
+      await c.query(`set local role authenticated`);
+      await c.query(`set local "request.jwt.claim.sub" = '${U}'`);
+      let flip = null;
+      try { await c.query(`update fin_periods set status = 'open' where id = '${NOV}'`); } catch (e) { flip = String(e?.message ?? e); }
+      await c.query("rollback to savepoint m");
+      await c.query(`reset role`);
+      must(flip && /close \/ reopen \/ lock/.test(flip), `a member reopened a closed period directly (err=${flip})`);
+      // The owner (as the RPCs run) may lock; locking stamps closed_at when the period had none.
+      await c.query(`update fin_periods set closed_at = null where id = '${NOV}'`);
+      await c.query(`update fin_periods set status = 'locked' where id = '${NOV}'`);
+      const stamped = (await c.query(`select closed_at is not null s from fin_periods where id = '${NOV}'`)).rows[0].s;
+      must(stamped === true, "locking a period left closed_at empty, so the integrity check can't see later activity");
+    })
+  );
+
   // ── CLAIM — the durability sweep moves past checks it has already raised (0529) ──────────────────────────────
   results.push(
     await claim(c, "0529: raising a durability notice works (it raised on every call before), stamps the check once, also when the event already existed", async () => {

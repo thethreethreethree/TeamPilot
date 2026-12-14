@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
@@ -32,12 +33,11 @@ export async function GET() {
   const { data: auth } = await sb.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
 
-  const { data, error } = await sb
-    .from("fin_payroll_runs")
-    .select(
-      "id, provider, external_id, period_start, period_end, pay_date, gross, withholdings, net_pay, employer_tax, benefits, headcount, status, posted_entry_id",
-    )
-    .order("pay_date", { ascending: false });
+  // Every row, paged (review 2026-12-14): one read stopped at 1000 rows, so the 1001st record could not be found.
+  const { data, error } = await fetchAllPagedResult<Record<string, unknown>>(
+    (f, t) => sb.from("fin_payroll_runs").select("id, provider, external_id, period_start, period_end, pay_date, gross, withholdings, net_pay, employer_tax, benefits, headcount, status, posted_entry_id").order("pay_date", { ascending: false }).order("id").range(f, t),
+    { label: "finance payroll", maxRows: 100_000 },
+  );
 
   if (error) return NextResponse.json({ error: "Could not load payroll runs." }, { status: 500 });
   return NextResponse.json({ runs: data ?? [] });

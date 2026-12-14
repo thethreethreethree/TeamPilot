@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
@@ -11,10 +12,11 @@ export async function GET() {
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  const { data, error } = await sb
-    .from("fin_purchase_orders")
-    .select("id, vendor_id, po_number, order_date, expected_date, status")
-    .order("order_date", { ascending: false });
+  // Every row, paged (review 2026-12-14): one read stopped at 1000 rows, so the 1001st record could not be found.
+  const { data, error } = await fetchAllPagedResult<Record<string, unknown>>(
+    (f, t) => sb.from("fin_purchase_orders").select("id, vendor_id, po_number, order_date, expected_date, status").order("order_date", { ascending: false }).order("id").range(f, t),
+    { label: "finance ap/pos", maxRows: 100_000 },
+  );
   // A failed read is an error, never an empty answer (2026-11-23): `{ pos: … }` here read as "none".
   if (error) {
     console.error(`[finance/ap/pos] read failed: ${error.message}`);
