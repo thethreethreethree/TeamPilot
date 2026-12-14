@@ -136,7 +136,7 @@ export default function SalesCoachLoginPage() {
               <label className="block text-xs font-medium text-secondary mb-1.5">
                 Password
               </label>
-              <PasswordInput
+              <PasswordInput aria-label="Password"
                 autoComplete="current-password"
                 required
                 minLength={6}

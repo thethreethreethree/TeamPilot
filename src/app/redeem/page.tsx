@@ -234,7 +234,7 @@ function RedeemInner() {
                 </div>
                 <div>
                   <label className="text-xs text-secondary mb-1 block">Password</label>
-                  <PasswordInput
+                  <PasswordInput aria-label="Password"
                     autoComplete="new-password"
                     required
                     minLength={6}
