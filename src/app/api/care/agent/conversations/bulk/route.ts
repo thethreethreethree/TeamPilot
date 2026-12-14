@@ -96,11 +96,13 @@ export async function POST(req: NextRequest) {
       // route — own + unclaimed only. Disallowed ids are silently
       // dropped from the bulk update (the client gets affectedCount
       // back and can show "3 of 5 assigned" if relevant).
-      const { data: allowed } = await auth.sb
+      const { data: allowed, error: allowedErr } = await auth.sb
         .from("support_conversations")
         .select("id")
         .in("id", body.ids)
         .or(`assigned_agent_id.is.null,assigned_agent_id.eq.${auth.agentId}`);
+      // A failed read is not an empty list (review 2026-12-14): it showed real records as none.
+      if (allowedErr) throw new Error(`[care/agent/conversations/bulk] read failed: ${allowedErr.message}`);
       ids = (allowed ?? []).map((r) => r.id as string);
     }
     const affectedCount = await bulkAssignConversations({

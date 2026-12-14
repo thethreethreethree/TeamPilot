@@ -68,13 +68,15 @@ export async function GET(req: NextRequest) {
   // Milestone earned-at (GAM-R13): DERIVED from the full immutable history here (the Arena only gets the recent
   // window, so it can't see the first/100th pitch). Deal milestones come from the rep's own sold sessions. Sold
   // dates are best-effort — a failed read just leaves the deal/closer dates null, never blocks the points payload.
-  const { data: sold } = await supabase
+  const { data: sold, error: soldErr } = await supabase
     .from("coaching_sessions")
     .select("created_at")
     .in("context", [...contextsOf(scope)]) // this module's calls only (0301, founder 2026-11-22)
     .eq("agent_id", ctx.userId)
     .eq("outcome", "sold")
     .order("created_at", { ascending: true });
+  // A failed read is not an empty list (review 2026-12-14): it showed real records as none.
+  if (soldErr) throw new Error(`[coach/gamification/my-points] read failed: ${soldErr.message}`);
   const milestones = deriveMilestoneDates(
     all,
     (sold ?? []).map((s) => String((s as { created_at: string }).created_at)),

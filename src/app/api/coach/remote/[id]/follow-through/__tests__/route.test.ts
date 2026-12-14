@@ -7,6 +7,7 @@ vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => (
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
 vi.mock("@/lib/coach/remote/followThrough", () => ({ runFollowThrough: vi.fn(async () => null) }));
+const st = vi.hoisted(() => ({ linksFail: false }));
 const ROW = {
   id: "ft1", suggested_outcome: "follow_up", outcome_why: "Asked for a callback.", outcome_seq: 2, transcript_version: 1,
   callbacks: [{ what: "Call back", due: "2026-11-26", quote: "call me Thursday", seq: 2, atMs: 65000 }],
@@ -17,7 +18,8 @@ vi.mock("@/lib/supabase/server", () => ({
       const b: Record<string, unknown> = {};
       for (const m of ["select", "eq", "order", "limit"]) b[m] = () => b;
       b.maybeSingle = async () => ({ data: ROW, error: null });
-      b.then = (res: (v: unknown) => unknown) => res({ data: t === "callback_tasks" ? [{ item_index: 0, task_id: "t9" }] : [], error: null });
+      b.then = (res: (v: unknown) => unknown) =>
+        res(t === "callback_tasks" && st.linksFail ? { data: null, error: { message: "down" } } : { data: t === "callback_tasks" ? [{ item_index: 0, task_id: "t9" }] : [], error: null });
       return b;
     },
   }),
@@ -28,7 +30,10 @@ import { GET } from "../route";
 const mock = (f: unknown) => f as ReturnType<typeof vi.fn>;
 const get = async () => (await GET(new Request("http://t/x") as never, { params: Promise.resolve({ id: "s1" }) })).json();
 
-beforeEach(() => mock(getSession).mockResolvedValue({ id: "s1", context: "phone", outcome: null }));
+beforeEach(() => {
+  st.linksFail = false;
+  mock(getSession).mockResolvedValue({ id: "s1", context: "phone", outcome: null });
+});
 
 describe("GET follow-through", () => {
   it("withholds the AI's outcome until the rep records theirs", async () => {
@@ -45,5 +50,12 @@ describe("GET follow-through", () => {
   it("door calls have no follow-through panel", async () => {
     mock(getSession).mockResolvedValue({ id: "s1", context: "in_person", outcome: null });
     expect(await get()).toMatchObject({ remote: false, read: null });
+  });
+});
+
+describe("GET follow-through — a failed task-link read (review 2026-12-14)", () => {
+  it("fails, never shows callbacks as having no task (which invites a duplicate)", async () => {
+    st.linksFail = true;
+    await expect(GET(new Request("http://t/x") as never, { params: Promise.resolve({ id: "s1" }) })).rejects.toThrow(/read failed/);
   });
 });

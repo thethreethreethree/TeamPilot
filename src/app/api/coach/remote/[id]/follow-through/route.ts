@@ -36,7 +36,9 @@ async function read(req: NextRequest, id: string) {
     return { status: 500 as const };
   }
   if (!row) return { status: 200 as const, body: { available: true, remote: true, read: null } };
-  const { data: links } = await db.from("callback_tasks").select("item_index, task_id").eq("follow_through_id", row.id);
+  const { data: links, error: linksErr } = await db.from("callback_tasks").select("item_index, task_id").eq("follow_through_id", row.id);
+  // A failed read is not an empty list (review 2026-12-14): it showed real records as none.
+  if (linksErr) throw new Error(`[coach/remote/[id]/follow-through] read failed: ${linksErr.message}`);
   const taskByIndex = new Map(((links ?? []) as Array<{ item_index: number; task_id: string }>).map((l) => [l.item_index, l.task_id]));
   const callbacks = ((row.callbacks ?? []) as Callback[]).map((c, i) => ({ ...c, taskId: taskByIndex.get(i) ?? null }));
   const suggested = session.outcome

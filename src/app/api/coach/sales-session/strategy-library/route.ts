@@ -75,12 +75,14 @@ export async function GET(req: NextRequest) {
 
   // The rep's own correct lines. RLS on after_pitch_summaries is owner-only;
   // the explicit agent_id filter is defense-in-depth + clarity.
-  const { data: rows } = await sb
+  const { data: rows, error: rowsErr } = await sb
     .from("after_pitch_summaries")
     .select("payload, session_id, created_at")
     .eq("agent_id", auth.user.id)
     .order("created_at", { ascending: false })
     .limit(200);
+  // A failed read is not an empty list (review 2026-12-14): it showed real records as none.
+  if (rowsErr) throw new Error(`[coach/sales-session/strategy-library] read failed: ${rowsErr.message}`);
 
   // Session labels/outcomes for context, fetched once (avoid N+1). Window
   // matched to the summaries query so a correct line's label isn't dropped

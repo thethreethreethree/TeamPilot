@@ -61,12 +61,14 @@ export async function GET() {
   // Each test item has its full history (re-tests append new rows).
   // We surface the latest result per item_id to the tester so the UI
   // can show "you marked this pass on date X" without ambiguity.
-  const { data: results } = await supabase
+  const { data: results, error: resultsErr } = await supabase
     .from("smoke_test_results")
     .select("id, item_id, status, notes, feedback_id, created_at")
     .eq("version_id", version.id)
     .eq("tester_id", auth.user.id)
     .order("created_at", { ascending: false });
+  // A failed read is not an empty list (review 2026-12-14): it showed real records as none.
+  if (resultsErr) throw new Error(`[smoke-test/active] read failed: ${resultsErr.message}`);
 
   const myResults: Record<string, unknown> = {};
   for (const r of results ?? []) {

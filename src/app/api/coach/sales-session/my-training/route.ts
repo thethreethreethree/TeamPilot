@@ -45,13 +45,15 @@ export async function GET(req: NextRequest) {
   const door = await getAllTimeKpi(uid, sb).catch(() => null); // best-effort — never a false 0
 
   // The rep's OWN practice history → their per-skill score trend (self-data; best-effort so a read error just omits it).
-  const { data: practiceEvents } = await admin
+  const { data: practiceEvents, error: practiceEventsErr } = await admin
     .from("events")
     .select("payload, created_at")
     .eq("kind", PRACTICE_EVENT_KIND)
     .eq("actor", uid)
     .order("created_at", { ascending: false })
     .limit(PRACTICE_N);
+  // A failed read is not an empty list (review 2026-12-14): it showed real records as none.
+  if (practiceEventsErr) throw new Error(`[coach/sales-session/my-training] read failed: ${practiceEventsErr.message}`);
   const practice = aggregateRepPractice((practiceEvents ?? []) as { payload: unknown; created_at: unknown }[]);
 
   const uniq = (xs: string[], n: number) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))].slice(0, n);

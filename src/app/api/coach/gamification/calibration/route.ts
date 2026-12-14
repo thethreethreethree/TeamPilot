@@ -107,11 +107,13 @@ export async function GET(req: NextRequest) {
   }
 
   // 2) This manager's blind scores so far.
-  const { data: cal } = await admin
+  const { data: cal, error: calErr } = await admin
     .from("gamification_calibration")
     .select("session_id, scores")
     .eq("company_id", mgr.companyId)
     .eq("scorer_id", mgr.userId);
+  // A failed read is not an empty list (review 2026-12-14): it showed real records as none.
+  if (calErr) throw new Error(`[coach/gamification/calibration] read failed: ${calErr.message}`);
   const humanBySession = new Map<string, DimScores>();
   for (const c of cal ?? []) humanBySession.set(String(c.session_id), (c.scores ?? {}) as DimScores);
 
