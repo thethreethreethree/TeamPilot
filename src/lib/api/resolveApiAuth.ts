@@ -106,11 +106,13 @@ export async function resolveApiUserId(req: Request): Promise<string | null> {
 
   // Fail closed on a removed account, mirroring requireExtensionAuth. A profile
   // is NOT required here, because the cookie path never required one either.
-  const { data: profile } = await admin
+  const { data: profile, error: statusErr } = await admin
     .from("profiles")
     .select("status")
     .eq("id", data.user.id)
     .maybeSingle();
+  // A failed read is not "not removed" (review 2026-12-14): it let a removed account through. Same as resolveApiAuth.
+  if (statusErr) throw new AuthReadError("resolveApiUserId", statusErr.message);
   if (profile?.status === "removed") return null;
 
   return data.user.id;

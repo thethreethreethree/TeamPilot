@@ -114,10 +114,12 @@ export async function notifyClipDisputed(notice: {
     const admin = createAdminClient();
 
     // 0242's rule, read from the same table with the same predicate.
-    const { data: profiles } = await admin
+    const { data: profiles, error: profilesErr } = await admin
       .from("profiles")
       .select("id, role, sales_coach_role")
       .eq("company_id", notice.companyId);
+    // A failed read is not "no managers" (review 2026-12-14): thrown into the catch below, which logs it.
+    if (profilesErr) throw new Error(`manager read failed: ${profilesErr.message}`);
 
     const recipients = (profiles ?? [])
       .filter(

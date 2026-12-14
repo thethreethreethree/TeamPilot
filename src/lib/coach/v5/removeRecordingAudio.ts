@@ -85,14 +85,20 @@ export async function removeRecordingAudio(
   if (companyId) {
     const prefix = chunkPrefix(companyId, sessionId);
     try {
-      const { data: chunkObjs } = await storage.from(ASSETS_BUCKET).list(prefix, { limit: 2000 });
+      const { data: chunkObjs, error: listErr } = await storage.from(ASSETS_BUCKET).list(prefix, { limit: 2000 });
+      // Still best-effort (see above), but no longer silent (review 2026-12-14): a chunk is a piece of the call's audio.
+      if (listErr) console.error(`[removeRecordingAudio] chunk list failed session=${sessionId}: ${listErr.message}`);
       const names = (chunkObjs ?? []).map((o) => `${prefix}/${o.name}`);
       if (names.length > 0) {
-        await storage.from(ASSETS_BUCKET).remove(names);
-        chunksRemoved = names.length;
+        const { error: rmChunksErr } = await storage.from(ASSETS_BUCKET).remove(names);
+        if (rmChunksErr && !isAlreadyGone(rmChunksErr.message)) {
+          console.error(`[removeRecordingAudio] chunk removal failed session=${sessionId}: ${rmChunksErr.message}`);
+        } else {
+          chunksRemoved = names.length;
+        }
       }
-    } catch {
-      /* best-effort — see above */
+    } catch (e) {
+      console.error(`[removeRecordingAudio] chunk cleanup threw session=${sessionId}: ${e instanceof Error ? e.message : String(e)}`);
     }
     // The silenced copies of a trimmed call (trimmedAudioRules.ts): the same customer's voice, minus the cuts — not
     // waste like a chunk, so NOT best-effort (review 2026-12-13: a swallowed failure reported "deleted" while a copy

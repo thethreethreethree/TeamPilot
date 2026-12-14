@@ -23,7 +23,14 @@ import { fileURLToPath } from "node:url";
  */
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
-vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentAuthContext: vi.fn() }));
+vi.mock("@/lib/supabase/auth-helpers", () => ({
+  getCurrentAuthContext: vi.fn(),
+  AuthReadError: class AuthReadError extends Error {
+    constructor(where: string, message: string) {
+      super(`[auth] profile read failed in ${where}: ${message}`);
+    }
+  },
+}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 
 import { resolveApiAuth, resolveApiUserId } from "@/lib/api/resolveApiAuth";
@@ -36,11 +43,11 @@ const bearer = (tok = "tok") =>
 const noHeader = () => new Request("http://localhost/api/anything");
 
 /** Admin client stub: a token-validating auth.getUser plus a single-row profiles read. */
-function mockAdmin(opts: { user?: { id: string } | null; profile?: Record<string, unknown> | null }) {
+function mockAdmin(opts: { user?: { id: string } | null; profile?: Record<string, unknown> | null; profileError?: { message: string } }) {
   const builder: Record<string, unknown> = {};
   builder.select = () => builder;
   builder.eq = () => builder;
-  builder.maybeSingle = async () => ({ data: opts.profile ?? null, error: null });
+  builder.maybeSingle = async () => (opts.profileError ? { data: null, error: opts.profileError } : { data: opts.profile ?? null, error: null });
   vi.mocked(createAdminClient).mockReturnValue({
     auth: { getUser: async () => ({ data: { user: opts.user ?? null }, error: opts.user ? null : { message: "bad jwt" } }) },
     from: () => builder,
@@ -128,6 +135,11 @@ describe("resolveApiUserId — identity only, and it fails closed on the same te
   it("active account -> the id (the ALLOWING branch)", async () => {
     mockAdmin({ user: { id: "u" }, profile: { status: "active" } });
     expect(await resolveApiUserId(bearer())).toBe("u");
+  });
+
+  it("a failed status read -> throws, never the id (2026-12-14: it let a removed account through)", async () => {
+    mockAdmin({ user: { id: "u" }, profileError: { message: "timeout" } });
+    await expect(resolveApiUserId(bearer())).rejects.toThrow(/profile read failed in resolveApiUserId/);
   });
 
   it("NO profile row -> still the id, because this function deliberately does not require one", async () => {
