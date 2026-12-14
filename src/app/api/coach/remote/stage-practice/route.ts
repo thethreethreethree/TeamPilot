@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { selfStartDue, stageKey } from "@/lib/coach/remote/stageTraining";
+import { companyToday } from "@/lib/coach/remote/revenue/daily";
 
 /**
  * /api/coach/remote/stage-practice — practice for a prospect's stage (training by deal stage, 2026-11-23; 0310;
@@ -122,7 +123,7 @@ export async function POST(req: NextRequest) {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("training_assignments")
-    .insert({ company_id: ctx.companyId, scenario_id: scenarioId, rep_id: ctx.userId, assigned_by: ctx.userId, due_at: selfStartDue(m.prospect.next_call_date) })
+    .insert({ company_id: ctx.companyId, scenario_id: scenarioId, rep_id: ctx.userId, assigned_by: ctx.userId, due_at: selfStartDue(m.prospect.next_call_date, new Date(), await companyToday(admin, ctx.companyId)) })
     .select("id")
     .maybeSingle();
   if (!error && data) return NextResponse.json({ assignmentId: data.id, started: true });

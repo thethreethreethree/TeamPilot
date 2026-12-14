@@ -19,6 +19,12 @@ describe("cleanStageLabel", () => {
 });
 
 describe("selfStartDue", () => {
+  it("compares the next call with the company's day when given, so a US evening keeps today's call", () => {
+    const now = new Date("2026-12-15T03:00:00Z"); // Dec 14, 7pm in New York
+    expect(selfStartDue("2026-12-14", now, "2026-12-14")).toBe("2026-12-14T23:59:00.000Z");
+    expect(selfStartDue("2026-12-14", now)).not.toBe("2026-12-14T23:59:00.000Z"); // the UTC default reads it as past
+  });
+
   const now = new Date("2026-11-23T15:00:00Z");
   it("is the end of the next call day when that is today or later", () => {
     expect(selfStartDue("2026-11-25", now)).toBe("2026-11-25T23:59:00.000Z");

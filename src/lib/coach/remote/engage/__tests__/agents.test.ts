@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const st = vi.hoisted(() => ({ canSee: true, deal: { id: "d1", name: "Acme", rep_id: "rep-1", status: "open", stage_label: "Proposal" } as unknown, inserts: [] as Array<{ table: string; row: unknown }> }));
 vi.mock("server-only", () => ({}));
 const wh = vi.hoisted(() => ({ on: true }));
+const tz = vi.hoisted(() => ({ zone: "UTC" as string | null }));
 vi.mock("../../webhooks", () => ({ webhooksConfigured: () => wh.on }));
 vi.mock("../../revenue/dealCalls", () => ({ loadDealCalls: vi.fn(async () => ({ calls: [], linked: 0 })) }));
 vi.mock("../../revenue/dealBriefRun", () => ({ writeDealBrief: vi.fn() }));
@@ -17,7 +18,7 @@ const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
     for (const m of ["select", "eq", "is", "limit", "contains", "order", "range"]) q[m] = () => q;
-    q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? st.deal : table === "profiles" ? { full_name: "Rep" } : null, error: null });
+    q.maybeSingle = async () => ({ data: table === "remote_prospects_current" ? st.deal : table === "profiles" ? { full_name: "Rep" } : table === "companies" ? { timezone: tz.zone } : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r({ data: [], error: null });
     q.insert = (row: unknown) => {
       st.inserts.push({ table, row });
@@ -82,6 +83,20 @@ describe("agents", () => {
     expect(st.inserts[0]!.row).toMatchObject({ recipient_id: "rep-1", type: "agent_ran" });
     // No customer name in the payload erasure can't reach (0381's check refuses one).
     expect((st.inserts[0]!.row as { payload: Record<string, unknown> }).payload).not.toHaveProperty("deal_name");
+  });
+  it("a to-do is due N days from the company's day, not the UTC date", async () => {
+    // 8pm on Dec 14 in Los Angeles is already Dec 15 in UTC; "due in 2 days" means Dec 16 to that team.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-15T04:00:00Z"));
+    tz.zone = "America/Los_Angeles";
+    try {
+      await runAgent(admin, agent, "d1", false);
+      const task = st.inserts.find((i) => i.table === "tasks")!.row as { due_date: string };
+      expect(task.due_date).toBe("2026-12-16");
+    } finally {
+      tz.zone = "UTC";
+      vi.useRealTimers();
+    }
   });
   it("an owner who can't see the deal: nothing is done, and the run says why", async () => {
     st.canSee = false;

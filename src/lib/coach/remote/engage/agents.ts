@@ -479,6 +479,10 @@ export const outcomeFireKey = (on: { activityId: string } | { sessionId: string;
  */
 export const outcomeDayKey = (prospectId: string, outcome: string, day: string) => `outcome:d:${prospectId}:${outcome}:${day}`;
 
+/** The day `days` after `today` (both YYYY-MM-DD), for an agent to-do's due date. Pure. */
+export const todoDueDay = (today: string, days: number): string =>
+  new Date(Date.parse(`${today}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
 /** The calendar day (YYYY-MM-DD) of `at` in `timeZone`. Pure. */
 export function localDay(at: number, timeZone: string): string {
   try {
@@ -748,7 +752,15 @@ async function doAction(admin: SupabaseClient, a: AgentRow, deal: { id: string; 
   }
   if (act.kind === "add_to_flow") return addToFlow(admin, a, deal, act);
   if (act.kind === "todo") {
-    const due = act.due_days ? new Date(Date.now() + act.due_days * 86_400_000).toISOString().slice(0, 10) : null;
+    // Due N days from the COMPANY's today, not the UTC date (2026-12-15): the nightly run lands in a US evening, where
+    // the UTC date is already tomorrow, so "due in 1 day" read as two. A failed read logs and keeps the UTC day.
+    let due: string | null = null;
+    if (act.due_days) {
+      const { data: co, error: tzErr } = await admin.from("companies").select("timezone").eq("id", a.company_id).maybeSingle();
+      if (tzErr) console.error(`[engage-agent] timezone read failed company=${a.company_id}: ${tzErr.message}`);
+      const today = localDay(Date.now(), (co as { timezone?: string | null } | null)?.timezone || "UTC");
+      due = todoDueDay(today, act.due_days);
+    }
     const { data: rep, error: rErr } = await admin.from("profiles").select("full_name, status").eq("company_id", a.company_id).eq("id", deal.rep_id).maybeSingle();
     if (rErr) return { kind: "todo", ok: false, detail: "Couldn't check the deal's rep; no to-do was added." };
     if (!rep || (rep as { status?: string | null }).status === "removed") return { kind: "todo", ok: false, detail: REP_GONE };

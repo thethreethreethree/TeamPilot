@@ -15,9 +15,9 @@ export function cleanStageLabel(v: unknown): string | null {
 }
 
 /** When a self-started practice is due: the end of the prospect's next call day if it is today or later, else in
- *  three days. `now` is injectable for tests. */
-export function selfStartDue(nextCallDate: string | null, now: Date = new Date()): string {
-  const today = now.toISOString().slice(0, 10);
+ *  three days. `today` is the company's own day (2026-12-15: it was the UTC date, so for a US company in the evening
+ *  a call later today read as past); it defaults to the UTC date of `now`. `now` is injectable for tests. */
+export function selfStartDue(nextCallDate: string | null, now: Date = new Date(), today: string = now.toISOString().slice(0, 10)): string {
   if (nextCallDate && /^\d{4}-\d{2}-\d{2}$/.test(nextCallDate) && nextCallDate >= today) return `${nextCallDate}T23:59:00.000Z`;
   return new Date(now.getTime() + 3 * 86_400_000).toISOString();
 }
