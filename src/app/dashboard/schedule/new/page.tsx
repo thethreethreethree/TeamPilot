@@ -42,6 +42,8 @@ export default function ScheduleBuildPage() {
   const [conflictCheckFailed, setConflictCheckFailed] = useState(false);
   const [suggestions, setSuggestions] = useState<ResolutionCandidate[] | null>(null);
   const [suggesting, setSuggesting] = useState(false);
+  // "Suggest who's free" failed. Not "No one is free": that tells the manager to look outside the team (review 2026-12-14).
+  const [suggestFailed, setSuggestFailed] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -106,8 +108,11 @@ export default function ScheduleBuildPage() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ date, start, end, requiredHeadcount: Number(headcount) || 0 }),
       });
-      setSuggestions(res.ok ? ((await res.json()).candidates ?? []) : []);
-    } catch { setSuggestions([]); }
+      const j = res.ok ? ((await res.json().catch(() => null)) as { candidates?: ResolutionCandidate[] } | null) : null;
+      if (!j || !Array.isArray(j.candidates)) { setSuggestions(null); setSuggestFailed(true); return; }
+      setSuggestFailed(false);
+      setSuggestions(j.candidates);
+    } catch { setSuggestions(null); setSuggestFailed(true); }
     finally { setSuggesting(false); }
   };
 
@@ -214,6 +219,9 @@ export default function ScheduleBuildPage() {
                 Suggest who's free
               </button>
             </div>
+            {suggestFailed && (
+              <p role="status" className="text-[11px] text-amber-300 mb-2">Couldn&apos;t work out who&apos;s free. Try again, or pick from the list below.</p>
+            )}
             {suggestions !== null && (
               suggestions.length === 0 ? (
                 <p className="text-[11px] text-muted mb-2">No one is free for this shift (everyone is off, over hours, ineligible, or already booked).</p>
