@@ -94,4 +94,27 @@ describe("GET my-points — the rep's own deal count", () => {
     const body = await (await GET(req())).json();
     expect(body.deals).toBe(3);
   });
+
+  it("counts every sale past the API's 1000-row page", async () => {
+    setAuth({ userId: "u1", companyId: "c1", isAdmin: false });
+    const sales = Array.from({ length: 1205 }, (_, i) => ({ created_at: new Date(Date.UTC(2025, 0, 1) + i * 3600_000).toISOString() }));
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      from: (table: string) => {
+        let lo = 0;
+        let hi = 999; // the API's cap when no range is asked for
+        const all = table === "coaching_sessions" ? sales : [{ session_id: "s1", points: 70, detail: { band: "solid" }, created_at: "2026-08-01T00:00:00Z" }];
+        const chain: Record<string, unknown> = {};
+        for (const k of ["select", "eq", "in", "order", "limit"]) chain[k] = () => chain;
+        chain.range = (a: number, b: number) => {
+          lo = a;
+          hi = b;
+          return chain;
+        };
+        chain.then = (resolve: (v: unknown) => unknown) => resolve({ data: all.slice(lo, hi + 1), error: null });
+        return chain;
+      },
+    });
+    const body = await (await GET(req())).json();
+    expect(body.deals).toBe(1205);
+  });
 });
