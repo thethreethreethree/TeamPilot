@@ -18,7 +18,7 @@
 // scope — works untouched. No route logic is duplicated; only the identity resolution widens.
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getCurrentAuthContext, type AuthContext } from "@/lib/supabase/auth-helpers";
+import { getCurrentAuthContext, AuthReadError, type AuthContext } from "@/lib/supabase/auth-helpers";
 import { isAdminRole } from "@/lib/roles";
 import { mfaVerdict, unverifiedClaims } from "@/lib/auth/mfa";
 
@@ -51,11 +51,13 @@ export async function resolveApiAuth(req: Request): Promise<AuthContext | null> 
   if (mfaVerdict(unverifiedClaims(token)) === "needs_code") return null;
 
   // Resolve the same profile fields getCurrentAuthContext resolves, so the returned shape is identical.
-  const { data: profile } = await admin
+  const { data: profile, error: profileErr } = await admin
     .from("profiles")
     .select("company_id, role, status")
     .eq("id", data.user.id)
     .maybeSingle();
+  // A failed read is not "no profile" (review 2026-12-14): the phone was told it was signed out.
+  if (profileErr) throw new AuthReadError("resolveApiAuth", profileErr.message);
 
   // Fail closed: no profile, or a removed account, is not authenticated (mirrors requireExtensionAuth).
   if (!profile || !profile.company_id || profile.status === "removed") return null;

@@ -12,7 +12,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * already carried this fallback inline; two did not, and those two were the answer-whose-voice-this-is
  * flow and the recover-my-dropped-call button — the two things a rep reaches for when a call went wrong.
  */
-vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: vi.fn() }));
+vi.mock("@/lib/supabase/auth-helpers", () => ({
+  getCurrentCompanyId: vi.fn(),
+  AuthReadError: class AuthReadError extends Error {},
+}));
 
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { callerCompanyId } from "../callerCompanyId";
@@ -70,5 +73,13 @@ describe("callerCompanyId", () => {
   it("a REMOVED member gets no company from the fallback (review 2026-12-14: the cookie helper's null for a removed member fell through to here)", async () => {
     mk(getCurrentCompanyId).mockResolvedValue(null);
     expect(await callerCompanyId(db("co1", undefined, "removed"), "u1")).toBeUndefined();
+  });
+});
+
+describe("callerCompanyId — a failed profile read (review 2026-12-14)", () => {
+  it("throws instead of answering no company", async () => {
+    mk(getCurrentCompanyId).mockResolvedValue(null);
+    const failing = { from: () => { const c: Record<string, unknown> = {}; c.select = () => c; c.eq = () => c; c.maybeSingle = async () => ({ data: null, error: { message: "down" } }); return c; } } as unknown as Parameters<typeof callerCompanyId>[0];
+    await expect(callerCompanyId(failing, "u1")).rejects.toBeInstanceOf(Error);
   });
 });

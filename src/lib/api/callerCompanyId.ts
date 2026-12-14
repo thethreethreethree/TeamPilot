@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
+import { getCurrentCompanyId, AuthReadError } from "@/lib/supabase/auth-helpers";
 
 /**
  * The caller's company, for a route that serves BOTH the web and the phone.
@@ -31,7 +31,8 @@ export async function callerCompanyId(
   // The caller's own profile row, read through the caller's own client, so RLS still decides.
   // Review 2026-12-14: getCurrentCompanyId returns null for a REMOVED member too, so this fallback used to hand a removed
   // member their company straight back. A removed profile has no company here, as everywhere else (0458).
-  const { data } = await db.from("profiles").select("company_id, status").eq("id", userId).maybeSingle();
+  const { data, error } = await db.from("profiles").select("company_id, status").eq("id", userId).maybeSingle();
+  if (error) throw new AuthReadError("callerCompanyId", error.message);
   if ((data?.status as string | null | undefined) === "removed") return undefined;
   return (data?.company_id as string | undefined) ?? undefined;
 }
