@@ -287,3 +287,34 @@ describe("each module has its own backlog (2026-11-23)", () => {
     expect(container.textContent).toBe("");
   });
 });
+
+describe("switching teams (review 2026-12-14)", () => {
+  it("a count that lands after a failed one clears the failure", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      String(url).includes("team=t2") ? count(7) : { ok: false, status: 500, json: async () => ({}) },
+    );
+    const { rerender } = render(<UnscoredBacklog team="t1" />);
+    expect(await screen.findByText(/could not be read/i)).toBeTruthy();
+    rerender(<UnscoredBacklog team="t2" />);
+    expect(await screen.findByText(/7 recordings have never been scored/i)).toBeTruthy();
+    expect(screen.queryByText(/could not be read/i)).toBeNull();
+  });
+
+  it("the team left behind cannot land its count after the chosen team's", async () => {
+    const held: Array<{ url: string; release: (n: number) => void }> = [];
+    fetchMock.mockImplementation(
+      (url: string) => new Promise((resolve) => held.push({ url: String(url), release: (n) => resolve(count(n)) })),
+    );
+    const { rerender } = render(<UnscoredBacklog team="t1" />);
+    await waitFor(() => expect(held.length).toBe(1));
+    rerender(<UnscoredBacklog team="t2" />);
+    await waitFor(() => expect(held.length).toBe(2));
+    expect(held[1]!.url).toContain("team=t2");
+    held[1]!.release(4);
+    expect(await screen.findByText(/4 recordings have never been scored/i)).toBeTruthy();
+    held[0]!.release(99);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText(/99 recordings/i)).toBeNull();
+    expect(screen.getByText(/4 recordings have never been scored/i)).toBeTruthy();
+  });
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Loader2, Play } from "lucide-react";
 import type { ScoreRefusal } from "@/lib/coach/pitchScore/scoreSession";
 
@@ -88,9 +88,13 @@ export function UnscoredBacklog({
    *  with it and the press looks like it did nothing. */
   const [ran, setRan] = useState(false);
 
+  // A team switch starts a new count; only the newest may land, or one team's number sits under another's.
+  const countSeq = useRef(0);
   const count = useCallback(async () => {
+    const seq = ++countSeq.current;
     try {
       const res = await fetch(`/api/coach/sales-session/pitch-score/backfill?${scope.slice(1)}`);
+      if (seq !== countSeq.current) return;
       if (res.status === 401 || res.status === 403) {
         // Not a manager: the backlog is not theirs to see or spend on. Nothing to show — NOT a failed read, which
         // would tell a rep who opened the page directly that a count "could not be read".
@@ -104,10 +108,15 @@ export function UnscoredBacklog({
         return;
       }
       const body = (await res.json()) as { unscored: number; unscorable?: number };
+      if (seq !== countSeq.current) return;
+      // A count that lands clears an earlier failure; otherwise one failed read pins the panel on
+      // "could not be read" for every later team and every later run.
+      setFailed(false);
+      setForbidden(false);
       setUnscored(body.unscored);
       setUnscorable(body.unscorable ?? 0);
     } catch {
-      setFailed(true);
+      if (seq === countSeq.current) setFailed(true);
     }
   }, [scope]);
 

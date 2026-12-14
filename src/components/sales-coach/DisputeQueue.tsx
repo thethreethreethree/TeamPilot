@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Loader2, Flag, AlertTriangle, Check } from "lucide-react";
 import type { DisputeRow } from "@/lib/coach/pitchScore/readDisputes";
 import { itemKindInAnyRubric } from "@/lib/coach/pitchScore/rubricRegistry";
@@ -98,20 +98,24 @@ export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (r
   const [state, setState] = useState<State>({ kind: "loading" });
   const [showAnswered, setShowAnswered] = useState(false);
 
+  // The answered toggle stays clickable while a read is in flight; only the newest read may land.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setState({ kind: "loading" });
     try {
       // Each module shows its own calls' disputes (the route filters by channel).
       const qs = new URLSearchParams({ ...(showAnswered ? { includeAnswered: "1" } : {}), ...(module === "remote_sales" ? { module } : {}) }).toString();
       const res = await fetch(`${ENDPOINT}${qs ? `?${qs}` : ""}`);
       if (!res.ok) {
-        setState({ kind: "failed" });
+        if (seq === loadSeq.current) setState({ kind: "failed" });
         return;
       }
       const body = (await res.json()) as { disputes: DisputeRow[] };
+      if (seq !== loadSeq.current) return;
       setState({ kind: "ready", disputes: body.disputes ?? [] });
     } catch {
-      setState({ kind: "failed" });
+      if (seq === loadSeq.current) setState({ kind: "failed" });
     }
   }, [showAnswered, module]);
 

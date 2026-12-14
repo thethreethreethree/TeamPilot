@@ -308,3 +308,23 @@ describe("correcting the score from the queue", () => {
     expect(screen.getByText(/Logged and\s+permanent/i)).toBeTruthy();
   });
 });
+
+describe("the answered toggle mid-read (review 2026-12-14)", () => {
+  it("the open-only answer arriving last does not replace the answered list the manager asked for", async () => {
+    const held: Array<{ url: string; release: (body: unknown) => void }> = [];
+    fetchMock.mockImplementation(
+      (url: string) =>
+        new Promise((resolve) => held.push({ url: String(url), release: (body) => resolve({ ok: true, json: async () => body }) })),
+    );
+    render(<DisputeQueue />);
+    await waitFor(() => expect(held.length).toBe(1));
+    fireEvent.click(screen.getByText("Show answered"));
+    await waitFor(() => expect(held.length).toBe(2));
+    expect(held[1]!.url).toContain("includeAnswered=1");
+    held[1]!.release({ disputes: [OPEN, ANSWERED] });
+    expect(await screen.findByText(/the grade stands/i)).toBeTruthy();
+    held[0]!.release({ disputes: [OPEN] });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText(/the grade stands/i)).toBeTruthy();
+  });
+});
