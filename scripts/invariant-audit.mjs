@@ -993,6 +993,23 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14j (2026-12-14) — a count read takes its error. `{ count }` alone turns a failed count into null, and the
+// caller's fallback stood in for the real figure: the door rollup stored its 500-pitch sample size as the period total.
+const COUNT_ONLY_ALLOWLIST = new Map([
+  ["src/app/api/finance/bank/accounts/[id]/transactions/route.ts", "a null count still discloses truncation (documented fallback)"],
+]);
+const COUNT_ONLY_RE = /const \{ count(?::\s*\w+)? \} = await/g;
+for (const f of FILES) {
+  if (!/^src\/.*\.tsx?$/.test(f.path) || f.path.includes("__tests__") || COUNT_ONLY_ALLOWLIST.has(f.path)) continue;
+  for (const m of f.sql.matchAll(COUNT_ONLY_RE)) {
+    findings.push({
+      rule: "A count read that drops its error",
+      file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length}`,
+      why: "A failed count reads as null and a fallback stands in for the real figure. Take `error` and act on it.",
+    });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a

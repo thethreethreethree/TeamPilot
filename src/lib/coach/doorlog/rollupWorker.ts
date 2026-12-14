@@ -52,7 +52,10 @@ async function rollupPeriod(args: {
   // F2: order so the LLM SAMPLE is the most-recent (deterministic + coaching-relevant), not an arbitrary
   // PostgREST slice. The sample is still capped (an LLM can't ingest thousands of pitches) — but the
   // DISPLAYED pitch_count is the REAL total (counted separately below), never the capped sample length.
-  const { data: rows } = await pitchQ.order("recorded_at", { ascending: false }).limit(500);
+  const { data: rows, error: rowsErr } = await pitchQ.order("recorded_at", { ascending: false }).limit(500);
+  // A failed read is not "no pitches this period" (review 2026-12-14): thrown into rollupRep's per-period catch, which
+  // logs it, and the next pass retries. Before, it returned silently and the period simply never refreshed.
+  if (rowsErr) throw new Error(`[rollupWorker] pitch read failed: ${rowsErr.message}`);
   const pitches = rows ?? [];
   if (pitches.length === 0) return; // nothing to summarise this period
 
@@ -64,7 +67,9 @@ async function rollupPeriod(args: {
     .eq("rep_id", args.repId)
     .eq("status", "complete");
   if (sinceDate) countQ = countQ.gte("door_knocks.local_date", sinceDate);
-  const { count: realPitchCount } = await countQ;
+  const { count: realPitchCount, error: countErr } = await countQ;
+  // A failed count fell back to the sample length, capped at 500, and stored that as the period total.
+  if (countErr) throw new Error(`[rollupWorker] pitch count failed: ${countErr.message}`);
 
   const signals: PitchSignal[] = [];
   const outcomeCounts: Record<string, number> = {};

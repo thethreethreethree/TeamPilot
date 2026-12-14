@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const gteCalls: { table: string; col: string; val: string }[] = [];
 let maxLocalDate: string | null = "2026-08-18";
+let failCount = false;
 const pitchRow = {
   id: "p1",
   recorded_at: "2026-08-19T05:00:00Z", // UTC rolled to the NEXT day — the exact case recorded_at got wrong
@@ -36,7 +37,7 @@ function chainFor(table: string) {
   };
   // Awaiting the chain resolves the pitch list or the head:true count.
   chain.then = (resolve: (v: unknown) => void) =>
-    resolve((chain as { __isCount: boolean }).__isCount ? { count: 1 } : { data: table === "pitches" ? [pitchRow] : [] });
+    resolve((chain as { __isCount: boolean }).__isCount ? (failCount ? { count: null, error: { message: "boom" } } : { count: 1 }) : { data: table === "pitches" ? [pitchRow] : [] });
   return chain;
 }
 
@@ -53,6 +54,8 @@ import { upsertRepPatternSummary } from "@/lib/data/doorlog";
 beforeEach(() => {
   gteCalls.length = 0;
   maxLocalDate = "2026-08-18";
+  failCount = false;
+  vi.mocked(upsertRepPatternSummary).mockClear();
 });
 
 describe("rollupRep — F5 local_date windowing", () => {
@@ -103,5 +106,16 @@ describe("rollupRep — a summary records the model that wrote it", () => {
     const calls = vi.mocked(upsertRepPatternSummary).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
     for (const [args] of calls) expect(args.model).toBe("deepseek-v4-flash");
+  });
+});
+
+describe("rollupRep — a failed pitch count", () => {
+  it("stores nothing rather than the capped sample length as the period total", async () => {
+    failCount = true;
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await rollupRep({ companyId: "co1", repId: "rep1", todayIso: "2026-08-19" });
+    expect(upsertRepPatternSummary).not.toHaveBeenCalled();
+    expect(err.mock.calls.some((c) => String(c.join(" ")).includes("pitch count failed"))).toBe(true);
+    err.mockRestore();
   });
 });
