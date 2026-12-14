@@ -1099,7 +1099,7 @@ function SubscriptionTab({
           <span className="text-[10px] uppercase tracking-widest text-muted">
             Generate stub (USD)
           </span>
-          <input
+          <input aria-label="Stub invoice amount (USD)"
             type="number"
             inputMode="decimal"
             min={0}

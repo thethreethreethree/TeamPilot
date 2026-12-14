@@ -1032,6 +1032,30 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14l (2026-12-14) — every form field has a name. A field with no label, no placeholder, no id and no
+// aria-label is announced by a screen reader as an unnamed box; the time-off and finance period forms showed two bare
+// date boxes with no sign which was the first day. A field inside a <label>, FormField or Field wrapper is named.
+const UNNAMED_FIELD_RE = /<(input|textarea|select)\b((?:[^>{]|\{[^}]*\})*)>/g;
+for (const f of FILES) {
+  if (!/^src\/.*\.tsx$/.test(f.path) || f.path.includes("__tests__")) continue;
+  for (const m of f.sql.matchAll(UNNAMED_FIELD_RE)) {
+    const a = m[2];
+    if (/type="(hidden|file|checkbox|radio|submit|button)"/.test(a)) continue;
+    if (/aria-label|aria-labelledby|\bid=|\{\.\.\.|placeholder|aria-hidden/.test(a)) continue;
+    const lineStart = f.sql.lastIndexOf("\n", m.index) + 1;
+    if (/^\s*(\*|\/\/)/.test(f.sql.slice(lineStart, m.index))) continue; // inside a comment
+    const before = f.sql.slice(Math.max(0, m.index - 600), m.index);
+    const opens = Math.max(before.lastIndexOf("<label"), before.lastIndexOf("<FormField"), before.lastIndexOf("<Field "));
+    const closes = Math.max(before.lastIndexOf("</label>"), before.lastIndexOf("</FormField>"), before.lastIndexOf("</Field>"));
+    if (opens > closes) continue;
+    findings.push({
+      rule: "A form field with no name",
+      file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length}`,
+      why: "A screen reader announces an unnamed box. Give it a label, an aria-label, or wrap it in <label> / FormField.",
+    });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a
