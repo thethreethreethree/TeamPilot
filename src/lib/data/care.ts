@@ -822,12 +822,15 @@ export async function claimConversation(args: {
   // Read the prior AI state so we only post the customer notice when this claim is the
   // moment the AI hands off (ai_responding was still true). If the AI already escalated,
   // the messages route already posted the notice — don't double it (0188 requirement #1).
-  const { data: prior } = await sb
+  const { data: prior, error: priorErr } = await sb
     .from("support_conversations")
     .select("ai_responding")
     .eq("id", args.conversationId)
     .maybeSingle();
-  const wasAiResponding = prior?.ai_responding === true;
+  // A failed read posts the notice anyway (review 2026-12-14): the claim turns the AI off, so a customer told nothing
+  // would wait in silence; a repeated notice is harmless.
+  if (priorErr) console.error(`[care] claim: AI state unreadable conversation=${args.conversationId}: ${priorErr.message}; posting the notice`);
+  const wasAiResponding = prior?.ai_responding === true || !!priorErr;
 
   await strictMutate(
     sb

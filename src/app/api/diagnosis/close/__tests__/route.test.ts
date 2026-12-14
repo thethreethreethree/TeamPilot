@@ -75,6 +75,13 @@ describe("POST /api/diagnosis/close", () => {
     expect(JSON.stringify(await res.json())).not.toContain("boom");
   });
 
+  it("409 when the close loses a race inside close_problem (0532 raises P0409)", async () => {
+    setRpc({ error: { code: "P0409", message: "close_problem: problem p1 is already resolved" } });
+    const res = await POST(req(OK));
+    expect(res.status).toBe(409);
+    expect(JSON.stringify(await res.json())).not.toContain("close_problem");
+  });
+
   it("404 when the problem is not found", async () => {
     setRpc({ data: "res-1", problem: { data: null, error: null } });
     expect((await POST(req(OK))).status).toBe(404);

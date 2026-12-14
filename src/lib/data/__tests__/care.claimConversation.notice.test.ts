@@ -60,4 +60,22 @@ describe("claimConversation — handoff notice guard", () => {
 
     expect(adminCalls.find(([m]) => m === "insert")).toBeUndefined();
   });
+
+  it("posts the notice when the AI state can't be read (review 2026-12-14): never a silent handoff", async () => {
+    let n = 0;
+    vi.mocked(createClient).mockResolvedValue(
+      makeSupabaseClient(
+        {
+          support_conversations: () =>
+            n++ === 0 ? { data: null, error: { message: "down" } } : { data: [{ id: "cv1" }], error: null },
+        },
+        []
+      ) as never
+    );
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await claimConversation({ conversationId: "cv1", agentId: "a1" });
+    err.mockRestore();
+    const insert = adminCalls.find(([m]) => m === "insert");
+    expect(insert?.[1][0]).toMatchObject({ author_type: "system", body: HANDOFF_NOTICE });
+  });
 });

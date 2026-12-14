@@ -3021,6 +3021,34 @@ async function run() {
   // C-SEC-15: a list is in shape (2-60 plain characters each, no repeats ignoring case, at most 100); only the service
   // role reads or writes it (a signed-in user, admin or not, gets nothing and writes nothing); kept as written.
   results.push(
+    await claim(c, "0532: close_problem closes a problem once; a second close raises P0409 and appends nothing", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000532${n}`;
+      const [C, ADM, P] = ["c1", "a1", "b1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0532 Co')`);
+      await c.query(`insert into auth.users (id) values ('${ADM}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values ('${ADM}','${C}','admin','admin','active')`);
+      await c.query(`insert into problems (id, company_id, kind, title, status) values ('${P}','${C}','harness','Claim 0532','surfaced')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [ADM, JSON.stringify({ sub: ADM, role: "authenticated" })]);
+      const close = () => c.query(`select close_problem('${P}', 'Re-scoped', 'The root cause was an unowned dependency now owned.', null) r`);
+      const first = (await close()).rows[0].r;
+      must(!!first, "the first close returned no resolution");
+      await c.query("savepoint again");
+      let code = null;
+      try {
+        await close();
+      } catch (e) {
+        code = e?.code ?? "other";
+      }
+      await c.query("rollback to savepoint again");
+      must(code === "P0409", `a second close was not refused with P0409 (got ${code})`);
+      const n = (await c.query(`select count(*)::int n from resolutions where problem_id = '${P}'`)).rows[0].n;
+      must(n === 1, `a second resolution was appended (${n})`);
+    })
+  );
+
+  results.push(
     await claim(c, "0474: custom redaction terms — in shape; service role only; append-only", async () => {
       const id = (n) => `fe000000-0000-4000-8000-0000000474${n}`;
       const [C, ADM] = ["c1", "a1"].map(id);

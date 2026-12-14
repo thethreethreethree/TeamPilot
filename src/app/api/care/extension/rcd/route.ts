@@ -82,7 +82,9 @@ const Schema = z
     externalRef: z.string().max(400).optional().nullable(),
     messages: z.array(MessageSchema).min(1).max(500),
   })
-  .strict();
+  .strict()
+  // Each seq once (review 2026-12-14): media attach by seq, so a repeated one lost its attachments silently.
+  .refine((b) => new Set(b.messages.map((m) => m.seq)).size === b.messages.length, { message: "Each message needs its own seq.", path: ["messages"] });
 
 /**
  * The 0194 migration hasn't been applied yet — the care_rcd_* tables don't exist. Postgres reports
@@ -159,13 +161,16 @@ export async function POST(req: NextRequest) {
       )
       .select("id, seq");
     if (msgErr || !msgRows) {
-      console.error("[rcd ingest] message insert failed:", msgErr);
+      // The conversation row above stays (the capture tables keep what was written); name it so it can be found.
+      console.error(`[rcd ingest] message insert failed; conversation ${conversationId} has no messages:`, msgErr);
       return NextResponse.json({ error: "Couldn't store the messages." }, { status: 500 });
     }
     const idBySeq = new Map<number, string>(msgRows.map((r) => [r.seq as number, r.id as string]));
 
     // 3. Media rows + a signed upload URL each. The extension PUTs bytes to signedUrl directly.
     const uploads: Array<{ ref: string; mediaId: string; path: string; signedUrl: string; token: string }> = [];
+    // The attachments that didn't get a place (review 2026-12-14): said, so the extension can tell the agent, not dropped.
+    const failedRefs: string[] = [];
     for (const m of body.messages) {
       const messageId = idBySeq.get(m.seq);
       if (!messageId) continue;
@@ -186,16 +191,25 @@ export async function POST(req: NextRequest) {
           content_type: media.contentType ?? null,
           source_url: media.sourceUrl ?? null,
         });
-        if (mediaErr) continue; // best-effort: a failed media row doesn't sink the whole capture
+        if (mediaErr) {
+          // A failed media row doesn't sink the whole capture, but it is said.
+          console.error(`[rcd ingest] media row failed conversation=${conversationId} ref=${media.ref}: ${mediaErr.message}`);
+          failedRefs.push(media.ref);
+          continue;
+        }
         const { data: signed, error: signErr } = await admin.storage
           .from(BUCKET)
           .createSignedUploadUrl(path);
-        if (signErr || !signed) continue;
+        if (signErr || !signed) {
+          console.error(`[rcd ingest] upload link failed conversation=${conversationId} ref=${media.ref}: ${signErr?.message ?? "no link"}`);
+          failedRefs.push(media.ref);
+          continue;
+        }
         uploads.push({ ref: media.ref, mediaId, path, signedUrl: signed.signedUrl, token: signed.token });
       }
     }
 
-    return NextResponse.json({ conversationId, uploads });
+    return NextResponse.json({ conversationId, uploads, failedRefs });
   } catch (err) {
     if (isMissingTable(err)) {
       return NextResponse.json(

@@ -77,6 +77,10 @@ export async function POST(req: NextRequest) {
       p_reasoning: reasoning,
       p_expected_outcome: expectedOutcome ?? null,
     });
+    // 0532: a close that lost a race to another raises P0409 (already resolved).
+    if (error && (error as { code?: string }).code === "P0409") {
+      return NextResponse.json({ error: "This diagnosis is already closed." }, { status: 409 });
+    }
     if (error) {
       console.error("[diagnosis/close] failed to close diagnosis:", error);
       return NextResponse.json({ error: "Couldn't close the diagnosis." }, { status: 500 });

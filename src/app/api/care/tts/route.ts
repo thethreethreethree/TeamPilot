@@ -92,11 +92,13 @@ export async function POST(req: NextRequest) {
 
   // Resolve the tenant's voice preference. NULL → deployment
   // default (Antoni).
-  const { data: tenant } = await admin
+  const { data: tenant, error: voiceErr } = await admin
     .from("care_tenant_config")
     .select("voice_id")
     .eq("company_id", conversation.companyId)
     .maybeSingle();
+  // A failed read plays the default voice; said in the log so a wrong voice can be traced (review 2026-12-14).
+  if (voiceErr) console.error(`[care tts] voice setting unreadable company=${conversation.companyId}: ${voiceErr.message}; default voice`);
   const voiceId = (tenant?.voice_id as string | null) ?? null;
 
   // Synthesize as a stream. The /stream endpoint on ElevenLabs
