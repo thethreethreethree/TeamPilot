@@ -342,7 +342,9 @@ export function RemotePipeline() {
             {data.prospects.length > 0 && <AskPipeline key={whose} scope={whose} onOpen={goTo} />}
             {boardSelected && (
               <section ref={panelRef} aria-label="Deal" className="scroll-mt-4 rounded-xl border border-brand bg-surface p-1">
-                <ProspectDetail id={boardSelected.id} listed={boardSelected} all={data?.prospects} onChanged={() => void load()} onClose={() => open(null)} />
+                {/* Keyed by the deal (review 2026-12-14): reused, the panel kept the last deal's next-call date (an
+                    uncontrolled field) and any half-typed to-do, which "Add" then filed on the deal now open. */}
+                <ProspectDetail key={boardSelected.id} id={boardSelected.id} listed={boardSelected} all={data?.prospects} onChanged={() => void load()} onClose={() => open(null)} />
               </section>
             )}
             {stagesFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s stage list; stages are grouped by name.</p>}
