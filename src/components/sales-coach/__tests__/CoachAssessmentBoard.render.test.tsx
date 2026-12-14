@@ -206,6 +206,25 @@ describe("the reps table", () => {
     expect(screen.getAllByText(/^grade:/).length).toBeGreaterThan(0);
   });
 
+  it("each rep is a button a keyboard can reach, and it says which rep is picked", async () => {
+    respond(
+      wire({
+        reps: [
+          rep({ repId: "big", fullName: "Big", totalPoints: 1844 }),
+          rep({ repId: "small", fullName: "Small", totalPoints: 200 }),
+        ],
+        detail: { big: { aggregate: AGG({ counted: 9 }), kpis: KPIS() }, small: { aggregate: AGG({ counted: 9 }), kpis: KPIS() } },
+      })
+    );
+    andNotes();
+    render(<CoachAssessmentBoard />);
+    const small = await screen.findByRole("button", { name: "Small" });
+    expect(small.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(small);
+    expect(screen.getByRole("button", { name: "Small" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Big" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("says the brief has no focus for a rep rather than leaving the cell blank", async () => {
     respond(wire({ reps: [rep({ focus: null })] }));
     andNotes();

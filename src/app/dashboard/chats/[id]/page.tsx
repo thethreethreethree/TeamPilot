@@ -1266,8 +1266,13 @@ export default function TeamChatTopicPage() {
                             }
                           >
                             {isSelectable && (
-                              <div
-                                aria-hidden
+                              // A real button so a keyboard user can pick messages too; the row's click
+                              // handler skips clicks that land on a button.
+                              <button
+                                type="button"
+                                aria-pressed={isSelected}
+                                aria-label={isSelected ? "Unselect this message" : "Select this message"}
+                                onClick={() => toggleSpawnSelected(msg.id)}
                                 className={`absolute -left-1 top-3 w-4 h-4 rounded-full border-2 transition-colors ${
                                   isSelected
                                     ? "bg-arc-400 border-arc-400"

@@ -554,7 +554,15 @@ export function CoachAssessmentBoard() {
                         >
                           <td className="px-3 py-2.5 text-muted tabular-nums">#{i + 1}</td>
                           <td className="px-3 py-2.5 font-semibold text-primary">
-                            {r.fullName ?? r.repId.slice(0, 8)}
+                            {/* A real button so a keyboard user can pick the rep too. */}
+                            <button
+                              type="button"
+                              aria-pressed={on}
+                              onClick={(e) => { e.stopPropagation(); setSelected(r.repId); }}
+                              className="text-left hover:underline"
+                            >
+                              {r.fullName ?? r.repId.slice(0, 8)}
+                            </button>
                           </td>
                           <td className="px-3 py-2.5 text-right tabular-nums">
                             <span className="font-semibold text-primary">{r.avgPitchScore}</span>

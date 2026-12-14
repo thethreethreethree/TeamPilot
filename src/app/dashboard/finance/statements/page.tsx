@@ -375,7 +375,12 @@ function TrialBalance({ tb }: { tb: Statements["trial_balance"] }) {
             return (
             <Fragment key={r.account_id}>
               <tr className="cursor-pointer hover:bg-surface" onClick={() => toggle(r.account_id)}>
-                <td className="py-1 text-secondary"><span className="font-mono text-muted text-xs mr-2">{r.code}</span>{r.name}</td>
+                <td className="py-1 text-secondary">
+                  {/* A real button so a keyboard user can open the account's transactions too. */}
+                  <button type="button" aria-expanded={open === r.account_id} onClick={(e) => { e.stopPropagation(); toggle(r.account_id); }} className="text-left hover:text-primary">
+                    <span className="font-mono text-muted text-xs mr-2">{r.code}</span>{r.name}
+                  </button>
+                </td>
                 <td className="py-1 text-right font-mono text-secondary">{r.debit > 0 ? m(r.debit) : ""}</td>
                 <td className="py-1 text-right font-mono text-secondary">{r.credit > 0 ? m(r.credit) : ""}</td>
               </tr>

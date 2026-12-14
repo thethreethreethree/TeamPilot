@@ -76,6 +76,16 @@ describe("Statements — side reads say when they fail", () => {
     fireEvent.click(await screen.findByText("Cash"));
     await waitFor(() => expect(screen.getByText(/No posted transactions/i)).toBeTruthy());
   });
+
+  it("the account is a button a keyboard can reach, and it says whether it is open", async () => {
+    stubFetch({ priorOk: true, glOk: true });
+    render(<StatementsPage />);
+    const btn = await screen.findByRole("button", { name: /Cash/ });
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(btn);
+    await waitFor(() => expect(screen.getByText(/No posted transactions/i)).toBeTruthy());
+    expect(screen.getByRole("button", { name: /Cash/ }).getAttribute("aria-expanded")).toBe("true");
+  });
 });
 
 describe("Statements — the figures match the period selected last", () => {
