@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { hiddenFrom, hiddenInCompanyFrom } from "@/lib/coach/remote/hidePhrases";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -129,11 +130,23 @@ export async function GET(req: NextRequest) {
   let next: { sessionId: string; transcript: string } | null = null;
   for (const sessionId of modelBySession.keys()) {
     if (humanBySession.has(sessionId)) continue;
-    const { data: segs } = await admin
-      .from("coaching_transcript_segments_current")
-      .select("speaker, text, seq")
-      .eq("session_id", sessionId)
-      .order("seq", { ascending: true });
+    // Paged, and a failed read is a failure (review 2026-12-14): one read stopped at 1000 lines, so a long call was
+    // handed to the manager cut short to score, and a failed read skipped the call as if it had no transcript.
+    const { data: segs, error: segsErr } = await fetchAllPagedResult<{ speaker: string; text: string; seq: number }>(
+      (from, to) =>
+        admin
+          .from("coaching_transcript_segments_current")
+          .select("speaker, text, seq, id")
+          .eq("session_id", sessionId)
+          .order("seq", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "calibration transcript" },
+    );
+    if (segsErr) {
+      console.error(`[calibration] transcript read failed session=${sessionId}: ${segsErr.message}`);
+      return NextResponse.json({ error: "Couldn't load the next call to score. Try again." }, { status: 500 });
+    }
     if (segs && segs.length >= 4) {
       // ANONYMIZED: speaker role only (agent/customer), never the rep's name.
       const transcript = segs

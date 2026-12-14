@@ -119,6 +119,21 @@ describe("GET — report + anonymized next transcript", () => {
   });
 });
 
+describe("GET — the next transcript read fails", () => {
+  it("answers 500 instead of skipping the call as if it had no transcript", async () => {
+    setAuth({ userId: "mgr", companyId: "c1", role: "CEO", isAdmin: true });
+    setTables({
+      after_pitch_summaries: { data: [{ session_id: "s2", payload: { scores: [{ key: "opener", score: 7 }] } }] },
+      gamification_calibration: { data: [] },
+      coaching_sessions: { data: [{ id: "s2", agent_id: "r1" }] },
+      coaching_transcript_segments_current: { data: null, error: { message: "boom" } },
+    });
+    const res = await GET(getReq());
+    expect(res.status).toBe(500);
+    expect((await res.json()).next).toBeUndefined();
+  });
+});
+
 describe("POST — store blind score then reveal the model", () => {
   it("upserts the manager's score and returns the model's judged scores", async () => {
     setAuth({ userId: "mgr", companyId: "c1", role: "CEO", isAdmin: true });
