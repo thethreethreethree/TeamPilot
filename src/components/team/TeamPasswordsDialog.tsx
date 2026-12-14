@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Loader2, KeyRound, X, Plus, Trash2, Copy, Check } from "lucide-react";
 import { validateStrongPassword, PASSWORD_POLICY_TEXT } from "@/lib/auth/passwordPolicy";
 import { useDialog } from "@/components/ui/useDialog";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Team passwords management (2026-08-21). Create/view/change/delete the titled shared credentials an admin hands
@@ -59,16 +60,29 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
     finally { setBusy(false); }
   };
 
+  // A failed delete puts the password back AND says so: reappearing silently read as a glitch, and an admin who looked
+  // away believed it was gone (2026-12-15).
   const remove = async (id: string) => {
+    setError(null);
     setList((l) => (l ?? []).filter((p) => p.id !== id));
-    const res = await fetch("/api/team/passwords", {
+    const res = await sendJson("/api/team/passwords", {
       method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }),
-    }).catch(() => null);
-    if (!res || !res.ok) void load(); // restore true state on failure
+    });
+    if (!res.ok) {
+      setError(res.j.error ?? "Couldn't delete that team password. It's still active.");
+      void load();
+    }
   };
 
+  // A blocked clipboard used to do nothing at all; the admin then pasted whatever was on it before.
   const copy = async (p: TeamPassword) => {
-    try { await navigator.clipboard.writeText(p.secret); setCopied(p.id); setTimeout(() => setCopied(null), 1500); } catch { /* clipboard blocked */ }
+    try {
+      await navigator.clipboard.writeText(p.secret);
+      setCopied(p.id);
+      setTimeout(() => setCopied(null), 1500);
+    } catch {
+      setError("Your browser blocked copying. Select the password and copy it by hand.");
+    }
   };
 
   return (
@@ -102,7 +116,7 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
             </button>
           </div>
           <p className="text-[10px] text-muted">{PASSWORD_POLICY_TEXT}</p>
-          {error && <p className="text-[11px] text-rose-400">{error}</p>}
+          {error && <p role="alert" className="text-[11px] text-rose-400">{error}</p>}
         </form>
 
         {/* List */}

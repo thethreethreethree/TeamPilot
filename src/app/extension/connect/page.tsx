@@ -36,6 +36,8 @@ export default function ExtensionConnectPage() {
   const [token, setToken] = useState<string | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "signedout">("loading");
   const [copied, setCopied] = useState(false);
+  // A blocked clipboard said nothing, so the user pasted whatever was on it before into the extension (2026-12-15).
+  const [copyFailed, setCopyFailed] = useState(false);
   const [autoConnected, setAutoConnected] = useState(false);
   // The ext id that was REFUSED, if any — set when the URL's ?ext= id doesn't match the configured official
   // extension id. Surfaced on-screen (not just console) so an id-pin mismatch reads as a clear message instead
@@ -119,10 +121,11 @@ export default function ExtensionConnectPage() {
     if (!token) return;
     try {
       await navigator.clipboard.writeText(token);
+      setCopyFailed(false);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      /* clipboard may be blocked — the field is selectable as a fallback */
+      setCopyFailed(true);
     }
   }
 
@@ -228,6 +231,11 @@ export default function ExtensionConnectPage() {
               </button>
               <span className="text-[11px] text-muted">Then: extension → Developer connect → paste → Connect.</span>
             </div>
+            {copyFailed && (
+              <p role="alert" className="mt-2 text-[11px] text-red-500">
+                Your browser blocked copying. Click the token above, press Ctrl+A (⌘A on Mac), then copy it by hand.
+              </p>
+            )}
             <p className="text-[11px] text-muted mt-4 leading-relaxed">
               This token is tied to your session and expires after about an hour — if the extension stops working,
               come back and copy a fresh one. Keep it private; it authenticates as you.

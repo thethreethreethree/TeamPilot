@@ -33,3 +33,36 @@ describe("team password dialogs on a failed read", () => {
     expect(screen.queryByText(/No team password yet/)).toBeNull();
   });
 });
+
+describe("team passwords: a failed delete or copy says so", () => {
+  const PW = { id: "p1", title: "Door team", secret: "Zz9!synthetic-pass", created_at: "2026-12-01" };
+  it("a refused delete puts the password back and says it is still active", async () => {
+    vi.stubGlobal("fetch", vi.fn((_u: string, init?: RequestInit) =>
+      init?.method === "DELETE" ? res(false, {}) : res(true, { passwords: [PW] })));
+    render(<TeamPasswordsDialog open onClose={() => {}} />);
+    fireEvent.click(await screen.findByTitle("Delete"));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't delete that team password\. It's still active/);
+    expect(await screen.findByText("Door team")).toBeTruthy();
+  });
+  it("a blocked clipboard says to copy by hand", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => res(true, { passwords: [PW] })));
+    vi.stubGlobal("navigator", { clipboard: { writeText: () => Promise.reject(new Error("blocked")) } });
+    render(<TeamPasswordsDialog open onClose={() => {}} />);
+    fireEvent.click(await screen.findByTitle("Copy password"));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/blocked copying/);
+  });
+});
+
+describe("Add agent: a blocked copy of the invitation link says so", () => {
+  it("shows an alert instead of doing nothing", async () => {
+    vi.stubGlobal("fetch", vi.fn((u: string) =>
+      u === "/api/team/add-member" ? res(true, { mode: "invited", code: "abc123" }) : res(true, { passwords: [] })));
+    vi.stubGlobal("navigator", { clipboard: { writeText: () => Promise.reject(new Error("blocked")) } });
+    render(<AddAgentDialog open onClose={() => {}} onAdded={() => {}} />);
+    const email = await screen.findByPlaceholderText(/@/);
+    fireEvent.change(email, { target: { value: "rep@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /Add to team/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Copy$/ }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/blocked copying/);
+  });
+});

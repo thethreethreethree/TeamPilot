@@ -113,13 +113,14 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
                 className="flex-1 rounded-lg bg-base border border-default px-3 py-2 text-[11px] text-primary" />
               <button type="button"
                 onClick={async () => {
-                  try { await navigator.clipboard.writeText(invite.url); setCopied(true); } catch { setCopied(false); }
+                  try { await navigator.clipboard.writeText(invite.url); setCopied(true); } catch { setCopied(false); setError("Your browser blocked copying. Select the link above and copy it by hand."); }
                 }}
                 className="flex items-center gap-1 rounded-lg border border-default px-2.5 py-2 text-[11px] text-secondary hover:text-brand">
                 {copied ? <Check className="w-3.5 h-3.5" aria-hidden /> : <Copy className="w-3.5 h-3.5" aria-hidden />}
                 {copied ? "Copied" : "Copy"}
               </button>
             </div>
+            {error && <p role="alert" className="text-[11px] text-rose-400">{error}</p>}
             <p className="text-[10px] text-muted">
               They appear on the team once they accept. Set their Sales Coach access from the team list after that.
             </p>
@@ -195,7 +196,7 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
             </div>
           </div>
 
-          {error && <p className="text-[11px] text-rose-400">{error}</p>}
+          {error && <p role="alert" className="text-[11px] text-rose-400">{error}</p>}
 
           <button type="submit" disabled={busy || (mode === "new" && (passwords?.length ?? 0) === 0)}
             className="w-full flex items-center justify-center gap-2 rounded-lg bg-ember-400 text-[#09090B] font-semibold text-xs py-2 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-ember-300 transition-colors">
