@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentAuthContext: vi.fn() }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
+const createInvitation = vi.fn();
+vi.mock("@/lib/team/createInvitation", () => ({ createInvitation: (...a: unknown[]) => createInvitation(...a) }));
 const findByEmail = vi.fn();
 const upsert = vi.fn();
 const tpSingle = vi.fn();
@@ -47,14 +50,26 @@ describe("POST /api/team/add-member", () => {
     findByEmail.mockResolvedValue(null);
     expect((await POST(req({ mode: "existing", email: "nobody@x.com" }))).status).toBe(404);
   });
-  it("existing mode: a fresh join is set to Member, pinned to THIS company", async () => {
+  it("existing mode: an account with no team is INVITED, never attached directly (review 2026-12-14)", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue(admin);
     findByEmail.mockResolvedValue({ id: "u9", email: "a@b.com" });
     profileLookup.mockResolvedValue({ data: { role: null, company_id: null } });
+    createInvitation.mockResolvedValue({ ok: true, invitationId: "inv1", code: "CODE" });
+    const res = await POST(req({ mode: "existing", email: "a@b.com", salesCoachRole: "staff" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(expect.objectContaining({ mode: "invited", code: "CODE" }));
+    expect(upsert).not.toHaveBeenCalled();
+    expect(createInvitation).toHaveBeenCalledWith(expect.objectContaining({ companyId: "c1", userId: "u1" }), "a@b.com", "Member", { knownAccountIds: ["u9"] });
+  });
+  it("existing mode: a removed member of THIS company is re-attached directly as Member", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue(admin);
+    findByEmail.mockResolvedValue({ id: "u9", email: "a@b.com" });
+    profileLookup.mockResolvedValue({ data: { role: "Member", company_id: "c1" }, error: null });
     upsert.mockResolvedValue({ error: null });
     const res = await POST(req({ mode: "existing", email: "a@b.com", salesCoachRole: "staff" }));
     expect(res.status).toBe(200);
-    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ id: "u9", company_id: "c1", role: "Member", sales_coach_role: "staff" }));
+    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ id: "u9", company_id: "c1", role: "Member", sales_coach_role: "staff", status: "active" }));
+    expect(createInvitation).not.toHaveBeenCalled();
   });
   it("existing mode: NEVER demotes — an existing admin of this company keeps their role (no role in the patch)", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue(admin);
@@ -99,18 +114,26 @@ describe("POST /api/team/add-member", () => {
   });
   // Founder ruling 2026-09-29: the onboarding guide has every rep make a company of ONE in the questionnaire,
   // then asks the manager to add them. That solo company is the only kind a manager may move someone out of.
-  it("existing mode: a rep alone in the company the questionnaire made IS added, as a Member", async () => {
+  it("existing mode: a rep alone in the company the questionnaire made is INVITED, not moved — a direct move let any admin take over any solo account (review 2026-12-14)", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue(admin); // company c1
     findByEmail.mockResolvedValue({ id: "new-rep", email: "rep@x.com" });
     profileLookup.mockResolvedValue({ data: { role: "admin", company_id: "solo-co" }, error: null });
     memberCount.mockResolvedValue({ count: 1, error: null });
-    upsert.mockResolvedValue({ error: null });
+    createInvitation.mockResolvedValue({ ok: true, invitationId: "inv1", code: "CODE" });
     const res = await POST(req({ mode: "existing", email: "rep@x.com", salesCoachRole: "staff" }));
     expect(res.status).toBe(200);
-    // Moved into the MANAGER's company, and not left an admin — they were admin only of their own empty one.
-    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ id: "new-rep", company_id: "c1", role: "Member" }));
-    // Nothing held in the old company comes along (0518's rule).
-    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ is_support_agent: false, manager_id: null, removed_at: null }));
+    expect((await res.json()).mode).toBe("invited");
+    expect(upsert).not.toHaveBeenCalled();
+  });
+  it("existing mode: an invitation that cannot be created passes its status through and writes nothing", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue(admin);
+    findByEmail.mockResolvedValue({ id: "new-rep", email: "rep@x.com" });
+    profileLookup.mockResolvedValue({ data: { role: "admin", company_id: "solo-co" }, error: null });
+    memberCount.mockResolvedValue({ count: 1, error: null });
+    createInvitation.mockResolvedValue({ ok: false, error: "A pending invitation already exists for this email.", status: 409 });
+    const res = await POST(req({ mode: "existing", email: "rep@x.com", salesCoachRole: null }));
+    expect(res.status).toBe(409);
+    expect(upsert).not.toHaveBeenCalled();
   });
   it("existing mode: a member count that cannot be read fails CLOSED — not read as 'solo'", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue(admin);

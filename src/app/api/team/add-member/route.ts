@@ -5,12 +5,15 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
 import { createAdminClient, findAuthUserByEmail } from "@/lib/supabase/admin";
 import { isAdminRole } from "@/lib/roles";
+import { createClient } from "@/lib/supabase/server";
+import { createInvitation } from "@/lib/team/createInvitation";
 
 /**
  * Streamlined "Add agent" (2026-08-21 urgent client build). Adds a team member by email — no manual invite link:
  *
- *   - mode "existing": the email already has an Elostate / Sales Coach account → attach them to THIS company
- *     immediately (no invite, no password). The multi-company complication (a person already on another team) is
+ *   - mode "existing": the email already has an Elostate / Sales Coach account. A person already in THIS company
+ *     (e.g. removed, now re-added) is re-attached immediately. Anyone else (no company, or a company of one) gets
+ *     an invitation they accept while signed in — never a silent move (review 2026-12-14, see below). The multi-company complication (a person already on another team) is
  *     a deliberate DEFERRED item per the founder. Until it exists, an account that already belongs to ANOTHER
  *     company is REFUSED (409), never moved — founder ruling 2026-09-25; see the check below.
  *
@@ -86,40 +89,47 @@ export async function POST(req: NextRequest) {
      * that the deferral now REFUSES instead of silently reassigning. The other company is not named — a stranger
      * must not learn where someone works.
      */
-    if (cur?.company_id && cur.company_id !== ctx.companyId) {
+    if (cur?.company_id !== ctx.companyId) {
       /**
-       * …EXCEPT A SOLO COMPANY (founder ruling 2026-09-29).
+       * …AND A SOLO (OR NO) COMPANY JOINS BY INVITATION, NOT BY A DIRECT MOVE (review 2026-12-14).
        *
-       * The rep onboarding guide has every new rep complete the questionnaire — complete_company_onboarding —
-       * which makes them the admin of a brand-new company of one, and only THEN asks their manager to add them.
-       * The rule above refused every one of those adds. So a company whose only member is this person is the
-       * empty one the questionnaire made, and moving them out of it leaves no one behind; a company with ANY
-       * other member is a real team, and stays refused. Counted with the service role so a count we cannot
-       * read is a refusal (fail closed), never a "looks empty".
+       * The 2026-09-29 ruling let a manager move a rep out of the company of one the questionnaire made. Moved
+       * directly, that was an account takeover: every signup is the admin of a company of one, so ANY admin could
+       * pull ANY solo account in by email alone, then mint it a password with /api/team/reset-password (allowed for
+       * a non-admin member) and strip its second factor with /api/team/mfa-reset. The rep onboarding flow still
+       * works: the person gets an invitation and joins by accepting it while signed in as themselves
+       * (accept_invitation checks the email, 0114/0518). Consent is the one thing a direct move could not give.
+       * A company with any other member stays refused, as before.
        */
-      const { count: members, error: countErr } = await sb
-        .from("profiles")
-        .select("id", { count: "exact", head: true })
-        .eq("company_id", cur.company_id);
-      if (countErr || members == null) {
-        console.error("[team/add-member existing] member count failed:", countErr?.message ?? "no count");
-        return NextResponse.json({ error: "Couldn't check that person's current team. Nothing was changed." }, { status: 500 });
+      if (cur?.company_id) {
+        const { count: members, error: countErr } = await sb
+          .from("profiles")
+          .select("id", { count: "exact", head: true })
+          .eq("company_id", cur.company_id);
+        if (countErr || members == null) {
+          console.error("[team/add-member existing] member count failed:", countErr?.message ?? "no count");
+          return NextResponse.json({ error: "Couldn't check that person's current team. Nothing was changed." }, { status: 500 });
+        }
+        if (members > 1) {
+          return NextResponse.json(
+            { error: "That person already belongs to another team, so they can't be added here. Nothing was changed." },
+            { status: 409 },
+          );
+        }
       }
-      if (members > 1) {
-        return NextResponse.json(
-          { error: "That person already belongs to another team, so they can't be added here. Nothing was changed." },
-          { status: 409 },
-        );
-      }
+      const supabase = await createClient();
+      const inv = await createInvitation(
+        { supabase, companyId: ctx.companyId, userId: ctx.userId },
+        email,
+        "Member",
+        { knownAccountIds: [existing.id] },
+      );
+      if (!inv.ok) return NextResponse.json({ error: inv.error }, { status: inv.status });
+      return NextResponse.json({ ok: true, mode: "invited", code: inv.code, invitationId: inv.invitationId });
     }
     const keepRole = existing.id === ctx.userId || (cur?.company_id === ctx.companyId && isAdminRole(cur?.role ?? null));
     const patch: Record<string, string | boolean | null> = { id: existing.id, company_id: ctx.companyId, sales_coach_role: salesCoachRole, status: "active", removed_at: null };
     if (!keepRole) patch.role = "Member";
-    // Moving in from another (solo) company: what they held there doesn't come with them (0518's rule for invites).
-    if (cur?.company_id && cur.company_id !== ctx.companyId) {
-      patch.is_support_agent = false;
-      patch.manager_id = null;
-    }
     const { error } = await sb.from("profiles").upsert(patch, { onConflict: "id" });
     if (error) {
       console.error("[team/add-member existing] upsert failed:", error.message);

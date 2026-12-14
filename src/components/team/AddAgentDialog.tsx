@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, UserPlus, X, KeyRound, Mail, User } from "lucide-react";
+import { Loader2, UserPlus, X, KeyRound, Mail, User, Copy, Check } from "lucide-react";
+import { siteUrl } from "@/lib/siteUrl";
 
 /**
  * Streamlined "Add agent" (2026-08-21). Two paths, no manual invite link:
- *   - Existing: the email already has an Elostate / Sales Coach account → added to the team immediately.
+ *   - Existing: the email already has an Elostate / Sales Coach account. Someone already in this team is re-added
+ *     immediately; anyone else gets an invitation link to accept while signed in as themselves (review 2026-12-14:
+ *     a direct move let any admin take over a solo account).
  *   - New: brand-new person → created with a picked TEAM PASSWORD; they set their own password on first login.
  * Optionally grants a Sales Coach role at add time (so it's one step, not two). POSTs /api/team/add-member.
  */
@@ -24,10 +27,15 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
   const [teamPasswordId, setTeamPasswordId] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set when the person must accept an invitation (they belong to no team, or a team of one). The dialog stays open
+  // on the link so the admin can send it; closing without it would leave them believing the rep was added.
+  const [invite, setInvite] = useState<{ email: string; url: string } | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setEmail(""); setFullName(""); setError(null); setMode("existing"); setCoachRole("staff"); setPasswordsFailed(false);
+    setInvite(null); setCopied(false);
     // Load team passwords (for the "new user" path picker).
     void (async () => {
       const res = await fetch("/api/team/passwords").catch(() => null);
@@ -58,6 +66,11 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
       if (!res.ok) { const j = await res.json().catch(() => null); setError(j?.error ?? "Couldn't add that member."); return; }
+      const d = await res.json().catch(() => null);
+      if (d?.mode === "invited" && typeof d.code === "string") {
+        setInvite({ email: addr, url: `${siteUrl()}/invite/${d.code}` });
+        return;
+      }
       onAdded(mode === "new"
         ? `${addr} was added. Share the team password with them — they'll set their own on first login.`
         : `${addr} was added to the team.`);
@@ -87,6 +100,34 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
           ))}
         </div>
 
+        {invite ? (
+          <div className="space-y-3">
+            <p className="text-xs text-primary">
+              {invite.email} has their own account, so they join by accepting an invitation. Send them this link — they
+              open it while signed in as {invite.email} and accept.
+            </p>
+            <div className="flex items-center gap-2">
+              <input readOnly value={invite.url} onFocus={(e) => e.currentTarget.select()}
+                className="flex-1 rounded-lg bg-base border border-default px-3 py-2 text-[11px] text-primary" />
+              <button type="button"
+                onClick={async () => {
+                  try { await navigator.clipboard.writeText(invite.url); setCopied(true); } catch { setCopied(false); }
+                }}
+                className="flex items-center gap-1 rounded-lg border border-default px-2.5 py-2 text-[11px] text-secondary hover:text-brand">
+                {copied ? <Check className="w-3.5 h-3.5" aria-hidden /> : <Copy className="w-3.5 h-3.5" aria-hidden />}
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
+            <p className="text-[10px] text-muted">
+              They appear on the team once they accept. Set their Sales Coach access from the team list after that.
+            </p>
+            <button type="button"
+              onClick={() => { onAdded(`Invitation created for ${invite.email}. They join when they accept it.`); onClose(); }}
+              className="w-full rounded-lg bg-ember-400 text-[#09090B] font-semibold text-xs py-2 hover:bg-ember-300 transition-colors">
+              Done
+            </button>
+          </div>
+        ) : (
         <form onSubmit={submit} className="space-y-3">
           <div>
             <label className="block text-[11px] font-medium text-secondary mb-1">Email</label>
@@ -97,7 +138,7 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
             </div>
             <p className="text-[10px] text-muted mt-1">
               {mode === "existing"
-                ? "They already have an Elostate / Sales Coach account — they're added to the team right away."
+                ? "They already have an Elostate / Sales Coach account. If they aren't on a team yet, you'll get an invitation link to send them."
                 : "No account yet — they'll be created with the team password below and set their own on first login."}
             </p>
           </div>
@@ -160,6 +201,7 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
             Add to team
           </button>
         </form>
+        )}
       </div>
     </div>
   );
