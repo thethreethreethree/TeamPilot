@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   upsertError: null as { message: string } | null,
   // Recipients who already have an UNREAD alert of the type asked (the no-call dispute dedupe).
   unread: [] as string[],
+  profilesError: null as { message: string } | null,
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -24,7 +25,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         chain.eq = () => chain;
         // resolveManagers awaits the chain (list); the agent-name lookup calls maybeSingle.
         chain.maybeSingle = async () => ({ data: { full_name: "The Rep" }, error: null });
-        chain.then = (resolve: (v: unknown) => unknown) => resolve({ data: state.profiles, error: null });
+        chain.then = (resolve: (v: unknown) => unknown) => resolve(state.profilesError ? { data: null, error: state.profilesError } : { data: state.profiles, error: null });
         return chain;
       }
       if (table === "manager_notifications") {
@@ -48,6 +49,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 const { notifyStrongSession, notifySessionNeedsCoaching, notifyDealClosed, notifyScoreDisputed, notifyDisputeAnswered } = await import("../notify");
 
 beforeEach(() => {
+  state.profilesError = null;
   state.profiles = [
     { id: "ceo", role: "CEO", sales_coach_role: null },
     { id: "mgr", role: "staff", sales_coach_role: "admin" },
@@ -164,3 +166,14 @@ describe("score disputes (Gong F15.21, 0305)", () => {
   });
 });
 
+
+describe("a failed manager read", () => {
+  it("is logged, not read as no managers, and sends nothing", async () => {
+    state.profilesError = { message: "timeout" };
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await notifyStrongSession({ companyId: "c1", agentId: "agent", sessionId: "s1", points: 90, band: "strong" });
+    expect(state.upserts).toHaveLength(0);
+    expect(err.mock.calls.some((c) => String(c.join(" ")).includes("manager read failed"))).toBe(true);
+    err.mockRestore();
+  });
+});

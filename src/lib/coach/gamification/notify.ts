@@ -61,10 +61,13 @@ async function resolveManagers(companyId: string, excludeAgentId: string): Promi
     }
   }
 
-  const { data } = await admin
+  const { data, error } = await admin
     .from("profiles")
     .select("id, role, sales_coach_role")
     .eq("company_id", companyId);
+  // A failed read is not "no managers" (review 2026-12-14): the alert went to nobody with no trace. Thrown into each
+  // caller's catch, which logs it.
+  if (error) throw new Error(`[gamification-notify] manager read failed company=${companyId}: ${error.message}`);
   return (data ?? [])
     .filter((p) => ["CEO", "COO", "admin"].includes(String(p.role)) || p.sales_coach_role === "admin")
     .map((p) => String(p.id))
@@ -270,12 +273,14 @@ export async function notifyTrainingAttempted(args: {
 export async function notifyCallReady(args: { companyId: string; sessionId: string }): Promise<boolean> {
   try {
     const admin = createAdminClient();
-    const { data: s } = await admin
+    const { data: s, error: sErr } = await admin
       .from("coaching_sessions")
       .select("agent_id, context, client_label, audio_duration_seconds")
       .eq("company_id", args.companyId)
       .eq("id", args.sessionId)
       .maybeSingle();
+    // A failed read is not "no such call" (review 2026-12-14): logged by the catch below instead of a silent false.
+    if (sErr) throw new Error(`session read failed: ${sErr.message}`);
     if (!s || s.audio_duration_seconds == null || !["phone", "video"].includes(String(s.context))) return false;
     const { error } = await admin.from("manager_notifications").insert({
       company_id: args.companyId,
@@ -306,12 +311,14 @@ export async function notifyCallReady(args: { companyId: string; sessionId: stri
 export async function notifyCallScored(args: { companyId: string; sessionId: string; total: number }): Promise<boolean> {
   try {
     const admin = createAdminClient();
-    const { data: s } = await admin
+    const { data: s, error: sErr } = await admin
       .from("coaching_sessions")
       .select("agent_id, context, client_label")
       .eq("company_id", args.companyId)
       .eq("id", args.sessionId)
       .maybeSingle();
+    // A failed read is not "no such call" (review 2026-12-14): logged by the catch below instead of a silent false.
+    if (sErr) throw new Error(`session read failed: ${sErr.message}`);
     if (!s || !["phone", "video"].includes(String(s.context))) return false;
     // 0401 (Gong F15.12): the alert carries the total, so it goes only to a rep who may see the score.
     const may = await repMaySeeScore(admin, args.companyId, { sessionId: args.sessionId });
