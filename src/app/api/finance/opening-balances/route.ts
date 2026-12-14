@@ -92,7 +92,9 @@ export async function POST(req: NextRequest) {
       .select("id")
       .single();
     // RLS refuses this for anyone below controller — the message is the database's, and it is the true one.
-    if (be || !batch) return NextResponse.json({ error: be?.message ?? "Could not stage." }, { status: 403 });
+    // Review 2026-12-14: the raw text went out at 403 (14b matches only error / *Err names); classified like every finance route.
+    if (be) return finDbError(be, 403, "opening-balances batch");
+    if (!batch) return NextResponse.json({ error: "Could not stage." }, { status: 403 });
 
     const { error: le } = await sb.from("fin_opening_lines").insert(
       b.lines.map((l) => ({ batch_id: batch.id, account_id: l.accountId, debit: l.debit, credit: l.credit })),
