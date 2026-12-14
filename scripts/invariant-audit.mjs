@@ -950,6 +950,25 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14h (2026-12-14) — an `events` read takes its error. The event log holds the markers that guard paid work
+// ("this call was already reviewed", "this brief exists"); read as `{ data }` alone, a failed read meant "not done yet"
+// and re-ran five paid engines on finalize, offered a paid regenerate on the review screens, and recorded a false
+// TIMING LOST in recovery. Each events read must keep `error`, unless it is a best-effort hint listed here.
+const EVENTS_DATA_ONLY_ALLOWLIST = new Map([
+  ["src/lib/coach/v5/debrief.ts", "the user's own per-message grades, an optional hint to the debrief prompt (documented best-effort)"],
+]);
+const EVENTS_DATA_ONLY_RE = /const \{ data(?::\s*\w+)? \} = await\s+[\w.()]+\s*\n?\s*\.from\("events"\)/g;
+for (const f of FILES) {
+  if (!/^src\/.*\.tsx?$/.test(f.path) || f.path.includes("__tests__") || EVENTS_DATA_ONLY_ALLOWLIST.has(f.path)) continue;
+  for (const m of f.sql.matchAll(EVENTS_DATA_ONLY_RE)) {
+    findings.push({
+      rule: "An events read that drops its error",
+      file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length}`,
+      why: "Event markers guard paid work; a failed read read as 'not done yet' re-runs or re-offers it. Take `error`.",
+    });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a
