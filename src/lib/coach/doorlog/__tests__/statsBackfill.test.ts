@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   reads: [] as Array<{ table: string; filters: Record<string, unknown> }>,
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
   failing: null as string | null,
+  insertFails: false,
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -28,7 +29,8 @@ vi.mock("@/lib/supabase/admin", () => ({
         gte: (k: string, v: unknown) => ((filters[`gte:${k}`] = v), chain),
         in: (k: string, v: unknown) => ((filters[`in:${k}`] = v), chain),
         limit: async () => (h.reads.push({ table, filters }), { data: h.lists[table] ?? [], error: null }),
-        insert: async (row: Record<string, unknown>) => (h.inserts.push({ table, row }), { error: null }),
+        insert: async (row: Record<string, unknown>) =>
+          h.insertFails ? { error: { message: "insert refused" } } : (h.inserts.push({ table, row }), { error: null }),
         maybeSingle: async () => (h.failing === table ? { data: null, error: { message: "down" } } : { data: h.rows[table] ?? null, error: null }),
         update: (patch: Record<string, unknown>) => {
           const u = { table, patch, filters: {} as Record<string, unknown> };
@@ -62,6 +64,7 @@ beforeEach(() => {
   h.rows = { pitches: pitch, pitch_transcripts: { text: "Hi there. Got fiber?", lines: null }, pitch_analyses: { field_stats: null } };
   vi.mocked(transcribeSpeechTimed).mockClear();
   h.failing = null;
+  h.insertFails = false;
 });
 
 describe("backfillPitchStats — a failed read (review 2026-12-14)", () => {
@@ -181,5 +184,22 @@ describe("the result entry says how much of the read survived (counts only)", ()
     const result = h.inserts.find((i) => (i.row.payload as { stage?: string }).stage === "result");
     expect(result?.row.payload).toMatchObject({ done: true, note: { rep: "named", given: 2, kept: 1 } });
     expect(JSON.stringify(result?.row.payload)).not.toContain("Hi there");
+  });
+});
+
+describe("an attempt that cannot be recorded (review 2026-12-14)", () => {
+  it("skips the paid call: an unrecorded attempt never counts toward the two-try cap", async () => {
+    h.reads = [];
+    h.inserts = [];
+    h.insertFails = true;
+    h.lists = { pitch_analyses: [{ pitch_id: "p1", company_id: "co1" }], events: [] };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { backfillDueStats } = await import("../statsBackfill");
+    const { analyzePitch } = await import("../analyze");
+    vi.mocked(analyzePitch).mockClear();
+    expect(await backfillDueStats(1)).toBe(0);
+    expect(transcribeSpeechTimed).not.toHaveBeenCalled();
+    expect(analyzePitch).not.toHaveBeenCalled();
+    expect(h.updates).toEqual([]);
   });
 });

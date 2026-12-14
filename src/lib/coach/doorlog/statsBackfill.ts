@@ -198,12 +198,20 @@ export async function backfillDueStats(limit = 2): Promise<number> {
   for (const id of due) {
     const log = (payload: Record<string, unknown>) =>
       sb.from("events").insert({ company_id: company.get(id), actor: null, kind: BACKFILL_EVENT_KIND, subject: `pitch:${id}`, payload });
-    await log({ stage: "attempt" });
+    // The attempt row IS the pay-once cap (pitchesDueForBackfill counts it). If it cannot be written, the paid call
+    // must not run: an unrecorded attempt never counts, and a pitch whose read stays empty would be paid for on
+    // every sweep (review 2026-12-14).
+    const { error: attemptErr } = await log({ stage: "attempt" });
+    if (attemptErr) {
+      console.error(`[stats backfill] pitch ${id} skipped: attempt not recorded: ${attemptErr.message}`);
+      continue;
+    }
     try {
       const r = await backfillPitchStats(id);
       // The note is counts and a rep verdict only (no transcript text): it shows whether an empty read was the model
       // naming nothing or the checks dropping what it named.
-      await log({ stage: "result", done: r.done, reason: r.reason, ...(r.note ? { note: r.note } : {}) });
+      const { error: resultErr } = await log({ stage: "result", done: r.done, reason: r.reason, ...(r.note ? { note: r.note } : {}) });
+      if (resultErr) console.error(`[stats backfill] pitch ${id} result not recorded: ${resultErr.message}`);
       if (r.done) done++;
     } catch (e) {
       console.error(`[stats backfill] pitch ${id} failed: ${e instanceof Error ? e.message : String(e)}`);
