@@ -229,11 +229,13 @@ export async function PATCH(
         // the user can't SELECT is excluded — the same guarantee as the old
         // per-file check (2026-06-19 audit Finding #4). Then bulk-insert the
         // citation events (the append-only trigger still fires per row).
-        const { data: visibleFiles } = await supabase
+        const { data: visibleFiles, error: filesErr } = await supabase
           .from("files")
           .select("id")
           .in("id", citedIds)
           .is("deprecated_at", null);
+        // Citation events are learning data; losing them is non-fatal but never silent (review 2026-12-14).
+        if (filesErr) console.error("[topic-decisions] cited files read failed; citations not recorded:", filesErr.code, filesErr.message);
         const rows = (visibleFiles ?? []).map((f) => ({
           company_id: row.company_id,
           actor: auth.user.id,
@@ -246,10 +248,13 @@ export async function PATCH(
             on_phase_advance_to: body.phase,
           },
         }));
-        if (rows.length > 0) await supabase.from("events").insert(rows);
+        if (rows.length > 0) {
+          const { error: citeErr } = await supabase.from("events").insert(rows);
+          if (citeErr) console.error("[topic-decisions] citation events not saved:", citeErr.code, citeErr.message);
+        }
       }
-    } catch {
-      /* non-fatal */
+    } catch (e) {
+      console.error("[topic-decisions] citation recording threw:", e instanceof Error ? e.message : String(e)); // non-fatal
     }
   }
 

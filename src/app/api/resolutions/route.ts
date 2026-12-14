@@ -129,11 +129,13 @@ export async function PATCH(req: NextRequest) {
         // citation event per unique visible file. Same file-cite pattern as
         // topic-decisions + chats.
         const ids = [...new Set(mentions.map((m) => m.fileId))];
-        const { data: visibleFiles } = await supabase
+        const { data: visibleFiles, error: filesErr } = await supabase
           .from("files")
           .select("id")
           .in("id", ids)
           .is("deprecated_at", null);
+        // Citation events are learning data; losing them is non-fatal but never silent (review 2026-12-14).
+        if (filesErr) console.error("[resolutions] cited files read failed; citations not recorded:", filesErr.code, filesErr.message);
         const visible = new Set((visibleFiles ?? []).map((f) => f.id as string));
         const rows = mentions
           .filter((m) => visible.has(m.fileId))
@@ -144,11 +146,14 @@ export async function PATCH(req: NextRequest) {
             subject: `file:${m.fileId}`,
             payload: { file_id: m.fileId, cited_in: `resolution:${id}` },
           }));
-        if (rows.length > 0) await supabase.from("events").insert(rows);
+        if (rows.length > 0) {
+          const { error: citeErr } = await supabase.from("events").insert(rows);
+          if (citeErr) console.error("[resolutions] citation events not saved:", citeErr.code, citeErr.message);
+        }
       }
     }
-  } catch {
-    /* non-fatal */
+  } catch (e) {
+    console.error("[resolutions] citation recording threw:", e instanceof Error ? e.message : String(e)); // non-fatal
   }
 
   return NextResponse.json({ ok: true });

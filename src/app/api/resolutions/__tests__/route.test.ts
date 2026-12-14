@@ -111,3 +111,37 @@ describe("PATCH /api/resolutions", () => {
     expect(JSON.stringify(body)).not.toContain("internal pg detail");
   });
 });
+
+describe("citations on review (review 2026-12-14)", () => {
+  const FILE = "22222222-2222-4222-8222-222222222222";
+  const WITH_MENTION = `The deal reopened over pricing; see @file[Pricing sheet](${FILE}) for the terms.`;
+
+  function withFiles(filesResult: { data: unknown; error: unknown }, inserts: unknown[]) {
+    const sb = fakeSb({ existing: { id: "r1", reviewed_at: null }, updated: [{ id: "r1" }] });
+    const base = sb.from;
+    (sb as { from: (t: string) => unknown }).from = (t: string) => {
+      if (t === "files") return { select: () => ({ in: () => ({ is: async () => filesResult }) }) };
+      if (t === "events") return { insert: async (rows: unknown) => (inserts.push(rows), { error: null }) };
+      return base(t);
+    };
+    return sb;
+  }
+
+  it("a failed cited-files read still lands the review, records no citation, and says so in the log", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const inserts: unknown[] = [];
+    mock(withFiles({ data: null, error: { code: "57014", message: "statement timeout" } }, inserts));
+    const res = await PATCH(req({ id: "r1", observedOutcome: WITH_MENTION, durability: "held" }));
+    expect(res.status).toBe(200);
+    expect(inserts).toEqual([]);
+    expect(err).toHaveBeenCalledWith(expect.stringContaining("cited files read failed"), "57014", "statement timeout");
+  });
+
+  it("a visible cited file records one citation event", async () => {
+    const inserts: unknown[] = [];
+    mock(withFiles({ data: [{ id: FILE }], error: null }, inserts));
+    expect((await PATCH(req({ id: "r1", observedOutcome: WITH_MENTION, durability: "held" }))).status).toBe(200);
+    expect(inserts).toHaveLength(1);
+    expect((inserts[0] as Array<{ kind: string }>)[0]!.kind).toBe("asset.file.cited");
+  });
+});
