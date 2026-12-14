@@ -533,10 +533,17 @@ export async function captureHandoffDetails(args: {
       return { ok: false, customerId };
     }
     if (customerId) {
-      await sb
+      const { error: linkErr } = await sb
         .from("support_conversations")
         .update({ customer_id: customerId })
         .eq("id", args.conversationId);
+      if (linkErr) {
+        // eslint-disable-next-line no-console
+        console.error(
+          `[care.captureHandoffDetails] ALERT customer link failed conversationId=${args.conversationId} error=${linkErr.message}`
+        );
+        return { ok: false, customerId };
+      }
     }
     // Audit finding F1 (A34 #2 / §3.4): pre-0188 the concern/order columns don't exist, so
     // those fields were silently DROPPED while name/email were kept. A34 says a write that
@@ -981,10 +988,18 @@ export async function postAgentMessage(args: {
   // After an agent reply, the conversation transitions to
   // 'awaiting_customer' so the inbox surfaces it correctly.
   if (!args.isInternalNote) {
-    await sb
+    // The reply is saved; a failed status flip must not un-send it, but it leaves the conversation in the agent
+    // queue as unanswered — say so (review 2026-12-14).
+    const { error: statusErr } = await sb
       .from("support_conversations")
       .update({ status: "awaiting_customer" })
       .eq("id", args.conversationId);
+    if (statusErr) {
+      // eslint-disable-next-line no-console
+      console.error(
+        `[care.postAgentMessage] ALERT status flip to awaiting_customer failed conversationId=${args.conversationId} error=${statusErr.message}`
+      );
+    }
   }
   return mapMessage(data);
 }

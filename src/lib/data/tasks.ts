@@ -509,13 +509,18 @@ export async function toggleTaskStep(args: {
   if (!supabaseEnabled) return;
   const supabase = createClient();
   const { data: auth } = await supabase.auth.getUser();
-  await supabase
+  // Review 2026-12-14: the result was never checked, so the checklist's rollback never ran and a failed save (or a
+  // row RLS hid — an update that matches nothing is not an error) stayed ticked on screen. Throw on both.
+  const { data, error } = await supabase
     .from("task_steps")
     .update({
       completed_at: args.completed ? new Date().toISOString() : null,
       completed_by: args.completed ? auth.user?.id ?? null : null,
     })
-    .eq("id", args.stepId);
+    .eq("id", args.stepId)
+    .select("id");
+  if (error) throw new Error(`Couldn't update the step: ${error.message}`);
+  if (!data || data.length === 0) throw new Error("Couldn't update the step: not found or not permitted");
 }
 
 /**
@@ -576,10 +581,13 @@ export async function editTaskStepBody(args: {
 }): Promise<void> {
   if (!supabaseEnabled) return;
   const supabase = createClient();
-  await supabase
+  const { data, error } = await supabase
     .from("task_steps")
     .update({ body: args.body })
-    .eq("id", args.stepId);
+    .eq("id", args.stepId)
+    .select("id");
+  if (error) throw new Error(`Couldn't save the step: ${error.message}`);
+  if (!data || data.length === 0) throw new Error("Couldn't save the step: not found or not permitted");
 }
 
 /**
@@ -590,10 +598,13 @@ export async function editTaskStepBody(args: {
 export async function deleteTaskStep(stepId: string): Promise<boolean> {
   if (!supabaseEnabled) return false;
   const supabase = createClient();
-  const { error } = await supabase
+  // A delete that matches nothing (RLS, or someone completed the step meanwhile) is not an error: count the rows,
+  // or the step vanished from the screen while it stayed on the record (review 2026-12-14).
+  const { data, error } = await supabase
     .from("task_steps")
     .delete()
     .eq("id", stepId)
-    .is("completed_at", null);
-  return !error;
+    .is("completed_at", null)
+    .select("id");
+  return !error && (data?.length ?? 0) > 0;
 }

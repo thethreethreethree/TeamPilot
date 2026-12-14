@@ -152,7 +152,15 @@ export function TaskStepChecklist({
     setSteps((prev) =>
       prev.map((s) => (s.id === step.id ? { ...s, body } : s))
     );
-    await editTaskStepBody({ stepId: step.id, body });
+    try {
+      await editTaskStepBody({ stepId: step.id, body });
+    } catch {
+      // Rollback — the edit did not save.
+      setSteps((prev) =>
+        prev.map((s) => (s.id === step.id ? { ...s, body: step.body } : s))
+      );
+      toast.error("Couldn't save step");
+    }
   };
 
   const onDelete = async (step: TaskStep) => {
