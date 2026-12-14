@@ -253,7 +253,7 @@ export default function CareHomePage() {
             </div>
           )}
           {error && (
-            <div className="glass-card p-4 border border-red-500/30 bg-red-500/5">
+            <div role="alert" className="glass-card p-4 border border-red-500/30 bg-red-500/5">
               <p className="text-sm text-red-700 dark:text-red-300">{error}</p>
             </div>
           )}

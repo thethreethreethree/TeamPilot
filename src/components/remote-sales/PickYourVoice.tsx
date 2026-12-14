@@ -104,7 +104,7 @@ export function PickYourVoice({ sessionId, onDone }: { sessionId: string; onDone
         </div>
       )}
       {busy && <p className="flex items-center gap-1 text-muted"><Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Saving…</p>}
-      {err && <p className="text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="text-amber-700 dark:text-amber-300">{err}</p>}
     </section>
   );
 }

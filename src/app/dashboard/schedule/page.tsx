@@ -186,7 +186,7 @@ export default function ScheduleRosterPage() {
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted"
           />
         </div>
-        {formError && <p className="text-xs text-red-300">{formError}</p>}
+        {formError && <p role="alert" className="text-xs text-red-300">{formError}</p>}
         <button
           type="submit"
           disabled={!form.name.trim() || saving}

@@ -98,7 +98,7 @@ export function CallContacts({ sessionId }: { sessionId: string }) {
           exclude={new Set(data.contacts.map((c) => c.id))}
         />
       )}
-      {err && <p className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
     </section>
   );
 }

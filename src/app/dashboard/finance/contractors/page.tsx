@@ -116,7 +116,7 @@ export default function ContractorsPage() {
       <FinanceNav />
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">
         {loadError && (
-          <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             Could not load the 1099 worksheet: {loadError}.
           </div>
         )}

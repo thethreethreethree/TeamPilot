@@ -425,9 +425,9 @@ export function DealBoard({
       {msg && <p className="text-xs text-amber-700 dark:text-amber-300">{msg}</p>}
       {editPlaybook && canEditStages && <PlaybookPicker onSaved={() => { setEditPlaybook(false); onStagesSaved(); }} />}
       {editAiFields && canEditStages && <AiFieldsEditor onSaved={() => { setEditAiFields(false); void loadAiFields(); }} />}
-      {aiFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the AI fields; the board is shown without them.</p>}
-      {activityFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the deals&apos; activity; the board is shown without it.</p>}
-      {trackersFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load which trackers were heard; the board is shown without them.</p>}
+      {aiFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the AI fields; the board is shown without them.</p>}
+      {activityFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load the deals&apos; activity; the board is shown without it.</p>}
+      {trackersFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load which trackers were heard; the board is shown without them.</p>}
       {editLimits && canEditStages && <WarningLimitsEditor onSaved={() => { setEditLimits(false); window.location.reload(); }} />}
       {/* C-DEAL-28: beside the limits, how each warning turned out on closed deals. */}
       {editLimits && canEditStages && <WarningOutcomes />}
@@ -650,7 +650,7 @@ function CategoriesEditor({ categories, onSaved }: { categories: CategoryDef[]; 
         <button type="button" disabled={busy || rows.some((x) => !x.name.trim())} onClick={() => void save()} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save categories"}</button>
       </div>
       <p className="text-[11px] text-muted">A deal whose category you remove shows as the category it counts as.</p>
-      {err && <p className="text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );
 }
@@ -771,7 +771,7 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
         <button type="button" disabled={rows.length >= 20} onClick={() => setRows((cur) => [...cur, { name: "", kind: "open" }])} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50"><Plus className="h-3.5 w-3.5" aria-hidden /> Add a stage</button>
         <button type="button" disabled={busy || rows.some((x) => !x.name.trim())} onClick={() => void save()} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save stages"}</button>
       </div>
-      {err && <p className="text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );
 }
@@ -876,7 +876,7 @@ export function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
           {!customCheck.ok && custom.some((x) => x.letter || x.name || x.question) && <p className="text-[11px] text-muted">{customCheck.error}</p>}
         </div>
       </details>
-      {err && <p className="text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );
 }

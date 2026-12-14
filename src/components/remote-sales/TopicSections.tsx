@@ -126,7 +126,7 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
             ))}
           </ol>
           {canRename && <p className="text-[11px] text-muted">A new title applies to this topic on every call.</p>}
-          {titlesFailed && <p className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s topic titles; these are the AI&apos;s labels.</p>}
+          {titlesFailed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s topic titles; these are the AI&apos;s labels.</p>}
           {state.lines !== null && state.of !== null && state.lines < state.of && (
             <p className="text-[11px] text-muted">These sections cover the first {state.lines} of the call&apos;s {state.of} lines.</p>
           )}

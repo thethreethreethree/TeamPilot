@@ -369,7 +369,7 @@ export default function OnboardingPage() {
                       </button>
                     </div>
                     {joinError && (
-                      <p className="text-xs text-red-300">{joinError}</p>
+                      <p role="alert" className="text-xs text-red-300">{joinError}</p>
                     )}
                     <button
                       type="button"
@@ -751,7 +751,7 @@ Always hand off to a human for:
           )}
 
           {/* Footer */}
-          {error && <p className="text-xs text-red-400 mt-6">{error}</p>}
+          {error && <p role="alert" className="text-xs text-red-400 mt-6">{error}</p>}
           <div className="flex items-center justify-between mt-8">
             <span className="text-xs text-muted">Step {step} of {totalSteps}</span>
             <LearningHint

@@ -154,7 +154,7 @@ export function RepGoalPanel() {
           </div>
         )}
       </div>
-      {error && <p className="text-xs text-amber-600 dark:text-amber-300">{error}</p>}
+      {error && <p role="alert" className="text-xs text-amber-600 dark:text-amber-300">{error}</p>}
     </section>
   );
 }

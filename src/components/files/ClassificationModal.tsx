@@ -480,7 +480,7 @@ export function ClassificationModal({
             </button>
           </div>
           {deptError && (
-            <p className="text-[11px] text-red-300 mt-1">{deptError}</p>
+            <p role="alert" className="text-[11px] text-red-300 mt-1">{deptError}</p>
           )}
         </div>
         </LearningHint>
@@ -639,7 +639,7 @@ export function ClassificationModal({
         </LearningHint>
 
         {error && (
-          <div className="text-xs text-red-300 bg-red-500/[0.06] border border-red-500/30 rounded-md px-3 py-2">
+          <div role="alert" className="text-xs text-red-300 bg-red-500/[0.06] border border-red-500/30 rounded-md px-3 py-2">
             {error}
           </div>
         )}

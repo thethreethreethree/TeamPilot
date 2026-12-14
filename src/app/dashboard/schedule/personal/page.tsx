@@ -90,7 +90,7 @@ function PersonalInner() {
         </div>
       </div>
 
-      {error && <p className="text-sm text-red-300 print:hidden">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-300 print:hidden">{error}</p>}
 
       {loading ? (
         <div className="flex items-center gap-2 text-xs text-muted py-12 justify-center print:hidden">

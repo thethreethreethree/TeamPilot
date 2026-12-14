@@ -128,7 +128,7 @@ export function BriefTemplatesManager() {
               </li>
             ))}
           </ol>
-          {trackersFailed && <p className="text-[11px] text-muted">Couldn&apos;t load your trackers, so questions here are answered by the AI for now.</p>}
+          {trackersFailed && <p role="alert" className="text-[11px] text-muted">Couldn&apos;t load your trackers, so questions here are answered by the AI for now.</p>}
           {/* C-AI-04: try the questions on a call before saving. */}
           <BriefTemplatePreview sections={editing.sections} />
           <div className="flex flex-wrap gap-2">

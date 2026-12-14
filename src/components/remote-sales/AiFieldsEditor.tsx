@@ -88,7 +88,7 @@ export function AiFieldsEditor({ onSaved }: { onSaved: () => void }) {
           {check && !check.ok && drafts.some((x) => x.name || x.question) && <p className="text-[11px] text-muted">{check.error}</p>}
         </div>
       )}
-      {err && <p className="text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );
 }

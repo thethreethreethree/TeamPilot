@@ -135,7 +135,7 @@ export function DealAccountContacts({
                 ))}
               </ul>
             )}
-            {optionsFailed && <p className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load your accounts to pick from. Typing a name still finds the existing one.</p>}
+            {optionsFailed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load your accounts to pick from. Typing a name still finds the existing one.</p>}
             <p className="text-[11px] text-muted">A name your company already uses (any capitals or punctuation) joins that account.</p>
           </div>
         )}
@@ -210,7 +210,7 @@ export function DealAccountContacts({
             <UserPlus className="h-3.5 w-3.5" aria-hidden /> Add a contact
           </button>
         )}
-        {err && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+        {err && <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
       </div>
     </div>
   );
@@ -297,7 +297,7 @@ export function AddContact({
         )}
         <button type="button" onClick={onCancel} className="px-2 text-xs text-muted hover:text-primary">Cancel</button>
       </div>
-      {foundFailed && <p className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load existing contacts. You can still add a new one.</p>}
+      {foundFailed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load existing contacts. You can still add a new one.</p>}
       {found.length > 0 && (
         <ul className="flex flex-wrap gap-1.5" aria-label="Existing contacts">
           {found.map((c) => (

@@ -479,7 +479,7 @@ export default function DecisionsPage() {
                   : {})}
               />
             </div>
-            {error && <p className="text-xs text-red-400 mt-3">{error}</p>}
+            {error && <p role="alert" className="text-xs text-red-400 mt-3">{error}</p>}
             {phase === "elicit" && (
               <div className="mt-4 flex items-center justify-between">
                 <button

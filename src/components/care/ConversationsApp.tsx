@@ -4211,7 +4211,7 @@ function SummarizeCarePanel({
           Reading the thread…
         </p>
       )}
-      {error && <p className="text-xs text-red-700 dark:text-red-300">{error}</p>}
+      {error && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{error}</p>}
       {summary && (
         <>
           <p className="text-xs uppercase tracking-widest text-muted font-bold mb-2">
@@ -4369,7 +4369,7 @@ function DissectCarePanel({
           Dissecting the thread…
         </p>
       )}
-      {error && <p className="text-xs text-red-700 dark:text-red-300">{error}</p>}
+      {error && <p role="alert" className="text-xs text-red-700 dark:text-red-300">{error}</p>}
 
       {/* Honest-empty (§3.4): too little to diagnose is NOT a fabricated problem. */}
       {dissect && !dissect.hasSignal && (
@@ -4490,7 +4490,7 @@ function DissectCarePanel({
                 Thinking…
               </p>
             )}
-            {askError && <p className="text-[11px] text-red-700 dark:text-red-300 mb-2">{askError}</p>}
+            {askError && <p role="alert" className="text-[11px] text-red-700 dark:text-red-300 mb-2">{askError}</p>}
             <div className="flex items-end gap-2">
               <textarea
                 value={question}
@@ -4604,7 +4604,7 @@ function FormulateCarePanel({
             placeholder="e.g. tell them the refund will land in 5-7 business days, acknowledge the wait was longer than usual, offer to follow up if it doesn't arrive"
             className="w-full bg-base border border-default rounded-md px-3 py-2 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-strong resize-y leading-relaxed"
           />
-          {error && <p className="text-xs text-red-700 dark:text-red-300 mt-2">{error}</p>}
+          {error && <p role="alert" className="text-xs text-red-700 dark:text-red-300 mt-2">{error}</p>}
           <div className="flex justify-end mt-3">
             <button
               type="button"

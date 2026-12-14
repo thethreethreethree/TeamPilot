@@ -105,7 +105,7 @@ export function CallPipelineLink({ sessionId, onLinked }: { sessionId: string; o
       {suggestion && choice === suggestion.id && (
         <p className="text-muted">Suggested: {suggestion.why.map((w) => WHY[w]).join(" and ")}. Check it, then add.</p>
       )}
-      {err && <p className="text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );
 }

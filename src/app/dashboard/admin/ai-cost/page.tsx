@@ -69,7 +69,7 @@ export default function AiCostPage() {
         speech-to-text are not recorded yet.
       </p>
 
-      {error && <p className="rounded-xl border border-default bg-surface p-4 text-sm text-muted">{error}</p>}
+      {error && <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-sm text-muted">{error}</p>}
 
       {wire && (
         <>

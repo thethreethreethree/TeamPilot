@@ -347,7 +347,7 @@ export function RemotePipeline() {
                 <ProspectDetail key={boardSelected.id} id={boardSelected.id} listed={boardSelected} all={data?.prospects} onChanged={() => void load()} onClose={() => open(null)} />
               </section>
             )}
-            {stagesFailed && <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s stage list; stages are grouped by name.</p>}
+            {stagesFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s stage list; stages are grouped by name.</p>}
             <DealBoard key={whose} whose={whose} deals={data.prospects} stages={stages} categories={dealCats.categories} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={openFromBoard} repName={whose !== "mine" ? nameOf : null} today={today()} status={tab} statusNonce={tileNonce} onStatusChange={(st) => { setBoardStatus(st); if (st) setTab(st); }} />
             {/* 0395: deals you co-own, read only — on the Board now that the List is folded into it. */}
             {whose === "mine" && (data.coOwned?.length ?? 0) > 0 && (
@@ -541,7 +541,7 @@ function NewProspect({ onDone, org0 = "" }: { onDone: (id: string | null) => voi
           Cancel
         </button>
       </div>
-      {err && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );
 }
@@ -608,7 +608,7 @@ function CategoryPicker({ current, disabled, onSave }: { current: { category: De
           {now && !categories.some((c) => c.id === now.id) && <option value={now.id}>{now.name}</option>}
         </select>
       </label>
-      {failed && <span className="text-[11px] text-muted">Couldn&apos;t load your company&apos;s categories; showing the standard four.</span>}
+      {failed && <span role="alert" className="text-[11px] text-muted">Couldn&apos;t load your company&apos;s categories; showing the standard four.</span>}
       {changed && entry && (
         <>
           <select value={reason} disabled={disabled} aria-label="Why" onChange={(e) => setReason(e.currentTarget.value as CategoryReason)} className="rounded-lg border border-default bg-base px-1.5 py-1 text-xs text-primary">
@@ -1063,7 +1063,7 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
         )}
       </div>}
       </fieldset>
-      {err && <p className="text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );
 }
@@ -1270,7 +1270,7 @@ function StagePractice({ prospectId }: { prospectId: string }) {
           </li>
         ))}
       </ul>
-      {err && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );
 }
@@ -1787,7 +1787,7 @@ function ForecastView({ prospects, failed, onOpen }: { prospects: Prospect[] | n
   const card = "rounded-xl border border-default bg-surface p-3";
   return (
     <section aria-label="Forecast" className="space-y-3">
-      {limitsFailed && <p className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s warning limits, so warnings here use the standard ones.</p>}
+      {limitsFailed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s warning limits, so warnings here use the standard ones.</p>}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <div className={card}>
           <p className="text-[11px] uppercase tracking-wider text-muted">Open pipeline</p>

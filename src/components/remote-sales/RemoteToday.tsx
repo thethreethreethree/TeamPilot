@@ -183,7 +183,7 @@ export function RemoteToday() {
             </button>
           </div>
         )}
-        {err && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+        {err && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
       </section>
 
       {/* "KEEP IT SIMPLE" (founder picker 2026-11-24): Today in Macro Mode is the brain dump and yesterday, nothing else. */}
@@ -237,7 +237,7 @@ export function RemoteToday() {
                 })}
               </ul>
             )}
-            {d.today.stepsFailed && <p className="mt-2 text-xs text-muted">Couldn&apos;t read your flow steps right now — they&apos;re on <Link href="/dashboard/remote-sales/engage" className="underline">Engage</Link>.</p>}
+            {d.today.stepsFailed && <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t read your flow steps right now — they&apos;re on <Link href="/dashboard/remote-sales/engage" className="underline">Engage</Link>.</p>}
             {d.today.suggestions && d.today.suggestions.length > 0 && <SuggestedTodos suggestions={d.today.suggestions} today={day} onAdded={() => void load()} />}
           </section>
 

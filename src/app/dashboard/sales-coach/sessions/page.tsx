@@ -418,7 +418,7 @@ export default function SalesCoachSessionsPage() {
             </div>
 
             {patternsError && (
-              <p className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsError}</p>
+              <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">{patternsError}</p>
             )}
 
             {patternsState.stored && patternsState.stored.patterns.length > 0 ? (

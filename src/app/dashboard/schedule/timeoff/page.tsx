@@ -230,7 +230,7 @@ export default function TimeOffReviewPage() {
         </div>
       )}
 
-      {error && <p className="text-sm text-red-300 mt-2">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-300 mt-2">{error}</p>}
 
       {/* Recorded time off — who is off / pending, so a manager has the picture without evaluating each one. */}
       {timeOffFailed && (

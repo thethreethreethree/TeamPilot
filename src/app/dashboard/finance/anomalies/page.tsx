@@ -72,7 +72,7 @@ export default function AnomaliesPage() {
             screen is read as "we looked and everything is fine" — which is the exact opposite of the truth
             when the query failed. */}
         {loadError && (
-          <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             <strong>We could not check for anomalies.</strong> {loadError}. This is <em>not</em> the same as
             finding none — do not read this page as an all-clear.
           </div>

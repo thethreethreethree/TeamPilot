@@ -85,7 +85,7 @@ export function DealSplit({ repId, split, busy, post, readOnly = false }: { repI
             {current && <button type="button" disabled={busy} onClick={() => void save([{ userId: repId, pct: 100 }])} className="text-[11px] text-secondary hover:text-primary">Back to one owner</button>}
             <button type="button" onClick={() => setEditing(false)} className="text-[11px] text-muted hover:text-primary">Cancel</button>
           </div>
-          {teamFailed && <p className="text-amber-700 dark:text-amber-300">Couldn&apos;t load your team, so owners can&apos;t be picked. Refresh to try again.</p>}
+          {teamFailed && <p role="alert" className="text-amber-700 dark:text-amber-300">Couldn&apos;t load your team, so owners can&apos;t be picked. Refresh to try again.</p>}
           <p className="text-[11px] text-muted">The forecast counts each owner&apos;s share. Who can see the deal doesn&apos;t change.</p>
         </div>
       )}

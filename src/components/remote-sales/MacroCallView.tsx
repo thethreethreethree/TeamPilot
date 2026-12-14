@@ -291,7 +291,7 @@ function FollowUp({ sessionId }: { sessionId: string }) {
           Draft a text
         </button>
       </div>
-      {err && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
       {latest && (
         <div className="mt-3 rounded-lg border border-default bg-base/40 p-3">
           <p className="text-[11px] text-muted">
@@ -400,7 +400,7 @@ function Coaching({ sessionId, isOwner }: { sessionId: string; isOwner: boolean 
       ) : !review ? (
         <div className="rounded-lg border border-dashed border-default p-3 text-xs text-secondary">
           <p>What you did well and what to work on next — prepare your coaching from this call.</p>
-          {err && <p className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
+          {err && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
           <button type="button" onClick={() => void generate()} disabled={busy} className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Sparkles className="h-3.5 w-3.5" aria-hidden />}
             Prepare my coaching
@@ -617,7 +617,7 @@ function NextCallDate({ b, onChanged, sessionId }: { b: BriefRes; onChanged: () 
           Add to calendar
         </button>
       )}
-      {err && <span className="w-full text-amber-700 dark:text-amber-300">{err}</span>}
+      {err && <span role="alert" className="w-full text-amber-700 dark:text-amber-300">{err}</span>}
     </label>
   );
 }
@@ -771,7 +771,7 @@ function Checklist({ sessionId, b, onChanged, own }: { sessionId: string; b: Bri
         {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Check className="h-3.5 w-3.5" aria-hidden />}
         Save checklist to Tasks
       </button>
-      {err && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );
 }

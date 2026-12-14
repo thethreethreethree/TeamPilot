@@ -753,7 +753,7 @@ export default function SalesCoachRoleplayPage() {
                 </div>
               )}
               {error && (
-                <p className="text-[11px] text-amber-600 dark:text-amber-300 text-center">{error}</p>
+                <p role="alert" className="text-[11px] text-amber-600 dark:text-amber-300 text-center">{error}</p>
               )}
               {(voiceNote || ptt.micError) && (
                 <p role="status" className="text-[11px] text-amber-600 dark:text-amber-300 text-center">{ptt.micError ?? voiceNote}</p>

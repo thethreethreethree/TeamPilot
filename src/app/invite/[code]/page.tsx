@@ -222,7 +222,7 @@ export default function InviteAcceptPage() {
                   />
                   </LearningHint>
                 )}
-                {error && <p className="text-xs text-red-400">{error}</p>}
+                {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
                 <LearningHint
                   as="block"
                   category="Invitation · Join a team"
@@ -300,7 +300,7 @@ export default function InviteAcceptPage() {
                 className="w-full bg-surface border border-default rounded-lg px-3.5 py-2.5 text-sm text-primary focus:outline-none focus:border-ember-400/50 mb-3"
               />
               </LearningHint>
-              {error && <p className="text-xs text-red-400 mb-3">{error}</p>}
+              {error && <p role="alert" className="text-xs text-red-400 mb-3">{error}</p>}
               <LearningHint
                 as="block"
                 category="Invitation · Join a team"

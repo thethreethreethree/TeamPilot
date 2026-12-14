@@ -219,7 +219,7 @@ export default function CrmAccountsPage() {
         </div>
 
         {loadError && (
-          <div className="glass-card p-3 border border-red-500/30 bg-red-500/[0.04] flex items-center gap-3">
+          <div role="alert" className="glass-card p-3 border border-red-500/30 bg-red-500/[0.04] flex items-center gap-3">
             <p className="flex-1 text-xs text-red-300">{loadError}</p>
             <button
               type="button"

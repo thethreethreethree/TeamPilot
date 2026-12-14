@@ -315,7 +315,7 @@ export function FileDropzone({
           onChange={(e) => handleFiles(e.target.files)}
         />
         {error && (
-          <span className="text-[11px] text-red-300 ml-2">
+          <span role="alert" className="text-[11px] text-red-300 ml-2">
             {error}
             <button
               type="button"

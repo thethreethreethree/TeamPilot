@@ -268,7 +268,7 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
         </LoadingButton>
       </div>
 
-      {error && <p className="text-xs text-amber-300">{error}</p>}
+      {error && <p role="alert" className="text-xs text-amber-300">{error}</p>}
 
       {readFailed && !hasContent && !loading && !error && (
         <p className="text-[11px] text-muted">Couldn&apos;t load this call&apos;s saved dissect. Refresh, or run it again.</p>
@@ -449,7 +449,7 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
         </p>
       )}
       {error && (
-        <p className="text-xs text-amber-300">
+        <p role="alert" className="text-xs text-amber-300">
           {error}{" "}
           <button
             type="button"
@@ -614,7 +614,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
         </div>
       )}
       {!loading && turns.length === 0 && <PromptLibrary scope="call" onPick={setQuestion} />}
-      {error && <p className="text-xs text-amber-300 mt-2">{error}</p>}
+      {error && <p role="alert" className="text-xs text-amber-300 mt-2">{error}</p>}
       {thread}
       {chatId && (
         <button type="button" onClick={() => { setChatId(null); setTurns([]); }} className="mt-2 text-[11px] text-muted hover:text-primary">

@@ -337,7 +337,7 @@ function DisputeCard({
             className="w-full rounded-lg border border-default bg-base p-2.5 text-[12px] text-primary"
           />
           {failed && (
-            <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+            <p role="alert" className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
               That didn&apos;t save. Nothing was recorded — please try again.
             </p>
           )}

@@ -105,7 +105,7 @@ export function AssignedCourses() {
         <BookOpen className="h-4 w-4 text-brand" aria-hidden /> Your courses
       </p>
       {msg && <p role="status" className="text-xs text-secondary">{msg}</p>}
-      {failed && <p className="text-xs text-muted">Couldn&apos;t refresh your courses — what you see may be out of date. Reload the page.</p>}
+      {failed && <p role="alert" className="text-xs text-muted">Couldn&apos;t refresh your courses — what you see may be out of date. Reload the page.</p>}
       <ul className="space-y-2">
         {order.map((c) => (
           <li key={c.id} className="rounded-xl border border-default p-2">

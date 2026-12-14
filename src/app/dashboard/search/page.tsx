@@ -232,10 +232,10 @@ export default function SearchPage() {
         )}
 
         {messagesFailed && (
-          <p className="mb-6 text-xs text-secondary">Files and messages couldn&apos;t be searched just now. Try again in a moment.</p>
+          <p role="alert" className="mb-6 text-xs text-secondary">Files and messages couldn&apos;t be searched just now. Try again in a moment.</p>
         )}
         {revenueFailed && (
-          <p className="mb-6 text-xs text-secondary">Accounts, deals and contacts couldn&apos;t be searched just now{messagesFailed ? "" : "; the other results are complete"}.</p>
+          <p role="alert" className="mb-6 text-xs text-secondary">Accounts, deals and contacts couldn&apos;t be searched just now{messagesFailed ? "" : "; the other results are complete"}.</p>
         )}
         {(accounts.length > 0 || deals.length > 0 || contacts.length > 0) && (
           <section className="mb-6">
@@ -285,7 +285,7 @@ export default function SearchPage() {
         )}
 
         {callsFailed && (
-          <p className="mb-6 text-xs text-secondary">Sales calls couldn&apos;t be searched just now; the other results are complete.</p>
+          <p role="alert" className="mb-6 text-xs text-secondary">Sales calls couldn&apos;t be searched just now; the other results are complete.</p>
         )}
         {calls.length > 0 && (
           <section className="mb-6">

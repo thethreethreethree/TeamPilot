@@ -841,7 +841,7 @@ export default function KpiAnalyticsPage() {
                 >
                   Cancel
                 </button>
-                {quotaError && <span className="w-full text-[10px] text-red-400">{quotaError}</span>}
+                {quotaError && <span role="alert" className="w-full text-[10px] text-red-400">{quotaError}</span>}
               </div>
             ) : teamQuotaTarget != null ? (
               <p className="text-[11px] text-secondary flex items-center gap-2">

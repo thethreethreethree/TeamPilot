@@ -202,7 +202,7 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
       {micHearsRepOnly(context) && !clientLabel.trim() && (
         <p className="mt-1.5 text-center text-[11px] text-muted">Name the client above, then tap {remote ? "Start Coaching" : "Start session"}.</p>
       )}
-      {error && <p className="text-[11px] text-amber-300 mt-2">{error}</p>}
+      {error && <p role="alert" className="text-[11px] text-amber-300 mt-2">{error}</p>}
       <button
         type="button"
         onClick={() => setShowCapture((v) => !v)}

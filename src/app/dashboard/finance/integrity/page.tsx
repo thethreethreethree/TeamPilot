@@ -81,7 +81,7 @@ export default function IntegrityPage() {
 
         {/* A check that could not RUN is not a check that PASSED. Rendered as loudly as a failure. */}
         {error && (
-          <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             <strong>The integrity check could not run.</strong> {error}
             <p className="mt-1">
               This is <strong>not</strong> a pass. An unverified ledger is not a healthy ledger — it is an

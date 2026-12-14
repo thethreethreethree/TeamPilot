@@ -146,7 +146,7 @@ export default function AssetReadoutPage() {
       />
       <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 max-w-5xl mx-auto w-full">
         {error && (
-          <div className="mb-4 rounded-xl border border-red-500/30 bg-red-500/5 p-4">
+          <div role="alert" className="mb-4 rounded-xl border border-red-500/30 bg-red-500/5 p-4">
             <p className="text-sm text-red-300">{error}</p>
           </div>
         )}

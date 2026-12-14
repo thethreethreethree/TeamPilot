@@ -441,7 +441,7 @@ export default function SalesCoachHome() {
                   placeholder="Client / campaign (required)"
                 />
               )}
-              {error && <p className="text-[11px] text-amber-300">{error}</p>}
+              {error && <p role="alert" className="text-[11px] text-amber-300">{error}</p>}
               <DeckButton
                 pending={starting}
                 icon={<Mic className="w-4 h-4" aria-hidden />}
@@ -594,7 +594,7 @@ export default function SalesCoachHome() {
               />
             </div>
           )}
-          {error && <p className="text-xs text-amber-300 mt-2">{error}</p>}
+          {error && <p role="alert" className="text-xs text-amber-300 mt-2">{error}</p>}
         </DeckCard>
 
         {/* Macro Mode — per-rep door-to-door toggle. showLinks: on DESKTOP this card carries the nav to the 3

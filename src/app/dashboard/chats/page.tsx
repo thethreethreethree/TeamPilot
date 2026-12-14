@@ -610,7 +610,7 @@ function CreateTopicModal({
           </div>
         )}
         {matchError && (
-          <p className="text-[10px] text-red-400">
+          <p role="alert" className="text-[10px] text-red-400">
             Similarity check failed: {matchError}
           </p>
         )}
@@ -638,7 +638,7 @@ function CreateTopicModal({
             placeholder="finance, Q3, board"
           />
         </Field>
-        {error && <p className="text-xs text-red-400">{error}</p>}
+        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
         <div className="flex items-center justify-between gap-2 pt-2">
           <div className="flex items-center gap-1.5 text-[10px] text-muted">
             <ShieldCheck className="w-3 h-3" aria-hidden="true" />

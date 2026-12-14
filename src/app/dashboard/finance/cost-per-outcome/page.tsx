@@ -78,7 +78,7 @@ export default function CostPerOutcomePage() {
       <FinanceNav />
       <main className="mx-auto max-w-4xl px-4 py-6 space-y-6">
         {loadError && (
-          <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             Could not load cost per outcome: {loadError}.
           </div>
         )}

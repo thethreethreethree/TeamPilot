@@ -296,7 +296,7 @@ export function SessionRecordingUpload({
             Saving transcript…
           </p>
         )}
-        {error && <p className="text-xs text-red-300 mt-2">{error}</p>}
+        {error && <p role="alert" className="text-xs text-red-300 mt-2">{error}</p>}
       </section>
     );
   }
@@ -367,7 +367,7 @@ export function SessionRecordingUpload({
             : "Separating the two voices…"}
         </p>
       )}
-      {error && <p className="text-xs text-red-300 mt-2">{error}</p>}
+      {error && <p role="alert" className="text-xs text-red-300 mt-2">{error}</p>}
     </section>
   );
 }

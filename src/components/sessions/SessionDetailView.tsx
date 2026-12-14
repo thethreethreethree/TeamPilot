@@ -718,7 +718,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
           </div>
         ) : (
           <>
-            {error && <p className="text-xs text-amber-700 dark:text-amber-300">{error}</p>}
+            {error && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{error}</p>}
 
             {/* Coaching (slim): the actions, Ask the coach, outcome, review and live coaching are hidden for a rep's finished call. */}
             {!slim && (

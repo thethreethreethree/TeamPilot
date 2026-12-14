@@ -303,7 +303,7 @@ export function MessageRow({
                 className="w-full bg-base border border-ember-400/40 rounded-md px-2.5 py-1.5 text-sm text-primary focus:outline-none focus:border-ember-400/70 resize-none"
               />
               {editError && (
-                <p className="text-[11px] text-red-300">{editError}</p>
+                <p role="alert" className="text-[11px] text-red-300">{editError}</p>
               )}
               <div className="flex items-center gap-1.5">
                 <button

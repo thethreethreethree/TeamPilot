@@ -119,7 +119,7 @@ export function AvailabilityEditor({ employeeId, initial, onSaved }: {
         )}
       </div>
 
-      {error && <p className="text-xs text-red-300 mb-2">{error}</p>}
+      {error && <p role="alert" className="text-xs text-red-300 mb-2">{error}</p>}
       <div className="flex items-center gap-2">
         <button type="button" onClick={() => void save()} disabled={saving}
           className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">

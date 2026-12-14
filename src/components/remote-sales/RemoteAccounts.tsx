@@ -329,7 +329,7 @@ export function RemoteAccounts() {
               ))}
             </tbody>
           </table>
-          {healthFailed && <p className="border-t border-default px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t read account health just now — the Health column is blank. Refresh to try again.</p>}
+          {healthFailed && <p role="alert" className="border-t border-default px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t read account health just now — the Health column is blank. Refresh to try again.</p>}
           {capped && <p className="border-t border-default px-3 py-2 text-[11px] text-muted">Showing the most recent 1,000. Search to find older accounts.</p>}
         </div>
         </>

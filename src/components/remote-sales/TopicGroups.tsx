@@ -188,7 +188,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
         </div>
       )}
 
-      {loadFailed && <p className="mt-2 text-xs text-muted">Couldn&apos;t load the topic groups. Refresh to try again.</p>}
+      {loadFailed && <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t load the topic groups. Refresh to try again.</p>}
       {note && <p className="mt-2 text-xs text-secondary">{note}</p>}
 
       {drafts && drafts.length > 0 && (
@@ -211,7 +211,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
                     </li>
                   ))}
                 </ul>
-                {d.error && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{d.error}</p>}
+                {d.error && <p role="alert" className="mt-1 text-xs text-amber-700 dark:text-amber-300">{d.error}</p>}
                 <div className="mt-2 flex gap-2">
                   <button type="button" disabled={d.saving || kept < 2 || !d.name.trim()} onClick={() => void accept(i)} className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">
                     {d.saving ? "Saving…" : "Accept"}

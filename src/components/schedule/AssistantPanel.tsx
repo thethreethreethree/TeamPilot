@@ -186,7 +186,7 @@ export function AssistantPanel({ variant = "full", examples = DEFAULT_EXAMPLES }
           ))
         )}
         {busy && <div className="flex items-center gap-2 text-xs text-muted"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> Thinking…</div>}
-        {error && <p className="text-xs text-red-300">{error}</p>}
+        {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
         <div ref={endRef} />
       </div>
 

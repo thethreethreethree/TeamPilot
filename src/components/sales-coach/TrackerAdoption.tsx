@@ -119,7 +119,7 @@ export function TrackerAdoption({ trackerId }: { trackerId: string }) {
                   <button type="button" onClick={() => setEditGoal(false)} className="text-[11px] text-muted hover:text-primary">Cancel</button>
                 </div>
               )}
-              {goalErr && <p className="text-amber-700 dark:text-amber-300">{goalErr}</p>}
+              {goalErr && <p role="alert" className="text-amber-700 dark:text-amber-300">{goalErr}</p>}
             </div>
           )}
           {res.weeks.length > 1 && (

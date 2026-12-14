@@ -330,7 +330,7 @@ export default function TrainingPage() {
       </header>
 
       {error && (
-        <p className="text-[11px] text-muted">Couldn't load training right now — please refresh.</p>
+        <p role="alert" className="text-[11px] text-muted">Couldn't load training right now — please refresh.</p>
       )}
 
       {mode === "loading" && <p className="text-[11px] text-muted">Loading…</p>}

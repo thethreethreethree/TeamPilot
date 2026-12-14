@@ -143,7 +143,7 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
           <textarea aria-label="Plan goal" maxLength={500} rows={2} placeholder="The goal, in your words — what to do differently and how" value={form.goal} onChange={(e) => setForm({ ...form, goal: e.target.value })} className={`${input} sm:col-span-2`} />
           <input type="date" aria-label="Plan due day" value={form.dueOn} onChange={(e) => setForm({ ...form, dueOn: e.target.value })} className={input} />
           <button type="submit" disabled={busy || !form.repId || !form.goal.trim() || !form.dueOn} className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-60">Save plan</button>
-          {pickFailed && <p className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">Couldn&apos;t load your team or the rubric items, so the lists may be empty. Reload to try again.</p>}
+          {pickFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300 sm:col-span-2">Couldn&apos;t load your team or the rubric items, so the lists may be empty. Reload to try again.</p>}
           <p className="text-[11px] text-muted sm:col-span-2">With a rubric item, the plan shows how often the rep missed it on their scored phone and video calls before it started and since — what the calls show, not a checkbox.</p>
         </form>
       )}

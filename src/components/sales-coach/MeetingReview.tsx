@@ -213,7 +213,7 @@ export function MeetingReview({
         )}
       </div>
       {pdfError && (
-        <p className="text-xs text-amber-600 dark:text-amber-400">
+        <p role="alert" className="text-xs text-amber-600 dark:text-amber-400">
           Couldn&apos;t generate the PDF just now. Please tap Export PDF again.
         </p>
       )}

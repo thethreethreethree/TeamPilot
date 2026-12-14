@@ -212,7 +212,7 @@ export function AskJeffPanel() {
           )}
 
           {error && (
-            <p className="text-[11px] text-ember-300">{error}</p>
+            <p role="alert" className="text-[11px] text-ember-300">{error}</p>
           )}
         </div>
 

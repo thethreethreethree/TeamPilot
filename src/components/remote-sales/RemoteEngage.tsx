@@ -449,7 +449,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
         </button>
       )}
       {showAsk && <EngageDealAsk prospectId={item.prospectId} dealName={item.dealName} />}
-      {err && <p className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{err}</p>}
     </li>
   );
 }
@@ -526,7 +526,7 @@ function Flows() {
                     </ul>
                   )}
                   <p className="mt-1 text-[11px] text-muted">Only you can change or retire it. Stopping sharing doesn&apos;t take out people already in it.</p>
-                  {shareErr && <p className="mt-1 text-amber-700 dark:text-amber-300">{shareErr}</p>}
+                  {shareErr && <p role="alert" className="mt-1 text-amber-700 dark:text-amber-300">{shareErr}</p>}
                 </fieldset>
               )}
               <ol className="mt-1 space-y-0.5 text-secondary">
@@ -632,7 +632,7 @@ function FlowEditor({ canCompany, onSaved, onCancel }: { canCompany: boolean; on
         <button type="button" disabled={busy || !name.trim() || steps.length === 0 || steps.some((s) => !s.title.trim())} onClick={() => void save()} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{busy ? "Saving…" : "Save flow"}</button>
         <button type="button" onClick={onCancel} className="px-2 text-muted hover:text-primary">Cancel</button>
       </div>
-      {err && <p className="text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );
 }
@@ -1400,7 +1400,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
         <button type="button" disabled={!name.trim() || minBad || (when === "stage" ? !status && !label.trim() : when === "tracker" ? !trackerId : when === "outcome" ? outcomes.length === 0 : when === "tag" ? !tagOk : false) || actions.length === 0} onClick={() => void save()} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Save agent</button>
         <button type="button" onClick={onCancel} className="px-2 text-muted hover:text-primary">Cancel</button>
       </div>
-      {err && <p className="text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );
 }

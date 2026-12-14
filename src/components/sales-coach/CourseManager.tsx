@@ -402,7 +402,7 @@ export function CourseManager() {
               )}
               {assignFor === c.id && (
                 <div className="mt-2 space-y-2 rounded-lg border border-default p-2" aria-label={`Assign ${c.title}`}>
-                  {membersFailed && <p className="text-[11px] text-muted">Couldn&apos;t load your team. Refresh to assign.</p>}
+                  {membersFailed && <p role="alert" className="text-[11px] text-muted">Couldn&apos;t load your team. Refresh to assign.</p>}
                   <div className="flex flex-wrap gap-1">
                     {members.filter((m) => m.id !== me).map((m) => (
                       <button key={m.id} type="button" aria-pressed={picked.includes(m.id)} onClick={() => setPicked(picked.includes(m.id) ? picked.filter((x) => x !== m.id) : [...picked, m.id])}
@@ -425,7 +425,7 @@ export function CourseManager() {
       </section>
       <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Course progress">
         <h2 className="text-sm font-semibold text-primary">Course progress</h2>
-        {progressFailed && <p className="text-xs text-muted">Couldn&apos;t load your team&apos;s progress. Refresh to try again.</p>}
+        {progressFailed && <p role="alert" className="text-xs text-muted">Couldn&apos;t load your team&apos;s progress. Refresh to try again.</p>}
         {progress && progress.length === 0 && <p className="text-xs text-muted">No courses assigned yet.</p>}
         {progress && progress.length > 0 && (
           <table className="w-full text-xs">

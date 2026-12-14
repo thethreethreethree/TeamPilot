@@ -285,7 +285,7 @@ export function TrainingManager() {
               )}
               {assignFor === s.id && (
                 <div className="mt-2 space-y-2 rounded-lg border border-default p-2">
-                  {membersFailed && <p className="text-[11px] text-muted">Couldn&apos;t load your team. Refresh to assign.</p>}
+                  {membersFailed && <p role="alert" className="text-[11px] text-muted">Couldn&apos;t load your team. Refresh to assign.</p>}
                   <div className="flex flex-wrap gap-1">
                     {members.map((m) => (
                       <button key={m.id} type="button" aria-pressed={picked.includes(m.id)}

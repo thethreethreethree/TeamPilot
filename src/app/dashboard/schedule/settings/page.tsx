@@ -146,7 +146,7 @@ export default function ScheduleSettingsPage() {
             {saved && <span className="text-xs text-emerald-400">Saved.</span>}
           </div>
           {notice && <p className="text-xs text-amber-300">{notice}</p>}
-          {error && <p className="text-xs text-red-300">{error}</p>}
+          {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
         </div>
       )}
 

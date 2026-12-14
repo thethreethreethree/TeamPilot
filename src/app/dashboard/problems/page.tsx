@@ -251,7 +251,7 @@ function ProblemRow({
               {problem.diagnosis}
             </p>
           )}
-          {error && <p className="text-xs text-red-400 mt-2">{error}</p>}
+          {error && <p role="alert" className="text-xs text-red-400 mt-2">{error}</p>}
         </div>
         <div className="flex flex-col items-end gap-2 flex-shrink-0">
           {problem.status === "draft" && (
@@ -569,7 +569,7 @@ function CreateProblemModal({
             </div>
           </div>
 
-          {error && <p className="text-xs text-red-400">{error}</p>}
+          {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
 
           <div className="sticky bottom-0 -mx-6 -mb-6 px-6 py-3 bg-base/95 backdrop-blur-sm border-t border-default flex items-center justify-end gap-2 mt-3">
             <button type="button" onClick={onClose} className="text-xs text-muted hover:text-secondary px-3 py-2">

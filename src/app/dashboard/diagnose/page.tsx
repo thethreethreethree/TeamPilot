@@ -517,7 +517,7 @@ export default function DiagnosePage() {
                   {loadingOutside ? "Generating alternatives…" : "Generate outside views"}
                 </button>
                 {outsideError && (
-                  <p className="text-xs text-red-400 mt-2">{outsideError}</p>
+                  <p role="alert" className="text-xs text-red-400 mt-2">{outsideError}</p>
                 )}
                 {run.outsideViews.length > 0 && (
                   <div className="space-y-3 mt-5">
@@ -610,7 +610,7 @@ export default function DiagnosePage() {
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingRipples ? "animate-spin" : ""}`} />
                   {loadingRipples ? "Tracing ripples…" : "Trace ripples"}
                 </button>
-                {rippleError && <p className="text-xs text-red-400 mt-2">{rippleError}</p>}
+                {rippleError && <p role="alert" className="text-xs text-red-400 mt-2">{rippleError}</p>}
                 {ripples && (
                   <div className="space-y-3 mt-5">
                     {ripples.length === 0 ? (
@@ -734,7 +734,7 @@ export default function DiagnosePage() {
 {JSON.stringify(liveRun.chosen, null, 2)}
                     </pre>
                     {closeError && (
-                      <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-3 mb-3 leading-relaxed">
+                      <p role="alert" className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-3 mb-3 leading-relaxed">
                         {closeError}
                       </p>
                     )}

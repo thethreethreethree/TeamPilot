@@ -63,7 +63,7 @@ export function Field({
       </label>
       {injectedChildren}
       {hint && !error && <p className="text-[10px] text-muted">{hint}</p>}
-      {error && <p className="text-[10px] text-red-400">{error}</p>}
+      {error && <p role="alert" className="text-[10px] text-red-400">{error}</p>}
     </div>
   );
 }

@@ -492,7 +492,7 @@ export default function ScheduleImportPage() {
         </>
       )}
 
-      {error && <p className="text-sm text-red-300 mt-2">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-300 mt-2">{error}</p>}
 
       {/* The founder's flow: after (or instead of) uploading a file, tell the AI what to do — right here.
           Embedded so the manager never has to leave the import screen to command the assistant. */}

@@ -141,7 +141,7 @@ export default function CoveragePage() {
             placeholder="To (HH:mm, optional)"
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted" />
         </div>
-        {formError && <p className="text-xs text-red-300">{formError}</p>}
+        {formError && <p role="alert" className="text-xs text-red-300">{formError}</p>}
         <button type="submit" disabled={!form.minHeadcount.trim() || saving}
           className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
           {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Plus className="w-3.5 h-3.5" aria-hidden />}

@@ -331,7 +331,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
             />
           </label>
         )}
-        {uploadError && <p className="text-xs text-red-600 dark:text-red-300">{uploadError}</p>}
+        {uploadError && <p role="alert" className="text-xs text-red-600 dark:text-red-300">{uploadError}</p>}
       </section>
 
       {/* START — flush the pending save FIRST so the meeting never binds to an unsaved (empty) prep (audit H2). */}

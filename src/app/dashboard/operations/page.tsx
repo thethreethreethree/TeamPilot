@@ -630,7 +630,7 @@ function OperationsInner() {
               />
             </Field>
           )}
-          {error && <p className="text-xs text-red-400">{error}</p>}
+          {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
           {/* Sticky footer on mobile — the modal scrolls when fields
               exceed the visible viewport; the action buttons stayed
               at the bottom-of-content and disappeared off-screen.

@@ -868,7 +868,7 @@ function VoiceHealthCard() {
         Check voice provider
       </LoadingButton>
       {failed && (
-        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+        <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">
           Couldn&apos;t run the check right now — try again in a moment.
         </p>
       )}
@@ -999,7 +999,7 @@ function CaptureHealthCard() {
         Check capture health
       </LoadingButton>
       {failed && (
-        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+        <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">
           Couldn&apos;t compute capture health — the volume may be too large for an in-app count.
         </p>
       )}

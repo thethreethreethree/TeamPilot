@@ -61,7 +61,7 @@ export function OffDealFlows({ dealId }: { dealId: string }) {
           </li>
         ))}
       </ul>
-      {err && <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
     </div>
   );
 }

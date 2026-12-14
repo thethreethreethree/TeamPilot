@@ -79,7 +79,7 @@ export default function MonitoringPage() {
         </p>
 
         {error && (
-          <p className="mb-4 text-sm text-red-400">{error}</p>
+          <p role="alert" className="mb-4 text-sm text-red-400">{error}</p>
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

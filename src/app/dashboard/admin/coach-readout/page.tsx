@@ -245,7 +245,7 @@ export default function CoachReadoutPage() {
             Loading readout…
           </div>
         )}
-        {error && <p className="text-xs text-red-400">{error}</p>}
+        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
 
         {data && (
           <>

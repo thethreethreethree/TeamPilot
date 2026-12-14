@@ -241,7 +241,7 @@ export function MeetingCoachingPanel({ initialPrepId }: { initialPrepId?: string
           I have an in-ear earpiece in, so cues are private to me and don&apos;t interrupt the room.
         </label>
 
-        {createError && <p className="text-sm text-red-700 dark:text-red-400">{createError}</p>}
+        {createError && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{createError}</p>}
 
         <button
           type="button"
@@ -281,7 +281,7 @@ export function MeetingCoachingPanel({ initialPrepId }: { initialPrepId?: string
         </div>
       </div>
 
-      {coach.error && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">{coach.error}</p>}
+      {coach.error && <p role="alert" className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">{coach.error}</p>}
 
       {/* The current cue — the point of the whole surface. */}
       <div className="min-h-[4.5rem] rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4">

@@ -158,7 +158,7 @@ export default function SalesCoachLoginPage() {
               </Link>
             </div>
 
-            {error && <p className="text-xs text-red-400">{error}</p>}
+            {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
 
             <LearningHint
               as="block"

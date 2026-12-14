@@ -253,7 +253,7 @@ export default function FinanceControlsPage() {
       <FinanceNav />
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-8">
         {loadError && (
-          <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+          <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
             Could not load your controls: {loadError}. This is <strong>not</strong> the same as having none
             configured — do not add duplicates until this loads.
           </div>

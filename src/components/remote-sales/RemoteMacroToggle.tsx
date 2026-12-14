@@ -60,7 +60,7 @@ export function RemoteMacroToggle({ compact = false }: { compact?: boolean } = {
         </div>
         {group}
       </div>
-      {error && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{error}</p>}
     </div>
   );
 }

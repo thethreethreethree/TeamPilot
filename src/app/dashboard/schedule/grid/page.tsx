@@ -496,7 +496,7 @@ export default function ScheduleGridPage() {
       )}
 
       {actionError && (
-        <div className="flex items-center justify-between gap-3 mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2">
+        <div role="alert" className="flex items-center justify-between gap-3 mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2">
           <span className="text-xs text-red-300">{actionError}</span>
           <button type="button" onClick={() => setActionError(null)} className="text-xs font-semibold text-red-300 hover:underline">Dismiss</button>
         </div>

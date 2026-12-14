@@ -131,7 +131,7 @@ export default function DepartmentsSettingsPage() {
                 className="w-full bg-surface border border-default rounded-md px-3 py-2 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-ember-400/50 resize-none"
               />
               {error && (
-                <p className="text-xs text-red-300">{error}</p>
+                <p role="alert" className="text-xs text-red-300">{error}</p>
               )}
               <div className="flex items-center justify-end">
                 <button

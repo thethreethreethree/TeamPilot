@@ -103,7 +103,7 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
             </button>
             <span className="text-[11px] text-muted">Your managers can read your notes on this call. Long numbers are removed.</span>
           </div>
-          {err && <p className="text-xs text-amber-700 dark:text-amber-300">{err}</p>}
+          {err && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{err}</p>}
         </div>
       )}
     </section>

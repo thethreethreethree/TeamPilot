@@ -47,7 +47,7 @@ export function TrackerReview({ trackerId }: { trackerId: string }) {
   return (
     <section aria-label="Review hits" className="mt-2 w-full space-y-2 rounded-lg border border-default bg-base/40 p-2 text-xs">
       <p className="font-semibold text-primary">Review hits</p>
-      {err && <p className="text-amber-700 dark:text-amber-300">{err}</p>}
+      {err && <p role="alert" className="text-amber-700 dark:text-amber-300">{err}</p>}
       {res && (
         <>
           <p className="text-secondary">{accuracyWords(res.accuracy)}</p>
