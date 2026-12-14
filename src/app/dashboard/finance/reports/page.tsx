@@ -234,7 +234,7 @@ export default function ReportsPage() {
                     }`}>
                     <Play size={12} /> {r.name}
                   </button>
-                  <button onClick={() => remove(r.id)} className="text-neutral-400 hover:text-red-600">
+                  <button onClick={() => remove(r.id)} aria-label={`Delete report ${r.name}`} title="Delete report" className="text-neutral-400 hover:text-red-600">
                     <Trash2 size={13} />
                   </button>
                 </li>

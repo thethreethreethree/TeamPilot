@@ -1056,6 +1056,24 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14m (2026-12-14) — an icon-only button has a name. A <button> whose only content is an icon component is
+// announced as "button" with nothing else; the Add agent and Team passwords dialogs closed through two of them.
+const BUTTON_RE = /<button\b((?:[^>{]|\{[^}]*\})*)>([\s\S]*?)<\/button>/g;
+for (const f of FILES) {
+  if (!/^src\/.*\.tsx$/.test(f.path) || f.path.includes("__tests__")) continue;
+  for (const m of f.sql.matchAll(BUTTON_RE)) {
+    const [, attrs, inner] = m;
+    if (/aria-label|aria-labelledby|title=|\{\.\.\./.test(attrs)) continue;
+    const text = inner.replace(/<[^>]+\/>/g, "").replace(/<[^>]*>/g, "").replace(/\{[^}]*\}/g, "X").trim();
+    if (text || !/<[A-Z]\w*[^>]*\/>/.test(inner)) continue;
+    findings.push({
+      rule: "An icon-only button with no name",
+      file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length}`,
+      why: "A screen reader announces just 'button'. Add an aria-label (or visible text).",
+    });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a
