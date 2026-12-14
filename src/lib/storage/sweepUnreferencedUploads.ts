@@ -88,8 +88,11 @@ export async function sweepUnreferencedUploads(
   }
 
   // One audit row per company, naming every removed path (ids only — no customer data in the path).
+  // The deletion record is the only trace of what was removed (review 2026-12-14): a record that did not land makes the
+  // run fail, so the scheduler log shows it, with the paths still in the server log through recordAudit.
+  const unrecorded: string[] = [];
   for (const [companyId, files] of removedByCompany) {
-    await recordAudit(admin, {
+    const ok = await recordAudit(admin, {
       companyId,
       actorId: null,
       action: "recording.orphan_purge",
@@ -103,6 +106,11 @@ export async function sweepUnreferencedUploads(
         paths: files.map((f) => f.name),
       },
     });
+    if (!ok) unrecorded.push(companyId);
+  }
+  if (unrecorded.length) {
+    const msg = `removal not recorded for ${unrecorded.length} company(ies): ${unrecorded.join(", ")}`;
+    report.error = report.error ? `${report.error}; ${msg}` : msg;
   }
   return report;
 }

@@ -43,6 +43,7 @@ export async function GET(req: NextRequest) {
   let skipped = 0;
   let claimErrors = 0;
   let held = 0;
+  let recordErrors = 0;
   for (const d of due) {
     const sid = (d.payload as { sessionId?: unknown } | null)?.sessionId;
     if (typeof sid === "string") {
@@ -107,11 +108,17 @@ export async function GET(req: NextRequest) {
       error: r.error,
     });
     // 23505: an overlapping run already recorded this attempt number; its result stands.
-    if (aErr && aErr.code !== "23505") console.error(`[webhooks/send-cron] attempt not recorded delivery=${d.delivery_id}: ${aErr.message}`);
+    if (aErr && aErr.code !== "23505") {
+      // Sent but not recorded: the claim goes stale and the delivery is tried again, so a received webhook can arrive
+      // twice. Counted and fails the run (review 2026-12-14); receivers dedupe on the delivery id in the body.
+      recordErrors += 1;
+      console.error(`[webhooks/send-cron] attempt not recorded delivery=${d.delivery_id}: ${aErr.message}`);
+    }
     if (r.ok) delivered += 1;
     else failed += 1;
   }
-  if (claimErrors) return NextResponse.json({ error: "Some webhooks couldn't be checked or claimed, so they weren't sent.", tried: due.length, delivered, failed, skipped, held, claimErrors }, { status: 500 });
+  if (claimErrors) return NextResponse.json({ error: "Some webhooks couldn't be checked or claimed, so they weren't sent.", tried: due.length, delivered, failed, skipped, held, claimErrors, recordErrors }, { status: 500 });
+  if (recordErrors) return NextResponse.json({ error: "Some attempts were sent but not recorded; they may be sent again.", tried: due.length, delivered, failed, skipped, held, recordErrors }, { status: 500 });
   return NextResponse.json({ tried: due.length, delivered, failed, skipped, held, bounded: due.length >= BATCH });
 }
 

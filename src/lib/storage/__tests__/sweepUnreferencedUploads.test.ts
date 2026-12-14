@@ -76,4 +76,11 @@ describe("sweepUnreferencedUploads", () => {
     await sweepUnreferencedUploads(admin, { minAgeHours: 0, dryRun: true });
     expect((calls.rpc[0]!.args as { p_min_age: string }).p_min_age).toBe("1 hours");
   });
+  it("a deletion record that did not land fails the run (review 2026-12-14)", async () => {
+    vi.mocked(recordAudit).mockResolvedValueOnce(false);
+    const { admin } = fakeAdmin({ list: [cand("A", 1), cand("B", 2)] });
+    const r = await sweepUnreferencedUploads(admin, { minAgeHours: 24, dryRun: false });
+    expect(r.removed).toBe(2);
+    expect(r.error).toMatch(/removal not recorded for 1 company/);
+  });
 });

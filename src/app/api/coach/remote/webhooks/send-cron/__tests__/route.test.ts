@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const db = vi.hoisted(() => ({ due: [] as unknown[], attempts: [] as Array<Record<string, unknown>>, claims: new Set<string>(), claimAt: "2026-11-20T10:00:00Z", claimBroken: false, hidden: new Set<string>(), hideBroken: false, hideArgs: [] as unknown[] }));
+const db = vi.hoisted(() => ({ due: [] as unknown[], attempts: [] as Array<Record<string, unknown>>, claims: new Set<string>(), claimAt: "2026-11-20T10:00:00Z", claimBroken: false, hidden: new Set<string>(), hideBroken: false, hideArgs: [] as unknown[], attemptBroken: false }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: async (fn: string, args: { p_session?: string }) => {
@@ -18,6 +18,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           db.claims.add(k);
           return { error: null };
         }
+        if (db.attemptBroken) return { error: { code: "XX000", message: "insert failed" } };
         db.attempts.push(row);
         return { error: null };
       },
@@ -57,6 +58,7 @@ beforeEach(() => {
   db.hidden = new Set();
   db.hideBroken = false;
   db.hideArgs = [];
+  db.attemptBroken = false;
 });
 
 describe("webhook send cron", () => {
@@ -140,5 +142,14 @@ describe("webhook send cron", () => {
     const r = await GET(req("Bearer c"));
     expect(r.status).toBe(500);
     expect(sendSigned).not.toHaveBeenCalled();
+  });
+  it("a sent attempt that was not recorded fails the run (review 2026-12-14)", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    db.attemptBroken = true;
+    db.due = [due(1, "https://a.example.com")];
+    const res = await GET(req("Bearer c"));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ delivered: 1, recordErrors: 1 });
+    errSpy.mockRestore();
   });
 });
