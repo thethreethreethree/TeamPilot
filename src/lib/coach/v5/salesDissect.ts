@@ -176,7 +176,7 @@ export async function runAndStoreDissect(args: {
   if (dissect.hasSignal) {
     try {
       const admin = createAdminClient();
-      await admin.from("events").insert({
+      const { error: genErr } = await admin.from("events").insert({
         company_id: args.companyId,
         actor: args.actorId,
         kind: "coach.dissect_generated",
@@ -189,6 +189,8 @@ export async function runAndStoreDissect(args: {
           coach_version: "dissect-v1",
         },
       });
+      // Supabase returns a failed insert, it does not throw: the catch below never saw it (review 2026-12-14).
+      if (genErr) console.error(`[salesDissect] dissect not stored — the backfill will pay to dissect this call again session=${args.sessionId}: ${genErr.message}`);
     } catch {
       /* best-effort — the dissect still returns */
     }
@@ -243,7 +245,7 @@ export async function runAndStoreDissect(args: {
     );
     try {
       const admin = createAdminClient();
-      await admin.from("events").insert({
+      const { error: attErr } = await admin.from("events").insert({
         company_id: args.companyId,
         actor: args.actorId,
         kind: "coach.dissect_attempted",
@@ -260,6 +262,8 @@ export async function runAndStoreDissect(args: {
           coach_version: "dissect-v1",
         },
       });
+      // Supabase returns a failed insert, it does not throw: the catch below never saw it (review 2026-12-14).
+      if (attErr) console.error(`[salesDissect] dissect attempt not recorded — the backfill backoff will not hold session=${args.sessionId}: ${attErr.message}`);
     } catch {
       /* best-effort — the backoff just doesn't apply this run */
     }

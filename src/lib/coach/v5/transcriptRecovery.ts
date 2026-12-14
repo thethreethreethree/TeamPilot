@@ -356,16 +356,20 @@ export async function recoverSessionTranscript(args: {
       );
       return;
     }
-    try {
-      await admin.from("events").insert({
-        company_id: companyId,
-        actor: actorId,
-        kind: RETRY_EVENT_KIND,
-        subject: `sales_session:${sessionId}`,
-        payload: { attempt: (count ?? 0) + 1, coach_version: "transcript-recovery-v1" },
-      });
-    } catch {
-      /* best-effort: a lost tally costs one extra attempt, not a loop */
+    // The tally IS the retry budget. Supabase returns a failed insert, it does not throw, so the old try/catch let a
+    // persistent failure release the marker every time with the count never rising: an unbounded paid loop (review
+    // 2026-12-14). Fail CLOSED like the count error above: an unrecorded retry is not released.
+    const { error: tallyErr } = await admin.from("events").insert({
+      company_id: companyId,
+      actor: actorId,
+      kind: RETRY_EVENT_KIND,
+      subject: `sales_session:${sessionId}`,
+      payload: { attempt: (count ?? 0) + 1, coach_version: "transcript-recovery-v1" },
+    });
+    if (tallyErr) {
+      // eslint-disable-next-line no-console
+      console.error(`[transcriptRecovery] retry tally not recorded session=${sessionId} — marker kept: ${tallyErr.message}`);
+      return;
     }
     const { error } = await admin
       .from("coaching_sessions")
