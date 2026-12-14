@@ -50,7 +50,8 @@ export async function GET(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
   try {
     // Business days are the company's (review 2026-12-14); an unreadable zone falls back to UTC, the old rule.
-    const { data: co } = await db.from("companies").select("timezone").eq("id", ctx.companyId).maybeSingle();
+    const { data: co, error: coErr } = await db.from("companies").select("timezone").eq("id", ctx.companyId).maybeSingle();
+    if (coErr) console.error(`[engage] company timezone read failed company=${ctx.companyId}: ${coErr.message}`);
     const timeZone = (co as { timezone?: string | null } | null)?.timezone || "UTC";
     const items = await listEngage(db, { timeZone, repId: prospectId || contactId ? undefined : scope === "team" ? undefined : scope === "mine" ? ctx.userId : scope, prospectId: prospectId ?? undefined, contactId: contactId ?? undefined, managerEmails: (ids) => managerEmails(ctx.companyId, ids) });
     // 0465 (C-ENG-23): a person flagged do-not-contact after they were enrolled — the verdict (optOut.ts), consumed. The

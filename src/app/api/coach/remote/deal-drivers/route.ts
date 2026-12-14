@@ -27,7 +27,9 @@ export async function GET(req: NextRequest) {
   const repId = asked === "team" ? null : asked || ctx.userId;
   const db = callerScopedDb(req) ?? (await createClient());
   // The company's own day, as the nightly job dates its record (revenue/daily.ts dayIn), then back daysAgo days.
-  const { data: co } = await db.from("companies").select("timezone").eq("id", ctx.companyId).maybeSingle();
+  // A failed zone read falls back to UTC, as the pipeline board does, and says so in the log (review 2026-12-14).
+  const { data: co, error: coErr } = await db.from("companies").select("timezone").eq("id", ctx.companyId).maybeSingle();
+  if (coErr) console.error(`[deal-drivers] company timezone read failed company=${ctx.companyId}: ${coErr.message}`);
   const today = dayIn((co as { timezone?: string | null } | null)?.timezone ?? null, new Date());
   const day = new Date(Date.parse(`${today}T00:00:00Z`) - daysAgo * 86_400_000).toISOString().slice(0, 10);
   const { data, error } = await fetchAllPagedResult<{ id: number; rep_id: string; reasons: string[] }>(
