@@ -712,18 +712,48 @@ export async function fetchCareCommandStats(): Promise<CareCommandStats | null> 
  * Inbox list for an agent — all conversations in their company.
  * RLS filters by company; we just sort and limit here.
  */
-export async function fetchAgentInbox(): Promise<SupportConversation[]> {
+/** Statuses whose conversation needs no more work: only the newest of these are listed in the inbox. */
+const INBOX_DONE_STATUSES = ["resolved", "closed"] as const;
+
+/**
+ * The inbox rows: EVERY conversation still being worked (open, in_conversation, awaiting_customer), paged, plus the
+ * newest `doneCap` resolved/closed ones, newest activity first (review 2026-12-14). One capped read by last activity
+ * let a busy company's newer closed threads push a waiting customer's open conversation out of the inbox entirely.
+ * Throws on any failed read, so the route 500s and the client keeps the prior list instead of flashing empty.
+ */
+async function readInboxRows(select: string, doneCap: number): Promise<Record<string, unknown>[]> {
   const sb = await createServerClient();
-  const { data, error } = await sb
-    .from("support_conversations")
-    .select("*")
-    .order("last_message_at", { ascending: false, nullsFirst: false })
-    .limit(200);
+  const [active, done] = await Promise.all([
+    fetchAllPaged<Record<string, unknown>>(
+      (from, to) =>
+        sb
+          .from("support_conversations")
+          .select(select)
+          .not("status", "in", `(${INBOX_DONE_STATUSES.join(",")})`)
+          .order("last_message_at", { ascending: false, nullsFirst: false })
+          .order("id", { ascending: false })
+          .range(from, to) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>,
+      { label: "care inbox (active conversations)", maxRows: 20_000 }
+    ),
+    sb
+      .from("support_conversations")
+      .select(select)
+      .in("status", [...INBOX_DONE_STATUSES])
+      .order("last_message_at", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: false })
+      .limit(doneCap),
+  ]);
+  if (done.error) throw done.error;
+  const rows = [...active, ...((done.data ?? []) as unknown as Record<string, unknown>[])];
+  const at = (r: Record<string, unknown>) => (typeof r.last_message_at === "string" ? Date.parse(r.last_message_at) : -Infinity);
+  return rows.sort((x, y) => at(y) - at(x) || String(y.id).localeCompare(String(x.id)));
+}
+
+export async function fetchAgentInbox(): Promise<SupportConversation[]> {
   // Distinguish a genuine empty inbox (no error, no rows) from a FETCH FAILURE (throw): swallowing
   // the error as [] made a transient poll error flash the agent's inbox empty (conversations vanish
   // mid-work). The route turns this throw into a 500 so the client keeps the prior conversations.
-  if (error) throw error;
-  return (data ?? []).map(mapConversation);
+  return (await readInboxRows("*", 200)).map(mapConversation);
 }
 
 /**
@@ -1106,19 +1136,13 @@ function mapEnrichedConversation(
 }
 
 export async function fetchEnrichedInbox(): Promise<EnrichedConversation[]> {
-  const sb = await createServerClient();
-  const { data, error } = await sb
-    .from("support_conversations")
-    .select(
-      `*, support_conversation_tags ( tag_id, support_tags ( id, company_id, name, color ) ), support_customers ( id, company_id, email, name, phone, lifetime_value, signup_date, last_seen_at, metadata, created_at )`
-    )
-    .order("last_message_at", { ascending: false, nullsFirst: false })
-    .limit(500);
-  // Same as fetchAgentInbox: a fetch FAILURE must not read as an empty inbox. Throw so the route
-  // 500s and the client keeps the prior conversations instead of flashing empty.
-  if (error) throw error;
-  if (!data) return [];
-  return data.map(mapEnrichedConversation);
+  // Same as fetchAgentInbox: every conversation still being worked plus the newest done ones; a fetch FAILURE throws so
+  // the route 500s and the client keeps the prior conversations instead of flashing empty.
+  const rows = await readInboxRows(
+    `*, support_conversation_tags ( tag_id, support_tags ( id, company_id, name, color ) ), support_customers ( id, company_id, email, name, phone, lifetime_value, signup_date, last_seen_at, metadata, created_at )`,
+    500
+  );
+  return rows.map(mapEnrichedConversation);
 }
 
 export async function fetchEnrichedConversation(
