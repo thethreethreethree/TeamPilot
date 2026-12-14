@@ -26,8 +26,14 @@ const q = (table: string) => {
   const b: Record<string, unknown> = {};
   const filters: Array<[string, unknown[]]> = [];
   for (const m of ["select", "eq", "in", "order", "limit", "is", "or"]) b[m] = (...args: unknown[]) => { st.calls.push({ table, m, args }); filters.push([m, args]); return b; };
+  // Paged reads (review 2026-12-14): the first page holds the rows.
+  b.range = (from: number) => (from === 0 ? b : { then: (r: (v: unknown) => unknown) => r({ data: [], error: null }) });
   b.then = (r: (v: unknown) => unknown) => {
-    if (table === "engage_flows") return r({ data: st.flows, error: null });
+    if (table === "engage_flows") {
+      const byId = filters.find(([m, a]) => m === "in" && a[0] === "id");
+      const rows = st.flows as Array<{ id: string; is_company: boolean; owner_id: string }>;
+      return r({ data: byId ? rows.filter((f) => (byId[1][1] as string[]).includes(f.id)) : rows.filter((f) => f.is_company || f.owner_id === ME), error: null });
+    }
     const forMe = filters.some(([m, a]) => m === "eq" && a[0] === "user_id");
     if (forMe) return r({ data: st.sharedWithMe, error: null });
     return r({ data: st.myShares, error: st.sharesErr });
@@ -54,22 +60,25 @@ beforeEach(() => {
 });
 
 describe("flows list", () => {
-  it("asks only for usable flows: company, yours, and those shared with you now", async () => {
+  it("asks only for usable flows: company, yours, and those shared with you now (read by id in slices)", async () => {
     st.sharedWithMe = [{ flow_id: F2 }];
     expect((await get()).status).toBe(200);
     const or = st.calls.find((c) => c.table === "engage_flows" && c.m === "or");
-    expect(or?.args[0]).toBe(`is_company.eq.true,owner_id.eq.${ME},id.in.(${F2})`);
+    expect(or?.args[0]).toBe(`is_company.eq.true,owner_id.eq.${ME}`);
+    expect(st.calls.some((c) => c.table === "engage_flows" && c.m === "in" && c.args[0] === "id" && (c.args[1] as string[]).join() === F2)).toBe(true);
     expect(st.calls.some((c) => c.table === "engage_flow_shares_current" && c.m === "eq" && c.args[0] === "shared" && c.args[1] === true)).toBe(true);
   });
   it("with nothing shared with you, the filter has no id list", async () => {
     await get();
     expect(st.calls.find((c) => c.table === "engage_flows" && c.m === "or")?.args[0]).toBe(`is_company.eq.true,owner_id.eq.${ME}`);
+    expect(st.calls.some((c) => c.table === "engage_flows" && c.m === "in")).toBe(false);
   });
   it("says who your personal flows are shared with, and who owns a shared one", async () => {
     st.flows = [
-      { id: F1, name: "Mine", is_company: false, steps: [], owner_id: ME },
-      { id: F2, name: "Theirs", is_company: false, steps: [], owner_id: MATE },
+      { id: F1, name: "Mine", is_company: false, steps: [], owner_id: ME, created_at: "2026-12-02T00:00:00Z" },
+      { id: F2, name: "Theirs", is_company: false, steps: [], owner_id: MATE, created_at: "2026-12-01T00:00:00Z" },
     ];
+    st.sharedWithMe = [{ flow_id: F2 }];
     st.myShares = [{ flow_id: F1, user_id: MATE }];
     const j = (await (await get()).json()) as { flows: Array<{ id: string; mine: boolean; ownerId: string; sharedWith: string[] }> };
     expect(j.flows[0]).toMatchObject({ id: F1, mine: true, sharedWith: [MATE] });

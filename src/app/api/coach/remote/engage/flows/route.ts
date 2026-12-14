@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { checkSteps, FlowError, STEP_COPIES, type Step } from "@/lib/coach/remote/engage/flows";
 
 /**
@@ -37,29 +38,55 @@ export async function GET(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
   // The flows you can USE: company flows, your own, and those shared with you now (0436). RLS also lets you READ a flow
   // you can see an enrolment in (0437), so its steps load — those aren't offered here.
-  const { data: mineShared, error: mErr } = await db.from("engage_flow_shares_current").select("flow_id").eq("user_id", ctx.userId).eq("shared", true).limit(500);
-  if (mErr) {
-    console.error(`[engage-flows] shared-with-me read failed company=${ctx.companyId}: ${mErr.message}`);
+  // Every usable flow, paged (review 2026-12-14): a 200 cap dropped the oldest company flows from the picker without a
+  // word, and up to 500 shared ids inside one .or(id.in.(...)) broke the request URL past about 400. Company and own flows
+  // are one paged read; flows shared with you are read by id in slices.
+  type FlowRow = { id: string; name: string; is_company: boolean; steps: Step[]; owner_id: string; created_at: string };
+  const fail = (what: string, message: string) => {
+    console.error(`[engage-flows] ${what} read failed company=${ctx.companyId}: ${message}`);
     return NextResponse.json({ error: "Couldn't load your flows." }, { status: 500 });
+  };
+  let sharedIds: string[];
+  let own: FlowRow[];
+  try {
+    const mineShared = await fetchAllPaged<{ flow_id: string }>(
+      (f, t) => db.from("engage_flow_shares_current").select("flow_id").eq("user_id", ctx.userId).eq("shared", true).order("flow_id").range(f, t),
+      { label: "shared-with-me", maxRows: 20_000 },
+    );
+    sharedIds = mineShared.map((r) => String(r.flow_id)).filter((id) => UUID.test(id));
+    own = await fetchAllPaged<FlowRow>(
+      (f, t) => db.from("engage_flows").select("id, name, is_company, steps, owner_id, created_at").is("retired_at", null).or(`is_company.eq.true,owner_id.eq.${ctx.userId}`).order("created_at", { ascending: false }).order("id", { ascending: false }).range(f, t),
+      { label: "usable flows", maxRows: 20_000 },
+    );
+  } catch (e) {
+    return fail("flows", e instanceof Error ? e.message : String(e));
   }
-  const sharedIds = ((mineShared ?? []) as Array<{ flow_id: string }>).map((s) => String(s.flow_id)).filter((id) => UUID.test(id));
-  const usable = [`is_company.eq.true`, `owner_id.eq.${ctx.userId}`, ...(sharedIds.length ? [`id.in.(${sharedIds.join(",")})`] : [])].join(",");
-  const { data, error } = await db.from("engage_flows").select("id, name, is_company, steps, owner_id, created_at").is("retired_at", null).or(usable).order("created_at", { ascending: false }).limit(200);
-  if (error) {
-    console.error(`[engage-flows] read failed company=${ctx.companyId}: ${error.message}`);
-    return NextResponse.json({ error: "Couldn't load your flows." }, { status: 500 });
+  const have = new Set(own.map((f) => String(f.id)));
+  const missing = [...new Set(sharedIds)].filter((id) => !have.has(id));
+  let shared: FlowRow[] = [];
+  try {
+    shared = missing.length
+      ? await fetchAllPagedIn<FlowRow>(missing, (chunk, f, t) => db.from("engage_flows").select("id, name, is_company, steps, owner_id, created_at").is("retired_at", null).in("id", chunk).order("id").range(f, t), { label: "shared flows" })
+      : [];
+  } catch (e) {
+    return fail("shared flows", e instanceof Error ? e.message : String(e));
   }
-  const rows = (data ?? []) as Array<{ id: string; name: string; is_company: boolean; steps: Step[]; owner_id: string }>;
+  const rows = [...own, ...shared].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : String(b.id).localeCompare(String(a.id))));
   // 0436: who each of your personal flows is shared with now (the latest row per flow × teammate; RLS: rows you wrote).
   const shareable = rows.filter((f) => !f.is_company && f.owner_id === ctx.userId).map((f) => f.id);
   const sharedWith = new Map<string, string[]>();
   if (shareable.length) {
-    const { data: shares, error: sErr } = await db.from("engage_flow_shares_current").select("flow_id, user_id, shared").in("flow_id", shareable).eq("shared", true).limit(1000);
-    if (sErr) {
-      console.error(`[engage-flows] shares read failed company=${ctx.companyId}: ${sErr.message}`);
-      return NextResponse.json({ error: "Couldn't load your flows." }, { status: 500 });
+    let shares: Array<{ flow_id: string; user_id: string }>;
+    try {
+      shares = await fetchAllPagedIn<{ flow_id: string; user_id: string }>(
+        shareable,
+        (chunk, f, t) => db.from("engage_flow_shares_current").select("flow_id, user_id, shared").in("flow_id", chunk).eq("shared", true).order("flow_id").order("user_id").range(f, t),
+        { label: "flow shares" },
+      );
+    } catch (e) {
+      return fail("shares", e instanceof Error ? e.message : String(e));
     }
-    for (const s of (shares ?? []) as Array<{ flow_id: string; user_id: string }>) sharedWith.set(s.flow_id, [...(sharedWith.get(s.flow_id) ?? []), s.user_id]);
+    for (const s of shares) sharedWith.set(s.flow_id, [...(sharedWith.get(s.flow_id) ?? []), s.user_id]);
   }
   return NextResponse.json({
     flows: rows.map((f) => ({
