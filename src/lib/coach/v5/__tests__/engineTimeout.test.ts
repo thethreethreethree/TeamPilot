@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { withEngineTimeout, COACH_ENGINE_TIMEOUT_MS } from "../engineTimeout";
+import { withEngineTimeout, engineFailed, COACH_ENGINE_TIMEOUT_MS } from "../engineTimeout";
 
 /**
  * engineTimeout — a timeout is not an empty result, and the difference has to reach the record.
@@ -69,5 +69,23 @@ describe("withEngineTimeout", () => {
       withEngineTimeout(Promise.reject(new Error("engine blew up")), "fallback", onTimeout)
     ).rejects.toThrow("engine blew up");
     expect(onTimeout).not.toHaveBeenCalled();
+  });
+});
+
+describe("engineFailed", () => {
+  it("returns the engine's fallback and logs the engine, the session and the reason", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const out = engineFailed("pivot", "s-1", null)(new Error("parse error at line 3"));
+    expect(out).toBeNull();
+    expect(String(err.mock.calls[0]![0])).toContain("pivot failed session=s-1: parse error at line 3");
+    err.mockRestore();
+  });
+
+  it("keeps an array fallback as the same array and logs a non-Error reason as text", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const fallback: string[] = [];
+    expect(engineFailed("moments", "s-2", fallback)("timeout")).toBe(fallback);
+    expect(String(err.mock.calls[0]![0])).toContain("moments failed session=s-2: timeout");
+    err.mockRestore();
   });
 });

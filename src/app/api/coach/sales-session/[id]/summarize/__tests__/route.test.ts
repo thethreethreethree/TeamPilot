@@ -20,7 +20,10 @@ vi.mock("@/lib/coach/v5/salesSummary", () => ({ runAndStoreSummary: vi.fn() }));
 vi.mock("@/lib/coach/v5/salesPivot", () => ({ runAndStorePivot: vi.fn() }));
 vi.mock("@/lib/coach/v5/salesMoments", () => ({ runAndStoreMoments: vi.fn() }));
 vi.mock("@/lib/coach/v5/salesIntel", () => ({ runAndStoreIntel: vi.fn() }));
-vi.mock("@/lib/coach/v5/engineTimeout", () => ({ withEngineTimeout: (p: unknown) => p }));
+vi.mock("@/lib/coach/v5/engineTimeout", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/coach/v5/engineTimeout")>()),
+  withEngineTimeout: (p: Promise<unknown>) => p,
+}));
 
 import { createClient } from "@/lib/supabase/server";
 import { getSession } from "@/lib/data/salesCoach";

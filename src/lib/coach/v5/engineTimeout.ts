@@ -69,3 +69,20 @@ export function withEngineTimeout<T>(
     ),
   ]);
 }
+
+/**
+ * The `.catch` for one engine call: log WHY it failed, then degrade to `fallback`.
+ *
+ * Each engine was wrapped in `.catch(() => null)`, which kept one failing engine from sinking
+ * the others but threw the reason away. A provider outage, a refused store write and a parse
+ * error all became the same silent empty result, so the server log had nothing to diagnose
+ * from (review 2026-12-15). The fallback is unchanged; only the reason is now kept.
+ */
+export function engineFailed<T>(engine: string, sessionId: string, fallback: T): (err: unknown) => T {
+  return (err) => {
+    const why = err instanceof Error ? err.message : String(err);
+    // eslint-disable-next-line no-console
+    console.error(`[coach engines] ${engine} failed session=${sessionId}: ${why}`);
+    return fallback;
+  };
+}

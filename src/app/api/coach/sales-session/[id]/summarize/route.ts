@@ -11,7 +11,7 @@ import {
 } from "@/lib/coach/v5/salesMoments";
 import { runAndStoreIntel, type SalesIntel } from "@/lib/coach/v5/salesIntel";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
-import { withEngineTimeout, COACH_ENGINE_TIMEOUT_MS } from "@/lib/coach/v5/engineTimeout";
+import { withEngineTimeout, engineFailed, COACH_ENGINE_TIMEOUT_MS } from "@/lib/coach/v5/engineTimeout";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // Four LLM engines run concurrently below; each is bounded by an in-code timeout,
@@ -112,7 +112,7 @@ export async function POST(
         actorId: auth.user.id,
         sessionId: id,
         segments,
-      }).catch(() => null),
+      }).catch(engineFailed("summary", id, null)),
       null,
       note("summary")
     ),
@@ -124,7 +124,7 @@ export async function POST(
         context: session.context,
         outcome: session.outcome,
         segments,
-      }).catch(() => [] as SalesMoment[]),
+      }).catch(engineFailed("moments", id, [] as SalesMoment[])),
       [] as SalesMoment[],
       note("moments")
     ),
@@ -136,7 +136,7 @@ export async function POST(
         context: session.context,
         outcome: session.outcome,
         segments,
-      }).catch(() => null),
+      }).catch(engineFailed("pivot", id, null)),
       null,
       note("pivot")
     ),
@@ -147,7 +147,7 @@ export async function POST(
         sessionId: id,
         context: session.context,
         segments,
-      }).catch(() => null),
+      }).catch(engineFailed("intel", id, null)),
       null,
       note("intel")
     ),

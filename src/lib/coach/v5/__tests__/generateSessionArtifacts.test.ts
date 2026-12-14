@@ -11,7 +11,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * withEngineTimeout is stubbed to pass the promise through: the timeout race is orthogonal to the .catch
  * fallback logic under test, and stubbing it avoids leaving a real timer pending in the test env.
  */
-vi.mock("@/lib/coach/v5/engineTimeout", () => ({
+vi.mock("@/lib/coach/v5/engineTimeout", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/coach/v5/engineTimeout")>()),
   withEngineTimeout: (p: Promise<unknown>) => p,
 }));
 vi.mock("@/lib/coach/remote/trackerScan", () => ({ scanSessionTrackers: vi.fn(async () => 0) }));
@@ -89,6 +90,20 @@ describe("generateSessionArtifacts", () => {
     expect(out.moments).toEqual([{ m: 1 }]);
     expect(out.pivot).toEqual({ p: 1 });
     expect(out.intel).toEqual({ i: 1 });
+  });
+
+  it("logs WHY a throwing engine failed, so a silent empty result is diagnosable (review 2026-12-15)", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    mock(runAndStoreDissect).mockResolvedValue({ hasSignal: true });
+    mock(runAndStoreSummary).mockRejectedValue(new Error("provider 503 from summary"));
+    mock(runAndStoreMoments).mockResolvedValue([{ m: 1 }]);
+    mock(runAndStorePivot).mockResolvedValue({ p: 1 });
+    mock(runAndStoreIntel).mockResolvedValue({ i: 1 });
+
+    await generateSessionArtifacts(args);
+    const lines = err.mock.calls.map((c) => String(c[0]));
+    expect(lines.some((l) => l.includes("summary failed") && l.includes("provider 503 from summary"))).toBe(true);
+    err.mockRestore();
   });
 
   it("moments falls back to [] (not null) when ITS engine throws — the one distinct fallback", async () => {

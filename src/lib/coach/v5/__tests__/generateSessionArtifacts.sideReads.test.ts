@@ -9,7 +9,10 @@ const order: string[] = [];
 let releaseSide: () => void = () => {};
 const sideGate = new Promise<void>((r) => (releaseSide = r));
 
-vi.mock("@/lib/coach/v5/engineTimeout", () => ({ withEngineTimeout: (p: Promise<unknown>) => p }));
+vi.mock("@/lib/coach/v5/engineTimeout", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/coach/v5/engineTimeout")>()),
+  withEngineTimeout: (p: Promise<unknown>) => p,
+}));
 vi.mock("@/lib/coach/remote/trackerScan", () => ({ scanSessionTrackers: vi.fn(async () => 0) }));
 vi.mock("@/lib/coach/remote/hidePhrases", async (orig) => ({ ...(await orig<object>()), scanCallForHidePhrases: vi.fn(async () => 0) }));
 vi.mock("@/lib/coach/remote/smartTrackerScan", () => ({ scanSmartTrackers: vi.fn(async () => { await sideGate; order.push("smart"); return 0; }) }));

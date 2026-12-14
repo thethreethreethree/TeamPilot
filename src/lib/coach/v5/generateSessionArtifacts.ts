@@ -5,7 +5,7 @@ import { runAndStoreSummary } from "./salesSummary";
 import { runAndStorePivot } from "./salesPivot";
 import { runAndStoreMoments } from "./salesMoments";
 import { runAndStoreIntel } from "./salesIntel";
-import { withEngineTimeout, COACH_ENGINE_TIMEOUT_MS } from "./engineTimeout";
+import { withEngineTimeout, engineFailed, COACH_ENGINE_TIMEOUT_MS } from "./engineTimeout";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSalesCall } from "./salesOnly";
 import { fireCallLinkedOnTranscript } from "@/lib/coach/remote/engage/agents";
@@ -109,7 +109,7 @@ export async function generateSessionArtifacts(args: {
         segments,
         sessionTitle: session.clientLabel ?? undefined,
         context: session.context,
-      }).catch(() => null),
+      }).catch(engineFailed("dissect", sessionId, null)),
       null,
       note("dissect")
     ),
@@ -119,7 +119,7 @@ export async function generateSessionArtifacts(args: {
         actorId,
         sessionId,
         segments,
-      }).catch(() => null),
+      }).catch(engineFailed("summary", sessionId, null)),
       null,
       note("summary")
     ),
@@ -131,7 +131,7 @@ export async function generateSessionArtifacts(args: {
         context: session.context,
         outcome: session.outcome,
         segments,
-      }).catch(() => []),
+      }).catch(engineFailed("moments", sessionId, [])),
       [],
       note("moments")
     ),
@@ -143,7 +143,7 @@ export async function generateSessionArtifacts(args: {
         context: session.context,
         outcome: session.outcome,
         segments,
-      }).catch(() => null),
+      }).catch(engineFailed("pivot", sessionId, null)),
       null,
       note("pivot")
     ),
@@ -154,7 +154,7 @@ export async function generateSessionArtifacts(args: {
         sessionId,
         context: session.context,
         segments,
-      }).catch(() => null),
+      }).catch(engineFailed("intel", sessionId, null)),
       null,
       note("intel")
     ),
