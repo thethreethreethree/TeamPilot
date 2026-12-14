@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient as createServerClient } from "@/lib/supabase/server";
+import { fetchAllPaged } from "@/lib/supabase/paginate";
 import { bandFor } from "../pitchScore/storePitchScore";
 import {
   keyMoments,
@@ -261,12 +262,20 @@ export async function readPitchRecordingDetail(
   let lines: TimedLine[] = [];
   let approximate = true;
   if (pitch.session_id) {
-    const { data: segs } = await supabase
-      .from("coaching_transcript_segments_current")
-      .select("speaker, text, seq, spoken_at")
-      .eq("session_id", pitch.session_id)
-      .order("seq", { ascending: true });
-    if (segs && segs.length > 0) {
+    // Paged (review 2026-12-14): one read stopped at 1000 lines, so a long call's player showed only its start. A failed
+    // read throws (the route answers 500) instead of quietly showing the approximate flat text as if no lines existed.
+    const sessionId = pitch.session_id;
+    const segs = await fetchAllPaged<Record<string, unknown>>(
+      (from, to) =>
+        supabase
+          .from("coaching_transcript_segments_current")
+          .select("speaker, text, seq, spoken_at")
+          .eq("session_id", sessionId)
+          .order("seq", { ascending: true })
+          .range(from, to),
+      { label: "recording transcript" }
+    );
+    if (segs.length > 0) {
       lines = timedLines(
         (segs as Array<Record<string, unknown>>).map((s) => ({
           speaker: String(s.speaker),

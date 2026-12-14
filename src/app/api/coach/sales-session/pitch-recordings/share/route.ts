@@ -78,11 +78,16 @@ export async function POST(req: NextRequest) {
   if (!manager) return NextResponse.json({ error: "Managers only." }, { status: 403 });
 
   const admin = createAdminClient();
-  const { data: pitch } = await admin
+  const { data: pitch, error: pitchErr } = await admin
     .from("pitch_scores")
     .select("id, company_id, rep_id, session_id")
     .eq("id", pitchId)
     .maybeSingle();
+  // A failed read is not "Recording not found" (review 2026-12-14).
+  if (pitchErr) {
+    console.error("[pitch-recordings] pitch read failed:", pitchErr.message);
+    return NextResponse.json({ error: "Couldn't load that recording right now. Try again." }, { status: 500 });
+  }
 
   // Service-role insert, so the company check is carried here rather than by a policy.
   if (!pitch || pitch.company_id !== manager.companyId) {

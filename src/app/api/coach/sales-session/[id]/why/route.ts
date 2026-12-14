@@ -31,12 +31,14 @@ const SYS_KIND = "coach.session_why_generated";
 
 async function readLatestWhy(sessionId: string) {
   const admin = createAdminClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from("events")
     .select("kind, payload, created_at")
     .eq("subject", `sales_session:${sessionId}`)
     .in("kind", [REP_KIND, SYS_KIND])
     .order("created_at", { ascending: false });
+  // A failed read is not "no why yet" — the rep would think their answer was lost and write it again.
+  if (error) throw new Error(`Failed to load the session why: ${error.message}`);
   const rows = data ?? [];
   const rep = rows.find((r) => r.kind === REP_KIND);
   const sys = rows.find((r) => r.kind === SYS_KIND);
@@ -76,11 +78,14 @@ export async function GET(
   // Mirror the subsystem: the owner always; otherwise only a manager. 404 (not 403)
   // to avoid confirming the session's existence to an unauthorized peer.
   if (session.agentId !== auth.user.id) {
-    const { data: profile } = await supabase
+    const { data: profileRow } = await supabase
       .from("profiles")
-      .select("role, sales_coach_role, company_id")
+      .select("role, sales_coach_role, company_id, status")
       .eq("id", auth.user.id)
       .maybeSingle();
+    // A removed member reads as having no profile, so every gate below refuses them. These routes then use the
+    // service role, which skips the 0458 removed-member guard in auth_company_id() (review 2026-12-14).
+    const profile = (profileRow as { status?: string | null } | null)?.status === "removed" ? null : profileRow;
     const isManager = isSalesCoachManager({
       role: (profile?.role as string | null) ?? null,
       sales_coach_role: (profile?.sales_coach_role as string | null) ?? null,
@@ -98,9 +103,16 @@ export async function GET(
   if (!isSalesCall(session.sessionKind)) {
     return NextResponse.json({ outcome: session.outcome, repHypothesis: null, systemWhy: null });
   }
+  let latest: Awaited<ReturnType<typeof readLatestWhy>>;
+  try {
+    latest = await readLatestWhy(id);
+  } catch (e) {
+    console.error("[why GET] read failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "Couldn't load the why right now. Try again." }, { status: 500 });
+  }
   return NextResponse.json({
     outcome: session.outcome,
-    ...(await readLatestWhy(id)),
+    ...latest,
   });
 }
 
@@ -158,13 +170,19 @@ export async function POST(
   const admin = createAdminClient();
 
   // §3.3 — record the REP's own hypothesis first (append-only), always.
-  await admin.from("events").insert({
+  // Review 2026-12-14: an unsaved hypothesis must stop here — before the billed AI call — not answer 200 with an
+  // answer the next load cannot find.
+  const { error: repErr } = await admin.from("events").insert({
     company_id: companyId,
     actor: auth.user.id,
     kind: REP_KIND,
     subject: `sales_session:${id}`,
     payload: { hypothesis: body.hypothesis },
   });
+  if (repErr) {
+    console.error("[why POST] hypothesis insert failed:", repErr.message);
+    return NextResponse.json({ error: "Couldn't save your answer. Try again." }, { status: 500 });
+  }
 
   // THEN the System's read, built on the rep's.
   const segments = await getSessionTranscript(id);
@@ -183,13 +201,21 @@ export async function POST(
   // so Phase 4 pairs the why with the outcome it actually reasoned about,
   // even if the outcome is later corrected.
   if (systemWhy.hasSignal) {
-    await admin.from("events").insert({
+    const { error: sysErr } = await admin.from("events").insert({
       company_id: companyId,
       actor: auth.user.id,
       kind: SYS_KIND,
       subject: `sales_session:${id}`,
       payload: { ...systemWhy, outcome: session.outcome },
     });
+    // Your answer is saved; only the System's read was not. Say so, rather than show a read that vanishes on reload.
+    if (sysErr) {
+      console.error("[why POST] system why insert failed:", sysErr.message);
+      return NextResponse.json(
+        { error: "Your answer is saved, but the System's read couldn't be stored. Try again.", repHypothesis: body.hypothesis },
+        { status: 500 }
+      );
+    }
   }
 
   return NextResponse.json({

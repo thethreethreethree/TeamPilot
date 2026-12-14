@@ -1092,15 +1092,21 @@ export async function getCurrentSalesCorpus(
   // keep the live corpus working through the window. For 'product' there is no
   // legacy data, so an error just means "none yet" (returning a methodology
   // row here would be wrong). Falls away once 0078 is applied.
+  // Review 2026-12-14: ONLY a missing `kind` column takes that fallback. Any other error used to take it too, so one
+  // transient failure handed the newest row of EITHER kind (product text) to the engines as methodology. Every
+  // other error now throws: the AI callers catch it and use the default books, and the corpus page shows an error
+  // instead of claiming the books are in effect.
   if (error) {
+    if (!isMissingColumnError(error, "kind")) throw new Error(`Failed to load the ${kind} corpus: ${error.message}`);
     if (kind !== "methodology") return null;
-    const { data: legacy } = await sb
+    const { data: legacy, error: legacyErr } = await sb
       .from("sales_coach_corpus_versions")
       .select("content, created_at, created_by")
       .eq("company_id", companyId)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (legacyErr) throw new Error(`Failed to load the methodology corpus: ${legacyErr.message}`);
     return mapCorpusRow(legacy);
   }
   return mapCorpusRow(data);

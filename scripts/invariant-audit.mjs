@@ -2914,6 +2914,7 @@ const PAGING_UNIQUE_ALLOWLIST = new Map([
   ["src/lib/coach/remote/hidePhrases.ts::coaching_transcript_segments_current::seq", "one call (eq session_id); the current view has one line per seq."],
   ["src/lib/coach/remote/followThrough.ts::coaching_transcript_segments_current::seq", "one call (eq session_id); the current view has one line per seq."],
   ["src/lib/coach/remote/trackerScan.ts::coaching_transcript_segments_current::seq", "Phase 16c: one call (eq session_id); the current view has one line per seq."],
+  ["src/lib/coach/recordings/readRecordings.ts::coaching_transcript_segments_current::seq", "2026-12-14: one call (eq session_id); the current view has one line per seq."],
   ["src/lib/coach/remote/smartTrackerScan.ts::coaching_transcript_segments_current::seq", "Phase 16c: one call (eq session_id); the current view has one line per seq."],
   ["src/lib/coach/remote/objectionRead.ts::coaching_transcript_segments_current::seq", "Phase 18: one call (eq session_id); the current view has one line per seq."],
   ["src/app/api/coach/remote/library/[itemId]/transcript/route.ts::coaching_transcript_segments_current::seq", "2026-12-13: one call (eq session_id); the current view has one line per seq."],

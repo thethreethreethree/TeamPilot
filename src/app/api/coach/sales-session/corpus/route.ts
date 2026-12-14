@@ -27,11 +27,14 @@ async function resolve() {
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();
   if (!auth?.user) return { ok: false as const, status: 401 as const };
-  const { data: profile } = await sb
+  const { data: profileRow } = await sb
     .from("profiles")
-    .select("role, company_id, sales_coach_role")
+    .select("role, company_id, sales_coach_role, status")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A removed member reads as having no profile, so every gate below refuses them. These routes then use the
+  // service role, which skips the 0458 removed-member guard in auth_company_id() (review 2026-12-14).
+  const profile = (profileRow as { status?: string | null } | null)?.status === "removed" ? null : profileRow;
   const role = (profile?.role as string | null) ?? null;
   const isManager = isSalesCoachManager({
     role,
@@ -61,7 +64,13 @@ export async function GET() {
     );
   }
 
-  const corpus = await getCurrentSalesCorpus(ctx.companyId);
+  let corpus: Awaited<ReturnType<typeof getCurrentSalesCorpus>>;
+  try {
+    corpus = await getCurrentSalesCorpus(ctx.companyId);
+  } catch (e) {
+    console.error("[corpus GET] read failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "Couldn't load the methodology right now. Try again." }, { status: 500 });
+  }
 
   let updatedByName: string | null = null;
   if (corpus?.createdById) {

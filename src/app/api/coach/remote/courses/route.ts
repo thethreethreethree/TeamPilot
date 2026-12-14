@@ -169,14 +169,14 @@ export async function POST(req: NextRequest) {
   if (sErr) {
     // No course without lessons: the empty course is retired (the one change a course allows), never left assignable.
     console.error(`[courses] lessons insert failed: ${sErr.message}`);
-    await admin.from("training_courses").update({ retired_at: new Date().toISOString() }).eq("company_id", mgr.companyId).eq("id", course.id);
+    await retireBroken(admin, mgr.companyId, course.id);
     return NextResponse.json({ error: "Couldn't save the course." }, { status: 500 });
   }
   const { error: kErr } = await insertKeys(admin, mgr.companyId, course.id, 1, parsed.steps, mgr.userId);
   if (kErr) {
     // A quiz no one could pass must not be assignable: retired, as a course without lessons is.
     console.error(`[courses] quiz keys insert failed: ${kErr.message}`);
-    await admin.from("training_courses").update({ retired_at: new Date().toISOString() }).eq("company_id", mgr.companyId).eq("id", course.id);
+    await retireBroken(admin, mgr.companyId, course.id);
     return NextResponse.json({ error: "Couldn't save the course." }, { status: 500 });
   }
   return NextResponse.json({ id: course.id, version: 1 });
@@ -269,4 +269,18 @@ export async function PATCH(req: NextRequest) {
   }
   if (!data?.length) return NextResponse.json({ error: "Course not found." }, { status: 404 });
   return NextResponse.json({ ok: true });
+}
+
+/**
+ * Retire a course whose lessons or quiz keys failed to save, so it is never assignable. If the retire itself fails the
+ * broken course stays live — the log line names it so an operator can retire it by hand (review 2026-12-14: the
+ * result was ignored, so that case was invisible).
+ */
+async function retireBroken(admin: ReturnType<typeof createAdminClient>, companyId: string, courseId: string): Promise<void> {
+  const { error } = await admin
+    .from("training_courses")
+    .update({ retired_at: new Date().toISOString() })
+    .eq("company_id", companyId)
+    .eq("id", courseId);
+  if (error) console.error(`[courses] ALERT broken course left assignable id=${courseId}: retire failed: ${error.message}`);
 }

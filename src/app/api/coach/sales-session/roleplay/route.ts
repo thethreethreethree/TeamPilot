@@ -275,11 +275,14 @@ async function handleRoleplay(req: NextRequest) {
   if (!auth?.user) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
-  const { data: profile } = await sb
+  const { data: profileRow } = await sb
     .from("profiles")
-    .select("company_id")
+    .select("company_id, status")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A removed member reads as having no profile, so every gate below refuses them. These routes then use the
+  // service role, which skips the 0458 removed-member guard in auth_company_id() (review 2026-12-14).
+  const profile = (profileRow as { status?: string | null } | null)?.status === "removed" ? null : profileRow;
   const companyId = (profile?.company_id as string | null) ?? null;
   if (!companyId) {
     return NextResponse.json({ error: "No company context." }, { status: 403 });

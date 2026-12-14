@@ -77,11 +77,18 @@ export async function GET(req: Request) {
 
   // The team = sales-coach members in the manager's company. `role` is selected so the roster can default to the
   // org hierarchy order (C-Suite → Frontline), consistent with every other team list (founder 2026-08-29).
-  const { data: members } = await sb
+  const { data: memberRows, error: membersErr } = await sb
     .from("profiles")
-    .select("id, full_name, role")
+    .select("id, full_name, role, status")
     .eq("company_id", ctx.companyId)
     .not("sales_coach_role", "is", null);
+  // A removed rep is off the team (review 2026-12-14).
+  const members = (memberRows ?? []).filter((m) => (m.status as string | null) !== "removed");
+  // A failed roster read is not "no team" (review 2026-12-14).
+  if (membersErr) {
+    console.error("[kpi/team] roster read failed:", membersErr.message);
+    return NextResponse.json({ error: "Couldn't load your team right now. Try again." }, { status: 500 });
+  }
 
   // Default the roster to the org hierarchy (C-Suite → Frontline), then A→Z — the page can re-sort by a metric.
   const orderedMembers = [...(members ?? [])].sort(

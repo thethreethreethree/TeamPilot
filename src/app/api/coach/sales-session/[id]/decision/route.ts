@@ -59,21 +59,23 @@ export async function POST(
     );
   }
 
-  try {
-    await supabase.from("events").insert({
-      company_id: companyId,
-      actor: auth.user.id,
-      kind: "coach.session_decision",
-      subject: `sales_session:${id}`,
-      payload: {
-        situation: body.situation,
-        user_diagnosis: body.userDiagnosis,
-        user_proposal: body.userProposal,
-        system_response: body.systemResponse ?? null,
-      },
-    });
-  } catch {
-    return NextResponse.json({ ok: false }, { status: 200 });
+  // supabase-js reports a failed insert in its result, it does not throw — so the old try/catch never fired and the
+  // route said ok:true for a decision that was never stored (review 2026-12-14).
+  const { error } = await supabase.from("events").insert({
+    company_id: companyId,
+    actor: auth.user.id,
+    kind: "coach.session_decision",
+    subject: `sales_session:${id}`,
+    payload: {
+      situation: body.situation,
+      user_diagnosis: body.userDiagnosis,
+      user_proposal: body.userProposal,
+      system_response: body.systemResponse ?? null,
+    },
+  });
+  if (error) {
+    console.error("[decision POST] insert failed:", error.message);
+    return NextResponse.json({ ok: false, error: "Couldn't save your decision. Try again." }, { status: 500 });
   }
   return NextResponse.json({ ok: true });
 }

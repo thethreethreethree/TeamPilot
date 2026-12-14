@@ -29,11 +29,14 @@ async function resolve() {
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();
   if (!auth?.user) return { ok: false as const, status: 401 as const };
-  const { data: profile } = await sb
+  const { data: profileRow } = await sb
     .from("profiles")
-    .select("role, company_id, sales_coach_role")
+    .select("role, company_id, sales_coach_role, status")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A removed member reads as having no profile, so every gate below refuses them. These routes then use the
+  // service role, which skips the 0458 removed-member guard in auth_company_id() (review 2026-12-14).
+  const profile = (profileRow as { status?: string | null } | null)?.status === "removed" ? null : profileRow;
   // Same single definition of "manager" as /list and the skills/recordings gates (A33 chokepoint). The two
   // routes agreed only by coincidence, and the Standard Sessions page trusts BOTH — /list decides whether the
   // page early-returns the manager view, /team decides what that view renders. Divergence would have shown a

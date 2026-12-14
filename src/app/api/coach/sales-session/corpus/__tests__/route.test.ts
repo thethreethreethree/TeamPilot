@@ -15,7 +15,7 @@ vi.mock("@/lib/data/salesCoach", () => ({
 vi.mock("@/lib/coach/v5/salesKnowledgeBase", () => ({ getSalesKnowledgeBase: vi.fn(() => "KB") }));
 
 import { createClient } from "@/lib/supabase/server";
-import { appendSalesCorpusVersion } from "@/lib/data/salesCoach";
+import { appendSalesCorpusVersion, getCurrentSalesCorpus } from "@/lib/data/salesCoach";
 import { KNOWLEDGE_CORPUS_MAX_CHARS } from "@/lib/llm/corpusBudget";
 import { GET, POST } from "../route";
 
@@ -47,6 +47,21 @@ describe("GET /corpus — manager-gated read", () => {
     const body = await res.json();
     expect(body.effectiveSource).toBe("books"); // no custom corpus + KB present
     expect(body.isCustom).toBe(false);
+  });
+});
+
+describe("removed members and failed reads (review 2026-12-14)", () => {
+  it("a REMOVED admin still signed in is refused — read and write — and nothing is written", async () => {
+    setCaller("boss", { ...MANAGER, status: "removed" });
+    expect((await GET()).status).toBe(403);
+    const res = await POST(postReq({ content: "replacement methodology from a removed admin" }));
+    expect(res.status).toBe(403);
+    expect(appendSalesCorpusVersion).not.toHaveBeenCalled();
+  });
+  it("a failed corpus read is a 500, not 'the books are in effect'", async () => {
+    setCaller("boss", MANAGER);
+    vi.mocked(getCurrentSalesCorpus).mockRejectedValueOnce(new Error("connection reset"));
+    expect((await GET()).status).toBe(500);
   });
 });
 

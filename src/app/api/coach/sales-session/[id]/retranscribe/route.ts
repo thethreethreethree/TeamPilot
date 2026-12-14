@@ -75,11 +75,14 @@ export async function POST(
   // the call's content (the returned segments), so gate it to the session's OWNER or a
   // Sales Coach MANAGER — a colleague must not pull another rep's call content just
   // because they share a company.
-  const { data: profile } = await supabase
+  const { data: profileRow } = await supabase
     .from("profiles")
-    .select("role, sales_coach_role")
+    .select("role, sales_coach_role, status")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A removed member reads as having no profile, so every gate below refuses them. These routes then use the
+  // service role, which skips the 0458 removed-member guard in auth_company_id() (review 2026-12-14).
+  const profile = (profileRow as { status?: string | null } | null)?.status === "removed" ? null : profileRow;
   const isManager = isSalesCoachManager({
     role: (profile?.role as string | null) ?? null,
     sales_coach_role: (profile?.sales_coach_role as string | null) ?? null,

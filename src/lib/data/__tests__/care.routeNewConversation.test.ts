@@ -55,6 +55,25 @@ describe("routeNewConversation (DB-mock) — ai_responding coupling", () => {
     calls = [];
   });
 
+  it("a FAILED load read leaves it unrouted (AI answers first) — never treated as every agent 0-loaded (review 2026-12-14)", async () => {
+    const care_agent_state = {
+      data: [{ agent_id: "a1", max_concurrent: 1, channels: ["email"], last_seen_at: "2026-07-01T00:00:00Z" }],
+    };
+    const support_conversations = seq([
+      { data: null, error: { message: "connection reset" } },
+      { data: [{ id: "c1" }], error: null },
+    ]);
+    vi.mocked(createAdminClient).mockReturnValue(
+      makeSupabaseClient({ care_agent_state, support_conversations, profiles: AGENTS }, calls) as never
+    );
+    const res = await routeNewConversation({ conversationId: "c1", companyId: "co1", source: "email" });
+    expect(res).toEqual({ assignedAgentId: null, routingMethod: "unrouted" });
+    const upd = findUpdate(calls);
+    expect(upd).toMatchObject({ routing_method: "unrouted" });
+    expect(upd).not.toHaveProperty("ai_responding");
+    expect(upd).not.toHaveProperty("assigned_agent_id");
+  });
+
   it("assigns the least-loaded eligible agent and flips ai_responding=false", async () => {
     const care_agent_state = {
       data: [

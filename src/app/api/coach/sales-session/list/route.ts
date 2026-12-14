@@ -39,11 +39,14 @@ async function resolve() {
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();
   if (!auth?.user) return { ok: false as const, status: 401 as const };
-  const { data: profile } = await sb
+  const { data: profileRow } = await sb
     .from("profiles")
-    .select("role, company_id, sales_coach_role")
+    .select("role, company_id, sales_coach_role, status")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A removed member reads as having no profile, so every gate below refuses them. These routes then use the
+  // service role, which skips the 0458 removed-member guard in auth_company_id() (review 2026-12-14).
+  const profile = (profileRow as { status?: string | null } | null)?.status === "removed" ? null : profileRow;
   // One definition of "manager", shared with /team and the skills/recordings gates (A33 chokepoint): this
   // predicate decides what a leader can see about a named rep, and it was written inline in three places that
   // agreed only by coincidence. Behaviour here is unchanged — the inline form was provably identical — but it
