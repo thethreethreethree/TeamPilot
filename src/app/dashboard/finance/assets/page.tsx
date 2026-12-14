@@ -67,14 +67,16 @@ export default function AssetsPage() {
     ]);
     // "No assets" and "we could not read your assets" are different claims — only one means the company
     // owns nothing.
-    if (a.error) {
-      setLoadError(a.error);
+    // A failed periods read would show the "No open period" banner — a false instruction to go open one
+    // (review 2026-12-14). It is a load failure.
+    if (a.error || pe.error || !Array.isArray(pe.periods)) {
+      setLoadError(a.error || pe.error || "Couldn't load the accounting periods.");
       return;
     }
     setLoadError(null);
     setAssets(a.assets ?? []);
     setAccounts(accountsFrom(ac));
-    setPeriods((pe.periods ?? []).filter((p: Period) => p.status === "open"));
+    setPeriods(pe.periods.filter((p: Period) => p.status === "open"));
   }, []);
 
   useEffect(() => {

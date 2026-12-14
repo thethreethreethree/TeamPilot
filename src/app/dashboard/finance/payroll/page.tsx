@@ -68,13 +68,15 @@ export default function PayrollPage() {
       fetch("/api/finance/payroll").then((x) => x.json()),
       fetch("/api/finance/periods").then((x) => x.json()),
     ]);
-    if (r.error) {
-      setLoadError(r.error);
+    // A failed periods read would leave no open period, and the post button would say "No open period for this
+    // pay date" — a false instruction to go open one. It is a load failure (review 2026-12-14).
+    if (r.error || p.error || !Array.isArray(p.periods)) {
+      setLoadError(r.error || p.error || "Couldn't load the accounting periods.");
       return;
     }
     setLoadError(null);
     setRuns(r.runs ?? []);
-    setPeriods((p.periods ?? []).filter((x: Period) => x.status === "open"));
+    setPeriods(p.periods.filter((x: Period) => x.status === "open"));
   }, []);
 
   useEffect(() => {

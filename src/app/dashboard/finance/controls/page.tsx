@@ -81,6 +81,9 @@ export default function FinanceControlsPage() {
   // section is hidden rather than shown as a misleading empty state (§A14).
   const [dgUnavailable, setDgUnavailable] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
+  // The team read is a side read: its failure must not blank the controls, but the colleague picker says so
+  // rather than offering nobody (review 2026-12-14).
+  const [membersFailed, setMembersFailed] = useState(false);
   // The direct/indirect split. It defaults to 'none', and until someone sets it, break-even treats EVERY
   // cost as fixed and overhead can be allocated to nobody. Three analytics features depend on this one
   // column, and it had no way in.
@@ -102,8 +105,9 @@ export default function FinanceControlsPage() {
       fetch("/api/finance/roles").then((x) => x.json()),
       fetch("/api/finance/expense-policies").then((x) => x.json()),
       fetch("/api/finance/rates").then((x) => x.json()),
-      fetch("/api/finance/delegations").then((x) => x.json()),
-      fetch("/api/team").then((x) => x.json()),
+      fetch("/api/finance/delegations").then((x) => x.json()).catch(() => ({ error: "unreadable" })),
+      // Side reads: a non-JSON failure here must not take the whole controls page down with it.
+      fetch("/api/team").then((x) => x.json()).catch(() => ({ error: "unreadable" })),
       fetch("/api/finance/accounts").then((x) => x.json()),
     ]);
     // A failed read must NOT render as "nothing is configured" — that reads as an unpoliced company and
@@ -127,7 +131,8 @@ export default function FinanceControlsPage() {
     // section rather than show "nobody has delegated" — the latter falsely implies the feature is live+empty.
     setDgUnavailable(Boolean(dg.error));
     setDelegations(dg.error ? [] : (dg.delegations ?? []));
-    setMembers(tm.members ?? []);
+    setMembersFailed(Boolean(tm.error) || !Array.isArray(tm.members));
+    setMembers(Array.isArray(tm.members) ? tm.members : []);
     setAccounts(accountsFrom(ac).filter((a: Account) => a.type === "expense"));
   }, []);
 
@@ -349,6 +354,11 @@ export default function FinanceControlsPage() {
                   </option>
                 ))}
               </select>
+              {membersFailed && (
+                <span role="alert" className="mt-1 block text-[11px] text-red-600">
+                  Couldn&apos;t load your team. Refresh to choose a colleague.
+                </span>
+              )}
             </label>
             <label className="text-xs text-neutral-600">
               From
