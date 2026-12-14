@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Trophy, Loader2, Info } from "lucide-react";
 import { MyProgress } from "@/components/sales-coach/MyProgress";
 import { BAND_LABEL, bandForWire, type PointsBand } from "@/lib/coach/gamification/bands";
@@ -82,14 +82,20 @@ export function Scoreboard() {
   const [data, setData] = useState<Resp | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
 
+  // Each period switch starts a read; only the newest may land, or all-time standings show under "This week".
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setState("loading");
     try {
       const res = await fetch(`/api/coach/gamification/leaderboard?period=${period}`);
       if (!res.ok) throw new Error(String(res.status));
-      setData((await res.json()) as Resp);
+      const body = (await res.json()) as Resp;
+      if (seq !== loadSeq.current) return;
+      setData(body);
       setState("ready");
     } catch {
+      if (seq !== loadSeq.current) return;
       setState("error");
     }
   }, [period]);

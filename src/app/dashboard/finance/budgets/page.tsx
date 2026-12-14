@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceNotSetUp from "@/components/finance/FinanceNotSetUp";
@@ -54,17 +54,28 @@ export default function BudgetsPage() {
   }, [toast]);
   useEffect(() => { void load(); }, [load]);
 
+  // Switching budgets starts a read; only the newest may land, or one budget's lines show under another's name.
+  const linesSeq = useRef(0);
   const loadLines = useCallback(async (id: string) => {
+    const seq = ++linesSeq.current;
     // getJson throws on a non-2xx: a failed read is said, never drawn as a budget with no lines (review 2026-12-14).
     try {
       const r = await getJson(`/api/finance/budgets/${id}`);
+      if (seq !== linesSeq.current) return;
       setLines(r.lines ?? []);
     } catch {
+      if (seq !== linesSeq.current) return;
       setLines([]);
       toast.error("Couldn't load this budget", "Try again in a moment.");
     }
   }, [toast]);
-  useEffect(() => { if (sel) void loadLines(sel); else setLines([]); }, [sel, loadLines]);
+  useEffect(() => {
+    if (sel) void loadLines(sel);
+    else {
+      linesSeq.current++; // a read still in flight for the last budget must not land after the selection is cleared
+      setLines([]);
+    }
+  }, [sel, loadLines]);
 
   const plAccounts = accounts.filter((a) => a.type === "revenue" || a.type === "expense");
   const ccName = (id: string | null) => (id ? costCenters.find((c) => c.id === id)?.name ?? "—" : "(company-wide)");

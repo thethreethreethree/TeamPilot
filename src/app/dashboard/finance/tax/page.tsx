@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import TopBar from "@/components/layout/TopBar";
 import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceNotSetUp from "@/components/finance/FinanceNotSetUp";
@@ -48,16 +48,21 @@ export default function TaxPage() {
   }, [toast]);
   useEffect(() => { void load(); }, [load]);
 
+  // Each date edit starts a read; only the newest may land, or a slower answer for the old range sits under the new one.
+  const reportSeq = useRef(0);
   const loadReport = useCallback(async () => {
+    const seq = ++reportSeq.current;
     const qs = new URLSearchParams();
     if (from) qs.set("from", from);
     if (to) qs.set("to", to);
     // A failed read is said, never drawn as "no tax activity" (review 2026-12-14).
     try {
       const r = await getJson(`/api/finance/tax-report?${qs.toString()}`);
+      if (seq !== reportSeq.current) return;
       setReport(r.report ?? null);
       setReportFailed(false);
     } catch {
+      if (seq !== reportSeq.current) return;
       setReport(null);
       setReportFailed(true);
     }

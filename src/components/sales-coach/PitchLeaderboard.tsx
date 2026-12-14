@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Loader2, Trophy, AlertTriangle } from "lucide-react";
 import { PeerPanel } from "@/components/remote-sales/PeerPanel";
 import { PRIZE_ELIGIBLE_MIN_PITCHES } from "@/lib/coach/pitchScore/rubric";
@@ -77,17 +77,22 @@ export function PitchLeaderboard({ module = "sales_coach" }: { module?: "sales_c
   const [period, setPeriod] = useState<Period>("week");
   const [state, setState] = useState<State>({ kind: "loading" });
 
+  // Each period switch starts a read; only the newest may land, or one period's ranking shows under another's name.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setState({ kind: "loading" });
     try {
       const res = await fetch(`${ENDPOINT}?period=${period}${module === "remote_sales" ? "&module=remote_sales" : ""}`);
       if (!res.ok) {
-        setState({ kind: "failed" });
+        if (seq === loadSeq.current) setState({ kind: "failed" });
         return;
       }
-      setState({ kind: "ready", data: (await res.json()) as Resp });
+      const data = (await res.json()) as Resp;
+      if (seq !== loadSeq.current) return;
+      setState({ kind: "ready", data });
     } catch {
-      setState({ kind: "failed" });
+      if (seq === loadSeq.current) setState({ kind: "failed" });
     }
   }, [period, module]);
 

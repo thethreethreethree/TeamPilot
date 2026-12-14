@@ -1,0 +1,62 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, waitFor, cleanup, fireEvent, act } from "@testing-library/react";
+
+/**
+ * Switching budgets starts a second lines read while the first may still be in flight. A slower answer for the
+ * budget the user LEFT must not land after the one they chose, or one budget's lines show under the other's
+ * name (review 2026-12-14). Line reads are held until the test releases them, so the order is forced.
+ */
+
+vi.mock("@/components/layout/TopBar", () => ({ default: () => null }));
+vi.mock("@/components/finance/FinanceNav", () => ({ default: () => null }));
+// ONE toast object: the page's loaders depend on it, so a fresh object per render would reload forever.
+const toast = { success: vi.fn(), error: vi.fn(), warn: vi.fn() };
+vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
+
+import BudgetsPage from "../page";
+
+const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+const line = (name: string) => ({
+  budget_line_id: name, code: "6000", account_name: name, type: "expense", cost_center_id: null, period_index: 1,
+  budget: 100, actual: 50, variance_pct: -50, is_alert: false, alert_threshold_pct: null,
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("Budgets — an earlier budget's late lines do not overwrite the chosen one", () => {
+  it("keeps Plan B's lines when Plan A's answer arrives last", async () => {
+    const held: Array<{ url: string; release: (b: unknown) => void }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (/\/api\/finance\/budgets\/b[12]/.test(url)) {
+          return new Promise((resolve) => held.push({ url, release: (b) => resolve(ok(b)) }));
+        }
+        if (url.includes("/api/finance/budgets")) {
+          return Promise.resolve(ok({ budgets: [
+            { id: "b1", name: "Plan A", fiscal_year: 2026, granularity: "quarter", status: "draft" },
+            { id: "b2", name: "Plan B", fiscal_year: 2026, granularity: "quarter", status: "draft" },
+          ] }));
+        }
+        if (url.includes("/api/finance/accounts")) return Promise.resolve(ok({ accounts: [{ id: "a1", code: "6000", name: "Rent", type: "expense" }] }));
+        if (url.includes("/api/finance/dimensions")) return Promise.resolve(ok({ costCenters: [] }));
+        return Promise.resolve(ok({ runway: null }));
+      }),
+    );
+    render(<BudgetsPage />);
+    fireEvent.click(await screen.findByText(/Plan A/));
+    await waitFor(() => expect(held.length).toBe(1));
+    fireEvent.click(screen.getByText(/Plan B/));
+    await waitFor(() => expect(held.length).toBe(2));
+    expect(held[1]!.url).toContain("/b2");
+    await act(async () => held[1]!.release({ lines: [line("Plan B line")] }));
+    await screen.findByText("Plan B line");
+    await act(async () => held[0]!.release({ lines: [line("Plan A line")] }));
+    expect(screen.queryByText("Plan A line")).toBeNull();
+    expect(screen.getByText("Plan B line")).toBeTruthy();
+  });
+});
