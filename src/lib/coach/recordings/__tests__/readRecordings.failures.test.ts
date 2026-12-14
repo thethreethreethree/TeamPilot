@@ -53,6 +53,10 @@ describe("one recording", () => {
     });
   }
 
+  it("throws — not 'Recording not found' — when the recording itself fails to read (review 2026-12-14)", async () => {
+    await expect(readPitchRecordingDetail({ pitchId: "p1" }, fakeDb({ pitch_scores_by_channel: boom }))).rejects.toThrow(/readPitchRecordingDetail\] read failed/);
+  });
+
   it("still answers null for a recording that is not there (or not yours)", async () => {
     const db = fakeDb({ pitch_scores_by_channel: { data: null, error: null } });
     expect(await readPitchRecordingDetail({ pitchId: "nope" }, db)).toBeNull();

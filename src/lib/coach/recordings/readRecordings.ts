@@ -195,7 +195,10 @@ export async function readPitchRecordingDetail(
     // by-id read hid every Remote Sales call's comments from both the rep and the manager (2026-11-22 re-grade, F9.8).
     .eq("id", args.pitchId)
     .maybeSingle();
-  if (error || !data) return null;
+  // A failed read throws (review 2026-12-14): as null it reached the route as "Recording not found." The route already
+  // catches a throw as a 500; null stays the missing-or-not-yours answer.
+  if (error) throw new Error(`[readPitchRecordingDetail] read failed: ${error.message}`);
+  if (!data) return null;
   const pitch = data as PitchRow;
 
   const [elementsRes, eventsRes, commentsRes, patternsRes] = await Promise.all([

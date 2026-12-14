@@ -227,7 +227,11 @@ export async function firstHeard(admin: SupabaseClient, companyId: string, sessi
   const ids = [...new Set(heard)];
   if (!ids.length) return [];
   const { data, error } = await admin.from("tracker_hits").select("tracker_id").eq("company_id", companyId).eq("session_id", sessionId).lt("transcript_version", version).in("tracker_id", ids).limit(1000);
-  if (error) return [];
+  // On a failed read no tracker counts as first heard, so no agent runs twice; said in the log, not silent.
+  if (error) {
+    console.error(`[agents] first-heard read failed session=${sessionId}: ${error.message}`);
+    return [];
+  }
   const before = new Set(((data ?? []) as Array<{ tracker_id: string }>).map((r) => String(r.tracker_id)));
   return ids.filter((id) => !before.has(id));
 }
