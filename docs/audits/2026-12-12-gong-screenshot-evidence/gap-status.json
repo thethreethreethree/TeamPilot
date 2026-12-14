@@ -127,10 +127,11 @@
   "evidence_code": [
    "src/lib/care/voice/elevenlabs.ts",
    "src/components/remote-sales/PickYourVoice.tsx",
-   "supabase/migrations/0343_call_speaker_names.sql"
+   "supabase/migrations/0343_call_speaker_names.sql",
+   "src/app/api/coach/meeting-session/[id]/dissect/route.ts"
   ],
-  "missing": "Diarization is 2 clusters (rep / customer / unknown); multi-party calls are not separated per speaker.",
-  "note": "Speakers can be named; customer name suggested and linked to a contact by a person (F8.3, dbf4b32). Multi-speaker diarization open in OPEN.md (speech vendor settings)."
+  "missing": "Sales calls are separated into two voices (rep and everyone else); a third party on a sales call is not given its own voice. Meetings already separate every speaker (dissect auto-detects the speaker count).",
+  "note": "Speakers can be named; customer name suggested and linked to a contact by a person (F8.3, dbf4b32). Multi-speaker diarization open in OPEN.md (speech vendor settings). Held 2026-12-14: sales calls stay at two voices on purpose. The rep answers which voice is me with ONE voice, so auto-detect could split the rep and move rep lines to the customer side, changing talk ratio and scores. Changing it needs a multi-voice me answer and a before/after on real multi-party calls (CLAUDE.md 4), not a vendor switch."
  },
  {
   "id": "C-CI-12",
