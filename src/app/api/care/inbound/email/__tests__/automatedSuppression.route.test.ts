@@ -15,6 +15,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 let aiResponding = true;
 let recentAiReplyCount = 0;
 let existingDedup: { id: string } | null = null; // a prior support_messages row with the same external_message_id
+let dedupError: { message: string } | null = null;
+let tenantRead: { data: unknown; error: { message: string } | null } = { data: null, error: null };
 const insertSpy = vi.fn().mockResolvedValue({ error: null });
 const updateEqSpy = vi.fn().mockResolvedValue({ error: null });
 
@@ -35,7 +37,7 @@ const adminMock = {
         select: () => ({
           eq: () => ({
             // webhook-retry dedup pre-check: .eq("external_message_id", id).maybeSingle()
-            maybeSingle: () => Promise.resolve({ data: existingDedup }),
+            maybeSingle: () => Promise.resolve({ data: dedupError ? null : existingDedup, error: dedupError }),
             // loop breaker count: .eq().eq().gte()
             eq: () => ({ gte: () => Promise.resolve({ count: recentAiReplyCount }) }),
           }),
@@ -43,6 +45,9 @@ const adminMock = {
       };
     }
     if (table === "support_conversation_events") return { insert: insertSpy };
+    if (table === "care_tenant_config") {
+      return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve(tenantRead) }) }) };
+    }
     return {};
   },
 };
@@ -67,6 +72,8 @@ beforeEach(() => {
   aiResponding = true;
   recentAiReplyCount = 0;
   existingDedup = null;
+  dedupError = null;
+  tenantRead = { data: null, error: null };
   insertSpy.mockResolvedValue({ error: null });
   updateEqSpy.mockResolvedValue({ error: null });
 });
@@ -209,5 +216,22 @@ describe("POST /api/care/inbound/email — webhook retry idempotency (dedup)", (
     const res = await POST(postReq(validBody));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ deduped: true });
+  });
+  it("a dedup read that FAILS is a 503 (the provider retries) — never processed as new, which would double-insert (review 2026-12-14)", async () => {
+    dedupError = { message: "connection reset" };
+    const res = await POST(postReq(validBody));
+    expect(res.status).toBe(503);
+    expect(insertSpy).not.toHaveBeenCalled();
+  });
+  it("a tenant read that FAILS is a 503 — not 200 'tenant_unknown', which tells the provider to drop the email", async () => {
+    tenantRead = { data: null, error: { message: "connection reset" } };
+    const res = await POST(postReq(validBody));
+    expect(res.status).toBe(503);
+  });
+  it("a genuinely unknown tenant is still 200 ignored", async () => {
+    tenantRead = { data: null, error: null };
+    const res = await POST(postReq(validBody));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ignored: "tenant_unknown" });
   });
 });

@@ -1157,6 +1157,12 @@ for (const [path] of FALSE_LIMIT_ALLOWLIST) {
 // scope rather than assuming this gate saw it.
 const DATA_SWALLOW_ALLOWLIST = new Map([
   [
+    "src/lib/data/care.ts::routeNewConversation",
+    "2026-12-14: a failed load read returns routingMethod 'unrouted' — NOT an empty answer but the safe fallback: the\n" +
+      "AI answers first and the inbox shows the conversation waiting. Reading the failure as 0-loaded (the old catch)\n" +
+      "routed customers to agents at capacity with the AI off; rethrowing would fail conversation creation itself.",
+  ],
+  [
     "src/lib/data/files.ts::listFiles",
     "2026-12-10: listFiles returns null ONLY on a failed read, and null is its documented 'read failed' value — the\n" +
       "files route maps it to a 500 ('Couldn't load your files'); [] is reserved for a successful read of nothing.",

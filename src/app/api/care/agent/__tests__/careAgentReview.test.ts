@@ -37,7 +37,7 @@ vi.mock("@/lib/api/careAgentAuth", async (orig) => {
 import { GET as teamGET } from "@/app/api/care/agent/team/route";
 import { GET as knowledgeGET } from "@/app/api/care/agent/knowledge/route";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
-import { getCareTenantConfigByCompanyId } from "@/lib/care/config";
+import { getCareTenantConfigByCompanyId, resolveCareTenantByEmbedToken } from "@/lib/care/config";
 import { getActiveKnowledgeForCompany, getAgentGroundingForCompany } from "@/lib/care/knowledgeDocs";
 import { listKnowledgeResolutions } from "@/lib/data/care";
 
@@ -86,6 +86,12 @@ describe("tenant config and knowledge reads fail loud", () => {
   it("getCareTenantConfigByCompanyId returns null when there is genuinely no config", async () => {
     RESULT = { data: null, error: null };
     expect(await getCareTenantConfigByCompanyId("co1")).toBeNull();
+  });
+  it("resolveCareTenantByEmbedToken throws on a read error — not 'tenant_unknown' (a dead widget and a false event)", async () => {
+    RESULT = ERR;
+    await expect(resolveCareTenantByEmbedToken({ embedToken: "t", origin: null, userAgent: null })).rejects.toThrow(
+      /embed token failed/
+    );
   });
   it("getActiveKnowledgeForCompany throws on a read error", async () => {
     RESULT = ERR;

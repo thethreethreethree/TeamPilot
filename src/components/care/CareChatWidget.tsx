@@ -352,6 +352,21 @@ export function CareChatWidget() {
     setHandedOff(false);
   }, [voiceMode, endCall]);
 
+  // The server's answer to a send. Normally the full thread (replace). When the server saved the turn but could not
+  // re-read the thread it returns only this turn's rows with partial:true — append those in place of the optimistic
+  // bubble rather than blanking the history; the next poll restores the full thread.
+  const applySent = (data: { messages?: Message[]; partial?: boolean }, tempId: string) => {
+    const incoming = data.messages ?? [];
+    if (data.partial) {
+      setMessages((prev) => {
+        const have = new Set(prev.map((m) => m.id));
+        return [...prev.filter((m) => m.id !== tempId), ...incoming.filter((m) => !have.has(m.id))];
+      });
+    } else {
+      setMessages(incoming);
+    }
+  };
+
   const handleSend = async () => {
     const body = draft.trim();
     // Latch synchronously BEFORE the ensureSession await. `sending` state and
@@ -466,7 +481,7 @@ export function CareChatWidget() {
               );
               if (retry.ok) {
                 const data = await retry.json();
-                setMessages(data.messages ?? []);
+                applySent(data, tempId);
                 return;
               }
               // Recovery's retry also failed — capture its
@@ -506,7 +521,7 @@ export function CareChatWidget() {
       }
       const data = await res.json();
       // Replace optimistic + AI reply with the server's canonical list.
-      setMessages(data.messages ?? []);
+      applySent(data, tempId);
       if (data.businessType) setBusinessType(data.businessType as BusinessType);
       // Jeff just handed off → surface the capture card (unless already dismissed).
       if (data.handoff) {

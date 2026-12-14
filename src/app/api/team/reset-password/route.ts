@@ -53,11 +53,16 @@ export async function POST(req: NextRequest) {
 
   // INV15 company-pin: a non-null row scoped to the caller's company IS the gate — an admin can never reach
   // another tenant's member.
-  const { data: target } = await sb
+  const { data: target, error: targetErr } = await sb
     .from("profiles")
     .select("id, role, status, company_id, full_name")
     .eq("id", body.memberId)
     .maybeSingle();
+  // A failed read is not "not in your company": say it failed, so the admin retries instead of doubting the roster.
+  if (targetErr) {
+    console.error(`[team/reset-password] member read failed: ${targetErr.message}`);
+    return NextResponse.json({ error: "Couldn't check that member right now. Nothing was changed." }, { status: 500 });
+  }
   if (!target || (target.company_id as string | null) !== ctx.companyId) {
     return NextResponse.json({ error: "Member not found in your company." }, { status: 404 });
   }

@@ -77,6 +77,13 @@ describe("POST /api/team/reset-password — who may not call it", () => {
     expect(updateUserById).not.toHaveBeenCalled();
   });
 
+  it("a member read that FAILS -> 500 that says so (not 'not in your company'), and no credential is touched", async () => {
+    profileLookup.mockResolvedValue({ data: null, error: { message: "connection reset" } });
+    const res = await POST(req({ memberId: MEMBER }));
+    expect(res.status).toBe(500);
+    expect(updateUserById).not.toHaveBeenCalled();
+  });
+
   it("a REMOVED member -> 409; a reset must not re-admit someone through a side door", async () => {
     profileLookup.mockResolvedValue({ data: { id: MEMBER, role: "Member", status: "removed", company_id: "c1" } });
     const res = await POST(req({ memberId: MEMBER }));

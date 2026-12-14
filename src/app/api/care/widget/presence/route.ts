@@ -45,11 +45,18 @@ export async function POST(req: NextRequest) {
 
   // Same tenant resolution + allowed-origin enforcement as bootstrap: a
   // presence heartbeat must not be a weaker door than the widget it rides on.
-  const resolution = await resolveCareTenantByEmbedToken({
-    embedToken: body.token,
-    origin,
-    userAgent: req.headers.get("user-agent"),
-  });
+  // A failed lookup is a 503 the widget retries, never a 404 "unknown token" (review 2026-12-14).
+  let resolution: Awaited<ReturnType<typeof resolveCareTenantByEmbedToken>>;
+  try {
+    resolution = await resolveCareTenantByEmbedToken({
+      embedToken: body.token,
+      origin,
+      userAgent: req.headers.get("user-agent"),
+    });
+  } catch (e) {
+    console.error("[care.widget] tenant lookup failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ ok: false, reason: "unavailable" }, { status: 503, headers: { "Retry-After": "5" } });
+  }
 
   if (!resolution.ok) {
     return NextResponse.json(

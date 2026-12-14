@@ -167,11 +167,17 @@ export async function POST(req: NextRequest) {
   // return 200 and exit without writing anything. Per §3.1 the
   // record is the source of truth; we never double-insert the
   // same event.
-  const { data: existing } = await admin
+  const { data: existing, error: dedupErr } = await admin
     .from("support_messages")
     .select("id")
     .eq("external_message_id", body.MessageID)
     .maybeSingle();
+  // An unread dedup check is not "new": a provider retry would then insert the same email twice. Answer 5xx so
+  // the provider retries once the database answers (review 2026-12-14).
+  if (dedupErr) {
+    console.error(`[care.inbound.email] 503 dedup read failed: ${dedupErr.message}`);
+    return NextResponse.json({ error: "Temporarily unavailable." }, { status: 503 });
+  }
   if (existing) {
     return NextResponse.json(
       { ok: true, deduped: true, messageId: existing.id },
@@ -189,11 +195,17 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
-  const { data: tenant } = await admin
+  const { data: tenant, error: tenantErr } = await admin
     .from("care_tenant_config")
     .select("company_id, active")
     .eq("inbound_email_local_part", localPart)
     .maybeSingle();
+  // A failed read is not "unknown tenant": the 200 below tells the provider never to retry, so a customer's
+  // email would be dropped on a database blip with no agent ever seeing it (review 2026-12-14).
+  if (tenantErr) {
+    console.error(`[care.inbound.email] 503 tenant read failed: ${tenantErr.message}`);
+    return NextResponse.json({ error: "Temporarily unavailable." }, { status: 503 });
+  }
   if (!tenant) {
     // Unknown tenant — log + 200 so the provider doesn't retry
     // forever. Per §A14 this is a verified render branch: it

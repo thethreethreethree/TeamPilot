@@ -220,11 +220,13 @@ export async function countCareConversationsThisMonth(
   const monthStart = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
   ).toISOString();
-  const { count } = await sb
+  const { count, error } = await sb
     .from("support_conversations")
     .select("id", { count: "exact", head: true })
     .eq("company_id", companyId)
     .gte("created_at", monthStart);
+  // A failed count is not 0: reading it as 0 skipped the monthly quota while the count was failing (review 2026-12-14).
+  if (error) throw new Error(`Failed to count this month's conversations: ${error.message}`);
   return count ?? 0;
 }
 
@@ -2985,7 +2987,9 @@ export async function routeNewConversation(args: {
   );
   // PAGED (audit 2026-08-19): the per-agent load is counted in JS from EVERY open conversation, so an unbounded
   // select truncated at 1000 → a busy tenant under-counted load and routed a NEW conversation to an agent already
-  // at capacity. Best-effort is preserved: an unavailable read routes as if 0-loaded (same as the prior select).
+  // at capacity. An unavailable read leaves the conversation UNROUTED (review 2026-12-14): routing it as if every
+  // agent were 0-loaded sent a new customer to an agent already at max_concurrent with the AI switched off. Unrouted,
+  // the AI answers first and the inbox shows it waiting — the same fallback as a failed agent check above.
   let openConvs: { assigned_agent_id: string | null }[] = [];
   try {
     openConvs = await fetchAllPaged<{ assigned_agent_id: string | null }>(
@@ -2999,8 +3003,13 @@ export async function routeNewConversation(args: {
           .order("id", { ascending: true }).range(from, to),
       { label: "routeNewConversation load count" },
     );
-  } catch {
-    /* best-effort load count — leave openConvs empty so routing still proceeds */
+  } catch (e) {
+    console.error(`[routeNewConversation] load count failed, leaving unrouted: ${e instanceof Error ? e.message : String(e)}`);
+    await sb
+      .from("support_conversations")
+      .update({ routing_method: "unrouted" })
+      .eq("id", args.conversationId);
+    return { assignedAgentId: null, routingMethod: "unrouted" };
   }
 
   const loadByAgent = new Map<string, number>();

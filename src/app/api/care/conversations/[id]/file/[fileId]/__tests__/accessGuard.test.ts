@@ -23,9 +23,9 @@ const req = (token?: string) =>
 const ctx = (id: string, fileId: string) => ({ params: Promise.resolve({ id, fileId }) });
 
 // admin.from("files").select(...).eq("id",fileId).is("deprecated_at",null).maybeSingle() → { data }
-const adminReturning = (data: unknown) => ({
+const adminReturning = (data: unknown, error: { message: string } | null = null) => ({
   from: () => ({
-    select: () => ({ eq: () => ({ is: () => ({ maybeSingle: () => Promise.resolve({ data }) }) }) }),
+    select: () => ({ eq: () => ({ is: () => ({ maybeSingle: () => Promise.resolve({ data, error }) }) }) }),
   }),
 });
 
@@ -47,6 +47,12 @@ beforeEach(() => {
 });
 
 describe("GET customer file/[fileId] — access guard", () => {
+  it("503 (not 'File not found') when the file read FAILS — review 2026-12-14", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(adminReturning(null, { message: "connection reset" }) as never);
+    const res = await GET(req("tok"), ctx("conv-1", "f-1"));
+    expect(res.status).toBe(503);
+  });
+
   it("404 when the file belongs to ANOTHER conversation (linked_conversation_id mismatch)", async () => {
     vi.mocked(createAdminClient).mockReturnValue(
       adminReturning(fileRow({ linked_conversation_id: "conv-OTHER" })) as never

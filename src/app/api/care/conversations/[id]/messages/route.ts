@@ -225,7 +225,13 @@ export async function POST(
         .eq("author_type", "ai")
         .gte("created_at", new Date(Date.now() - 3_600_000).toISOString());
       if (capErr) {
-        console.error(`[care.messages] AI ceiling check failed id=${id}: ${capErr.message}`);
+        // An unread ceiling is not "under the ceiling": calling the AI anyway left only the per-instance IP limit
+        // between an anonymous visitor and the tenant's AI meter. Refuse before saving, so nothing is left unanswered.
+        console.error(`[care.messages] 503 AI ceiling check failed id=${id}: ${capErr.message}`);
+        return NextResponse.json(
+          { error: "We couldn't send that just now. Please try again in a moment." },
+          { status: 503, headers: { "Retry-After": "5" } }
+        );
       } else if ((aiLastHour ?? 0) >= CARE_AI_REPLIES_PER_HOUR) {
         console.warn(`[care.messages] 429 AI ceiling id=${id} companyId=${conversation.companyId}`);
         return NextResponse.json(
@@ -257,9 +263,10 @@ export async function POST(
   // this conversation), don't generate a reply. The agent will
   // respond from the inbox. Return just the customer message.
   if (!conversation.aiResponding) {
-    const messages = await listCareMessagesForCustomer(conversation.id);
+    const { messages, partial } = await threadAfterSave(conversation.id, [customerMsg]);
     return NextResponse.json({
       messages: messages.map(serializeMessage),
+      partial,
       aiReplied: false,
       // Unambiguous "the AI no longer owns this thread" signal — the voice loop uses it to
       // stop re-arming and hand back to a human instead of replaying a stale AI line.
@@ -387,13 +394,17 @@ export async function POST(
   // requirement #1 — the customer is told a human is joining. Posted here (not inside
   // markConversationHandedOff) because the AI-reply fallback path above already handled
   // its own messaging; we only want the notice on a genuine in-band handoff.
-  if (isHandoff) {
-    await postSystemMessage({ conversationId: conversation.id, body: HANDOFF_NOTICE });
-  }
+  const notice = isHandoff
+    ? await postSystemMessage({ conversationId: conversation.id, body: HANDOFF_NOTICE })
+    : null;
 
-    const messages = await listCareMessagesForCustomer(conversation.id);
+    const { messages, partial } = await threadAfterSave(
+      conversation.id,
+      [customerMsg, aiMsg, notice].filter((m): m is SupportMessage => !!m)
+    );
     return NextResponse.json({
       messages: messages.map(serializeMessage),
+      partial,
       aiReplied: !!aiMsg,
       // Signal the widget to show the handoff capture card (requirement #2: capture
       // name/email/concern). Only on a fresh handoff this turn — not on every reply.
@@ -424,6 +435,24 @@ export async function POST(
       { error: "Server error." },
       { status: 500 }
     );
+  }
+}
+
+/**
+ * The thread to return once this turn's messages are SAVED. A failed re-read must not turn into a 500: the customer
+ * would see "Couldn't send", resend, and save a duplicate message plus a second paid AI reply (review 2026-12-14).
+ * On a read error, return just the rows this turn wrote, flagged partial, so the widget appends them to what it
+ * already shows; its next poll restores the full thread.
+ */
+async function threadAfterSave(
+  conversationId: string,
+  savedThisTurn: SupportMessage[]
+): Promise<{ messages: SupportMessage[]; partial: boolean }> {
+  try {
+    return { messages: await listCareMessagesForCustomer(conversationId), partial: false };
+  } catch (e) {
+    console.error(`[care.messages] thread re-read failed after save id=${conversationId}:`, e instanceof Error ? e.message : e);
+    return { messages: savedThisTurn, partial: true };
   }
 }
 

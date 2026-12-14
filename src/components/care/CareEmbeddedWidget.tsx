@@ -235,6 +235,8 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
         const data = await res.json();
         if (data.ok && data.widget) {
           setConfig({ ...DEFAULT_CONFIG, ...data.widget });
+          // A later reload (focus / 5-min interval) that succeeds clears an earlier transient failure.
+          setBootstrapError(null);
         }
       } else {
         const data = await res.json().catch(() => ({}));
@@ -243,7 +245,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
             ? "This domain isn't authorized for this widget."
             : data.reason === "tenant_unknown"
               ? "Widget config not found."
-              : "Couldn't load the widget."
+              : "Couldn't load the widget. It will retry shortly."
         );
       }
     } catch {

@@ -36,7 +36,13 @@ export async function GET(
   // Use admin client path via getFile — RLS would refuse this
   // customer (no auth user). The conversation-id match is our
   // authorization check.
-  const file = await getFileForCustomer(fileId, conv.id);
+  let file: Awaited<ReturnType<typeof getFileForCustomer>>;
+  try {
+    file = await getFileForCustomer(fileId, conv.id);
+  } catch (e) {
+    console.error("[care.file] read failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "Couldn't load that file right now. Please try again." }, { status: 503 });
+  }
   if (!file) {
     return NextResponse.json({ error: "File not found." }, { status: 404 });
   }
@@ -76,12 +82,14 @@ async function getFileForCustomer(
   //      inspection closure 2026-06-19-asset-system-v1 Finding 3.
   const { createAdminClient } = await import("@/lib/supabase/admin");
   const sb = createAdminClient();
-  const { data } = await sb
+  const { data, error } = await sb
     .from("files")
     .select("storage_path, title, mime_type, size_bytes, linked_conversation_id, access_role")
     .eq("id", fileId)
     .is("deprecated_at", null)
     .maybeSingle();
+  // A failed read is not "no such file" — the customer would be told their attachment is gone. Throw; GET answers 503.
+  if (error) throw new Error(`care file read failed: ${error.message}`);
   if (!data) return null;
   if (data.linked_conversation_id !== conversationId) return null;
   // Customer-side: only 'everyone' files are downloadable. An

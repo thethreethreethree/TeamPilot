@@ -208,11 +208,14 @@ export async function resolveCareTenantByEmbedToken(args: {
   userAgent: string | null;
 }): Promise<CareTenantResolution> {
   const admin = createAdminClient();
-  const { data: row } = await admin
+  const { data: row, error: rowErr } = await admin
     .from("care_tenant_config")
     .select("*")
     .eq("embed_token", args.embedToken)
     .maybeSingle();
+  // A failed read is not "unknown token": that answered 404 to the widget (dead for the page load) and logged a
+  // false tenant_unknown event. Throw so the route answers 5xx and the widget can retry (review 2026-12-14).
+  if (rowErr) throw new Error(`care tenant lookup by embed token failed: ${rowErr.message}`);
 
   if (!row) {
     await logLoadEvent(admin, {

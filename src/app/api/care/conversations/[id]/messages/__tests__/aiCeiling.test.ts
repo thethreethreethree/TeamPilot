@@ -5,7 +5,7 @@ import { CARE_AI_REPLIES_PER_HOUR } from "@/lib/care/limits";
  * Per-conversation AI ceiling (outside C.A.R.E review 2026-12-14): counted in the database so it holds across server
  * instances. At the ceiling the message is refused BEFORE it's saved and the AI is never called.
  */
-const st = vi.hoisted(() => ({ aiCount: 0, eqs: [] as Array<[string, unknown]> }));
+const st = vi.hoisted(() => ({ aiCount: 0, capErr: false, eqs: [] as Array<[string, unknown]> }));
 vi.mock("@/lib/claude", () => ({ generateCareReply: vi.fn() }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: vi.fn(() => null) }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -14,7 +14,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     q.from = () => q;
     q.select = () => q;
     q.eq = (c: string, v: unknown) => (st.eqs.push([c, v]), q);
-    q.gte = async () => ({ count: st.aiCount, error: null });
+    q.gte = async () => (st.capErr ? { count: null, error: { message: "timeout" } } : { count: st.aiCount, error: null });
     q.maybeSingle = async () => ({ data: null, error: null });
     return q;
   },
@@ -37,6 +37,7 @@ const ctx = { params: Promise.resolve({ id: "conv1" }) } as never;
 beforeEach(() => {
   vi.clearAllMocks();
   st.eqs = [];
+  st.capErr = false;
 });
 
 describe("POST widget message — AI ceiling", () => {
@@ -53,5 +54,12 @@ describe("POST widget message — AI ceiling", () => {
     st.aiCount = CARE_AI_REPLIES_PER_HOUR - 1;
     await POST(req(), ctx);
     expect(postCustomerMessage).toHaveBeenCalled();
+  });
+  it("a ceiling count that fails is a 503 — nothing saved, no AI call (review 2026-12-14: it used to call the AI anyway)", async () => {
+    st.capErr = true;
+    const res = await POST(req(), ctx);
+    expect(res.status).toBe(503);
+    expect(postCustomerMessage).not.toHaveBeenCalled();
+    expect(generateCareReply).not.toHaveBeenCalled();
   });
 });

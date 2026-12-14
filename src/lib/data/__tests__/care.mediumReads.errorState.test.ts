@@ -38,6 +38,7 @@ import {
   findSimilarResolutions,
   markReadingComplete,
   captureCoPilotEdit,
+  countCareConversationsThisMonth,
 } from "../care";
 
 const ERR = { data: null, error: { message: "connection reset" } };
@@ -126,6 +127,13 @@ describe("C.A.R.E agent helpers fail loud (review 2026-12-14)", () => {
     expect(await listCannedResponses("co1")).toEqual([]);
     expect(await findSimilarResolutions({ companyId: "co1", searchTerms: [] })).toEqual([]);
     await expect(markReadingComplete("c1")).resolves.toBeUndefined();
+  });
+});
+
+describe("C.A.R.E widget quota count fails loud (review 2026-12-14)", () => {
+  it("countCareConversationsThisMonth THROWS on error — a 0 skipped the monthly quota", async () => {
+    SERVER = ERR;
+    await expect(countCareConversationsThisMonth("co1")).rejects.toThrow(/count this month's conversations/i);
   });
 });
 });
