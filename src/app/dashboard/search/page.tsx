@@ -60,6 +60,7 @@ export default function SearchPage() {
   const [deals, setDeals] = useState<DealHit[]>([]);
   const [contacts, setContacts] = useState<ContactHit[]>([]);
   const [revenueFailed, setRevenueFailed] = useState(false);
+  const [messagesFailed, setMessagesFailed] = useState(false);
   // A failed search must not read as "No results" — that's indistinguishable
   // from a genuinely empty result set.
   const [loadError, setLoadError] = useState(false);
@@ -101,6 +102,7 @@ export default function SearchPage() {
         setDeals(data.deals ?? []);
         setContacts(data.contacts ?? []);
         setRevenueFailed(!!data.revenueFailed);
+        setMessagesFailed(!!data.messagesFailed);
       } catch {
         if (!cancelled) setLoadError(true);
       } finally {
@@ -158,7 +160,7 @@ export default function SearchPage() {
           </p>
         )}
 
-        {!loading && q.trim() && !loadError && files.length === 0 && chats.length === 0 && supports.length === 0 && calls.length === 0 && !callsFailed && accounts.length === 0 && deals.length === 0 && contacts.length === 0 && !revenueFailed && (
+        {!loading && q.trim() && !loadError && files.length === 0 && chats.length === 0 && supports.length === 0 && calls.length === 0 && !callsFailed && accounts.length === 0 && deals.length === 0 && contacts.length === 0 && !revenueFailed && !messagesFailed && (
           <p className="text-center text-sm text-muted py-12">
             No results for &ldquo;{q}&rdquo;.
           </p>
@@ -229,8 +231,11 @@ export default function SearchPage() {
           </section>
         )}
 
+        {messagesFailed && (
+          <p className="mb-6 text-xs text-secondary">Files and messages couldn&apos;t be searched just now. Try again in a moment.</p>
+        )}
         {revenueFailed && (
-          <p className="mb-6 text-xs text-secondary">Accounts, deals and contacts couldn&apos;t be searched just now; the other results are complete.</p>
+          <p className="mb-6 text-xs text-secondary">Accounts, deals and contacts couldn&apos;t be searched just now{messagesFailed ? "" : "; the other results are complete"}.</p>
         )}
         {(accounts.length > 0 || deals.length > 0 || contacts.length > 0) && (
           <section className="mb-6">

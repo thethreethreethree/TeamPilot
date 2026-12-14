@@ -102,6 +102,10 @@ export async function GET(req: NextRequest) {
     contactsPromise,
     coOwnedPromise,
   ]);
+  // Files and messages too (review 2026-12-14): a failed read here showed as no results, with the page saying the
+  // rest was complete.
+  const messagesFailed = !!(files.error || chats.error || supports.error);
+  if (messagesFailed) console.error(`[search] files/messages read failed: ${(files.error ?? chats.error ?? supports.error)?.message}`);
   const revenueFailed = !!(accounts.error || deals.error || contacts.error || coOwned === null);
   if (revenueFailed) console.error(`[search] revenue read failed: ${(accounts.error ?? deals.error ?? contacts.error)?.message ?? "co-owned deals"}`);
   // A contact links to its account only when the caller can open that account (accounts through a deal, contacts through
@@ -139,6 +143,7 @@ export async function GET(req: NextRequest) {
     deals: allDeals,
     contacts: contactsOut,
     revenueFailed: revenueFailed || openAccounts === null,
+    messagesFailed,
   });
 }
 

@@ -100,6 +100,22 @@ describe("GET /api/search — accounts, deals and contacts (revenue Phase 12c, F
   });
 });
 
+describe("GET /api/search — files and messages (review 2026-12-14)", () => {
+  it("a failed files or messages read is flagged, never shown as none", async () => {
+    vi.mocked(runCallSearch).mockResolvedValue({ ok: true, truncated: false, rows: [] });
+    tables.failing = new Set(["chat_messages"]);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const j = await (await GET(req("acme"))).json();
+    expect(j.messagesFailed).toBe(true);
+    expect(j.revenueFailed).toBe(false);
+  });
+  it("all reads fine: not flagged", async () => {
+    vi.mocked(runCallSearch).mockResolvedValue({ ok: true, truncated: false, rows: [] });
+    const j = await (await GET(req("acme"))).json();
+    expect(j.messagesFailed).toBe(false);
+  });
+});
+
 describe("GET /api/search — deals you co-own (0395)", () => {
   it("a co-owned deal matching the search is listed, read pinned to your company and exactly your co-owned ids; one you can already read isn't listed twice", async () => {
     vi.mocked(runCallSearch).mockResolvedValue({ ok: true, truncated: false, rows: [] });
