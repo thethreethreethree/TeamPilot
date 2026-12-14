@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useDialog } from "@/components/ui/useDialog";
 import { Loader2, Gauge, AlertTriangle, Info } from "lucide-react";
 import { PitchDetail } from "./PitchDetail";
 import { LowScoreResources } from "./ElementResources";
@@ -344,6 +345,7 @@ function DisputeSheet({
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<"sent" | "failed" | null>(null);
+  const dialogRef = useDialog(onClose);
 
   const send = async () => {
     if (!note.trim() || sending) return;
@@ -367,6 +369,7 @@ function DisputeSheet({
   return (
     <div className="fixed inset-0 z-[80] flex items-end sm:items-center sm:justify-center bg-black/60" onClick={onClose}>
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Dispute a score"

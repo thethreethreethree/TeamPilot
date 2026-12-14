@@ -26,6 +26,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useDialog } from "@/components/ui/useDialog";
 
 // useSearchParams() needs a Suspense boundary or the page fails to prerender (missing-suspense-with-csr-bailout).
 export default function TeamPage() {
@@ -371,6 +372,7 @@ function MemberRow({
   // The generated password is shown ONCE, in a panel the admin can copy from — never a toast. A credential that
   // auto-dismisses after four seconds is a credential the admin has to ask for again.
   const [reset, setReset] = useState<{ password: string; forced: boolean; note?: string } | null>(null);
+  const resetRef = useDialog(() => setReset(null), !!reset);
   const [copied, setCopied] = useState(false);
   const toast = useToast();
 
@@ -693,7 +695,7 @@ They'll sign in with their password alone until they set codes up again.`)) retu
 
       {reset && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60" onClick={() => setReset(null)}>
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-surface p-5" onClick={(e) => e.stopPropagation()}>
+          <div ref={resetRef} role="dialog" aria-modal="true" aria-label="Temporary password" className="w-full max-w-md rounded-2xl border border-white/10 bg-surface p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2 mb-3">
               <KeyRound className="w-4 h-4 text-brand" aria-hidden />
               <h2 className="text-sm font-semibold text-primary">

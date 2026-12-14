@@ -58,6 +58,7 @@ import { ReadPhasePanel } from "./ReadPhasePanel";
 import { ResolutionCaptureModal } from "./ResolutionCaptureModal";
 import TaskRefinementPanel from "@/components/tasks/TaskRefinementPanel";
 import type { SpawnContextPayload } from "@/lib/taskSpawn/types";
+import { useDialog } from "@/components/ui/useDialog";
 
 /**
  * ConversationsApp — the Zendesk-shaped master-detail centerpiece.
@@ -5060,12 +5061,17 @@ function ToolPanelShell({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  const dialogRef = useDialog(onClose);
   return (
     <div
       className="fixed inset-0 z-50 bg-black/40 flex justify-end"
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         // h-dvh so iOS keyboard doesn't bleed the drawer past the
         // viewport. overflow-hidden keeps the sticky header glued
         // to the top of THIS drawer rather than the document.

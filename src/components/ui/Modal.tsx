@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useDialog } from "./useDialog";
 
 /**
  * Shared modal component (audit Tier 3 #24, #25).
@@ -31,80 +31,8 @@ export default function Modal({
   size?: "sm" | "md" | "lg" | "xl";
   closeOnBackdrop?: boolean;
 }) {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const restoreFocusRef = useRef<HTMLElement | null>(null);
-
-  // Open/close lifecycle — runs ONLY when `open` flips, not on every
-  // parent re-render. This was the cause of the "X-button-steals-focus
-  // on every keystroke" bug: when this effect listed `onClose` in its
-  // dep array, every parent render that created a new `onClose`
-  // reference caused the effect to re-run, which scheduled a fresh
-  // requestAnimationFrame that focused the first focusable inside the
-  // dialog (the close X). Splitting the keydown listener (which DOES
-  // need the latest `onClose`) from the focus-init keeps both correct.
-  useEffect(() => {
-    if (!open) return;
-
-    restoreFocusRef.current = document.activeElement as HTMLElement | null;
-
-    const originalOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    // Initial focus: prefer inputs / textareas / selects before
-    // buttons so opening a form modal lands the cursor in the first
-    // field, not on the close X. The button fallback handles modals
-    // that have no input controls (confirmation dialogs, etc.).
-    requestAnimationFrame(() => {
-      const root = dialogRef.current;
-      if (!root) return;
-      const first =
-        root.querySelector<HTMLElement>(
-          'input:not([disabled]), textarea:not([disabled]), select:not([disabled])'
-        ) ??
-        root.querySelector<HTMLElement>('button:not([disabled]):not([aria-label="Close"])') ??
-        root.querySelector<HTMLElement>('button:not([disabled])');
-      first?.focus();
-    });
-
-    return () => {
-      document.body.style.overflow = originalOverflow;
-      restoreFocusRef.current?.focus?.();
-    };
-  }, [open]);
-
-  // Keydown listener — re-bound when `onClose` identity changes so
-  // Escape always calls the latest closer. This effect intentionally
-  // does NOT touch focus or body scroll; that work belongs to the
-  // open-lifecycle effect above.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-        return;
-      }
-      if (e.key !== "Tab") return;
-      const root = dialogRef.current;
-      if (!root) return;
-      const focusables = root.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-      );
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (!first || !last) return;
-      const active = document.activeElement as HTMLElement | null;
-      if (e.shiftKey && active === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  // Escape, focus trap, focus return and scroll lock live in useDialog, shared with the hand-built dialogs.
+  const dialogRef = useDialog(onClose, open);
 
   if (!open) return null;
 

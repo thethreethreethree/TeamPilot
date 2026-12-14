@@ -118,8 +118,9 @@ function NeedsGuidanceLabel({ onGuideClick }: { onGuideClick?: () => void }) {
         Needs Guidance
       </button>
       {showHint && (
+        // An inline hint the button reveals, not a dialog: focus never moves, so "status" reads it out on appearing.
         <span
-          role="dialog"
+          role="status"
           className="ml-2 inline-flex items-center gap-1.5 text-[10px] text-secondary bg-surface border border-default rounded-md px-2 py-1"
         >
           This message could use guidance. Want to start a coaching

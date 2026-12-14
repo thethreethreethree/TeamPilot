@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, UserPlus, X, KeyRound, Mail, User, Copy, Check } from "lucide-react";
 import { siteUrl } from "@/lib/siteUrl";
+import { useDialog } from "@/components/ui/useDialog";
 
 /**
  * Streamlined "Add agent" (2026-08-21). Two paths, no manual invite link:
@@ -49,6 +50,7 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
     })();
   }, [open]);
 
+  const dialogRef = useDialog(onClose, open);
   if (!open) return null;
 
   const submit = async (e: React.FormEvent) => {
@@ -81,7 +83,7 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60" onClick={onClose}>
-      <div className="w-full max-w-md rounded-2xl border border-default bg-surface p-5" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Add agent" className="w-full max-w-md rounded-2xl border border-default bg-surface p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <UserPlus className="w-4 h-4 text-brand" aria-hidden />

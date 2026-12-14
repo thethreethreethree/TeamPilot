@@ -14,6 +14,7 @@
 import { useState } from "react";
 import { X, Loader2, ChevronLeft } from "lucide-react";
 import { channelLabel, roleLabel, useRcd } from "@/components/care/rcd/useRcd";
+import { useDialog } from "@/components/ui/useDialog";
 
 /**
  * Image thumbnail with a load-failure fallback (dark-console variant of RcdPanel's RcdImageThumb). A
@@ -48,10 +49,15 @@ function RcdMobileImageThumb({ url, label, filename }: { url: string; label: str
 
 export default function RcdMobileSheet({ onClose }: { onClose: () => void }) {
   const { conversations, listLoaded, listError, loadList, selectedId, messages, detailLoading, detailError, openConversation, back } = useRcd();
+  const dialogRef = useDialog(onClose);
 
   return (
     <div className="fixed inset-0 z-[70] bg-black/60 flex items-end" onClick={onClose}>
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Raw Conversation Data"
         className="w-full max-h-[80vh] overflow-y-auto rounded-t-2xl border-t border-white/10 bg-[#111119] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
         onClick={(e) => e.stopPropagation()}
       >

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, KeyRound, X, Plus, Trash2, Copy, Check } from "lucide-react";
 import { validateStrongPassword, PASSWORD_POLICY_TEXT } from "@/lib/auth/passwordPolicy";
+import { useDialog } from "@/components/ui/useDialog";
 
 /**
  * Team passwords management (2026-08-21). Create/view/change/delete the titled shared credentials an admin hands
@@ -36,6 +37,7 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
     void load();
   }, [open]);
 
+  const dialogRef = useDialog(onClose, open);
   if (!open) return null;
 
   const create = async (e: React.FormEvent) => {
@@ -71,7 +73,7 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60" onClick={onClose}>
-      <div className="w-full max-w-lg rounded-2xl border border-default bg-surface p-5" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Team passwords" className="w-full max-w-lg rounded-2xl border border-default bg-surface p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-1">
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-brand" aria-hidden />

@@ -167,4 +167,14 @@ describe("every form control has an accessible name", () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it("every dialog closes on Escape", () => {
+    // role="dialog" promises a dialog; useDialog (or an Escape handler of the file's own) keeps the promise.
+    const offenders: string[] = [];
+    for (const f of files(join(process.cwd(), "src"))) {
+      const s = readFileSync(f, "utf8");
+      if (s.includes('role="dialog"') && !/useDialog\(|["']Escape["']/.test(s)) offenders.push(relative(process.cwd(), f));
+    }
+    expect(offenders).toEqual([]);
+  });
 });
