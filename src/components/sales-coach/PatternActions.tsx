@@ -48,6 +48,15 @@ export function PatternActions({ pattern, isManager, viewerId, nameByActor, onWr
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
+  // The board keeps this panel mounted and swaps the pattern. Without this reset, a note typed on one pattern stayed
+  // in the box after the manager clicked another, and any action then appended it to the wrong pattern's permanent
+  // log; "Recorded." stayed too (review 2026-12-15). Adjusted during render, so the old text is never shown.
+  const [forPattern, setForPattern] = useState(pattern.id);
+  if (forPattern !== pattern.id) {
+    setForPattern(pattern.id);
+    setDraft("");
+    setSaid(null);
+  }
 
   const ownsIt = viewerId !== null && pattern.repId === viewerId;
   const notes = (pattern.events ?? []).filter(isNote);

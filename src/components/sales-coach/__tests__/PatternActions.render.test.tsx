@@ -268,3 +268,22 @@ describe("an assigned drill is a drill the rep can do", () => {
     expect(screen.getByText(/Assigned Sep 18/)).toBeTruthy();
   });
 });
+
+describe("switching patterns", () => {
+  it("a note typed on one pattern is not carried to the next, nor sent with its actions", async () => {
+    const props = { isManager: true, viewerId: "mgr-1", nameByActor: {}, onWritten };
+    const { rerender } = render(<PatternActions pattern={pattern({ id: "p1" })} {...props} />);
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Slow down on the price line." } });
+    expect(box.value).toBe("Slow down on the price line.");
+
+    rerender(<PatternActions pattern={pattern({ id: "p2", label: "Skips the close" })} {...props} />);
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: /Mark as coached/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const body = JSON.parse(String(fetchMock.mock.calls[0]![1].body));
+    expect(body).toMatchObject({ patternId: "p2", kind: "coached" });
+    expect(body.body).toBeUndefined();
+  });
+});
+
