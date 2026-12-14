@@ -31,11 +31,16 @@ async function getCompanyContext() {
   if (!auth.user) {
     return { error: "Not authenticated", status: 401 as const };
   }
-  const { data: profile } = await supabase
+  const { data: profile, error: profileErr } = await supabase
     .from("profiles")
     .select("company_id")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing company (review 2026-12-14): it told a signed-in person to finish onboarding.
+  if (profileErr) {
+    console.error(`[feedback] profile read failed: ${profileErr.message}`);
+    return { error: "Couldn't load your account just now. Try again.", status: 500 as const };
+  }
   if (!profile?.company_id) {
     return { error: "Complete onboarding first.", status: 400 as const };
   }

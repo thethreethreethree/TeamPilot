@@ -69,11 +69,17 @@ export async function GET() {
   if (!auth.user) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
-  const { data: profile } = await supabase
+  const { data: profile, error: profileErr } = await supabase
     .from("profiles")
     .select("company_id")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read answered 200 ready false Complete onboarding first (review 2026-12-14); the section shows a load
+  // error on a non-ok answer.
+  if (profileErr) {
+    console.error(`[learning-summary] profile read failed: ${profileErr.message}`);
+    return NextResponse.json({ error: "Couldn't load the learning summary." }, { status: 500 });
+  }
   const companyId = profile?.company_id;
   if (!companyId) {
     return NextResponse.json(

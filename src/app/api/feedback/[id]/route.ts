@@ -44,11 +44,16 @@ export async function PATCH(
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileErr } = await supabase
     .from("profiles")
     .select("company_id, role")
     .eq("id", auth.user.id)
     .maybeSingle();
+  // A failed read is not a missing company (review 2026-12-14).
+  if (profileErr) {
+    console.error(`[feedback triage] profile read failed: ${profileErr.message}`);
+    return NextResponse.json({ error: "Couldn't load your account just now. Try again." }, { status: 500 });
+  }
   if (!profile?.company_id) {
     return NextResponse.json(
       { error: "Complete onboarding first." },

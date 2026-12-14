@@ -19,13 +19,16 @@ export async function GET() {
 
     // Pull the brain evolution audit trail for §3.6 visibility.
     const supabase = await createClient();
-    const { data: events } = await supabase
+    const { data: events, error: eventsErr } = await supabase
       .from("brain_evolution_events")
       .select(
         "id, kind, claim, reasoning, confidence, source_event_ids, source_resolution_ids, brain_version_before, brain_version_after, created_at"
       )
       .order("created_at", { ascending: false })
       .limit(50);
+    // A failed read showed an empty learning trail, which says the System has learned nothing (§3.6; review
+    // 2026-12-14). The page shows a load error on a non-ok answer.
+    if (eventsErr) throw new Error(`brain_evolution_events read failed: ${eventsErr.message}`);
 
     return NextResponse.json({
       brain,
