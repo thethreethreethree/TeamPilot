@@ -145,7 +145,7 @@ export default function CollectionsPage() {
                 </span>
                 <button
                   onClick={async () => {
-                    const res = await fetch(`/api/finance/ar/dunning?id=${p.id}`, { method: "DELETE" });
+                    const res = await sendJson(`/api/finance/ar/dunning?id=${p.id}`, { method: "DELETE" });
                     if (!res.ok) return toast.error("Could not remove that step.");
                     load();
                   }}

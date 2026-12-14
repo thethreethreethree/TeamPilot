@@ -24,6 +24,7 @@ import { AskCoachButton } from "@/components/chats/AskCoachButton";
 import type { CoachContextPayload } from "@/lib/coach/v5/types";
 import { useCoachEnabled } from "@/lib/coach/useCoachEnabled";
 import { hapticSend, hapticSuccess } from "@/lib/pwa/haptics";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * /dashboard/smoke-test
@@ -139,7 +140,7 @@ export default function SmokeTestPage() {
       );
       return;
     }
-    const res = await fetch("/api/smoke-test/result", {
+    const res = await sendJson("/api/smoke-test/result", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -150,7 +151,7 @@ export default function SmokeTestPage() {
       }),
     });
     if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
+      const data = res.j;
       toast.error("Submit failed", data.error ?? `HTTP ${res.status}`);
       return;
     }

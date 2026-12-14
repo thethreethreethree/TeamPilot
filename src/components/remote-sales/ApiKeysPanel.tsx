@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Copy, KeyRound } from "lucide-react";
 import { API_REFERENCE, API_RULES } from "@/lib/api/apiReference";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Protection → API keys (Engage plan E3, 0378; Gong M31). Company admins make read-only keys for outside tools (and, with
@@ -55,8 +56,8 @@ export function ApiKeysPanel() {
   }, [load]);
   const post = async (body: Record<string, unknown>) => {
     setMsg(null);
-    const r = await fetch("/api/coach/remote/settings/api-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const j = (await r.json().catch(() => ({}))) as { error?: string; key?: string };
+    const r = await sendJson("/api/coach/remote/settings/api-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = r.j as { error?: string; key?: string };
     if (!r.ok) return setMsg(j.error ?? "Couldn't save that.");
     if (j.key) setShown(j.key);
     setName("");

@@ -20,6 +20,7 @@ import { CoachPanelV5 } from "@/components/chats/CoachPanelV5";
 import { AskCoachButton } from "@/components/chats/AskCoachButton";
 import type { CoachContextPayload } from "@/lib/coach/v5/types";
 import { useCoachEnabled } from "@/lib/coach/useCoachEnabled";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * /dashboard/admin/feedback
@@ -140,13 +141,13 @@ export default function AdminFeedbackPage() {
     next: FeedbackStatus,
     resolution_note?: string
   ) => {
-    const res = await fetch(`/api/feedback/${id}`, {
+    const res = await sendJson(`/api/feedback/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: next, resolution_note }),
     });
     if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
+      const data = res.j;
       toast.error("Triage failed", data.error ?? `HTTP ${res.status}`);
       return;
     }

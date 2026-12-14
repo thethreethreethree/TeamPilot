@@ -25,6 +25,7 @@ import {
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
+import { sendJson } from "@/lib/http/fetchJson";
 
 // useSearchParams() needs a Suspense boundary or the page fails to prerender (missing-suspense-with-csr-bailout).
 export default function TeamPage() {
@@ -378,13 +379,13 @@ function MemberRow({
 
 Their current password stops working immediately.`)) return;
     setResetting(true);
-    const res = await fetch("/api/team/reset-password", {
+    const res = await sendJson("/api/team/reset-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ memberId: member.id }),
     });
     setResetting(false);
-    const data = (await res.json().catch(() => null)) as
+    const data = res.j as
       | { password?: string; mustChangeOnLogin?: boolean; error?: string }
       | null;
     // The 500-with-a-password case is deliberate, not a bug: the credential HAS changed, so swallowing it would
@@ -404,9 +405,9 @@ Their current password stops working immediately.`)) return;
 
 They'll sign in with their password alone until they set codes up again.`)) return;
     setResettingCodes(true);
-    const res = await fetch("/api/team/mfa-reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userId: member.id }) });
+    const res = await sendJson("/api/team/mfa-reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userId: member.id }) });
     setResettingCodes(false);
-    const data = (await res.json().catch(() => null)) as { removed?: number; error?: string } | null;
+    const data = res.j as { removed?: number; error?: string } | null;
     if (!res.ok) {
       toast.error("Couldn't reset sign-in codes", data?.error ?? "Something went wrong — try again.");
       return;
@@ -419,7 +420,7 @@ They'll sign in with their password alone until they set codes up again.`)) retu
     const managerIdNext = next === "" ? null : next;
     if (managerIdNext === (managerId ?? null)) return;
     setSavingManager(true);
-    const res = await fetch("/api/team/set-manager", {
+    const res = await sendJson("/api/team/set-manager", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ memberId: member.id, managerId: managerIdNext }),
@@ -430,7 +431,7 @@ They'll sign in with their password alone until they set codes up again.`)) retu
       toast.success("Reporting line updated", managerIdNext ? `${member.fullName ?? "Member"} now reports to ${who ?? "them"}.` : `${member.fullName ?? "Member"} has no manager set.`);
       onChanged();
     } else {
-      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      const data = res.j as { error?: string } | null;
       toast.error("Couldn't set the manager", data?.error ?? "Something went wrong — try again.");
     }
   };
@@ -438,7 +439,7 @@ They'll sign in with their password alone until they set codes up again.`)) retu
   const setOrgRole = async (role: string) => {
     if (role === member.role) return;
     setSavingRole(true);
-    const res = await fetch("/api/team/set-role", {
+    const res = await sendJson("/api/team/set-role", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ memberId: member.id, role }),
@@ -448,7 +449,7 @@ They'll sign in with their password alone until they set codes up again.`)) retu
       toast.success("Role updated", `${member.fullName ?? "Member"} is now ${orgTierLabel(role)}.`);
       onChanged();
     } else {
-      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      const data = res.j as { error?: string } | null;
       toast.error("Couldn't change the role", data?.error ?? "Something went wrong — try again.");
     }
   };
@@ -470,13 +471,13 @@ They'll sign in with their password alone until they set codes up again.`)) retu
       ? [...memberDepartmentIds, departmentId]
       : memberDepartmentIds.filter((d) => d !== departmentId);
     setSavingDepts(true);
-    const res = await fetch("/api/team/departments", {
+    const res = await sendJson("/api/team/departments", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ memberId: member.id, departmentIds: next }),
     });
     setSavingDepts(false);
-    const data = (await res.json().catch(() => null)) as
+    const data = res.j as
       | { error?: string; departmentIds?: string[] | null }
       | null;
     if (res.ok) {
@@ -501,7 +502,7 @@ They'll sign in with their password alone until they set codes up again.`)) retu
   const remove = async () => {
     if (!confirm(`Remove ${member.fullName ?? "this member"}?`)) return;
     setBusy(true);
-    const res = await fetch(`/api/team?memberId=${encodeURIComponent(member.id)}`, {
+    const res = await sendJson(`/api/team?memberId=${encodeURIComponent(member.id)}`, {
       method: "DELETE",
     });
     setBusy(false);
@@ -513,7 +514,7 @@ They'll sign in with their password alone until they set codes up again.`)) retu
     // failures — which masked the route's own false-ok bug for weeks (the member
     // silently stayed). Route errors are honest now (403 not-admin / 404 not in
     // company); show them.
-    const data = await res.json().catch(() => null);
+    const data = res.j;
     toast.error(
       "Couldn't remove the member",
       data?.error ?? "Something went wrong — try again."
@@ -783,7 +784,7 @@ function InviteRow({
     const reason = prompt("Reason for revoking this invitation?", "Revoked by admin");
     if (!reason) return;
     setBusy(true);
-    const res = await fetch(
+    const res = await sendJson(
       `/api/team?invitationId=${encodeURIComponent(invitation.id)}&reason=${encodeURIComponent(reason)}`,
       { method: "DELETE" }
     );
@@ -797,7 +798,7 @@ function InviteRow({
     // / 404 already gone / 500) silently stopped the spinner and left the invite
     // in the list, exactly the false-ok-in-the-UI class the member-remove fix
     // closed. Surface the route's honest error.
-    const data = await res.json().catch(() => null);
+    const data = res.j;
     toast.error(
       "Couldn't revoke the invitation",
       data?.error ?? "Something went wrong — try again."

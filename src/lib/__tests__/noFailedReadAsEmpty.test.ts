@@ -197,3 +197,60 @@ describe("the unguarded write", () => {
     expect(hits).toEqual([]);
   });
 });
+
+/**
+ * THE UNCAUGHT WRITE CALL (2026-12-15, second sweep). The same failure with no json read at all:
+ * `setBusy(true); const res = await fetch(url, { method: "DELETE" }); setBusy(false); if (!res.ok) toast(...)` — a
+ * dropped connection throws at the fetch, so busy never clears and nothing is said. Any awaited POST/PATCH/PUT/DELETE
+ * fetch must sit in a try, carry a `.catch`, or go through sendJson. The listed files throw on purpose into a caller that
+ * catches and shows the error.
+ */
+export function uncaughtWriteCalls(src: string): number[] {
+  const lines = src.split("\n");
+  const out: number[] = [];
+  lines.forEach((line, i) => {
+    if (!/= await fetch\(/.test(line)) return;
+    const seg: string[] = [];
+    for (let k = i; k < Math.min(lines.length, i + 20); k++) {
+      seg.push(lines[k]!);
+      if (/\)(\.catch\([^)]*\)\))?;\s*$/.test(lines[k]!)) break;
+    }
+    const call = seg.join("\n");
+    if (!/method:\s*"(POST|PATCH|PUT|DELETE)"/.test(call) || call.includes(".catch(")) return;
+    const indent = line.length - line.trimStart().length;
+    const tried = lines.slice(Math.max(0, i - 60), i).some((a) => /^\s*try \{/.test(a) && a.length - a.trimStart().length < indent);
+    if (!tried) out.push(i + 1);
+  });
+  return out;
+}
+
+const CALL_ALLOWED: Record<string, string> = {
+  "src/app/dashboard/files/page.tsx": "uploadOneFile throws; ClassificationModal catches and shows the error inline",
+  "src/app/dashboard/sales-coach/roleplay/page.tsx": "post() is only awaited inside send/endReview's try, which sets the error line",
+  "src/components/files/TaskAssetsSection.tsx": "uploadDraft throws; ClassificationModal catches",
+  "src/components/remote-sales/RecordingConsent.tsx": "confirmRecordingConsent throws by contract; every caller catches",
+  "src/components/sales-coach/ProtectionSettings.tsx": "call() is only awaited inside find/erase's try",
+};
+
+describe("the uncaught write call", () => {
+  it("catches the busy-stuck shape, not a guarded one", () => {
+    const bad = `const remove = async () => {\n  setBusy(true);\n  const res = await fetch("/x", { method: "DELETE" });\n  setBusy(false);\n};`;
+    const caught = `const r = await fetch("/x", {\n  method: "POST",\n}).catch(() => null);`;
+    const sent = `const res = await sendJson("/x", { method: "DELETE" });`;
+    expect(uncaughtWriteCalls(bad)).toEqual([3]);
+    expect(uncaughtWriteCalls(caught)).toEqual([]);
+    expect(uncaughtWriteCalls(sent)).toEqual([]);
+  });
+  it("no screen has it", () => {
+    const root = process.cwd();
+    const hits: string[] = [];
+    for (const dir of ["src/components", "src/app"]) {
+      for (const f of files(join(root, dir))) {
+        const rel = relative(root, f);
+        if (rel in CALL_ALLOWED) continue;
+        for (const n of uncaughtWriteCalls(readFileSync(f, "utf8"))) hits.push(`${rel}:${n}`);
+      }
+    }
+    expect(hits).toEqual([]);
+  });
+});

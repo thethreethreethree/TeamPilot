@@ -18,6 +18,7 @@ import { FolderTree } from "@/components/files/FolderTree";
 import { useToast } from "@/components/ui/toast";
 import { Loader2, Search } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type ApiFile = {
   id: string;
@@ -327,9 +328,9 @@ export default function FilesLibraryPage() {
     // prior code ignored it, so a failed delete (route error) looked
     // identical to success — the file just stayed and the user saw
     // nothing. Surface the real error now.
-    const res = await fetch(`/api/files/${id}`, { method: "DELETE" });
+    const res = await sendJson(`/api/files/${id}`, { method: "DELETE" });
     if (!res.ok) {
-      const data = await res.json().catch(() => null);
+      const data = res.j;
       toast.error("Couldn't delete", data?.error ?? "Please try again.");
       return;
     }

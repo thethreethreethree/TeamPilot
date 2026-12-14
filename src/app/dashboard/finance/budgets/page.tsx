@@ -174,7 +174,7 @@ export default function BudgetsPage() {
                   onBlur={async (e) => {
                     const pct = Number(e.target.value);
                     if (!Number.isFinite(pct) || pct < 0 || pct > 100) return;
-                    const res = await fetch("/api/finance/budgets", {
+                    const res = await sendJson("/api/finance/budgets", {
                       method: "PATCH",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ varianceAlertPct: pct }),

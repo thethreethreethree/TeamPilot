@@ -31,6 +31,7 @@ import {
   type CrmNote,
   type CrmSubscription,
 } from "@/lib/crm/types";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type Detail = {
   account: CrmAccount;
@@ -213,7 +214,7 @@ export default function CrmAccountDetailPage() {
             <button
               type="button"
               onClick={async () => {
-                const res = await fetch(`/api/admin/crm/accounts/${account.id}`, {
+                const res = await sendJson(`/api/admin/crm/accounts/${account.id}`, {
                   method: "PATCH",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({
@@ -400,7 +401,7 @@ function LifecycleSwitcher({
   const toast = useToast();
   const change = async (stage: CrmLifecycleStage) => {
     setBusy(true);
-    const res = await fetch(`/api/admin/crm/accounts/${accountId}`, {
+    const res = await sendJson(`/api/admin/crm/accounts/${accountId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ lifecycleStage: stage }),
@@ -412,7 +413,7 @@ function LifecycleSwitcher({
       toast.error("Couldn't change the lifecycle stage", "Please try again.");
       return;
     }
-    if ((await res.json().catch(() => null))?.aiGuidanceOpened === false) {
+    if (res.j?.aiGuidanceOpened === false) {
       toast.warn("Saved, but AI features weren't switched on", "Set it to active again in a moment to retry.");
     }
     onChanged();
@@ -480,7 +481,7 @@ function OverviewTab({
 
   const save = async () => {
     setSaving(true);
-    const res = await fetch(`/api/admin/crm/accounts/${account.id}`, {
+    const res = await sendJson(`/api/admin/crm/accounts/${account.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -751,7 +752,7 @@ function ContactsTab({
   const submit = async () => {
     if (!form.fullName.trim()) return;
     setSaving(true);
-    const res = await fetch(`/api/admin/crm/accounts/${accountId}/contacts`, {
+    const res = await sendJson(`/api/admin/crm/accounts/${accountId}/contacts`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -780,7 +781,7 @@ function ContactsTab({
 
   const remove = async (id: string) => {
     if (!confirm("Remove this contact?")) return;
-    const res = await fetch(`/api/admin/crm/contacts/${id}`, { method: "DELETE" });
+    const res = await sendJson(`/api/admin/crm/contacts/${id}`, { method: "DELETE" });
     if (!res.ok) {
       toast.error("Couldn't remove the contact", "Please try again.");
       return;
@@ -947,7 +948,7 @@ function SubscriptionTab({
 
   const save = async () => {
     setSaving(true);
-    const res = await fetch(`/api/admin/crm/accounts/${accountId}/subscription`, {
+    const res = await sendJson(`/api/admin/crm/accounts/${accountId}/subscription`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -964,7 +965,7 @@ function SubscriptionTab({
       toast.error("Couldn't save the subscription", "Please try again.");
       return;
     }
-    if ((await res.json().catch(() => null))?.aiGuidanceOpened === false) {
+    if (res.j?.aiGuidanceOpened === false) {
       toast.warn("Saved, but AI features weren't switched on", "Set it to active again in a moment to retry.");
     }
     onChanged();
@@ -977,7 +978,7 @@ function SubscriptionTab({
     const end = new Date(start);
     end.setUTCMonth(end.getUTCMonth() + 1);
     setSaving(true);
-    const res = await fetch(`/api/admin/crm/accounts/${accountId}/subscription`, {
+    const res = await sendJson(`/api/admin/crm/accounts/${accountId}/subscription`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1209,7 +1210,7 @@ function NotesTab({
   const submit = async () => {
     if (!body.trim()) return;
     setSaving(true);
-    const res = await fetch(`/api/admin/crm/accounts/${accountId}/notes`, {
+    const res = await sendJson(`/api/admin/crm/accounts/${accountId}/notes`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ body: body.trim(), pinned }),

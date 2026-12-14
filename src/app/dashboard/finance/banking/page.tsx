@@ -220,7 +220,7 @@ export default function BankingPage() {
 
   const ignore = (txnId: string, bankId: string) => runLatched(async () => {
     setBusy(true);
-    const res = await fetch(`/api/finance/bank/transactions/${txnId}`, {
+    const res = await sendJson(`/api/finance/bank/transactions/${txnId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "ignore" }),

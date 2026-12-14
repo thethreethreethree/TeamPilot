@@ -6,6 +6,7 @@ import { Loader2, ShieldCheck, UserCheck } from "lucide-react";
 import { SettingsTabs } from "@/components/care/SettingsTabs";
 import { useToast } from "@/components/ui/toast";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Settings → Agents.
@@ -110,7 +111,7 @@ export default function CareAgentsPage() {
     id: string,
     patch: { maxConcurrent?: number; channels?: string[] }
   ) => {
-    const res = await fetch("/api/care/agent/presence", {
+    const res = await sendJson("/api/care/agent/presence", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ agentId: id, ...patch }),

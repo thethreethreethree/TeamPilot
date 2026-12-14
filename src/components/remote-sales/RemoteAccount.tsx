@@ -9,6 +9,7 @@ import { AccountBrief } from "./DealBrief";
 import { AccountWhitespace } from "./AccountWhitespace";
 import { SubjectNotes } from "./SubjectNotes";
 import { activityWord } from "@/lib/coach/remote/dealActivities";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * One account (revenue Phase 1, 0370; Gong F21.2 panel + F21.3 console): the name (editable), open/won/lost totals, its
@@ -90,8 +91,8 @@ export function RemoteAccount({ id }: { id: string }) {
 
   const rename = async () => {
     setMsg(null);
-    const r = await fetch(`/api/coach/remote/accounts/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim() }) });
-    const j = (await r.json().catch(() => ({}))) as { error?: string };
+    const r = await sendJson(`/api/coach/remote/accounts/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim() }) });
+    const j = r.j as { error?: string };
     if (!r.ok) return setMsg(j.error ?? "Couldn't rename this account.");
     setRenaming(false);
     await load();

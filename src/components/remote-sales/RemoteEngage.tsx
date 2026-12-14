@@ -18,6 +18,7 @@ import { AGENT_TEMPLATES, type AgentTemplate } from "@/lib/coach/remote/engage/a
 import { QUIET_DAYS } from "@/lib/coach/remote/dealRisk";
 import { AGENT_TAG, CALL_OUTCOME_KEYS, callOutcomeWord } from "@/lib/coach/remote/engage/agentSchema";
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Remote Sales → Engage (plan E1, 0377; Gong M24 flows, F26.3 to-dos, M25 outcomes). Today: every step due across your
@@ -489,8 +490,8 @@ function Flows() {
   };
   const share = async (flowId: string, userId: string, shared: boolean) => {
     setShareErr(null);
-    const r = await fetch("/api/coach/remote/engage/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ share: flowId, userId, shared }) });
-    if (!r.ok) setShareErr(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't change who can use that flow.");
+    const r = await sendJson("/api/coach/remote/engage/flows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ share: flowId, userId, shared }) });
+    if (!r.ok) setShareErr((r.j as { error?: string }).error ?? "Couldn't change who can use that flow.");
     void load();
   };
   if (failed) return <p className="text-xs text-secondary">Couldn&apos;t load flows. Refresh to try again.</p>;
@@ -1078,8 +1079,8 @@ function OnDemandAgents({ onAutomate }: { onAutomate?: (a: { id: string; name: s
   }, [load]);
   const post = async (body: Record<string, unknown>) => {
     setMsg(null);
-    const r = await fetch("/api/coach/remote/on-demand-agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const j = (await r.json().catch(() => ({}))) as { error?: string };
+    const r = await sendJson("/api/coach/remote/on-demand-agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = r.j as { error?: string };
     if (!r.ok) return setMsg(j.error ?? "Couldn't save that.");
     // A retire keeps a half-typed new agent (review 2026-11-27); only an add clears the form.
     if ("name" in body) {
@@ -1216,8 +1217,8 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   const whenBody = min !== undefined || repIds.length || onlyStages.length ? { when: { ...(min !== undefined ? { min_amount: min } : {}), ...(repIds.length ? { reps: repIds } : {}), ...(onlyStages.length ? { stages: onlyStages } : {}) } } : {};
   const save = async () => {
     setErr(null);
-    const r = await fetch("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), trigger: { ...(when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? { kind: "field_changed", field: fieldName } : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) }), ...whenBody }, actions, ...(needsApproval ? { needs_approval: true } : {}) }) });
-    const j = (await r.json().catch(() => ({}))) as { error?: string };
+    const r = await sendJson("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), trigger: { ...(when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? { kind: "field_changed", field: fieldName } : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) }), ...whenBody }, actions, ...(needsApproval ? { needs_approval: true } : {}) }) });
+    const j = r.j as { error?: string };
     if (!r.ok) return setErr(j.error ?? "Couldn't save the agent.");
     onSaved();
   };

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Copy, Link2 } from "lucide-react";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Share a call with a customer (RSS Phase 10, 0399; Gong F9.11, F9.12): a link to the whole call or a clip, an expiry,
@@ -42,8 +43,8 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
   }, [load]);
   const post = async (body: Record<string, unknown>) => {
     setMsg(null);
-    const r = await fetch(`/api/coach/remote/${sessionId}/share-links`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const j = (await r.json().catch(() => ({}))) as { error?: string; url?: string; embedCode?: string };
+    const r = await sendJson(`/api/coach/remote/${sessionId}/share-links`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = r.j as { error?: string; url?: string; embedCode?: string };
     if (!r.ok) return setMsg(j.error ?? "Couldn't do that.");
     // Only a new link replaces what's shown (review 2026-11-30: a revoke cleared the embed code, shown once).
     if (j.url) {

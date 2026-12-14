@@ -6,6 +6,7 @@ import TopBar from "@/components/layout/TopBar";
 import { useCompanyName } from "@/lib/hooks/useCompany";
 import { Archive, Building2, Loader2, Plus, RotateCcw } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type Dept = {
   id: string;
@@ -50,14 +51,13 @@ export default function DepartmentsSettingsPage() {
     }
     setCreating(true);
     setError(null);
-    const res = await fetch("/api/departments", {
+    const res = await sendJson("/api/departments", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: newName, description: newDescription }),
     });
     if (!res.ok) {
-      const data = await res.json().catch(() => null);
-      setError(data?.error ?? `Create failed (${res.status})`);
+      setError(res.j.error ?? (res.status ? `Create failed (${res.status})` : "Could not reach the server. Check your connection and try again."));
       setCreating(false);
       return;
     }

@@ -562,7 +562,7 @@ export default function CareWidgetSettingsPage() {
                   <button
                     type="button"
                     onClick={async () => {
-                      const res = await fetch("/api/care/agent/tenant/logo", {
+                      const res = await sendJson("/api/care/agent/tenant/logo", {
                         method: "DELETE",
                       });
                       if (res.ok) {
