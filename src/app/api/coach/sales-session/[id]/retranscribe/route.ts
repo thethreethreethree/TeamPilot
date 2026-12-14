@@ -209,7 +209,15 @@ export async function POST(
 
   // Redacted before anything keeps or returns it (review 2026-11-29): the cache below held the raw diarized text,
   // served back on every repeat — D15 numbers, the company's health-detail setting (0404) and its custom terms (0474), as every stored line.
-  const policy = await redactionForStorage(admin, companyId);
+  // strict: this is a request the user can repeat, so with no custom-term list read yet it refuses rather than return
+  // and cache lines with a term the company listed (the door-pitch worker does the same; review 2026-12-14).
+  let policy;
+  try {
+    policy = await redactionForStorage(admin, companyId, { strict: true });
+  } catch (e) {
+    console.error(`[retranscribe] ${e instanceof Error ? e.message : String(e)} session=${id}`);
+    return NextResponse.json({ error: "Couldn't apply your company's redaction settings. Try again in a minute." }, { status: 503 });
+  }
   segments = segments.map((s) => ({ ...s, text: transcriptTextForStorage(s.text, policy) }));
 
   // 3. Distinct speakers + a sample line each, for the one-tap labeling UI — the

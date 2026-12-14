@@ -22,7 +22,7 @@ export async function healthRedactionOn(db: SupabaseClient, companyId: string): 
  */
 export async function healthRedactionForStorage(db: SupabaseClient, companyId: string | null | undefined): Promise<boolean> {
   if (!companyId) {
-    console.error("[redaction] a transcript line with no company: health details removed to be safe");
+    console.error("[redaction] a transcript line with no company: health details removed to be safe; the company's custom terms are NOT applied");
     return true;
   }
   const hit = cache.get(companyId);

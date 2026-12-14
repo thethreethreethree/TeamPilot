@@ -34,6 +34,7 @@ vi.mock("@/lib/care/voice/elevenlabs", () => ({
 }));
 
 import { createClient } from "@/lib/supabase/server";
+import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSession, getSessionTranscript } from "@/lib/data/salesCoach";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
@@ -67,6 +68,8 @@ const durationUpdates: Array<Record<string, unknown>> = [];
 // The retranscribe CACHE (finding ④): the row a read returns (null = miss) + the writes an upsert records.
 let cacheRow: { result: unknown; audio_asset_url: string } | null = null;
 let cacheReadFails = false;
+// The company's custom redaction terms (0474) read; failing with no list read yet must refuse (strict).
+let termsReadFails = false;
 const cacheWrites: Array<Record<string, unknown>> = [];
 
 beforeEach(() => {
@@ -74,6 +77,7 @@ beforeEach(() => {
   durationUpdates.length = 0;
   cacheRow = null; // default: cache MISS
   cacheReadFails = false;
+  termsReadFails = false;
   cacheWrites.length = 0;
   setManager(false);
   // The admin client serves two tables: coaching_sessions (duration stamp) and coaching_retranscribe_cache
@@ -90,6 +94,14 @@ beforeEach(() => {
         };
       }
       const chain: Record<string, unknown> = {};
+      chain.select = () => chain;
+      chain.order = () => chain;
+      chain.limit = () => chain;
+      chain.maybeSingle = async () => ({ data: null, error: null });
+      if (t === "company_redaction_terms" && termsReadFails) {
+        chain.then = (r: (v: unknown) => unknown) => r({ data: null, error: { message: "terms down" } });
+        return chain;
+      }
       chain.update = (payload: Record<string, unknown>) => {
         durationUpdates.push(payload);
         return chain;
@@ -260,5 +272,20 @@ describe("POST /retranscribe — a failed cache read is not a cache miss (review
     const res = await POST(req(), ctx);
     expect(res.status).toBe(503);
     expect(transcribeWithDiarization).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /retranscribe — redaction terms unreadable (review 2026-12-14)", () => {
+  it("answers 503 and neither returns nor caches the lines when the company's terms can't be read", async () => {
+    setAuth("rep1");
+    setSession({ agentId: "rep1", audioAssetUrl: VALID_POINTER });
+    termsReadFails = true;
+    // A company whose list has never been read in this process: the last-known-list fallback cannot apply.
+    asMock(getCurrentCompanyId).mockResolvedValueOnce("co-never-read");
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await POST(req(), ctx);
+    expect(res.status).toBe(503);
+    expect(cacheWrites).toHaveLength(0);
+    err.mockRestore();
   });
 });

@@ -44,11 +44,15 @@ async function companyOfSession(sb: ReturnType<typeof createServiceRoleClient>, 
   try {
     const { data, error } = await sb.from("coaching_sessions").select("company_id").eq("id", sessionId).maybeSingle();
     const companyId = (data as { company_id?: string } | null)?.company_id;
+    // Logged (review 2026-12-14): with no company the line is stored with health details removed but WITHOUT the
+    // company's custom terms, so a failed read here must be visible.
+    if (error) console.error(`[salesCoach] session company read failed session=${sessionId}: ${error.message}`);
     if (error || !companyId) return null;
     if (sessionCompanyCache.size > 2000) sessionCompanyCache.clear();
     sessionCompanyCache.set(sessionId, companyId);
     return companyId;
-  } catch {
+  } catch (e) {
+    console.error(`[salesCoach] session company read threw session=${sessionId}: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }
