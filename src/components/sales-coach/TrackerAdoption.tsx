@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Loader2 } from "lucide-react";
 
 /**
@@ -45,15 +45,20 @@ export function TrackerAdoption({ trackerId }: { trackerId: string }) {
     await load();
   };
 
+  // The 30/90 toggle stays clickable mid-read; only the newest read may land, or 90 days' rate shows under "30 days".
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setFailed(false);
     setRes(null);
     try {
       const r = await fetch(`/api/coach/remote/trackers/${trackerId}/adoption?days=${days}`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
-      setRes((await r.json()) as Res);
+      const body = (await r.json()) as Res;
+      if (seq !== loadSeq.current) return;
+      setRes(body);
     } catch {
-      setFailed(true);
+      if (seq === loadSeq.current) setFailed(true);
     }
   }, [trackerId, days]);
   useEffect(() => {
