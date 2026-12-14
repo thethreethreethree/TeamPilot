@@ -1,6 +1,10 @@
 import { notFound } from "next/navigation";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { getVendorCompanyId, isVendorAdmin } from "@/lib/crm/vendorAuth";
+import type { Metadata } from "next";
+
+// The browser tab names the page (2026-12-15): every dashboard tab used to read only "ELOSTATE".
+export const metadata: Metadata = { title: "AI cost" };
 
 export const dynamic = "force-dynamic";
 

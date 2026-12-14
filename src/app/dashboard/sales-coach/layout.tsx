@@ -12,6 +12,8 @@ import { ModuleNoAccess } from "@/components/auth/ModuleNoAccess";
 // its own icon, launching straight into the coach. Overrides the app-wide
 // ELOSTATE manifest for these routes.
 export const metadata: Metadata = {
+  // The tab names the page (2026-12-15); sections append themselves through the template.
+  title: { default: "Sales Coach", template: "%s · Sales Coach · ELOSTATE" },
   manifest: "/sales-coach.webmanifest",
   applicationName: "Sales Coach",
   appleWebApp: {
