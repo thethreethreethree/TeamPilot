@@ -47,6 +47,11 @@ const SCAN_LIMIT_ALL = 1000;
 // N=14, 2026-08-14.)
 const ATTEMPT_BACKOFF_DAYS = 14;
 
+// Age floor (review 2026-12-14): a call that ended moments ago is still having its review written by /finalize (up to
+// 300 s). Picking it here ran the full five-engine review a second time — paid twice, and a second set of artifacts.
+// Only calls that ended at least this long ago are eligible; a younger one is picked up by a later run.
+const SETTLE_MINUTES = 30;
+
 export type DissectBackfillResult = {
   missingTotal: number;
   processed: number;
@@ -78,6 +83,8 @@ export async function runDissectBackfill(args: {
     .in("status", ["ended", "reviewed"])
     // Sales calls only (2026-10-09, salesOnly.ts): meetings were selected and re-tried every 14 days.
     .eq("session_kind", "sales")
+    // ended_at is stamped when a call ends (0070); a row without one is old data and stays eligible.
+    .or(`ended_at.is.null,ended_at.lt.${new Date(Date.now() - SETTLE_MINUTES * 60_000).toISOString()}`)
     .order("started_at", { ascending: false })
     .limit(scanLimit);
   if (args.companyId) sq = sq.eq("company_id", args.companyId);
@@ -186,11 +193,18 @@ export async function runDissectBackfill(args: {
   // bounded-diff discipline as the dissect-event query above.
   const batchIds = batch.map((s) => s.id as string);
   const hasAfterPitch = new Set<string>();
+  // A failed read is not "none exist" (review 2026-12-14): reading it as empty regenerated, and paid for, a summary
+  // every session in the batch already had. Unknown → no summary recovery this run; the next run retries.
+  let afterPitchKnown = true;
   if (batchIds.length > 0) {
-    const { data: apRows } = await admin
+    const { data: apRows, error: apErr } = await admin
       .from("after_pitch_summaries")
       .select("session_id")
       .in("session_id", batchIds);
+    if (apErr) {
+      afterPitchKnown = false;
+      console.error(`[dissectBackfill] after-pitch read failed, summaries skipped this run: ${apErr.message}`);
+    }
     for (const r of apRows ?? []) hasAfterPitch.add(String(r.session_id));
   }
 
@@ -202,8 +216,15 @@ export async function runDissectBackfill(args: {
   // are caught per-item (a thin/failed session just isn't counted and reappears in the next batch).
   const outcomes = await Promise.all(
     batch.map(async (s) => {
-      // Service-role transcript read — works with or without a user session.
-      const segments = await getSessionTranscriptAdmin(s.id as string);
+      // Service-role transcript read — works with or without a user session. A failed read counts this one session
+      // as failed (review 2026-12-14); it used to reject the whole batch while the others' AI calls ran on.
+      let segments: Awaited<ReturnType<typeof getSessionTranscriptAdmin>>;
+      try {
+        segments = await getSessionTranscriptAdmin(s.id as string);
+      } catch (e) {
+        console.error(`[dissectBackfill] transcript read failed session=${s.id}: ${e instanceof Error ? e.message : String(e)}`);
+        return false;
+      }
       // Recover the FULL review set, not just the dissect (see header) — same 5-engine generator /finalize
       // runs, each engine self-storing + independently guarded, so a partial failure still lands what it can.
       // dissect.hasSignal is still the "was it reviewed?" signal (drives the generated count + the marker).
@@ -223,7 +244,7 @@ export async function runDissectBackfill(args: {
       // so a never-viewed session has none. Best-effort + self-gating (a thin/one-sided transcript stores
       // nothing). No viewer in a backfill, so attribute the coarse event to the rep. Never blocks the 5
       // artifacts above, which have already landed.
-      if (!hasAfterPitch.has(s.id as string)) {
+      if (afterPitchKnown && !hasAfterPitch.has(s.id as string)) {
         await generateAndStoreAfterPitch({
           companyId: s.company_id as string,
           sessionId: s.id as string,

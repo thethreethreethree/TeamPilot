@@ -19,6 +19,9 @@ const state = vi.hoisted(() => ({
   afterPitch: vi.fn(), // generateAndStoreAfterPitch spy — asserts the de-dup guard skips existing summaries
   sandboxes: [] as Array<{ id: string }>, // 0397: companies flagged is_sandbox
   eventInSizes: [] as number[], // ids per events request (2026-12-10: the URL limit)
+  orFilters: [] as string[], // the sessions read's or() filter (the age floor)
+  afterPitchError: false, // the after-pitch read fails
+  transcriptFails: new Set<string>(), // sessions whose transcript read throws
 }));
 
 vi.mock("@/lib/supabase/admin", () => {
@@ -27,6 +30,10 @@ vi.mock("@/lib/supabase/admin", () => {
   const q = (table: string) => {
     const b: Record<string, unknown> = { _kind: null };
     for (const m of ["select", "order", "limit", "gte", "range"]) b[m] = () => b;
+    b.or = (f: string) => {
+      if (table === "coaching_sessions") state.orFilters.push(f);
+      return b;
+    };
     b.in = (_col: string, v: string[]) => {
       if (table === "events") {
         (b as { _asked?: Set<string> })._asked = new Set(v);
@@ -45,7 +52,10 @@ vi.mock("@/lib/supabase/admin", () => {
       // content-aware split: every session has a transcript segment EXCEPT those marked empty (0-segment capture).
       else if (table === "coaching_transcript_segments_current")
         data = state.sessions.filter((s) => !state.emptySessionIds.has(s.id)).map((s) => ({ session_id: s.id }));
-      else if (table === "after_pitch_summaries") data = state.afterPitchExisting; // drives the de-dup guard
+      else if (table === "after_pitch_summaries") {
+        if (state.afterPitchError) return resolve({ data: null, error: { message: "read failed" } });
+        data = state.afterPitchExisting; // drives the de-dup guard
+      }
       else if ((b as { _kind: string | null })._kind === "coach.dissect_attempted") data = state.attemptEvents;
       else data = state.dissectEvents;
       const asked = (b as { _asked?: Set<string> })._asked;
@@ -56,7 +66,12 @@ vi.mock("@/lib/supabase/admin", () => {
   };
   return { createAdminClient: () => ({ from: (t: string) => q(t) }) };
 });
-vi.mock("@/lib/data/salesCoach", () => ({ getSessionTranscriptAdmin: async () => [] }));
+vi.mock("@/lib/data/salesCoach", () => ({
+  getSessionTranscriptAdmin: async (id: string) => {
+    if (state.transcriptFails.has(id)) throw new Error("transcript read failed");
+    return [];
+  },
+}));
 // The backfill now regenerates the FULL artifact set; mock that generator. It returns the whole artifact
 // bundle — the backfill only reads `.dissect.hasSignal` (still the "was it reviewed?" signal + marker key).
 vi.mock("@/lib/coach/v5/generateSessionArtifacts", () => ({
@@ -88,6 +103,9 @@ beforeEach(() => {
   state.emptySessionIds = new Set();
   state.sandboxes = [];
   state.eventInSizes = [];
+  state.orFilters = [];
+  state.afterPitchError = false;
+  state.transcriptFails = new Set();
   state.dissect.mockReset();
   state.dissect.mockResolvedValue({ hasSignal: true });
   state.afterPitch.mockReset();
@@ -216,5 +234,44 @@ describe("runDissectBackfill — the events reads go 100 calls a request (2026-1
     expect(Math.max(...state.eventInSizes)).toBeLessThanOrEqual(100);
     expect(r).toMatchObject({ missingTotal: 1, processed: 1 });
     expect(state.dissect).toHaveBeenCalledTimes(1);
+  });
+
+  // Review 2026-12-14.
+  it("reads only calls that ended at least 30 minutes ago, or have no end stamp", async () => {
+    state.sessions = [session("s1")];
+    state.dissect.mockResolvedValue({ hasSignal: true });
+    state.afterPitch.mockResolvedValue(undefined);
+    const before = Date.now();
+    await runDissectBackfill({ companyId: null, cap: 6 });
+    expect(state.orFilters).toHaveLength(1);
+    const m = /^ended_at\.is\.null,ended_at\.lt\.(.+)$/.exec(state.orFilters[0] ?? "");
+    expect(m).not.toBeNull();
+    const cutoff = Date.parse(m?.[1] ?? "");
+    expect(before - cutoff).toBeGreaterThanOrEqual(30 * 60_000 - 1000);
+    expect(before - cutoff).toBeLessThan(31 * 60_000);
+  });
+
+  it("a failed after-pitch read recovers no summaries this run instead of duplicating them", async () => {
+    state.sessions = [session("s1"), session("s2")];
+    state.afterPitchError = true;
+    state.dissect.mockResolvedValue({ hasSignal: true });
+    state.afterPitch.mockResolvedValue(undefined);
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await runDissectBackfill({ companyId: null, cap: 6 });
+    expect(state.afterPitch).not.toHaveBeenCalled();
+    expect(r.generated).toBe(2);
+    errSpy.mockRestore();
+  });
+
+  it("one session's failed transcript read counts that session as failed, not the whole batch", async () => {
+    state.sessions = [session("s1"), session("s2")];
+    state.transcriptFails = new Set(["s1"]);
+    state.dissect.mockResolvedValue({ hasSignal: true });
+    state.afterPitch.mockResolvedValue(undefined);
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await runDissectBackfill({ companyId: null, cap: 6 });
+    expect(r.generated).toBe(1);
+    expect(r.thinOrFailed).toBe(1);
+    errSpy.mockRestore();
   });
 });
