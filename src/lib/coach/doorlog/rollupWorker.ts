@@ -95,7 +95,7 @@ async function rollupPeriod(args: {
   }
 
   // Previous summary's headline (for the trend), if one exists.
-  const { data: prev } = await sb
+  const { data: prev, error: prevErr } = await sb
     .from("rep_pattern_summaries")
     .select("headline")
     .eq("rep_id", args.repId)
@@ -103,6 +103,8 @@ async function rollupPeriod(args: {
     .order("generated_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  // The prior headline only shapes the trend line; a failed read writes the summary without it, said in the log.
+  if (prevErr) console.error("[rollupWorker] previous headline read failed; trend written without it:", prevErr.code, prevErr.message);
 
   const rollup = await generateRepPatternRollup({
     companyId: args.companyId,

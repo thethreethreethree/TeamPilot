@@ -1090,6 +1090,22 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14o (2026-12-14) — a row read that never takes its error does not answer 404. `const { data: row } = ...
+// .maybeSingle(); if (!row) return 404` turns a failed read into "not found"; the tasks PATCH told a user their task
+// was gone. 14n catches `if (error || !row)`; this catches the read that drops `error` before the check.
+const DATA_ONLY_THEN_4XX =
+  /const\s*\{\s*data:\s*(\w+)\s*\}\s*=\s*await\s+(?:(?!;)[\s\S]){0,500}?\.(?:maybeSingle|single)\(\);\s*(?:\/\/[^\n]*\n\s*)*if\s*\([^)]*!\s*\1\b[^)]*\)\s*\{?\s*(?:\/\/[^\n]*\n\s*)*return\s+NextResponse\.json\([\s\S]{0,200}?status:\s*40\d/g;
+for (const f of FILES) {
+  if (!/^src\/app\/api\/.*\.ts$/.test(f.path) || f.path.includes("__tests__")) continue;
+  for (const m of f.sql.matchAll(DATA_ONLY_THEN_4XX)) {
+    findings.push({
+      rule: "A row read that drops its error, then answers 4xx when the row is missing",
+      file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length}`,
+      why: "A failed read leaves the row null and the user is told it is gone. Take `error`, log it, answer 500.",
+    });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a

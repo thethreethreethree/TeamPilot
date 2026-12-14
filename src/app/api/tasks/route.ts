@@ -212,11 +212,16 @@ export async function PATCH(req: NextRequest) {
     // Fetch current state to validate the transition. One extra
     // read per PATCH that touches status; minor cost for honest
     // state-machine integrity.
-    const { data: current } = await ctx.supabase
+    const { data: current, error: currentErr } = await ctx.supabase
       .from("tasks")
       .select("status, blocker_reason")
       .eq("id", id)
       .maybeSingle();
+    if (currentErr) {
+      // A failed read is not "Task not found" — the task is there; the read is what failed.
+      console.error("[tasks PATCH] current-state read failed:", currentErr.code, currentErr.message);
+      return NextResponse.json({ error: "Couldn't check this task's status. Try again." }, { status: 500 });
+    }
     if (!current) {
       return NextResponse.json(
         { error: "Task not found." },

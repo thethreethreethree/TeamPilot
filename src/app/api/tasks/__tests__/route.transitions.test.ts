@@ -23,8 +23,9 @@ function fakeSb(opts: {
   currentStatus: string | null;
   blockerReason?: string | null;
   updateError?: unknown;
+  readError?: { code: string; message: string } | null;
 }) {
-  const { currentStatus, blockerReason = null, updateError = null } = opts;
+  const { currentStatus, blockerReason = null, updateError = null, readError = null } = opts;
   return {
     auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
     from: (table: string) => {
@@ -42,9 +43,10 @@ function fakeSb(opts: {
             eq: () => ({
               maybeSingle: async () => ({
                 data:
-                  currentStatus === null
+                  readError || currentStatus === null
                     ? null
                     : { status: currentStatus, blocker_reason: blockerReason },
+                error: readError,
               }),
             }),
           }),
@@ -226,5 +228,28 @@ describe("POST create — schema validation", () => {
       req({ title: "Real task", status: "To Do", priority: "Medium", aiPriorityScore: 50 })
     );
     expect(res.status).toBe(200);
+  });
+});
+
+describe("PATCH task — a failed current-state read (review 2026-12-14)", () => {
+  it("answers 500, not 'Task not found', and writes nothing", async () => {
+    const sb = fakeSb({ currentStatus: "To Do", readError: { code: "57014", message: "statement timeout" } });
+    const update = vi.fn();
+    const from = sb.from;
+    (sb as { from: (t: string) => unknown }).from = (t: string) => {
+      const b = from(t) as Record<string, unknown>;
+      if (t === "tasks") b.update = (...a: unknown[]) => (update(...a), { eq: async () => ({ error: null }) });
+      return b;
+    };
+    mock(sb);
+    const res = await PATCH(req({ id: ID, status: "In Progress" }));
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).not.toMatch(/not found/i);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("a task that really is missing is still 404", async () => {
+    mock(fakeSb({ currentStatus: null }));
+    expect((await PATCH(req({ id: ID, status: "In Progress" }))).status).toBe(404);
   });
 });

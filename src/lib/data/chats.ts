@@ -1325,11 +1325,13 @@ export async function togglePin(args: {
   }
   const supabase = createClient();
   // Probe whether a pin row already exists; toggle accordingly.
-  const { data: existing } = await supabase
+  const { data: existing, error: probeErr } = await supabase
     .from("chat_pins")
     .select("message_id")
     .eq("message_id", args.messageId)
     .maybeSingle();
+  // A failed probe is not "not pinned": guessing would turn an unpin into a second pin.
+  if (probeErr) throw new Error(probeErr.message);
   if (existing) {
     const { error } = await supabase
       .from("chat_pins")

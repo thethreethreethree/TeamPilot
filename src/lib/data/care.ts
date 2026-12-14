@@ -1778,11 +1778,13 @@ export async function recordDurabilityOutcome(args: {
   // 0 rows: the check is either not visible to this caller (RLS — wrong company
   // or nonexistent) or already recorded. Distinguish for an honest message; the
   // follow-up read is RLS-scoped, so a peer-tenant id reads as not_found.
-  const { data: existing } = await sb
+  const { data: existing, error: readErr } = await sb
     .from("support_durability_checks")
     .select("id")
     .eq("id", args.checkId)
     .maybeSingle();
+  // A failed follow-up read is not "not found": the check may be there and already recorded.
+  if (readErr) throw new Error(readErr.message);
   return existing ? "already_recorded" : "not_found";
 }
 
