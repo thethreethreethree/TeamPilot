@@ -857,6 +857,24 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14e (2026-12-14) — a call's write must not discard its result. upload-recording stamped the recording
+// pointer with a bare `await`, so a failed write answered audioSaved while the call pointed at nothing, and the
+// orphan-upload sweep deletes an unreferenced upload after its grace period. A coaching_sessions write must keep its
+// `{ error }` (or its data) and act on it.
+const BARE_CALL_WRITE_RE = /^\s*(?:void )?await [\w$.()]+\s*\n?\s*\.from\("coaching_sessions"\)\s*\n?\s*\.(?:insert|update|upsert|delete)\(/gm;
+for (const f of FILES) {
+  if (!/^src\/.*\.tsx?$/.test(f.path) || f.path.includes("__tests__")) continue;
+  for (const m of f.sql.matchAll(BARE_CALL_WRITE_RE)) {
+    findings.push({
+      rule: "A call write discards its result",
+      file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length}`,
+      why:
+        "a coaching_sessions write is awaited with its result thrown away, so a failure answers success. Keep `{ error }` and\n" +
+        "      fail (or retry) on it.",
+    });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a

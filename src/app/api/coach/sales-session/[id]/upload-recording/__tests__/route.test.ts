@@ -92,11 +92,13 @@ const mockAdmin = () =>
       chain.select = () => chain;
       chain.neq = () => chain;
       chain.limit = () => chain;
-      chain.then = (r: (v: unknown) => unknown) => r({ data: pathTaken.value ? [{ id: "other" }] : null, error: null });
+      chain.then = (r: (v: unknown) => unknown) =>
+        r(pointerFails.value && updatePayloads.length ? { data: null, error: { message: "down" } } : { data: pathTaken.value ? [{ id: "other" }] : null, error: null });
       return chain;
     },
   });
 const pathTaken = { value: false };
+const pointerFails = { value: false };
 
 const ctx = { params: Promise.resolve({ id: "sess1" }) };
 // A multipart request whose formData() yields the given FormData. content-type is non-JSON so the
@@ -122,6 +124,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   updateEqs.length = 0;
   pathTaken.value = false;
+  pointerFails.value = false;
   updatePayloads.length = 0;
   mockAdmin();
   (getCurrentCompanyId as unknown as ReturnType<typeof vi.fn>).mockResolvedValue("co1");
@@ -300,5 +303,13 @@ describe("POST /upload-recording (direct-to-storage finalize, JSON)", () => {
     expect(updatePayloads).toContainEqual({ audio_asset_url: "assets/co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.webm" });
     // But transcription was SKIPPED — persistOnly saves the audio, it does not spend STT.
     expect(transcribeWithDiarization).not.toHaveBeenCalled();
+  });
+  it("a failed pointer write is a 500, never audioSaved — the orphan sweep would delete an unpointed upload (review 2026-12-14)", async () => {
+    setAuth("rep1");
+    pointerFails.value = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await POST(jsonReq({ storagePath: "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.webm", persistOnly: true }), ctx);
+    expect(res.status).toBe(500);
+    expect((await res.json()).audioSaved).toBeUndefined();
   });
 });

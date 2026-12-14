@@ -251,11 +251,17 @@ export async function POST(
     // failure, so the rep can re-transcribe from storage — same ordering as the
     // multipart branch). Service-role write scoped to the company (defense-in-depth).
     const admin = createAdminClient();
-    await admin
+    const { error: pointerErr } = await admin
       .from("coaching_sessions")
       .update({ audio_asset_url: `${ASSETS_BUCKET}/${storagePath}` })
       .eq("id", id)
       .eq("company_id", companyId);
+    // Review 2026-12-14: this write was unchecked, so a failure answered audioSaved while the call pointed at nothing —
+    // and the orphan-upload sweep deletes an unreferenced upload after its grace period. Fail so the client retries.
+    if (pointerErr) {
+      console.error(`[upload-recording] pointer write failed session=${id}: ${pointerErr.message}`);
+      return NextResponse.json({ error: "Couldn't save the recording right now — please try again in a moment." }, { status: 500 });
+    }
 
     // persistOnly: the audio is now safely in storage + pointed to by the session. Done — no transcription
     // (the live path already tried live STT; recovery re-transcribes on demand). This is the "never lose the
@@ -365,11 +371,17 @@ export async function POST(
   // targets exactly the right row — but pinning company_id keeps this write tenant-safe on
   // its own, matching the sibling save-recording route, so a future change to how getSession
   // scopes access can't turn this into a cross-tenant write.
-  await admin
+  const { error: pointerErr } = await admin
     .from("coaching_sessions")
     .update({ audio_asset_url: `${ASSETS_BUCKET}/${storagePath}` })
     .eq("id", id)
     .eq("company_id", companyId);
+  // Review 2026-12-14: unchecked, a failure went on to transcribe a call that points at no audio, and the orphan-upload
+  // sweep later deletes the unreferenced file. Fail so the client retries.
+  if (pointerErr) {
+    console.error(`[upload-recording] pointer write failed session=${id}: ${pointerErr.message}`);
+    return NextResponse.json({ error: "Couldn't save the recording right now — please try again in a moment." }, { status: 500 });
+  }
 
   // 2. Batch diarization, the real length, and the words saved as `unknown` (transcribeUpload.ts).
   // Pre-Zoom review 2026-12-01: the audio is saved; transcribe only if the call has no rep lines yet (the one rule

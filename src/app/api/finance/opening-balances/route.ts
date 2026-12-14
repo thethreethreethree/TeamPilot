@@ -100,8 +100,11 @@ export async function POST(req: NextRequest) {
     if (le) {
       // The batch exists but its lines do not. Leaving a half-staged batch behind would show the user an
       // empty trial balance that looks like a completed import of nothing.
-      await sb.from("fin_opening_batches").delete().eq("id", batch.id);
-      return NextResponse.json({ error: le.message }, { status: 400 });
+      const { error: cleanupErr } = await sb.from("fin_opening_batches").delete().eq("id", batch.id);
+      // Review 2026-12-14: the cleanup was unchecked (a half-staged batch could stay silently) and the line error's raw
+      // text reached the person; finDbError classifies it like every other finance route.
+      if (cleanupErr) console.error(`[finance opening-balances] half-staged batch ${batch.id} not removed: ${cleanupErr.message}`);
+      return finDbError(le, 400, "opening-balances lines");
     }
     return NextResponse.json({ batchId: batch.id });
   }
