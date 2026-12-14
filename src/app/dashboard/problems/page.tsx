@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { sendJson } from "@/lib/http/fetchJson";
 
 const STATUS_BADGE: Record<string, string> = {
   draft: "bg-surface-raised text-secondary border border-strong",
@@ -207,7 +208,7 @@ function ProblemRow({
     }
     setBusy(true);
     setError("");
-    const res = await fetch("/api/problems", {
+    const res = await sendJson("/api/problems", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -217,8 +218,7 @@ function ProblemRow({
       }),
     });
     if (!res.ok) {
-      const data = await res.json();
-      setError(data.error ?? "Could not dismiss.");
+      setError(res.j.error ?? "Could not dismiss.");
     } else {
       setDismissalOpen(false);
       setDismissalReason("");

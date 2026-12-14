@@ -14,6 +14,7 @@ import { nearMatches } from "@/lib/coach/remote/revenue/accountMatch";
 import { lastContactAt } from "@/lib/coach/remote/dealRisk";
 import { AskAccounts } from "./AskAccounts";
 import { AccountCoverage } from "./AccountCoverage";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Remote Sales → Accounts (revenue Phase 1, 0370; Gong F21.1 account boards). Every account the caller can see: their
@@ -82,8 +83,8 @@ export function RemoteAccounts() {
   }, [loadViews]);
   const saveView = async (body: Record<string, unknown>) => {
     setViewMsg(null);
-    const r = await fetch("/api/coach/remote/account-views", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (!r.ok) return setViewMsg(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't save that tab.");
+    const r = await sendJson("/api/coach/remote/account-views", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) return setViewMsg(r.j.error ?? "Couldn't save that tab.");
     setViewName("");
     await loadViews();
   };

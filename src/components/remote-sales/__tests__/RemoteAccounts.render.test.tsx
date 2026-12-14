@@ -177,3 +177,17 @@ describe("RemoteAccounts — segments (C-ACCT-02)", () => {
     expect(shown()).toEqual(["Gone Co"]);
   });
 });
+
+describe("RemoteAccounts — saving a tab when the connection drops (2026-12-15)", () => {
+  it("says the server could not be reached instead of doing nothing", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ accounts: [row("1", "Acme")], capped: false, views: [] }));
+    }));
+    render(<RemoteAccounts />);
+    await screen.findByText("Acme");
+    fireEvent.change(screen.getByLabelText("Tab name"), { target: { value: "Hot" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save tab" }));
+    expect(await screen.findByText(/Could not reach the server/)).toBeTruthy();
+  });
+});

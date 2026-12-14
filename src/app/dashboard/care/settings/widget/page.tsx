@@ -6,6 +6,7 @@ import { useToast } from "@/components/ui/toast";
 import { SettingsTabs } from "@/components/care/SettingsTabs";
 import { CURATED_VOICES } from "@/lib/care/voice/curated-client";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { sendJson } from "@/lib/http/fetchJson";
 
 // Normalize an origin entry the way Origin headers actually appear:
 //   "  https://Foo.com/  " → "https://foo.com"
@@ -594,12 +595,13 @@ export default function CareWidgetSettingsPage() {
                   if (!f) return;
                   const fd = new FormData();
                   fd.append("file", f);
-                  const res = await fetch("/api/care/agent/tenant/logo", {
+                  // sendJson never throws: a dropped upload ends in "Upload failed", not a silent no-op.
+                  const res = await sendJson("/api/care/agent/tenant/logo", {
                     method: "POST",
                     body: fd,
                   });
-                  if (res.ok) {
-                    const data = await res.json();
+                  if (res.ok && typeof res.j.logoUrl === "string") {
+                    const data = res.j as { logoUrl: string };
                     // Per audit M1 (2026-06-24): update ONLY the
                     // logo field, spreading each state's OWN previous
                     // value. The old code spread `draft` into both,
@@ -616,8 +618,7 @@ export default function CareWidgetSettingsPage() {
                     );
                     toast.success("Uploaded", "Logo saved.");
                   } else {
-                    const data = await res.json().catch(() => null);
-                    toast.error("Upload failed", data?.error ?? "Try again.");
+                    toast.error("Upload failed", res.j.error ?? "Try again.");
                   }
                   // Reset the file input so the same file can be re-selected
                   e.target.value = "";
