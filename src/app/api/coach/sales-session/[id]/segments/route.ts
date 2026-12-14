@@ -1,3 +1,4 @@
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -24,12 +25,18 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   const sb = callerScopedDb(req) ?? (await createClient());
   const { data: auth } = await sb.auth.getUser();
   if (!auth?.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  const { data, error } = await sb
-    .from("coaching_transcript_segments_current")
-    // source + speaker_cluster (2026-10-08): the "whose voice?" card needs who answered and which voice is which.
-    .select("speaker, text, seq, spoken_at, source, speaker_cluster")
-    .eq("session_id", id)
-    .order("seq", { ascending: true });
+  // Paged by seq then id (review 2026-12-14): one read stopped at 1000 lines, so a long call was shown cut short.
+  const { data, error } = await fetchAllPagedResult<Record<string, unknown>>(
+    (from, to) =>
+      sb
+        .from("coaching_transcript_segments_current")
+        .select("speaker, text, seq, spoken_at, source, speaker_cluster, id")
+        .eq("session_id", id)
+        .order("seq", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "sales-session segments" },
+  );
   if (error) {
     console.error("[sales-session/segments GET] read failed:", error.message); // CWE-209: log detail, return generic
     return NextResponse.json({ error: "Couldn't load the transcript." }, { status: 500 });

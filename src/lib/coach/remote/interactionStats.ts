@@ -1,3 +1,4 @@
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -35,11 +36,18 @@ export async function loadSessionTiming(db: SupabaseClient, sessionId: string): 
   if (sErr) throw new Error(`[interactionStats] session read failed session=${sessionId}: ${sErr.message}`);
   if (!s || !isRemoteContext(s.context) || !isSalesCall((s.session_kind as string | null) ?? "sales")) return null;
 
-  const { data: rows, error } = await db
-    .from("coaching_transcript_segments_current")
-    .select("*")
-    .eq("session_id", sessionId)
-    .order("seq", { ascending: true });
+  // Paged by seq then id (review 2026-12-14): one read stopped at 1000 lines, so a long call's talk stats were cut short.
+  const { data: rows, error } = await fetchAllPagedResult<Record<string, unknown>>(
+    (from, to) =>
+      db
+        .from("coaching_transcript_segments_current")
+        .select("*")
+        .eq("session_id", sessionId)
+        .order("seq", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "interaction stats transcript" },
+  );
   if (error) throw new Error(`[interactionStats] transcript read failed session=${sessionId}: ${error.message}`);
   const list = (rows ?? []) as Array<{ speaker: string; text: string; spoken_at?: string | null; ended_at?: string | null; version?: number }>;
   const t = timedSegments(list, audioBaseIso((s.started_at as string | null) ?? null, (s.audio_started_at as string | null) ?? null), (s.audio_duration_seconds as number | null) ?? null);

@@ -17,6 +17,8 @@ function client(getResult: () => unknown) {
   const q: Record<string, unknown> = {};
   for (const m of ["select", "eq", "is", "in", "order", "limit", "maybeSingle"]) q[m] = () => q;
   (q as { then: unknown }).then = (resolve: (v: unknown) => void) => resolve(getResult());
+  // Paged reads (2026-12-14): page 0 is the configured result, later pages are empty.
+  q.range = (f: number) => (f > 0 ? Promise.resolve({ data: [], error: null }) : q);
   return { from: () => q };
 }
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => client(() => SERVER)) }));

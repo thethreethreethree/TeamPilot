@@ -1,4 +1,4 @@
-import { fetchAllPagedIn } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import type { SalesContext } from "@/lib/coach/sessionContext";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -634,11 +634,19 @@ export async function getSessionTranscript(
   client?: SupabaseClient
 ): Promise<TranscriptSegment[]> {
   const sb = client ?? (await createServerClient());
-  const { data, error } = await sb
-    .from("coaching_transcript_segments_current")
-    .select("*")
-    .eq("session_id", sessionId)
-    .order("seq", { ascending: true });
+  // Paged by seq then id (review 2026-12-14): one read stopped at 1000 lines, so a long call was reviewed, scored,
+  // downloaded and shown from its first 1000 lines only.
+  const { data, error } = await fetchAllPagedResult<Record<string, unknown>>(
+    (from, to) =>
+      sb
+        .from("coaching_transcript_segments_current")
+        .select("*")
+        .eq("session_id", sessionId)
+        .order("seq", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "session transcript" },
+  );
   // Throw on a transient read error — an EMPTY transcript on error is error-as-no-data (INV22 / §3.4), and it's
   // acute here: review/dissect/summarize routes would generate a coaching review from NOTHING and persist it.
   if (error) throw new Error(`Failed to load the session transcript: ${error.message}`);
@@ -653,11 +661,19 @@ export async function getSessionTranscriptAdmin(
   sessionId: string
 ): Promise<TranscriptSegment[]> {
   const sb = createServiceRoleClient();
-  const { data, error } = await sb
-    .from("coaching_transcript_segments_current")
-    .select("*")
-    .eq("session_id", sessionId)
-    .order("seq", { ascending: true });
+  // Paged by seq then id (review 2026-12-14): one read stopped at 1000 lines, so a long call was reviewed, scored,
+  // downloaded and shown from its first 1000 lines only.
+  const { data, error } = await fetchAllPagedResult<Record<string, unknown>>(
+    (from, to) =>
+      sb
+        .from("coaching_transcript_segments_current")
+        .select("*")
+        .eq("session_id", sessionId)
+        .order("seq", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "session transcript" },
+  );
   // Same as the RLS variant: throw on error so the skills/backfill caller doesn't compute over an empty
   // transcript and persist a false result (error-as-no-data, INV22 / §3.4).
   if (error) throw new Error(`Failed to load the session transcript: ${error.message}`);

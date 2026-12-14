@@ -73,7 +73,7 @@ describe("GET /api/coach/sales-session/[id]/segments — RLS-gated transcript re
   const setGet = (userId: string | null, rows: unknown[]) =>
     asMock(createClient).mockResolvedValue({
       auth: { getUser: async () => ({ data: { user: userId ? { id: userId } : null } }) },
-      from: () => ({ select: () => ({ eq: () => ({ order: async () => ({ data: rows, error: null }) }) }) }),
+      from: () => ({ select: () => ({ eq: () => ({ order: () => ({ order: () => ({ range: async (f: number) => ({ data: f > 0 ? [] : rows, error: null }) }) }) }) }) }), // paged (2026-12-14)
     });
   const getReq = () => ({}) as unknown as Parameters<typeof GET>[0];
 

@@ -1,3 +1,4 @@
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import "server-only";
 import { hiddenCallsForCompany } from "@/lib/coach/remote/hidePhrases";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -153,11 +154,18 @@ export async function getMonitoredSession(
   }
 
   const [{ data: segs, error: segsErr }, { data: profs }] = await Promise.all([
-    sb
-      .from("coaching_transcript_segments_current")
-      .select("speaker, text, seq")
-      .eq("session_id", sessionId)
-      .order("seq", { ascending: true }),
+    // Paged by seq then id (review 2026-12-14): a long call was served to the vendor monitor cut at 1000 lines.
+    fetchAllPagedResult<{ speaker: string; text: string; seq: number }>(
+      (from, to) =>
+        sb
+          .from("coaching_transcript_segments_current")
+          .select("speaker, text, seq, id")
+          .eq("session_id", sessionId)
+          .order("seq", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "vendor monitoring transcript" },
+    ),
     sb.from("profiles").select("id, full_name").eq("id", session.agent_id as string),
   ]);
   // A failed transcript read served the call with no transcript (review 2026-12-14). The name stays best-effort.

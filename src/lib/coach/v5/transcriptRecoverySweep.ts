@@ -1,3 +1,4 @@
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { recoverSessionTranscript, stateOf, isRecoverable } from "./transcriptRecovery";
 import { interleaveByCompany } from "./sweepFairness";
@@ -167,10 +168,17 @@ export async function runTranscriptRecoverySweep(args: {
     // hold a healthy two-sided transcript; reading their segments costs one query, where
     // entering the recovery would claim the marker and burn the one attempt this session
     // will ever get on a call that needed nothing.
-    const { data: segs, error: segErr } = await admin
-      .from("coaching_transcript_segments_current")
-      .select("speaker")
-      .eq("session_id", row.id);
+    // Paged (review 2026-12-14): judged on the whole transcript, not its first 1000 lines.
+    const { data: segs, error: segErr } = await fetchAllPagedResult<{ speaker: string }>(
+      (from, to) =>
+        admin
+          .from("coaching_transcript_segments_current")
+          .select("speaker, id")
+          .eq("session_id", row.id)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "recovery sweep transcript" },
+    );
     if (segErr) {
       out.failed += 1;
       continue;

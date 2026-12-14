@@ -9,6 +9,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq", "order"]) q[m] = () => q;
       q.then = (res: (v: unknown) => unknown) => res({ data: st.segs, error: null });
+      q.range = (f: number) => Promise.resolve({ data: f > 0 ? [] : st.segs, error: null }); // paged read (2026-12-14)
       return q;
     },
   }),

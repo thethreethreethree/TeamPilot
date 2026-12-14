@@ -1,3 +1,4 @@
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
@@ -40,11 +41,18 @@ export async function POST(req: NextRequest) {
   }
   if (session.status === "active") return NextResponse.json({ error: "This call is still live." }, { status: 409 });
 
-  const { data: segs, error } = await db
-    .from("coaching_transcript_segments_current")
-    .select("speaker, text, seq")
-    .eq("session_id", session.id)
-    .order("seq", { ascending: true });
+  // Paged by seq then id (review 2026-12-14): one read stopped at 1000 lines, so a long call was shown cut short.
+  const { data: segs, error } = await fetchAllPagedResult<Record<string, unknown>>(
+    (from, to) =>
+      db
+        .from("coaching_transcript_segments_current")
+        .select("speaker, text, seq, id")
+        .eq("session_id", session.id)
+        .order("seq", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "scenario draft transcript" },
+  );
   if (error) {
     console.error(`[scenario-draft] transcript read failed session=${session.id}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't read the call's transcript." }, { status: 500 });

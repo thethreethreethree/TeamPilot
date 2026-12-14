@@ -16,6 +16,7 @@ function chain(data: unknown) {
   for (const m of ["select", "eq", "order", "limit", "in"]) c[m] = () => c;
   c.maybeSingle = async () => ({ data });
   c.then = (resolve: (v: { data: unknown }) => void) => resolve({ data });
+  c.range = (f: number) => Promise.resolve({ data: f > 0 ? [] : data, error: null }); // paged reads (2026-12-14)
   return c;
 }
 

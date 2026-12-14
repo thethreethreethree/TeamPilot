@@ -969,6 +969,30 @@ for (const f of FILES) {
   }
 }
 
+// INVARIANT 14i (2026-12-14) — a transcript read is paged. One PostgREST read stops at 1000 rows, so an unpaged read of
+// coaching_transcript_segments_current hands a long call over cut short: calibration served it for blind scoring, the
+// transcript view and download showed it, reviews were written from it. Every read of the view in a statement must
+// carry .range( (fetchAllPaged*), a .limit(, a single-row read, or be a head count.
+const TRANSCRIPT_UNPAGED_ALLOWLIST = new Map([
+  ["src/app/api/coach/remote/[id]/objections/route.ts", "reads only the lines named by the call's objection rows (.in seq), a handful per call"],
+  ["src/app/api/coach/remote/themes/route.ts", "reads only the quoted lines per call (.in seq), bounded by the theme quotes"],
+  ["src/lib/coach/remote/search.ts", "the word search is capped with .limit(READ_CAP) on the next statement and says when the cap is hit"],
+]);
+const TRANSCRIPT_FROM_RE = /\.from\("coaching_transcript_segments_current"\)/g;
+for (const f of FILES) {
+  if (!/^src\/.*\.tsx?$/.test(f.path) || f.path.includes("__tests__") || TRANSCRIPT_UNPAGED_ALLOWLIST.has(f.path)) continue;
+  for (const m of f.sql.matchAll(TRANSCRIPT_FROM_RE)) {
+    const end = f.sql.indexOf(";", m.index);
+    const stmt = f.sql.slice(m.index, end === -1 ? undefined : end);
+    if (/\.range\(|\.limit\(|\.maybeSingle\(|\.single\(|head:\s*true/.test(stmt)) continue;
+    findings.push({
+      rule: "An unpaged transcript read",
+      file: `${f.path}:${f.sql.slice(0, m.index).split("\n").length}`,
+      why: "A read stops at 1000 rows, so a long call is shown, scored or reviewed cut short. Page it (fetchAllPaged*, order by seq then id) or bound it with .limit.",
+    });
+  }
+}
+
 // ═══ INVARIANT 15 — every coaching_sessions write pins company_id (tenant-scoped) ════════════════
 //
 // LEARNED: 2026-07-31. The upload-recording route stamped coaching_sessions.audio_asset_url with a
