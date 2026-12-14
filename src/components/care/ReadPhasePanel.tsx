@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { useToast } from "@/components/ui/toast";
 import {
@@ -66,6 +66,9 @@ export function ReadPhasePanel({
   const [collapsed, setCollapsed] = useState(false);
   const [marking, setMarking] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // The conversation this panel is showing NOW. The inbox keeps one panel mounted and swaps the id, so an answer
+  // for the previous conversation could land after the switch and be shown on the new one (review 2026-12-15).
+  const showing = useRef(conversationId);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -74,8 +77,10 @@ export function ReadPhasePanel({
       const res = await fetch(
         `/api/care/agent/conversations/${conversationId}/read`
       );
+      if (showing.current !== conversationId) return;
       if (res.ok) {
         const d = (await res.json()) as ReadData;
+        if (showing.current !== conversationId) return;
         setData(d);
         // Auto-collapse if the agent has already completed the read.
         if (d.readingCompleteAt) setCollapsed(true);
@@ -87,19 +92,25 @@ export function ReadPhasePanel({
         );
       }
     } catch (e) {
+      if (showing.current !== conversationId) return;
       setLoadError(
         e instanceof Error
           ? `Could not load Read Phase context — ${e.message}`
           : "Could not load Read Phase context (network error)."
       );
     } finally {
-      setLoading(false);
+      if (showing.current === conversationId) setLoading(false);
     }
   }, [conversationId]);
 
   useEffect(() => {
+    // A new conversation starts unread and expanded. Without this, opening one the agent had already read collapsed
+    // the panel, and it stayed collapsed for the next, unread conversation, hiding the context it exists to show.
+    showing.current = conversationId;
+    setData(null);
+    setCollapsed(false);
     void load();
-  }, [load]);
+  }, [conversationId, load]);
 
   const markComplete = async () => {
     setMarking(true);
