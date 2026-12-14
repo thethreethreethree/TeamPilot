@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { BarChart3, Play, Trash2, Download } from "lucide-react";
 import { toCsv } from "@/lib/export/toCsv";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Custom reports.
@@ -93,8 +94,9 @@ export default function ReportsPage() {
   async function run(r: Report) {
     setActive(r);
     setRows(null);
-    const res = await fetch(`/api/finance/reports?run=${r.id}`);
-    const j = await res.json();
+    // sendJson: a dropped connection or an HTML error page ends in the toast below, not a run that never finishes.
+    const res = await sendJson(`/api/finance/reports?run=${r.id}`);
+    const j = res.j;
     if (!res.ok) {
       setRows([]);
       return toast.error(j.error ?? "Could not run the report.");
@@ -104,7 +106,7 @@ export default function ReportsPage() {
 
   async function save() {
     if (!name.trim()) return toast.error("Give the report a name so you can find it again.");
-    const res = await fetch("/api/finance/reports", {
+    const res = await sendJson("/api/finance/reports", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -116,7 +118,7 @@ export default function ReportsPage() {
         accountType: accountType || undefined,
       }),
     });
-    const j = await res.json();
+    const j = res.j;
     if (!res.ok) return toast.error(j.error ?? "Could not save the report.");
     setName("");
     toast.success("Report saved", "It stays up to date — the period is worked out each time you open it.");
@@ -124,12 +126,12 @@ export default function ReportsPage() {
   }
 
   async function remove(id: string) {
-    const res = await fetch("/api/finance/reports", {
+    const res = await sendJson("/api/finance/reports", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "delete", id }),
     });
-    const j = await res.json();
+    const j = res.j;
     if (!res.ok) return toast.error(j.error ?? "Could not delete the report.");
     if (active?.id === id) {
       setActive(null);

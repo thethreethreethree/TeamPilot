@@ -12,6 +12,7 @@ import { parseTrialBalance, tbImbalance } from "@/lib/finance/trialBalance";
 import { useToast } from "@/components/ui/toast";
 import { Upload, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Opening balances — bringing the old books in.
@@ -105,7 +106,7 @@ export default function OpeningBalancesPage() {
     }
     setBusy(true);
     try {
-      const res = await fetch("/api/finance/opening-balances", {
+      const res = await sendJson("/api/finance/opening-balances", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -115,7 +116,7 @@ export default function OpeningBalancesPage() {
           lines: parsed.lines.map((l) => ({ accountId: l.accountId, debit: l.debit, credit: l.credit })),
         }),
       });
-      const j = await res.json();
+      const j = res.j;
       if (!res.ok) return toast.error(j.error ?? "Could not stage the import.");
       setRaw("");
       toast.success("Trial balance staged", "Review it below, then post it to the ledger.");
@@ -129,12 +130,12 @@ export default function OpeningBalancesPage() {
     if (!openPeriod) return toast.error("No open period", "Opening balances need an open period to post into — open or create one in Finance → Periods first.");
     setBusy(true);
     try {
-      const res = await fetch("/api/finance/opening-balances", {
+      const res = await sendJson("/api/finance/opening-balances", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "post", batchId: id, periodId: openPeriod.id }),
       });
-      const j = await res.json();
+      const j = res.j;
       if (!res.ok) return toast.error(j.error ?? "Could not post opening balances.");
       toast.success("Opening balances posted", "Your books now start where the old ones ended.");
       load();

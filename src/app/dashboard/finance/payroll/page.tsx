@@ -12,6 +12,7 @@ import { formatMoney, parseMoneyInput } from "@/lib/finance/format";
 import { findOpenPeriodContaining } from "@/lib/finance/periodSelection";
 import { useToast } from "@/components/ui/toast";
 import { Users, Plus } from "lucide-react";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Payroll (0167) — record what your provider computed, post it to the ledger.
@@ -105,7 +106,7 @@ export default function PayrollPage() {
         "Gross must equal net pay + withholdings. A mismatch usually means a column was misread — we won't guess which one.",
       );
     }
-    const res = await fetch("/api/finance/payroll", {
+    const res = await sendJson("/api/finance/payroll", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -119,7 +120,7 @@ export default function PayrollPage() {
         employerTax: Number.isFinite(parseMoneyInput(etax)) ? parseMoneyInput(etax) : 0,
       }),
     });
-    const j = await res.json();
+    const j = res.j;
     if (!res.ok) return toast.error(j.error ?? "Could not record the run.");
     setGross("");
     setNet("");
@@ -133,12 +134,12 @@ export default function PayrollPage() {
     if (!openPeriod) return toast.error("No open period for this pay date", "Payroll posts to the ledger dated on the pay date, so that date must fall in an open period. Open or create the matching period in Finance → Periods (or adjust the pay date), then try again.");
     setBusy(id);
     try {
-      const res = await fetch("/api/finance/payroll", {
+      const res = await sendJson("/api/finance/payroll", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "post", runId: id, periodId: openPeriod.id }),
       });
-      const j = await res.json();
+      const j = res.j;
       // The database's message names the three figures if they don't reconcile — exactly what an
       // accountant needs. Don't replace it with something generic.
       if (!res.ok) return toast.error(j.error ?? "Could not post payroll.");

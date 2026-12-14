@@ -10,6 +10,7 @@ import { Plus, Lock } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type TaxCode = { id: string; code: string; name: string; jurisdiction: string | null; rate_pct: number; kind: string; direction: string; is_active: boolean };
 type TaxReport = { rows: { jurisdiction: string; output_tax: number; input_tax: number; net_tax: number }[]; total_output: number; total_input: number; total_net: number };
@@ -77,11 +78,11 @@ export default function TaxPage() {
   const createCode = async () => {
     if (!cCode || !cName || !cRate) { toast.error("Fill code, name, and rate"); return; }
     setBusy(true);
-    const res = await fetch("/api/finance/tax-codes", {
+    const res = await sendJson("/api/finance/tax-codes", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code: cCode, name: cName, jurisdiction: cJur || undefined, ratePct: Number(cRate), direction: cDir }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) { setCCode(""); setCName(""); setCJur(""); setCRate(""); toast.success("Tax code created"); void load(); }
     else toast.error("Couldn't create tax code", j?.error ?? "");
@@ -91,11 +92,11 @@ export default function TaxPage() {
   const doClose = async (action: "close" | "reopen") => {
     if (!confirm(action === "close" ? `Close fiscal year ${closeYear}? This posts closing entries to Retained Earnings and locks the year.` : `Reopen ${closeYear}? This reverses the closing entry and unlocks the year.`)) return;
     setBusy(true);
-    const res = await fetch("/api/finance/close-year", {
+    const res = await sendJson("/api/finance/close-year", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fiscalYear: Number(closeYear), action }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) toast.success(action === "close" ? `Year ${closeYear} closed` : `Year ${closeYear} reopened`, "Retained Earnings updated; periods locked/unlocked.");
     else toast.error(`Couldn't ${action} the year`, j?.error ?? "");

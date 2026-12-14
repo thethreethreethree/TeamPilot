@@ -10,6 +10,7 @@ import { Plus, CheckCircle2 } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type Customer = { id: string; name: string };
 type Invoice = { id: string; invoice_number: string; customer_id: string; status: string };
@@ -76,7 +77,7 @@ export default function CreditNotesPage() {
       return;
     }
     setBusy(true);
-    const res = await fetch("/api/finance/ar/credit-notes", {
+    const res = await sendJson("/api/finance/ar/credit-notes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -88,7 +89,7 @@ export default function CreditNotesPage() {
         lines: [{ amount: parseMoneyInput(cAmount), description: cReason || undefined }],
       }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       setCNum("");
@@ -101,8 +102,8 @@ export default function CreditNotesPage() {
 
   const issue = async (id: string) => {
     setBusy(true);
-    const res = await fetch(`/api/finance/ar/credit-notes/${id}/issue`, { method: "POST" });
-    const j = await res.json();
+    const res = await sendJson(`/api/finance/ar/credit-notes/${id}/issue`, { method: "POST" });
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       toast.success("Credit note issued & posted", "Dr Sales Returns / Cr Accounts Receivable");

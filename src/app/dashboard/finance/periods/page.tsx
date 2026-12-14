@@ -6,6 +6,7 @@ import FinanceNav from "@/components/finance/FinanceNav";
 import { useToast } from "@/components/ui/toast";
 import { Plus, Lock, LockOpen, CheckCircle2 } from "lucide-react";
 import { getJson } from "@/lib/finance/getJson";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type Period = { id: string; name: string; start_date: string; end_date: string; status: string };
 
@@ -39,12 +40,12 @@ export default function PeriodsPage() {
       return;
     }
     setBusy(true);
-    const res = await fetch("/api/finance/periods", {
+    const res = await sendJson("/api/finance/periods", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, startDate: start, endDate: end }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       setName("");
@@ -57,12 +58,12 @@ export default function PeriodsPage() {
 
   const act = async (id: string, action: "close" | "reopen" | "lock") => {
     setBusy(true);
-    const res = await fetch(`/api/finance/periods/${id}`, {
+    const res = await sendJson(`/api/finance/periods/${id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       toast.success(`Period ${action}d`);

@@ -8,6 +8,7 @@ import { formatMoney } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { HardHat, AlertTriangle, Download } from "lucide-react";
 import { toCsv } from "@/lib/export/toCsv";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Contractors / 1099.
@@ -70,12 +71,12 @@ export default function ContractorsPage() {
   }, [load]);
 
   async function mark(vendorId: string, is1099: boolean) {
-    const res = await fetch("/api/finance/contractors", {
+    const res = await sendJson("/api/finance/contractors", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ vendorId, is1099 }),
     });
-    const j = await res.json();
+    const j = res.j;
     if (!res.ok) return toast.error(j.error ?? "Could not update the vendor.");
     toast.success(is1099 ? "Marked as a 1099 contractor" : "No longer 1099-reportable");
     load(year);

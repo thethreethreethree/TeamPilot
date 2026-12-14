@@ -11,6 +11,7 @@ import { formatMoney, parseMoneyInput } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { ShieldCheck, Plus, Gauge, Ban, UserCheck, Split } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Finance controls — the ceilings the company sets on its own spending.
@@ -149,7 +150,7 @@ export default function FinanceControlsPage() {
       // control while enforcing nothing — a false comfort, which is worse than no policy at all.
       return toast.error("State at least one rule: disallowed, a cap, or a receipt threshold.");
     }
-    const res = await fetch("/api/finance/expense-policies", {
+    const res = await sendJson("/api/finance/expense-policies", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -160,7 +161,7 @@ export default function FinanceControlsPage() {
         effectiveFrom: today(),
       }),
     });
-    const j = await res.json();
+    const j = res.j;
     if (!res.ok) return toast.error(j.error ?? "Could not save the policy.");
     setPCategory("");
     setPMax("");
@@ -174,7 +175,7 @@ export default function FinanceControlsPage() {
     const raw = kind === "mileage" ? mRate : dRate;
     const val = parseMoneyInput(raw);
     if (!Number.isFinite(val)) return toast.error("Enter a rate.");
-    const res = await fetch("/api/finance/rates", {
+    const res = await sendJson("/api/finance/rates", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
@@ -183,7 +184,7 @@ export default function FinanceControlsPage() {
           : { kind: "per_diem", effectiveFrom: today(), dailyRate: val, jurisdiction: dJurisdiction.trim() || "default" },
       ),
     });
-    const j = await res.json();
+    const j = res.j;
     if (!res.ok) return toast.error(j.error ?? "Could not save the rate.");
     setMRate("");
     setDRate("");
@@ -202,7 +203,7 @@ export default function FinanceControlsPage() {
     if (!gTo) return toast.error("Choose who covers for you.");
     if (!gUntil) return toast.error("A delegation needs an end date", "Authority that never lapses isn't cover — it's a second set of keys.");
     if (gUntil < gFrom) return toast.error("The end date can't be before the start date.");
-    const res = await fetch("/api/finance/delegations", {
+    const res = await sendJson("/api/finance/delegations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -213,7 +214,7 @@ export default function FinanceControlsPage() {
         reason: gReason.trim() || undefined,
       }),
     });
-    const j = await res.json();
+    const j = res.j;
     // The database's refusal is the honest one ("you cannot delegate authority you do not have"). Show it.
     if (!res.ok) return toast.error(j.error ?? "Could not delegate.");
     setGTo("");
@@ -224,12 +225,12 @@ export default function FinanceControlsPage() {
   }
 
   async function revoke(id: string) {
-    const res = await fetch("/api/finance/delegations", {
+    const res = await sendJson("/api/finance/delegations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "revoke", id }),
     });
-    const j = await res.json();
+    const j = res.j;
     if (!res.ok) return toast.error(j.error ?? "Could not revoke.");
     toast.success("Revoked", "Their borrowed authority ended immediately.");
     load();
@@ -512,12 +513,12 @@ export default function FinanceControlsPage() {
                       <select aria-label="Cost type"
                         value={a.cost_type}
                         onChange={async (e) => {
-                          const res = await fetch("/api/finance/accounts", {
+                          const res = await sendJson("/api/finance/accounts", {
                             method: "PATCH",
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({ accountId: a.id, costType: e.target.value }),
                           });
-                          const j = await res.json();
+                          const j = res.j;
                           if (!res.ok) return toast.error(j.error ?? "Could not update the account.");
                           toast.success("Updated", "Break-even and overhead sharing will re-compute.");
                           load();
@@ -700,12 +701,12 @@ export default function FinanceControlsPage() {
                     const r = parseMoneyInput(fxRate);
                     if (fxFrom.length !== 3 || fxTo.length !== 3) return toast.error("Use 3-letter currency codes.");
                     if (!Number.isFinite(r) || r <= 0) return toast.error("Enter a rate.");
-                    const res = await fetch("/api/finance/rates", {
+                    const res = await sendJson("/api/finance/rates", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ kind: "fx", fromCurrency: fxFrom, toCurrency: fxTo, rate: r, asOfDate: today() }),
                     });
-                    const j = await res.json();
+                    const j = res.j;
                     if (!res.ok) return toast.error(j.error ?? "Could not save the rate.");
                     setFxRate("");
                     toast.success("Rate saved", "It applies from today. Earlier transactions keep their own rate.");

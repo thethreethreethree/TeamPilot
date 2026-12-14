@@ -10,6 +10,7 @@ import { Plus, Play, Power } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type Vendor = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
@@ -73,12 +74,12 @@ export default function RecurringPage() {
       return;
     }
     setBusy(true);
-    const res = await fetch("/api/finance/ap/recurring", {
+    const res = await sendJson("/api/finance/ap/recurring", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ vendorId: vendor, description: desc, accountId: account, amount: parseMoneyInput(amount), frequency: freq, nextDate }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       setDesc("");
@@ -90,12 +91,12 @@ export default function RecurringPage() {
 
   const act = async (t: Template, action: "generate" | "toggle") => {
     setBusy(true);
-    const res = await fetch(`/api/finance/ap/recurring/${t.id}`, {
+    const res = await sendJson(`/api/finance/ap/recurring/${t.id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(action === "toggle" ? { action, active: !t.is_active } : { action }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       toast.success(action === "generate" ? "Draft bill generated (approve it on Payable)" : t.is_active ? "Paused" : "Resumed");

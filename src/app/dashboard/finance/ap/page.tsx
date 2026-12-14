@@ -12,6 +12,7 @@ import { Plus, CheckCircle2, DollarSign, CalendarClock } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type Vendor = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
@@ -111,12 +112,12 @@ export default function ApPage() {
   const addVendor = () => runLatched(async () => {
     if (!vName.trim()) return;
     setBusy(true);
-    const res = await fetch("/api/finance/ap/vendors", {
+    const res = await sendJson("/api/finance/ap/vendors", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: vName.trim() }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       setVName("");
@@ -169,12 +170,12 @@ export default function ApPage() {
       return;
     }
     setBusy(true);
-    const res = await fetch("/api/finance/ap/bills", {
+    const res = await sendJson("/api/finance/ap/bills", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ vendorId: bVendor, billNumber: bNumber, billDate: bDate, lines: validLines }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       setBNumber("");
@@ -187,7 +188,7 @@ export default function ApPage() {
   const act = (billId: string, action: "approve" | "pay", amount?: number) => runLatched(async () => {
     setBusy(true);
     const url = `/api/finance/ap/bills/${billId}/${action}`;
-    const res = await fetch(url, {
+    const res = await sendJson(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body:
@@ -195,7 +196,7 @@ export default function ApPage() {
           ? JSON.stringify({ amount, paymentDate: todayIso() })
           : undefined,
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       toast.success(action === "approve" ? "Approved & posted to the ledger" : "Paid");
@@ -212,12 +213,12 @@ export default function ApPage() {
   // the next action (execute it when due) happens there, and the clerk is pointed at it.
   const schedule = (billId: string, amount: number, date: string) => runLatched(async () => {
     setBusy(true);
-    const res = await fetch("/api/finance/ap/schedules", {
+    const res = await sendJson("/api/finance/ap/schedules", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "schedule", billId, amount, scheduledDate: date }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       // The RPC's message is the useful one when it refuses (it names how much room is actually left on the

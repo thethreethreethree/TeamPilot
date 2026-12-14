@@ -12,6 +12,7 @@ import { Plus, Upload, Wand2, Landmark } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type Account = { id: string; code: string; name: string; type: string };
 type BankAccount = {
@@ -119,12 +120,12 @@ export default function BankingPage() {
       return;
     }
     setBusy(true);
-    const res = await fetch("/api/finance/bank/accounts", {
+    const res = await sendJson("/api/finance/bank/accounts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: nName, institution: nInst || undefined, mask: nMask || undefined, glAccountId: nGl }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       setNName(""); setNInst(""); setNMask("");
@@ -148,12 +149,12 @@ export default function BankingPage() {
       toast.warn(`${skipped} row${skipped === 1 ? "" : "s"} couldn't be read`, "Check the date/amount format on those lines — they were not imported.");
     }
     setBusy(true);
-    const res = await fetch(`/api/finance/bank/accounts/${bankId}/import`, {
+    const res = await sendJson(`/api/finance/bank/accounts/${bankId}/import`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ rows }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       toast.success(`Imported ${j.imported} of ${j.submitted} rows`, j.imported < j.submitted ? "Duplicates skipped." : undefined);
@@ -164,8 +165,8 @@ export default function BankingPage() {
 
   const autoMatch = (bankId: string) => runLatched(async () => {
     setBusy(true);
-    const res = await fetch(`/api/finance/bank/accounts/${bankId}/automatch`, { method: "POST" });
-    const j = await res.json();
+    const res = await sendJson(`/api/finance/bank/accounts/${bankId}/automatch`, { method: "POST" });
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       toast.success(`Auto-matched ${j.matched} transaction${j.matched === 1 ? "" : "s"}`, "Equal amount, within ±3 days, single candidate.");
@@ -194,12 +195,12 @@ export default function BankingPage() {
       return;
     }
     setBusy(true);
-    const res = await fetch(`/api/finance/bank/transactions/${txnId}/create-entry`, {
+    const res = await sendJson(`/api/finance/bank/transactions/${txnId}/create-entry`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ accountId }),
     });
-    const j = await res.json().catch(() => ({}));
+    const j = res.j.catch(() => ({}));
     setBusy(false);
     if (!res.ok) {
       // The database's message names the real obstacle ("no OPEN period covers that date"). Replacing it

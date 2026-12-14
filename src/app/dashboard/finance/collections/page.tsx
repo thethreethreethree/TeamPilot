@@ -7,6 +7,7 @@ import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { PhoneCall, Mail, AlertTriangle } from "lucide-react";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Collections — chasing what customers owe.
@@ -79,12 +80,12 @@ export default function CollectionsPage() {
       // Record the stage the ladder says is due — not the next one up. We are recording what was done
       // about the position the invoice is actually in.
       const stage = inv.stage_due ?? (inv.stage_actioned ?? 0) + 1;
-      const res = await fetch("/api/finance/ar/dunning", {
+      const res = await sendJson("/api/finance/ar/dunning", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ invoiceId: inv.invoice_id, stage, channel }),
       });
-      const j = await res.json();
+      const j = res.j;
       if (!res.ok) return toast.error(j.error ?? "Could not record the action.");
       toast.success("Chase recorded", "This is a permanent record — it cannot be edited or deleted.");
       load();
@@ -177,12 +178,12 @@ export default function CollectionsPage() {
                 if (!Number.isInteger(stage) || stage < 1) return toast.error("Step must be 1 or more.");
                 if (!Number.isInteger(days) || days < 0) return toast.error("Days overdue must be 0 or more.");
                 if (!pLabel.trim()) return toast.error("Say what happens at this step.");
-                const res = await fetch("/api/finance/ar/dunning", {
+                const res = await sendJson("/api/finance/ar/dunning", {
                   method: "PUT",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ action: "policy", stage, daysOverdue: days, label: pLabel.trim() }),
                 });
-                const j = await res.json();
+                const j = res.j;
                 if (!res.ok) return toast.error(j.error ?? "Could not add that step.");
                 setPLabel("");
                 toast.success("Step added", "Invoices past this point are now flagged for a chase.");

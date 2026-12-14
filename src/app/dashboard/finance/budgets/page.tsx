@@ -10,6 +10,7 @@ import { Plus, TrendingDown } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type Account = { id: string; code: string; name: string; type: string };
 type Dim = { id: string; code: string; name: string };
@@ -85,11 +86,11 @@ export default function BudgetsPage() {
   const createBudget = async () => {
     if (!bName || !bYear) return;
     setBusy(true);
-    const res = await fetch("/api/finance/budgets", {
+    const res = await sendJson("/api/finance/budgets", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: bName, fiscalYear: Number(bYear) }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) { setBName(""); toast.success("Budget created"); await load(); setSel(j.id); }
     else toast.error("Couldn't create budget", j?.error ?? "");
@@ -102,11 +103,11 @@ export default function BudgetsPage() {
   const addLine = async () => {
     if (!sel || !lAcct || !lAmt) { toast.error("Pick an account, quarter, and amount"); return; }
     setBusy(true);
-    const res = await fetch(`/api/finance/budgets/${sel}`, {
+    const res = await sendJson(`/api/finance/budgets/${sel}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ accountId: lAcct, costCenterId: lCc || undefined, periodIndex: Number(lQ), amount: parseMoneyInput(lAmt) }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) { setLAmt(""); toast.success("Budget line saved"); void loadLines(sel); }
     else toast.error("Couldn't save line", j?.error ?? "");

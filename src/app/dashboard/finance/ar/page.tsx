@@ -12,6 +12,7 @@ import { Plus, Send, DollarSign } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type Customer = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
@@ -110,12 +111,12 @@ export default function ArPage() {
   const addCustomer = () => runLatched(async () => {
     if (!cName.trim()) return;
     setBusy(true);
-    const res = await fetch("/api/finance/ar/customers", {
+    const res = await sendJson("/api/finance/ar/customers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: cName.trim() }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       setCName("");
@@ -162,12 +163,12 @@ export default function ArPage() {
       return;
     }
     setBusy(true);
-    const res = await fetch("/api/finance/ar/invoices", {
+    const res = await sendJson("/api/finance/ar/invoices", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ customerId: iCust, invoiceNumber: iNum, invoiceDate: iDate, lines: validLines }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       setINum("");
@@ -179,7 +180,7 @@ export default function ArPage() {
 
   const act = (id: string, action: "issue" | "receipt", amount?: number) => runLatched(async () => {
     setBusy(true);
-    const res = await fetch(`/api/finance/ar/invoices/${id}/${action}`, {
+    const res = await sendJson(`/api/finance/ar/invoices/${id}/${action}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body:
@@ -187,7 +188,7 @@ export default function ArPage() {
           ? JSON.stringify({ amount, receiptDate: todayIso() })
           : undefined,
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       toast.success(action === "issue" ? "Issued & posted to the ledger" : "Payment recorded");

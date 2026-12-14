@@ -7,6 +7,7 @@ import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney, parseMoneyInput } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { Package, AlertTriangle, Plus } from "lucide-react";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Inventory — weighted average, perpetual.
@@ -81,12 +82,12 @@ export default function InventoryPage() {
     }
     setBusy(true);
     try {
-      const res = await fetch("/api/finance/inventory", {
+      const res = await sendJson("/api/finance/inventory", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...body, periodId }),
       });
-      const j = await res.json();
+      const j = res.j;
       // The database's message is the useful one — it names the quantity actually on hand.
       if (!res.ok) return toast.error(j.error ?? "That didn't work.");
       toast.success(ok);

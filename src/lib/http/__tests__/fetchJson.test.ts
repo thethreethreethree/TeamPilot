@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { fetchJson, FetchJsonError } from "../fetchJson";
+import { fetchJson, FetchJsonError, sendJson, UNREACHABLE } from "../fetchJson";
 
 /**
  * fetchJson turns every detectable failure into a typed throw, so a caller can
@@ -103,5 +103,27 @@ describe("fetchJson", () => {
       status: 200,
       message: "Response was not valid JSON",
     });
+  });
+});
+
+describe("sendJson — never throws, so a write always reaches its failure branch", () => {
+  it("network failure → ok false, status 0, an unreachable error", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    const r = await sendJson("/x", { method: "POST" });
+    expect(r).toEqual({ ok: false, status: 0, j: { error: UNREACHABLE } });
+    vi.unstubAllGlobals();
+  });
+  it("HTML error page → ok false with an empty body, so the caller's own wording shows", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>oops</html>", { status: 500 })));
+    const r = await sendJson("/x", { method: "POST" });
+    expect(r).toEqual({ ok: false, status: 500, j: {} });
+    vi.unstubAllGlobals();
+  });
+  it("JSON answers pass through, including a route's error", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Period closed" }), { status: 409 })));
+    expect(await sendJson("/x", { method: "POST" })).toEqual({ ok: false, status: 409, j: { error: "Period closed" } });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ id: "a" }), { status: 200 })));
+    expect(await sendJson("/x", { method: "POST" })).toEqual({ ok: true, status: 200, j: { id: "a" } });
+    vi.unstubAllGlobals();
   });
 });

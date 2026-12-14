@@ -11,6 +11,7 @@ import { Plus, Send, CheckCircle2, DollarSign } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type Account = { id: string; code: string; name: string; type: string };
 type Report = {
@@ -91,12 +92,12 @@ export default function ExpensesPage() {
       return;
     }
     setBusy(true);
-    const res = await fetch("/api/finance/expenses/reports", {
+    const res = await sendJson("/api/finance/expenses/reports", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title, items: valid }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       setTitle("");
@@ -108,12 +109,12 @@ export default function ExpensesPage() {
 
   const act = (id: string, action: "submit" | "approve" | "reimburse") => runLatched(async () => {
     setBusy(true);
-    const res = await fetch(`/api/finance/expenses/reports/${id}`, {
+    const res = await sendJson(`/api/finance/expenses/reports/${id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       toast.success(

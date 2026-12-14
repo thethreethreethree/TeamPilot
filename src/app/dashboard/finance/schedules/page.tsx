@@ -7,6 +7,7 @@ import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { CalendarClock, AlertTriangle, X } from "lucide-react";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Scheduled payments — what we have committed to pay, and when.
@@ -67,12 +68,12 @@ export default function SchedulesPage() {
   async function act(id: string, action: "execute" | "cancel") {
     setBusy(id);
     try {
-      const res = await fetch("/api/finance/ap/schedules", {
+      const res = await sendJson("/api/finance/ap/schedules", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, scheduleId: id }),
       });
-      const j = await res.json();
+      const j = res.j;
       if (!res.ok) {
         // The RPC's message is the useful one — it names the actual remaining balance when an execution
         // would over-pay. Surfacing our own generic wording instead would throw away the only fact the

@@ -11,6 +11,7 @@ import { formatMoney, parseMoneyInput } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { Boxes, Plus } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Fixed asset register (0166).
@@ -98,7 +99,7 @@ export default function AssetsPage() {
       return toast.error("Salvage must be less than cost", "You cannot depreciate below scrap value.");
     }
 
-    const res = await fetch("/api/finance/assets", {
+    const res = await sendJson("/api/finance/assets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -111,7 +112,7 @@ export default function AssetsPage() {
         usefulLifeMonths: l,
       }),
     });
-    const j = await res.json();
+    const j = res.j;
     if (!res.ok) return toast.error(j.error ?? "Could not register the asset.");
     setName("");
     setCost("");
@@ -125,7 +126,7 @@ export default function AssetsPage() {
     if (!openPeriod) return toast.error("No open period", "Depreciation and disposal post to the ledger, so they need one — open or create a period in Finance → Periods, then try again.");
     setBusy(id);
     try {
-      const res = await fetch("/api/finance/assets", {
+      const res = await sendJson("/api/finance/assets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -135,7 +136,7 @@ export default function AssetsPage() {
           ...(action === "dispose" ? { proceeds: proceeds ?? 0 } : {}),
         }),
       });
-      const j = await res.json();
+      const j = res.j;
       if (!res.ok) {
         // The database's message is the useful one — "fully depreciated" tells the user the asset's life
         // is over, which is a fact. Replacing it with generic wording would read as a bug.

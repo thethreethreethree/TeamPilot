@@ -112,3 +112,43 @@ export async function fetchJson<T = unknown>(
 
   return body as T;
 }
+
+/**
+ * sendJson — the same honesty for a WRITE whose caller branches on `ok` and reads `j.error`.
+ *
+ * The finance pages wrote `const res = await fetch(...); const j = await res.json(); if (!res.ok) toast(j.error)`.
+ * That shape has no failure branch for the two cases a person actually meets: the network drops (fetch rejects) or
+ * the platform answers with an HTML error page (a timeout, a crash), so `res.json()` rejects. Either way the click
+ * did nothing visible — no toast, and on pages that set a busy flag first, buttons stuck disabled.
+ *
+ * sendJson never throws. A network failure comes back `ok: false, status: 0` with a "could not reach" error; a body
+ * that isn't JSON comes back as `{}` so the caller's own fallback wording shows. The caller's existing
+ * `if (!res.ok) return toast.error(j.error ?? "…")` then covers every failure.
+ */
+export interface SendJsonResult {
+  ok: boolean;
+  status: number;
+  // The routes' bodies are untyped JSON; callers read the fields they know, exactly as they did from res.json().
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  j: any;
+}
+
+export const UNREACHABLE = "Could not reach the server. Check your connection and try again.";
+
+export async function sendJson(input: RequestInfo | URL, init?: RequestInit): Promise<SendJsonResult> {
+  let res: Response;
+  try {
+    res = await fetch(input, init);
+  } catch {
+    return { ok: false, status: 0, j: { error: UNREACHABLE } };
+  }
+  let j: unknown = {};
+  try {
+    const text = await res.text();
+    j = text ? JSON.parse(text) : {};
+  } catch {
+    j = {};
+  }
+  if (!j || typeof j !== "object") j = {};
+  return { ok: res.ok, status: res.status, j };
+}

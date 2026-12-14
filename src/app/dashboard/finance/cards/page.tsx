@@ -7,6 +7,7 @@ import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
 import { CreditCard, Upload, Wand2, Plus } from "lucide-react";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Corporate cards — reconciling card charges against expense claims.
@@ -63,12 +64,12 @@ export default function CardsPage() {
 
   async function addCard() {
     if (!label.trim()) return toast.error("Give the card a name.");
-    const res = await fetch("/api/finance/cards", {
+    const res = await sendJson("/api/finance/cards", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ label: label.trim(), last4: last4.trim() || undefined }),
     });
-    const j = await res.json();
+    const j = res.j;
     if (!res.ok) return toast.error(j.error ?? "Could not register the card.");
     setLabel("");
     setLast4("");
@@ -80,12 +81,12 @@ export default function CardsPage() {
     setBusy(cardId);
     try {
       const csv = await file.text();
-      const res = await fetch(`/api/finance/cards/${cardId}/import`, {
+      const res = await sendJson(`/api/finance/cards/${cardId}/import`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ csv }),
       });
-      const j = await res.json();
+      const j = res.j;
       if (!res.ok) return toast.error(j.error ?? "Import failed.");
 
       // Every row is accounted for out loud. A statement import that quietly loses charges is the exact
@@ -104,8 +105,8 @@ export default function CardsPage() {
   async function autoMatch(cardId: string) {
     setBusy(cardId);
     try {
-      const res = await fetch(`/api/finance/cards/${cardId}/automatch`, { method: "POST" });
-      const j = await res.json();
+      const res = await sendJson(`/api/finance/cards/${cardId}/automatch`, { method: "POST" });
+      const j = res.j;
       if (!res.ok) return toast.error(j.error ?? "Could not reconcile.");
       if (j.matched === 0) {
         // A real answer, not a fault. Auto-match refuses to guess between two possible claims — saying

@@ -14,6 +14,7 @@ import {
   Loader2,
   Landmark,
 } from "lucide-react";
+import { sendJson } from "@/lib/http/fetchJson";
 
 // Money arrives already-aggregated from SQL (decision #3 — no JS money math). We only FORMAT here.
 const fmtMoney = (n: number) => {
@@ -74,12 +75,12 @@ export default function FinancePage() {
   const initialize = async () => {
     setInitializing(true);
     try {
-      const res = await fetch("/api/finance/init", {
+      const res = await sendJson("/api/finance/init", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       });
-      const j = await res.json();
+      const j = res.j;
       if (res.ok) {
         toast.success("Finance initialized", "Standard chart of accounts created.");
         await load();

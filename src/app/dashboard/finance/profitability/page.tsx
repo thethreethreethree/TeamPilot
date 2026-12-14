@@ -10,6 +10,7 @@ import { Plus } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type Customer = { id: string; name: string };
 type ProjRow = { project_id: string; code: string; name: string; status: string; budget: number | null; revenue: number; direct_cost: number; total_cost: number; allocated_overhead: number | null; loaded_margin: number | null };
@@ -68,12 +69,12 @@ export default function ProfitabilityPage() {
 
   const createDim = async (payload: Record<string, unknown>, reset: () => void) => {
     setBusy(true);
-    const res = await fetch("/api/finance/dimensions", {
+    const res = await sendJson("/api/finance/dimensions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) { reset(); toast.success("Created"); void load(); }
     else toast.error("Couldn't create", j?.error ?? "");

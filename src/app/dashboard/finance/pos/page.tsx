@@ -11,6 +11,7 @@ import { parseMoneyInput } from "@/lib/finance/format";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
+import { sendJson } from "@/lib/http/fetchJson";
 
 type Vendor = { id: string; name: string };
 type Account = { id: string; code: string; name: string; type: string };
@@ -63,12 +64,12 @@ export default function PosPage() {
       return;
     }
     setBusy(true);
-    const res = await fetch("/api/finance/ap/pos", {
+    const res = await sendJson("/api/finance/ap/pos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ vendorId: vendor, poNumber: num, orderDate: date, lines: [{ accountId: account, amount: parseMoneyInput(amount) }] }),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       setNum("");
@@ -84,12 +85,12 @@ export default function PosPage() {
       action === "convert"
         ? { action, billNumber: `BILL-${po.po_number}`, billDate: todayIso() }
         : { action };
-    const res = await fetch(`/api/finance/ap/pos/${po.id}`, {
+    const res = await sendJson(`/api/finance/ap/pos/${po.id}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const j = await res.json();
+    const j = res.j;
     setBusy(false);
     if (res.ok) {
       toast.success(action === "approve" ? "PO approved" : "Converted to a draft bill (approve it on Payable)");
