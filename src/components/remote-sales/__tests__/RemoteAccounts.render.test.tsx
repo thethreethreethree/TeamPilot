@@ -190,4 +190,27 @@ describe("RemoteAccounts — saving a tab when the connection drops (2026-12-15)
     fireEvent.click(screen.getByRole("button", { name: "Save tab" }));
     expect(await screen.findByText(/Could not reach the server/)).toBeTruthy();
   });
+  it("a double click on Save tab saves it once (audit 2026-12-15)", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let posts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts += 1;
+        await gate;
+        return new Response(JSON.stringify({ ok: true, views: [] }));
+      }
+      return new Response(JSON.stringify({ accounts: [row("1", "Acme")], capped: false, views: [] }));
+    }));
+    render(<RemoteAccounts />);
+    await screen.findByText("Acme");
+    fireEvent.change(screen.getByLabelText("Tab name"), { target: { value: "Hot" } });
+    const save = screen.getByRole("button", { name: "Save tab" });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    expect(posts).toBe(1);
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(posts).toBe(1);
+  });
 });

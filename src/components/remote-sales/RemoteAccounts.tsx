@@ -15,6 +15,7 @@ import { lastContactAt } from "@/lib/coach/remote/dealRisk";
 import { AskAccounts } from "./AskAccounts";
 import { AccountCoverage } from "./AccountCoverage";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 
 /**
  * Remote Sales → Accounts (revenue Phase 1, 0370; Gong F21.1 account boards). Every account the caller can see: their
@@ -81,7 +82,10 @@ export function RemoteAccounts() {
   useEffect(() => {
     void loadViews();
   }, [loadViews]);
-  const saveView = async (body: Record<string, unknown>) => {
+  // One write at a time (audit 2026-12-15): a double click on Save tab saved the tab twice.
+  const { busy: savingView, run: runView } = useBusyLatch();
+  const saveView = (body: Record<string, unknown>) => runView(() => saveViewNow(body));
+  const saveViewNow = async (body: Record<string, unknown>) => {
     setViewMsg(null);
     const r = await sendJson("/api/coach/remote/account-views", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!r.ok) return setViewMsg(r.j.error ?? "Couldn't save that tab.");
@@ -192,7 +196,7 @@ export function RemoteAccounts() {
         <label className="inline-flex items-center gap-1 text-secondary" title="No open deal, and its most recently added renewal deal was lost"><input type="checkbox" checked={!!f.churned} onChange={(e) => setF({ ...f, churned: e.currentTarget.checked || undefined })} /> Churned</label>
         <label className="inline-flex items-center gap-1 text-secondary"><input type="checkbox" checked={!!f.openOnly} onChange={(e) => setF({ ...f, openOnly: e.currentTarget.checked || undefined })} /> Open deals only</label>
         <input value={viewName} onChange={(e) => setViewName(e.currentTarget.value)} maxLength={40} placeholder="Name this tab" aria-label="Tab name" className="w-32 rounded-lg border border-default bg-base px-2 py-1 text-primary" />
-        <button type="button" disabled={!viewName.trim()} onClick={() => void saveView({ name: viewName.trim(), filters: { ...f, scope } })} title="Saves the filters and Mine/Team; the search box isn't kept (a search is often a customer's name)" className="rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">Save tab</button>
+        <button type="button" disabled={!viewName.trim() || savingView} onClick={() => void saveView({ name: viewName.trim(), filters: { ...f, scope } })} title="Saves the filters and Mine/Team; the search box isn't kept (a search is often a customer's name)" className="rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">Save tab</button>
         {viewMsg && <span role="status" className="text-amber-700 dark:text-amber-300">{viewMsg}</span>}
       </div>
 

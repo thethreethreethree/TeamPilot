@@ -107,4 +107,28 @@ describe("ApiKeysPanel", () => {
     await waitFor(() => expect(container.textContent).toBe("")); // the 403 has landed: the whole panel is gone
     expect(screen.queryByLabelText("API reference")).toBeNull();
   });
+  it("a double click on Make a key makes one key, not two (audit 2026-12-15)", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let posts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (String(u).endsWith("/usage")) return new Response(JSON.stringify({ days: 7, lines: [], partial: false }));
+      if (init?.method === "POST") {
+        posts += 1;
+        await gate;
+        return new Response(JSON.stringify({ key: "els_ONE" }));
+      }
+      return new Response(JSON.stringify({ keys: [KEY] }));
+    }));
+    render(<ApiKeysPanel />);
+    fireEvent.change(await screen.findByLabelText("Key name"), { target: { value: "Claude" } });
+    const make = screen.getByRole("button", { name: "Make a key" });
+    fireEvent.click(make);
+    fireEvent.click(make);
+    expect(posts).toBe(1);
+    expect((make as HTMLButtonElement).disabled).toBe(true);
+    release();
+    expect(await screen.findByText("els_ONE")).toBeTruthy();
+    expect(posts).toBe(1);
+  });
 });

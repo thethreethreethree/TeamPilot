@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Copy, Link2 } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 
 /**
  * Share a call with a customer (RSS Phase 10, 0399; Gong F9.11, F9.12): a link to the whole call or a clip, an expiry,
@@ -41,7 +42,10 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     void load();
   }, [load]);
-  const post = async (body: Record<string, unknown>) => {
+  // One write at a time (audit 2026-12-15): a double click on Make a link made two links.
+  const { busy, run } = useBusyLatch();
+  const post = (body: Record<string, unknown>) => run(() => postNow(body));
+  const postNow = async (body: Record<string, unknown>) => {
     setMsg(null);
     const r = await sendJson(`/api/coach/remote/${sessionId}/share-links`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = r.j as { error?: string; url?: string; embedCode?: string };
@@ -74,7 +78,7 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
             {kind === "link" && <>Clip (optional) <input value={from} onChange={(e) => setFrom(e.currentTarget.value)} placeholder="m:ss" aria-label="Clip from" className="w-16 rounded border border-default bg-base px-1.5 py-0.5 text-primary" />
             to <input value={to} onChange={(e) => setTo(e.currentTarget.value)} placeholder="m:ss" aria-label="Clip to" className="w-16 rounded border border-default bg-base px-1.5 py-0.5 text-primary" />
             ·</>} expires in <input type="number" min={1} max={90} value={days} onChange={(e) => setDays(Math.min(90, Math.max(1, Math.round(Number(e.currentTarget.value) || 1))))} aria-label="Expires in days" className="w-14 rounded border border-default bg-base px-1.5 py-0.5 text-primary" /> days
-            <button type="button" disabled={clipBad} onClick={() => void post({ days, kind, ...(clip ? { startMs: clip.startMs, endMs: clip.endMs } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{kind === "player" ? "Make a player" : "Make a link"}</button>
+            <button type="button" disabled={clipBad || busy} onClick={() => void post({ days, kind, ...(clip ? { startMs: clip.startMs, endMs: clip.endMs } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">{kind === "player" ? "Make a player" : "Make a link"}</button>
           </div>
           {clipBad && <p className="mt-1 text-amber-700 dark:text-amber-300">Give the clip as m:ss to m:ss, the end after the start.</p>}
         </>
@@ -112,7 +116,7 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
                 <span className="text-primary">{l.kind === "player" ? "Player" : l.clip ? `Clip ${mmss(l.clip.startMs)}–${mmss(l.clip.endMs)}` : "Whole call"}</span>
                 <span className="text-muted">{l.revokedAt ? "revoked" : expired ? "expired" : `until ${new Date(l.expiresAt).toLocaleDateString()}`}</span>
                 <span className="text-secondary">{/* rss-p10b review: a player counts each load of the page it sits in, not each play. */}{l.kind === "player" ? "loaded" : "opened"} {l.views} time{l.views === 1 ? "" : "s"}{l.kind === "player" ? " (page loads, not plays)" : ""}{l.lastViewedAt ? `, last ${new Date(l.lastViewedAt).toLocaleString()}` : ""}</span>
-                {!l.revokedAt && !expired && <button type="button" onClick={() => void post({ revoke: l.id })} className="ml-auto text-muted hover:text-primary">Revoke</button>}
+                {!l.revokedAt && !expired && <button type="button" disabled={busy} onClick={() => void post({ revoke: l.id })} className="ml-auto text-muted hover:text-primary disabled:opacity-50">Revoke</button>}
               </li>
             );
           })}

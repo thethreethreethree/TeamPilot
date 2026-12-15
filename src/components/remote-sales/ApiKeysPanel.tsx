@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, KeyRound } from "lucide-react";
 import { API_REFERENCE, API_RULES } from "@/lib/api/apiReference";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 
 /**
  * Protection → API keys (Engage plan E3, 0378; Gong M31). Company admins make read-only keys for outside tools (and, with
@@ -54,7 +55,10 @@ export function ApiKeysPanel() {
   useEffect(() => {
     void load();
   }, [load]);
-  const post = async (body: Record<string, unknown>) => {
+  // One write at a time (audit 2026-12-15): a double click on Make a key made two keys and showed only the second.
+  const { busy, run } = useBusyLatch();
+  const post = (body: Record<string, unknown>) => run(() => postNow(body));
+  const postNow = async (body: Record<string, unknown>) => {
     setMsg(null);
     const r = await sendJson("/api/coach/remote/settings/api-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = r.j as { error?: string; key?: string };
@@ -132,7 +136,7 @@ export function ApiKeysPanel() {
         <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={flows} onChange={(e) => setFlows(e.currentTarget.checked)} /> Also adds people to flows</label>
         <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={meetings} onChange={(e) => setMeetings(e.currentTarget.checked)} /> Also books next calls</label>
         <label className="flex items-center gap-1 text-secondary"><input type="checkbox" checked={activities} onChange={(e) => setActivities(e.currentTarget.checked)} /> Also logs emails and messages</label>
-        <button type="button" disabled={!name.trim()} onClick={() => void post({ name: name.trim(), scopes: ["read", ...(mcp ? ["mcp"] : []), ...(upload ? ["upload"] : []), ...(flows ? ["flows"] : []), ...(meetings ? ["meetings"] : []), ...(activities ? ["activities"] : [])], ...(ips.trim() ? { allowedIps: ips.split(/[\s,]+/).filter(Boolean) } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Make a key</button>
+        <button type="button" disabled={!name.trim() || busy} onClick={() => void post({ name: name.trim(), scopes: ["read", ...(mcp ? ["mcp"] : []), ...(upload ? ["upload"] : []), ...(flows ? ["flows"] : []), ...(meetings ? ["meetings"] : []), ...(activities ? ["activities"] : [])], ...(ips.trim() ? { allowedIps: ips.split(/[\s,]+/).filter(Boolean) } : {}) })} className="rounded-lg bg-brand px-3 py-1 font-semibold text-black disabled:opacity-50">Make a key</button>
       </div>
       <input value={ips} onChange={(e) => setIps(e.currentTarget.value)} maxLength={600} placeholder="Only from these addresses (optional): 203.0.113.7, 198.51.100.0/24" aria-label="Trusted addresses" className="mt-1 w-full rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
       {msg && <p role="status" className="mt-1 text-amber-700 dark:text-amber-300">{msg}</p>}
@@ -148,7 +152,7 @@ export function ApiKeysPanel() {
               {!k.revokedAt && (confirmRevoke === k.id ? (
                 <span className="ml-auto flex items-center gap-2">
                   <span className="text-secondary">Revoke it? Anything using it stops working now.</span>
-                  <button type="button" onClick={() => void post({ revoke: k.id })} className="font-semibold text-primary hover:underline">Revoke</button>
+                  <button type="button" disabled={busy} onClick={() => void post({ revoke: k.id })} className="font-semibold text-primary hover:underline disabled:opacity-50">Revoke</button>
                   <button type="button" onClick={() => setConfirmRevoke(null)} className="text-muted hover:text-primary">Keep it</button>
                 </span>
               ) : (

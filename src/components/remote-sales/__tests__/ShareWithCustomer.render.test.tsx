@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { ShareWithCustomer } from "../ShareWithCustomer";
 
 /** Share with the customer (0399): switched off says why and offers nothing; someone not allowed sees nothing. */
@@ -31,5 +31,26 @@ describe("ShareWithCustomer", () => {
     render(<ShareWithCustomer sessionId="s1" />);
     expect(await screen.findByText("loaded 3 times (page loads, not plays)")).toBeTruthy();
     expect(screen.getByText("opened 1 time")).toBeTruthy();
+  });
+  it("a double click on Make a link makes one link, not two (audit 2026-12-15)", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let posts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts += 1;
+        await gate;
+        return new Response(JSON.stringify({ ok: true }));
+      }
+      return new Response(JSON.stringify({ enabled: true, offMessage: null, origin: "https://x", links: [] }));
+    }));
+    render(<ShareWithCustomer sessionId="s1" />);
+    const make = await screen.findByRole("button", { name: /Make a (link|player)/ });
+    fireEvent.click(make);
+    fireEvent.click(make);
+    expect(posts).toBe(1);
+    release();
+    await waitFor(() => expect((make as HTMLButtonElement).disabled).toBe(false));
+    expect(posts).toBe(1);
   });
 });
