@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { LlmError, classifyStatus, type LlmErrorKind } from "@/lib/llm/errors";
-import { llmPublicMessage, LLM_PUBLIC_SENTENCES } from "@/lib/llm/publicMessage";
+import { aiFailureDetail, llmPublicMessage, LLM_PUBLIC_SENTENCES } from "@/lib/llm/publicMessage";
 
 /**
  * Founder, 2026-09-30: a user reads our own sentence when an AI call fails; the provider's raw reply goes to the
@@ -35,5 +35,22 @@ describe("what a user reads when an AI call fails", () => {
       expect(s, k).toBeTruthy();
       expect(s, k).not.toMatch(/deepseek|anthropic|claude|openai|\b[45]\d\d\b/i);
     }
+  });
+});
+
+describe("the detail a route adds under its own sentence (audit 2026-12-15)", () => {
+  it("an AI error gives our sentence and its kind, and the raw reply is logged", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const raw = "DeepSeek API error 429: rate limited";
+    const out = aiFailureDetail(new LlmError({ kind: "rate_limit", status: 429, provider: "deepseek", message: raw }), "[care.co-pilot]");
+    expect(out).toEqual({ detail: LLM_PUBLIC_SENTENCES.rate_limit, kind: "rate_limit" });
+    expect(spy.mock.calls.flat().map(String).join(" ")).toContain(raw);
+  });
+
+  it("any other error gives nothing to show, and is logged with the route's tag", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const err = new Error("connection terminated unexpectedly");
+    expect(aiFailureDetail(err, "[care.summarize]")).toEqual({});
+    expect(spy).toHaveBeenCalledWith("[care.summarize] generation failed:", err);
   });
 });

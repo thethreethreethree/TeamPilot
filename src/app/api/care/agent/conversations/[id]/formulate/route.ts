@@ -10,6 +10,7 @@ import { coerceJsonText } from "@/lib/llm/coerceJson";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { SERVICE_PHILOSOPHY } from "@/lib/care/servicePhilosophy";
+import { aiFailureDetail } from "@/lib/llm/publicMessage";
 
 /**
  * POST /api/care/agent/conversations/[id]/formulate
@@ -184,10 +185,10 @@ export async function POST(
   } catch (err) {
     // Surface the REAL provider cause (2026-07-25 class sweep) instead of a
     // generic 502 the operator can't diagnose.
-    const detail = err instanceof Error ? err.message : String(err);
-    console.error("[care.formulate] generation failed:", detail, err);
+    // Our sentence for the cause, the provider's raw reply only in the logs (founder 2026-09-30; audit 2026-12-15).
+    const failure = aiFailureDetail(err, "[care.formulate]");
     return NextResponse.json(
-      { error: "Couldn't formulate right now.", detail },
+      { error: "Couldn't formulate right now.", ...failure },
       { status: 502 }
     );
   }

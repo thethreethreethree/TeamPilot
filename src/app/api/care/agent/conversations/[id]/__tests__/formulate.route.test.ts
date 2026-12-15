@@ -93,4 +93,34 @@ describe("POST /api/care/agent/conversations/[id]/formulate", () => {
     const res = await POST(req, ctx);
     expect(res.status).toBe(502);
   });
+
+  it("a provider failure shows our sentence as the detail, never the provider's raw reply (audit 2026-12-15)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { LlmError } = await import("@/lib/llm/errors");
+    const { LLM_PUBLIC_SENTENCES } = await import("@/lib/llm/publicMessage");
+    setAuth(okAuth);
+    setConv(okConv);
+    vi.mocked(generateCareReply).mockRejectedValue(
+      new LlmError({ kind: "quota", status: 402, provider: "deepseek", message: 'DeepSeek API error 402: {"error":{"message":"Insufficient Balance"}}' })
+    );
+    const res = await POST(req, ctx);
+    expect(res.status).toBe(502);
+    const body = await res.json();
+    expect(body.detail).toBe(LLM_PUBLIC_SENTENCES.quota);
+    expect(body.kind).toBe("quota");
+    expect(JSON.stringify(body)).not.toMatch(/deepseek|402|Insufficient Balance/i);
+  });
+
+  it("any other failure adds no detail at all", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    setAuth(okAuth);
+    setConv(okConv);
+    vi.mocked(generateCareReply).mockRejectedValue(new Error('relation "care_messages" does not exist'));
+    const res = await POST(req, ctx);
+    expect(res.status).toBe(502);
+    const body = await res.json();
+    expect(body.detail).toBeUndefined();
+    expect(JSON.stringify(body)).not.toMatch(/relation|care_messages/);
+  });
 });
+

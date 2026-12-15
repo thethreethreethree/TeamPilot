@@ -6,6 +6,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { fetchAgentConversation, formatVisibleThreadForPrompt } from "@/lib/data/care";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { generateCareReply } from "@/lib/claude";
+import { aiFailureDetail } from "@/lib/llm/publicMessage";
 import {
   askCoachSystemPrompt,
   userHasSharedThinking,
@@ -112,10 +113,10 @@ export async function POST(
   } catch (err) {
     // Surface the REAL provider cause (2026-07-25 class sweep — the same opacity
     // that turned the DeepSeek model-rename outage into an hours-long diagnosis).
-    const detail = err instanceof Error ? err.message : String(err);
-    console.error("[care.dissect.ask] generation failed:", detail, err);
+    // Our sentence for the cause, the provider's raw reply only in the logs (founder 2026-09-30; audit 2026-12-15).
+    const failure = aiFailureDetail(err, "[care.dissect.ask]");
     return NextResponse.json(
-      { error: "The coach could not respond just now. Please try again.", detail },
+      { error: "The coach could not respond just now. Please try again.", ...failure },
       { status: 502 }
     );
   }

@@ -113,15 +113,15 @@ export async function POST(req: NextRequest) {
     if (error) {
       // A unique violation here is the re-import guard doing its job — a provider webhook firing twice.
       // Say that, rather than a generic failure the user would retry into.
-      const dup = error.code === "23505";
-      return NextResponse.json(
-        {
-          error: dup
-            ? "This payroll run has already been recorded (same provider run id). Re-importing it would post a second month of salary expense."
-            : error.message,
-        },
-        { status: dup ? 409 : 403 },
-      );
+      if (error.code === "23505") {
+        return NextResponse.json(
+          { error: "This payroll run has already been recorded (same provider run id). Re-importing it would post a second month of salary expense." },
+          { status: 409 },
+        );
+      }
+      // Anything else through the finance answer (audit 2026-12-15: this path missed the 12-14 sweep and sent the
+      // database's own text, an RLS sentence naming the table included, at 403 even for a server failure).
+      return finDbError(error, 403, "finance/payroll record");
     }
     if (!data) return NextResponse.json({ error: "Payroll run not saved." }, { status: 403 });
     return NextResponse.json({ id: data.id });

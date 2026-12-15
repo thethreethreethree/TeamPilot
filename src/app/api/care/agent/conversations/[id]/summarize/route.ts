@@ -12,6 +12,7 @@ import { generateCareReply } from "@/lib/claude";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { getExperienceMode } from "@/lib/experience/mode";
 import { SUMMARIZE_SYSTEM } from "@/lib/care/toolPrompts";
+import { aiFailureDetail } from "@/lib/llm/publicMessage";
 
 /**
  * POST /api/care/agent/conversations/[id]/summarize
@@ -154,10 +155,10 @@ export async function POST(
     });
   } catch (err) {
     // Surface the REAL provider error instead of swallowing it (2026-07-25).
-    const detail = err instanceof Error ? err.message : String(err);
-    console.error("[care.summarize] generation failed:", detail, err);
+    // Our sentence for the cause, the provider's raw reply only in the logs (founder 2026-09-30; audit 2026-12-15).
+    const failure = aiFailureDetail(err, "[care.summarize]");
     return NextResponse.json(
-      { error: "Couldn't generate a summary right now.", detail },
+      { error: "Couldn't generate a summary right now.", ...failure },
       { status: 502 }
     );
   }

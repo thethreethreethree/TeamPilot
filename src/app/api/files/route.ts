@@ -380,13 +380,13 @@ export async function POST(req: NextRequest) {
       linkedTaskId: linkedTaskIdRaw,
     });
   } catch (err) {
-    // Surface the actual Supabase error message (e.g. RLS denial,
-    // FK violation, column missing) instead of an opaque 500.
-    const detail = err instanceof Error ? err.message : String(err);
+    // The database's text (an RLS sentence, a constraint or column name) goes to the logs, not the person
+    // (CWE-209; audit 2026-12-15). They read what happened and what to do.
+    console.error("[files] file record failed after upload:", err);
     // F3 — the object is in storage but has no record; don't orphan it.
     await deleteAssetBytes(storagePath);
     return NextResponse.json(
-      { error: `Failed to write file row after upload: ${detail}` },
+      { error: "The file couldn't be saved. Please try uploading it again." },
       { status: 500 }
     );
   }

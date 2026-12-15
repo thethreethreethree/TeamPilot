@@ -1,5 +1,5 @@
 import "server-only";
-import type { LlmError, LlmErrorKind } from "./errors";
+import { LlmError, type LlmErrorKind } from "./errors";
 
 /**
  * What a signed-in user may read when an AI call fails. The ONLY text an AI route sends in `error:` for an
@@ -31,6 +31,19 @@ export function llmPublicMessage(err: LlmError): string {
   // eslint-disable-next-line no-console
   console.error(`[llm] ${err.provider} ${err.kind}${err.status ? ` ${err.status}` : ""}: ${err.message}`);
   return SENTENCE[err.kind] ?? SENTENCE.unknown;
+}
+
+/**
+ * The `detail` a route may add under its own `error` sentence when an AI call fails: our sentence for an LlmError
+ * (the cause the agent can act on: busy, too slow, unavailable), nothing for any other failure. Both are logged with
+ * the route's tag. The four Care inbox routes still sent the raw provider message here after the 09-30 reversal
+ * (audit 2026-12-15).
+ */
+export function aiFailureDetail(err: unknown, tag: string): { detail?: string; kind?: LlmErrorKind } {
+  if (err instanceof LlmError) return { detail: llmPublicMessage(err), kind: err.kind };
+  // eslint-disable-next-line no-console
+  console.error(`${tag} generation failed:`, err);
+  return {};
 }
 
 /** Exported for tests: every kind has a sentence and none names a provider. */
