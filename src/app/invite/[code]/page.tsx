@@ -81,6 +81,8 @@ export default function InviteAcceptPage() {
     try {
       const supabase = createClient();
       if (mode === "signup") {
+        // 8, as recovery, first-login set-password and team passwords require (audit 2026-12-15: this page took 6).
+        if (password.length < 8) throw new Error("Password must be at least 8 characters.");
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
@@ -194,13 +196,13 @@ export default function InviteAcceptPage() {
                   title="Your password"
                   whatItIs="The secret for your new (or existing) account. New here means you're creating it now; returning means it's the one you already have."
                   why="Joining gives you access to the team's candid working record. That access has to be genuinely yours alone, which is what this credential protects."
-                  how="At least 6 characters for a new account. Already have an ELOSTATE account on this email? Switch to sign-in below and use your existing password."
+                  how="At least 8 characters for a new account. Already have an ELOSTATE account on this email? Switch to sign-in below and use your existing password."
                   principle="Access to a team's honest record must belong to exactly one person."
                 >
                 <PasswordInput
                   autoComplete={mode === "signup" ? "new-password" : "current-password"}
                   required
-                  minLength={6}
+                  minLength={mode === "signup" ? 8 : undefined}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Password"

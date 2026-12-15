@@ -154,7 +154,6 @@ function SalesCoachLogin() {
               <PasswordInput aria-label="Password"
                 autoComplete="current-password"
                 required
-                minLength={6}
                 disabled={loading}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

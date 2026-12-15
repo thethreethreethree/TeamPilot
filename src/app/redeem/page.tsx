@@ -109,6 +109,8 @@ function RedeemInner() {
       // dead-end the flow.
       const { data: existing } = await supabase.auth.getUser();
       if (!existing.user) {
+        // 8, as recovery, first-login set-password and team passwords require (audit 2026-12-15: this page took 6).
+        if (password.length < 8) throw new Error("Password must be at least 8 characters.");
         const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
           email,
           password,
@@ -242,10 +244,10 @@ function RedeemInner() {
                   <PasswordInput aria-label="Password"
                     autoComplete="new-password"
                     required
-                    minLength={6}
+                    minLength={8}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="At least 6 characters"
+                    placeholder="At least 8 characters"
                     className="w-full bg-surface border border-default rounded-lg px-3.5 py-2.5 text-sm text-primary focus:outline-none focus:border-ember-400/50"
                   />
                 </div>

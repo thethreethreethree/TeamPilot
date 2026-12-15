@@ -94,6 +94,8 @@ function LoginPage() {
 
     try {
       if (mode === "signup") {
+        // 8, as recovery, first-login set-password and team passwords require (audit 2026-12-15: sign-up took 6).
+        if (password.length < 8) throw new Error("Password must be at least 8 characters.");
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
@@ -217,7 +219,7 @@ function LoginPage() {
               title="Your password"
               whatItIs="The secret that proves the account is yours before ELOSTATE unlocks your team's data."
               why="The system holds a candid record of how your team actually works — bottlenecks, unperformed behavior, real problems. That honesty is only safe if access is genuinely private, which is what this gate enforces."
-              how="At least 6 characters. If you're setting up a new account, pick something you don't reuse elsewhere; forgot it? Use the recovery link rather than creating a second account."
+              how="At least 8 characters for a new account. If you're setting up a new account, pick something you don't reuse elsewhere; forgot it? Use the recovery link rather than creating a second account."
               principle="Honest data is only worth capturing if access to it is genuinely protected."
             >
             <div>
@@ -225,7 +227,7 @@ function LoginPage() {
               <PasswordInput aria-label="Password"
                 autoComplete={mode === "signup" ? "new-password" : "current-password"}
                 required
-                minLength={6}
+                minLength={mode === "signup" ? 8 : undefined}
                 disabled={loading}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
