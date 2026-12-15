@@ -85,8 +85,9 @@ export default function EloguardModulePage() {
       <TopBar title="Eloguard" subtitle="Anti-phishing protection for the browser" />
       <div className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-4 py-6 md:px-8">
         <p className="mb-6 text-sm leading-relaxed text-secondary">
-          Eloguard is a Chrome extension that stops phishing on the computers your team works from. It runs entirely
-          on each computer: no server, no telemetry, nothing leaves the PC.
+          Eloguard is a Chrome extension that stops phishing on the computers your team works from. Its checks run
+          on each computer, with no telemetry. A message they are unsure about can also get an AI second opinion from
+          ELOSTATE once the computer is connected, and the text is not kept.
         </p>
 
         <EloguardDownload version={VERSION} noBuildText={NO_BUILD_TEXT} />

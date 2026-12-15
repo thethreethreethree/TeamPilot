@@ -28,6 +28,11 @@ describe("/eloguard (public)", () => {
     expect(PAGE).not.toMatch(/\.zip|\/api\/eloguard|download=|\bdownload\b\s*[>{]/i);
   });
 
+  it("never says nothing leaves the computer, since 0.3.0 can ask for an AI second opinion", () => {
+    expect(PAGE).not.toMatch(/nothing leaves|no server|entirely on each computer/i);
+    expect(PAGE).toMatch(/AI second opinion/);
+  });
+
   it("claims nothing that wasn't verified", () => {
     expect(PAGE).not.toMatch(/100\s*%|\d[\d,]*\+?\s*(users|customers|companies|installs)|rating|★|\$\s*\d|certified|SOC ?2|ISO ?27001|available (in|on) the Chrome Web Store|testimonial/i);
   });

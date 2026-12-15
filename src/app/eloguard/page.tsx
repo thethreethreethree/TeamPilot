@@ -18,7 +18,7 @@ import styles from "@/components/eloguard/EloguardPublic.module.css";
 
 const TITLE = "Eloguard — stop phishing before it reaches a password";
 const DESC =
-  "Eloguard is a Chrome extension by ELOSTATE that blocks fake login pages, scam messages and account-takeover tricks. It runs entirely on each computer: nothing leaves the PC.";
+  "Eloguard is a Chrome extension by ELOSTATE that blocks fake login pages, scam messages and account-takeover tricks. Its checks run on each computer, with no telemetry.";
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -63,7 +63,8 @@ export default function EloguardPage() {
         </h1>
         <p className={styles.sub}>
           Eloguard is a Chrome extension that blocks fake login pages, scam messages and the tricks that hand over work
-          accounts. It runs entirely on each computer: no server, no telemetry, nothing leaves the PC.
+          accounts. Its checks run on each computer, with no telemetry. A message they are unsure about can also get an AI
+          second opinion from ELOSTATE.
         </p>
         <div className={styles.cta}>
           <Link href={CTA.signInHref} className={`${styles.btn} ${styles.btnP}`}>Customers: sign in to install</Link>
@@ -172,14 +173,19 @@ export default function EloguardPage() {
 
       <section className={styles.section}>
         <div className={styles.inner}>
-          <div className={styles.secEyebrow}>Stays on the computer</div>
+          <div className={styles.secEyebrow}>Checked on the computer</div>
           <h2 className={styles.heading}>
-            Nothing to leak, <span className={styles.em}>because nothing leaves.</span>
+            Checked where it happens. <span className={styles.em}>Passwords never sent.</span>
           </h2>
           <ul className={styles.facts}>
             <li className={styles.fact}>
-              <b>No server, no telemetry.</b> Eloguard runs locally in the browser. Blocks, warnings and staff reports
-              stay on the computer that raised them.
+              <b>Checks run locally, no telemetry.</b> Blocks, warnings and staff reports stay on the computer that
+              raised them.
+            </li>
+            <li className={styles.fact}>
+              <b>An AI second opinion, only when connected.</b> When a computer is connected to an ELOSTATE account,
+              messages the checks are unsure about are also checked by AI. It can make a warning stronger, never remove
+              one. Emails, card numbers and phone numbers are taken out first, and the text is not kept.
             </li>
             <li className={styles.fact}>
               <b>Passwords are never stored.</b> Only a salted PBKDF2 fingerprint is kept, enough to recognize the
