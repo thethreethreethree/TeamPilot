@@ -12,6 +12,9 @@ import { supabaseEnabled } from "@/lib/supabase/config";
  * pessimistic to a growing company. The honest response is not to pad it with a trend; it is to say so.
  * `gap` is that statement: how much you must win, from business not yet invoiced, in the next 90 days.
  */
+/** The table on the page lists at most this many commitments; the chart is computed from all of them. */
+const COMMITMENTS_SHOWN = 200;
+
 export async function GET(req: NextRequest) {
   if (!supabaseEnabled) return NextResponse.json({ days: [], gap: null });
   const sb = await createClient();
@@ -30,7 +33,8 @@ export async function GET(req: NextRequest) {
       .from("fin_cash_commitments_net")
       .select("direction, expected_on, amount, source_type, source_ref")
       .order("expected_on")
-      .limit(200),
+      // One past the 200 shown, so a longer list is said rather than cut silently (review 2026-12-15).
+      .limit(COMMITMENTS_SHOWN + 1),
   ]);
 
   if (fc.error) {
@@ -50,11 +54,15 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't compute the forecast right now — please try again in a moment." }, { status: 500 });
   }
 
+  if (gap.error) console.error(`[finance/forecast] cash gap read failed user=${auth.user.id}: ${gap.error.message}`);
   return NextResponse.json({
     days: fc.data ?? [],
     // null (not zero) when we could not compute it. A gap of 0 means "committed cash covers you"; a gap we
     // could not read means we do not know — and on a runway figure those must never be the same value.
     gap: gap.error ? null : gap.data,
-    commitments: commitments.data ?? [],
+    // Said apart from null (review 2026-12-15): the page had no way to tell "couldn't read" from "nothing to show".
+    gapFailed: !!gap.error,
+    commitments: (commitments.data ?? []).slice(0, COMMITMENTS_SHOWN),
+    commitmentsCapped: (commitments.data ?? []).length > COMMITMENTS_SHOWN,
   });
 }

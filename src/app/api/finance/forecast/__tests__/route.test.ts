@@ -66,3 +66,32 @@ describe("GET /api/finance/forecast — CWE-209", () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe("GET /api/finance/forecast — what the page can't show (review 2026-12-15)", () => {
+  const sb = (gapError: boolean, rows: number) => ({
+    auth: { getUser: async () => ({ data: { user: { id: "user-1" } } }) },
+    rpc: async () => ({ data: [], error: null }),
+    from: () => ({
+      select: () => ({
+        maybeSingle: async () => (gapError ? { data: null, error: { message: "boom" } } : { data: { gap: 0 }, error: null }),
+        order: () => ({ limit: async (n: number) => ({ data: Array.from({ length: Math.min(rows, n) }, (_, i) => ({ amount: i })), error: null }) }),
+      }),
+    }),
+  });
+
+  it("a failed gap read is said as gapFailed, not only a null the page reads as nothing", async () => {
+    vi.mocked(createClient).mockResolvedValue(sb(true, 3) as never);
+    const body = await (await GET(req())).json();
+    expect(body.gap).toBeNull();
+    expect(body.gapFailed).toBe(true);
+    expect(body.commitmentsCapped).toBe(false);
+  });
+
+  it("more than 200 commitments: 200 are listed and the cap is said", async () => {
+    vi.mocked(createClient).mockResolvedValue(sb(false, 250) as never);
+    const body = await (await GET(req())).json();
+    expect(body.commitments).toHaveLength(200);
+    expect(body.commitmentsCapped).toBe(true);
+    expect(body.gapFailed).toBe(false);
+  });
+});

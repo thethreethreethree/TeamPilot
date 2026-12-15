@@ -47,6 +47,8 @@ export default function ForecastPage() {
   const [gap, setGap] = useState<Gap | null>(null);
   const [commitments, setCommitments] = useState<Commitment[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [gapFailed, setGapFailed] = useState(false);
+  const [commitmentsCapped, setCommitmentsCapped] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/finance/forecast?days=90");
@@ -59,6 +61,8 @@ export default function ForecastPage() {
     setDays(j.days ?? []);
     setGap(j.gap ?? null);
     setCommitments(j.commitments ?? []);
+    setGapFailed(!!j.gapFailed);
+    setCommitmentsCapped(!!j.commitmentsCapped);
   }, []);
 
   useEffect(() => {
@@ -119,6 +123,12 @@ export default function ForecastPage() {
         )}
 
         {/* WHAT THE FORECAST DOES NOT KNOW — stated, never padded with a trend. */}
+        {gapFailed && (
+          <p role="alert" className="rounded-lg border border-amber-300 p-4 text-sm text-amber-800">
+            Couldn&apos;t work out how much you still need from business you haven&apos;t invoiced. Refresh to try
+            again; the forecast below is not affected.
+          </p>
+        )}
         {gap && (
           <div
             className={`rounded-lg border p-4 text-sm ${
@@ -210,6 +220,11 @@ export default function ForecastPage() {
               ))}
             </tbody>
           </table>
+          {commitmentsCapped && (
+            <p className="border-t border-neutral-100 px-3 py-2 text-xs text-neutral-500">
+              Showing the first 200 commitments by date. The chart above is built from all of them.
+            </p>
+          )}
         </section>
       </main>
     </>
