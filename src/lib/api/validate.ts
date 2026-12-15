@@ -154,11 +154,23 @@ export const ResolutionPatchSchema = z.object({
 // valid submissions (which is exactly why the earlier min-bearing DecisionPersistSchema
 // was written but never wired). chosenPath is the one hard requirement: a persisted
 // decision must record which path was taken.
+/**
+ * The guided dialogue's response, sent back with a decision (2026-12-15). Its inner shape is the LLM's; what is bounded
+ * is its size. It was an object of any size, so up to the platform's request limit could land in a kept jsonb row or,
+ * through task spawn, be pasted whole into a paid prompt. A real response is a few kilobytes; 64 KB is far past one.
+ */
+export const SYSTEM_RESPONSE_MAX_BYTES = 64_000;
+export const SystemResponseSchema = z
+  .record(z.string(), z.unknown())
+  .refine((r) => new TextEncoder().encode(JSON.stringify(r)).length <= SYSTEM_RESPONSE_MAX_BYTES, {
+    message: "The system response is too large to keep.",
+  });
+
 export const DecisionCreateSchema = z.object({
   situation: z.string().max(20_000).optional().nullable(),
   userDiagnosis: z.string().max(20_000).optional().nullable(),
   userProposal: z.string().max(20_000).optional().nullable(),
-  systemResponse: z.record(z.string(), z.unknown()).optional().nullable(),
+  systemResponse: SystemResponseSchema.optional().nullable(),
   chosenPath: z.enum(["user", "system", "hybrid", "defer"]),
   chosenNote: z.string().max(20_000).optional().nullable(),
   title: z.string().max(200).optional().nullable(),

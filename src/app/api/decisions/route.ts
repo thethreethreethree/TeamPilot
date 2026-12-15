@@ -66,8 +66,8 @@ export async function POST(req: NextRequest) {
     outcome,
   } = parsed.data;
 
-  // systemResponse is validated as a bounded object (guards against an oversized
-  // jsonb blob); its inner shape is the LLM dialogue response. Type it locally for
+  // systemResponse is validated as a bounded object (SystemResponseSchema, 64 KB — before 2026-12-15 the bound
+  // this comment named was not there); its inner shape is the LLM dialogue response. Type it locally for
   // the per-column extraction below — the values land in text / jsonb columns.
   const sr = (systemResponse ?? null) as {
     engagement?: unknown;

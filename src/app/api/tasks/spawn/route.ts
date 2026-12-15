@@ -3,7 +3,7 @@ import { z } from "zod";
 import { spawnTask } from "@/lib/claude";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
-import { readBody } from "@/lib/api/validate";
+import { readBody, SystemResponseSchema } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { LlmError } from "@/lib/llm/errors";
 import {
@@ -37,7 +37,7 @@ const ContextPayloadSchema = z.object({
   decisionSituation: z.string().max(4000).optional(),
   decisionDiagnosis: z.string().max(4000).optional(),
   decisionProposal: z.string().max(4000).optional(),
-  decisionSystemResponse: z.record(z.string(), z.unknown()).optional(),
+  decisionSystemResponse: SystemResponseSchema.optional(),
   decisionChosenPath: z.enum(["user", "system", "hybrid", "defer"]).optional(),
   decisionChosenNote: z.string().max(4000).optional(),
   chatTopicId: z.string().uuid().optional(),

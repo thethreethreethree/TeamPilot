@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { readBody } from "@/lib/api/validate";
+import { readBody, SystemResponseSchema } from "@/lib/api/validate";
 import { getSession } from "@/lib/data/salesCoach";
 
 /**
@@ -24,7 +24,7 @@ const BodySchema = z.object({
   situation: z.string().min(1).max(20_000),
   userDiagnosis: z.string().min(1).max(20_000),
   userProposal: z.string().min(1).max(20_000),
-  systemResponse: z.record(z.string(), z.unknown()).optional(),
+  systemResponse: SystemResponseSchema.optional(),
 });
 
 export async function POST(

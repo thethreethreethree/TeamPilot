@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { readBody, DialogueDecisionSchema, RippleTraceSchema } from "../validate";
+import { readBody, DialogueDecisionSchema, RippleTraceSchema, SystemResponseSchema, DecisionCreateSchema, SYSTEM_RESPONSE_MAX_BYTES } from "../validate";
 
 /**
  * readBody guards the input of every POST route: malformed JSON and
@@ -95,3 +95,17 @@ describe("RippleTraceSchema — the diagnosis floor before an action is proposed
     expect(RippleTraceSchema.safeParse({ ...ok, diagnosis: "D".repeat(39) }).success).toBe(false);
   });
 });
+
+describe("SystemResponseSchema — the dialogue response is bounded before it is kept or prompted (2026-12-15)", () => {
+  const real = { engagement: "What do you think is driving it?", suggestion: { action: "Call them back", why: "They asked twice." } };
+  it("accepts a real response", () => {
+    expect(SystemResponseSchema.safeParse(real).success).toBe(true);
+    expect(DecisionCreateSchema.safeParse({ chosenPath: "system", systemResponse: real }).success).toBe(true);
+  });
+  it("refuses one past the size limit, on the decision schema too", () => {
+    const big = { padding: "x".repeat(SYSTEM_RESPONSE_MAX_BYTES) };
+    expect(SystemResponseSchema.safeParse(big).success).toBe(false);
+    expect(DecisionCreateSchema.safeParse({ chosenPath: "system", systemResponse: big }).success).toBe(false);
+  });
+});
+

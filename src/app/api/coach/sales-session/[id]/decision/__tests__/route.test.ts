@@ -6,7 +6,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 const insert = vi.fn();
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
-vi.mock("@/lib/api/validate", () => ({
+vi.mock("@/lib/api/validate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/validate")>()),
   readBody: async () => ({ situation: "s", userDiagnosis: "d", userProposal: "p" }),
 }));
 vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentCompanyId: async () => "co1" }));
