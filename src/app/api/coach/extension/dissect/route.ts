@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
+import { DissectBody } from "@/lib/coach/extension/dissectBody";
 import { guardExtensionRequest } from "@/lib/api/extensionGuard";
 import { resolveRepName } from "@/lib/coach/extension/repName";
 import { generateSalesTextDissect, SalesTextDissectUnavailableError } from "@/lib/coach/extension/salesTextDissect";
@@ -22,10 +22,9 @@ import { generateSalesTextDissect, SalesTextDissectUnavailableError } from "@/li
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const Schema = z.object({ conversation: z.string().min(1).max(20_000) }).strict();
 
 export async function POST(req: NextRequest) {
-  const guard = await guardExtensionRequest(req, { tool: "coach-dissect", perUserMax: 20, schema: Schema, productLabel: "Sales Coach extension" });
+  const guard = await guardExtensionRequest(req, { tool: "coach-dissect", perUserMax: 20, schema: DissectBody, productLabel: "Sales Coach extension" });
   if (!guard.ok) return guard.response;
   const { user, body } = guard;
 
