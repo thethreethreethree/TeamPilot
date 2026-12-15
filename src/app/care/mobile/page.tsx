@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { CareRadialHome } from "@/components/care/mobile/CareRadialHome";
+import { SessionWatch } from "@/components/system/SessionWatch";
 
 /**
  * Mobile C.A.R.E — radial home (founder 2026-07-25).
@@ -25,5 +26,11 @@ export default async function CareMobilePage() {
     data: { user },
   } = await sb.auth.getUser();
   if (!user) redirect("/login?next=%2Fcare%2Fmobile"); // back here after sign-in, as the middleware sends it
-  return <CareRadialHome />;
+  // The phone screen follows the browser session too (SessionWatch, as the dashboard does).
+  return (
+    <>
+      <SessionWatch userId={user.id} />
+      <CareRadialHome />
+    </>
+  );
 }
