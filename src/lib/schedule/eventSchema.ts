@@ -53,10 +53,19 @@ const PAYLOADS: Record<ScheduleEventType, z.ZodType> = {
   TIMEOFF_DENIED: z.object({ timeOffId: id }),
   AVAILABILITY_SET: z.object({
     employeeId: id,
+    // Bounded (2026-12-15): an event is kept forever, and these lists were unbounded. Up to four windows a day (the
+    // editor sends one; isAvailable takes any window that covers the shift), each starting before it ends (the editor
+    // checked that; a direct request did not, and a window ending before it starts never matches a shift). A year of
+    // days off.
     weekly: z
-      .array(z.object({ dayOfWeek: z.number().int().min(0).max(6), from: hhmm, to: hhmm }))
+      .array(
+        z
+          .object({ dayOfWeek: z.number().int().min(0).max(6), from: hhmm, to: hhmm })
+          .refine((w) => w.from < w.to, { message: "Each available day needs a start time before its end time.", path: ["to"] }),
+      )
+      .max(28)
       .optional(),
-    unavailableDates: z.array(isoDate).optional(),
+    unavailableDates: z.array(isoDate).max(366).optional(),
   }),
   COVERAGE_REQ_DEFINED: z.object({
     requirementId: id,

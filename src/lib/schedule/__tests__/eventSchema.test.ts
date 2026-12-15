@@ -61,3 +61,22 @@ describe("validateScheduleEvent — append-boundary guard", () => {
     if (!r.ok) expect(r.issues.join(" ")).toMatch(/appliesTo/);
   });
 });
+
+describe("validateScheduleEvent — AVAILABILITY_SET is bounded before it is kept forever (2026-12-15)", () => {
+  const set = (weekly: unknown, unavailableDates?: unknown) =>
+    validateScheduleEvent("AVAILABILITY_SET", { employeeId: U1, weekly, ...(unavailableDates ? { unavailableDates } : {}) });
+  it("accepts the editor's shape, and two windows on one day", () => {
+    expect(set([{ dayOfWeek: 1, from: "09:00", to: "17:00" }], ["2026-12-24"]).ok).toBe(true);
+    expect(set([{ dayOfWeek: 1, from: "08:00", to: "12:00" }, { dayOfWeek: 1, from: "13:00", to: "17:00" }]).ok).toBe(true);
+  });
+  it("refuses a window that ends before it starts, or that starts and ends at once", () => {
+    expect(set([{ dayOfWeek: 1, from: "17:00", to: "09:00" }]).ok).toBe(false);
+    expect(set([{ dayOfWeek: 1, from: "09:00", to: "09:00" }]).ok).toBe(false);
+  });
+  it("refuses more than 28 windows or more than 366 days off", () => {
+    expect(set(Array.from({ length: 29 }, (_, i) => ({ dayOfWeek: i % 7, from: "09:00", to: "10:00" }))).ok).toBe(false);
+    const days = Array.from({ length: 367 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+    expect(set([], days).ok).toBe(false);
+    expect(set([], days.slice(0, 366)).ok).toBe(true);
+  });
+});
