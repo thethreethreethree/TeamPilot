@@ -30,7 +30,7 @@ describe("ObjectionTracker", () => {
     vi.stubGlobal("fetch", f);
     render(<ObjectionTracker />);
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByText(/None of the 1 phone and video calls/)).toBeTruthy();
+    expect(await screen.findByText(/The one phone or video call in the last 90 days/)).toBeTruthy();
     expect(f).toHaveBeenCalledTimes(2);
   });
 
@@ -95,5 +95,11 @@ describe("ObjectionTracker — struggle and handle-well cards (2026-12-13 revisi
     vi.stubGlobal("fetch", vi.fn(async () => ok({ ...EMPTY, calls: 1, callsRead: 1 })));
     render(<ObjectionTracker />);
     expect(await screen.findByText("No objections on the 1 call read in the last 90 days.")).toBeTruthy();
+  });
+
+  it("one call not read yet reads as one call, not none of the 1 calls (audit 2026-12-15)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ok({ ...EMPTY, calls: 1, callsRead: 0 })));
+    render(<ObjectionTracker />);
+    expect(await screen.findByText(/^The one phone or video call in the last 90 days hasn't been read for objections yet\./)).toBeTruthy();
   });
 });

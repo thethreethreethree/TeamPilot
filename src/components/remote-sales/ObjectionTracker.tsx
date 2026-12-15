@@ -115,7 +115,7 @@ export function ObjectionTracker() {
       ) : wire.types.length === 0 ? (
         <p className="mt-3 text-xs text-secondary">
           {wire.callsRead === 0
-            ? `None of the ${wire.calls} phone and video calls in the last ${wire.days} days has been read for objections yet. New calls are read as they're transcribed${isManager ? "; Read recent calls catches up any the last 30 days missed" : "; a call that was missed is caught up when a manager reads recent calls"}.`
+            ? `${wire.calls === 1 ? "The one phone or video call" : `None of the ${wire.calls} phone and video calls`} in the last ${wire.days} days ${wire.calls === 1 ? "hasn't" : "has"} been read for objections yet. New calls are read as they're transcribed${isManager ? "; Read recent calls catches up any the last 30 days missed" : "; a call that was missed is caught up when a manager reads recent calls"}.`
             : `No objections on the ${countOf(wire.callsRead, "call")} read in the last ${wire.days} days.`}
         </p>
       ) : (
