@@ -22,6 +22,7 @@ const flip = () => fireEvent.click(action().getAttribute("aria-pressed") === "tr
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(cleanup);
@@ -61,6 +62,25 @@ describe("Coaching / Action switch", () => {
     await waitFor(() => expect(sw().hasAttribute("disabled")).toBe(false));
     expect(sw().getAttribute("aria-checked")).toBe("false");
     expect(coaching().getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a failed read says the shown mode is a fallback, not the saved choice (audit 2026-12-15)", async () => {
+    fetchMock.mockResolvedValue({ ok: false, json: async () => ({ enabled: true }) });
+    render(<RemoteMacroToggle compact />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Couldn't load your saved mode, so Coaching is shown. Pick a mode to set it.");
+    expect(coaching().getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a network failure on the read says the same, and picking a mode clears it", async () => {
+    fetchMock
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ enabled: true }) });
+    render(<RemoteMacroToggle compact />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't load your saved mode/);
+    fireEvent.click(action());
+    await waitFor(() => expect(action().getAttribute("aria-pressed")).toBe("true"));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("in the header, a failed switch is shown, not only announced, in the rep's words (review 2026-12-15)", async () => {

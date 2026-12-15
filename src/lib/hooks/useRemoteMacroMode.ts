@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
  * The write is optimistic and corrected by what the database returns.
  */
 const EVENT = "elostate:remote-macro-mode";
+export const READ_FAILED = "Couldn't load your saved mode, so Coaching is shown. Pick a mode to set it.";
 
 export function useRemoteMacroMode() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -17,10 +18,17 @@ export function useRemoteMacroMode() {
 
   useEffect(() => {
     let live = true;
+    // A failed read still falls back to Coaching (the full module, so nothing is hidden and the switch stays usable),
+    // but it says so: showing the fallback as the rep's saved choice was a failed read dressed as data (audit 2026-12-15).
+    const fallBack = () => {
+      if (!live) return;
+      setEnabled(false);
+      setError(READ_FAILED);
+    };
     fetch("/api/coach/remote/macro-mode", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { enabled: false }))
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((d: { enabled?: boolean }) => live && setEnabled(Boolean(d.enabled)))
-      .catch(() => live && setEnabled(false));
+      .catch(fallBack);
     const on = (e: Event) => setEnabled(Boolean((e as CustomEvent).detail));
     window.addEventListener(EVENT, on);
     return () => {
