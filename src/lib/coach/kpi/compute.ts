@@ -370,6 +370,22 @@ export function monthKeyUtc(d: Date): string {
 }
 
 /**
+ * Deals won in the company's current calendar month — the quota numerator. ONE definition for /me and /team, so a
+ * rep's attainment matches their manager's rollup. The month is the company's own: cutting the UTC timestamp put a
+ * Manila deal closed at 07:00 on the 1st into last month, and reset a New York team's meter at 19:00 on the last day
+ * (review 2026-12-15). An unset timezone reads as UTC, as before. (The KPI cron's monthKeyUtc only labels snapshot
+ * rows and carries no quota.)
+ */
+export function dealsWonInMonth(
+  sessions: Array<Pick<KpiSessionRow, "outcome" | "startedAt">>,
+  now: Date,
+  tz: string | null | undefined,
+): number {
+  const month = dayInZone(now.toISOString(), tz).slice(0, 7);
+  return sessions.filter((s) => s.outcome === "sold" && dayInZone(s.startedAt, tz).slice(0, 7) === month).length;
+}
+
+/**
  * Exception alert (founder 2026-07-30): is the rep's recent half ≥ ALERT_DROP_FRACTION below their prior half
  * on this metric? Same recent-vs-prior split as selfDelta, but a relative-drop test for a manager flag. Only
  * fires with enough data on both halves and a positive prior (so it's a real decline, not a zero-baseline).

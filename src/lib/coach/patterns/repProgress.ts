@@ -1,5 +1,6 @@
 import type { PatternRow } from "./readPatterns";
 import { countPatterns } from "./status";
+import { dayInZone } from "@/lib/datetime/dayOf";
 
 /**
  * The Rep progress board — Project 5's second tab, from the render opened 2026-09-22.
@@ -56,18 +57,19 @@ export type TeamCards = {
  * `pointsRecovered` counts ONLY fixed patterns. An open pattern's cost is still being paid, and
  * including it would let a manager watch "points recovered" rise while nothing had been fixed.
  */
-export function teamCards(patterns: readonly PatternRow[], now: Date): TeamCards {
+export function teamCards(patterns: readonly PatternRow[], now: Date, tz: string | null = null): TeamCards {
   const counts = countPatterns(patterns.map((p) => p.verdict));
 
   const repsWithOpen = new Set<string>();
   for (const p of patterns) if (p.verdict.open) repsWithOpen.add(p.repId);
 
   const fixed = patterns.filter((p) => !p.verdict.open);
+  const thisMonth = dayInZone(now.toISOString(), tz).slice(0, 7);
   const fixedThisMonth = fixed.filter((p) => {
     const at = fixedInstant(p);
     if (at === null) return false;
-    const d = new Date(at);
-    return d.getUTCFullYear() === now.getUTCFullYear() && d.getUTCMonth() === now.getUTCMonth();
+    // The company's own month (review 2026-12-15): in UTC a Manila fix at 07:00 on the 1st counted in last month.
+    return dayInZone(at, tz).slice(0, 7) === thisMonth;
   });
 
   const spans = fixed.map(daysToFix).filter((d): d is number => d !== null);

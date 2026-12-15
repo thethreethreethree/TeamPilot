@@ -131,6 +131,14 @@ describe("the five team cards", () => {
     expect(cards.fixedThisMonth).toBe(0);
   });
 
+  it("counts a fix in the company's own month, not the UTC one", () => {
+    // 2026-11-30T23:30Z is 07:30 on December 1st in Manila; the manager reads the board at 10:00 that morning.
+    const now = new Date("2026-12-01T02:00:00Z");
+    const fixed = [row({ verdict: FIXED, firstSeen: "2026-11-02T10:00:00Z", fixedAt: "2026-11-30T23:30:00Z" })];
+    expect(teamCards(fixed, now, "Asia/Manila").fixedThisMonth).toBe(1);
+    expect(teamCards(fixed, now).fixedThisMonth).toBe(0); // UTC, the old reading: November for the fix
+  });
+
   it("does not count LAST YEAR's September as this month", () => {
     // Found by mutation: dropping the year check survived, because every fixture was in 2026.
     // A card reading "FIXED THIS MONTH 6" that quietly includes last September is a number a

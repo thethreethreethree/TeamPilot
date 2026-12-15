@@ -13,7 +13,7 @@ import {
   quotaAttainment,
   winLossRatio,
   layer3InputFromPayload,
-  monthKeyUtc,
+  dealsWonInMonth,
   sessionsPerDay,
   avgSessionDurationMin,
   layer3Dimension,
@@ -187,10 +187,8 @@ export async function GET(req: Request) {
   // Collapse the append-only rows to the latest per session BEFORE any payload metric reads them (no double-count).
   const apLatest = latestSummaryPerSession(apRows ?? []);
   if (!coErr) monthlyTarget = (co?.sales_coach_monthly_deal_target as number | null) ?? null;
-  const monthPrefix = monthKeyUtc(new Date());
-  const dealsWonThisMonth = rows.filter(
-    (r) => r.outcome === "sold" && r.startedAt.slice(0, 7) === monthPrefix
-  ).length;
+  // The company's own month (tz above), the same count /team uses.
+  const dealsWonThisMonth = dealsWonInMonth(rows, new Date(), tz);
   // The target is the company's: measured against one team's deals it would always read as far behind (review
   // 2026-11-26). In a team view quota has no target, and the page says the target is company-wide.
   metrics.quotaAttainment = quotaAttainment(dealsWonThisMonth, teamId ? null : monthlyTarget);

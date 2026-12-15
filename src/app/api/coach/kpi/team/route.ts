@@ -26,7 +26,7 @@ import {
   followUpRate,
   salesCycleLengthDays,
   latestSummaryPerSession,
-  monthKeyUtc,
+  dealsWonInMonth,
   ALERT_DROP_FRACTION,
   MIN_SESSIONS,
   type KpiSessionRow,
@@ -36,6 +36,7 @@ import {
   type ProspectSessionInput,
 } from "@/lib/coach/kpi/compute";
 import { contextsOf } from "@/lib/coach/sessionContext";
+import { companyTimeZone } from "@/lib/coach/remote/revenue/daily";
 
 /**
  * GET /api/coach/kpi/team — the MANAGER rollup (SalesCoach-KPI-System.md).
@@ -106,7 +107,7 @@ export async function GET(req: Request) {
   // The company's monthly deals-won quota target (the manager set it in Coaching settings). This is the view
   // where the manager who SET the quota finally sees per-rep attainment against it — /me is self-scoped, so
   // without this the quota they configured had no team-level readout. A34-guarded: no column / read error →
-  // null target → every rep's quota reads "building", never a guess. UTC month, consistent with /me.
+  // null target → every rep's quota reads "building", never a guess. The company's own month, consistent with /me.
   let monthlyTarget: number | null = null;
   {
     const { data: co, error: coErr } = await sb
@@ -118,7 +119,9 @@ export async function GET(req: Request) {
       monthlyTarget = (co?.sales_coach_monthly_deal_target as number | null) ?? null;
     }
   }
-  const monthPrefix = monthKeyUtc(new Date());
+  // The company's calendar month, as /me counts it (dealsWonInMonth).
+  const tz = await companyTimeZone(sb, ctx.companyId);
+  const now = new Date();
 
   // One query for all the team's sessions; then compute per agent in memory (cheap, no per-agent round-trips).
   // Paged: a team's sessions cross PostgREST's 1000-row cap within ~a year; an unbounded read
@@ -271,11 +274,9 @@ export async function GET(req: Request) {
     const slippingReasons: string[] = [];
     if (slippingConversion) slippingReasons.push("conversion");
     if (slippingQuality) slippingReasons.push("quality");
-    // Quota attainment vs the company target (deals won THIS month ÷ target). Same UTC-month + gating as /me,
+    // Quota attainment vs the company target (deals won THIS month ÷ target). Same company month + gating as /me,
     // so a rep's number matches between their own view and the manager's rollup.
-    const dealsWonThisMonth = rows.filter(
-      (r) => r.outcome === "sold" && r.startedAt.slice(0, 7) === monthPrefix
-    ).length;
+    const dealsWonThisMonth = dealsWonInMonth(rows, now, tz);
     const quota: MetricResult = quotaAttainment(dealsWonThisMonth, monthlyTarget);
     // New-hire ramp context (spec: manager view). Factual, no invented threshold: firstSessionAt (rows are
     // ascending) + establishingBaseline = below 2·MIN_SESSIONS, the exact point where self-comparison deltas

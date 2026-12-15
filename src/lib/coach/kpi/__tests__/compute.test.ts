@@ -8,6 +8,7 @@ import {
   quotaAttainment,
   winLossRatio,
   monthKeyUtc,
+  dealsWonInMonth,
   sessionsPerDay,
   avgSessionDurationMin,
   layer3Dimension,
@@ -462,6 +463,28 @@ describe("monthKeyUtc (shared this-month bucket)", () => {
     const iso = "2026-08-01T00:30:00.000Z";
     expect(monthKeyUtc(new Date(iso))).toBe("2026-08");
     expect(iso.slice(0, 7)).toBe(monthKeyUtc(new Date(iso)));
+  });
+});
+
+describe("dealsWonInMonth (the quota numerator, in the company's own month)", () => {
+  const sold = (startedAt: string) => ({ outcome: "sold" as const, startedAt });
+  it("counts a Manila deal closed at 07:00 on the 1st in the new month, not the old one", () => {
+    // 2026-11-30T23:00Z is 07:00 on December 1st in Manila.
+    const rows = [sold("2026-11-30T23:00:00.000Z"), sold("2026-11-20T03:00:00.000Z")];
+    const now = new Date("2026-12-01T02:00:00.000Z"); // 10:00 on Dec 1st in Manila
+    expect(dealsWonInMonth(rows, now, "Asia/Manila")).toBe(1);
+    expect(dealsWonInMonth(rows, now, null)).toBe(0); // read in UTC it is still November for the deal, December for now
+  });
+  it("keeps a New York team on the old month until local midnight", () => {
+    // 2026-12-01T00:30Z is 19:30 on November 30th in New York.
+    const now = new Date("2026-12-01T00:30:00.000Z");
+    const rows = [sold("2026-11-29T15:00:00.000Z"), sold("2026-11-30T23:30:00.000Z")];
+    expect(dealsWonInMonth(rows, now, "America/New_York")).toBe(2);
+    expect(dealsWonInMonth(rows, now, "UTC")).toBe(0);
+  });
+  it("counts only sold calls", () => {
+    const rows = [sold("2026-07-02T10:00:00.000Z"), { outcome: "no_sale" as const, startedAt: "2026-07-03T10:00:00.000Z" }];
+    expect(dealsWonInMonth(rows, new Date("2026-07-15T00:00:00.000Z"), "Asia/Manila")).toBe(1);
   });
 });
 

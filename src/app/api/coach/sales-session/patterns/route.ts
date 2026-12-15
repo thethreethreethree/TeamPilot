@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { readPatterns, teamWidePatterns, repChips } from "@/lib/coach/patterns/readPatterns";
 import { teamCards, rankRepsByAttention } from "@/lib/coach/patterns/repProgress";
+import { companyTimeZone } from "@/lib/coach/remote/revenue/daily";
 
 /**
  * GET /api/coach/sales-session/patterns?repId=<uuid>
@@ -178,7 +179,7 @@ export async function GET(req: NextRequest) {
     repProgress: !manager
       ? null
       : {
-          cards: teamCards(read.patterns, now),
+          cards: teamCards(read.patterns, now, await companyTimeZone(supabase, manager.companyId)),
           reps: rankRepsByAttention(read.patterns, names, now),
         },
   });
