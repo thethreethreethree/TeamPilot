@@ -37,3 +37,36 @@ export function clearPendingInvite(): void {
     /* nothing to clear */
   }
 }
+
+/**
+ * The same gap for an access key (/redeem): "confirm your email, then return to this page and re-enter your key".
+ * The key itself is a secret and is NOT kept — only that a redemption is waiting, so onboarding can point back to it
+ * instead of opening on creating a company without the pilot.
+ */
+const REDEEM_KEY = "elostate.pendingRedeem.v1";
+
+export function rememberPendingRedeem(now = Date.now()): void {
+  try {
+    window.localStorage.setItem(REDEEM_KEY, String(now));
+  } catch {
+    /* no storage */
+  }
+}
+
+export function hasPendingRedeem(now = Date.now()): boolean {
+  try {
+    const at = Number(window.localStorage.getItem(REDEEM_KEY));
+    return Number.isFinite(at) && at > 0 && now - at <= TTL_MS && at <= now + 60_000;
+  } catch {
+    return false;
+  }
+}
+
+export function clearPendingRedeem(): void {
+  try {
+    window.localStorage.removeItem(REDEEM_KEY);
+  } catch {
+    /* nothing to clear */
+  }
+}
+

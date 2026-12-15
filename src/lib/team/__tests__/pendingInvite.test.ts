@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from "vitest";
-import { rememberPendingInvite, readPendingInvite, clearPendingInvite } from "../pendingInvite";
+import { rememberPendingInvite, readPendingInvite, clearPendingInvite, rememberPendingRedeem, hasPendingRedeem, clearPendingRedeem } from "../pendingInvite";
 
 beforeEach(() => window.localStorage.clear());
 
@@ -23,5 +23,19 @@ describe("pending invitation (this browser, one week)", () => {
       window.localStorage.setItem("elostate.pendingInvite.v1", v);
       expect(readPendingInvite(2)).toBeNull();
     }
+  });
+});
+
+describe("pending access-key redemption (a flag only, never the key)", () => {
+  it("is set, read and cleared, and lapses after a week", () => {
+    rememberPendingRedeem(1_000);
+    expect(hasPendingRedeem(2_000)).toBe(true);
+    expect(hasPendingRedeem(1_000 + 7 * 86_400_000 + 1)).toBe(false);
+    clearPendingRedeem();
+    expect(hasPendingRedeem(2_000)).toBe(false);
+  });
+  it("stores no key", () => {
+    rememberPendingRedeem(5);
+    expect(window.localStorage.getItem("elostate.pendingRedeem.v1")).toBe("5");
   });
 });

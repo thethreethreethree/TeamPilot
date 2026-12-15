@@ -17,7 +17,7 @@ import { createClient, supabaseEnabled } from "@/lib/supabase/client";
 import { inviteRoleGroups } from "@/lib/roles";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { authErrorText } from "@/lib/auth/authErrorText";
-import { clearPendingInvite, readPendingInvite } from "@/lib/team/pendingInvite";
+import { clearPendingInvite, hasPendingRedeem, readPendingInvite } from "@/lib/team/pendingInvite";
 
 const industries = [
   "Technology", "Finance", "Healthcare", "E-commerce", "SaaS", "Manufacturing",
@@ -61,7 +61,9 @@ export default function OnboardingPage() {
   const [joinError, setJoinError] = useState("");
 
   // Signed up from an invite link and confirmed the email: open on joining that team, code filled in (audit 2026-12-15).
+  const [redeemWaiting, setRedeemWaiting] = useState(false);
   useEffect(() => {
+    if (hasPendingRedeem()) setRedeemWaiting(true);
     const pending = readPendingInvite();
     if (!pending) return;
     setJoinMode(true);
@@ -321,6 +323,15 @@ export default function OnboardingPage() {
           {/* Step 1: Company name */}
           {step === 1 && (
             <div>
+              {redeemWaiting && (
+                <p className="mb-5 rounded-lg border border-ember-400/30 bg-ember-400/10 px-3 py-2 text-xs text-secondary">
+                  You started redeeming an access key.{" "}
+                  <a href="/redeem" className="text-brand font-medium underline">
+                    Finish on the access key page
+                  </a>{" "}
+                  to set up your company with it.
+                </p>
+              )}
               <div className="w-12 h-12 rounded-xl bg-ember-400/10 border border-ember-400/20 flex items-center justify-center mb-5">
                 <Building2 className="w-6 h-6 text-brand" />
               </div>

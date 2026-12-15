@@ -7,6 +7,7 @@ import { signupConfirmRedirectUrl } from "@/lib/auth/passwordRecovery";
 import { Activity, CheckCircle2, Loader2, ArrowRight, KeyRound } from "lucide-react";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { authErrorText } from "@/lib/auth/authErrorText";
+import { clearPendingRedeem, rememberPendingRedeem } from "@/lib/team/pendingInvite";
 
 /**
  * /redeem — pilot access-code redemption (self-serve pilot onboarding).
@@ -123,7 +124,8 @@ function RedeemInner() {
         }
         if (!signUpData.session) {
           // Email confirmation is enabled on the project → no session yet. The code
-          // is still unredeemed; ask them to confirm and return.
+          // is still unredeemed; ask them to confirm and return. Onboarding points back here meanwhile (2026-12-15).
+          rememberPendingRedeem();
           setNotice(
             "Check your email to confirm your account, then return to this page and re-enter your key to finish."
           );
@@ -139,6 +141,7 @@ function RedeemInner() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Redemption failed.");
+      clearPendingRedeem();
       setPhase("done");
       setTimeout(() => router.push(data.landing ?? "/dashboard"), 1400);
     } catch (err) {

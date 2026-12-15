@@ -104,3 +104,13 @@ describe("onboarding after signing up from an invite link (audit 2026-12-15)", (
     expect(screen.getByText(/Join with an invite code/)).toBeTruthy();
   });
 });
+
+describe("onboarding after starting an access-key redemption (audit 2026-12-15)", () => {
+  it("points back to the access key page instead of only offering a new company", () => {
+    window.localStorage.clear();
+    window.localStorage.setItem("elostate.pendingRedeem.v1", String(Date.now()));
+    render(<OnboardingPage />);
+    const link = screen.getByRole("link", { name: "Finish on the access key page" });
+    expect(link.getAttribute("href")).toBe("/redeem");
+  });
+});
