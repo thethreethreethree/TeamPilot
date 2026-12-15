@@ -50,6 +50,20 @@ describe("shareBySession — shareState's verdict per call", () => {
     expect(m.get("s2")?.share.shareable).toBe(true);
     expect(m.get("s3")).toMatchObject({ pitchId: null, share: { shareable: false } });
   });
+  it("a failed read throws, never 'nobody approved' (review 2026-12-15)", async () => {
+    const failing = (table: string) =>
+      ({
+        from: (t: string) => {
+          const b: Record<string, unknown> = {};
+          for (const m of ["select", "eq", "in", "order", "range"]) b[m] = () => b;
+          b.then = (res: (v: unknown) => unknown) =>
+            res(t === table ? { data: null, error: { message: "boom" } } : { data: t === "pitch_scores" ? [{ id: "p1", session_id: "s1" }] : [], error: null });
+          return b;
+        },
+      }) as never;
+    await expect(shareBySession(failing("pitch_scores"), "co1", ["s1"])).rejects.toThrow(/pitch read failed/);
+    await expect(shareBySession(failing("recording_share_events"), "co1", ["s1"])).rejects.toThrow(/share read failed/);
+  });
 });
 
 describe("shareBySession — many share events (2026-12-10)", () => {

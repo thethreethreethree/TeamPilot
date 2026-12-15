@@ -181,7 +181,10 @@ export async function GET(req: NextRequest) {
   const snippetIds = items.map((i) => i.snippet_id).filter((x): x is string => !!x);
   const [visibleReps, consent, { data: sessions, error: sessErr }, { data: snippets, error: snipErr }, { data: people }] = await Promise.all([
     isManager ? treeFilterRepsChecked(req, repIds) : Promise.resolve([] as string[]),
-    shareBySession(admin, ctx.companyId, sessionIds),
+    shareBySession(admin, ctx.companyId, sessionIds).catch((e: unknown) => {
+      console.error(e instanceof Error ? e.message : e);
+      return null;
+    }),
     admin.from("coaching_sessions").select("id, client_label, context, started_at, audio_asset_url").eq("company_id", ctx.companyId).in("id", sessionIds),
     snippetIds.length
       ? admin.from("snippets").select("id, start_ms, end_ms, title").eq("company_id", ctx.companyId).in("id", snippetIds)
@@ -189,8 +192,9 @@ export async function GET(req: NextRequest) {
     admin.from("profiles").select("id, full_name").eq("company_id", ctx.companyId).in("id", [...new Set([...repIds, ...items.map((i) => String(i.added_by))])]),
   ]);
   // A failed call or clip read is not "no call" / "whole call" (review 2026-12-14); names stay best-effort.
-  if (sessErr || snipErr) {
-    console.error(`[library] call or clip read failed: ${(sessErr ?? snipErr)!.message}`);
+  // Nor is a failed consent read "nobody approved" (review 2026-12-15).
+  if (sessErr || snipErr || consent === null) {
+    console.error(`[library] call, clip or consent read failed: ${(sessErr ?? snipErr)?.message ?? "consent"}`);
     return NextResponse.json({ error: "Couldn't load the library." }, { status: 500 });
   }
   // A failed tree check is not "no rep of mine is in here" (review 2026-12-14): a 503 to retry, never a library
@@ -608,7 +612,14 @@ export async function POST(req: NextRequest) {
   let needsApproval = false;
   let pitchId: string | null = null;
   if (scope === "company" && session.agentId !== ctx.userId) {
-    const c = (await shareBySession(admin, ctx.companyId, [sessionId])).get(sessionId);
+    // The item is saved either way. With consent unread it is said as waiting on approval (peers can't hear it until
+    // a read says otherwise), with no request offered (review 2026-12-15).
+    const c = await shareBySession(admin, ctx.companyId, [sessionId])
+      .then((m) => m.get(sessionId))
+      .catch((e: unknown) => {
+        console.error(e instanceof Error ? e.message : e);
+        return null;
+      });
     needsApproval = !(c?.share.shareable ?? false);
     pitchId = c?.pitchId ?? null;
   }

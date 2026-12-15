@@ -233,4 +233,10 @@ describe("a failed call or clip read (review 2026-12-14)", () => {
     const res = await GET(new Request("http://t/x?scope=company") as never);
     expect(res.status).toBe(500);
   });
+  it("a failed consent read is a 500, never 'nobody approved' (review 2026-12-15)", async () => {
+    const { shareBySession } = await import("@/lib/coach/remote/library");
+    vi.mocked(shareBySession).mockRejectedValueOnce(new Error("[library] share read failed: down"));
+    const res = await GET(new Request("http://t/x?scope=company") as never);
+    expect(res.status).toBe(500);
+  });
 });

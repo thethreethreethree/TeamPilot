@@ -37,7 +37,7 @@ export async function shareBySession(
   if (sessionIds.length === 0) return out;
   // Both reads paged by id and IN_CHUNK ids a request (2026-12-10). Unpaged, the share-event read stopped at
   // PostgREST's 1000 rows in no order, and could drop a call's LATEST answer — a withdrawn consent could read as the
-  // earlier "granted". A failed read still fails closed: no consent known → peers hear nothing.
+  // earlier "granted". A failed read throws (review 2026-12-15); the caller answers it as a failed read.
   let pitches: Array<{ id: string; session_id: string }>;
   try {
     pitches = await fetchAllPagedIn<{ id: string; session_id: string }>(
@@ -46,8 +46,9 @@ export async function shareBySession(
       { label: "library pitches" },
     );
   } catch (e) {
-    console.error(`[library] pitch read failed: ${e instanceof Error ? e.message : String(e)}`);
-    return out; // fails closed: no consent known → peers hear nothing
+    // Thrown, not "nobody approved" (review 2026-12-15): that default showed teammates an empty company library and
+    // managers every item as waiting on approval. Each caller answers a failed read as one (still closed: no play).
+    throw new Error(`[library] pitch read failed: ${e instanceof Error ? e.message : String(e)}`);
   }
   const sessionByPitch = new Map(pitches.map((p) => [String(p.id), String(p.session_id)]));
   if (sessionByPitch.size === 0) return out;
@@ -60,8 +61,7 @@ export async function shareBySession(
       { label: "library share events" },
     );
   } catch (e) {
-    console.error(`[library] share read failed: ${e instanceof Error ? e.message : String(e)}`);
-    return out;
+    throw new Error(`[library] share read failed: ${e instanceof Error ? e.message : String(e)}`);
   }
   const bySession = new Map<string, ShareEvent[]>();
   for (const e of events) {
