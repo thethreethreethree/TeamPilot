@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useState } from "react";
 import { CheckCircle2, KeyRound, Loader2 } from "lucide-react";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
@@ -48,7 +49,7 @@ export function ChangePasswordPanel() {
     const supabase = createClient();
     const { error } = await supabase.auth.updateUser({ password: next });
     if (error) {
-      setState({ kind: "error", message: error.message });
+      setState({ kind: "error", message: errorText(error, "Couldn't change your password. Please try again.") });
       return;
     }
     setState({ kind: "ok" });

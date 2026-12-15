@@ -57,19 +57,13 @@ export default function CareError({
             Command Center and try again.
           </p>
         </div>
-        <div className="bg-base/40 border border-default rounded-lg p-3 text-left">
-          <p className="text-[10px] uppercase tracking-widest font-bold text-muted mb-1">
-            Error
+        {/* The crash text ("Cannot read properties of undefined") is not a sentence for a customer; it goes to the
+            console above. The digest is what support needs to find the server log. (Review 2026-12-15.) */}
+        {error.digest && (
+          <p className="text-[11px] text-muted">
+            If this keeps happening, send us this reference: <span className="font-mono">{error.digest}</span>
           </p>
-          <p className="text-[11px] font-mono text-red-700 dark:text-red-300 break-words">
-            {error.message || "Unknown render failure."}
-          </p>
-          {error.digest && (
-            <p className="text-[10px] text-muted font-mono mt-2">
-              digest: {error.digest}
-            </p>
-          )}
-        </div>
+        )}
         <div className="flex items-center gap-2 justify-center">
           <button
             type="button"

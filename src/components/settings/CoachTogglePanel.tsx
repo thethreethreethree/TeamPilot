@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useEffect, useState } from "react";
 import { BookOpen, BookOpenCheck, Loader2, Hourglass, ShieldAlert } from "lucide-react";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
@@ -110,7 +111,7 @@ export function CoachTogglePanel() {
       .update({ coach_enabled: next })
       .eq("id", companyId);
     if (error) {
-      toast.error("Couldn't update Coach setting", error.message);
+      toast.error("Couldn't update Coach setting", errorText(error, "Please try again."));
       setSaving(false);
       return;
     }
@@ -164,7 +165,7 @@ export function CoachTogglePanel() {
       })
       .eq("id", companyId);
     if (error) {
-      toast.error("Couldn't record skip", error.message);
+      toast.error("Couldn't record skip", errorText(error, "Please try again."));
       setSkipSaving(false);
       return;
     }

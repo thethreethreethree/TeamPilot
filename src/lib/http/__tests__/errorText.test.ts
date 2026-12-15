@@ -22,5 +22,7 @@ describe("errorText", () => {
     expect(errorText(undefined, "x")).toBe("x");
     expect(errorText(new SyntaxError(`Unexpected token '<', "<!DOCTYPE "... is not valid JSON`), "x")).toBe("x");
     expect(errorText(new Error("Unexpected end of JSON input"), "x")).toBe("x");
+    expect(errorText(new Error('new row violates row-level security policy for table "deals"'), "x")).toBe("x");
+    expect(errorText(new Error('column "stage_id" does not exist'), "x")).toBe("x");
   });
 });

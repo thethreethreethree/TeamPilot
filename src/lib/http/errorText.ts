@@ -23,6 +23,9 @@ export function errorText(err: unknown, fallback = "Something went wrong. Please
   // A gateway or error page is not JSON; 401 screens parse a reply with res.json(), and its parse error
   // ("Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON") is not a sentence for a person.
   if (err instanceof SyntaxError || /is not valid JSON|unexpected token|unexpected end of (JSON|input)|JSON\.parse/i.test(raw)) return fallback;
+  // Database wording ("new row violates row-level security policy", "duplicate key value violates unique constraint",
+  // "column \"x\" does not exist", "permission denied for table") describes our schema, not anything a person can do.
+  if (/violates|row-level security|duplicate key|permission denied for|(column|relation|function) "[^"]+" does not exist|syntax error at or near/i.test(raw)) return fallback;
   // "Couldn't load (HTTP 500)" keeps its sentence without the code.
   const text = raw.trim().replace(/\s*\((?:HTTP |status )?[1-5]\d\d\)(\.?)$/, "$1");
   // A sentence a person can read; an empty message, a bare status, or a code/stack/JSON blob is not one.

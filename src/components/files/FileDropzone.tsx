@@ -178,7 +178,7 @@ export function FileDropzone({
             .uploadToSignedUrl(storagePath, token, file);
           if (upErr) {
             setError("Upload failed — please try again.");
-            onUploadComplete?.({ ok: false, error: upErr.message });
+            onUploadComplete?.({ ok: false, error: errorText(upErr, "Upload failed.") });
             setUploading(false);
             return;
           }

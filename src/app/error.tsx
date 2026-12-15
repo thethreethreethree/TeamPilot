@@ -50,19 +50,13 @@ export default function Error({
           back to the dashboard.
         </p>
 
-        <div className="bg-surface border border-red-500/30 rounded-xl p-4 mb-6 text-left">
-          <p className="text-[10px] uppercase tracking-widest text-red-300 mb-2">
-            error
+        {/* The crash text ("Cannot read properties of undefined") is not a sentence for a customer; it goes to the
+            console above. The digest is what support needs to find the server log. (Review 2026-12-15.) */}
+        {error.digest && (
+          <p className="text-[11px] text-muted">
+            If this keeps happening, send us this reference: <span className="font-mono">{error.digest}</span>
           </p>
-          <p className="text-sm text-primary break-words font-mono">
-            {error.message || "Unknown error"}
-          </p>
-          {error.digest && (
-            <p className="text-[10px] text-muted mt-3 font-mono">
-              digest: {error.digest}
-            </p>
-          )}
-        </div>
+        )}
 
         <div className="flex items-center justify-center gap-3">
           <button
