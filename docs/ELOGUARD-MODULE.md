@@ -42,3 +42,13 @@ button shows; a company that isn't listed sees "Eloguard is set up for each comp
 
 Copy the new build into `extension-eloguard/` (again without `.DS_Store` and without the key folder), then run
 `npx vitest run src/app/api/eloguard`. The page version comes from `extension-eloguard/manifest.json`.
+
+## AI second opinion: provider (decided 2026-12-15)
+
+From 0.3.0 the extension sends a message its on-computer checks are unsure about to `POST /api/eloguard/assess`, with
+emails, card numbers and phone numbers taken out first; the server keeps no text. The server answers through `llmCall`,
+which in production uses **DeepSeek** (the only provider switched on; `/api/health` shows `anthropic: false`).
+
+The founder chose to **keep DeepSeek** for this (2026-12-15), over adding a paid Anthropic key for Eloguard alone or
+switching the second opinion off. Whether guests need to be told is for whoever advises on privacy; no wording is
+drafted here. To revisit: route `engine: "eloguard_assess"` to another provider, or make the route answer 503.
