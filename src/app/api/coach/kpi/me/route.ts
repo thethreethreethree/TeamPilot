@@ -4,7 +4,7 @@ import { inPeriod, parsePeriod } from "@/lib/coach/kpi/period";
 import { createClient } from "@/lib/supabase/server";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
-import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import {
   conversionRate,
   closeRate,
@@ -86,11 +86,11 @@ export async function GET(req: Request) {
   let teamId: string | null = null;
   if (scope === "company" && ctx.isAdmin) {
     // The company's sales-coach members (same set the team roster uses). RLS permits an admin same-company reads.
-    const { data: members, error: membersErr } = await sb
-      .from("profiles")
-      .select("id")
-      .eq("company_id", ctx.companyId)
-      .not("sales_coach_role", "is", null);
+    // Paged (2026-12-16): a company past 1000 Sales Coach members lost the rest from its pooled numbers.
+    const { data: members, error: membersErr } = await fetchAllPagedResult(
+      (from, to) => sb.from("profiles").select("id").eq("company_id", ctx.companyId).not("sales_coach_role", "is", null).order("id").range(from, to),
+      { label: "KPI company members" },
+    );
     // A failed read is not an empty or foreign result (review 2026-12-14): it answered as not on your team or no one.
     if (membersErr) throw new Error(`[coach/kpi/me] profiles read failed: ${membersErr.message}`);
     let ids = (members ?? []).map((m) => m.id as string);
@@ -110,17 +110,27 @@ export async function GET(req: Request) {
 
   // The scoped sessions (self, or every rep in the company for an admin's company view). RLS also permits
   // same-company reads. Paged so a high-volume set past 1000 sessions doesn't silently truncate the KPIs.
-  const data = await fetchAllPaged(
-    (from, to) =>
+  // The rep ids go 100 a request (2026-12-16): the company view of a 400-rep company passed the gateway URL limit in
+  // one `.in()`. Each session belongs to one rep, so chunks never overlap; the rows are put back in started_at, id
+  // order because the self-comparison halves (selfDelta) read the pooled rows in time order.
+  const data = await fetchAllPagedIn(
+    agentIds,
+    (chunk, from, to) =>
       sb
         .from("coaching_sessions")
         .select("id, outcome, deal_value, started_at, ended_at, audio_duration_seconds, client_label")
         .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
-        .in("agent_id", agentIds)
+        .in("agent_id", chunk)
         .order("started_at", { ascending: true })
         .order("id", { ascending: true }).range(from, to),
     { label: "KPI sessions" },
-  ).catch(() => null);
+  )
+    .then((all) =>
+      all.sort((a, b) =>
+        String(a.started_at) < String(b.started_at) ? -1 : String(a.started_at) > String(b.started_at) ? 1 : String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0,
+      ),
+    )
+    .catch(() => null);
 
   if (data === null) {
     return NextResponse.json({ error: "Couldn't load your sessions." }, { status: 500 });
@@ -170,12 +180,13 @@ export async function GET(req: Request) {
     // below collapses to the latest per session (the table's "current summary"), so Layer-3/objection/uptake
     // metrics count each call ONCE. `created_at` is selected to pick that latest. Ordered by the uuid `id` PK so
     // range paging returns each row once. Error handled as before (swallowed → apRows ?? [] below).
-    fetchAllPaged(
-      (from, to) =>
+    fetchAllPagedIn(
+      agentIds,
+      (chunk, from, to) =>
         sb
           .from("after_pitch_summaries")
           .select("session_id, created_at, payload")
-          .in("agent_id", agentIds)
+          .in("agent_id", chunk)
           .order("id")
           .range(from, to),
       { label: "KPI after-pitch summaries" },

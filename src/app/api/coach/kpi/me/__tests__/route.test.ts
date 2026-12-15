@@ -259,3 +259,18 @@ describe("GET /api/coach/kpi/me — a failed secondary read (2026-12-15)", () =>
     });
   }
 });
+
+describe("GET /api/coach/kpi/me?scope=company — a company of more than four hundred reps (2026-12-16)", () => {
+  it("reads sessions and after-pitch summaries 100 reps a request, every rep once", async () => {
+    setAuth({ userId: "u1", companyId: "co1", isAdmin: true });
+    const members = Array.from({ length: 450 }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}` }));
+    setTables({ profiles: { data: members }, coaching_sessions: { data: [] }, after_pitch_summaries: { data: [] } });
+    const r = await GET(req("company"));
+    expect(r.status).toBe(200);
+    for (const table of ["coaching_sessions", "after_pitch_summaries"]) {
+      const lists = inCalls.filter((c) => c.table === table && c.col === "agent_id").map((c) => c.vals);
+      expect(lists.map((l) => l.length)).toEqual([100, 100, 100, 100, 50]);
+      expect(new Set(lists.flat()).size).toBe(450);
+    }
+  });
+});
