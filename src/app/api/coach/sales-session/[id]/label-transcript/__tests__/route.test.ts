@@ -133,7 +133,7 @@ describe("POST /label-transcript", () => {
       .calls[0] as [string, unknown[]];
     expect(sid).toBe("sess1");
     expect(segs).toHaveLength(3);
-    expect(appendTranscriptSegment).not.toHaveBeenCalled(); // overwrite uses the atomic RPC, not append
+    expect(appendTranscriptSegment).not.toHaveBeenCalled(); // never line-by-line
     expect(await res.json()).toEqual({ appended: 3, requested: 3 });
   });
 
@@ -157,8 +157,8 @@ describe("POST /label-transcript", () => {
     const res = await POST(req(BODY), ctx);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ appended: 3, requested: 3 });
-    const calls = (appendTranscriptSegment as unknown as ReturnType<typeof vi.fn>).mock.calls.map(
-      (c) => ({ speaker: c[0].speaker, seq: c[0].seq })
+    const calls = ((replaceSessionTranscript as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as Array<{ speaker: string; seq: number }>).map(
+      (c) => ({ speaker: c.speaker, seq: c.seq })
     );
     expect(calls).toEqual([
       { speaker: "agent", seq: 0 }, // spk_A = tapped agent
@@ -288,8 +288,8 @@ describe("spoken_at from the recording's own offsets", () => {
       }),
       ctx,
     );
-    const calls = (appendTranscriptSegment as unknown as ReturnType<typeof vi.fn>).mock.calls;
-    expect(calls.map((c) => c[0].spokenAt)).toEqual([
+    const calls = ((replaceSessionTranscript as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as Array<{ spokenAt: string | null }>).map((c) => [c]);
+    expect(calls.map((c) => c[0]!.spokenAt)).toEqual([
       "2026-09-10T12:00:00.000Z",
       "2026-09-10T12:00:04.500Z",
       "2026-09-10T12:00:09.000Z",
@@ -306,7 +306,32 @@ describe("spoken_at from the recording's own offsets", () => {
     });
     setAuth("rep1");
     await POST(req(BODY), ctx);
-    const calls = (appendTranscriptSegment as unknown as ReturnType<typeof vi.fn>).mock.calls;
-    expect(calls.every((c) => c[0].spokenAt === null)).toBe(true);
+    const calls = ((replaceSessionTranscript as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as Array<{ spokenAt: string | null }>).map((c) => [c]);
+    expect(calls.every((c) => c[0]!.spokenAt === null)).toBe(true);
+  });
+});
+
+describe("review 2026-12-15: the first label is one atomic write", () => {
+  it("a first label goes through the atomic replace, never line by line, and keeps each voice id", async () => {
+    setAuth("rep1");
+    const res = await POST(req(BODY), ctx);
+    expect(res.status).toBe(200);
+    expect(appendTranscriptSegment).not.toHaveBeenCalled();
+    const segs = (replaceSessionTranscript as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![1] as Array<{ speakerId: string }>;
+    expect(segs.map((x) => x.speakerId)).toEqual(["spk_A", "spk_B", "spk_A"]);
+  });
+  it("a failed first save is a 500 with nothing kept, so the rep can label again", async () => {
+    setAuth("rep1");
+    (replaceSessionTranscript as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ok: false, count: 0 });
+    const res = await POST(req(BODY), ctx);
+    expect(res.status).toBe(500);
+    expect(generateSessionArtifacts).not.toHaveBeenCalled();
+  });
+  it("a tapped voice that isn't in the recording is refused, not saved as an all-customer transcript", async () => {
+    setAuth("rep1");
+    const res = await POST(req({ ...BODY, agentSpeakerId: "spk_Z" }), ctx);
+    expect(res.status).toBe(400);
+    expect(replaceSessionTranscript).not.toHaveBeenCalled();
+    expect(appendTranscriptSegment).not.toHaveBeenCalled();
   });
 });

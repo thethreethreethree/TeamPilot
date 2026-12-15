@@ -8,7 +8,6 @@ import { readBody } from "@/lib/api/validate";
 import {
   getSession,
   getSessionTranscript, hasCanonicalTranscript, ALREADY_HAS_TRANSCRIPT,
-  appendTranscriptSegment,
   replaceSessionTranscript,
 } from "@/lib/data/salesCoach";
 import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifacts";
@@ -154,57 +153,33 @@ export async function POST(
   // start time — see segmentTiming.ts for why a base that is a few seconds
   // out changes no score. A segment with no offset stays null rather than being
   // stamped with the start of the call.
+  // The tapped voice must be one of the transcript's voices (review 2026-12-15). Otherwise every line is saved as the
+  // customer's: the one-sided transcript the recovery path exists to repair, saved by the labeler itself.
+  if (!body.segments.some((seg) => seg.speakerId === body.agentSpeakerId)) {
+    return NextResponse.json({ error: "That voice isn't in this recording. Pick the voice that is you." }, { status: 400 });
+  }
   const labeled = body.segments.map((seg) => ({
     speaker: (seg.speakerId === body.agentSpeakerId ? "agent" : "customer") as "agent" | "customer",
     text: seg.text,
     seq: seg.seq,
     spokenAt: spokenAtFor(session.startedAt, seg.startSeconds),
     endedAt: spokenAtFor(session.startedAt, seg.endSeconds),
+    speakerId: seg.speakerId,
   }));
 
-  let appended = 0;
-  if (existing.length > 0) {
-    const replaced = await replaceSessionTranscript(id, labeled);
-    if (!replaced.ok) {
-      return NextResponse.json(
-        { error: "Couldn't re-save this call's transcript. Your recording is safe — please try again." },
-        { status: 500 }
-      );
-    }
-    appended = replaced.count;
-  } else {
-    // First-ever label of a still-empty transcript — plain append, whose 23505 idempotency (the
-    // unique(session_id, seq) constraint, 0208) makes a concurrent double-label a safe no-op.
-    for (const seg of labeled) {
-      const r = await appendTranscriptSegment({
-        sessionId: id,
-        speaker: seg.speaker,
-        text: seg.text,
-        seq: seg.seq,
-        spokenAt: seg.spokenAt,
-        endedAt: seg.endedAt,
-      });
-      if (r) appended += 1;
-    }
+  // ONE atomic write for the first label as for a recovery (review 2026-12-15). The first label used to insert line by
+  // line and report success with whatever landed: a dropped insert left a partial transcript that already had the
+  // rep's turns, so it counted as canonical and could never be labeled again (409). The replace RPC writes every line
+  // in one transaction or none, under a per-session lock, as a new version (the first one when there were none).
+  const replaced = await replaceSessionTranscript(id, labeled);
+  if (!replaced.ok) {
+    return NextResponse.json(
+      { error: "Couldn't save this call's transcript. Your recording is safe — please try again." },
+      { status: 500 }
+    );
   }
+  const appended = replaced.count;
 
-  // Post-call generation for the UPLOADED-recording flow. /finalize does this for LIVE sessions on Stop; the
-  // uploaded flow lands here instead (upload → transcribe → this label step), so without it an uploaded call
-  // never got a summary/dissect (founder 2026-08-12). Runs via after() so the label response returns
-  // immediately — the rep taps through naming into the After-Pitch without waiting on a 40s spinner — while
-  // the five engines complete SERVER-SIDE (they use the admin client + explicit companyId/actorId, so they
-  // don't need the request scope; maxDuration=60 keeps the function alive). Best-effort: the transcript is
-  // already saved (returned below) and each engine has its own fallback, so a generation hiccup never fails
-  // the label. Only fires when we actually appended a fresh transcript (the 409 above already blocks a second
-  // label), so it can't double-generate. The full transcript is read HERE (request scope — getSessionTranscript
-  // is the RLS user client) and captured, since after() runs after the response.
-  //
-  // The ENTIRE scheduling block is wrapped so it is truly best-effort: getCurrentCompanyId() and
-  // getSessionTranscript() can THROW (the latter rethrows a DB read error by contract — INV22), and they run
-  // AFTER the append already succeeded. Without this guard, a transient read error here would 500 a label whose
-  // transcript is saved — and the rep's retry would then hit the 409 already-has-transcript guard, a hard trap.
-  // The append is the load-bearing result; generation is a bonus that a re-summarize / the backfill cron can
-  // still supply, so a hiccup scheduling it must NEVER fail the label.
   if (appended > 0) {
     try {
   const companyId = await callerCompanyId(supabase, auth.user.id);
