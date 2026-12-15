@@ -23,6 +23,9 @@ type Res = {
 };
 const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+// A week's first day is a calendar day ("2026-12-07"), not an instant: read as midnight UTC it showed the day before
+// west of UTC (audit 2026-12-15), so it is formatted in UTC, as the team call stats weeks already are.
+const weekDay = (ymd: string) => new Date(`${ymd}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 
 export function TrackerAdoption({ trackerId }: { trackerId: string }) {
   const [days, setDays] = useState<30 | 90>(90);
@@ -125,11 +128,11 @@ export function TrackerAdoption({ trackerId }: { trackerId: string }) {
           {res.weeks.length > 1 && (
             <div className="mt-2 flex items-end gap-1" aria-label="Share of calls by week">
               {res.weeks.map((w) => (
-                <div key={w.weekStart} className="flex w-8 flex-col items-center" title={`Week of ${day(w.weekStart)}: ${w.said} of ${w.calls}`}>
+                <div key={w.weekStart} className="flex w-8 flex-col items-center" title={`Week of ${weekDay(w.weekStart)}: ${w.said} of ${w.calls}`}>
                   <div className="flex h-12 w-4 items-end rounded bg-surface">
                     <div className="w-4 rounded bg-brand" style={{ height: `${Math.round((w.rate ?? 0) * 100)}%` }} />
                   </div>
-                  <span className="mt-0.5 text-[10px] text-muted">{day(w.weekStart)}</span>
+                  <span className="mt-0.5 text-[10px] text-muted">{weekDay(w.weekStart)}</span>
                 </div>
               ))}
             </div>
