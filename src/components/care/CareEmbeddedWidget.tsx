@@ -98,6 +98,10 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
   const [config, setConfig] = useState<WidgetConfig>(DEFAULT_CONFIG);
   const [bootstrapped, setBootstrapped] = useState(false);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  // Whether a config ever loaded. A later reload (focus / 5-min) that fails for a passing reason keeps the working
+  // widget (audit 2026-12-15): it used to replace the whole chat with an error box, mid-conversation, until a later
+  // reload succeeded. Only a first load, or a real refusal (origin, unknown tenant), shows the error.
+  const loadedRef = useRef(false);
 
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState<StoredSession | null>(null);
@@ -237,21 +241,18 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
         const data = await res.json();
         if (data.ok && data.widget) {
           setConfig({ ...DEFAULT_CONFIG, ...data.widget });
+          loadedRef.current = true;
           // A later reload (focus / 5-min interval) that succeeds clears an earlier transient failure.
           setBootstrapError(null);
         }
       } else {
         const data = await res.json().catch(() => ({}));
-        setBootstrapError(
-          data.reason === "origin_rejected"
-            ? "This domain isn't authorized for this widget."
-            : data.reason === "tenant_unknown"
-              ? "Widget config not found."
-              : "Couldn't load the widget. It will retry shortly."
-        );
+        if (data.reason === "origin_rejected") setBootstrapError("This domain isn't authorized for this widget.");
+        else if (data.reason === "tenant_unknown") setBootstrapError("Widget config not found.");
+        else if (!loadedRef.current) setBootstrapError("Couldn't load the widget. It will retry shortly.");
       }
     } catch {
-      setBootstrapError("Couldn't reach the server.");
+      if (!loadedRef.current) setBootstrapError("Couldn't reach the server.");
     } finally {
       setBootstrapped(true);
     }
