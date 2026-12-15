@@ -10,6 +10,8 @@ import { readPitchPeriod } from "@/lib/coach/pitchScore/readPitchPeriod";
 import { buildPitchLeaderboard, standingOf, gapsAround } from "@/lib/coach/pitchScore/leaderboard";
 import type { CallModule } from "@/lib/coach/sessionContext";
 import { companyVisibility, repSeesOwn, visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
+import { periodStartInZone } from "@/lib/datetime/dayOf";
+import { companyTimeZone } from "@/lib/coach/remote/revenue/daily";
 
 /**
  * GET /api/coach/sales-session/pitch-score/leaderboard?period=week|month|all
@@ -58,12 +60,14 @@ import { companyVisibility, repSeesOwn, visiblePitchIds } from "@/lib/coach/pitc
 
 const PERIODS = new Set(["week", "month", "all"]);
 
-/** Inclusive ISO start for a period, or undefined for all time. */
-function fromFor(period: string): string | undefined {
-  if (period === "all") return undefined;
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() - (period === "week" ? 7 : 30));
-  return d.toISOString();
+/**
+ * Inclusive ISO start for a period, or undefined for all time. The calendar week (Monday first) or month in the company's
+ * timezone, as the buttons say and as the points board on the same page counts (0540). It was the last 7 or 30 days
+ * (review 2026-12-15): a Sunday pitch could be "this week" on one board and not the other.
+ */
+function fromFor(period: string, tz: string | null): string | undefined {
+  if (period !== "week" && period !== "month") return undefined;
+  return periodStartInZone(period, new Date(), tz);
 }
 
 export async function GET(req: NextRequest) {
@@ -77,7 +81,6 @@ export async function GET(req: NextRequest) {
   const period = PERIODS.has(requested) ? requested : "all";
   // Whose board (founder 2026-11-22): Sales Coach (in-person, the default) or Remote Sales (phone + video calls).
   const scope: CallModule = new URL(req.url).searchParams.get("module") === "remote_sales" ? "remote_sales" : "sales_coach";
-  const from = fromFor(period);
 
   const manager = await requireSalesCoachManager(req);
   // The manager path already proved a company. The rep path resolves theirs through their OWN
@@ -89,6 +92,7 @@ export async function GET(req: NextRequest) {
   if (!companyId) {
     return NextResponse.json({ error: "No company for this account." }, { status: 403 });
   }
+  const from = fromFor(period, period === "all" ? null : await companyTimeZone(createAdminClient(), companyId));
 
   // Service role, scoped to the caller's proven company on the way in.
   //

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 /**
  * GET /api/coach/sales-session/pitch-score/leaderboard.
@@ -334,5 +334,38 @@ describe("an Online Sales rep sees the team board", () => {
     const body = await (await GET(req())).json();
     expect(body.teamView).toBeUndefined();
     expect(body.rows).toBeUndefined();
+  });
+});
+
+describe("this week and this month are the company's calendar periods", () => {
+  const withZone = (timezone: string | null) => {
+    const chain: Record<string, unknown> = {};
+    chain.select = () => chain;
+    chain.eq = () => chain;
+    chain.in = async () => ({ data: profileRows, error: null });
+    chain.maybeSingle = async () => ({ data: { timezone }, error: null });
+    asMock(createAdminClient).mockReturnValue({ from: () => chain });
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it("reads this week from the company's Monday midnight, not seven days back", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-15T02:00:00Z")); // Tuesday 10:00 in Manila
+    withZone("Asia/Manila");
+    await GET(req("week"));
+    expect((asMock(readPitchPeriod).mock.calls[0]![0] as { from?: string }).from).toBe("2026-12-13T16:00:00.000Z");
+  });
+
+  it("reads this month from the company's 1st", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T02:00:00Z")); // 21:00 on November 30th in New York
+    withZone("America/New_York");
+    await GET(req("month"));
+    expect((asMock(readPitchPeriod).mock.calls[0]![0] as { from?: string }).from).toBe("2026-11-01T04:00:00.000Z");
+  });
+
+  it("reads all time with no start", async () => {
+    await GET(req("all"));
+    expect((asMock(readPitchPeriod).mock.calls[0]![0] as { from?: string }).from).toBeUndefined();
   });
 });

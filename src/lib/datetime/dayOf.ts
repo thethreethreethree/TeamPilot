@@ -21,3 +21,43 @@ export function dayAtOffset(iso: string, offsetMin: number): string {
   if (Number.isNaN(t)) return iso.slice(0, 10);
   return new Date(t - offsetMin * 60_000).toISOString().slice(0, 10);
 }
+
+/** Milliseconds of the wall-clock reading in `tz` at instant `ms`, taken as if it were UTC (an unknown zone reads as UTC). */
+function wallMs(ms: number, tz: string): number {
+  try {
+    const p = Object.fromEntries(
+      new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+        .formatToParts(ms)
+        .map((x) => [x.type, x.value]),
+    );
+    return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
+  } catch {
+    return ms;
+  }
+}
+
+/**
+ * The instant a calendar day (YYYY-MM-DD) begins in an IANA timezone, as an ISO string; null or unset reads as UTC.
+ * Midnight in Manila on the 1st is 16:00 UTC on the day before. The offset is read twice, so a day whose offset
+ * changes overnight (a daylight-saving switch) still starts at its own midnight.
+ */
+export function dayStartInZone(day: string, tz: string | null | undefined): string {
+  const zone = tz || "UTC";
+  const [y, m, d] = day.split("-").map(Number);
+  const guess = Date.UTC(y!, (m ?? 1) - 1, d ?? 1);
+  const first = guess - (wallMs(guess, zone) - guess);
+  const second = guess - (wallMs(first, zone) - first);
+  return new Date(second).toISOString();
+}
+
+/**
+ * When the current calendar week (Monday first, as the database board's date_trunc('week')) or month began in `tz`.
+ * "This week" on a board means the calendar week where the team is, not the last seven days.
+ */
+export function periodStartInZone(period: "week" | "month", now: Date, tz: string | null | undefined): string {
+  const today = dayInZone(now.toISOString(), tz);
+  if (period === "month") return dayStartInZone(`${today.slice(0, 8)}01`, tz);
+  const t = Date.parse(`${today}T00:00:00Z`);
+  const back = (new Date(t).getUTCDay() + 6) % 7;
+  return dayStartInZone(new Date(t - back * 86_400_000).toISOString().slice(0, 10), tz);
+}
