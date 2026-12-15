@@ -20,6 +20,7 @@ type Opts = {
   existing?: { id: string; reviewed_at: string | null } | null;
   updated?: Array<{ id: string }> | null;
   updateError?: unknown;
+  profileError?: { code: string; message: string };
 };
 
 function fakeSb(o: Opts) {
@@ -39,7 +40,7 @@ function fakeSb(o: Opts) {
         };
       }
       if (table === "profiles") {
-        return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { company_id: "co1" } }) }) }) };
+        return { select: () => ({ eq: () => ({ maybeSingle: async () => (o.profileError ? { data: null, error: o.profileError } : { data: { company_id: "co1" }, error: null }) }) }) };
       }
       // files/events — not reached with a mention-free outcome
       return {
@@ -143,5 +144,13 @@ describe("citations on review (review 2026-12-14)", () => {
     expect((await PATCH(req({ id: "r1", observedOutcome: WITH_MENTION, durability: "held" }))).status).toBe(200);
     expect(inserts).toHaveLength(1);
     expect((inserts[0] as Array<{ kind: string }>)[0]!.kind).toBe("asset.file.cited");
+  });
+  it("a failed profile read still saves the review, and the lost citations are logged (audit 2026-12-15)", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mock(fakeSb({ existing: { id: "r1", reviewed_at: null }, updated: [{ id: "r1" }], profileError: { code: "57014", message: "timeout" } }));
+    const res = await PATCH(req({ id: "r1", observedOutcome: OUTCOME, durability: "held" }));
+    expect(res.status).toBe(200);
+    expect(spy.mock.calls.flat().map(String).join(" ")).toMatch(/profile read failed; citations not recorded.*timeout/);
+    spy.mockRestore();
   });
 });

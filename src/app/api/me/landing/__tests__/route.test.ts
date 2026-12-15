@@ -14,11 +14,11 @@ import { createClient } from "@/lib/supabase/server";
 import { resolveUserLanding } from "@/lib/nav/landing";
 import { GET } from "../route";
 
-const mockSb = (user: { id: string } | null, companyId: string | null) =>
+const mockSb = (user: { id: string } | null, companyId: string | null, readError: { message: string } | null = null) =>
   (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
     auth: { getUser: async () => ({ data: { user } }) },
     from: () => ({
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: companyId ? { company_id: companyId } : null }) }) }),
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: companyId ? { company_id: companyId } : null, error: readError }) }) }),
     }),
   });
 
@@ -47,5 +47,13 @@ describe("GET /api/me/landing", () => {
     (resolveUserLanding as unknown as ReturnType<typeof vi.fn>).mockResolvedValue("/dashboard");
     await (await GET()).json();
     expect(((resolveUserLanding as unknown as ReturnType<typeof vi.fn>).mock.calls[0] ?? [])[2]).toBeNull();
+  });
+  it("a failed profile read still lands, and is logged (audit 2026-12-15)", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockSb({ id: "u1" }, null, { message: "connection reset" });
+    (resolveUserLanding as unknown as ReturnType<typeof vi.fn>).mockResolvedValue("/dashboard");
+    expect((await (await GET()).json()).landing).toBe("/dashboard");
+    expect(String(spy.mock.calls[0]?.[0])).toMatch(/profile read failed.*connection reset/);
+    spy.mockRestore();
   });
 });

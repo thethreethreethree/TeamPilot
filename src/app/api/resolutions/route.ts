@@ -113,11 +113,13 @@ export async function PATCH(req: NextRequest) {
   // citation rate metric.
   try {
     const { extractFileMentions } = await import("@/lib/files/fileMention");
-    const { data: profile } = await supabase
+    const { data: profile, error: profileErr } = await supabase
       .from("profiles")
       .select("company_id")
       .eq("id", auth.user.id)
       .maybeSingle();
+    // Same rule as the files read below: losing citations is non-fatal but never silent (audit 2026-12-15).
+    if (profileErr) console.error("[resolutions] profile read failed; citations not recorded:", profileErr.code, profileErr.message);
     const companyId = (profile?.company_id as string | undefined) ?? null;
     if (companyId) {
       const mentions = extractFileMentions(observedOutcome);
