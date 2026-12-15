@@ -45,6 +45,8 @@ export async function POST(req: NextRequest) {
   if (!companyId) return NextResponse.json({ error: "No company." }, { status: 400 });
   const body = await readBody(req, CreateSchema);
   if (body instanceof NextResponse) return body;
+  // The database refuses it too (fin_periods_dates_ck), but its answer is a generic "not valid"; say which value.
+  if (body.endDate < body.startDate) return NextResponse.json({ error: "A period can't end before it starts." }, { status: 400 });
 
   const { data, error } = await sb
     .from("fin_periods")

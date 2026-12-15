@@ -39,6 +39,10 @@ export default function PeriodsPage() {
       toast.error("Fill name, start, and end");
       return;
     }
+    if (end < start) {
+      toast.error("A period can't end before it starts");
+      return;
+    }
     setBusy(true);
     const res = await sendJson("/api/finance/periods", {
       method: "POST",
