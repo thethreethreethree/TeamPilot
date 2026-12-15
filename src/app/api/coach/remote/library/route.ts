@@ -173,18 +173,61 @@ export async function GET(req: NextRequest) {
   const remaining = itemRows
     .filter((i) => !gone.has(String(i.id)))
     .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : String(b.id).localeCompare(String(a.id))));
-  const items = remaining.slice(0, SHOWN_ITEMS);
-  const truncated = remaining.length > SHOWN_ITEMS;
+
+  // What this viewer may see is decided BEFORE the cap (review 2026-12-15): capping first let a teammate's view lose
+  // older approved clips behind newer items they can't see, with "more than shown" said about items they'll never get.
+  // The newest-first list is walked a page at a time, so a large library costs only the pages needed to fill the list.
+  const canView = new Set<string>();
+  const consent = new Map<string, Awaited<ReturnType<typeof shareBySession>> extends Map<string, infer V> ? V : never>();
+  const hidden = new Set<string>();
+  const isCompanyFolder = new Map(folders.map((f) => [String(f.id), f.is_company === true]));
+  const items: Item[] = [];
+  let truncated = false;
+  for (let at = 0; at < remaining.length && !truncated; at += SHOWN_ITEMS) {
+    const page = remaining.slice(at, at + SHOWN_ITEMS);
+    const pageSessions = [...new Set(page.map((i) => String(i.session_id)))];
+    const [visibleReps, pageConsent, pageHidden] = await Promise.all([
+      isManager ? treeFilterRepsChecked(req, [...new Set(page.map((i) => String(i.rep_id)))]) : Promise.resolve([] as string[]),
+      shareBySession(admin, ctx.companyId, pageSessions).catch((e: unknown) => {
+        console.error(e instanceof Error ? e.message : e);
+        return null;
+      }),
+      // Hide-by-phrase (0337): a call hidden from this viewer never appears, whatever folder holds it — the same rule the
+      // database applies (hiddenFrom → rss_call_hidden_for). A failed check shows nothing rather than a hidden call.
+      hiddenFrom(admin, pageSessions, ctx.userId).catch((e: unknown) => {
+        console.error(`[library] hidden check failed: ${e instanceof Error ? e.message : String(e)}`);
+        return null;
+      }),
+    ]);
+    // A failed consent read is not "nobody approved" (review 2026-12-15).
+    if (pageConsent === null || pageHidden === null) return NextResponse.json({ error: "Couldn't load the library." }, { status: 500 });
+    // A failed tree check is not "no rep of mine is in here" (review 2026-12-14): a 503 to retry, never a library
+    // quietly missing the calls this manager may open.
+    if (visibleReps === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
+    for (const r of visibleReps) canView.add(String(r));
+    for (const [k, v] of pageConsent) consent.set(k, v);
+    for (const h of pageHidden) hidden.add(h);
+    for (const i of page) {
+      if (hidden.has(String(i.session_id))) continue;
+      const ok = canPlay({
+        viewerIsRep: String(i.rep_id) === ctx.userId,
+        viewerCanViewRep: canView.has(String(i.rep_id)),
+        inCompanyFolder: isCompanyFolder.get(String(i.folder_id)) === true,
+        shareable: consent.get(String(i.session_id))?.share.shareable ?? false,
+      });
+      if (!ok) continue;
+      if (items.length === SHOWN_ITEMS) {
+        truncated = true;
+        break;
+      }
+      items.push(i);
+    }
+  }
 
   const repIds = [...new Set(items.map((i) => String(i.rep_id)))];
   const sessionIds = [...new Set(items.map((i) => String(i.session_id)))];
   const snippetIds = items.map((i) => i.snippet_id).filter((x): x is string => !!x);
-  const [visibleReps, consent, { data: sessions, error: sessErr }, { data: snippets, error: snipErr }, { data: people }] = await Promise.all([
-    isManager ? treeFilterRepsChecked(req, repIds) : Promise.resolve([] as string[]),
-    shareBySession(admin, ctx.companyId, sessionIds).catch((e: unknown) => {
-      console.error(e instanceof Error ? e.message : e);
-      return null;
-    }),
+  const [{ data: sessions, error: sessErr }, { data: snippets, error: snipErr }, { data: people }] = await Promise.all([
     admin.from("coaching_sessions").select("id, client_label, context, started_at, audio_asset_url").eq("company_id", ctx.companyId).in("id", sessionIds),
     snippetIds.length
       ? admin.from("snippets").select("id, start_ms, end_ms, title").eq("company_id", ctx.companyId).in("id", snippetIds)
@@ -192,29 +235,15 @@ export async function GET(req: NextRequest) {
     admin.from("profiles").select("id, full_name").eq("company_id", ctx.companyId).in("id", [...new Set([...repIds, ...items.map((i) => String(i.added_by))])]),
   ]);
   // A failed call or clip read is not "no call" / "whole call" (review 2026-12-14); names stay best-effort.
-  // Nor is a failed consent read "nobody approved" (review 2026-12-15).
-  if (sessErr || snipErr || consent === null) {
-    console.error(`[library] call, clip or consent read failed: ${(sessErr ?? snipErr)?.message ?? "consent"}`);
+  if (sessErr || snipErr) {
+    console.error(`[library] call or clip read failed: ${(sessErr ?? snipErr)?.message}`);
     return NextResponse.json({ error: "Couldn't load the library." }, { status: 500 });
   }
-  // A failed tree check is not "no rep of mine is in here" (review 2026-12-14): a 503 to retry, never a library
-  // quietly missing the calls this manager may open.
-  if (visibleReps === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
-  const canView = new Set(visibleReps);
   const sessionById = new Map(((sessions ?? []) as Array<{ id: string; client_label: string | null; context: string; started_at: string; audio_asset_url: string | null }>).map((s) => [String(s.id), s]));
   const snippetById = new Map(((snippets ?? []) as Array<{ id: string; start_ms: number; end_ms: number; title: string }>).map((s) => [String(s.id), s]));
   const nameById = new Map(((people ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [String(p.id), p.full_name]));
   const folderById = new Map(folders.map((f) => [f.id, f]));
 
-  // Hide-by-phrase (0337): a call hidden from this viewer never appears, whatever folder holds it — the same rule the
-  // database applies (hiddenFrom → rss_call_hidden_for). A failed check shows nothing rather than a hidden call.
-  let hidden: Set<string>;
-  try {
-    hidden = await hiddenFrom(admin, items.map((i) => String(i.session_id)), ctx.userId);
-  } catch (e) {
-    console.error(`[library] hidden check failed: ${e instanceof Error ? e.message : String(e)}`);
-    return NextResponse.json({ error: "Couldn't load the library." }, { status: 500 });
-  }
   // Trims (0284) are a privacy promise and this list's player can't skip them, so a recording a trim touches (the whole
   // call, or the clip's stretch) is listed without its audio — as the download route and the embed do. A failed trims
   // read fails the list rather than hand out what a manager cut.

@@ -198,6 +198,24 @@ describe("GET — every item is read; removals before the cap (2026-11-26)", () 
     expect(body.items[0].id).toBe("m303"); // newest remaining first
     expect(body.truncated).toBe(true);
   });
+  it("a teammate still gets an older approved clip behind 301 newer items they may not see (review 2026-12-15)", async () => {
+    const saved = { items: DATA.library_items ?? [], removals: DATA.library_item_removals ?? [] };
+    // s1 is not approved (consent.s1 = false); s2 is. The approved item is the OLDEST.
+    DATA.library_items = [
+      ...Array.from({ length: 301 }, (_, k) => ({ id: `u${k}`, folder_id: "f1", session_id: "s1", snippet_id: null, rep_id: "rep1", note: null, added_by: "mgr1", created_at: new Date(Date.UTC(2026, 10, 21, 0, 0, k)).toISOString() })),
+      { id: "old", folder_id: "f1", session_id: "s2", snippet_id: null, rep_id: "rep2", note: null, added_by: "mgr1", created_at: "2026-11-01T00:00:00Z" },
+    ];
+    DATA.library_item_removals = [];
+    try {
+      const body = await get();
+      expect(body.items.map((i: { id: string }) => i.id)).toEqual(["old"]);
+      // Nothing more this teammate could see: the page must not say the list is cut short.
+      expect(body.truncated).toBe(false);
+    } finally {
+      DATA.library_items = saved.items;
+      DATA.library_item_removals = saved.removals;
+    }
+  });
 });
 
 describe("GET — folder usage for managers (F12.9, 2026-11-26)", () => {
