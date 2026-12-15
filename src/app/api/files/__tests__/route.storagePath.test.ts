@@ -59,3 +59,19 @@ describe("POST /api/files — storagePath binding", () => {
     expect(deleteAssetBytes).toHaveBeenCalledWith("co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.sh");
   });
 });
+
+describe("POST /api/files — the fields are checked before a record is made (2026-12-15)", () => {
+  const PATH = "co1/2026/12/5f0c2a1e-8b3d-4c7a-9e21-0a1b2c3d4e5f.mp3";
+  const base = { storagePath: PATH, mimeType: "audio/mpeg", originalFilename: "call.mp3", linked_task_id: "t1" };
+  it("an unknown access setting is a 400, and the uploaded object is cleaned up", async () => {
+    const res = await POST(post({ ...base, access_role: "root" }));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("That isn't an access setting.");
+    expect(deleteAssetBytes).toHaveBeenCalledWith(PATH);
+  });
+  it("an oversized description or a bad department id is a 400", async () => {
+    expect((await POST(post({ ...base, description: "x".repeat(20_001) }))).status).toBe(400);
+    expect((await POST(post({ ...base, department_ids: ["not-an-id"] }))).status).toBe(400);
+  });
+});
+

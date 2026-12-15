@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import {
@@ -33,6 +34,8 @@ import { randomUUID } from "crypto";
  * 3/day cap. Classification can be applied later via
  * PATCH /api/files/[id].
  */
+
+const ACCESS_ROLES: readonly string[] = ["everyone", "admins", "ceo_admins", "specific_people"];
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, {
@@ -288,6 +291,22 @@ export async function POST(req: NextRequest) {
     // F3 — a signed-URL object is already in storage; don't orphan it.
     if (preUploadedPath) await deleteAssetBytes(preUploadedPath);
     return NextResponse.json({ error: v.detail, reason: v.reason }, { status: 400 });
+  }
+
+  // The fields, before any record is made (2026-12-15). The description had no limit, and an unknown access value was
+  // only refused by the database after the bytes were stored (then cleaned up) — a 500 for what is a bad request. The
+  // same bounds as editing the classification (PATCH /api/files/[id]).
+  const fieldError =
+    description && description.length > 20_000
+      ? "Keep the description under 20,000 characters."
+      : !ACCESS_ROLES.includes(accessRole)
+        ? "That isn't an access setting."
+        : departmentIds.length > 50 || taskIds.length > 100 || ![...departmentIds, ...taskIds].every(isUuid)
+          ? "Those departments or tasks aren't valid."
+          : null;
+  if (fieldError) {
+    if (preUploadedPath) await deleteAssetBytes(preUploadedPath); // F3 — don't orphan a signed-URL object.
+    return NextResponse.json({ error: fieldError }, { status: 400 });
   }
 
   // Casual-cap check (audit H1 — the UNIFORM rule across every
