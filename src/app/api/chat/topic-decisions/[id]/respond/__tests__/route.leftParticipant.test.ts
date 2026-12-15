@@ -11,7 +11,7 @@ import { proposeDecisionDialogue } from "@/lib/claude";
 import { POST } from "../route";
 
 const asMock = (x: unknown) => x as ReturnType<typeof vi.fn>;
-const dialogue = { id: "d1", company_id: "co1", topic_id: "t1", phase: "awaiting_system" };
+const dialogue = { id: "9948c645-c094-4477-84f4-c7acdbeb2bb6", company_id: "co1", topic_id: "t1", phase: "awaiting_system" };
 
 function sb(participant: unknown) {
   const chain = (data: unknown): Record<string, unknown> => {
@@ -26,7 +26,7 @@ function sb(participant: unknown) {
     from: (t: string) => chain(t === "chat_topic_decisions" ? dialogue : t === "chat_participants" ? participant : null),
   };
 }
-const call = () => POST({} as never, { params: Promise.resolve({ id: "d1" }) });
+const call = () => POST({} as never, { params: Promise.resolve({ id: "9948c645-c094-4477-84f4-c7acdbeb2bb6" }) });
 
 beforeEach(() => vi.clearAllMocks());
 

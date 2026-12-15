@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import {
@@ -23,6 +24,7 @@ export async function GET(
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   // SECURITY (§A27 — load-bearing downstream property): this route has NO explicit
   // company/access check of its own before signing a download URL. Its cross-tenant
   // safety depends ENTIRELY on getFile() using the RLS-bound user client (createClient),
@@ -76,6 +78,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   let body: {
     departmentIds?: string[];
     taskIds?: string[];
@@ -157,6 +160,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   // Per the 2026-06-26 file-system audit (Finding A — "delete does
   // not work"): the prior path called deprecateFile(), which did a

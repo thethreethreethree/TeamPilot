@@ -30,10 +30,10 @@ function fakeSb(pitch: Record<string, unknown> | null, failTable?: string) {
   };
 }
 const row = (audio_path: string | null) => ({
-  id: "p1", name: "Blue door", status: "complete", error: null, recorded_at: "2026-12-06T10:00:00Z",
+  id: "ec6ef230-f182-4039-8e79-4566b9c58adc", name: "Blue door", status: "complete", error: null, recorded_at: "2026-12-06T10:00:00Z",
   duration_ms: 30_000, audio_path, door_knocks: { outcome: "sold" },
 });
-const call = () => GET({} as never, { params: Promise.resolve({ pitchId: "p1" }) });
+const call = () => GET({} as never, { params: Promise.resolve({ pitchId: "ec6ef230-f182-4039-8e79-4566b9c58adc" }) });
 
 beforeEach(() => vi.clearAllMocks());
 

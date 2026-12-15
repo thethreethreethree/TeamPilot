@@ -15,7 +15,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       for (const m of ["select", "eq", "order", "limit", "in"]) q[m] = () => q;
       q.maybeSingle = async () => ({ data: t === "coaching_sessions" ? { agent_id: "rep1", client_label: "Acme", started_at: "2026-11-20T10:00:00Z", audio_asset_url: "assets/a" } : { full_name: "Rae" }, error: null });
       q.then = (res: (v: unknown) => unknown) =>
-        res({ data: t === "coaching_transcript_segments_current" ? [{ speaker: "customer", text: "Too pricey", seq: 1 }] : t === "remote_call_briefs" ? [{ key_points: [{ text: "Price matters" }], next_steps: [] }] : t === "call_hides" && st.hidden ? [{ session_id: "s1" }] : [], error: null });
+        res({ data: t === "coaching_transcript_segments_current" ? [{ speaker: "customer", text: "Too pricey", seq: 1 }] : t === "remote_call_briefs" ? [{ key_points: [{ text: "Price matters" }], next_steps: [] }] : t === "call_hides" && st.hidden ? [{ session_id: "8ddf8780-39b7-4767-84a5-bcf4f0c4f65e" }] : [], error: null });
       // Paged reads (review 2026-11-26): the first page is the data, later pages empty.
       q.range = (f: number) => new Promise((res) => (q.then as (r: (x: unknown) => unknown) => unknown)((x: unknown) => res(f > 0 ? { data: [], error: null } : x)));
       return q;
@@ -24,7 +24,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 import { GET } from "../route";
 
-const get = () => GET(new Request("http://x") as never, { params: Promise.resolve({ id: "s1" }) });
+const get = () => GET(new Request("http://x") as never, { params: Promise.resolve({ id: "8ddf8780-39b7-4767-84a5-bcf4f0c4f65e" }) });
 beforeEach(() => {
   st.grant = null;
   st.audits = [];
@@ -43,7 +43,7 @@ describe("GET shared call (0336)", () => {
     const j = await (await get()).json();
     expect(j).toMatchObject({ call: { label: "Acme", repName: "Rae" }, reason: "training", audioUrl: "https://signed/a", highlights: { keyPoints: ["Price matters"] } });
     expect(j.transcript).toEqual([{ speaker: "customer", text: "Too pricey", seq: 1 }]);
-    expect(st.audits).toEqual([expect.objectContaining({ action: "call.view_granted", objectId: "s1", meta: { grantId: "g1" } })]);
+    expect(st.audits).toEqual([expect.objectContaining({ action: "call.view_granted", objectId: "8ddf8780-39b7-4767-84a5-bcf4f0c4f65e", meta: { grantId: "g1" } })]);
   });
   it("a grant doesn't open a call hidden by a company phrase (0337)", async () => {
     st.grant = { id: "g1", reason: "training" };

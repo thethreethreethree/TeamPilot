@@ -12,7 +12,7 @@ vi.mock("@/lib/data/files", () => ({ getFile: (id: string) => getFile(id), class
 
 import { GET } from "../route";
 
-const call = () => GET(new NextRequest("http://localhost/api/files/f1"), { params: Promise.resolve({ id: "f1" }) });
+const call = () => GET(new NextRequest("http://localhost/api/files/bd19836d-db62-411c-85ab-251ccaca5645"), { params: Promise.resolve({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }) });
 
 beforeEach(() => vi.clearAllMocks());
 

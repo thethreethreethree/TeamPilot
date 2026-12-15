@@ -23,7 +23,7 @@ import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { fetchAgentConversation } from "@/lib/data/care";
 import { generateCareReply } from "@/lib/claude";
 
-const ctx = { params: Promise.resolve({ id: "conv-1" }) };
+const ctx = { params: Promise.resolve({ id: "a2e653d5-609c-4b02-8ae5-3c8fc81bf016" }) };
 const req = {} as never;
 const okAuth = { ok: true, companyId: "c1" };
 const okConv = { conversation: { companyId: "c1" }, messages: [] };

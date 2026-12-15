@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody, FeedbackStatusPatchSchema } from "@/lib/api/validate";
@@ -35,6 +36,7 @@ export async function PATCH(
   if (limited) return limited;
 
   const { id } = await params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   if (!supabaseEnabled) {
     return NextResponse.json({ error: "Live mode required." }, { status: 400 });
   }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { z } from "zod";
 import { readBody } from "@/lib/api/validate";
 import { addContact, listContacts } from "@/lib/crm/data";
@@ -30,6 +31,7 @@ export async function GET(
   const g = await gate();
   if (g) return g;
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const contacts = await listContacts(id);
   return NextResponse.json({ contacts });
 }
@@ -43,6 +45,7 @@ export async function POST(
   const body = await readBody(req, NewContactSchema);
   if (body instanceof NextResponse) return body;
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const contact = await addContact({
     accountId: id,
     fullName: body.fullName,

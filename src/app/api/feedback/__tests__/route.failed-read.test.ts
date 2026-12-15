@@ -29,7 +29,7 @@ describe("feedback routes — a failed profile read", () => {
   it("PATCH answers 500, not Complete onboarding first", async () => {
     st.fail = true;
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const res = await PATCH(req("http://x/api/feedback/f1"), { params: Promise.resolve({ id: "f1" }) });
+    const res = await PATCH(req("http://x/api/feedback/bd19836d-db62-411c-85ab-251ccaca5645"), { params: Promise.resolve({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }) });
     expect(res.status).toBe(500);
   });
   it("no company (read fine) still answers 400 onboarding", async () => {

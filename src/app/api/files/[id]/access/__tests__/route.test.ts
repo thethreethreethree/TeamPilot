@@ -38,25 +38,25 @@ describe("GET /api/files/[id]/access — list-grants gate", () => {
   it("401 unauthenticated", async () => {
     setAuth(null);
     setAdmin(null);
-    expect((await GET(getReq(), ctx({ id: "f1" }))).status).toBe(401);
+    expect((await GET(getReq(), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(401);
   });
 
   it("404 when the file is gone/deprecated", async () => {
     setAuth({ userId: "u1", companyId: "co1", isAdmin: false });
     setAdmin(null);
-    expect((await GET(getReq(), ctx({ id: "f1" }))).status).toBe(404);
+    expect((await GET(getReq(), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(404);
   });
 
   it("403 for a same-company NON-uploader NON-admin (sharing list is sensitive)", async () => {
     setAuth({ userId: "u2", companyId: "co1", isAdmin: false });
     setAdmin({ uploader_id: "u1", company_id: "co1" });
-    expect((await GET(getReq(), ctx({ id: "f1" }))).status).toBe(403);
+    expect((await GET(getReq(), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(403);
   });
 
   it("200 for the uploader", async () => {
     setAuth({ userId: "u1", companyId: "co1", isAdmin: false });
     setAdmin({ uploader_id: "u1", company_id: "co1" }, { data: [{ profile_id: "u3" }] });
-    const res = await GET(getReq(), ctx({ id: "f1" }));
+    const res = await GET(getReq(), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }));
     expect(res.status).toBe(200);
     expect((await res.json()).grants).toEqual([{ profile_id: "u3" }]);
   });
@@ -64,13 +64,19 @@ describe("GET /api/files/[id]/access — list-grants gate", () => {
   it("200 for a company admin (same company)", async () => {
     setAuth({ userId: "boss", companyId: "co1", isAdmin: true });
     setAdmin({ uploader_id: "u1", company_id: "co1" });
-    expect((await GET(getReq(), ctx({ id: "f1" }))).status).toBe(200);
+    expect((await GET(getReq(), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(200);
+  });
+
+  it("404 for a malformed id, before the database is asked (not a 500 from invalid uuid syntax)", async () => {
+    setAuth({ userId: "boss", companyId: "co1", isAdmin: true });
+    setAdmin({ uploader_id: "u1", company_id: "co1" });
+    expect((await GET(getReq(), ctx({ id: "abc" }))).status).toBe(404);
   });
 
   it("403 for an admin of a DIFFERENT company (tenant boundary)", async () => {
     setAuth({ userId: "boss", companyId: "coOTHER", isAdmin: true });
     setAdmin({ uploader_id: "u1", company_id: "co1" });
-    expect((await GET(getReq(), ctx({ id: "f1" }))).status).toBe(403);
+    expect((await GET(getReq(), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(403);
   });
 
   it("500 without leaking the raw DB error (CWE-209)", async () => {
@@ -80,7 +86,7 @@ describe("GET /api/files/[id]/access — list-grants gate", () => {
       { uploader_id: "u1", company_id: "co1" },
       { data: null, error: { message: "internal pg detail: grants rls" } }
     );
-    const res = await GET(getReq(), ctx({ id: "f1" }));
+    const res = await GET(getReq(), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }));
     expect(res.status).toBe(500);
     expect(JSON.stringify(await res.json())).not.toContain("internal pg detail");
   });
@@ -93,12 +99,12 @@ describe("POST/DELETE /api/files/[id]/access — basic guards", () => {
 
   it("POST 401 unauthenticated", async () => {
     setAuth(null);
-    expect((await POST(postReq({ profileId: "u3" }), ctx({ id: "f1" }))).status).toBe(401);
+    expect((await POST(postReq({ profileId: "u3" }), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(401);
   });
 
   it("POST 400 when profileId is missing", async () => {
     setAuth({ userId: "u1", companyId: "co1", isAdmin: false });
-    expect((await POST(postReq({}), ctx({ id: "f1" }))).status).toBe(400);
+    expect((await POST(postReq({}), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(400);
   });
 
   it("POST 200 grants access (RLS-scoped write)", async () => {
@@ -106,12 +112,12 @@ describe("POST/DELETE /api/files/[id]/access — basic guards", () => {
     (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       from: () => ({ insert: async () => ({ error: null }) }),
     });
-    expect((await POST(postReq({ profileId: "u3" }), ctx({ id: "f1" }))).status).toBe(200);
+    expect((await POST(postReq({ profileId: "u3" }), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(200);
   });
 
   it("DELETE 400 when profileId is missing", async () => {
     setAuth({ userId: "u1", companyId: "co1", isAdmin: false });
-    expect((await DELETE(delReq(null), ctx({ id: "f1" }))).status).toBe(400);
+    expect((await DELETE(delReq(null), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(400);
   });
 
   it("DELETE 200 revokes access", async () => {
@@ -119,6 +125,6 @@ describe("POST/DELETE /api/files/[id]/access — basic guards", () => {
     (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       from: () => ({ delete: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }) }),
     });
-    expect((await DELETE(delReq("u3"), ctx({ id: "f1" }))).status).toBe(200);
+    expect((await DELETE(delReq("u3"), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(200);
   });
 });

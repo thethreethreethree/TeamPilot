@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { z } from "zod";
 import { readBody } from "@/lib/api/validate";
 import {
@@ -70,6 +71,7 @@ export async function GET(
   const gate = await requireVendorAdmin();
   if (gate instanceof NextResponse) return gate;
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const subscription = await fetchActiveSubscription(id);
   return NextResponse.json({ subscription });
 }
@@ -84,6 +86,7 @@ export async function PATCH(
   const body = await readBody(req, PatchSchema);
   if (body instanceof NextResponse) return body;
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const current = await fetchActiveSubscription(id);
   if (!current) {
     return NextResponse.json(
@@ -140,6 +143,7 @@ export async function POST(
   const body = await readBody(req, InvoiceSchema);
   if (body instanceof NextResponse) return body;
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const sub = await fetchActiveSubscription(id);
   const invoice = await generateInvoiceStub({
     accountId: id,

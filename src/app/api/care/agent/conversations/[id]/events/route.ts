@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import {
   fetchAgentConversation,
   fetchConversationEvents,
@@ -17,6 +18,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const auth = await requireCareAgent();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });

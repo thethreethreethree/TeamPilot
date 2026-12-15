@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { z } from "zod";
 import { readBody } from "@/lib/api/validate";
 import { addNote, listNotes } from "@/lib/crm/data";
@@ -19,6 +20,7 @@ export async function GET(
   const gate = await requireVendorAdmin();
   if (gate instanceof NextResponse) return gate;
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const notes = await listNotes(id);
   return NextResponse.json({ notes });
 }
@@ -33,6 +35,7 @@ export async function POST(
   const body = await readBody(req, NewNoteSchema);
   if (body instanceof NextResponse) return body;
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const note = await addNote({
     accountId: id,
     authorUserId: ctx.userId,

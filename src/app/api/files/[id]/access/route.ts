@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
@@ -27,6 +28,7 @@ export async function GET(
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   // Per migration 0063: file_access_grants_select RLS is tightened
   // to grantee-only to break the cycle with files_select. The file
@@ -83,6 +85,7 @@ export async function POST(
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   let body: { profileId?: string };
   try {
     body = await req.json();
@@ -120,6 +123,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const profileId = req.nextUrl.searchParams.get("profileId");
   if (!profileId) {
     return NextResponse.json({ error: "Missing profileId." }, { status: 400 });

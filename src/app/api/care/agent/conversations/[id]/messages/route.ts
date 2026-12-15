@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { z } from "zod";
 import { readBody } from "@/lib/api/validate";
 import {
@@ -58,6 +59,7 @@ export async function POST(
   if (limited) return limited;
 
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const auth = await requireCareAgent();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });

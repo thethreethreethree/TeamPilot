@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -40,6 +41,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ item
   const limited = rateLimit(req, { id: "library-comments", windowMs: 60_000, max: 60 });
   if (limited) return limited;
   const { itemId } = await params;
+  if (!isUuid(itemId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const g = await gate(req, itemId, "read");
   if (!g.ok) return g.res;
   const { ctx, admin } = g;
@@ -81,6 +83,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ite
   const limited = rateLimit(req, { id: "library-comment-add", windowMs: 60_000, max: 20 });
   if (limited) return limited;
   const { itemId } = await params;
+  if (!isUuid(itemId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   let body: unknown;
   try { body = await req.json(); } catch { body = null; }
   const text = typeof (body as { body?: unknown } | null)?.body === "string" ? ((body as { body: string }).body).trim() : "";

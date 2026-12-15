@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { withoutUngivenLinks } from "@/lib/text/links";
 import { z } from "zod";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -70,6 +71,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const limited = rateLimit(req, {
     id: "care-messages-read",
     windowMs: 60_000,
@@ -144,6 +146,7 @@ export async function POST(
   // conversation id so Vercel function logs make the cause
   // obvious instead of "500 — somewhere".
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   try {
     const limited = rateLimit(req, {
       id: "care-messages-write",

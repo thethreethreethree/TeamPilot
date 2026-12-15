@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { isMissingRelationError } from "@/lib/coach/v5/migrationGuard";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
@@ -25,6 +26,7 @@ export async function GET(_req: Request, context: { params: Promise<{ id: string
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   const { data: conv, error: convErr } = await auth.sb
     .from("care_rcd_conversations")

@@ -29,21 +29,21 @@ beforeEach(() => vi.clearAllMocks());
 describe("GET customer-patterns — tenant scoping", () => {
   it("passes auth failures straight through", async () => {
     vi.mocked(requireCareAgent).mockResolvedValue({ ok: false, error: "no", status: 401 } as never);
-    const res = await GET({} as never, ctx("conv1"));
+    const res = await GET({} as never, ctx("e8b3a7c3-3717-40f8-85a4-0e50a4323344"));
     expect(res.status).toBe(401);
     expect(fetchAgentConversation).not.toHaveBeenCalled();
   });
 
   it("403 when the agent has no company", async () => {
     vi.mocked(requireCareAgent).mockResolvedValue({ ok: true, companyId: null } as never);
-    const res = await GET({} as never, ctx("conv1"));
+    const res = await GET({} as never, ctx("e8b3a7c3-3717-40f8-85a4-0e50a4323344"));
     expect(res.status).toBe(403);
   });
 
   it("404 when the conversation belongs to ANOTHER company — IDOR blocked", async () => {
     vi.mocked(requireCareAgent).mockResolvedValue(agent as never);
     vi.mocked(fetchAgentConversation).mockResolvedValue(conv("OTHER_COMPANY", "cust1") as never);
-    const res = await GET({} as never, ctx("conv1"));
+    const res = await GET({} as never, ctx("e8b3a7c3-3717-40f8-85a4-0e50a4323344"));
     expect(res.status).toBe(404);
     expect(fetchCustomerPatterns).not.toHaveBeenCalled();
   });
@@ -51,7 +51,7 @@ describe("GET customer-patterns — tenant scoping", () => {
   it("200 + empty below-threshold aggregate for an anonymous conversation (no customer)", async () => {
     vi.mocked(requireCareAgent).mockResolvedValue(agent as never);
     vi.mocked(fetchAgentConversation).mockResolvedValue(conv("c1", null) as never);
-    const res = await GET({} as never, ctx("conv1"));
+    const res = await GET({} as never, ctx("e8b3a7c3-3717-40f8-85a4-0e50a4323344"));
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toEqual({
@@ -72,7 +72,7 @@ describe("GET customer-patterns — tenant scoping", () => {
       topConcerns: [{ topic: "billing", count: 2 }],
       enoughData: true,
     } as never);
-    const res = await GET({} as never, ctx("conv1"));
+    const res = await GET({} as never, ctx("e8b3a7c3-3717-40f8-85a4-0e50a4323344"));
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.enoughData).toBe(true);
@@ -84,7 +84,7 @@ describe("GET customer-patterns — tenant scoping", () => {
     vi.mocked(requireCareAgent).mockResolvedValue(agent as never);
     vi.mocked(fetchAgentConversation).mockResolvedValue(conv("c1", "cust1") as never);
     vi.mocked(fetchCustomerPatterns).mockRejectedValue(new Error("customer patterns: timeout"));
-    const res = await GET({} as never, ctx("conv1"));
+    const res = await GET({} as never, ctx("e8b3a7c3-3717-40f8-85a4-0e50a4323344"));
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body.enoughData).toBeUndefined();

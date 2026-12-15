@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -28,6 +29,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ item
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const { itemId } = await params;
+  if (!isUuid(itemId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const notFound = () => NextResponse.json({ error: "Not in the library for you." }, { status: 404 });
   const admin = createAdminClient();
   const fail = (what: string, msg: string) => {

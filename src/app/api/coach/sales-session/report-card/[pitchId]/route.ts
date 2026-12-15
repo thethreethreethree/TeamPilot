@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { pitchFailureMessage } from "@/lib/coach/doorlog/pitchFailureMessage";
@@ -21,6 +22,7 @@ export async function GET(
   const { data: auth } = await sb.auth.getUser();
   if (!auth?.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const { pitchId } = await context.params;
+  if (!isUuid(pitchId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   // RLS gates the pitch read to owner-or-manager; a non-null row proves access (mirrors the coach
   // sales-session readback discipline — no separate ownership check needed, RLS is the gate here).

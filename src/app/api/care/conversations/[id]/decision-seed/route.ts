@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { fetchAgentConversation } from "@/lib/data/care";
 import { buildDecisionSeed } from "@/lib/care/decisionSeed";
@@ -22,6 +23,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   const auth = await requireCareAgent();
   if (!auth.ok) {

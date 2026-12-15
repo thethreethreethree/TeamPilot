@@ -34,42 +34,42 @@ const fileRow = (over: Record<string, unknown>) => ({
   title: "t",
   mime_type: "image/png",
   size_bytes: 1,
-  linked_conversation_id: "conv-1",
+  linked_conversation_id: "a2e653d5-609c-4b02-8ae5-3c8fc81bf016",
   access_role: "everyone",
   ...over,
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // The token authorizes conv-1, and the caller asks for conv-1 (so the plain IDOR check passes and we
+  // The token authorizes a2e653d5-609c-4b02-8ae5-3c8fc81bf016, and the caller asks for a2e653d5-609c-4b02-8ae5-3c8fc81bf016 (so the plain IDOR check passes and we
   // isolate the FILE guard).
-  vi.mocked(getCareConversationByToken).mockResolvedValue({ id: "conv-1" } as never);
+  vi.mocked(getCareConversationByToken).mockResolvedValue({ id: "a2e653d5-609c-4b02-8ae5-3c8fc81bf016" } as never);
 });
 
 describe("GET customer file/[fileId] — access guard", () => {
   it("503 (not 'File not found') when the file read FAILS — review 2026-12-14", async () => {
     vi.mocked(createAdminClient).mockReturnValue(adminReturning(null, { message: "connection reset" }) as never);
-    const res = await GET(req("tok"), ctx("conv-1", "f-1"));
+    const res = await GET(req("tok"), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016", "276d37b6-0e84-45ce-81b9-2ab6f575c0b4"));
     expect(res.status).toBe(503);
   });
 
   it("404 when the file belongs to ANOTHER conversation (linked_conversation_id mismatch)", async () => {
     vi.mocked(createAdminClient).mockReturnValue(
-      adminReturning(fileRow({ linked_conversation_id: "conv-OTHER" })) as never
+      adminReturning(fileRow({ linked_conversation_id: "5012bafc-7de0-410e-8851-ca978c6cb6b1" })) as never
     );
-    expect((await GET(req("tok"), ctx("conv-1", "file-x"))).status).toBe(404);
+    expect((await GET(req("tok"), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016", "1627bbca-cdba-47a1-839d-f24c5b6383c1"))).status).toBe(404);
   });
 
   it("404 when the file is INTERNAL (access_role !== 'everyone') — no downloading an admin-only attachment", async () => {
     vi.mocked(createAdminClient).mockReturnValue(
       adminReturning(fileRow({ access_role: "admins" })) as never
     );
-    expect((await GET(req("tok"), ctx("conv-1", "file-x"))).status).toBe(404);
+    expect((await GET(req("tok"), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016", "1627bbca-cdba-47a1-839d-f24c5b6383c1"))).status).toBe(404);
   });
 
   it("200 for an 'everyone' file linked to the customer's OWN conversation", async () => {
     vi.mocked(createAdminClient).mockReturnValue(adminReturning(fileRow({})) as never);
-    const res = await GET(req("tok"), ctx("conv-1", "file-x"));
+    const res = await GET(req("tok"), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016", "1627bbca-cdba-47a1-839d-f24c5b6383c1"));
     expect(res.status).toBe(200);
     expect((await res.json()).downloadUrl).toBeTruthy();
   });
@@ -83,7 +83,7 @@ describe("GET customer file/[fileId] — access guard", () => {
  */
 describe("GET customer file/[fileId] — outer conversation gate", () => {
   it("401 when no x-care-session token is presented", async () => {
-    const res = await GET(req(undefined), ctx("conv-1", "file-x"));
+    const res = await GET(req(undefined), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016", "1627bbca-cdba-47a1-839d-f24c5b6383c1"));
     expect(res.status).toBe(401);
     // Must reject before ever resolving the token or touching storage.
     expect(getCareConversationByToken).not.toHaveBeenCalled();
@@ -92,15 +92,15 @@ describe("GET customer file/[fileId] — outer conversation gate", () => {
 
   it("404 when the token is invalid/expired (resolves to no conversation)", async () => {
     vi.mocked(getCareConversationByToken).mockResolvedValue(null as never);
-    const res = await GET(req("bad-tok"), ctx("conv-1", "file-x"));
+    const res = await GET(req("bad-tok"), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016", "1627bbca-cdba-47a1-839d-f24c5b6383c1"));
     expect(res.status).toBe(404);
     // Never reaches the file lookup with an unauthenticated caller.
     expect(createAdminClient).not.toHaveBeenCalled();
   });
 
-  it("404 (IDOR) when the token authorizes conv-1 but the URL asks for a DIFFERENT conversation", async () => {
-    // beforeEach: token → { id: "conv-1" }. Caller requests conv-OTHER, so conv.id !== id.
-    const res = await GET(req("tok"), ctx("conv-OTHER", "file-x"));
+  it("404 (IDOR) when the token authorizes a2e653d5-609c-4b02-8ae5-3c8fc81bf016 but the URL asks for a DIFFERENT conversation", async () => {
+    // beforeEach: token → { id: "a2e653d5-609c-4b02-8ae5-3c8fc81bf016" }. Caller requests 5012bafc-7de0-410e-8851-ca978c6cb6b1, so conv.id !== id.
+    const res = await GET(req("tok"), ctx("5012bafc-7de0-410e-8851-ca978c6cb6b1", "1627bbca-cdba-47a1-839d-f24c5b6383c1"));
     expect(res.status).toBe(404);
     // The mismatch must short-circuit BEFORE any file lookup — the other conversation's file is never read.
     expect(createAdminClient).not.toHaveBeenCalled();

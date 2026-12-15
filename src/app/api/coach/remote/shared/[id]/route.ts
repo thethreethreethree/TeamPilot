@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
@@ -27,6 +28,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const { id } = await params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const admin = createAdminClient();
   let grant;
   try {

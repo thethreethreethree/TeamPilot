@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { requireVendorAdmin } from "@/lib/crm/vendorAuth";
 import {
   getMonitoredSession,
@@ -21,6 +22,7 @@ export async function GET(
   if (gate instanceof NextResponse) return gate;
 
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const detail = await getMonitoredSession(id);
   if (!detail) {
     return NextResponse.json(

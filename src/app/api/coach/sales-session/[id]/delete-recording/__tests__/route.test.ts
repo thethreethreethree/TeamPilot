@@ -52,8 +52,8 @@ function setup(opts: {
   const {
     userId = "u1",
     profile = { company_id: "c1", role: "staff", sales_coach_role: "admin" },
-    session = { id: "s1", company_id: "c1", audio_asset_url: "assets-v1/c1/s1/recording.webm" },
-    updateReturns = { data: [{ id: "s1" }], error: null },
+    session = { id: "8ddf8780-39b7-4767-84a5-bcf4f0c4f65e", company_id: "c1", audio_asset_url: "assets-v1/c1/8ddf8780-39b7-4767-84a5-bcf4f0c4f65e/recording.webm" },
+    updateReturns = { data: [{ id: "8ddf8780-39b7-4767-84a5-bcf4f0c4f65e" }], error: null },
   } = opts;
 
   updates = [];
@@ -89,14 +89,14 @@ beforeEach(() => {
 describe("who may delete a recording", () => {
   it("401s a caller who is not signed in", async () => {
     setup({ userId: null });
-    expect((await POST(req(), ctx("s1"))).status).toBe(401);
+    expect((await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"))).status).toBe(401);
     expect(removeRecordingAudio).not.toHaveBeenCalled();
   });
 
   it("REFUSES the owning rep — the founder's rule, and the opposite of save-recording", async () => {
     // A rep who could delete their own worst call could curate what their manager sees.
     setup({ profile: { company_id: "c1", role: "staff", sales_coach_role: "staff" } });
-    const res = await POST(req(), ctx("s1"));
+    const res = await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"));
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({
       error: "Only a manager or an administrator can delete a recording.",
@@ -107,25 +107,25 @@ describe("who may delete a recording", () => {
 
   it("allows a sales-coach manager", async () => {
     setup({ profile: { company_id: "c1", role: "staff", sales_coach_role: "admin" } });
-    expect((await POST(req(), ctx("s1"))).status).toBe(200);
+    expect((await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"))).status).toBe(200);
     expect(removeRecordingAudio).toHaveBeenCalledOnce();
   });
 
   it("allows a company administrator", async () => {
     setup({ profile: { company_id: "c1", role: "admin", sales_coach_role: "staff" } });
-    expect((await POST(req(), ctx("s1"))).status).toBe(200);
+    expect((await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"))).status).toBe(200);
   });
 
   it("404s a session in another company, never a 403 that confirms it exists", async () => {
-    setup({ session: { id: "s1", company_id: "OTHER", audio_asset_url: "assets-v1/x/y.webm" } });
-    const res = await POST(req(), ctx("s1"));
+    setup({ session: { id: "8ddf8780-39b7-4767-84a5-bcf4f0c4f65e", company_id: "OTHER", audio_asset_url: "assets-v1/x/y.webm" } });
+    const res = await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"));
     expect(res.status).toBe(404);
     expect(removeRecordingAudio).not.toHaveBeenCalled();
   });
 
   it("403s a caller with no company rather than reading anything", async () => {
     setup({ profile: { company_id: null, role: "admin", sales_coach_role: "admin" } });
-    expect((await POST(req(), ctx("s1"))).status).toBe(403);
+    expect((await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"))).status).toBe(403);
   });
 });
 
@@ -137,7 +137,7 @@ describe("the bytes go before the pointer", () => {
       reason: "storage-failed",
       message: "permission denied",
     });
-    const res = await POST(req(), ctx("s1"));
+    const res = await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"));
     expect(res.status).toBe(500);
     // The whole point: a cleared pointer plus live bytes is a recording nobody can find and nothing will remove.
     expect(updates).toHaveLength(0);
@@ -147,14 +147,14 @@ describe("the bytes go before the pointer", () => {
   it("does NOT clear the row for a pointer it cannot interpret", async () => {
     setup({});
     vi.mocked(removeRecordingAudio).mockResolvedValue({ ok: false, reason: "malformed-pointer" });
-    const res = await POST(req(), ctx("s1"));
+    const res = await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"));
     expect(res.status).toBe(409);
     expect(updates).toHaveLength(0);
   });
 
   it("clears the pointer AND the saved flag once the bytes are gone", async () => {
     setup({});
-    const res = await POST(req(), ctx("s1"));
+    const res = await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"));
     expect(res.status).toBe(200);
     expect(updates).toEqual([
       {
@@ -166,20 +166,20 @@ describe("the bytes go before the pointer", () => {
     ]);
     // Phase 8 (0284): the deletion is in the audit log, by the person who did it.
     expect(recordAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      action: "recording.delete", objectType: "coaching_session", objectId: "s1",
+      action: "recording.delete", objectType: "coaching_session", objectId: "8ddf8780-39b7-4767-84a5-bcf4f0c4f65e",
     }));
   });
 
   it("404s rather than reporting success when the row moved between read and write", async () => {
     setup({ updateReturns: { data: [], error: null } });
-    expect((await POST(req(), ctx("s1"))).status).toBe(404);
+    expect((await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"))).status).toBe(404);
   });
 });
 
 describe("a recording that is already gone", () => {
   it("is a success, and is idempotent for a double-tap", async () => {
-    setup({ session: { id: "s1", company_id: "c1", audio_asset_url: null } });
-    const res = await POST(req(), ctx("s1"));
+    setup({ session: { id: "8ddf8780-39b7-4767-84a5-bcf4f0c4f65e", company_id: "c1", audio_asset_url: null } });
+    const res = await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ deleted: true, alreadyGone: true });
     // Nothing to remove and nothing to clear — the end state the caller asked for already holds.
@@ -192,13 +192,13 @@ describe("a manager who cannot reach the call (review 2026-11-26: the service-ro
   it("404s a call whose rep is outside the manager's reporting tree, and deletes nothing", async () => {
     setup({});
     access.tree = false;
-    const res = await POST(req(), ctx("s1"));
+    const res = await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"));
     expect(res.status).toBe(404);
     expect(removeRecordingAudio).not.toHaveBeenCalled();
     expect(updates).toHaveLength(0);
     // A failed tree check is "couldn't check access", not "not found" (review 2026-12-14), and deletes nothing.
     (access as { tree: boolean | null }).tree = null;
-    expect((await POST(req(), ctx("s1"))).status).toBe(500);
+    expect((await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"))).status).toBe(500);
     expect(removeRecordingAudio).not.toHaveBeenCalled();
     expect(updates).toHaveLength(0);
   });
@@ -206,7 +206,7 @@ describe("a manager who cannot reach the call (review 2026-11-26: the service-ro
   it("404s a call hidden from this manager by a company phrase, and deletes nothing", async () => {
     setup({});
     access.hidden = true;
-    expect((await POST(req(), ctx("s1"))).status).toBe(404);
+    expect((await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"))).status).toBe(404);
     expect(removeRecordingAudio).not.toHaveBeenCalled();
     expect(updates).toHaveLength(0);
   });
@@ -214,7 +214,7 @@ describe("a manager who cannot reach the call (review 2026-11-26: the service-ro
   it("refuses with a 500 when the hidden check cannot be answered — never deletes on an unknown", async () => {
     setup({});
     access.fail = true;
-    expect((await POST(req(), ctx("s1"))).status).toBe(500);
+    expect((await POST(req(), ctx("8ddf8780-39b7-4767-84a5-bcf4f0c4f65e"))).status).toBe(500);
     expect(removeRecordingAudio).not.toHaveBeenCalled();
   });
 });

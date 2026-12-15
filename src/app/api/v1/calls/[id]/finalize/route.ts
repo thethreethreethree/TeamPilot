@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { authenticateApiKey } from "@/lib/api/publicApi";
 import { finalizeCall } from "@/lib/api/publicApiUpload";
 
@@ -14,5 +15,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const caller = await authenticateApiKey(req, "upload", "/api/v1/calls/finalize");
   if (caller instanceof NextResponse) return caller;
   const { id } = await params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   return finalizeCall(req, caller, id);
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { fetchAgentConversation } from "@/lib/data/care";
@@ -24,6 +25,7 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const limited = rateLimit(req, {
     id: "care-agent-upload-sign",
     windowMs: 60_000,

@@ -46,7 +46,7 @@ function fakeAdmin(o: {
 const setAdmin = (o: Parameters<typeof fakeAdmin>[0]) =>
   (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue(fakeAdmin(o));
 
-const ctx = { params: Promise.resolve({ id: "topic-1" }) };
+const ctx = { params: Promise.resolve({ id: "e9f50b66-352b-470d-8647-c8bb8694b000" }) };
 const req = (body: unknown) => ({ json: async () => body }) as unknown as Parameters<typeof POST>[0];
 
 beforeEach(() => vi.clearAllMocks());
@@ -73,19 +73,19 @@ describe("POST /api/chat/topics/[id]/lock", () => {
 
   it("403 when the caller is NOT the topic creator (owner gate)", async () => {
     setUser({ id: "u1" });
-    setAdmin({ topic: { id: "topic-1", created_by: "someone-else" }, participantCount: 1 });
+    setAdmin({ topic: { id: "e9f50b66-352b-470d-8647-c8bb8694b000", created_by: "someone-else" }, participantCount: 1 });
     expect((await POST(req({ locked: true }), ctx)).status).toBe(403);
   });
 
   it("400 when the topic has 3+ participants (creator lock not allowed there)", async () => {
     setUser({ id: "u1" });
-    setAdmin({ topic: { id: "topic-1", created_by: "u1" }, participantCount: 3 });
+    setAdmin({ topic: { id: "e9f50b66-352b-470d-8647-c8bb8694b000", created_by: "u1" }, participantCount: 3 });
     expect((await POST(req({ locked: true }), ctx)).status).toBe(400);
   });
 
   it("200 for the creator locking a small (<=2) topic", async () => {
     setUser({ id: "u1" });
-    setAdmin({ topic: { id: "topic-1", created_by: "u1" }, participantCount: 2 });
+    setAdmin({ topic: { id: "e9f50b66-352b-470d-8647-c8bb8694b000", created_by: "u1" }, participantCount: 2 });
     const res = await POST(req({ locked: true }), ctx);
     expect(res.status).toBe(200);
     expect((await res.json()).locked).toBe(true);
@@ -93,7 +93,7 @@ describe("POST /api/chat/topics/[id]/lock", () => {
 
   it("a failed participant count is a 500, never a lock (review 2026-12-14)", async () => {
     setUser({ id: "u1" });
-    setAdmin({ topic: { id: "topic-1", created_by: "u1" }, countFails: true });
+    setAdmin({ topic: { id: "e9f50b66-352b-470d-8647-c8bb8694b000", created_by: "u1" }, countFails: true });
     expect((await POST(req({ locked: true }), ctx)).status).toBe(500);
   });
   it("a failed topic read is a 500, not 'not found'", async () => {

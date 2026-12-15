@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
@@ -27,6 +28,7 @@ const Body = z.object({
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   if (!supabaseEnabled) return NextResponse.json({ error: "Live mode required." }, { status: 400 });
   const { id } = await ctx.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });

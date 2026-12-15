@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
@@ -23,6 +24,7 @@ import { finDbError } from "@/lib/finance/dbErrorResponse";
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   if (!supabaseEnabled) return NextResponse.json({ error: "Live mode required." }, { status: 400 });
   const { id: cardId } = await ctx.params;
+  if (!isUuid(cardId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();

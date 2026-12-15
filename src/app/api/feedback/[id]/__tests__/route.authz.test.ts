@@ -33,7 +33,7 @@ function sb(user: { id: string } | null, profile: unknown) {
   };
 }
 const req = () => ({ json: async () => ({}) } as never);
-const ctx = () => ({ params: Promise.resolve({ id: "f1" }) } as never);
+const ctx = () => ({ params: Promise.resolve({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }) } as never);
 
 beforeEach(() => {
   vi.clearAllMocks();

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { getCareConversationByToken } from "@/lib/data/care";
 import { signAssetUrl } from "@/lib/storage/assets";
@@ -19,6 +20,7 @@ export async function GET(
   context: { params: Promise<{ id: string; fileId: string }> }
 ) {
   const { id, fileId } = await context.params;
+  if (!isUuid(id) || !isUuid(fileId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const limited = rateLimit(req, {
     id: "care-file-url",
     windowMs: 60_000,

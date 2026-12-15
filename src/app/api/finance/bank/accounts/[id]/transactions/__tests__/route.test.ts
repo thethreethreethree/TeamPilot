@@ -59,7 +59,7 @@ function fakeSb(o: {
 const mock = (sb: unknown) =>
   (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(sb);
 
-const ctx = { params: Promise.resolve({ id: "acct1" }) };
+const ctx = { params: Promise.resolve({ id: "5ba8660c-4549-4e4f-8c93-0f73a54815fb" }) };
 const run = () => GET({} as never, ctx);
 
 beforeEach(() => vi.clearAllMocks());

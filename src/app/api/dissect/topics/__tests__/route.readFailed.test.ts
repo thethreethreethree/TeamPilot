@@ -13,7 +13,7 @@ import { listDissectTopics, getDissectTopic } from "@/lib/data/dissect";
 import { GET as LIST } from "../route";
 import { GET as ONE } from "../[id]/route";
 
-const one = () => ONE({} as Parameters<typeof ONE>[0], { params: Promise.resolve({ id: "d1" }) });
+const one = () => ONE({} as Parameters<typeof ONE>[0], { params: Promise.resolve({ id: "9948c645-c094-4477-84f4-c7acdbeb2bb6" }) });
 
 beforeEach(() => {
   vi.clearAllMocks();

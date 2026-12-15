@@ -29,12 +29,12 @@ const req = (token = "tok") =>
   ({
     headers: { get: (k: string) => (k === "x-care-session" ? token : null) },
   }) as never;
-const ctx = { params: Promise.resolve({ id: "conv1" }) } as never;
+const ctx = { params: Promise.resolve({ id: "e8b3a7c3-3717-40f8-85a4-0e50a4323344" }) } as never;
 
 beforeEach(() => {
   vi.clearAllMocks();
   asMock(getCareConversationByToken).mockResolvedValue({
-    id: "conv1",
+    id: "e8b3a7c3-3717-40f8-85a4-0e50a4323344",
     companyId: "co1",
     status: "open",
     aiResponding: true,

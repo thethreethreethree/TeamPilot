@@ -24,7 +24,7 @@ import { GET as bill } from "../ap/bills/[id]/route";
 import { GET as budgets } from "../budgets/route";
 
 const req = () => new NextRequest("http://x/api");
-const p = { params: Promise.resolve({ id: "i1" }) };
+const p = { params: Promise.resolve({ id: "9ce88802-f075-41e5-8e04-57ef51ece021" }) };
 beforeEach(() => (st.fail = null));
 
 describe("finance detail reads fail loud", () => {
@@ -36,13 +36,13 @@ describe("finance detail reads fail loud", () => {
   for (const t of ["fin_invoice_lines", "fin_source_postings", "fin_journal_lines"]) {
     it(`invoice: a failed ${t} read is a 500`, async () => {
       st.fail = t;
-      expect((await invoice(req(), { params: Promise.resolve({ id: "i1" }) })).status).toBe(500);
+      expect((await invoice(req(), { params: Promise.resolve({ id: "9ce88802-f075-41e5-8e04-57ef51ece021" }) })).status).toBe(500);
     });
   }
   it("bill: a failed lines read is a 500; success is 200", async () => {
-    expect((await bill(req(), { params: Promise.resolve({ id: "b1" }) })).status).toBe(200);
+    expect((await bill(req(), { params: Promise.resolve({ id: "edbab455-72c7-4a5d-8440-b40bcc0500c0" }) })).status).toBe(200);
     st.fail = "fin_bill_lines";
-    expect((await bill(req(), { params: Promise.resolve({ id: "b1" }) })).status).toBe(500);
+    expect((await bill(req(), { params: Promise.resolve({ id: "edbab455-72c7-4a5d-8440-b40bcc0500c0" }) })).status).toBe(500);
   });
   it("budgets: a failed list read is a 500; success is 200", async () => {
     expect((await budgets()).status).toBe(200);

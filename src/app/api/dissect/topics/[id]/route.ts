@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { getDissectTopic } from "@/lib/data/dissect";
 
@@ -18,6 +19,7 @@ export async function GET(
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
   const { id } = await context.params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   let topic: Awaited<ReturnType<typeof getDissectTopic>>;
   try {
     topic = await getDissectTopic(id);

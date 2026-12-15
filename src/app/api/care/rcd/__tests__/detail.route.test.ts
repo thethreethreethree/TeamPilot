@@ -60,7 +60,7 @@ beforeEach(() => vi.clearAllMocks());
 describe("GET /api/care/rcd/[id]", () => {
   it("401s when unauthenticated", async () => {
     vi.mocked(requireCareAgent).mockResolvedValue({ ok: false, error: "no", status: 401 } as never);
-    const res = await GET(new Request("http://x"), ctx("c1"));
+    const res = await GET(new Request("http://x"), ctx("a9f7e979-65d6-4f79-8a52-9102a973b8b9"));
     expect(res.status).toBe(401);
   });
 
@@ -69,7 +69,7 @@ describe("GET /api/care/rcd/[id]", () => {
       ok: true,
       sb: makeSb({ conv: null, messages: [], media: [] }),
     } as never);
-    const res = await GET(new Request("http://x"), ctx("other-tenant"));
+    const res = await GET(new Request("http://x"), ctx("30b57788-63d2-4537-89f5-e074ec46a1ca"));
     expect(res.status).toBe(404);
   });
 
@@ -77,22 +77,22 @@ describe("GET /api/care/rcd/[id]", () => {
     vi.mocked(requireCareAgent).mockResolvedValue({
       ok: true,
       sb: makeSb({
-        conv: { id: "c1", channel: "whatsapp", message_count: 2, captured_at: "2026-07-26T00:00:00Z" },
+        conv: { id: "a9f7e979-65d6-4f79-8a52-9102a973b8b9", channel: "whatsapp", message_count: 2, captured_at: "2026-07-26T00:00:00Z" },
         messages: [
           { id: "m0", seq: 0, role: "customer", sender: "Alice", body: "see attached" },
           { id: "m1", seq: 1, role: "agent", sender: null, body: "got it" },
         ],
         media: [
-          { id: "med0", message_id: "m0", media_type: "image", storage_path: "co/c1/med0", filename: "a.jpg", alt: null, content_type: null, byte_size: null },
+          { id: "med0", message_id: "m0", media_type: "image", storage_path: "co/a9f7e979-65d6-4f79-8a52-9102a973b8b9/med0", filename: "a.jpg", alt: null, content_type: null, byte_size: null },
         ],
       }),
     } as never);
-    const res = await GET(new Request("http://x"), ctx("c1"));
+    const res = await GET(new Request("http://x"), ctx("a9f7e979-65d6-4f79-8a52-9102a973b8b9"));
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.messages).toHaveLength(2);
     expect(json.messages[0].media).toHaveLength(1);
-    expect(json.messages[0].media[0].url).toBe("https://storage/signed/co/c1/med0");
+    expect(json.messages[0].media[0].url).toBe("https://storage/signed/co/a9f7e979-65d6-4f79-8a52-9102a973b8b9/med0");
     expect(json.messages[1].media).toHaveLength(0);
   });
 
@@ -100,13 +100,13 @@ describe("GET /api/care/rcd/[id]", () => {
     vi.mocked(requireCareAgent).mockResolvedValue({
       ok: true,
       sb: makeSb({
-        conv: { id: "c1", channel: "gmail", message_count: 1, captured_at: "2026-07-26T00:00:00Z" },
+        conv: { id: "a9f7e979-65d6-4f79-8a52-9102a973b8b9", channel: "gmail", message_count: 1, captured_at: "2026-07-26T00:00:00Z" },
         messages: [{ id: "m0", seq: 0, role: "customer", sender: null, body: "" }],
-        media: [{ id: "med0", message_id: "m0", media_type: "image", storage_path: "co/c1/med0", filename: "x.png", alt: null, content_type: null, byte_size: null }],
-        signErrorPaths: ["co/c1/med0"], // no bytes uploaded yet → sign fails
+        media: [{ id: "med0", message_id: "m0", media_type: "image", storage_path: "co/a9f7e979-65d6-4f79-8a52-9102a973b8b9/med0", filename: "x.png", alt: null, content_type: null, byte_size: null }],
+        signErrorPaths: ["co/a9f7e979-65d6-4f79-8a52-9102a973b8b9/med0"], // no bytes uploaded yet → sign fails
       }),
     } as never);
-    const res = await GET(new Request("http://x"), ctx("c1"));
+    const res = await GET(new Request("http://x"), ctx("a9f7e979-65d6-4f79-8a52-9102a973b8b9"));
     const json = await res.json();
     expect(json.messages[0].media[0].url).toBeNull();
   });
@@ -115,14 +115,14 @@ describe("GET /api/care/rcd/[id]", () => {
       ok: true,
       sb: makeSb({ conv: null, messages: [], media: [], convError: { code: "08006", message: "connection reset" } }),
     } as never);
-    expect((await GET(new Request("http://x"), ctx("c1"))).status).toBe(500);
+    expect((await GET(new Request("http://x"), ctx("a9f7e979-65d6-4f79-8a52-9102a973b8b9"))).status).toBe(500);
   });
 
   it("a failed messages read is a 500, not a conversation shown with no messages (review 2026-12-14)", async () => {
     vi.mocked(requireCareAgent).mockResolvedValue({
       ok: true,
-      sb: makeSb({ conv: { id: "c1" }, messages: [], media: [], messagesError: { message: "connection reset" } }),
+      sb: makeSb({ conv: { id: "a9f7e979-65d6-4f79-8a52-9102a973b8b9" }, messages: [], media: [], messagesError: { message: "connection reset" } }),
     } as never);
-    expect((await GET(new Request("http://x"), ctx("c1"))).status).toBe(500);
+    expect((await GET(new Request("http://x"), ctx("a9f7e979-65d6-4f79-8a52-9102a973b8b9"))).status).toBe(500);
   });
 });

@@ -35,21 +35,21 @@ beforeEach(() => vi.clearAllMocks());
 
 describe("GET /api/care/conversations/[id]/messages — customer IDOR guard", () => {
   it("401 with no session token (and never touches the DB)", async () => {
-    const res = await GET(req(undefined), ctx("conv-1"));
+    const res = await GET(req(undefined), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016"));
     expect(res.status).toBe(401);
     expect(getCareConversationByToken).not.toHaveBeenCalled();
   });
 
   it("404 when the token resolves to a DIFFERENT conversation than the URL id — no cross-customer read", async () => {
-    // A valid token for conv-OTHER, but the caller asks for conv-1 (id-swap attempt).
+    // A valid token for conv-OTHER, but the caller asks for a2e653d5-609c-4b02-8ae5-3c8fc81bf016 (id-swap attempt).
     vi.mocked(getCareConversationByToken).mockResolvedValue({ id: "conv-OTHER" } as never);
-    const res = await GET(req("valid-token-for-another-conversation"), ctx("conv-1"));
-    expect(res.status).toBe(404); // must NOT return conv-1's messages to a conv-OTHER token holder
+    const res = await GET(req("valid-token-for-another-conversation"), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016"));
+    expect(res.status).toBe(404); // must NOT return a2e653d5-609c-4b02-8ae5-3c8fc81bf016's messages to a conv-OTHER token holder
   });
 
   it("404 when the token is invalid/expired (resolves to null)", async () => {
     vi.mocked(getCareConversationByToken).mockResolvedValue(null as never);
-    const res = await GET(req("bogus-or-expired"), ctx("conv-1"));
+    const res = await GET(req("bogus-or-expired"), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016"));
     expect(res.status).toBe(404);
   });
 });
@@ -62,7 +62,7 @@ describe("POST /api/care/conversations/[id]/messages — no raw-exception leak (
     vi.mocked(getCareConversationByToken).mockRejectedValue(
       new Error('relation "support_messages" does not exist')
     );
-    const res = await POST(postReq("valid-token"), ctx("conv-1"));
+    const res = await POST(postReq("valid-token"), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016"));
     expect(res.status).toBe(500);
     const json = (await res.json()) as { error?: string; detail?: unknown };
     expect(json.error).toBe("Server error.");
@@ -77,21 +77,21 @@ describe("POST /api/care/conversations/[id]/messages — customer IDOR guard (WR
   // another customer's conversation (and triggering an AI reply into it) is strictly worse than a read. A
   // regression that weakened POST's guard alone would pass the GET tests. Lock POST independently.
   it("401 with no session token (never touches the DB)", async () => {
-    const res = await POST(postReq(undefined as unknown as string), ctx("conv-1"));
+    const res = await POST(postReq(undefined as unknown as string), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016"));
     expect(res.status).toBe(401);
     expect(getCareConversationByToken).not.toHaveBeenCalled();
   });
 
-  it("404 on an id-swap — a conv-OTHER token cannot post into conv-1, and no reply is generated", async () => {
+  it("404 on an id-swap — a conv-OTHER token cannot post into a2e653d5-609c-4b02-8ae5-3c8fc81bf016, and no reply is generated", async () => {
     vi.mocked(getCareConversationByToken).mockResolvedValue({ id: "conv-OTHER" } as never);
-    const res = await POST(postReq("valid-token-for-another-conversation"), ctx("conv-1"));
-    expect(res.status).toBe(404); // must NOT append to / reply into conv-1 for a conv-OTHER token holder
+    const res = await POST(postReq("valid-token-for-another-conversation"), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016"));
+    expect(res.status).toBe(404); // must NOT append to / reply into a2e653d5-609c-4b02-8ae5-3c8fc81bf016 for a conv-OTHER token holder
     expect(generateCareReply).not.toHaveBeenCalled(); // the write + LLM path was never reached
   });
 
   it("404 when the token is invalid/expired (resolves to null) — no write", async () => {
     vi.mocked(getCareConversationByToken).mockResolvedValue(null as never);
-    const res = await POST(postReq("bogus-or-expired"), ctx("conv-1"));
+    const res = await POST(postReq("bogus-or-expired"), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016"));
     expect(res.status).toBe(404);
     expect(generateCareReply).not.toHaveBeenCalled();
   });

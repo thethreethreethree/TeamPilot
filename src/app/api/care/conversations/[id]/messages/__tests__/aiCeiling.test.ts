@@ -21,7 +21,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 vi.mock("@/lib/data/care", async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
-  getCareConversationByToken: vi.fn(async () => ({ id: "conv1", companyId: "co1", status: "open", aiResponding: true })),
+  getCareConversationByToken: vi.fn(async () => ({ id: "e8b3a7c3-3717-40f8-85a4-0e50a4323344", companyId: "co1", status: "open", aiResponding: true })),
   getCareTenantConfigByCompanyId: vi.fn(async () => null),
   postCustomerMessage: vi.fn(async () => null),
 }));
@@ -31,8 +31,8 @@ import { generateCareReply } from "@/lib/claude";
 import { postCustomerMessage } from "@/lib/data/care";
 
 const req = () =>
-  new Request("http://x/api/care/conversations/conv1/messages", { method: "POST", headers: { "content-type": "application/json", "x-care-session": "tok" }, body: JSON.stringify({ body: "hello" }) }) as never;
-const ctx = { params: Promise.resolve({ id: "conv1" }) } as never;
+  new Request("http://x/api/care/conversations/e8b3a7c3-3717-40f8-85a4-0e50a4323344/messages", { method: "POST", headers: { "content-type": "application/json", "x-care-session": "tok" }, body: JSON.stringify({ body: "hello" }) }) as never;
+const ctx = { params: Promise.resolve({ id: "e8b3a7c3-3717-40f8-85a4-0e50a4323344" }) } as never;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -48,7 +48,7 @@ describe("POST widget message — AI ceiling", () => {
     expect((await res.json()).error).toMatch(/speak to a person/);
     expect(postCustomerMessage).not.toHaveBeenCalled();
     expect(generateCareReply).not.toHaveBeenCalled();
-    expect(st.eqs).toEqual(expect.arrayContaining([["conversation_id", "conv1"], ["author_type", "ai"]]));
+    expect(st.eqs).toEqual(expect.arrayContaining([["conversation_id", "e8b3a7c3-3717-40f8-85a4-0e50a4323344"], ["author_type", "ai"]]));
   });
   it("under the ceiling: the message goes on to be saved", async () => {
     st.aiCount = CARE_AI_REPLIES_PER_HOUR - 1;

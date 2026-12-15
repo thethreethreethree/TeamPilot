@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { deleteContact } from "@/lib/crm/data";
 import { requireVendorAdmin } from "@/lib/crm/vendorAuth";
 
@@ -10,6 +11,7 @@ export async function DELETE(
   const gate = await requireVendorAdmin();
   if (gate instanceof NextResponse) return gate;
   const { contactId } = await context.params;
+  if (!isUuid(contactId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const ok = await deleteContact(contactId);
   if (!ok) {
     return NextResponse.json(
