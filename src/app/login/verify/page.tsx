@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, ShieldCheck } from "lucide-react";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
 import { safeRelativePath } from "@/lib/nav/safeRedirect";
-import { releasePushOnSignOut } from "@/lib/notifications/releasePushOnSignOut";
+import { prepareSignOut } from "@/lib/auth/prepareSignOut";
 
 /**
  * /login/verify — the code step of multi-factor sign-in (2026-11-23). The guards send a signed-in person here when
@@ -44,7 +44,7 @@ function VerifyInner() {
   };
 
   const signOut = async () => {
-    await releasePushOnSignOut();
+    await prepareSignOut();
     if (supabaseEnabled) await createClient().auth.signOut();
     router.replace("/login");
   };

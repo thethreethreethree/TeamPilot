@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Activity, ShieldQuestion, RefreshCw, LogOut, Loader2 } from "lucide-react";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
-import { releasePushOnSignOut } from "@/lib/notifications/releasePushOnSignOut";
+import { prepareSignOut } from "@/lib/auth/prepareSignOut";
 
 /**
  * Honest "no access yet" terminal for a MODULE-LOCKED account that is not (yet) a member of its module.
@@ -26,7 +26,7 @@ export function ModuleNoAccess({ module }: { module: "sales_coach" | "care" }) {
     setSigningOut(true);
     try {
       if (supabaseEnabled) {
-        await releasePushOnSignOut();
+        await prepareSignOut();
         const supabase = createClient();
         await supabase.auth.signOut();
       }

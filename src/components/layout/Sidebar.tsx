@@ -52,7 +52,7 @@ import { useUnreadNotifications } from "@/lib/notifications/useUnread";
 import { LightbulbMark } from "@/components/brand/Logo";
 import { FeedbackPanel } from "@/components/feedback/FeedbackPanel";
 import { countOf } from "@/lib/format/countOf";
-import { releasePushOnSignOut } from "@/lib/notifications/releasePushOnSignOut";
+import { prepareSignOut } from "@/lib/auth/prepareSignOut";
 
 type NavHint = {
   whatItIs: string;
@@ -688,8 +688,8 @@ export default function Sidebar() {
     .toUpperCase();
 
   const signOut = async () => {
-    // This browser's notifications stop with the sign-out (a shared computer must not keep receiving them).
-    await releasePushOnSignOut();
+    // This browser's notifications and the person's drafts end with the sign-out (a shared computer).
+    await prepareSignOut();
     if (supabaseEnabled) await createClient().auth.signOut();
     router.push("/login");
     router.refresh();
