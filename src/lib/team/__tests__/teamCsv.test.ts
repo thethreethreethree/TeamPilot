@@ -31,6 +31,23 @@ describe("parseTeamCsv", () => {
   });
 });
 
+describe("parseTeamCsv — files as spreadsheets write them (2026-12-15)", () => {
+  it("names the file's own line after a blank row or a quoted line break", () => {
+    const r = parseTeamCsv('email,role\n\na@x.com,Lead\n"b\n@x.com",\n\n\nnot-an-email,\n', invitable);
+    expect(r.errors.map((e) => e.line)).toEqual([4, 8]);
+  });
+  it("reads a semicolon-separated file", () => {
+    const r = parseTeamCsv("email;role;manager_email\nann@x.com;Lead;boss@x.com\n", invitable);
+    expect(r.errors).toEqual([]);
+    expect(r.rows).toEqual([{ line: 2, email: "ann@x.com", role: "Lead", managerEmail: "boss@x.com" }]);
+  });
+  it("matches a role whatever its case, and still refuses one that is not a role", () => {
+    const r = parseTeamCsv("email,role\na@x.com,lead\nb@x.com,MEMBER\nc@x.com,wizard\n", invitable, ["Member", "Lead", "CEO"]);
+    expect(r.rows.map((x) => x.role)).toEqual(["Lead", "Member"]);
+    expect(r.errors).toEqual([{ line: 4, message: '"wizard" isn\'t a role you can invite with.' }]);
+  });
+});
+
 describe("planImport", () => {
   const accounts = new Map([["ann@x.com", ["u-ann"]], ["boss@x.com", ["u-boss"]], ["two@x.com", ["u-a", "u-b"]], ["gone@x.com", ["u-gone"]]]);
   const members = new Map([

@@ -4,7 +4,7 @@ import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, findAuthUsersByEmails } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { isAdminRole, isInvitableRole } from "@/lib/roles";
+import { isAdminRole, isInvitableRole, INVITABLE_ROLES } from "@/lib/roles";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { assertValidManager, TreeError, type Person as TreePerson } from "@/lib/coach/remote/access";
 import { createInvitation } from "@/lib/team/createInvitation";
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
   if (!csv.trim()) return NextResponse.json({ error: "Choose a CSV file." }, { status: 400 });
   if (csv.length > 200_000) return NextResponse.json({ error: "That file is too large." }, { status: 400 });
 
-  const parsed = parseTeamCsv(csv, isInvitableRole);
+  const parsed = parseTeamCsv(csv, isInvitableRole, INVITABLE_ROLES);
   if (parsed.errors.length) {
     return NextResponse.json({ errors: parsed.errors, warnings: parsed.warnings, plan: null }, { status: b.apply ? 400 : 200 });
   }

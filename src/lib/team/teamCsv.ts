@@ -18,13 +18,22 @@ export type ParseResult = { rows: CsvRow[]; errors: Array<{ line: number; messag
 
 const EMAIL = /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/;
 
-/** RFC-4180-ish: quoted fields with doubled quotes, commas and CRLF inside quotes. */
-export function splitCsv(text: string): string[][] {
-  const out: string[][] = [];
+/**
+ * RFC-4180-ish: quoted fields with doubled quotes, commas and CRLF inside quotes. Each row keeps the line of the file it
+ * starts on (2026-12-15): blank rows are dropped, and counting rows instead of lines sent every error after a blank row
+ * to the wrong line. The separator is a comma, or a semicolon when the first line has semicolons and no comma — what
+ * Excel writes as "CSV" where the decimal mark is a comma; that file used to fail as having no email column.
+ */
+export function splitCsvRows(text: string): Array<{ line: number; cells: string[] }> {
+  const out: Array<{ line: number; cells: string[] }> = [];
   let row: string[] = [];
   let cell = "";
   let quoted = false;
-  const t = text.replace(/^﻿/, "");
+  const t = text.replace(/^\uFEFF/, "");
+  const first = t.split(/\r?\n/, 1)[0] ?? "";
+  const sep = !first.includes(",") && first.includes(";") ? ";" : ",";
+  let line = 1;
+  let rowLine = 1;
   for (let i = 0; i < t.length; i++) {
     const ch = t[i]!;
     if (quoted) {
@@ -32,28 +41,43 @@ export function splitCsv(text: string): string[][] {
         cell += '"';
         i++;
       } else if (ch === '"') quoted = false;
-      else cell += ch;
+      else {
+        if (ch === "\n" || (ch === "\r" && t[i + 1] !== "\n")) line++;
+        cell += ch;
+      }
     } else if (ch === '"') quoted = true;
-    else if (ch === ",") {
+    else if (ch === sep) {
       row.push(cell);
       cell = "";
     } else if (ch === "\n" || ch === "\r") {
       if (ch === "\r" && t[i + 1] === "\n") i++;
       row.push(cell);
-      out.push(row);
+      out.push({ line: rowLine, cells: row });
       row = [];
       cell = "";
+      line++;
+      rowLine = line;
     } else cell += ch;
   }
   if (cell !== "" || row.length) {
     row.push(cell);
-    out.push(row);
+    out.push({ line: rowLine, cells: row });
   }
-  return out.filter((r) => r.some((c) => c.trim() !== ""));
+  return out.filter((r) => r.cells.some((c) => c.trim() !== ""));
 }
 
-export function parseTeamCsv(text: string, isInvitableRole: (r: string) => boolean): ParseResult {
-  const lines = splitCsv(text);
+/** The rows' cells alone. */
+export function splitCsv(text: string): string[][] {
+  return splitCsvRows(text).map((r) => r.cells);
+}
+
+/**
+ * `roles` (2026-12-15): the invitable roles, so a role is matched whatever its case — "member" in a spreadsheet was
+ * refused as not a role, though it names Member.
+ */
+export function parseTeamCsv(text: string, isInvitableRole: (r: string) => boolean, roles: readonly string[] = []): ParseResult {
+  const rowsIn = splitCsvRows(text);
+  const lines = rowsIn.map((r) => r.cells);
   const errors: ParseResult["errors"] = [];
   if (lines.length === 0) return { rows: [], errors: [{ line: 1, message: "The file is empty." }], warnings: [] };
   const head = lines[0]!.map((h) => h.trim().toLowerCase().replace(/\s+/g, "_"));
@@ -69,10 +93,10 @@ export function parseTeamCsv(text: string, isInvitableRole: (r: string) => boole
 
   const rows: CsvRow[] = [];
   const seen = new Set<string>();
-  lines.slice(1).forEach((cells, k) => {
-    const line = k + 2;
+  rowsIn.slice(1).forEach(({ cells, line }) => {
     const email = (cells[iEmail] ?? "").trim().toLowerCase();
-    const role = iRole >= 0 ? (cells[iRole] ?? "").trim() : "";
+    const typedRole = iRole >= 0 ? (cells[iRole] ?? "").trim() : "";
+    const role = roles.find((r) => r.toLowerCase() === typedRole.toLowerCase()) ?? typedRole;
     const mgr = iMgr >= 0 ? (cells[iMgr] ?? "").trim().toLowerCase() : "";
     const action = iAction >= 0 ? (cells[iAction] ?? "").trim().toLowerCase() : "";
     if (!EMAIL.test(email)) return void errors.push({ line, message: `"${email || "(blank)"}" isn't an email address.` });
