@@ -8,6 +8,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { getSession } from "@/lib/data/salesCoach";
 import { companyToday } from "@/lib/coach/remote/revenue/daily";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * POST /api/coach/remote/:id/brief/review { briefId, items: [{ text, due }] } — the Next Meeting checklist "must be
@@ -21,7 +22,7 @@ import { companyToday } from "@/lib/coach/remote/revenue/daily";
 const Body = z.object({
   briefId: z.string().uuid(),
   items: z
-    .array(z.object({ text: z.string().trim().min(1).max(200), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() }))
+    .array(z.object({ text: z.string().trim().min(1).max(200), due: IsoDaySchema.nullable() }))
     .max(12),
 });
 

@@ -5,6 +5,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * GET  /api/finance/periods — list fiscal periods (RLS: finance view).
@@ -31,8 +32,8 @@ export async function GET() {
 const CreateSchema = z
   .object({
     name: z.string().min(1).max(60),
-    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    startDate: IsoDaySchema,
+    endDate: IsoDaySchema,
   })
   .strict();
 

@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { getTodaysMetrics } from "@/lib/data/doorlog";
 import { isMetricsPeriod } from "@/lib/coach/doorlog/period";
+import { isRealDay } from "@/lib/datetime/isoDay";
 
 /**
  * GET /api/coach/sales-session/todays-metrics?period=day|week|month|all_time
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
   // rather than reaching the query as junk. When present, the window is the range, not the rolling preset.
   const from = req.nextUrl.searchParams.get("from");
   const to = req.nextUrl.searchParams.get("to");
-  const isDate = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const isDate = (s: string | null): s is string => isRealDay(s);
   const useRange = isDate(from) && isDate(to) && from <= to;
 
   // getTodaysMetrics → fetchAllPaged throws on a read error. In prod Next returns a generic 500 (no leak) and the

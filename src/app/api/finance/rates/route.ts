@@ -5,6 +5,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * Mileage + per-diem rate configuration (migration 0161).
@@ -64,7 +65,7 @@ export async function GET() {
 const MileageSchema = z
   .object({
     kind: z.literal("mileage"),
-    effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    effectiveFrom: IsoDaySchema,
     ratePerUnit: z.number().nonnegative().finite(),
     unit: z.enum(["km", "mi"]).optional(),
     currency: z.string().length(3).optional(),
@@ -75,7 +76,7 @@ const MileageSchema = z
 const PerDiemSchema = z
   .object({
     kind: z.literal("per_diem"),
-    effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    effectiveFrom: IsoDaySchema,
     dailyRate: z.number().nonnegative().finite(),
     jurisdiction: z.string().min(1).max(40).optional(),
     currency: z.string().length(3).optional(),
@@ -95,7 +96,7 @@ const FxSchema = z
     fromCurrency: z.string().length(3),
     toCurrency: z.string().length(3),
     rate: z.number().positive(),
-    asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    asOfDate: IsoDaySchema,
   })
   .strict()
   .refine((v) => v.fromCurrency.toUpperCase() !== v.toCurrency.toUpperCase(), {

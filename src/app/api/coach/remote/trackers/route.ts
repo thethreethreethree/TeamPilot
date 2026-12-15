@@ -17,6 +17,7 @@ import { cleanExamples, MAX_SMART_TRACKERS } from "@/lib/coach/remote/smartTrack
 import { scanSmartTrackers } from "@/lib/coach/remote/smartTrackerScan";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { PACK_KEYS, packTracker, TRACKER_PACK } from "@/lib/coach/remote/trackerPack";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /** A new smart tracker reads this many recent calls in the background (one AI read each), then new calls as they land. */
 const SMART_BACKFILL_CALLS = 10;
@@ -52,8 +53,8 @@ const CreateBody = z.object({
   // 0335/0420 (F11.3): one window (the first or last N minutes, or the first/last P% of the call) and deal stages.
   ...TrackerScopeFields,
   // 0344 (F11.5): count only calls that started on or after startsOn and no later than endsOn (YYYY-MM-DD, UTC).
-  startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  startsOn: IsoDaySchema.nullable().optional(),
+  endsOn: IsoDaySchema.nullable().optional(),
   // 0352 (F11.4): save without switching on.
   draft: z.boolean().optional(),
   // 0361 (F11.3): listen only on these call types (absent/null = phone and video).

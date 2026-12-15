@@ -8,6 +8,7 @@ import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { clampOffset, dayBounds } from "@/lib/coach/remote/macroMode";
 import { listProspects } from "@/lib/coach/remote/prospects";
 import { addDays, buildWeek, weekStart, type DealFacts, type Held } from "@/lib/coach/remote/calendar";
+import { isRealDay } from "@/lib/datetime/isoDay";
 
 /**
  * GET /api/coach/remote/calendar?week=YYYY-MM-DD&scope=mine|team|<repId>&tz=<getTimezoneOffset> — one week of calls
@@ -15,7 +16,6 @@ import { addDays, buildWeek, weekStart, type DealFacts, type Held } from "@/lib/
  * caller's client: "team" is everyone RLS lets the caller see; a rep id outside their tree reads nothing.
  * A failed read is a 500, never an empty week.
  */
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(req: NextRequest) {
@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const sp = req.nextUrl.searchParams;
   const week = sp.get("week") ?? "";
-  if (!DAY.test(week) || Number.isNaN(Date.parse(`${week}T12:00:00Z`))) return NextResponse.json({ error: "Which week?" }, { status: 400 });
+  if (!isRealDay(week)) return NextResponse.json({ error: "Which week?" }, { status: 400 });
   const scope = sp.get("scope") ?? "mine";
   if (scope !== "mine" && scope !== "team" && !UUID.test(scope)) return NextResponse.json({ error: "Whose calendar?" }, { status: 400 });
   const repId = scope === "mine" ? ctx.userId : scope === "team" ? undefined : scope;

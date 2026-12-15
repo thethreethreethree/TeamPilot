@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * POST /api/finance/bank/accounts/[id]/import — import parsed bank statement rows.
@@ -15,7 +16,7 @@ const Body = z.object({
   rows: z
     .array(
       z.object({
-        txnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        txnDate: IsoDaySchema,
         amount: z.number().finite(),
         description: z.string().max(500).optional(),
         externalId: z.string().max(200).optional(),

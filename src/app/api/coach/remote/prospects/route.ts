@@ -11,6 +11,7 @@ import { coOwnedDealIds, shareTotals, splitsFor } from "@/lib/coach/remote/reven
 import { listProspects } from "@/lib/coach/remote/prospects";
 import { dayIn } from "@/lib/coach/remote/revenue/daily";
 import { pipelineTotals } from "@/lib/coach/remote/macroMode";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * /api/coach/remote/prospects — the Remote Sales pipeline (Macro Mode, 0303).
@@ -27,7 +28,7 @@ const Body = z.object({
   organization: z.string().trim().max(120).optional(),
   amount: z.number().min(0).max(1e10).optional(),
   stageLabel: z.string().trim().max(60).optional(),
-  nextCallDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  nextCallDate: IsoDaySchema.optional(),
   sessionId: z.string().uuid().optional(),
   // Lead source (0313), e.g. "Webinar", "Referral".
   source: z.string().trim().max(60).optional(),

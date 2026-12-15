@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * POST /api/finance/ap/pos/[id] — advance a purchase order:
@@ -15,7 +16,7 @@ const BodySchema = z
   .object({
     action: z.enum(["approve", "convert"]),
     billNumber: z.string().min(1).max(100).optional(),
-    billDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    billDate: IsoDaySchema.optional(),
   })
   .strict();
 

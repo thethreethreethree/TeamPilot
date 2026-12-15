@@ -45,6 +45,8 @@ beforeEach(() => {
 describe("GET /api/coach/remote/calendar", () => {
   it("rejects a bad week or scope", async () => {
     expect((await GET(get("week=nope"))).status).toBe(400);
+    // A day that doesn't exist: Date.parse rolled 2026-02-31 to March 3, so the old check let it through.
+    expect((await GET(get("week=2026-02-31"))).status).toBe(400);
     expect((await GET(get("week=2026-11-23&scope=everyone"))).status).toBe(400);
   });
 

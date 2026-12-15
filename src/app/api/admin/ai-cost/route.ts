@@ -3,6 +3,7 @@ import { requireVendorAdmin } from "@/lib/crm/vendorAuth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { costReport, type LedgerRow } from "@/lib/coach/remote/costReport";
 import type { Price, Unit } from "@/lib/coach/remote/cost";
+import { isRealDay } from "@/lib/datetime/isoDay";
 
 /**
  * GET /api/admin/ai-cost?day=YYYY-MM-DD — what one UTC day of AI cost (RSS Phase 0 step 6, Gong F28.7).
@@ -23,7 +24,7 @@ const MISSING_TABLE = new Set(["PGRST205", "42P01"]);
 
 function dayRange(day: string | null): { day: string; from: string; to: string } | null {
   const d = day ?? new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  if (!isRealDay(d)) return null; // the pattern alone let 2026-02-31 through, rolled to March 3
   const from = new Date(`${d}T00:00:00.000Z`);
   if (Number.isNaN(from.getTime())) return null;
   return { day: d, from: from.toISOString(), to: new Date(from.getTime() + 86_400_000).toISOString() };

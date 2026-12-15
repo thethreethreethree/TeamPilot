@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * Approval delegation (migration 0168).
@@ -51,8 +52,8 @@ const ActionSchema = z.discriminatedUnion("action", [
       // NOTE the absence of delegatorId. It is not omitted by oversight — accepting it would be the
       // vulnerability. The delegator is the session, always.
       delegateId: z.string().uuid(),
-      startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-      endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      startsOn: IsoDaySchema,
+      endsOn: IsoDaySchema,
       reason: z.string().max(200).optional(),
     })
     .strict()

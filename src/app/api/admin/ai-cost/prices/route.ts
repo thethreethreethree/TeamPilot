@@ -4,6 +4,7 @@ import { requireVendorAdmin } from "@/lib/crm/vendorAuth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * GET/POST /api/admin/ai-cost/prices — provider prices for the AI cost ledger (RSS Phase 0 step 6).
@@ -18,7 +19,7 @@ const Body = z.object({
   model: z.string().trim().min(1).max(120),
   unit: z.enum(["input_token", "output_token", "audio_second"]),
   usdPerUnit: z.number().nonnegative().finite(),
-  effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-11-01."),
+  effectiveFrom: IsoDaySchema,
 });
 
 export async function GET() {

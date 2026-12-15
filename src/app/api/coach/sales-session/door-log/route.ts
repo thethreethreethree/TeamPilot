@@ -10,6 +10,8 @@ import { createSignedUploadTarget } from "@/lib/storage/assets";
 import { createKnock, createPitch, getKpiForDay, getAllTimeKpi, undoKnock } from "@/lib/data/doorlog";
 import { processPitch } from "@/lib/coach/doorlog/worker";
 import { pitchRecordingPath } from "@/lib/coach/doorlog/pitchAudioChunks";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { isRealDay } from "@/lib/datetime/isoDay";
 
 /**
  * POST /api/coach/sales-session/door-log — the Door Log's write endpoint (Macro Mode).
@@ -28,7 +30,7 @@ import { pitchRecordingPath } from "@/lib/coach/doorlog/pitchAudioChunks";
 const KnockBody = z.object({
   kind: z.literal("knock"),
   outcome: z.enum(["no_answer", "sold", "go_back", "non_decision_maker", "not_interested"]),
-  localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  localDate: IsoDaySchema,
   clientKnockId: z.string().max(100).optional(),
 });
 // mimeType: the recorded blob's actual type, so the stored file gets the RIGHT extension. iOS now records mp4 (not
@@ -46,7 +48,7 @@ export function extForMime(mime?: string): string {
 const PitchBody = z.object({
   kind: z.literal("pitch"),
   outcome: z.enum(["sold", "go_back", "non_decision_maker", "not_interested"]),
-  localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  localDate: IsoDaySchema,
   clientKnockId: z.string().max(100).optional(),
   name: z.string().min(1).max(200),
   durationMs: z.number().int().nonnegative().max(3_600_000).nullable().optional(),
@@ -222,7 +224,7 @@ export async function GET(req: NextRequest) {
   }
 
   const date = req.nextUrl.searchParams.get("date") ?? "";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!isRealDay(date)) {
     return NextResponse.json({ error: "Missing/invalid date." }, { status: 400 });
   }
   let rows: Awaited<ReturnType<typeof getKpiForDay>>;

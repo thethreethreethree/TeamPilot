@@ -5,6 +5,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /** GET/POST /api/finance/ar/invoices — list / create a DRAFT invoice + lines (RLS: view / enter). */
 export async function GET() {
@@ -29,8 +30,8 @@ const CreateSchema = z
   .object({
     customerId: z.string().uuid(),
     invoiceNumber: z.string().min(1).max(100),
-    invoiceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    invoiceDate: IsoDaySchema,
+    dueDate: IsoDaySchema.optional(),
     lines: z
       .array(
         z.object({

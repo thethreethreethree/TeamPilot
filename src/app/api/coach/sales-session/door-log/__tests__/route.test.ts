@@ -113,6 +113,12 @@ describe("GET /door-log — KPI read honesty (audit L1)", () => {
     expect(body.error).toBeTruthy();
   });
 
+  it("a day that doesn't exist is a 400, not a read for a rolled-over date or a database error", async () => {
+    expect((await GET(getReq({ date: "2026-02-31" }))).status).toBe(400);
+    expect((await GET(getReq({ date: "2026-13-01" }))).status).toBe(400);
+    expect(getKpiForDay).not.toHaveBeenCalled();
+  });
+
   it("a successful read returns the summed totals", async () => {
     (getKpiForDay as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
       { doors_knocked: 10, sold: 3, go_backs: 2, not_interested: 1 },

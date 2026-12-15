@@ -5,6 +5,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * GET  /api/finance/ap/bills — list bills (RLS: finance view).
@@ -34,8 +35,8 @@ const CreateSchema = z
   .object({
     vendorId: z.string().uuid(),
     billNumber: z.string().min(1).max(100),
-    billDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    billDate: IsoDaySchema,
+    dueDate: IsoDaySchema.optional(),
     currency: z.string().length(3).optional(),
     lines: z
       .array(

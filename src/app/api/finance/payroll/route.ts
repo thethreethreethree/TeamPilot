@@ -6,6 +6,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * Payroll runs (migration 0167) — record what a provider computed, post it to the ledger.
@@ -50,9 +51,9 @@ const ActionSchema = z.discriminatedUnion("action", [
       action: z.literal("record"),
       provider: z.string().max(40).optional(),
       externalId: z.string().max(120).optional(),
-      periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-      periodEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-      payDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      periodStart: IsoDaySchema,
+      periodEnd: IsoDaySchema,
+      payDate: IsoDaySchema,
       gross: z.number().positive().finite(),
       netPay: z.number().positive().finite(),
       withholdings: z.number().nonnegative().finite(),

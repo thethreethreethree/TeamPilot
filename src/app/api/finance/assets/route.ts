@@ -5,6 +5,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * Fixed assets (migration 0166).
@@ -49,7 +50,7 @@ const ActionSchema = z.discriminatedUnion("action", [
       action: z.literal("register"),
       name: z.string().min(1).max(120),
       assetAccountId: z.string().uuid(),
-      acquiredDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      acquiredDate: IsoDaySchema,
       cost: z.number().positive().finite(),
       salvageValue: z.number().nonnegative().finite().optional(),
       usefulLifeMonths: z.number().int().positive().max(1200),

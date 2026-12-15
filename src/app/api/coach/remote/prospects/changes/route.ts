@@ -28,7 +28,9 @@ export async function GET(req: NextRequest) {
   if (asked && asked !== "team" && !UUID.test(asked)) return NextResponse.json({ error: "Unknown rep." }, { status: 400 });
   const from = sp.get("from") ?? "";
   const to = sp.get("to") ?? "";
-  if (!ISO.test(from) || !ISO.test(to) || Date.parse(to) <= Date.parse(from) || Date.parse(to) - Date.parse(from) > 93 * 86_400_000) {
+  // The pattern alone lets an impossible date through ("2026-13-45T00:00Z"): Date.parse is NaN, every comparison below
+  // is false, and toISOString then threw — a 500. A real instant is checked first.
+  if (!ISO.test(from) || !ISO.test(to) || !Number.isFinite(Date.parse(from)) || !Number.isFinite(Date.parse(to)) || Date.parse(to) <= Date.parse(from) || Date.parse(to) - Date.parse(from) > 93 * 86_400_000) {
     return NextResponse.json({ error: "Give a period of up to three months." }, { status: 400 });
   }
   const repId = asked === "team" ? undefined : asked || ctx.userId;

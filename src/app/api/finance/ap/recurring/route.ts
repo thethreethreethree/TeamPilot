@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /** GET/POST /api/finance/ap/recurring — list / create a recurring-bill template (RLS-gated). */
 export async function GET() {
@@ -31,7 +32,7 @@ const CreateSchema = z
     amount: z.number().nonnegative(),
     taxAmount: z.number().nonnegative().optional(),
     frequency: z.enum(["weekly", "monthly", "quarterly", "annual"]),
-    nextDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    nextDate: IsoDaySchema,
   })
   .strict();
 

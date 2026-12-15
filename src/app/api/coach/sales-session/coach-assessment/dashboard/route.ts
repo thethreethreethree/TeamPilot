@@ -10,6 +10,7 @@ import type { BriefTheme } from "@/lib/coach/assessment/teamAssessment";
 import { readReviewFlags } from "@/lib/coach/assessment/reviewFlags";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { periodStartLocal } from "@/lib/coach/doorlog/period";
+import { isRealDay } from "@/lib/datetime/isoDay";
 
 /**
  * GET /api/coach/sales-session/coach-assessment/dashboard?period=day|week|month|all
@@ -51,7 +52,7 @@ export async function GET(req: NextRequest) {
   */
   const today = req.nextUrl.searchParams.get("today");
   const plausibleToday =
-    today && /^\d{4}-\d{2}-\d{2}$/.test(today) && Math.abs(Date.parse(`${today}T12:00:00Z`) - Date.now()) < 36 * 3_600_000
+    isRealDay(today) && Math.abs(Date.parse(`${today}T12:00:00Z`) - Date.now()) < 36 * 3_600_000
       ? today
       : null;
   const doorsFrom =

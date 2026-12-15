@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * Opening balances (0169) — carrying the old books in.
@@ -63,7 +64,7 @@ const ActionSchema = z.discriminatedUnion("action", [
   z
     .object({
       action: z.literal("stage"),
-      asOf: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      asOf: IsoDaySchema,
       source: z.string().max(200).optional(),
       // NOTE: there is no check here that debits equal credits. That is deliberate — see the header.
       lines: z.array(Line).min(1).max(2000),

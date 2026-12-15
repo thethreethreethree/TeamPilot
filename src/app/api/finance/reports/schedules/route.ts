@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
 import { finDbError, finNothingChanged } from "@/lib/finance/dbErrorResponse";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * Scheduled report delivery (0172).
@@ -55,7 +56,7 @@ const ActionSchema = z.discriminatedUnion("action", [
       // A member. NOT an email address — see the header. This field's TYPE is the control.
       recipientId: z.string().uuid(),
       cadence: z.enum(["weekly", "monthly", "quarterly"]),
-      nextRunOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      nextRunOn: IsoDaySchema,
     })
     .strict(),
   z.object({ action: z.literal("pause"), id: z.string().uuid(), active: z.boolean() }).strict(),

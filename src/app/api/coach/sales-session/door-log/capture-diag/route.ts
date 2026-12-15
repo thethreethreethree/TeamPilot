@@ -6,6 +6,7 @@ import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { notifyDoorRecordingLost } from "@/lib/coach/gamification/notify";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * POST /api/coach/sales-session/door-log/capture-diag — record WHY a DoorLog pitch produced no audio
@@ -19,7 +20,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * a diag can never be attributed to another tenant). Best-effort telemetry: never blocks the rep's flow.
  */
 const Body = z.object({
-  localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  localDate: IsoDaySchema.optional(),
   diag: z.object({
     sawData: z.boolean().optional(),
     // TOTAL bytes across all data events — THE signal that distinguishes a real-audio capture from a tiny stub

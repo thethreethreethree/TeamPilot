@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { askPipeline, cleanHistory } from "@/lib/coach/remote/askPipeline";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { isRealDay } from "@/lib/datetime/isoDay";
 
 export const maxDuration = 60;
 
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest) {
   if (scope !== "mine" && scope !== "team" && !UUID.test(scope)) return NextResponse.json({ error: "Whose pipeline?" }, { status: 400 });
   const repId = scope === "mine" ? ctx.userId : scope === "team" ? undefined : scope;
   // The viewer's calendar day, so "overdue" matches what their Pipeline screen shows; the server's UTC day otherwise.
-  const today = typeof (body as { today?: unknown }).today === "string" && /^\d{4}-\d{2}-\d{2}$/.test((body as { today: string }).today) ? (body as { today: string }).today : undefined;
+  const today = typeof (body as { today?: unknown }).today === "string" && isRealDay((body as { today: string }).today) ? (body as { today: string }).today : undefined;
 
   const r = await askPipeline({ db: callerScopedDb(req) ?? (await createClient()), companyId: ctx.companyId, repId, question, today, history: cleanHistory(body.history) });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });

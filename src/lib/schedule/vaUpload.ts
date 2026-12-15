@@ -11,6 +11,7 @@ import { z } from "zod";
 import { extractAndResolveVa, type VaImportResult } from "./vaImport";
 import { MAX_UPLOAD_BASE64_CHARS } from "./uploadLimits";
 import { UnsupportedFormatError, EmptyExtractionError, DecompressionLimitError } from "@/lib/documents/extractText";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /** The upload body shared by both VA routes: the file (base64), its name, the target week, optional weekdays. */
 export const VaUploadBody = z.object({
@@ -18,7 +19,7 @@ export const VaUploadBody = z.object({
   // base64 body exceeds Vercel's ~4.5 MB request limit and never reaches this handler (opaque platform 413).
   fileBase64: z.string().min(1).max(MAX_UPLOAD_BASE64_CHARS),
   filename: z.string().min(1).max(255),
-  weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  weekStart: IsoDaySchema,
   weekdayOffsets: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(),
 });
 export type VaUploadBody = z.infer<typeof VaUploadBody>;

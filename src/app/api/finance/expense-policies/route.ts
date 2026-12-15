@@ -5,6 +5,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * Expense policy configuration (migration 0162).
@@ -49,7 +50,7 @@ const CreateSchema = z
   .object({
     accountId: z.string().uuid().optional(),
     category: z.string().min(1).max(60).optional(),
-    effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    effectiveFrom: IsoDaySchema.optional(),
     isDisallowed: z.boolean().optional(),
     maxAmount: z.number().nonnegative().finite().optional(),
     requiresReceiptAbove: z.number().nonnegative().finite().optional(),

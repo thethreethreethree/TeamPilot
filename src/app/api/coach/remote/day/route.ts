@@ -13,6 +13,7 @@ import { listProspects } from "@/lib/coach/remote/prospects";
 import { suggestTodos } from "@/lib/coach/remote/revenue/suggestedTodos";
 import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
 import { meetingFocus, nextBookedCall, skillScores, YESTERDAY_SKILLS } from "@/lib/coach/remote/yesterdayMetrics";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 export const maxDuration = 60;
 
@@ -26,7 +27,7 @@ export const maxDuration = 60;
  * hour for most reps. Yesterday's numbers are counted from the record, never written by a model. The plan is the
  * rep's own (0303: no manager read).
  */
-const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const Day = IsoDaySchema;
 const Body = z.object({ day: Day, dump: z.string().trim().min(1).max(4000), tzOffsetMin: z.number().int().min(-840).max(840).optional() });
 
 

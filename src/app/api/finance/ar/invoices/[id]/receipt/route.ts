@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * POST /api/finance/ar/invoices/[id]/receipt — record a payment against a sent invoice via
@@ -13,7 +14,7 @@ import { finDbError } from "@/lib/finance/dbErrorResponse";
 const BodySchema = z
   .object({
     amount: z.number().positive(),
-    receiptDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    receiptDate: IsoDaySchema,
     cashCode: z.string().max(20).optional(),
   })
   .strict();

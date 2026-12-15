@@ -5,6 +5,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { OPEN_PROBLEM_STATUSES } from "@/lib/data/problems";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * GET  /api/finance/dimensions — cost centers + projects + open problems (the tags for cost slicing).
@@ -59,7 +60,7 @@ const Body = z.discriminatedUnion("kind", [
     code: z.string().min(1).max(40),
     name: z.string().min(1).max(120),
     customerId: z.string().uuid().optional(),
-    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    startDate: IsoDaySchema.optional(),
     budget: z.number().nonnegative().optional(),
   }),
 ]);

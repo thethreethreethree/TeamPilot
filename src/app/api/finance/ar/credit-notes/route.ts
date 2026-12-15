@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * GET/POST /api/finance/ar/credit-notes — list / create a DRAFT credit note + lines (RLS: view / enter).
@@ -32,7 +33,7 @@ const CreateSchema = z
     customerId: z.string().uuid(),
     invoiceId: z.string().uuid(),
     creditNumber: z.string().min(1).max(100),
-    creditDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    creditDate: IsoDaySchema,
     reason: z.string().max(300).optional(),
     lines: z
       .array(

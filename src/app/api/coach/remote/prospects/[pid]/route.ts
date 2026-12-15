@@ -20,6 +20,7 @@ import { splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { runAgentsForStage, runAgentsForCallLinked, runAgentsForContactAdded, runAgentsForFieldChanged, fieldChanged, stageChanged } from "@/lib/coach/remote/engage/agents";
 import { CATEGORY_REASONS, DEAL_CATEGORIES, LABEL_ID, categoryValue, parseCategoryList } from "@/lib/coach/remote/revenue/dealCategory";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 
 // Linking a call runs call-added agents after the reply, which may read the playbook (an AI call): the playbook
@@ -59,7 +60,7 @@ const Set_ = z.object({
   ]),
 });
 const Link = z.object({ action: z.literal("link"), sessionId: z.string().uuid() });
-const Todo = z.object({ action: z.literal("todo"), title: z.string().trim().min(1).max(200), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), assigneeId: z.string().uuid().optional() });
+const Todo = z.object({ action: z.literal("todo"), title: z.string().trim().min(1).max(200), due: IsoDaySchema.nullable(), assigneeId: z.string().uuid().optional() });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const Account = z.object({
   action: z.literal("account"),

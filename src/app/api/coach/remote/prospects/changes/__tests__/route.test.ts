@@ -58,6 +58,9 @@ describe("GET prospects/changes", () => {
   it("a bad period is refused; a failed read is a 500", async () => {
     expect((await GET(get("from=x&to=y"))).status).toBe(400);
     expect((await GET(get("from=2026-01-01T00:00:00Z&to=2026-11-01T00:00:00Z"))).status).toBe(400);
+    // A date of the right pattern that is not a day (month 13): NaN slipped past every comparison and threw a 500.
+    expect((await GET(get("from=2026-13-45T00:00:00Z&to=2026-12-01T00:00:00Z"))).status).toBe(400);
+    expect((await GET(get("from=2026-11-01T00:00:00Z&to=2026-11-31T25:00:00Z"))).status).toBe(400);
     st.events = { data: null, error: { message: "x" } };
     expect((await GET(get(W))).status).toBe(500);
     vi.mocked(listProspects).mockResolvedValue(null);

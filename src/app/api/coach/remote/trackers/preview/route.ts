@@ -12,6 +12,7 @@ import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { previewTracker, TrackerError, type PreviewCall, type Segment } from "@/lib/coach/remote/trackers";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * POST /api/coach/remote/trackers/preview { phrases, side, startsOn?, endsOn? } — try a tracker on the 100 most recent phone/video calls before
@@ -24,8 +25,8 @@ const Body = z.object({
   // 0335/0420: the same window and stage scope as saving (trackerScope.ts), so the preview counts what the tracker will.
   ...TrackerScopeFields,
   // 0344: preview only the calls the tracker would count (its dates), as the real scan does.
-  startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  startsOn: IsoDaySchema.nullable().optional(),
+  endsOn: IsoDaySchema.nullable().optional(),
   // 0361: preview only the call types the tracker would listen to.
   channels: z.array(z.enum(["phone", "video"])).min(1).max(2).nullable().optional(),
 }).superRefine((b, ctx) => { const e = scopeError(b); if (e) ctx.addIssue({ code: "custom", message: e }); });

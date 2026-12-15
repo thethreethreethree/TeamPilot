@@ -5,6 +5,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /** GET/POST /api/finance/ap/pos — list / create a DRAFT purchase order + lines (RLS-gated). */
 export async function GET() {
@@ -29,8 +30,8 @@ const CreateSchema = z
   .object({
     vendorId: z.string().uuid(),
     poNumber: z.string().min(1).max(100),
-    orderDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    orderDate: IsoDaySchema,
+    expectedDate: IsoDaySchema.optional(),
     lines: z
       .array(
         z.object({

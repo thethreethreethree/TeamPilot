@@ -9,6 +9,7 @@ import { parseScheduleGrid, MAX_GRID_ROWS } from "@/lib/schedule/gridParser";
 import { planImport } from "@/lib/schedule/importPlanner";
 import { commitImport } from "@/lib/schedule/commitImport";
 import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
  * Schedule Management System — Phase 5 file-upload COMMIT (S3). Applies a CONFIRMED import: creates any new
@@ -32,7 +33,7 @@ export const maxDuration = 60;
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const Body = z.object({
   csv: z.string().min(1).max(1_000_000),
-  headerDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).min(1).max(400),
+  headerDates: z.array(IsoDaySchema).min(1).max(400),
   codeMap: z.record(z.string().min(1).max(40), z.union([z.object({ start: hhmm, end: hhmm }), z.literal("off")])).default({}),
   headerRowIndex: z.number().int().nonnegative().max(50).optional(),
 });
