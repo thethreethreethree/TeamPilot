@@ -6,6 +6,7 @@ import {
   TASK_PRIORITIES,
 } from "@/lib/tasks/statusLabels";
 import { INVITABLE_ROLES } from "@/lib/roles";
+import { validationMessage } from "./validationMessage";
 
 /**
  * Shared request-body validator (audit Tier 2 #11).
@@ -32,7 +33,8 @@ export async function readBody<T>(
   if (!parsed.success) {
     return NextResponse.json(
       {
-        error: "Validation failed.",
+        // Names the field and the reason (most pages show `error` as it is); `issues` keeps the full list.
+        error: validationMessage(parsed.error.issues),
         issues: parsed.error.issues.map((i) => ({
           path: i.path.join("."),
           message: i.message,

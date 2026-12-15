@@ -43,7 +43,8 @@ describe("readBody", () => {
     const res = out as NextResponse;
     expect(res.status).toBe(400);
     const body = await res.json();
-    expect(body.error).toMatch(/validation failed/i);
+    // The error names the first refused field and why (audit 2026-12-15), not a bare "Validation failed."
+    expect(body.error).toBe("Name isn't the right kind of value.");
     const paths = body.issues.map((i: { path: string }) => i.path);
     expect(paths).toContain("name"); // wrong type
     expect(paths).toContain("count"); // not an int
