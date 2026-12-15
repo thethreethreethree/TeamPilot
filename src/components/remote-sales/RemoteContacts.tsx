@@ -91,7 +91,7 @@ export function RemoteContacts() {
           </table>
         </div>
       )}
-      {capped && (
+      {capped && !failed && rows !== null && (
         <p className="text-[11px] text-muted">
           {scanCapped
             ? `Showing the ${rows?.length ?? 0} most recently called of the first ${matched} contacts by name. Search to narrow.`

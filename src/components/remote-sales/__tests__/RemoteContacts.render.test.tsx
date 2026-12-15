@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, within } from "@testing-library/react";
+import { render, screen, cleanup, within, fireEvent } from "@testing-library/react";
 import { RemoteContacts } from "../RemoteContacts";
 
 /** C-ENG-25: the contacts list — linked names and accounts, counts, last call; a failed read is said. */
@@ -29,5 +29,17 @@ describe("RemoteContacts", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
     render(<RemoteContacts />);
     expect(await screen.findByText(/Couldn.t load contacts/)).toBeTruthy();
+  });
+  it("a search that fails drops the earlier cap note with the list (audit 2026-12-15)", async () => {
+    let fail = false;
+    vi.stubGlobal("fetch", vi.fn(async () => fail ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ capped: true, matched: 900, contacts: [
+      { id: "c1", name: "Ann", title: null, accountId: null, accountName: null, deals: 0, calls: 1, lastCallAt: "2026-12-10T10:00:00Z" },
+    ] }))));
+    render(<RemoteContacts />);
+    await screen.findByText(/Showing the 1 most recently called of 900 contacts/);
+    fail = true;
+    fireEvent.change(screen.getByPlaceholderText("Search contacts"), { target: { value: "zed" } });
+    expect(await screen.findByText(/Couldn.t load contacts/)).toBeTruthy();
+    expect(screen.queryByText(/most recently called/)).toBeNull();
   });
 });
