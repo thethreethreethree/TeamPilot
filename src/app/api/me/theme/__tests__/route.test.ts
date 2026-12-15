@@ -26,8 +26,8 @@ const setSb = (sb: unknown) =>
   (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(sb);
 
 /** A user client that records update() calls and returns configurable read rows / errors. */
-function fakeSb(opts: { row?: unknown; profileErr?: unknown; companyErr?: unknown } = {}) {
-  const { row = {}, profileErr = null, companyErr = null } = opts;
+function fakeSb(opts: { row?: unknown; profileErr?: unknown; companyErr?: unknown; companyRows?: unknown[] } = {}) {
+  const { row = {}, profileErr = null, companyErr = null, companyRows = [{ id: "co1" }] } = opts;
   const calls: { table: string; patch?: unknown }[] = [];
   const sb = {
     from: (table: string) => ({
@@ -48,7 +48,11 @@ function fakeSb(opts: { row?: unknown; profileErr?: unknown; companyErr?: unknow
         const err = table === "profiles" ? profileErr : companyErr;
         const row = table === "profiles" ? { theme_preference: (patch as Record<string, unknown>).theme_preference } : {};
         const eq = () => ({
-          select: () => ({ maybeSingle: async () => ({ data: err ? null : row, error: err }) }),
+          select: () => ({
+            maybeSingle: async () => ({ data: err ? null : row, error: err }),
+            // The company-default write awaits `.select("id")` itself (review 2026-12-15) to see a declined write.
+            then: (res: (v: { data: unknown; error: unknown }) => unknown) => Promise.resolve({ data: err ? null : companyRows, error: err }).then(res),
+          }),
           then: (res: (v: { error: unknown }) => unknown) => Promise.resolve({ error: err }).then(res),
         });
         return { eq };
@@ -117,5 +121,21 @@ describe("/api/me/theme authz + guard", () => {
     setSb(fakeSb({ row: { theme_preference: "dark", default_theme: "light" } }));
     const json = await (await GET()).json();
     expect(json).toMatchObject({ preference: "dark", companyDefault: "light", isAdmin: true });
+  });
+});
+
+describe("review 2026-12-15", () => {
+  it("a company default RLS declines (zero rows) is an error, not ok", async () => {
+    setCtx(ADMIN);
+    setSb(fakeSb({ companyRows: [] }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await PATCH(req({ companyDefault: "dark" }))).status).toBe(500);
+  });
+  it("a non-admin sending both fields is refused before anything is written", async () => {
+    setCtx(MEMBER);
+    const sb = fakeSb();
+    setSb(sb);
+    expect((await PATCH(req({ preference: "dark", companyDefault: "light" }))).status).toBe(403);
+    expect(sb._calls).toEqual([]);
   });
 });

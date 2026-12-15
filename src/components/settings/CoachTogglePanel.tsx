@@ -34,7 +34,11 @@ import {
  * a coach.control_skipped event so the §4 readout can flag the
  * company as "skipped control."
  */
-export function CoachTogglePanel() {
+/**
+ * `canEdit` (2026-12-15): only a company admin changes the company row (0539), so anyone else sees the state with the
+ * controls off and a line saying who can change it, instead of a click that fails.
+ */
+export function CoachTogglePanel({ canEdit = true }: { canEdit?: boolean }) {
   const toast = useToast();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
@@ -304,7 +308,7 @@ export function CoachTogglePanel() {
             </div>
           </div>
 
-          {inControl && !showSkipForm && (
+          {canEdit && inControl && !showSkipForm && (
             <LearningHint
               as="inline-block"
               category="Settings · Coach"
@@ -420,13 +424,16 @@ export function CoachTogglePanel() {
             type="button"
             onClick={flip}
             disabled={
+              !canEdit ||
               loading ||
               saving ||
               enabled == null ||
               (inControl && !enabled) // can't turn ON in control
             }
             title={
-              inControl && !enabled
+              !canEdit
+                ? "Only a company admin can change this"
+                : inControl && !enabled
                 ? `Locked during §3.4 control — ${cycle?.daysRemainingInPhase ?? "?"} day${cycle?.daysRemainingInPhase === 1 ? "" : "s"} remaining`
                 : undefined
             }
@@ -438,6 +445,7 @@ export function CoachTogglePanel() {
           >
             {saving ? "Saving…" : enabled ? "Turn off" : "Turn on"}
           </button>
+          {!canEdit && <p className="mt-1 text-[11px] text-muted">Only a company admin can change this.</p>}
         </LearningHint>
       </div>
     </div>

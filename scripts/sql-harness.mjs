@@ -3240,6 +3240,57 @@ async function run() {
     })
   );
 
+  // Review 2026-12-15 (0539): companies' update policy is tenant-only, so every column no guard named was writable by
+  // any member — the §3.4 control window's anchor and skip, the Coach switch, the pilot module lock.
+  results.push(
+    await claim(c, "0539: only a company admin changes the company row; a Sales Coach manager only the deal target; the module lock is server-only", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000005${n}`;
+      const [C, C2, ADM, SCM, REP, GONE] = ["c1", "c2", "a1", "a2", "a3", "a4"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name, cycle_started_at) values ('${C}','Claim 0539 Co', now()),('${C2}','Claim 0539 Other', now())`);
+      await c.query(`insert into auth.users (id) values ('${ADM}'),('${SCM}'),('${REP}'),('${GONE}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values
+        ('${ADM}','${C}','CEO',null,'active'), ('${SCM}','${C}','Member','admin','active'), ('${REP}','${C}','Member','staff','active'), ('${GONE}','${C}','CEO',null,'removed')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      const as = (u) => c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      const upd = (set) => `update companies set ${set} where id = '${C}'`;
+
+      await as(REP);
+      must(await refused(upd(`cycle_started_at = now() - interval '40 days'`)), "a rep backdated the control window");
+      must(await refused(upd(`cycle_control_skipped_at = now(), cycle_control_skip_reason = 'because I said so, twenty chars'`)), "a rep recorded a control skip");
+      must(await refused(upd(`name = 'Renamed by a rep'`)), "a rep renamed the company");
+      must(await refused(upd(`sales_coach_monthly_deal_target = 99`)), "a rep set the deal target");
+      must(await refused(upd(`access_module = 'care'`)), "a rep changed the module lock");
+      must(!(await refused(upd(`name = 'Claim 0539 Co'`))), "a no-change write was refused");
+      await as(GONE);
+      {
+        // A removed person: the policy already hides the row (no error, zero rows) or the guard refuses — either way unchanged.
+        await c.query("savepoint g");
+        let n = 0;
+        try { n = (await c.query(upd(`name = 'Renamed by a removed CEO'`))).rowCount ?? 0; await c.query("release savepoint g"); } catch { await c.query("rollback to savepoint g"); }
+        must(n === 0, "a removed CEO changed the company");
+      }
+      await as(SCM);
+      must(!(await refused(upd(`sales_coach_monthly_deal_target = 40`))), "a Sales Coach manager couldn't set the deal target");
+      must(await refused(upd(`sales_coach_monthly_deal_target = 41, name = 'Also renamed'`)), "a Sales Coach manager changed more than the deal target");
+      await as(ADM);
+      must(!(await refused(upd(`name = 'Renamed by the CEO', default_theme = 'dark'`))), "a company admin couldn't change the company's settings");
+      must(await refused(upd(`access_module = 'sales_coach'`)), "an admin changed the module lock");
+      await c.query(`reset role`);
+      const row = (await c.query(`select name, sales_coach_monthly_deal_target as t from companies where id = '${C}'`)).rows[0];
+      must(row.name === "Renamed by the CEO" && row.t === 40, `the row reads ${JSON.stringify(row)}`);
+      await c.query(`update companies set access_module = 'care' where id = '${C}'`);
+      must((await c.query(`select access_module from companies where id = '${C}'`)).rows[0].access_module === "care", "the server couldn't set the module lock");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {

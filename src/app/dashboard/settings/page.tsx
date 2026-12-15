@@ -259,7 +259,7 @@ export default function SettingsPage() {
           {/* Conversational Coach v1.1 — company-wide toggle. Default
               OFF per asset A3; flipping it on activates the Coach
               across tasks, feedback, smoke test notes, and chat. */}
-          <CoachTogglePanel />
+          <CoachTogglePanel canEdit={settings?.canEdit ?? false} />
         </LearningHint>
 
         {/* Learning Mode — per-user toggle. Activates the lightbulb

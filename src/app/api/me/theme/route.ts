@@ -80,6 +80,11 @@ export async function PATCH(req: NextRequest) {
   if (body.preference === undefined && body.companyDefault === undefined) {
     return NextResponse.json({ error: "Nothing to update." }, { status: 400 });
   }
+  // Refused before anything is written (review 2026-12-15): a non-admin sending both fields had their own preference
+  // saved and then got a 403, so the request half-applied.
+  if (body.companyDefault !== undefined && !ctx.isAdmin) {
+    return NextResponse.json({ error: "Only an admin can set the company default theme." }, { status: 403 });
+  }
 
   // 1. Per-user override — self only (RLS enforces id = auth.uid()).
   if (body.preference !== undefined) {
@@ -131,10 +136,16 @@ export async function PATCH(req: NextRequest) {
         { status: 403 }
       );
     }
-    const { error } = await sb
+    // `.select` so a write RLS declines is seen (review 2026-12-15): it used to answer ok with nothing saved.
+    const { data: co, error } = await sb
       .from("companies")
       .update({ default_theme: body.companyDefault })
-      .eq("id", ctx.companyId);
+      .eq("id", ctx.companyId)
+      .select("id");
+    if (!error && (co?.length ?? 0) === 0) {
+      console.error(`[me/theme] company default update matched ZERO rows company=${ctx.companyId}.`);
+      return NextResponse.json({ error: "Couldn't save the company theme." }, { status: 500 });
+    }
     if (error) {
       if (isMissingColumnError(error, "default_theme")) {
         return NextResponse.json(
