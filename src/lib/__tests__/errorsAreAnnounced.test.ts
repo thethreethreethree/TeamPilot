@@ -45,7 +45,13 @@ export function silentErrors(source: string, file = "x.tsx"): number[] {
   const visit = (n: ts.Node) => {
     if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
       const l = n.left;
-      const name = ts.isIdentifier(l) ? l.text : ts.isPropertyAccessExpression(l) ? l.name.text : null;
+      // A state compared to an error word (`state.kind === "error"`, `status === "failed"`) gates an error line too;
+      // the set-password page's rule line was missed this way (2026-12-15).
+      const compared =
+        ts.isBinaryExpression(l) &&
+        [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken].includes(l.operatorToken.kind) &&
+        [l.left, l.right].some((x) => ts.isStringLiteral(x) && /^(error|failed|failure)$/.test(x.text));
+      const name = compared ? "error" : ts.isIdentifier(l) ? l.text : ts.isPropertyAccessExpression(l) ? l.name.text : null;
       let r: ts.Expression = n.right;
       while (ts.isParenthesizedExpression(r)) r = r.expression;
       const el = ts.isJsxElement(r) ? r.openingElement : ts.isJsxSelfClosingElement(r) ? r : null;
@@ -68,6 +74,9 @@ describe("an error that appears is announced", () => {
     expect(silentErrors(`const a = <div>{notice && <p>{notice}</p>}</div>;`)).toEqual([1]);
     expect(silentErrors(`const a = <div>{msg && <p role="status">{msg}</p>}</div>;`)).toEqual([]);
     expect(silentErrors(`const a = <div>{loading && <p>Loading</p>}</div>;`)).toEqual([]);
+    expect(silentErrors(`const a = <div>{state.kind === "error" && <p>{state.message}</p>}</div>;`)).toEqual([1]);
+    expect(silentErrors(`const a = <div>{st.status === "failed" && (<p role="alert">x</p>)}</div>;`)).toEqual([]);
+    expect(silentErrors(`const a = <div>{state.kind === "idle" && <p>Ready</p>}</div>;`)).toEqual([]);
   });
 
   it("no screen shows an error a screen reader never hears", () => {

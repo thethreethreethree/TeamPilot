@@ -156,7 +156,7 @@ export function DisputeQueue({ repName, module = "sales_coach" }: { repName?: (r
 
       {state.kind === "failed" && (
         // NOT an empty state. A manager who reads "no disputes" closes the tab.
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-3">
+        <div role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-3">
           <p className="flex items-start gap-2 text-xs text-primary">
             <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
             <span>

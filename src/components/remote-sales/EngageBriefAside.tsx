@@ -39,7 +39,7 @@ export function EngageBriefAside({ prospectId, dealName, onUse }: { prospectId: 
     <aside aria-label="Call brief" className="mt-2 space-y-2 rounded-lg border border-default bg-base p-2 text-[11px]">
       <p className="font-semibold text-primary">Call brief</p>
       {st.status === "loading" && <p className="inline-flex items-center gap-1 text-muted"><Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Reading the deal brief…</p>}
-      {st.status === "failed" && <p className="text-amber-700 dark:text-amber-300">Couldn&apos;t read this deal&apos;s brief. Open {dealLink} to see its calls.</p>}
+      {st.status === "failed" && <p role="alert" className="text-amber-700 dark:text-amber-300">Couldn&apos;t read this deal&apos;s brief. Open {dealLink} to see its calls.</p>}
       {st.status === "none" && <p className="text-muted">No brief on {dealLink} yet. Write one on the deal to see its calls&apos; next steps here.</p>}
       {st.status === "ok" && (
         <>

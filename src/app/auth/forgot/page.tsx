@@ -142,7 +142,7 @@ export default function ForgotPasswordPage() {
               </LearningHint>
 
               {phase.kind === "error" && (
-                <p className="flex items-start gap-1.5 text-xs text-red-400 mb-4">
+                <p role="alert" className="flex items-start gap-1.5 text-xs text-red-400 mb-4">
                   <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden />
                   {phase.message}
                 </p>

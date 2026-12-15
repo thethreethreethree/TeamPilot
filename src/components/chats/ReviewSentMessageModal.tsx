@@ -227,7 +227,7 @@ export function ReviewSentMessageModal({
         )}
 
         {state.kind === "error" && (
-          <div className="rounded-lg border border-red-500/20 bg-red-500/[0.04] px-3 py-2">
+          <div role="alert" className="rounded-lg border border-red-500/20 bg-red-500/[0.04] px-3 py-2">
             <p className="text-xs text-red-300/80">{state.message}</p>
           </div>
         )}

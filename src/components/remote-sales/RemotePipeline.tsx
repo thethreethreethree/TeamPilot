@@ -1306,7 +1306,7 @@ function DealWarnings({ risk, positive, velocity, dealId, competitors, addTodo }
       <p className={`text-xs font-semibold ${risk.level === "at_risk" ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>
         {risk.level === "at_risk" ? "At risk" : risk.level === "watch" ? "Watch" : "Missing information"}
       </p>
-      {since === "failed" && <p className="text-[11px] text-muted">Couldn&apos;t read when these warnings began.</p>}
+      {since === "failed" && <p role="alert" className="text-[11px] text-muted">Couldn&apos;t read when these warnings began.</p>}
       <ul className="space-y-1.5">
         {risk.reasons.map((r) => (
           <li key={r} className="rounded-lg border border-default p-2 text-xs">

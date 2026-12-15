@@ -147,7 +147,7 @@ export function Scoreboard() {
         </div>
       )}
       {state === "error" && (
-        <div className="rounded-lg border border-default bg-surface p-6 text-sm text-secondary">
+        <div role="alert" className="rounded-lg border border-default bg-surface p-6 text-sm text-secondary">
           Couldn&apos;t load the scoreboard. <button onClick={load} className="underline">Try again</button>.
         </div>
       )}

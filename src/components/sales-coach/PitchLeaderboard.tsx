@@ -138,7 +138,7 @@ export function PitchLeaderboard({ module = "sales_coach" }: { module?: "sales_c
         pitched this week, and a manager acts on that by believing it.
       */}
       {state.kind === "failed" && (
-        <div className="rounded-xl border border-default bg-surface p-4">
+        <div role="alert" className="rounded-xl border border-default bg-surface p-4">
           <p className="flex items-center gap-2 text-[12px] font-medium text-amber-700 dark:text-amber-400">
             <AlertTriangle className="w-3.5 h-3.5" aria-hidden />
             The board could not be loaded.

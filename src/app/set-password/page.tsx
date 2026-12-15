@@ -99,7 +99,7 @@ export default function SetPasswordPage() {
             </li>
           </ul>
 
-          {state.kind === "error" && <p className="text-xs text-rose-400">{state.message}</p>}
+          {state.kind === "error" && <p role="alert" className="text-xs text-rose-400">{state.message}</p>}
 
           <button
             type="submit"

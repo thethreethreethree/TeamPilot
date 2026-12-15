@@ -39,7 +39,7 @@ export function EngageDealAsk({ prospectId, dealName }: { prospectId: string; de
   return (
     <aside aria-label="Ask about this deal" className="mt-2 space-y-1 text-[11px]">
       {st.status === "loading" && <p className="inline-flex items-center gap-1 text-muted"><Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Reading the deal&apos;s calls…</p>}
-      {st.status === "failed" && <p className="text-amber-700 dark:text-amber-300">Couldn&apos;t read this deal&apos;s calls. Open {dealLink} to ask there.</p>}
+      {st.status === "failed" && <p role="alert" className="text-amber-700 dark:text-amber-300">Couldn&apos;t read this deal&apos;s calls. Open {dealLink} to ask there.</p>}
       {st.status === "ok" && st.calls.length === 0 && <p className="text-muted">No calls on {dealLink} yet — the coach answers from a deal&apos;s calls.</p>}
       {st.status === "ok" && st.calls.length > 0 && (
         <AskCalls

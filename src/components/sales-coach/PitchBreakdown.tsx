@@ -150,7 +150,7 @@ export function PitchBreakdown({ repId }: { repId?: string }) {
       {state.kind === "failed" && (
         // NOT an empty period. "0 pitches this week" about a week the rep worked reads as the
         // product having lost their calls.
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-3">
+        <div role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-3">
           <p className="flex items-start gap-2 text-xs text-primary">
             <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
             <span>Your scores could not be loaded. This is not the same as having none.</span>

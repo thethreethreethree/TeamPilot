@@ -100,7 +100,7 @@ export function ChangePasswordPanel() {
         </div>
 
         {state.kind === "error" && (
-          <p className="text-xs text-red-400">{state.message}</p>
+          <p role="alert" className="text-xs text-red-400">{state.message}</p>
         )}
         {state.kind === "ok" && (
           <p className="flex items-center gap-1.5 text-xs text-emerald-400">

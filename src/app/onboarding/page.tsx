@@ -16,6 +16,7 @@ import { useRouter } from "next/navigation";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
 import { inviteRoleGroups } from "@/lib/roles";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { authErrorText } from "@/lib/auth/authErrorText";
 
 const industries = [
   "Technology", "Finance", "Healthcare", "E-commerce", "SaaS", "Manufacturing",
@@ -70,13 +71,12 @@ export default function OnboardingPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code }),
       });
-      const data = await res.json();
+      // A gateway error page is not JSON; its parse error is not a sentence for a new customer.
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? "Couldn't join with that code.");
       router.push("/dashboard");
     } catch (err) {
-      setJoinError(
-        err instanceof Error ? err.message : "Couldn't join with that code."
-      );
+      setJoinError(authErrorText(err, "Couldn't join with that code."));
     } finally {
       joiningRef.current = false;
       setJoining(false);
@@ -184,7 +184,12 @@ export default function OnboardingPage() {
           p_ai_product_context: form.aiProductContext.trim(),
         }
       );
-      if (rpcErr) throw rpcErr;
+      // Only the RPC's own `raise exception` lines (P0001: "Company name is required") are written for a person; any
+      // other database error ("duplicate key value violates…") is logged and read as the plain fallback.
+      if (rpcErr) {
+        if (rpcErr.code !== "P0001") console.error("complete_company_onboarding failed", rpcErr);
+        throw new Error(rpcErr.code === "P0001" ? rpcErr.message : "Could not complete setup. Please try again.");
+      }
       if (!companyId) throw new Error("Could not complete setup. Please try again.");
 
       // Team invites are created AFTER the onboarding RPC commits
@@ -245,7 +250,7 @@ export default function OnboardingPage() {
       }
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not complete setup.");
+      setError(authErrorText(err, "Could not complete setup. Please try again."));
       submittingRef.current = false;
       setSubmitting(false);
     }
