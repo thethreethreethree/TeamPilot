@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   removed: [] as { id: string }[],
   removedErr: null as unknown,
   subsFor: [] as string[],
+  inSizes: [] as number[],
   send: vi.fn(async () => ({})),
 }));
 vi.mock("server-only", () => ({}));
@@ -16,11 +17,13 @@ vi.mock("@/lib/supabase/admin", () => ({
       const b: Record<string, unknown> = {};
       let ids: string[] = [];
       b.select = () => b;
-      b.in = (_k: string, v: string[]) => { ids = v; return b; };
-      b.eq = async () =>
+      b.eq = () => b;
+      b.order = () => b;
+      b.in = (_k: string, v: string[]) => { ids = v; state.inSizes.push(v.length); return b; };
+      b.range = async () =>
         t === "profiles"
-          ? { data: state.removed, error: state.removedErr }
-          : (state.subsFor = ids, { data: ids.map((id) => ({ id: `sub-${id}`, endpoint: `https://push/${id}`, p256dh: "k", auth: "a" })), error: null });
+          ? { data: state.removedErr ? null : state.removed.filter((r) => ids.includes(r.id)), error: state.removedErr }
+          : (state.subsFor.push(...ids), { data: ids.map((id) => ({ id: `sub-${id}`, endpoint: `https://push/${id}`, p256dh: "k", auth: "a" })), error: null });
       return b;
     },
   }),
@@ -32,7 +35,7 @@ process.env.VAPID_PRIVATE_KEY = "priv";
 const { sendPushToUsers } = await import("../sender");
 const payload = { title: "t", body: "b", url: "/x", tag: "x" };
 
-beforeEach(() => { state.removed = []; state.removedErr = null; state.subsFor = []; state.send.mockClear(); });
+beforeEach(() => { state.removed = []; state.removedErr = null; state.subsFor = []; state.inSizes = []; state.send.mockClear(); });
 
 describe("sendPushToUsers — removed members", () => {
   it("sends to active members only", async () => {
@@ -57,5 +60,15 @@ describe("sendPushToUsers — removed members", () => {
     expect(state.send).not.toHaveBeenCalled();
     expect(r.skipped).toBe(1);
     warn.mockRestore();
+  });
+
+  it("a topic of 450 people is read 100 ids a request and every active member is sent to (2026-12-16)", async () => {
+    const ids = Array.from({ length: 450 }, (_, i) => `u${i}`);
+    state.removed = [{ id: "u7" }];
+    const r = await sendPushToUsers({ userIds: ids, payload });
+    expect(state.inSizes.every((n) => n <= 100)).toBe(true);
+    expect(state.subsFor).toHaveLength(449);
+    expect(state.subsFor).not.toContain("u7");
+    expect(r.sent).toBe(449);
   });
 });

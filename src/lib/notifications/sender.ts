@@ -1,6 +1,7 @@
 import "server-only";
 import webpush from "web-push";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 
 /**
  * Team Chat PWA — push notification sender (Phase 2.2).
@@ -101,11 +102,18 @@ export async function sendPushToUsers(args: {
   // A removed member gets nothing (2026-12-10): a push carries content (a chat preview, a customer's name), and the
   // chat fan-out picks recipients from past authors, removed or not. Fail closed: if who is removed can't be read,
   // send nothing rather than risk a removed person's device.
-  const { data: removed, error: removedErr } = await supabase
-    .from("profiles")
-    .select("id")
-    .in("id", userIds)
-    .eq("status", "removed");
+  // Both reads go 100 ids a request and are paged (2026-12-16): a topic everyone in a 400-person company is in put
+  // every recipient into one `.in()`, past the gateway URL limit, so the removed read failed and nobody was notified;
+  // and a single subscriptions read stopped at 1000 devices.
+  const paged = <T,>(read: Promise<T[]>) =>
+    read.then((data) => ({ data, error: null }), (e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e) } }));
+  const { data: removed, error: removedErr } = await paged(
+    fetchAllPagedIn<{ id: string }>(
+      userIds,
+      (chunk, from, to) => supabase.from("profiles").select("id").in("id", chunk).eq("status", "removed").order("id").range(from, to),
+      { label: "push removed members" },
+    ),
+  );
   if (removedErr) {
     // eslint-disable-next-line no-console
     console.warn(`[push-sender] SKIPPED ${userIds.length} recipient(s): couldn't read who is removed (${removedErr.message})`);
@@ -115,11 +123,14 @@ export async function sendPushToUsers(args: {
   const activeIds = userIds.filter((id) => !gone.has(id));
   if (activeIds.length === 0) return { sent: 0, failed: 0, skipped: userIds.length };
 
-  const { data: subs, error } = await supabase
-    .from("notification_subscriptions")
-    .select("id, endpoint, p256dh, auth")
-    .in("user_id", activeIds)
-    .eq("enabled", true);
+  const { data: subs, error } = await paged(
+    fetchAllPagedIn<{ id: string; endpoint: string; p256dh: string; auth: string }>(
+      activeIds,
+      (chunk, from, to) =>
+        supabase.from("notification_subscriptions").select("id, endpoint, p256dh, auth").in("user_id", chunk).eq("enabled", true).order("id").range(from, to),
+      { label: "push subscriptions" },
+    ),
+  );
 
   if (error || !subs || subs.length === 0) {
     // eslint-disable-next-line no-console
