@@ -76,9 +76,15 @@ describe("nonSalesSubjects", () => {
     expect(await nonSalesSubjects(admin, { companyId: "co1" })).toEqual(["sales_session:m2400"]);
     const pages = calls.filter((c) => c.table === "coaching_sessions" && c.method === "range");
     expect(pages.map((c) => c.args[0])).toEqual([0, 1000, 2000]);
-    const lists = calls.filter((c) => c.table === "events" && c.method === "in").map((c) => (c.args[1] as string[]).length);
+    const lists = calls.filter((c) => c.table === "events" && c.method === "in" && c.args[0] === "subject").map((c) => (c.args[1] as string[]).length);
     expect(lists.length).toBe(25);
     expect(Math.max(...lists)).toBeLessThanOrEqual(100);
+  });
+
+  it("looks for both sales reviews: the dissect and the growth review (review 2026-12-15)", async () => {
+    const { admin, calls } = fakeAdmin([{ id: "m1" }]);
+    await nonSalesSubjects(admin, { agentId: "rep1" });
+    expect(calls).toContainEqual({ table: "events", method: "in", args: ["kind", ["coach.dissect_generated", "coach.sales_review_generated"]] });
   });
 
   it("a failed read of either table is null, never an empty list that would count everything", async () => {

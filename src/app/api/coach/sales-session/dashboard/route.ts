@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCueRelianceSeries } from "@/lib/data/salesCoach";
 import { fetchAllPaged, IN_CHUNK } from "@/lib/supabase/paginate";
 import { contextsOf } from "@/lib/coach/sessionContext";
+import { nonSalesSubjects } from "@/lib/coach/v5/nonSalesSubjects";
 
 /**
  * GET /api/coach/sales-session/dashboard
@@ -92,7 +93,11 @@ export async function GET() {
         .range(from, to),
     { label: "dashboard reviews" },
   ).catch(() => null);
-  const reviewEvents = reviewEventsAll ?? [];
+  // Sales reviews only: leave out the ones written on this rep's meetings and huddles (review 2026-12-15,
+  // nonSalesSubjects.ts). A failed lookup is the same fail-loud as a failed review read.
+  const excludedSubjects = await nonSalesSubjects(supabase, { agentId });
+  const excluded = new Set(excludedSubjects ?? []);
+  const reviewEvents = (reviewEventsAll ?? []).filter((e) => !excluded.has(String(e.subject ?? "")));
   const reviewedSubjects = new Set(reviewEvents.map((e) => String(e.subject ?? "")));
   const isReviewed = (sid: string) => reviewedSubjects.has(`sales_session:${sid}`);
 
@@ -125,7 +130,7 @@ export async function GET() {
   // no activity. Return 500 so the sessions page (which sets stats only on res.ok,
   // and hides the stat cards when stats is null) shows nothing rather than a
   // misleading empty readout. Happy path unchanged (fires only on a real error).
-  if (sessionsData === null || reviewEventsAll === null) {
+  if (sessionsData === null || reviewEventsAll === null || excludedSubjects === null) {
     return NextResponse.json(
       { error: "Couldn't load your dashboard right now — try again." },
       { status: 500 }

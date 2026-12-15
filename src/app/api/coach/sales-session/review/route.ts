@@ -1,3 +1,4 @@
+import { isSalesCall, NOT_A_SALES_CALL } from "@/lib/coach/v5/salesOnly";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -88,6 +89,9 @@ export async function POST(req: NextRequest) {
         { status: 404 }
       );
     }
+    // Sales calls only (review 2026-12-15): a meeting or huddle was graded on the sales rubric and the result stored
+    // and shown back on every load. Meetings have their own review.
+    if (!isSalesCall(session.sessionKind)) return NextResponse.json(NOT_A_SALES_CALL, { status: 409 });
     segments = await getSessionTranscript(body.sessionId);
     sessionTitle = session.clientLabel ?? undefined;
     context = session.context;
@@ -178,6 +182,9 @@ export async function GET(req: NextRequest) {
       { status: 404 }
     );
   }
+
+  // A sales review stored on a meeting or huddle before the guard is not served (same rule as the summary read).
+  if (!isSalesCall(session.sessionKind)) return NextResponse.json({ review: null });
 
   const { data, error: readErr } = await supabase
     .from("events")

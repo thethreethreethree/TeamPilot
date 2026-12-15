@@ -119,3 +119,23 @@ describe("GET /review readback gate", () => {
     expect(body.review.hasSignal).toBe(true);
   });
 });
+
+describe("/review on a meeting or huddle (review 2026-12-15)", () => {
+  const SID2 = "22222222-2222-4222-8222-222222222222";
+  it("POST refuses with 409 and never runs the review engine", async () => {
+    setAuth("rep1");
+    (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ clientLabel: "Standup", context: "in_person", companyId: "co1", agentId: "rep1", sessionKind: "huddle" });
+    const { generateSalesReview } = await import("@/lib/coach/v5/salesReview");
+    const res = await POST(req({ sessionId: SID2 }));
+    expect(res.status).toBe(409);
+    expect(generateSalesReview).not.toHaveBeenCalled();
+    expect(adminInsert).not.toHaveBeenCalled();
+  });
+
+  it("GET does not serve a sales review stored on a meeting before the guard", async () => {
+    setAuth("rep1", { strengths: [{ point: "graded on a meeting" }], growth_areas: [] });
+    (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ clientLabel: "Weekly", context: "in_person", companyId: "co1", agentId: "rep1", sessionKind: "meeting" });
+    const body = await (await GET(getReq(SID2))).json();
+    expect(body.review).toBeNull();
+  });
+});

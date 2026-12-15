@@ -2789,11 +2789,16 @@ for (const f of FILES) {
 // belong in the sales list at all is R1-sales-list-shows-meetings). coach-assessment and my-training aggregate a
 // rep's reviews across calls, so instead of isSalesCall they MUST leave non-sales sessions out through
 // nonSalesSubjects (src/lib/coach/v5/nonSalesSubjects.ts) - checked below (2026-10-13, R1-aggregate-reads).
-const SALES_ENGINE_RE = /\b(runAndStore(Dissect|Summary|Moments|Pivot|Intel)|generateSalesScores|generateSessionWhy|generateCareReply|generateAndStoreAfterPitch)\(/;
-const SALES_READ_RE = /coach\.(dissect_generated|session_summary_generated|session_moments_generated|session_pivot_generated|session_intel_generated|session_why_generated|session_why_recorded|after_pitch_summary_generated)|getLatestAfterPitchSummary\w*\(|readLatestWhy\(/;
+// WIDENED 2026-12-15: the growth review (generateSalesReview, stored as coach.sales_review_generated) was missing from
+// both patterns, so its route graded meetings and huddles on the sales rubric with this check passing.
+const SALES_ENGINE_RE = /\b(runAndStore(Dissect|Summary|Moments|Pivot|Intel)|generateSalesScores|generateSessionWhy|generateCareReply|generateAndStoreAfterPitch|generateSalesReview)\(/;
+const SALES_READ_RE = /coach\.(dissect_generated|session_summary_generated|session_moments_generated|session_pivot_generated|session_intel_generated|session_why_generated|session_why_recorded|after_pitch_summary_generated|sales_review_generated)|getLatestAfterPitchSummary\w*\(|readLatestWhy\(/;
 const SALES_AGGREGATE_ROUTES = new Set([
   "src/app/api/coach/sales-session/coach-assessment/route.ts",
   "src/app/api/coach/sales-session/my-training/route.ts",
+  // 2026-12-15: found when the growth review joined the patterns; both count reviews across a rep's or team's calls.
+  "src/app/api/coach/sales-session/dashboard/route.ts",
+  "src/app/api/coach/sales-session/team-analytics/route.ts",
 ]);
 const SALES_HANDLER_EXEMPT = new Set([
   "src/app/api/coach/sales-session/list/route.ts",

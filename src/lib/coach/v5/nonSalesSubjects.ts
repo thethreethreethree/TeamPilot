@@ -42,7 +42,8 @@ export async function nonSalesSubjects(
         admin
           .from("events")
           .select("subject")
-          .eq("kind", "coach.dissect_generated")
+          // Both sales reviews (review 2026-12-15): the growth review route ran on meetings too, with no guard.
+          .in("kind", ["coach.dissect_generated", "coach.sales_review_generated"])
           .in("subject", chunk)
           .order("id", { ascending: true })
           .range(from, to),

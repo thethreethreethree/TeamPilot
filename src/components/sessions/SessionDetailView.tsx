@@ -811,8 +811,9 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               )}
               {/* Generate growth review — Expert only (spec p4). In Standard the
                   review is produced as part of the After-Pitch that comes up when
-                  the recording ends, so a separate button is redundant clutter. */}
-              {!isStandard && (
+                  the recording ends, so a separate button is redundant clutter. Sales calls only (review 2026-12-15): the
+                route refuses a meeting or huddle, which has its own review. */}
+              {!isStandard && (!session || isSalesCall(session.sessionKind)) && (
               <LearningHint
                 as="inline-block"
                 category="Sales Coach · Review"
@@ -833,7 +834,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                 </LoadingButton>
               </LearningHint>
               )}
-              {!isStandard && partFailed.review && (
+              {!isStandard && partFailed.review && (!session || isSalesCall(session.sessionKind)) && (
                 <span className="self-center text-[11px] text-muted">Couldn&apos;t load this call&apos;s review — refresh before generating one.</span>
               )}
               {/* After Pitch Summary — the rep's private "between doors" debrief

@@ -5,6 +5,7 @@ import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { contextsOf } from "@/lib/coach/sessionContext";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { nonSalesSubjects, subjectsNotIn } from "@/lib/coach/v5/nonSalesSubjects";
 
 /**
  * GET /api/coach/sales-session/team-analytics
@@ -129,13 +130,19 @@ export async function GET(req: Request) {
 
   let reviewsGenerated = 0;
   if (!none) {
-    const revRes = await admin
-      .from("events")
-      .select("id", { count: "exact", head: true })
-      .eq("kind", "coach.sales_review_generated")
-      .in("actor", agentIds);
-    if (revRes.error) degraded = true;
-    reviewsGenerated = revRes.count ?? 0;
+    // Sales reviews only: leave out the ones written on meetings and huddles (review 2026-12-15, nonSalesSubjects.ts).
+    const excluded = await nonSalesSubjects(admin, { companyId: ctx.companyId });
+    if (excluded === null) degraded = true;
+    else {
+      const revRes = await admin
+        .from("events")
+        .select("id", { count: "exact", head: true })
+        .eq("kind", "coach.sales_review_generated")
+        .in("actor", agentIds)
+        .not("subject", "in", subjectsNotIn(excluded));
+      if (revRes.error) degraded = true;
+      reviewsGenerated = revRes.count ?? 0;
+    }
   }
 
   // Bounded session-detail window (active coaches, trend).

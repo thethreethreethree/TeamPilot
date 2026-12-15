@@ -6,6 +6,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+const nonSales = vi.hoisted(() => ({ result: [] as string[] | null }));
+vi.mock("@/lib/coach/v5/nonSalesSubjects", () => ({ nonSalesSubjects: async () => nonSales.result, subjectsNotIn: () => "(\"sales_session:none\")" }));
 vi.mock("@/lib/api/treeAccess", () => ({ treeFilterRepsChecked: async (_r: unknown, ids: string[]) => ids }));
 
 import { createClient } from "@/lib/supabase/server";
@@ -21,6 +23,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
   cueError = null;
+  nonSales.result = [];
   cueReads = 0;
   (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: { id: "boss" } } }) },
@@ -32,7 +35,7 @@ beforeEach(() => {
       let ranged = false;
       let from = 0;
       let to = 0;
-      for (const m of ["select", "gte", "lt", "in", "order", "limit", "eq"]) chain[m] = () => chain;
+      for (const m of ["select", "gte", "lt", "in", "order", "limit", "eq", "not"]) chain[m] = () => chain;
       chain.range = (f: number, t: number) => { ranged = true; from = f; to = t; return chain; };
       chain.then = (resolve: (v: unknown) => unknown) => {
         const rows = tables[table] ?? [];
@@ -70,5 +73,11 @@ describe("team trend", () => {
     cueError = { message: "boom" };
     const j = await (await GET(new Request("http://x/api/coach/sales-session/team-analytics"))).json();
     expect(j).toEqual({ degraded: true });
+  });
+  it("a failed meeting lookup marks the page degraded instead of counting reviews written on meetings (review 2026-12-15)", async () => {
+    nonSales.result = null;
+    tables = { profiles: [{ id: "r1", status: "active" }], coaching_sessions: [sess("s1", 10)], coaching_cues: [], events: [{ id: "e1" }] };
+    const j = await (await GET(new Request("http://x/api/coach/sales-session/team-analytics"))).json();
+    expect(j.degraded).toBe(true);
   });
 });

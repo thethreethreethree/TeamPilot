@@ -11,10 +11,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/data/salesCoach", () => ({ getCueRelianceSeries: vi.fn(async () => []) }));
+vi.mock("@/lib/coach/v5/nonSalesSubjects", () => ({ nonSalesSubjects: vi.fn(async () => []) }));
 
 import { createClient } from "@/lib/supabase/server";
 import { GET } from "../route";
 import { getCueRelianceSeries } from "@/lib/data/salesCoach";
+import { nonSalesSubjects } from "@/lib/coach/v5/nonSalesSubjects";
 
 function fakeSb(o: {
   user?: { id: string } | null;
@@ -189,5 +191,27 @@ describe("GET /api/coach/sales-session/dashboard", () => {
     const body = await res.json();
     expect(body.series).toBeNull();
     expect(body.stats.sessionsTotal).toBe(1);
+  });
+
+  it("a sales review written on a meeting or huddle is not counted or shown (review 2026-12-15)", async () => {
+    (nonSalesSubjects as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(["sales_session:m1"]);
+    mock(
+      fakeSb({
+        sessions: [{ id: "s1", status: "ended", started_at: new Date().toISOString() }],
+        reviews: [
+          { subject: "sales_session:s1", payload: { growth_areas: [{ opportunity: "Ask for the close" }] }, created_at: "2026-12-01T00:00:00Z" },
+          { subject: "sales_session:m1", payload: { growth_areas: [{ opportunity: "Rubric line graded on a meeting" }] }, created_at: "2026-12-02T00:00:00Z" },
+        ],
+      })
+    );
+    const body = await (await GET()).json();
+    expect(JSON.stringify(body)).toContain("Ask for the close");
+    expect(JSON.stringify(body)).not.toContain("Rubric line graded on a meeting");
+  });
+
+  it("a failed meeting lookup is the honest 500, not a count that includes them", async () => {
+    (nonSalesSubjects as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null);
+    mock(fakeSb({ sessions: [{ id: "s1", status: "ended", started_at: new Date().toISOString() }] }));
+    expect((await GET()).status).toBe(500);
   });
 });
