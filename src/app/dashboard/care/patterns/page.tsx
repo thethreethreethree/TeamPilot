@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { LearningHint } from "@/components/learning/LearningHint";
@@ -133,13 +134,13 @@ export default function CarePatternsPage() {
         } else if (res.status === 403) {
           setError("Care is agent-only.");
         } else {
-          setError(`Could not load patterns (status ${res.status}).`);
+          setError("Could not load patterns.");
         }
       } catch (e) {
         if (!cancelled) {
           setError(
             e instanceof Error
-              ? `Could not load patterns — ${e.message}`
+              ? `Could not load patterns — ${errorText(e, "please try again.")}`
               : "Could not load patterns (network error)."
           );
         }

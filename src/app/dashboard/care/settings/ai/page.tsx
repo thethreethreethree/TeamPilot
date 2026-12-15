@@ -47,7 +47,7 @@ export default function CareAiSettingsPage() {
       const res = await fetch("/api/care/agent/tenant");
       if (!res.ok) {
         const d = await res.json().catch(() => null);
-        setError(d?.error ?? `Couldn't load your AI settings (HTTP ${res.status}).`);
+        setError(d?.error ?? "Couldn't load your AI settings.");
         return;
       }
       const data = await res.json();

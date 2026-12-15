@@ -137,7 +137,7 @@ export function TaskAssetsSection({
     const res = await fetch("/api/files", { method: "POST", body: form });
     if (!res.ok) {
       const data = await res.json().catch(() => null);
-      throw new Error(data?.error ?? `Upload failed (${res.status}).`);
+      throw new Error(data?.error ?? "Upload failed.");
     }
     const classified =
       draft.departmentIds.length > 0 && draft.description.trim().length > 0;

@@ -165,7 +165,7 @@ export function FileDropzone({
           });
           if (!signRes.ok) {
             const d = await signRes.json().catch(() => null);
-            setError(d?.error ?? `Upload failed (${signRes.status}).`);
+            setError(d?.error ?? "Upload failed.");
             onUploadComplete?.({ ok: false, error: d?.error });
             setUploading(false);
             return;
@@ -210,7 +210,7 @@ export function FileDropzone({
         setProgress(90);
         const data = await res.json();
         if (!res.ok) {
-          setError(data?.error ?? `Upload failed (${res.status}).`);
+          setError(data?.error ?? "Upload failed.");
           onUploadComplete?.({ ok: false, error: data?.error });
           setUploading(false);
           return;

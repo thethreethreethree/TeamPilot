@@ -4756,7 +4756,7 @@ export function AskCoachCarePanel({
         if (!live) return;
         if (!res.ok) {
           const body = await res.json().catch(() => null);
-          setError(body?.error ?? `Coach unavailable (HTTP ${res.status})`);
+          setError(body?.error ?? "Coach unavailable");
           return;
         }
         const data = await res.json();

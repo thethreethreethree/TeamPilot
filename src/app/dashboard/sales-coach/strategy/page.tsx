@@ -57,7 +57,7 @@ export default function SalesCoachStrategyPage() {
     (async () => {
       try {
         const res = await fetch("/api/coach/sales-session/strategy-library");
-        if (!res.ok) throw new Error(`Couldn't load (HTTP ${res.status})`);
+        if (!res.ok) throw new Error("Couldn't load");
         setData((await res.json()) as Data);
       } catch (e) {
         setError(errorText(e));

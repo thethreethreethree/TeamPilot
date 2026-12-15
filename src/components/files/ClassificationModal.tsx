@@ -316,7 +316,7 @@ export function ClassificationModal({
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data?.error ?? `Save failed (${res.status})`);
+        setError(data?.error ?? "Save failed");
         setSaving(false);
         return;
       }

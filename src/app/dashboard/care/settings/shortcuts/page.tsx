@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useEffect, useState } from "react";
 import { Loader2, Plus, Zap } from "lucide-react";
 import { SettingsTabs } from "@/components/care/SettingsTabs";
@@ -58,13 +59,13 @@ export default function CareShortcutsPage() {
         toast.error(
           data.error
             ? `Could not create shortcut — ${data.error}`
-            : `Could not create shortcut (status ${res.status}).`
+            : "Could not create shortcut."
         );
       }
     } catch (e) {
       toast.error(
         e instanceof Error
-          ? `Could not create shortcut — ${e.message}`
+          ? `Could not create shortcut — ${errorText(e, "please try again.")}`
           : "Could not create shortcut (network error)."
       );
     } finally {

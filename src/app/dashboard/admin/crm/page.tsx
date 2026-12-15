@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useEffect, useRef, useState } from "react";
 import { useSearchHotkey } from "@/components/ui/useSearchHotkey";
 import Link from "next/link";
@@ -72,7 +73,7 @@ export default function CrmAccountsPage() {
           }
           if (!res.ok) {
             setAccounts([]);
-            setLoadError(`Could not load accounts (status ${res.status}).`);
+            setLoadError("Could not load accounts.");
             return;
           }
           const data = await res.json();
@@ -81,11 +82,7 @@ export default function CrmAccountsPage() {
         .catch((e: unknown) => {
           if (!cancelled) {
             setAccounts([]);
-            setLoadError(
-              e instanceof Error
-                ? `Could not load accounts — ${e.message}`
-                : "Could not load accounts (network error)."
-            );
+            setLoadError(errorText(e, "Could not load accounts."));
           }
         })
         .finally(() => {

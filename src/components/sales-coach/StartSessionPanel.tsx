@@ -76,7 +76,7 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
         const b = (await res.json().catch(() => null)) as {
           error?: string;
         } | null;
-        throw new Error(b?.error ?? `Couldn't start (HTTP ${res.status})`);
+        throw new Error(b?.error ?? "Couldn't start");
       }
       const { session } = await res.json();
       router.push(remote ? `/dashboard/remote-sales/calls/${session.id}` : `/dashboard/sales-coach/${session.id}`);

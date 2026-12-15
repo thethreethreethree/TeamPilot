@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -89,7 +90,7 @@ export default function CareKnowledgePage() {
         return;
       }
       if (!res.ok) {
-        setError(`Could not load knowledge (status ${res.status}).`);
+        setError("Could not load knowledge.");
         return;
       }
       const data = await res.json();
@@ -98,7 +99,7 @@ export default function CareKnowledgePage() {
     } catch (e) {
       setError(
         e instanceof Error
-          ? `Could not load knowledge — ${e.message}`
+          ? `Could not load knowledge — ${errorText(e, "please try again.")}`
           : "Could not load knowledge (network error)."
       );
     } finally {

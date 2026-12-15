@@ -288,7 +288,7 @@ export default function DecisionsPage() {
       setDecisionsAreMock(refreshed.isMock);
     } catch (err) {
       setPersistMsg(
-        err instanceof Error ? `Not persisted: ${err.message}` : "Not persisted."
+        err instanceof Error ? `Not persisted: ${errorText(err, "please try again.")}` : "Not persisted."
       );
     } finally {
       setPersisting(false);

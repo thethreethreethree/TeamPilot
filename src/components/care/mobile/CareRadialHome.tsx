@@ -157,7 +157,7 @@ export function CareRadialHome() {
     try {
       const res = await fetch("/api/care/agent/inbox?enriched=1");
       if (!res.ok) {
-        setError(`Couldn't load (HTTP ${res.status}).`);
+        setError("Couldn't load.");
         return;
       }
       const d = await res.json();
@@ -240,7 +240,7 @@ export function CareRadialHome() {
         setReply({
           ...reply,
           sending: false,
-          error: data?.detail ?? data?.error ?? `Couldn't send (HTTP ${res.status}).`,
+          error: data?.detail ?? data?.error ?? "Couldn't send.",
         });
         return;
       }
@@ -264,7 +264,7 @@ export function CareRadialHome() {
         setReading({
           loading: false,
           messages: [],
-          error: data?.detail ?? data?.error ?? `Couldn't load (HTTP ${res.status}).`,
+          error: data?.detail ?? data?.error ?? "Couldn't load.",
         });
         return;
       }
@@ -302,7 +302,7 @@ export function CareRadialHome() {
           label: "Co-Pilot",
           loading: false,
           result: null,
-          error: data?.detail ?? data?.error ?? `Co-Pilot unavailable (HTTP ${res.status}).`,
+          error: data?.detail ?? data?.error ?? "Co-Pilot unavailable.",
         });
         return;
       }
@@ -351,7 +351,7 @@ export function CareRadialHome() {
                   ? suggestion
                     ? null
                     : "Coach had nothing to add."
-                  : data?.detail ?? data?.error ?? `Coach unavailable (HTTP ${res.status}).`,
+                  : data?.detail ?? data?.error ?? "Coach unavailable.",
               },
             }
           : r
@@ -404,7 +404,7 @@ export function CareRadialHome() {
           label,
           loading: false,
           result: null,
-          error: data?.detail ?? data?.error ?? `${label} unavailable (HTTP ${res.status}).`,
+          error: data?.detail ?? data?.error ?? `${label} unavailable.`,
         });
         return;
       }

@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useEffect, useState } from "react";
 import {
   BookOpen,
@@ -111,7 +112,7 @@ export default function CareLeadershipPage() {
           return;
         }
         if (!res.ok) {
-          setError(`Could not load leadership readout (status ${res.status}).`);
+          setError("Could not load leadership readout.");
           return;
         }
         const data = await res.json();
@@ -122,7 +123,7 @@ export default function CareLeadershipPage() {
         if (!cancelled) {
           setError(
             e instanceof Error
-              ? `Could not load leadership readout — ${e.message}`
+              ? `Could not load leadership readout — ${errorText(e, "please try again.")}`
               : "Could not load leadership readout (network error)."
           );
         }

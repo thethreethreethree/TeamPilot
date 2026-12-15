@@ -21,7 +21,7 @@ export function errorText(err: unknown, fallback = "Something went wrong. Please
     return "Your link or session has expired. Request a new link, or sign in again.";
   }
   // "Couldn't load (HTTP 500)" keeps its sentence without the code.
-  const text = raw.trim().replace(/\s*\(HTTP [1-5]\d\d\)$/, "");
+  const text = raw.trim().replace(/\s*\((?:HTTP |status )?[1-5]\d\d\)(\.?)$/, "$1");
   // A sentence a person can read; an empty message, a bare status, or a code/stack/JSON blob is not one.
   if (!text || text.length > 240 || BARE_STATUS.test(text) || /^\{|^\[|\bat \S+:\d+|^[A-Z][A-Z0-9_]*$/.test(text)) return fallback;
   return text;

@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useEffect, useState } from "react";
 import { BarChart3, Clock, Loader2, TrendingUp, Users } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
@@ -36,14 +37,14 @@ export default function CareAnalyticsPage() {
           setLoadError(
             res.status === 403
               ? "You're not authorized to view analytics."
-              : `Could not load analytics (status ${res.status}).`
+              : "Could not load analytics."
           );
         }
       } catch (e) {
         if (!cancelled) {
           setLoadError(
             e instanceof Error
-              ? `Could not load analytics — ${e.message}`
+              ? `Could not load analytics — ${errorText(e, "please try again.")}`
               : "Could not load analytics (network error)."
           );
         }

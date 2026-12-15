@@ -426,7 +426,7 @@ export default function SalesCoachRoleplayPage() {
     });
     if (!res.ok) {
       const b = (await res.json().catch(() => null)) as { error?: string } | null;
-      throw new Error(b?.error ?? `Couldn't reach the coach (HTTP ${res.status})`);
+      throw new Error(b?.error ?? "Couldn't reach the coach");
     }
     return res.json();
   };

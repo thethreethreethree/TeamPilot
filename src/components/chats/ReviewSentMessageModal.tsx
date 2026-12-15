@@ -76,7 +76,7 @@ export function ReviewSentMessageModal({
           const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
           setState({
             kind: "error",
-            message: errBody?.error ?? `Coach unavailable (HTTP ${res.status})`,
+            message: errBody?.error ?? "Coach unavailable",
           });
           return;
         }
@@ -137,7 +137,7 @@ export function ReviewSentMessageModal({
         const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
         const errorTurn: Turn = {
           role: "coach",
-          content: errBody?.error ?? `Coach unavailable (HTTP ${res.status})`,
+          content: errBody?.error ?? "Coach unavailable",
         };
         setState((curr) =>
           curr.kind === "ready"

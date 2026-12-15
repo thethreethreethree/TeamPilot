@@ -112,7 +112,7 @@ function TeamChatListInner() {
     } catch (e) {
       setLoadError(
         e instanceof Error
-          ? `Could not load topics — ${e.message}`
+          ? `Could not load topics — ${errorText(e, "please try again.")}`
           : "Could not load topics (network error)."
       );
     } finally {

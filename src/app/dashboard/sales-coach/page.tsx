@@ -179,7 +179,7 @@ export default function SalesCoachHome() {
       });
       if (!res.ok) {
         const b = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(b?.error ?? `Couldn't start (HTTP ${res.status})`);
+        throw new Error(b?.error ?? "Couldn't start");
       }
       const { session } = await res.json();
       router.push(`/dashboard/sales-coach/${session.id}`);

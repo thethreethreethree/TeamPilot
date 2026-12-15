@@ -97,7 +97,7 @@ export function CoachPanelV5({
         const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
         setState({
           kind: "error",
-          message: errBody?.error ?? `Coach unavailable (HTTP ${res.status})`,
+          message: errBody?.error ?? "Coach unavailable",
         });
         return;
       }
@@ -247,7 +247,7 @@ export function CoachPanelV5({
         const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
         const errorTurn: Turn = {
           role: "coach",
-          content: errBody?.error ?? `Coach unavailable (HTTP ${res.status})`,
+          content: errBody?.error ?? "Coach unavailable",
         };
         // Refresh state freely — the user may have dismissed the panel
         // mid-call, in which case we silently no-op via the next check.

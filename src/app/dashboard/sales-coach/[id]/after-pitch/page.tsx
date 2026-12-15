@@ -495,7 +495,7 @@ export default function AfterPitchPage() {
       });
       if (!res.ok) {
         const b = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(b?.error ?? `Couldn't start the next door (HTTP ${res.status}).`);
+        throw new Error(b?.error ?? "Couldn't start the next door.");
       }
       const { session: next } = await res.json();
       router.push(`/dashboard/sales-coach/${next.id}`);

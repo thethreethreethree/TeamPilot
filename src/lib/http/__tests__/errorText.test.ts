@@ -13,6 +13,7 @@ describe("errorText", () => {
     expect(errorText(new Error("Couldn't load (HTTP 500)"), "x")).toBe("Couldn't load");
     expect(errorText(new Error("That stage still has deals in it."), "x")).toBe("That stage still has deals in it.");
     expect(errorText(new Error("Max 500"), "x")).toBe("Max 500");
+    expect(errorText(new Error("Could not load growth (status 503)."), "x")).toBe("Could not load growth.");
   });
   it("a code, JSON blob or stack reads as the fallback", () => {
     expect(errorText(new Error("PGRST116"), "x")).toBe("x");

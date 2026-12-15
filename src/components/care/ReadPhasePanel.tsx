@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { useToast } from "@/components/ui/toast";
@@ -89,14 +90,14 @@ export function ReadPhasePanel({
         setLoadError(
           res.status === 403
             ? "You're not authorized to read this conversation."
-            : `Could not load Read Phase context (status ${res.status}).`
+            : "Could not load Read Phase context."
         );
       }
     } catch (e) {
       if (showing.current !== conversationId) return;
       setLoadError(
         e instanceof Error
-          ? `Could not load Read Phase context — ${e.message}`
+          ? `Could not load Read Phase context — ${errorText(e, "please try again.")}`
           : "Could not load Read Phase context (network error)."
       );
     } finally {

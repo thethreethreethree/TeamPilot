@@ -235,7 +235,7 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
       });
       if (!res.ok) {
         const b = await res.json().catch(() => null);
-        throw new Error(b?.error ?? `Failed (${res.status}).`);
+        throw new Error(b?.error ?? "Failed.");
       }
       const d = await res.json();
       setDissect((d.dissect as DissectView) ?? null);

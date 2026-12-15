@@ -165,7 +165,7 @@ export default function FilesLibraryPage() {
     });
     if (!urlRes.ok) {
       const d = await urlRes.json().catch(() => null);
-      throw new Error(d?.error ?? `couldn't start (${urlRes.status})`);
+      throw new Error(d?.error ?? "couldn't start");
     }
     const { bucket, storagePath, token } = await urlRes.json();
     const { error: upErr } = await supabase.storage
@@ -191,7 +191,7 @@ export default function FilesLibraryPage() {
     });
     if (!metaRes.ok) {
       const d = await metaRes.json().catch(() => null);
-      throw new Error(d?.error ?? `save failed (${metaRes.status})`);
+      throw new Error(d?.error ?? "save failed");
     }
   };
 

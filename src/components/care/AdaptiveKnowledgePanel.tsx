@@ -47,7 +47,7 @@ export function AdaptiveKnowledgePanel() {
       const res = await fetch("/api/care/agent/acms/documents");
       if (!res.ok) {
         const b = await res.json().catch(() => null);
-        setError(b?.error ?? `Couldn't load (HTTP ${res.status}).`);
+        setError(b?.error ?? "Couldn't load.");
         return;
       }
       const d = await res.json();
@@ -135,7 +135,7 @@ export function AdaptiveKnowledgePanel() {
       });
       const b = await res.json().catch(() => null);
       if (!res.ok) {
-        setError(b?.error ?? `Upload failed (HTTP ${res.status}).`);
+        setError(b?.error ?? "Upload failed.");
         return;
       }
       setStaged(null);
@@ -160,7 +160,7 @@ export function AdaptiveKnowledgePanel() {
       });
       const b = await res.json().catch(() => null);
       if (!res.ok) {
-        setError(b?.error ?? `Couldn't turn off (HTTP ${res.status}).`);
+        setError(b?.error ?? "Couldn't turn off.");
         return;
       }
       setFlash("Knowledge turned off — your AI now uses only its base setup.");

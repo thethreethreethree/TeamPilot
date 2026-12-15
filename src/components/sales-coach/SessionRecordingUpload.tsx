@@ -118,7 +118,7 @@ export function SessionRecordingUpload({
       if (!signRes.ok) {
         const d = await signRes.json().catch(() => null);
         throw new Error(
-          d?.error ?? `Couldn't start the upload (HTTP ${signRes.status}).`
+          d?.error ?? "Couldn't start the upload."
         );
       }
       const { bucket, storagePath, token } = await signRes.json();

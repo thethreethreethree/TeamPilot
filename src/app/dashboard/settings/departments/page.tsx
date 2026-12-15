@@ -57,7 +57,7 @@ export default function DepartmentsSettingsPage() {
       body: JSON.stringify({ name: newName, description: newDescription }),
     });
     if (!res.ok) {
-      setError(res.j.error ?? (res.status ? `Create failed (${res.status})` : "Could not reach the server. Check your connection and try again."));
+      setError(res.j.error ?? (res.status ? "Create failed" : "Could not reach the server. Check your connection and try again."));
       setCreating(false);
       return;
     }
@@ -81,7 +81,7 @@ export default function DepartmentsSettingsPage() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        setError(data?.error ?? `Couldn't ${action} the department (${res.status}).`);
+        setError(data?.error ?? `Couldn't ${action} the department.`);
         return;
       }
     } catch {

@@ -255,7 +255,7 @@ export default function SalesCoachSessionsPage() {
         method: "POST",
       });
       if (!res.ok) {
-        setPatternsError(`Couldn't build your patterns (HTTP ${res.status}).`);
+        setPatternsError("Couldn't build your patterns.");
         return;
       }
       const d = await res.json();

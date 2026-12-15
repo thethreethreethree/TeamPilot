@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -120,7 +121,7 @@ export default function NotificationsPage() {
             setLoadError(
               res.status === 401
                 ? "Sign in to view notifications."
-                : `Could not load notifications (status ${res.status}).`
+                : "Could not load notifications."
             );
           }
           return;
@@ -137,7 +138,7 @@ export default function NotificationsPage() {
         if (!cancelled) {
           setLoadError(
             e instanceof Error
-              ? `Could not load notifications — ${e.message}`
+              ? `Could not load notifications — ${errorText(e, "please try again.")}`
               : "Could not load notifications (network error)."
           );
         }

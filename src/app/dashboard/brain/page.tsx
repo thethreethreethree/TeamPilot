@@ -105,7 +105,7 @@ export default function BrainPage() {
       }
       if (!res.ok) {
         setLearnMessage(
-          data.error ?? `Learning cycle failed (status ${res.status}).`
+          data.error ?? "Learning cycle failed."
         );
         return;
       }
@@ -114,7 +114,7 @@ export default function BrainPage() {
     } catch (err) {
       setLearnMessage(
         err instanceof Error
-          ? `Learning cycle failed — ${err.message}`
+          ? `Learning cycle failed — ${errorText(err, "please try again.")}`
           : "Learning cycle failed (network error)."
       );
     } finally {

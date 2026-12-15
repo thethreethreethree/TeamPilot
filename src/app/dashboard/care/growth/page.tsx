@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useEffect, useState } from "react";
 import {
   BookOpen,
@@ -95,7 +96,7 @@ export default function CareGrowthPage() {
           return;
         }
         if (!res.ok) {
-          setError(`Could not load growth (status ${res.status}).`);
+          setError("Could not load growth.");
           return;
         }
         const data = await res.json();
@@ -104,7 +105,7 @@ export default function CareGrowthPage() {
         if (!cancelled) {
           setError(
             e instanceof Error
-              ? `Could not load growth — ${e.message}`
+              ? `Could not load growth — ${errorText(e, "please try again.")}`
               : "Could not load growth (network error)."
           );
         }

@@ -35,7 +35,10 @@ describe("a screen never shows the browser's own words", () => {
       const rel = relative(process.cwd(), f);
       if (ALLOW.has(rel)) continue;
       readFileSync(f, "utf8").split("\n").forEach((l, i) => {
-        if (/(\w+) instanceof Error \? \1\.message/.test(l)) offenders.push(`${rel}:${i + 1}`);
+        // `err.message` as it came, or spliced into a sentence ("Could not load growth — ${e.message}").
+        if (/(\w+) instanceof Error \? \1\.message/.test(l) || /(— |: )\$\{(e|err|error)\.message\}/.test(l)) {
+          offenders.push(`${rel}:${i + 1}`);
+        }
       });
     }
     expect(offenders).toEqual([]);

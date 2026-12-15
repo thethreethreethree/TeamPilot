@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useEffect, useState } from "react";
 import { isAdminRole } from "@/lib/roles";
 import { Loader2, ShieldCheck, UserCheck } from "lucide-react";
@@ -92,7 +93,7 @@ export default function CareAgentsPage() {
         toast.error(
           data.error
             ? `Could not update agent — ${data.error}`
-            : `Could not update agent (status ${res.status}).`
+            : "Could not update agent."
         );
         return;
       }
@@ -101,7 +102,7 @@ export default function CareAgentsPage() {
     } catch (e) {
       toast.error(
         e instanceof Error
-          ? `Could not update agent — ${e.message}`
+          ? `Could not update agent — ${errorText(e, "please try again.")}`
           : "Could not update agent (network error)."
       );
     }

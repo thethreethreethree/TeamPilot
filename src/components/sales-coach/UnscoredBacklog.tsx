@@ -186,7 +186,7 @@ export function UnscoredBacklog({
             .then((b: { error?: string }) => b?.error)
             .catch(() => null);
           setNote(
-            `Scoring stopped: ${detail ?? `the request failed (HTTP ${res.status})`}. ` +
+            `Scoring stopped: ${detail ?? "the request failed"}. ` +
               `Nothing already scored is lost — press the button again to carry on.`
           );
           break;

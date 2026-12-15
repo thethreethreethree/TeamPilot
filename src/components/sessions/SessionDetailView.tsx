@@ -297,7 +297,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId: id }),
       });
-      if (!res.ok) throw new Error(`Review failed (HTTP ${res.status})`);
+      if (!res.ok) throw new Error("Review failed");
       setReview((await res.json()).review);
     } catch (e) {
       setError(errorText(e));
@@ -375,7 +375,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         method: "POST",
       });
       if (res.ok) setPrep((await res.json()).prep);
-      else setError(`Couldn't build the prep (HTTP ${res.status}).`);
+      else setError("Couldn't build the prep.");
     } catch {
       setError("Couldn't build the prep.");
     } finally {
@@ -440,7 +440,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         }),
       });
       if (res.ok) setSession((await res.json()).session);
-      else setError(`Couldn't record the outcome (HTTP ${res.status}).`);
+      else setError("Couldn't record the outcome.");
     } catch {
       setError("Couldn't record the outcome.");
     } finally {
@@ -504,7 +504,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         const b = (await res.json().catch(() => null)) as {
           error?: string;
         } | null;
-        setError(b?.error ?? `Couldn't generate the why (HTTP ${res.status}).`);
+        setError(b?.error ?? "Couldn't generate the why.");
       }
     } catch {
       setError("Couldn't generate the why.");

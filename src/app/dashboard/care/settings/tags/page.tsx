@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useEffect, useState } from "react";
 import { Loader2, Plus, Tag as TagIcon } from "lucide-react";
 import { SettingsTabs } from "@/components/care/SettingsTabs";
@@ -57,13 +58,13 @@ export default function CareTagsPage() {
         toast.error(
           data.error
             ? `Could not create tag — ${data.error}`
-            : `Could not create tag (status ${res.status}).`
+            : "Could not create tag."
         );
       }
     } catch (e) {
       toast.error(
         e instanceof Error
-          ? `Could not create tag — ${e.message}`
+          ? `Could not create tag — ${errorText(e, "please try again.")}`
           : "Could not create tag (network error)."
       );
     } finally {
