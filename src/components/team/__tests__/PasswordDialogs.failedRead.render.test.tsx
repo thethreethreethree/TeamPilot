@@ -41,6 +41,7 @@ describe("team passwords: a failed delete or copy says so", () => {
       init?.method === "DELETE" ? res(false, {}) : res(true, { passwords: [PW] })));
     render(<TeamPasswordsDialog open onClose={() => {}} />);
     fireEvent.click(await screen.findByTitle("Delete"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't delete that team password\. It's still active/);
     expect(await screen.findByText("Door team")).toBeTruthy();
   });
@@ -64,5 +65,19 @@ describe("Add agent: a blocked copy of the invitation link says so", () => {
     fireEvent.click(screen.getByRole("button", { name: /Add to team/ }));
     fireEvent.click(await screen.findByRole("button", { name: /^Copy$/ }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/blocked copying/);
+  });
+  it("the bin asks first; Keep it sends nothing (audit 2026-12-15)", async () => {
+    const PW = { id: "p1", title: "Door team", secret: "Zz9!synthetic-pass", created_at: "2026-12-01" };
+    const f = vi.fn((_u: string, init?: RequestInit) => (init?.method === "DELETE" ? res(true, { ok: true }) : res(true, { passwords: [PW] })));
+    vi.stubGlobal("fetch", f);
+    render(<TeamPasswordsDialog open onClose={() => {}} />);
+    fireEvent.click(await screen.findByTitle("Delete"));
+    expect(screen.getByText("Delete it?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(f.mock.calls.filter(([, i]) => i?.method === "DELETE")).toHaveLength(0);
+    expect(screen.getByText("Door team")).toBeTruthy();
+    fireEvent.click(screen.getByTitle("Delete"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(f.mock.calls.filter(([, i]) => i?.method === "DELETE")).toHaveLength(1);
   });
 });

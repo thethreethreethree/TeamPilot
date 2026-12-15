@@ -23,6 +23,9 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  // Deleting asks first, on the row itself (audit 2026-12-15): it was one click on a small bin next to Copy, and a
+  // deleted team password can't be brought back from here.
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
   const load = async () => {
     const res = await fetch("/api/team/passwords").catch(() => null);
@@ -63,6 +66,7 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
   // A failed delete puts the password back AND says so: reappearing silently read as a glitch, and an admin who looked
   // away believed it was gone (2026-12-15).
   const remove = async (id: string) => {
+    setConfirmDelete(null);
     setError(null);
     setList((l) => (l ?? []).filter((p) => p.id !== id));
     const res = await sendJson("/api/team/passwords", {
@@ -140,10 +144,24 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
                     {copied === p.id ? <Check className="w-3 h-3 text-emerald-400" aria-hidden /> : <Copy className="w-3 h-3" aria-hidden />}
                     {copied === p.id ? "Copied" : "Copy"}
                   </button>
-                  <button type="button" onClick={() => void remove(p.id)} title="Delete"
-                    className="text-muted hover:text-rose-400 border border-default hover:border-rose-400/40 rounded px-2 py-1 transition-colors">
-                    <Trash2 className="w-3 h-3" aria-hidden />
-                  </button>
+                  {confirmDelete === p.id ? (
+                    <>
+                      <span className="text-[10px] text-secondary">Delete it?</span>
+                      <button type="button" onClick={() => void remove(p.id)}
+                        className="text-[10px] font-semibold text-rose-400 border border-rose-400/40 rounded px-2 py-1">
+                        Delete
+                      </button>
+                      <button type="button" onClick={() => setConfirmDelete(null)}
+                        className="text-[10px] text-secondary hover:text-primary border border-default rounded px-2 py-1">
+                        Keep it
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" onClick={() => setConfirmDelete(p.id)} title="Delete" aria-label={`Delete ${p.title}`}
+                      className="text-muted hover:text-rose-400 border border-default hover:border-rose-400/40 rounded px-2 py-1 transition-colors">
+                      <Trash2 className="w-3 h-3" aria-hidden />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

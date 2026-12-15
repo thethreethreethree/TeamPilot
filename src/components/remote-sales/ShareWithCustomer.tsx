@@ -23,6 +23,8 @@ const toMs = (s: string) => {
 export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<{ enabled: boolean; offMessage: string | null; origin?: string; links: Link[] } | "hidden" | "failed" | null>(null);
   const [days, setDays] = useState(14);
+  // Revoking asks first (audit 2026-12-15): it stops the customer's link at once and can't be undone; API keys already ask.
+  const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [made, setMade] = useState<string | null>(null);
@@ -116,7 +118,15 @@ export function ShareWithCustomer({ sessionId }: { sessionId: string }) {
                 <span className="text-primary">{l.kind === "player" ? "Player" : l.clip ? `Clip ${mmss(l.clip.startMs)}–${mmss(l.clip.endMs)}` : "Whole call"}</span>
                 <span className="text-muted">{l.revokedAt ? "revoked" : expired ? "expired" : `until ${new Date(l.expiresAt).toLocaleDateString()}`}</span>
                 <span className="text-secondary">{/* rss-p10b review: a player counts each load of the page it sits in, not each play. */}{l.kind === "player" ? "loaded" : "opened"} {l.views} time{l.views === 1 ? "" : "s"}{l.kind === "player" ? " (page loads, not plays)" : ""}{l.lastViewedAt ? `, last ${new Date(l.lastViewedAt).toLocaleString()}` : ""}</span>
-                {!l.revokedAt && !expired && <button type="button" disabled={busy} onClick={() => void post({ revoke: l.id })} className="ml-auto text-muted hover:text-primary disabled:opacity-50">Revoke</button>}
+                {!l.revokedAt && !expired && (confirmRevoke === l.id ? (
+                  <span className="ml-auto inline-flex items-center gap-2">
+                    <span className="text-secondary">The customer loses access now.</span>
+                    <button type="button" disabled={busy} onClick={() => { setConfirmRevoke(null); void post({ revoke: l.id }); }} className="font-semibold text-primary hover:underline disabled:opacity-50">Revoke</button>
+                    <button type="button" onClick={() => setConfirmRevoke(null)} className="text-muted hover:text-primary">Keep it</button>
+                  </span>
+                ) : (
+                  <button type="button" disabled={busy} onClick={() => setConfirmRevoke(l.id)} className="ml-auto text-muted hover:text-primary disabled:opacity-50">Revoke…</button>
+                ))}
               </li>
             );
           })}
