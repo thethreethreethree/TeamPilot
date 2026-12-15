@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
@@ -95,7 +96,9 @@ export async function DELETE(req: NextRequest) {
 
   const url = new URL(req.url);
   const invitationId = url.searchParams.get("invitationId");
+  if (invitationId && !isUuid(invitationId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const memberId = url.searchParams.get("memberId");
+  if (memberId && !isUuid(memberId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   if (invitationId) {
     const reason =

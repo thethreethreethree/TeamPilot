@@ -1,4 +1,5 @@
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
+import { isUuid } from "@/lib/api/isUuid";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -64,6 +65,7 @@ export async function GET(req: NextRequest) {
   }
 
   const requestedAgentId = new URL(req.url).searchParams.get("agentId");
+  if (requestedAgentId && !isUuid(requestedAgentId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   let targetAgentId = auth.user.id;
   if (requestedAgentId && requestedAgentId !== auth.user.id) {
     const caller = {

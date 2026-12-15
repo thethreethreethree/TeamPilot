@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -35,6 +36,7 @@ export async function GET(req: NextRequest) {
   }
 
   const explicitRep = req.nextUrl.searchParams.get("repId");
+  if (explicitRep && !isUuid(explicitRep)) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   /**
    * TEAM OR ONE REP, and the database decides which is allowed.

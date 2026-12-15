@@ -27,8 +27,8 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { GET, POST } from "../route";
 
 const ME = "u-rep";
-const prospect = (over: Record<string, unknown> = {}) => ({ data: { id: "p1", rep_id: ME, status: "open", stage_label: "Demo", next_call_date: "2099-01-05", ...over }, error: null });
-const get = () => ({ nextUrl: new URL("http://x/api?prospectId=p1") }) as never;
+const prospect = (over: Record<string, unknown> = {}) => ({ data: { id: "ec6ef230-f182-4039-8e79-4566b9c58adc", rep_id: ME, status: "open", stage_label: "Demo", next_call_date: "2099-01-05", ...over }, error: null });
+const get = () => ({ nextUrl: new URL("http://x/api?prospectId=ec6ef230-f182-4039-8e79-4566b9c58adc") }) as never;
 const post = (body: unknown) => new Request("http://x/api", { method: "POST", body: JSON.stringify(body) }) as never;
 
 beforeEach(() => {
@@ -67,7 +67,7 @@ describe("GET stage-practice", () => {
       error: null,
     };
     st.caller.training_scenario_elements_current = { data: [{ scenario_id: "s2", element_id: "close.ask" }], error: null };
-    st.caller.pitch_scores_by_channel = { data: [{ id: "p1" }, { id: "p2" }, { id: "p3" }], error: null };
+    st.caller.pitch_scores_by_channel = { data: [{ id: "ec6ef230-f182-4039-8e79-4566b9c58adc" }, { id: "p2" }, { id: "p3" }], error: null };
     st.caller.pitch_score_elements = { data: [{ element_id: "close.ask", grade: "missed" }, { element_id: "close.ask", grade: "missed" }, { element_id: "close.ask", grade: "hit" }], error: null };
     const j = await (await GET(get())).json();
     expect(j.scenarios.map((s: { id: string }) => s.id)).toEqual(["s2", "s1"]);
@@ -88,22 +88,22 @@ describe("GET stage-practice", () => {
 
 describe("POST stage-practice", () => {
   it("starts the rep's own practice, self-assigned, due on the next call", async () => {
-    const r = await POST(post({ prospectId: "p1", scenarioId: "s1" }));
+    const r = await POST(post({ prospectId: "ec6ef230-f182-4039-8e79-4566b9c58adc", scenarioId: "s1" }));
     expect(await r.json()).toEqual({ assignmentId: "new-a", started: true });
     expect(st.inserted[0]).toMatchObject({ company_id: "co1", scenario_id: "s1", rep_id: ME, assigned_by: ME, due_at: "2099-01-05T23:59:00.000Z" });
   });
   it("refuses someone else's prospect", async () => {
     st.caller.remote_prospects_current = prospect({ rep_id: "someone-else" });
-    expect((await POST(post({ prospectId: "p1", scenarioId: "s1" }))).status).toBe(403);
+    expect((await POST(post({ prospectId: "ec6ef230-f182-4039-8e79-4566b9c58adc", scenarioId: "s1" }))).status).toBe(403);
     expect(st.inserted).toEqual([]);
   });
   it("refuses a scenario not tagged with the prospect's stage", async () => {
-    expect((await POST(post({ prospectId: "p1", scenarioId: "s9" }))).status).toBe(409);
+    expect((await POST(post({ prospectId: "ec6ef230-f182-4039-8e79-4566b9c58adc", scenarioId: "s9" }))).status).toBe(409);
     expect(st.inserted).toEqual([]);
   });
   it("starting it twice returns the same practice", async () => {
     st.insert = { data: null, error: { code: "23505", message: "dup" } };
-    expect(await (await POST(post({ prospectId: "p1", scenarioId: "s1" }))).json()).toEqual({ assignmentId: "old-a", started: false });
+    expect(await (await POST(post({ prospectId: "ec6ef230-f182-4039-8e79-4566b9c58adc", scenarioId: "s1" }))).json()).toEqual({ assignmentId: "old-a", started: false });
   });
   // 0447: a scenario tagged under a stage's old name still matches a deal at the renamed stage.
   it("matches tags by their stage's name today, not the name they were set under", async () => {

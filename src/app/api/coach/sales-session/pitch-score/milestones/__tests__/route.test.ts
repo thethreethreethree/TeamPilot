@@ -113,8 +113,8 @@ describe("whose milestones these are", () => {
   it("honours an explicit repId, leaving RLS to decide whether it is allowed", async () => {
     // 0252 grants select to the rep themself or a Sales Coach manager. A rep asking for someone
     // else gets no rows rather than an error, which is the policy doing its job.
-    await GET(req("repId=someone-else"));
-    expect(args().repId).toBe("someone-else");
+    await GET(req("repId=2bb75db2-8b66-44f8-8fa4-be70f6dc6bfc"));
+    expect(args().repId).toBe("2bb75db2-8b66-44f8-8fa4-be70f6dc6bfc");
   });
 
   it("never reads unscoped by rep", async () => {

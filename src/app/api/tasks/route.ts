@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { allowedTaskTransitions } from "@/lib/tasks/statusLabels";
@@ -289,6 +290,7 @@ export async function DELETE(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const id = searchParams.get("id");
+  if (id && !isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
 
   const { error } = await ctx.supabase

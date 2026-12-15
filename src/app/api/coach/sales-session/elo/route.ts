@@ -1,4 +1,5 @@
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
+import { isUuid } from "@/lib/api/isUuid";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -57,6 +58,7 @@ export async function GET(req: NextRequest) {
   };
 
   const agentId = req.nextUrl.searchParams.get("agentId") || auth.user.id;
+  { const q = req.nextUrl.searchParams.get("agentId"); if (q && !isUuid(q)) return NextResponse.json({ error: "Not found." }, { status: 404 }); }
   const isSelf = agentId === auth.user.id;
 
   if (!isSelf && !isSalesCoachManager(caller)) {

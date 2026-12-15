@@ -1,4 +1,5 @@
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
+import { isUuid } from "@/lib/api/isUuid";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
@@ -69,6 +70,7 @@ export async function GET(req: NextRequest) {
 
   // Resolve WHOSE skills to read. Default: the caller's own (self-mirror, unchanged — A10).
   const requestedAgentId = new URL(req.url).searchParams.get("agentId");
+  if (requestedAgentId && !isUuid(requestedAgentId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   let targetAgentId = auth.user.id;
   if (requestedAgentId && requestedAgentId !== auth.user.id) {
     // Manager reading a named rep — crosses the former self-only §A18 gate, done under the framework

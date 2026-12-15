@@ -59,31 +59,31 @@ describe("GET /skills — ?agentId manager-access gate (A18)", () => {
   });
 
   it("403 when a NON-manager requests another rep's skills", async () => {
-    setup("rep1", { rep1: MEMBER, rep2: MEMBER });
-    const res = await GET(req("rep2"));
+    setup("rep1", { rep1: MEMBER, "8da82598-4163-4afa-82a2-72427730e0fd": MEMBER });
+    const res = await GET(req("8da82598-4163-4afa-82a2-72427730e0fd"));
     expect(res.status).toBe(403);
     expect(recentMock).not.toHaveBeenCalled(); // refused before reading any data
   });
 
   it("404 when a manager names a cross-company / unknown rep (RLS returns null target)", async () => {
-    setup("boss", { boss: MANAGER /* rep99 absent → target null (cross-company) */ });
-    const res = await GET(req("rep99"));
+    setup("boss", { boss: MANAGER /* 80439c32-d124-4a16-89f6-b927b27cf2ef absent → target null (cross-company) */ });
+    const res = await GET(req("80439c32-d124-4a16-89f6-b927b27cf2ef"));
     expect(res.status).toBe(404);
     expect(recentMock).not.toHaveBeenCalled(); // never reads another tenant's sessions
   });
 
   it("200 when an authorized manager reads a same-company rep — reads exactly that rep", async () => {
-    setup("boss", { boss: MANAGER, rep2: { company_id: "co1" } });
-    const res = await GET(req("rep2"));
+    setup("boss", { boss: MANAGER, "8da82598-4163-4afa-82a2-72427730e0fd": { company_id: "co1" } });
+    const res = await GET(req("8da82598-4163-4afa-82a2-72427730e0fd"));
     expect(res.status).toBe(200);
-    expect(recentMock).toHaveBeenCalledWith("rep2", expect.any(Number)); // the REQUESTED rep, not the caller
+    expect(recentMock).toHaveBeenCalledWith("8da82598-4163-4afa-82a2-72427730e0fd", expect.any(Number)); // the REQUESTED rep, not the caller
   });
   it("404 when the rep is outside the manager's reporting tree (0273)", async () => {
-    setup("boss", { boss: MANAGER, rep2: { company_id: "co1" } });
+    setup("boss", { boss: MANAGER, "8da82598-4163-4afa-82a2-72427730e0fd": { company_id: "co1" } });
     tree.allowed = false;
-    const res = await GET(req("rep2"));
+    const res = await GET(req("8da82598-4163-4afa-82a2-72427730e0fd"));
     tree.allowed = true;
     expect(res.status).toBe(404);
-    expect(recentMock).not.toHaveBeenCalledWith("rep2", expect.any(Number));
+    expect(recentMock).not.toHaveBeenCalledWith("8da82598-4163-4afa-82a2-72427730e0fd", expect.any(Number));
   });
 });

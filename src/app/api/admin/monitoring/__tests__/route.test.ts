@@ -13,7 +13,7 @@ import { NextResponse } from "next/server";
 vi.mock("@/lib/crm/vendorAuth", () => ({ requireVendorAdmin: vi.fn() }));
 vi.mock("@/lib/monitoring/vendorMonitoring", () => ({
   listMonitorableCompanies: vi.fn(async () => [
-    { id: "co1", name: "Caliber", addedAt: "2026-08-16T00:00:00Z" },
+    { id: "0383817f-f49c-42e3-81d5-2f1e9e12fbbc", name: "Caliber", addedAt: "2026-08-16T00:00:00Z" },
   ]),
   isCompanyMonitorable: vi.fn(),
   listCompanySessions: vi.fn(async () => [{ id: "8ddf8780-39b7-4767-84a5-bcf4f0c4f65e", agentName: "Rep One" }]),
@@ -72,7 +72,7 @@ describe("GET /admin/monitoring/companies", () => {
 describe("GET /admin/monitoring/sessions", () => {
   it("403 for a non-vendor caller", async () => {
     asIntruder();
-    expect((await getSessions(sessionsReq("co1"))).status).toBe(403);
+    expect((await getSessions(sessionsReq("0383817f-f49c-42e3-81d5-2f1e9e12fbbc"))).status).toBe(403);
   });
 
   it("400 when companyId is missing", async () => {
@@ -83,7 +83,7 @@ describe("GET /admin/monitoring/sessions", () => {
   it("404 for a company NOT on the allowlist (no probing non-scoped tenants)", async () => {
     asVendor();
     (isCompanyMonitorable as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(false);
-    const res = await getSessions(sessionsReq("not-scoped"));
+    const res = await getSessions(sessionsReq("d1ae4b3b-44a8-435d-8486-bdb38281e9f6"));
     expect(res.status).toBe(404);
     expect(logMonitoringAccess).not.toHaveBeenCalled();
   });
@@ -91,11 +91,11 @@ describe("GET /admin/monitoring/sessions", () => {
   it("200 + audit for a monitorable company", async () => {
     asVendor();
     (isCompanyMonitorable as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(true);
-    const res = await getSessions(sessionsReq("co1"));
+    const res = await getSessions(sessionsReq("0383817f-f49c-42e3-81d5-2f1e9e12fbbc"));
     expect(res.status).toBe(200);
     expect(logMonitoringAccess).toHaveBeenCalledWith({
       actor: "founder-john",
-      companyId: "co1",
+      companyId: "0383817f-f49c-42e3-81d5-2f1e9e12fbbc",
       resource: "sessions_list",
     });
   });
@@ -118,7 +118,7 @@ describe("GET /admin/monitoring/session/[id]", () => {
   it("200 + audit (actor/company/session) for a monitorable session", async () => {
     asVendor();
     (getMonitoredSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
-      company_id: "co1",
+      company_id: "0383817f-f49c-42e3-81d5-2f1e9e12fbbc",
       session: { id: "8ddf8780-39b7-4767-84a5-bcf4f0c4f65e", agentName: "Rep One" },
       segments: [{ speaker: "agent", text: "hi", seq: 0 }],
     });
@@ -126,7 +126,7 @@ describe("GET /admin/monitoring/session/[id]", () => {
     expect(res.status).toBe(200);
     expect(logMonitoringAccess).toHaveBeenCalledWith({
       actor: "founder-john",
-      companyId: "co1",
+      companyId: "0383817f-f49c-42e3-81d5-2f1e9e12fbbc",
       sessionId: "8ddf8780-39b7-4767-84a5-bcf4f0c4f65e",
       resource: "session_detail",
     });
@@ -135,7 +135,7 @@ describe("GET /admin/monitoring/session/[id]", () => {
   it("503 (fail loud) when the audit write does not land — transcript NOT served", async () => {
     asVendor();
     (getMonitoredSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
-      company_id: "co1",
+      company_id: "0383817f-f49c-42e3-81d5-2f1e9e12fbbc",
       session: { id: "8ddf8780-39b7-4767-84a5-bcf4f0c4f65e", agentName: "Rep One" },
       segments: [{ speaker: "agent", text: "hi", seq: 0 }],
     });

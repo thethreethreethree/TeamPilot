@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -105,6 +106,7 @@ export async function DELETE(req: NextRequest) {
   const mgr = await requireSalesCoachManager(req);
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   const id = new URL(req.url).searchParams.get("id") ?? "";
+  { const q = new URL(req.url).searchParams.get("id"); if (q && !isUuid(q)) return NextResponse.json({ error: "Not found." }, { status: 404 }); }
   if (!id) return NextResponse.json({ error: "Which group?" }, { status: 400 });
   const admin = createAdminClient();
   const { data: g, error: gErr } = await admin.from("market_topic_groups").select("id").eq("company_id", mgr.companyId).eq("id", id).maybeSingle();

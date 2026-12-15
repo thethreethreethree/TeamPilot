@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { requireVendorAdmin } from "@/lib/crm/vendorAuth";
 import {
   isCompanyMonitorable,
@@ -19,6 +20,7 @@ export async function GET(req: NextRequest) {
   if (gate instanceof NextResponse) return gate;
 
   const companyId = req.nextUrl.searchParams.get("companyId");
+  if (companyId && !isUuid(companyId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   if (!companyId) {
     return NextResponse.json({ error: "Missing companyId." }, { status: 400 });
   }

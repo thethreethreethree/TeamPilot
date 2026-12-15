@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -57,6 +58,7 @@ export async function GET(req: NextRequest) {
   const raw = req.nextUrl.searchParams.get("period") ?? "week";
   const period = (PERIODS as readonly string[]).includes(raw) ? (raw as Period) : "week";
   const repId = req.nextUrl.searchParams.get("repId") ?? undefined;
+  { const q = req.nextUrl.searchParams.get("repId"); if (q && !isUuid(q)) return NextResponse.json({ error: "Not found." }, { status: 404 }); }
   // ?module=remote_sales → phone and video calls (the Remote Sales Profile, 2026-12-13 revision); default in-person.
   const callModule = req.nextUrl.searchParams.get("module") === "remote_sales" ? ("remote_sales" as const) : undefined;
 

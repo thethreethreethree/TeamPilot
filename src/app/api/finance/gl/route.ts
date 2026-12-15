@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { isMissingRelationError } from "@/lib/coach/v5/migrationGuard";
@@ -11,6 +12,7 @@ import { isMissingRelationError } from "@/lib/coach/v5/migrationGuard";
 export async function GET(req: NextRequest) {
   if (!supabaseEnabled) return NextResponse.json({ lines: [] });
   const accountId = new URL(req.url).searchParams.get("accountId");
+  if (accountId && !isUuid(accountId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   if (!accountId) return NextResponse.json({ error: "accountId required." }, { status: 400 });
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();

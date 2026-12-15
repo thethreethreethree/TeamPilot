@@ -34,4 +34,15 @@ describe("an id in the path is checked before it reaches the database", () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it("every route that reads an id from the query string checks it", () => {
+    const offenders: string[] = [];
+    for (const f of routes(join(process.cwd(), "src/app/api"))) {
+      const rel = relative(process.cwd(), f);
+      const src = readFileSync(f, "utf8");
+      if (!/searchParams\.get\("(\w*Id|id)"\)/.test(src)) continue;
+      if (!/isUuid\(|UUID|\[0-9a-f-\]\{36\}|z\.string\(\)\.uuid/.test(src)) offenders.push(rel);
+    }
+    expect(offenders).toEqual([]);
+  });
 });

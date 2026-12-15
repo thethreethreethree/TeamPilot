@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
@@ -39,6 +40,7 @@ export async function GET(req: NextRequest) {
   // derive milestones from the whole company's pitches and present them as one person's — a
   // "First pitch" date belonging to whoever joined earliest.
   const repId = req.nextUrl.searchParams.get("repId") ?? ctx.userId;
+  { const q = req.nextUrl.searchParams.get("repId"); if (q && !isUuid(q)) return NextResponse.json({ error: "Not found." }, { status: 404 }); }
 
   const read = await readPitchPeriod({ repId, oldestFirst: true, limit: 900 }, supabase);
 

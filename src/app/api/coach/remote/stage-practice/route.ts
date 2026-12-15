@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { REMOTE_RUBRIC } from "@/lib/coach/pitchScore/rubricRegistry";
 import { missRates, rankByNeeds, RECENT_SCORED, type Need } from "@/lib/coach/remote/repNeeds";
@@ -75,6 +76,7 @@ export async function GET(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const prospectId = req.nextUrl.searchParams.get("prospectId") ?? "";
+  { const q = req.nextUrl.searchParams.get("prospectId"); if (q && !isUuid(q)) return NextResponse.json({ error: "Not found." }, { status: 404 }); }
   if (!prospectId) return NextResponse.json({ error: "Which prospect?" }, { status: 400 });
   const m = await matching(req, ctx, prospectId);
   if ("error" in m) return NextResponse.json({ error: ERR[m.error!] }, { status: m.error });

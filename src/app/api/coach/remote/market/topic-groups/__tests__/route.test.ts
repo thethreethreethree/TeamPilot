@@ -36,7 +36,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         const r = { data: { id: "new", created_at: "2026-11-23T00:00:00Z" }, error: null };
         return { select: () => ({ maybeSingle: async () => r }), then: (res: (v: unknown) => unknown) => res({ error: null }) };
       };
-      b.maybeSingle = async () => ({ data: st.found ? { id: "g1" } : null, error: null });
+      b.maybeSingle = async () => ({ data: st.found ? { id: "0120a4f9-196a-4f9e-89f5-23f31f914da7" } : null, error: null });
       return b;
     },
   }),
@@ -59,10 +59,10 @@ describe("topic-groups", () => {
     expect(j).toEqual({ canManage: false, groups: [] });
   });
   it("GET ?candidates=1 lists the topics a group may take — the same rule the save check applies", async () => {
-    st.groups = [{ id: "g1", name: "TV", members: ["hbo", "pricing"], source: "manager", createdAt: "" }];
+    st.groups = [{ id: "0120a4f9-196a-4f9e-89f5-23f31f914da7", name: "TV", members: ["hbo", "pricing"], source: "manager", createdAt: "" }];
     const plain = await (await GET(new Request("http://x/api?candidates=1") as never)).json();
-    expect(plain.candidates).toEqual([{ name: "monthly price", calls: 2 }]); // pricing is in g1; one-offs never
-    const editing = await (await GET(new Request("http://x/api?candidates=1&editing=g1") as never)).json();
+    expect(plain.candidates).toEqual([{ name: "monthly price", calls: 2 }]); // pricing is in 0120a4f9-196a-4f9e-89f5-23f31f914da7; one-offs never
+    const editing = await (await GET(new Request("http://x/api?candidates=1&editing=0120a4f9-196a-4f9e-89f5-23f31f914da7") as never)).json();
     expect(editing.candidates.map((c: { name: string }) => c.name)).toEqual(["monthly price", "pricing"]);
   });
   it("GET ?candidates=1 gives no list to someone who can't manage", async () => {
@@ -81,21 +81,21 @@ describe("topic-groups", () => {
   });
   it("refuses a one-off label (could be one customer's words) and a topic already in another group", async () => {
     expect((await POST(post({ name: "X", members: ["pricing", "one-off thing"] }))).status).toBe(400);
-    st.groups = [{ id: "g1", name: "Price", members: ["pricing", "hbo"], source: "manager", createdAt: "" }];
+    st.groups = [{ id: "0120a4f9-196a-4f9e-89f5-23f31f914da7", name: "Price", members: ["pricing", "hbo"], source: "manager", createdAt: "" }];
     expect((await POST(post({ name: "X", members: ["pricing", "monthly price"] }))).status).toBe(400);
     expect(st.inserts).toEqual([]);
   });
   it("replace: the old group's members are allowed again and it is retired", async () => {
-    st.groups = [{ id: "g1", name: "Price", members: ["pricing", "hbo"], source: "manager", createdAt: "" }];
-    const r = await POST(post({ name: "Price", members: ["pricing", "monthly price"], replaces: "g1" }));
+    st.groups = [{ id: "0120a4f9-196a-4f9e-89f5-23f31f914da7", name: "Price", members: ["pricing", "hbo"], source: "manager", createdAt: "" }];
+    const r = await POST(post({ name: "Price", members: ["pricing", "monthly price"], replaces: "0120a4f9-196a-4f9e-89f5-23f31f914da7" }));
     expect(r.status).toBe(200);
     expect(st.inserts.map(([t]) => t)).toEqual(["market_topic_groups", "market_topic_group_retirements"]);
-    expect(st.inserts[1]![1]).toEqual({ group_id: "g1", company_id: "co1", retired_by: "m1" });
+    expect(st.inserts[1]![1]).toEqual({ group_id: "0120a4f9-196a-4f9e-89f5-23f31f914da7", company_id: "co1", retired_by: "m1" });
   });
   it("DELETE retires a group of the company; an unknown one is 404", async () => {
-    expect((await DELETE(new Request("http://x/api?id=g1", { method: "DELETE" }) as never)).status).toBe(200);
-    expect(st.inserts).toEqual([["market_topic_group_retirements", { group_id: "g1", company_id: "co1", retired_by: "m1" }]]);
+    expect((await DELETE(new Request("http://x/api?id=0120a4f9-196a-4f9e-89f5-23f31f914da7", { method: "DELETE" }) as never)).status).toBe(200);
+    expect(st.inserts).toEqual([["market_topic_group_retirements", { group_id: "0120a4f9-196a-4f9e-89f5-23f31f914da7", company_id: "co1", retired_by: "m1" }]]);
     st.found = false;
-    expect((await DELETE(new Request("http://x/api?id=zz", { method: "DELETE" }) as never)).status).toBe(404);
+    expect((await DELETE(new Request("http://x/api?id=25ed1bcb-423b-4b72-80f4-85fc5ff71c8e", { method: "DELETE" }) as never)).status).toBe(404);
   });
 });

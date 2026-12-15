@@ -56,8 +56,8 @@ describe("GET /elo — access + exposure", () => {
   });
 
   it("a rep reading their OWN rating gets it, WITH full history (own data)", async () => {
-    setCaller("rep1", REP);
-    const res = await GET(req("rep1")); // agentId === self
+    setCaller("5a53b980-100f-41a2-8d18-352ae67af15b", REP);
+    const res = await GET(req("5a53b980-100f-41a2-8d18-352ae67af15b")); // agentId === self
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.elo.rating).toBe(1240);
@@ -65,15 +65,15 @@ describe("GET /elo — access + exposure", () => {
   });
 
   it("a rep reading a PEER's rating is refused (403)", async () => {
-    setCaller("rep1", REP);
-    expect((await GET(req("rep2"))).status).toBe(403); // not self, not a manager
+    setCaller("5a53b980-100f-41a2-8d18-352ae67af15b", REP);
+    expect((await GET(req("8da82598-4163-4afa-82a2-72427730e0fd"))).status).toBe(403); // not self, not a manager
     expect(createAdminClient).not.toHaveBeenCalled(); // never even looks the peer up
   });
 
   it("a manager reads a SAME-company rep — rating only, history STRIPPED (privacy)", async () => {
     setCaller("boss", MANAGER);
     setTarget("co1"); // target rep is in the manager's company
-    const res = await GET(req("rep2"));
+    const res = await GET(req("8da82598-4163-4afa-82a2-72427730e0fd"));
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.elo.rating).toBe(1240);
@@ -84,13 +84,13 @@ describe("GET /elo — access + exposure", () => {
   it("a manager reading a DIFFERENT-company rep is 404 (tenant boundary)", async () => {
     setCaller("boss", MANAGER);
     setTarget("coOTHER");
-    expect((await GET(req("repX"))).status).toBe(404);
+    expect((await GET(req("5c4b03c3-c5b4-4f84-88f7-024204a3eaf9"))).status).toBe(404);
   });
   it("404 when the rep is outside the manager's reporting tree (0273)", async () => {
     setCaller("boss", MANAGER);
     setTarget("co1");
     tree.allowed = false;
-    const res = await GET(req("rep2"));
+    const res = await GET(req("8da82598-4163-4afa-82a2-72427730e0fd"));
     tree.allowed = true;
     expect(res.status).toBe(404);
   });

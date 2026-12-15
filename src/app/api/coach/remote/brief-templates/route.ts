@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
@@ -40,6 +41,7 @@ export async function GET(req: NextRequest) {
   const canManage = (await requireSalesCoachManager(req)) !== null;
   const live = ((data ?? []) as Array<{ id: string; name: string; sections: Section[]; created_at: string }>).map((t) => ({ id: t.id, name: t.name, sections: t.sections, createdAt: t.created_at, retired: false }));
   const sessionId = new URL(req.url).searchParams.get("sessionId") ?? "";
+  { const q = new URL(req.url).searchParams.get("sessionId"); if (q && !isUuid(q)) return NextResponse.json({ error: "Not found." }, { status: 404 }); }
   let past: typeof live = [];
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) {
     // Which templates answered this call — only rows the caller may read (the call's own access rule).

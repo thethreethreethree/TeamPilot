@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
@@ -30,6 +31,7 @@ export async function GET(req: NextRequest) {
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
 
   const periodId = req.nextUrl.searchParams.get("periodId");
+  if (periodId && !isUuid(periodId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   // PAGED (audit 2026-08-19): with no periodId this sums EVERY period's rows in JS; fin_cash_flow_summary is
   // per (period_id, section), so a tenant with years of monthly books crosses the 1000-row PostgREST cap and the

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { getTodaysMetrics } from "@/lib/data/doorlog";
@@ -23,6 +24,7 @@ export async function GET(req: NextRequest) {
   const period = isMetricsPeriod(periodParam) ? periodParam : "day";
   // Default to the caller (a rep sees their OWN); a manager may pass a team member's id, still RLS-authorized.
   const repId = req.nextUrl.searchParams.get("repId") ?? auth.user.id;
+  { const q = req.nextUrl.searchParams.get("repId"); if (q && !isUuid(q)) return NextResponse.json({ error: "Not found." }, { status: 404 }); }
 
   // Custom date range (partner meeting 9/2 — John: filter the KPI trio by a custom range). from/to are inclusive
   // local dates (YYYY-MM-DD). Validated strictly (format + from<=to) so a malformed value falls back to the preset

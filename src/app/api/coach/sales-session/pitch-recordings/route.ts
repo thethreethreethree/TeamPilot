@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -37,6 +38,7 @@ export async function GET(req: NextRequest) {
 
   const supabase = callerScopedDb(req) ?? (await createClient());
   const pitchId = req.nextUrl.searchParams.get("pitchId");
+  if (pitchId && !isUuid(pitchId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   if (pitchId) {
     let detail: Awaited<ReturnType<typeof readPitchRecordingDetail>>;
@@ -80,6 +82,7 @@ export async function GET(req: NextRequest) {
   }
 
   const repId = req.nextUrl.searchParams.get("repId") ?? ctx.userId;
+  { const q = req.nextUrl.searchParams.get("repId"); if (q && !isUuid(q)) return NextResponse.json({ error: "Not found." }, { status: 404 }); }
   const list = await readPitchRecordings({ repId }, supabase);
   if (list === null) {
     // Never an empty list standing in for a failed read. "No recordings yet" and "we could not

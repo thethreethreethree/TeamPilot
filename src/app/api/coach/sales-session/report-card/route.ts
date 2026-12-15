@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { averageFieldStats, readFieldStats, type FieldStats } from "@/lib/coach/doorlog/pitchLines";
@@ -21,6 +22,7 @@ export async function GET(req: NextRequest) {
   // get an arbitrary team member's summary under rep+manager RLS). A manager may pass ?repId=<team member>;
   // RLS still authorizes (a non-manager passing someone else's id gets 0 rows).
   const repId = req.nextUrl.searchParams.get("repId") ?? auth.user.id;
+  { const q = req.nextUrl.searchParams.get("repId"); if (q && !isUuid(q)) return NextResponse.json({ error: "Not found." }, { status: 404 }); }
 
   // NOTE: the macro pattern summary moved to Today's Metrics (founder spec 2026-08-19). Pitch Performance is now
   // just the recordings list, so this route no longer reads rep_pattern_summaries — one fewer DB read per view.

@@ -80,38 +80,38 @@ describe("GET /recordings — ?agentId manager-access gate (A18, call audio)", (
   });
 
   it("403 when a NON-manager requests another rep's recordings — no data read", async () => {
-    setCaller("rep1", { rep1: MEMBER, rep2: MEMBER });
-    expect((await GET(req("rep2"))).status).toBe(403);
+    setCaller("rep1", { rep1: MEMBER, "8da82598-4163-4afa-82a2-72427730e0fd": MEMBER });
+    expect((await GET(req("8da82598-4163-4afa-82a2-72427730e0fd"))).status).toBe(403);
     expect(createAdminClient).not.toHaveBeenCalled();
   });
 
   it("404 when a manager names a cross-company / unknown rep", async () => {
-    setCaller("boss", { boss: MANAGER /* rep99 absent → null target */ });
-    expect((await GET(req("rep99"))).status).toBe(404);
+    setCaller("boss", { boss: MANAGER /* 80439c32-d124-4a16-89f6-b927b27cf2ef absent → null target */ });
+    expect((await GET(req("80439c32-d124-4a16-89f6-b927b27cf2ef"))).status).toBe(404);
     expect(createAdminClient).not.toHaveBeenCalled();
   });
 
   it("200 when an authorized manager reads a same-company rep — scoped to THAT rep + company", async () => {
-    setCaller("boss", { boss: MANAGER, rep2: { company_id: "co1" } });
-    expect((await GET(req("rep2"))).status).toBe(200);
-    expect(eqCalls).toContainEqual({ col: "agent_id", val: "rep2" }); // the requested rep, not the caller
+    setCaller("boss", { boss: MANAGER, "8da82598-4163-4afa-82a2-72427730e0fd": { company_id: "co1" } });
+    expect((await GET(req("8da82598-4163-4afa-82a2-72427730e0fd"))).status).toBe(200);
+    expect(eqCalls).toContainEqual({ col: "agent_id", val: "8da82598-4163-4afa-82a2-72427730e0fd" }); // the requested rep, not the caller
     expect(eqCalls).toContainEqual({ col: "company_id", val: "co1" }); // tenant-scoped
   });
   it("404 when the rep is outside the manager's reporting tree — same company isn't enough (0273)", async () => {
-    setCaller("boss", { boss: MANAGER, rep2: { company_id: "co1" } });
+    setCaller("boss", { boss: MANAGER, "8da82598-4163-4afa-82a2-72427730e0fd": { company_id: "co1" } });
     tree.allowed = false;
-    const res = await GET(req("rep2"));
+    const res = await GET(req("8da82598-4163-4afa-82a2-72427730e0fd"));
     tree.allowed = true;
     expect(res.status).toBe(404);
-    expect(eqCalls).not.toContainEqual({ col: "agent_id", val: "rep2" }); // nothing read for that rep
+    expect(eqCalls).not.toContainEqual({ col: "agent_id", val: "8da82598-4163-4afa-82a2-72427730e0fd" }); // nothing read for that rep
   });
   it("503 when the reporting tree can't be asked — never a wrong 'not in your team' (review 2026-11-26)", async () => {
-    setCaller("boss", { boss: MANAGER, rep2: { company_id: "co1" } });
+    setCaller("boss", { boss: MANAGER, "8da82598-4163-4afa-82a2-72427730e0fd": { company_id: "co1" } });
     tree.allowed = null;
-    const res = await GET(req("rep2"));
+    const res = await GET(req("8da82598-4163-4afa-82a2-72427730e0fd"));
     tree.allowed = true;
     expect(res.status).toBe(503);
-    expect(eqCalls).not.toContainEqual({ col: "agent_id", val: "rep2" });
+    expect(eqCalls).not.toContainEqual({ col: "agent_id", val: "8da82598-4163-4afa-82a2-72427730e0fd" });
   });
 });
 
