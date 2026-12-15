@@ -70,3 +70,25 @@ describe("GET /api/coach/kpi/team — a failed secondary read (2026-12-15)", () 
     });
   }
 });
+
+describe("GET /api/coach/kpi/team — a team of more than four hundred reps (2026-12-16)", () => {
+  it("reads sessions and after-pitch summaries 100 reps a request, every rep once", async () => {
+    const reps = Array.from({ length: 450 }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, full_name: `Rep ${i}`, role: "Member" }));
+    const lists: Record<string, unknown[][]> = { coaching_sessions: [], after_pitch_summaries: [] };
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      from: (t: string) => {
+        const c: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "not", "order", "range"]) c[m] = () => c;
+        c.in = (col: string, v: unknown[]) => (col === "agent_id" && lists[t]?.push(v), c);
+        c.maybeSingle = async () => ({ data: t === "profiles" ? { role: "CEO", sales_coach_role: "admin", company_id: "co1" } : null, error: null });
+        c.then = (res: (v: unknown) => unknown) => res({ data: t === "profiles" ? reps : [], error: null });
+        return c;
+      },
+    });
+    expect((await GET(new Request("http://x/api/coach/kpi/team"))).status).toBe(200);
+    for (const t of ["coaching_sessions", "after_pitch_summaries"]) {
+      expect((lists[t] ?? []).map((l) => l.length)).toEqual([100, 100, 100, 100, 50]);
+      expect(new Set((lists[t] ?? []).flat()).size).toBe(450);
+    }
+  });
+});

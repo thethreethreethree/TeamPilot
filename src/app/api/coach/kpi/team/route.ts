@@ -7,7 +7,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
-import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { byOrgRank } from "@/lib/roles";
 import {
   conversionRate,
@@ -80,11 +80,18 @@ export async function GET(req: Request) {
 
   // The team = sales-coach members in the manager's company. `role` is selected so the roster can default to the
   // org hierarchy order (C-Suite → Frontline), consistent with every other team list (founder 2026-08-29).
-  const { data: memberRows, error: membersErr } = await sb
-    .from("profiles")
-    .select("id, full_name, role, status")
-    .eq("company_id", ctx.companyId)
-    .not("sales_coach_role", "is", null);
+  // Paged (2026-12-16): a door-to-door company past 1000 Sales Coach members lost the rest of its roster.
+  const { data: memberRows, error: membersErr } = await fetchAllPagedResult(
+    (from, to) =>
+      sb
+        .from("profiles")
+        .select("id, full_name, role, status")
+        .eq("company_id", ctx.companyId)
+        .not("sales_coach_role", "is", null)
+        .order("id")
+        .range(from, to),
+    { label: "team KPI roster" },
+  );
   // A removed rep is off the team (review 2026-12-14).
   const members = (memberRows ?? []).filter((m) => (m.status as string | null) !== "removed");
   // A failed roster read is not "no team" (review 2026-12-14).
@@ -130,9 +137,12 @@ export async function GET(req: Request) {
   // retry WITHOUT it and fall back to the wall-clock (the mapper reads `?? null`) — serve the whole team KPI
   // rather than 500 it all. Mirrors the monthlyTarget guard above. fetchAllPaged wraps the error but keeps the
   // column-named "does not exist" message, which isMissingColumnError matches (verified).
+  // The member ids go 100 a request (2026-12-16): one `.in()` of a 400-rep team passes the gateway URL limit. Each
+  // session belongs to one rep, so the chunks never overlap, and each rep's sessions stay in started_at order.
   const loadSessRows = (durCol: string) =>
-    fetchAllPaged(
-      (from, to) =>
+    fetchAllPagedIn(
+      memberIds,
+      (chunk, from, to) =>
         sb
           .from("coaching_sessions")
           // Cast the dynamic select to the with-column literal so the typed client infers the row shape; at
@@ -141,7 +151,7 @@ export async function GET(req: Request) {
             `id, agent_id, outcome, deal_value, started_at, ended_at, client_label${durCol}` as "id, agent_id, outcome, deal_value, started_at, ended_at, client_label, audio_duration_seconds",
           )
           .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
-          .in("agent_id", memberIds)
+          .in("agent_id", chunk)
           .order("started_at", { ascending: true })
           .order("id", { ascending: true }).range(from, to),
       { label: "team KPI sessions" },
@@ -211,9 +221,10 @@ export async function GET(req: Request) {
     // MULTIPLE rows — `latestSummaryPerSession` collapses to the latest per session (the table's "current
     // summary"), so quality/objections/uptake count each call ONCE (no double-count). `created_at` selected to
     // pick the latest. Order by the uuid `id` PK so range paging returns each row once.
-    const apRows = await fetchAllPaged(
-      (from, to) =>
-        sb.from("after_pitch_summaries").select("session_id, agent_id, created_at, payload").in("agent_id", memberIds).order("id").range(from, to),
+    const apRows = await fetchAllPagedIn(
+      memberIds,
+      (chunk, from, to) =>
+        sb.from("after_pitch_summaries").select("session_id, agent_id, created_at, payload").in("agent_id", chunk).order("id").range(from, to),
       { label: "team KPI after-pitch summaries" },
     ).catch(() => null);
     // A failed after-pitch read is not an empty one (2026-12-15): it skewed reliance or switched the quality alert off.
