@@ -141,8 +141,9 @@ export default function SettingsPage() {
         body: JSON.stringify(body),
       });
       const data = await res.json();
-      // A refused field names its reason in issues (e.g. "Not a valid time zone"); show that, not "Validation failed."
-      if (!res.ok) throw new Error(data.issues?.[0]?.message ?? data.error ?? "Save failed.");
+      // The server's error names the refused field and why, keeping a reason the route wrote (e.g. "Not a valid time
+      // zone"); the raw issues list carries zod wording and is not for people (audit 2026-12-15).
+      if (!res.ok) throw new Error(data.error ?? "Save failed.");
       setSavedAt(new Date());
       toast.success("Settings saved");
       await load();
