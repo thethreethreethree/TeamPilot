@@ -291,6 +291,10 @@ export async function POST(req: NextRequest) {
   const threadIdCandidates = [inReplyTo, references]
     .filter((v): v is string => !!v)
     .flatMap((v) => v.split(/\s+/).map((s) => s.trim()).filter(Boolean));
+  // This email's own Message-ID too (audit 2026-12-15): a first delivery that created the conversation and then failed
+  // to store the message answered 500, the provider redelivered, and the retry (no message yet, so not a duplicate)
+  // made a second conversation and left the first empty in the inbox. The retry now finds and fills the first one.
+  if (body.MessageID) threadIdCandidates.push(body.MessageID);
 
   let conversationId: string | null = null;
   // Only the conversation's own customer threads into it (review 2026-12-14): matching on the headers alone let anyone

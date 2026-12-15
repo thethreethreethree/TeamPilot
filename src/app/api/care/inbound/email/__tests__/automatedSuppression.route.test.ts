@@ -19,6 +19,8 @@ let dedupError: { message: string } | null = null;
 let tenantRead: { data: unknown; error: { message: string } | null } = { data: null, error: null };
 let customerReadError: { message: string } | null = null;
 let customerExists = true;
+const threadLookups: Array<{ col: string; ids: string[] }> = [];
+let threadRead: { data: unknown; error: { message: string } | null } = { data: null, error: null };
 let customerInsert: { data: unknown; error: { message: string; code?: string } | null } = { data: { id: "cust-new" }, error: null };
 const insertSpy = vi.fn().mockResolvedValue({ error: null });
 const updateEqSpy = vi.fn().mockResolvedValue({ error: null });
@@ -28,9 +30,15 @@ const adminMock = {
     if (table === "support_conversations") {
       return {
         // takeover check: .select("ai_responding").eq("id").maybeSingle()
-        select: () => ({
-          eq: () => ({ maybeSingle: () => Promise.resolve({ data: { ai_responding: aiResponding } }) }),
-        }),
+        // takeover check, and the thread lookup: .select("id, status").eq().eq().in("external_thread_id", ids)...
+        select: (cols: string) => {
+          const q: Record<string, unknown> = {};
+          for (const m of ["eq", "order", "limit"]) q[m] = () => q;
+          q.in = (col: string, ids: string[]) => (threadLookups.push({ col, ids }), q);
+          q.maybeSingle = () =>
+            Promise.resolve(cols.includes("ai_responding") ? { data: { ai_responding: aiResponding } } : threadRead);
+          return q;
+        },
         // handoff / loop-breaker flip: .update({...}).eq("id")
         update: () => ({ eq: updateEqSpy }),
       };
@@ -86,6 +94,8 @@ beforeEach(() => {
   tenantRead = { data: null, error: null };
   customerReadError = null;
   customerExists = true;
+  threadLookups.length = 0;
+  threadRead = { data: null, error: null };
   customerInsert = { data: { id: "cust-new" }, error: null };
   insertSpy.mockResolvedValue({ error: null });
   updateEqSpy.mockResolvedValue({ error: null });
@@ -255,6 +265,13 @@ describe("POST /api/care/inbound/email — webhook retry idempotency (dedup)", (
     const res = await POST(postReq(validBody));
     expect(res.status).toBe(503);
     expect(insertSpy).not.toHaveBeenCalled();
+  });
+  it("a redelivered email looks for the conversation its own first delivery made, so a retry never leaves an empty one (audit 2026-12-15)", async () => {
+    tenantRead = { data: { company_id: "co-1", active: true }, error: null };
+    threadRead = { data: null, error: { message: "stop here" } };
+    const res = await POST(postReq(validBody));
+    expect(res.status).toBe(503);
+    expect(threadLookups).toContainEqual({ col: "external_thread_id", ids: ["dup-msg-1"] });
   });
   it("a duplicate create whose re-read still finds no customer is a 503", async () => {
     tenantRead = { data: { company_id: "co-1", active: true }, error: null };
