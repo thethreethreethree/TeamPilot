@@ -41,7 +41,8 @@ button shows; a company that isn't listed sees "Eloguard is set up for each comp
 ## Updating the extension
 
 Copy the new build into `extension-eloguard/` (again without `.DS_Store` and without the key folder), then run
-`npx vitest run src/app/api/eloguard`. The page version comes from `extension-eloguard/manifest.json`.
+`npx vitest run src/app/api/eloguard src/lib/eloguard`. The second path holds the contract test
+(`extensionContract.test.ts`): the new build's platforms, signal names and text cap must still fit the assess route. The page version comes from `extension-eloguard/manifest.json`.
 
 ## AI second opinion: provider (decided 2026-12-15)
 

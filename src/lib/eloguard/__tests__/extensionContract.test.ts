@@ -1,0 +1,48 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { AssessBody, PLATFORMS } from "../assess";
+
+/**
+ * The shipped extension (extension-eloguard/) against POST /api/eloguard/assess (2026-12-15). The route's body is
+ * strict, and the extension reads any refusal as "no opinion" without saying so, so a drift between the two switches
+ * the second opinion off silently. Re-run after every copy of a new build.
+ */
+const read = (f: string) => readFileSync(join(process.cwd(), "extension-eloguard", f), "utf8");
+const content = read("content.js");
+const background = read("background.js");
+
+const between = (src: string, start: string, end: string) => {
+  const i = src.indexOf(start);
+  expect(i, `${start} not found`).toBeGreaterThan(-1);
+  return src.slice(i, src.indexOf(end, i));
+};
+
+describe("Eloguard extension ↔ assess route", () => {
+  it("every inbox platform the extension watches is one the route accepts", () => {
+    const table = between(content, "var INBOXES = [", "function inboxFor");
+    const platforms = [...table.matchAll(/platform: "([a-z]+)"/g)].map((m) => m[1]!);
+    expect(platforms.length).toBeGreaterThan(0);
+    for (const p of platforms) expect(PLATFORMS as readonly string[], p).toContain(p);
+  });
+
+  it("every local signal name fits the route's 40 characters", () => {
+    const rules = between(content, "var RULES = [", "];");
+    const names = [...rules.matchAll(/\["([a-z-]+)"/g)].map((m) => m[1]!);
+    expect(names.length).toBeGreaterThan(0);
+    for (const n of names) expect(n.length, n).toBeLessThanOrEqual(40);
+  });
+
+  it("the body the background sends has the route's fields, and its caps are the route's", () => {
+    expect(background).toMatch(/const body = \{ text: clean, platform, signals: signals\.slice\(0, 13\), local \};/);
+    const cap = Number(/AI_MAX_CHARS = ([0-9e.]+)/.exec(background)?.[1]);
+    expect(cap).toBeGreaterThan(0);
+    expect(cap).toBeLessThanOrEqual(2000);
+    expect(content).toMatch(/const local = r\.verdict === "caution" \? "caution" : "none";/);
+  });
+
+  it("a body built the extension's way passes the route's schema", () => {
+    const ok = AssessBody.safeParse({ text: "x".repeat(2000), platform: "booking", signals: Array.from({ length: 13 }, () => "off-platform-payment"), local: "caution" });
+    expect(ok.success).toBe(true);
+  });
+});
