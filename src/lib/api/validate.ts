@@ -62,19 +62,22 @@ export const EmailSchema = z.string().email().max(320);
 // roles.ts exists to remove.
 export const RoleSchema = z.enum(INVITABLE_ROLES);
 
+// A field left blank on the board's form arrives as null (operations/page.tsx sends `x || null`), so each optional
+// text field takes null as well as "" or a value. Before this, any blank field refused the whole create with a 400
+// (audit 2026-12-15). The route stores "" and null alike as null.
 export const TaskCreateSchema = z.object({
   title: TitleSchema,
-  description: OptionalText,
-  department: z.string().max(120).optional().or(z.literal("")),
-  assignee: z.string().max(200).optional().or(z.literal("")),
+  description: OptionalText.nullable(),
+  department: z.string().max(120).optional().or(z.literal("")).nullable(),
+  assignee: z.string().max(200).optional().or(z.literal("")).nullable(),
   // Enums derived from the single source of truth (statusLabels) so the API's
   // accepted values can't drift from the board dropdown / status labels.
   status: z.enum(TASK_CANONICAL_STATUSES).optional(),
   priority: z.enum(TASK_PRIORITIES).optional(),
   aiPriorityScore: z.number().int().min(0).max(100).optional(),
   impactLevel: z.string().max(40).optional(),
-  blockerReason: z.string().max(1000).optional().or(z.literal("")),
-  dueDate: z.string().date().optional().or(z.literal("")),
+  blockerReason: z.string().max(1000).optional().or(z.literal("")).nullable(),
+  dueDate: z.string().date().optional().or(z.literal("")).nullable(),
 });
 
 export const TaskPatchSchema = TaskCreateSchema.partial().extend({

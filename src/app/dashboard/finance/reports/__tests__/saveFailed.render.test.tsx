@@ -88,13 +88,15 @@ describe("Finance reports — a refresh after a save that fails is said (review 
     let gets = 0;
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_url: string, init?: RequestInit) => {
+      vi.fn(async (url: string, init?: RequestInit) => {
         if (init?.method === "POST") return new Response(JSON.stringify({ ok: true }), { status: 200 });
-        if (++gets > 1) throw new TypeError("Failed to fetch");
+        // Only the reports list read counts: the schedule section's own reads (roles, team, schedules) are not it.
+        if (url === "/api/finance/reports" && ++gets > 1) throw new TypeError("Failed to fetch");
         return new Response(JSON.stringify({ reports: [] }), { status: 200 });
       }),
     );
     await clickSave();
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn.t load/);
+    // By its words: the schedule section has its own alert, and this test is about the page's.
+    expect(await screen.findByText(/Couldn.t load/)).toBeTruthy();
   });
 });

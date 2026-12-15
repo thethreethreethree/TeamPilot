@@ -35,6 +35,8 @@ export async function GET() {
     sb
       .from("fin_report_delivery_failures")
       .select("schedule_id, report_name, recipient_id, ran_at, status, detail")
+      // The newest 20, named here rather than left to the view's own order, which a query planner need not keep.
+      .order("ran_at", { ascending: false })
       .limit(20),
   ]);
 

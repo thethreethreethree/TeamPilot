@@ -7,6 +7,7 @@ import { useCompanyName } from "@/lib/hooks/useCompany";
 import { fetchSignals, type SignalsMode } from "@/lib/data/signals";
 import { supabaseEnabled } from "@/lib/supabase/client";
 import { loadRun, saveRun, clearRun } from "@/lib/diagnosis/persistence";
+import { closeLoopRequests } from "@/lib/diagnosis/closeLoopRequests";
 import {
   DIAGNOSIS_STEPS,
   canAdvance,
@@ -110,6 +111,7 @@ export default function DiagnosePage() {
     setStep("data");
     setRestoredFrom(null);
     clearRun();
+    draftProblemRef.current = null;
   };
 
   // Step 3 — Outside view input
@@ -145,6 +147,10 @@ export default function DiagnosePage() {
   // TWO problems + TWO resolutions + TWO problem.resolved events onto the append-only event chain for one
   // logical diagnosis (close_problem doesn't dedupe). A ref flips synchronously, so the 2nd call bails.
   const closingLoopRef = useRef(false);
+  // The draft problem this hypothesis already made, so a retry after a held gate or a failed close reuses it instead
+  // of adding another draft each time (problems are append-only and cannot be removed). Keyed to the hypothesis:
+  // an edited one is a new problem.
+  const draftProblemRef = useRef<{ key: string; id: string } | null>(null);
   const [closeError, setCloseError] = useState("");
   const [closedResolutionId, setClosedResolutionId] = useState<string | null>(
     null
@@ -295,55 +301,21 @@ export default function DiagnosePage() {
         return;
       }
 
-      // Step 1: create the problem row (Understanding Gate
-      // enforced server-side).
-      const problemRes = await fetch("/api/problems", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: hypothesisTitle.trim(),
-          kind: hypothesisKind,
-          diagnosis: hypothesisDiagnosis.trim(),
-          targetStatus: "surfaced",
-          signalIds: signals.map((s) => s.id),
-        }),
-      });
-      const problemData = await problemRes.json();
-      if (!problemRes.ok) {
-        setCloseError(
-          problemData.gateHold
-            ? `Understanding Gate held: ${problemData.error}`
-            : (problemData.error ?? "Could not surface the problem.")
-        );
+      // Save as a draft, surface it (the Understanding Gate), then close it: see closeLoopRequests for why in that order.
+      const result = await closeLoopRequests(
+        (url, init) => fetch(url, init),
+        { title: hypothesisTitle.trim(), kind: hypothesisKind, diagnosis: hypothesisDiagnosis.trim(), signalIds: signals.map((s) => s.id) },
+        { action: liveRun.chosen.action, reasoning, expectedOutcome: liveRun.chosen.expectedOutcome },
+        draftProblemRef.current,
+      );
+      if (!result.ok) {
+        draftProblemRef.current = result.draft;
+        setCloseError(result.error);
         setClosingLoop(false);
         return;
       }
-      const problemId = problemData.problemId ?? problemData.id;
-      if (!problemId) {
-        setCloseError(
-          "Problem was surfaced but no id was returned. Check /dashboard/problems."
-        );
-        setClosingLoop(false);
-        return;
-      }
-
-      // Step 2: atomically close the loop via close_problem().
-      const closeRes = await fetch("/api/diagnosis/close", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          problemId,
-          action: liveRun.chosen.action,
-          reasoning,
-          expectedOutcome: liveRun.chosen.expectedOutcome,
-        }),
-      });
-      const closeData = await closeRes.json();
-      if (!closeRes.ok) {
-        setCloseError(closeData.error ?? "Close-the-loop failed.");
-        setClosingLoop(false);
-        return;
-      }
+      const closeData = { resolutionId: result.resolutionId };
+      draftProblemRef.current = null;
       setClosedResolutionId(closeData.resolutionId ?? null);
       setRun((r) => ({
         ...r,

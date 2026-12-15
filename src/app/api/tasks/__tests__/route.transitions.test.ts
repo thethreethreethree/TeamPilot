@@ -262,3 +262,36 @@ describe("PATCH task — a failed current-state read (review 2026-12-14)", () =>
     expect((await PATCH(req({ id: ID, status: "In Progress" }))).status).toBe(404);
   });
 });
+
+/**
+ * POST create — the board's own request (audit 2026-12-15). operations/page.tsx sends each blank optional field as
+ * null; the schema took "" or a value but not null, so any blank field refused the create with a 400. "" was let
+ * through to the date column as a due date. Both now store as null.
+ */
+describe("POST create — the board's blank fields", () => {
+  function capturingSb(rows: unknown[]) {
+    const sb = createSb();
+    return {
+      ...sb,
+      from: (table: string) =>
+        table === "tasks"
+          ? { insert: (row: unknown) => (rows.push(row), { select: () => ({ single: async () => ({ data: { id: "new-1" }, error: null }) }) }) }
+          : sb.from(table),
+    };
+  }
+
+  it("blank fields sent as null create the task, stored as null", async () => {
+    const rows: unknown[] = [];
+    mock(capturingSb(rows));
+    const res = await POST(req({ title: "Call the vendor", description: null, department: null, assignee: null, status: "To Do", priority: "Medium", dueDate: null, blockerReason: null }));
+    expect(res.status).toBe(200);
+    expect(rows[0]).toEqual(expect.objectContaining({ description: null, department: null, assignee: null, due_date: null, blocker_reason: null }));
+  });
+
+  it("blank fields sent as empty strings are stored as null, never as an empty date", async () => {
+    const rows: unknown[] = [];
+    mock(capturingSb(rows));
+    expect((await POST(req({ title: "X", description: "", dueDate: "" }))).status).toBe(200);
+    expect(rows[0]).toEqual(expect.objectContaining({ description: null, due_date: null }));
+  });
+});

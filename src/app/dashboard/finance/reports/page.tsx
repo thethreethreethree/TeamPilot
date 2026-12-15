@@ -10,6 +10,7 @@ import { BarChart3, Play, Trash2, Download } from "lucide-react";
 import { toCsv } from "@/lib/export/toCsv";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
+import ReportSchedules from "@/components/finance/ReportSchedules";
 
 /**
  * Custom reports.
@@ -293,6 +294,8 @@ export default function ReportsPage() {
             )}
           </div>
         </section>
+
+        <ReportSchedules reports={reports} />
       </main>
     </>
   );
