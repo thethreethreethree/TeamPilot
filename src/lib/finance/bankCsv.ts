@@ -10,6 +10,8 @@
  * Rows with an unparseable date or non-finite amount are skipped. Limitation (documented): a quoted
  * field containing an embedded newline is not supported — bank exports are single-line rows.
  */
+import { isRealDay } from "@/lib/datetime/isoDay";
+
 export type BankCsvRow = { txnDate: string; amount: number; description?: string; externalId?: string };
 
 // Accept MM/DD/YYYY or DD/MM/YYYY → ISO. Disambiguates US vs European order with the ">12 can't be a
@@ -40,7 +42,10 @@ export function toIso(s: string): string {
     day = b;
   }
   if (month < 1 || month > 12 || day < 1 || day > 31) return "";
-  return `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const iso = `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  // A day the month doesn't have (02/31, 04/31) is not a date (2026-12-15): the import route refuses it, and one
+  // such row used to fail the whole file instead of being skipped and counted like any other unreadable row.
+  return isRealDay(iso) ? iso : "";
 }
 
 /**
@@ -101,7 +106,11 @@ export function parseCsv(text: string): BankCsvResult {
   };
   const header = splitLine(lines[0]!).map((h) => h.toLowerCase());
   const iDate = header.findIndex((h) => h.includes("date"));
-  const iAmt = header.findIndex((h) => h.includes("amount") || h.includes("value"));
+  // "amount" wins over "value", and a header naming a date is never the amount (2026-12-15): European exports put
+  // "Value Date" before "Amount", and taking the first header with either word read the date column as the amount,
+  // so every row was skipped.
+  const amountAt = header.findIndex((h) => h.includes("amount"));
+  const iAmt = amountAt >= 0 ? amountAt : header.findIndex((h) => h.includes("value") && !h.includes("date"));
   // Many banks export SEPARATE Debit/Credit (or Withdrawal/Deposit) columns instead of one signed
   // Amount. Without handling them, such a file finds no amount column (iAmt = -1) and EVERY row is
   // skipped — a silent total-import failure on a very common format. Detect the pair.
@@ -118,7 +127,7 @@ export function parseCsv(text: string): BankCsvResult {
   for (let r = 1; r < lines.length; r++) {
     const cols = splitLine(lines[r]!);
     const rawDate = (cols[iDate] ?? "").slice(0, 10);
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : toIso(rawDate);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? (isRealDay(rawDate) ? rawDate : "") : toIso(rawDate);
     let amount: number;
     if (twoCol) {
       // Signed amount = money IN (credit/deposit) − money OUT (debit/withdrawal). Magnitudes, so a

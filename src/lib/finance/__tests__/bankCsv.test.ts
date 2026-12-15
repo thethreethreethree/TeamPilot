@@ -132,3 +132,22 @@ describe("toIso", () => {
     expect(toIso("garbage")).toBe("");
   });
 });
+
+describe("bank import review 2026-12-15", () => {
+  it("a day the month doesn't have is skipped and counted, not passed on to fail the whole import", () => {
+    expect(toIso("02/31/2026")).toBe("");
+    expect(toIso("04/31/2026")).toBe("");
+    expect(toIso("02/29/2028")).toBe("2028-02-29");
+    const { rows, skipped } = parseCsv("Date,Amount,Description\n02/31/2026,10.00,bad\n2026-13-45,5.00,bad iso\n2026-02-28,7.50,good\n");
+    expect(rows.map((r) => r.txnDate)).toEqual(["2026-02-28"]);
+    expect(skipped).toBe(2);
+  });
+  it("a Value Date column before Amount is not read as the amount", () => {
+    const { rows, skipped } = parseCsv("Booking Date,Value Date,Amount,Narrative\n2026-03-01,2026-03-02,-42.10,Coffee\n");
+    expect(skipped).toBe(0);
+    expect(rows[0]).toMatchObject({ txnDate: "2026-03-01", amount: -42.1, description: "Coffee" });
+  });
+  it("a plain Value column is still the amount when there is no Amount column", () => {
+    expect(parseCsv("Date,Value,Memo\n2026-03-01,12.00,x\n").rows[0]?.amount).toBe(12);
+  });
+});
