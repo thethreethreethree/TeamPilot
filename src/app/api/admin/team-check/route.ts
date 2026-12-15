@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { profileNames } from "@/lib/team/profileNames";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { isAdminRole } from "@/lib/supabase/auth-helpers";
@@ -174,18 +175,7 @@ export async function GET() {
 
   // Resolve display names in one batch.
   const userIds = Array.from(new Set(filtered.map((r) => r.user_id)));
-  const nameById = new Map<string, string>();
-  if (userIds.length > 0) {
-    const orFilter = userIds.map((id) => `id.eq.${id}`).join(",");
-    const { data: profiles } = await supabase
-      .from("profiles")
-      .select("id, full_name")
-      .or(orFilter);
-    for (const p of profiles ?? []) {
-      if (p.full_name)
-        nameById.set(p.id as string, p.full_name as string);
-    }
-  }
+  const nameById = await profileNames(supabase, userIds, "team-check");
 
   const now = Date.now();
   const digest: DigestRow[] = filtered.map((r) => {

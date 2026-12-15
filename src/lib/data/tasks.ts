@@ -1,5 +1,6 @@
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
 import { mockTasks } from "@/lib/mock-data";
+import { profileNames } from "@/lib/team/profileNames";
 
 export type Task = {
   id: string;
@@ -294,17 +295,7 @@ export async function fetchTaskMessages(
         .filter((id): id is string => typeof id === "string")
     )
   );
-  const nameById = new Map<string, string>();
-  if (authorIds.length > 0) {
-    const orFilter = authorIds.map((id) => `id.eq.${id}`).join(",");
-    const { data: profiles } = await supabase
-      .from("profiles")
-      .select("id, full_name")
-      .or(orFilter);
-    for (const p of profiles ?? []) {
-      if (p.full_name) nameById.set(p.id, p.full_name);
-    }
-  }
+  const nameById = await profileNames(supabase, authorIds, "task-messages");
 
   return data.map((m) => ({
     id: m.id,

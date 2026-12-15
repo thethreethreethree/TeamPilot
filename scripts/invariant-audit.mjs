@@ -791,7 +791,6 @@ for (const f of FILES) {
 // `error` too, or be allowlisted here WITH the reason (a best-effort display name, or a read after the write landed).
 const PROFILE_READ_RE = /const \{ data: ([A-Za-z_$][\w$]*) \} = await [\w$.()]*\s*\n?\s*\.from\("profiles"\)/g;
 const PROFILE_READ_ALLOWLIST = new Map([
-  ["src/app/api/admin/team-check/route.ts::profiles", "a display name only; a failed read leaves the name blank and changes no decision"],
   ["src/app/api/care/extension/coach/route.ts::prof", "the agent display name for the AI prompt, inside a documented best-effort try; a failure keeps the generic label"],
   ["src/app/api/care/extension/copilot/route.ts::prof", "the agent display name for the AI prompt, inside a documented best-effort try; a failure keeps the generic label"],
   ["src/app/api/care/extension/dissect/route.ts::prof", "the agent display name for the AI prompt, inside a documented best-effort try; a failure keeps the generic label"],
@@ -811,7 +810,6 @@ const PROFILE_READ_ALLOWLIST = new Map([
   ["src/app/api/coach/sales-session/pitch-recordings/comment/route.ts::me", "a display name read after the write has landed; throwing here would answer 500 to a saved request and invite a duplicate retry"],
   ["src/app/api/coach/sales-session/pitch-recordings/reply/route.ts::me", "a display name read after the write has landed; throwing here would answer 500 to a saved request and invite a duplicate retry"],
   ["src/app/api/coach/sales-session/realtime-token/route.ts::prof", "the company vocabulary lookup, documented best-effort; a failure gives no vocabulary and must never cost the rep the live token"],
-  ["src/app/api/notifications/route.ts::profiles", "a display name only; a failed read leaves the name blank and changes no decision"],
 ]);
 {
   const seen = new Set();

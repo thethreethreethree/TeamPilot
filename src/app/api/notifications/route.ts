@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { profileNames } from "@/lib/team/profileNames";
 import { isAdminRole } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
@@ -193,17 +194,7 @@ export async function GET(req?: Request) {
   const actorIds = Array.from(
     new Set(mine.map((e) => e.actor).filter((a): a is string => !!a))
   );
-  const nameById = new Map<string, string>();
-  if (actorIds.length > 0) {
-    const orFilter = actorIds.map((id) => `id.eq.${id}`).join(",");
-    const { data: profiles } = await supabase
-      .from("profiles")
-      .select("id, full_name")
-      .or(orFilter);
-    for (const p of profiles ?? []) {
-      if (p.full_name) nameById.set(p.id as string, p.full_name as string);
-    }
-  }
+  const nameById = await profileNames(supabase, actorIds, "notifications");
 
   // For decision.* events the subject is `chat_topic:<id>` — pull the
   // topic title in one batch so the inbox row reads naturally instead
