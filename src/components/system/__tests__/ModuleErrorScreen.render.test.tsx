@@ -30,8 +30,8 @@ describe("ModuleErrorScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
     expect(reset).toHaveBeenCalledTimes(1);
   });
-  it("each module with its own shell has its own error boundary inside it", () => {
-    for (const m of ["care", "sales-coach", "remote-sales"]) {
+  it("each product module has its own error boundary with a way back to its home", () => {
+    for (const m of ["care", "sales-coach", "remote-sales", "finance", "schedule"]) {
       expect(existsSync(join(process.cwd(), "src/app/dashboard", m, "error.tsx")), m).toBe(true);
     }
   });
