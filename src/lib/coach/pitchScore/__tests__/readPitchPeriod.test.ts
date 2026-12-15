@@ -43,6 +43,7 @@ const pitchRow = (o: Partial<Record<string, unknown>> = {}) => ({
 /** Records the filters applied, so the tests can assert the query was actually scoped. */
 let applied: { eq: [string, unknown][]; gte: unknown[]; lt: unknown[]; limit: number | null };
 let channelFilter: [string, unknown] | null = null;
+let repInFilter: [string, unknown] | null = null;
 
 const mockDb = (opts: {
   pitches?: unknown[];
@@ -53,13 +54,15 @@ const mockDb = (opts: {
 } = {}) => {
   applied = { eq: [], gte: [], lt: [], limit: null };
   channelFilter = null;
+  repInFilter = null;
   asMock(createClient).mockResolvedValue({
     from: (table: string) => {
       if (table === "pitch_scores_by_channel") {
         const chain: Record<string, unknown> = {};
         chain.select = () => chain;
         chain.in = (c: string, v: unknown) => {
-          channelFilter = [c, v];
+          if (c === "channel") channelFilter = [c, v];
+          else repInFilter = [c, v];
           return chain;
         };
         chain.order = () => chain;
@@ -125,6 +128,11 @@ describe("the query is actually scoped", () => {
   it("filters to one rep when asked", async () => {
     await readPitchPeriod({ repId: "rep9" });
     expect(applied.eq).toContainEqual(["rep_id", "rep9"]);
+  });
+
+  it("filters to a set of reps in the query when asked (a competition's two sides)", async () => {
+    await readPitchPeriod({ repIds: ["rep1", "rep2"] });
+    expect(repInFilter).toEqual(["rep_id", ["rep1", "rep2"]]);
   });
 
   it("does not filter by rep for a team view", async () => {

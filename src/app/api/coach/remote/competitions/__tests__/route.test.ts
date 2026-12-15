@@ -91,6 +91,8 @@ describe("GET — every rep sees live results", () => {
     expect(c.canCancel).toBe(false);
     const args = asMock(readPitchPeriod).mock.calls[0]![0] as Record<string, unknown>;
     expect(args).toMatchObject({ companyId: "co1", module: "remote_sales" });
+    // Only the competitors' calls are read, so another rep's busy week cannot use up the read's bound.
+    expect([...(args.repIds as string[])].sort()).toEqual([A, B].sort());
     // The window: from the start to now (the end is still ahead).
     expect(Date.parse(String(args.to))).toBeLessThanOrEqual(Date.now());
   });

@@ -70,6 +70,11 @@ export async function readPitchPeriod(
     companyId?: string;
     /** One rep's board. Omit for the whole company (a manager's team view). */
     repId?: string;
+    /**
+     * Only these reps' pitches (a competition's two sides, at most 100). Filtering in the query, not after it, keeps the
+     * row bound for the people who count: a company-wide read capped at 900 cut a busy team's competition short.
+     */
+    repIds?: string[];
     /** Inclusive ISO start. Omit for all time. */
     from?: string;
     /** Exclusive ISO end. Omit for no upper bound. */
@@ -110,6 +115,7 @@ export async function readPitchPeriod(
 
   if (args.companyId) q = q.eq("company_id", args.companyId);
   if (args.repId) q = q.eq("rep_id", args.repId);
+  if (args.repIds) q = q.in("rep_id", args.repIds.length ? args.repIds : ["00000000-0000-0000-0000-000000000000"]);
   if (args.from) q = q.gte("recorded_at", args.from);
   if (args.to) q = q.lt("recorded_at", args.to);
 
