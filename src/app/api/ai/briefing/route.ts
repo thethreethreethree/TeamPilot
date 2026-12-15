@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { LlmError } from "@/lib/llm/errors";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 // LLM route: allow a longer LLM/stream budget than Vercel's short default (class-swept
 // 2026-07-09 — 50e4ba1 declared maxDuration on finalize/summarize only; this closes the class).
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = await req.json();
+    const body = await readJsonObject(req);
     const context = JSON.stringify(body, null, 2);
     // Prompt size ceiling (review 2026-12-14): the whole body becomes the prompt, so bound it.
     if (context.length > MAX_PROMPT_CHARS) {

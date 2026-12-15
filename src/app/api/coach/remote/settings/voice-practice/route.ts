@@ -4,6 +4,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { CAP_MAX, CAP_MIN, NOT_APPLIED, parseCap, voicePracticeAllowance } from "@/lib/coach/v5/voicePractice";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/settings/voice-practice — the company's voice practice minutes (0538; D9, founder picker 2026-12-15
@@ -43,7 +44,7 @@ export async function PUT(req: NextRequest) {
   if (!ctx.isAdmin) return NextResponse.json({ error: "Only a company admin can set voice practice minutes." }, { status: 403 });
   let b: { minutesPerMonth?: unknown; off?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { listDocuments, saveDocument } from "@/lib/coach/remote/coachDocuments";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/documents — saved documents (RSS Phase 22b, Gong F13.11; 0427).
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   let body: { title?: unknown; sessionIds?: unknown; content?: unknown; citations?: unknown };
   try {
-    body = await req.json();
+    body = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

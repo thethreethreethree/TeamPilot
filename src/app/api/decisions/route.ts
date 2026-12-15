@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { DecisionCreateSchema } from "@/lib/api/validate";
 import { validationMessage } from "@/lib/api/validationMessage";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/decisions
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const parsed = DecisionCreateSchema.safeParse(await req.json().catch(() => null));
+  const parsed = DecisionCreateSchema.safeParse(await readJsonObject(req).catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
       { error: validationMessage(parsed.error.issues) },

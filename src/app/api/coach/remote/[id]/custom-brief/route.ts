@@ -11,6 +11,7 @@ import { runBriefTemplate } from "@/lib/coach/remote/briefTemplatesRun";
 import { loadLines } from "@/lib/coach/remote/followThrough";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import type { Answer, Section } from "@/lib/coach/remote/briefTemplates";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 export const maxDuration = 60;
 
@@ -67,7 +68,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   let b: { templateId?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

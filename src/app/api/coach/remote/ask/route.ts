@@ -6,6 +6,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { ASK_NOTES_MAX, askCoach, askCoachDeep, DEEP_BATCH, DEEP_MAX, listChats, listRecentChats } from "@/lib/coach/remote/askCoach";
 import { loadAccountRecord, loadDealRecord } from "@/lib/coach/remote/revenue/dealRecord";
 import type { RecordLabel } from "@/lib/coach/remote/askCoach";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/ask — Ask Coach across calls, and your saved chats (RSS Phase 6, Gong F13.8, F13.13; 0281).
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   let body: { sessionIds?: unknown; question?: unknown; chatId?: unknown; deep?: unknown; prospectId?: unknown; accountId?: unknown; notes?: unknown };
   try {
-    body = await req.json();
+    body = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

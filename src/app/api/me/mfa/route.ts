@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { setMfaFlag } from "@/lib/auth/mfaFlag";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/me/mfa — the signed-in person's own authenticator apps (multi-factor sign-in, 2026-11-23).
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   let name = "Authenticator app";
   try {
-    const b = (await req.json()) as { name?: unknown };
+    const b = (await readJsonObject(req)) as { name?: unknown };
     if (typeof b.name === "string" && b.name.trim()) name = b.name.trim().slice(0, 40);
   } catch {
     /* no body is fine */
@@ -73,7 +74,7 @@ export async function DELETE(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   let factorId = "";
   try {
-    factorId = String(((await req.json()) as { factorId?: unknown }).factorId ?? "");
+    factorId = String(((await readJsonObject(req)) as { factorId?: unknown }).factorId ?? "");
   } catch {
     /* handled below */
   }

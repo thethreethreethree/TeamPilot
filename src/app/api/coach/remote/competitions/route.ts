@@ -8,6 +8,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { readPitchPeriod } from "@/lib/coach/pitchScore/readPitchPeriod";
 import { companyVisibility, repSeesOwn } from "@/lib/coach/pitchScore/scoreVisibility";
 import { parseCompetition, statusOf, tallyCompetition, type CompetitionMeasure, type Tally } from "@/lib/coach/remote/competition";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/competitions — Online Sales competitions (founder revision 2026-12-13; 0498).
@@ -118,7 +119,7 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
   const manager = await requireSalesCoachManager(req);
   if (!manager) return NextResponse.json({ error: "Only a manager can set up a competition." }, { status: 403 });
-  const parsed = parseCompetition(await req.json().catch(() => null));
+  const parsed = parseCompetition(await readJsonObject(req).catch(() => null));
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const c = parsed.value;
   const admin = createAdminClient();

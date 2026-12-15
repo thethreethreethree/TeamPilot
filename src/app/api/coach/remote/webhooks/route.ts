@@ -4,6 +4,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { assertEndpointUrl, endpointSecret, EndpointUrlError, MAX_ATTEMPTS, sendSigned, WEBHOOK_EVENTS, webhookBody, webhooksConfigured } from "@/lib/coach/remote/webhooks";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/webhooks — a company's webhook endpoints (RSS Phase 9, migration 0286; Gong F31.8). Admins only.
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
   const { ctx } = a;
   let b: { action?: unknown; url?: unknown; events?: unknown; endpointId?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }
@@ -168,7 +169,7 @@ export async function PATCH(req: NextRequest) {
   const { ctx } = a;
   let b: { endpointId?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

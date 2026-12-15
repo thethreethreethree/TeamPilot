@@ -7,6 +7,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeAllowsRepChecked, treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { assignmentStatus, currentDue, type Attempt } from "@/lib/coach/remote/training";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/assignments — practice given to reps with due dates (RSS Phase 7, Gong F17.10; migration 0282).
@@ -141,7 +142,7 @@ export async function POST(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   let b: { scenarioId?: unknown; repIds?: unknown; dueAt?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }
@@ -209,7 +210,7 @@ export async function PATCH(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   let b: { assignmentId?: unknown; dueAt?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

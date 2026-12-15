@@ -8,6 +8,7 @@ import { computeAdoption, currentGoal, goalStatus } from "@/lib/coach/remote/ado
 import { readAdoptionInputs } from "@/lib/coach/remote/adoptionRead";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * GET /api/coach/remote/trackers/:id/adoption?days=30|90 — how often the team says a tracked message (2026-11-23,
@@ -84,7 +85,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!UUID.test(id)) return NextResponse.json({ error: "Tracker not found." }, { status: 404 });
   let b: { direction?: unknown; targetPct?: unknown; clear?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

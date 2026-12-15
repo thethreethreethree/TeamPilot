@@ -9,6 +9,7 @@ import { assignPractice, movePracticeDue, practiceStates, retiredScenarios } fro
 import { currentDue } from "@/lib/coach/remote/training";
 import { listenedThrough } from "@/lib/coach/remote/lessonListen";
 import { treeAllowsRepChecked, treeFilterRepsChecked } from "@/lib/api/treeAccess";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/course-assignments — courses given to reps (2026-11-26, Gong F17.1; migration 0355).
@@ -190,7 +191,7 @@ export async function POST(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   let b: { courseId?: unknown; repIds?: unknown; dueAt?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }
@@ -259,7 +260,7 @@ export async function PUT(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   let b: { assignmentId?: unknown; stepUid?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }
@@ -301,7 +302,7 @@ export async function PATCH(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   let b: { assignmentId?: unknown; dueAt?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

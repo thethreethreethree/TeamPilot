@@ -21,6 +21,7 @@ import { autoRouteFile } from "@/lib/files/autoRoute";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isMintedFilePath } from "@/lib/storage/assets";
 import { randomUUID } from "crypto";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * Asset System v1 — agent-side file endpoints.
@@ -121,7 +122,7 @@ export async function POST(req: NextRequest) {
   if (contentType.includes("application/json")) {
     let body: Record<string, unknown>;
     try {
-      body = (await req.json()) as Record<string, unknown>;
+      body = (await readJsonObject(req)) as Record<string, unknown>;
     } catch {
       return NextResponse.json({ error: "Expected JSON body." }, { status: 400 });
     }

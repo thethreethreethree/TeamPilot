@@ -10,6 +10,7 @@ import { answerableSpeaker } from "@/lib/coach/v5/transcriptRecovery";
 import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifacts";
 import { scoreSession } from "@/lib/coach/pitchScore/scoreSession";
 import { transcriptVoices } from "@/lib/coach/v5/transcriptVoices";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/sales-session/[id]/attribute-unlabelled — answer "whose voice is this?"
@@ -103,7 +104,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
   let body: { mine?: unknown; agentCluster?: unknown };
   try {
-    body = (await req.json()) as { mine?: unknown; agentCluster?: unknown };
+    body = (await readJsonObject(req)) as { mine?: unknown; agentCluster?: unknown };
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

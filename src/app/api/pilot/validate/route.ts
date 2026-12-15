@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { rateLimit } from "@/lib/api/rateLimit";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/pilot/validate — non-consuming check of a pilot access code.
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest) {
   if (!supabaseEnabled) {
     return NextResponse.json({ error: "Live mode required." }, { status: 400 });
   }
-  const { code } = await req.json().catch(() => ({}));
+  const { code } = await readJsonObject(req).catch(() => ({}));
   if (typeof code !== "string" || code.trim().length === 0) {
     return NextResponse.json({ error: "Access code required." }, { status: 400 });
   }

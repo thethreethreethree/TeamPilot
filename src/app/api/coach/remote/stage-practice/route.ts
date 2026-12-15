@@ -10,6 +10,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { selfStartDue, stageKey } from "@/lib/coach/remote/stageTraining";
 import { companyToday } from "@/lib/coach/remote/revenue/daily";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/stage-practice — practice for a prospect's stage (training by deal stage, 2026-11-23; 0310;
@@ -110,7 +111,7 @@ export async function POST(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   let b: { prospectId?: unknown; scenarioId?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

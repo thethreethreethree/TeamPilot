@@ -3,6 +3,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { flowDraftCoach } from "@/lib/claude";
 import { FLOW_DESCRIPTION_MAX, FLOW_DESCRIPTION_MIN, FLOW_DRAFT_SYSTEM, flowDraftPrompt, parseFlowDraft } from "@/lib/coach/remote/engage/flowDraft";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/remote/engage/flows/draft { description } → { draft: { name, steps, dropped } } (gap C-AI-30).
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   let b: { description?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

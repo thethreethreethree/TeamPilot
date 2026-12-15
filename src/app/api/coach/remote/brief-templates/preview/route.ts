@@ -11,6 +11,7 @@ import { loadLines } from "@/lib/coach/remote/followThrough";
 import { parseSections } from "@/lib/coach/remote/briefTemplates";
 import { answerSections, loadTrackerHits } from "@/lib/coach/remote/briefTemplatesRun";
 import { sectionTrackers } from "@/lib/coach/remote/briefTemplates";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 export const maxDuration = 60;
 
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   let b: { sessionId?: unknown; sections?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

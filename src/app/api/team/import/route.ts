@@ -11,6 +11,7 @@ import { createInvitation } from "@/lib/team/createInvitation";
 import { setMemberRole } from "@/lib/team/setMemberRole";
 import { removeMember } from "@/lib/team/removeMember";
 import { parseTeamCsv, planImport, type RowPlan } from "@/lib/team/teamCsv";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/team/import — add a team from a CSV (RSS Phase 9; Gong F2.8). Company admins only.
@@ -37,7 +38,7 @@ export async function POST(req: NextRequest) {
   if (!ctx.isAdmin) return NextResponse.json({ error: "Only a team admin can import a team." }, { status: 403 });
   let b: { csv?: unknown; apply?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

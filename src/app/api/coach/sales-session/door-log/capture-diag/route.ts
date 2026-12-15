@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { notifyDoorRecordingLost } from "@/lib/coach/gamification/notify";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/sales-session/door-log/capture-diag — record WHY a DoorLog pitch produced no audio
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
   const companyId = (await getCurrentCompanyId()) ?? undefined;
   if (!companyId) return NextResponse.json({ error: "No company context." }, { status: 403 });
 
-  const parsed = Body.safeParse(await req.json().catch(() => null));
+  const parsed = Body.safeParse(await readJsonObject(req).catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid diagnostics." }, { status: 400 });
 
   try {

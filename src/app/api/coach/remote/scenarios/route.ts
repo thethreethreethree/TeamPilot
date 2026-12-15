@@ -7,6 +7,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { getSession } from "@/lib/data/salesCoach";
 import { DIFFICULTIES, SCENARIO_CHANNELS } from "@/lib/coach/remote/training";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/scenarios — stored practice scenarios (RSS Phase 7, Gong F17.3; migration 0282). Managers only.
@@ -45,7 +46,7 @@ export async function POST(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   let b: Record<string, unknown>;
   try {
-    b = (await req.json()) as Record<string, unknown>;
+    b = (await readJsonObject(req)) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }
@@ -94,7 +95,7 @@ export async function PATCH(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   let b: { id?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

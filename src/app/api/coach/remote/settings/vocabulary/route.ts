@@ -4,6 +4,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { MAX_TERMS, normaliseCorrections, normaliseKeyterms, VocabularyError, type Correction } from "@/lib/coach/remote/vocabulary";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/settings/vocabulary — the company's transcription vocabulary (Gong F8.9, 0306).
@@ -45,7 +46,7 @@ export async function PUT(req: NextRequest) {
   if (!ctx.isAdmin) return NextResponse.json({ error: "Only a company admin can change the vocabulary." }, { status: 403 });
   let b: { terms?: unknown; corrections?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

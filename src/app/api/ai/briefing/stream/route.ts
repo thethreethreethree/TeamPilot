@@ -25,6 +25,7 @@ import { coerceJsonText } from "@/lib/llm/coerceJson";
 // overtake" briefing; a single source of truth is the right shape.
 import { DAILY_QUESTIONS_SYSTEM_PROMPT as SYSTEM_PROMPT } from "@/lib/claude";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 function sse(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "briefing-stream", windowMs: 60_000, max: 10 });
   if (limited) return limited;
 
-  const body = await req.json().catch(() => ({}));
+  const body = await readJsonObject(req).catch(() => ({}));
   const context = JSON.stringify(body, null, 2);
   const companyId = await getCurrentCompanyId();
 

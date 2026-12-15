@@ -19,6 +19,7 @@ import {
 } from "@/lib/storage/assets";
 import { transcribeUploadedAudio } from "@/lib/coach/v5/transcribeUpload";
 import { recordSessionFailure } from "@/lib/coach/remote/session/failures";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /** Distinct speakers + a sample line each, for the one-tap "which voice is you?" UI.
  *  Shared by both entry points (multipart upload + direct-to-storage finalize) so their
@@ -151,7 +152,7 @@ export async function POST(
   // killed real phone recordings on the multipart path below. Here we get only the
   // { storagePath } and transcribe FROM storage (same work as /retranscribe).
   if ((req.headers.get("content-type") ?? "").includes("application/json")) {
-    const body = (await req.json().catch(() => null)) as
+    const body = (await readJsonObject(req).catch(() => null)) as
       | { storagePath?: string; persistOnly?: boolean }
       | null;
     // persistOnly (2026-08-12): the LIVE-coaching path calls this on Stop just to SAVE the recorded audio to

@@ -8,6 +8,7 @@ import { removeMember } from "@/lib/team/removeMember";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { byOrgRank } from "@/lib/roles";
 import { createInvitation } from "@/lib/team/createInvitation";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * GET    /api/team — list active members + pending invitations for the company
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
   const c = await ctx();
   if ("error" in c) return NextResponse.json({ error: c.error }, { status: c.status });
 
-  const { email, role } = await req.json().catch(() => ({}));
+  const { email, role } = await readJsonObject(req).catch(() => ({}));
   // The whole invitation (escalation gate, duplicate checks, insert) lives in createInvitation, shared with the CSV
   // import so the two paths cannot drift (§2.2).
   const r = await createInvitation(c, email, role);

@@ -9,6 +9,7 @@ import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifact
 import { readCompanyCorrections } from "@/lib/coach/remote/vocabulary";
 import { redactionTerms } from "@/lib/coach/remote/redactionSettings";
 import { APPLY_BATCH, planReapply, type Line } from "@/lib/coach/remote/vocabularyReapply";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 export const maxDuration = 300;
 
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest) {
   if (!ctx.isAdmin) return NextResponse.json({ error: "Only a company admin can fix past calls." }, { status: 403 });
   let b: { apply?: unknown } = {};
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     b = {};
   }

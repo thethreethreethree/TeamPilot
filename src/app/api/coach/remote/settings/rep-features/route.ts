@@ -4,6 +4,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { REP_FEATURE_KEYS, parseRepFeatures } from "@/lib/coach/remote/repFeatures";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/settings/rep-features — which hidden Remote Sales features this company's reps see (0497;
@@ -44,7 +45,7 @@ export async function PUT(req: NextRequest) {
   if (!ctx.isAdmin) return NextResponse.json({ error: "Only a company admin can change what reps see." }, { status: 403 });
   let b: { shown?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

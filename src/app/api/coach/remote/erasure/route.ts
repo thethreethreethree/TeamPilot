@@ -15,6 +15,7 @@ import {
   type ErasureKind,
   type ErasureRequestRow,
 } from "@/lib/coach/remote/erasure";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/remote/erasure — erase one customer's data (RSS Phase 8, migration 0285; CLAUDE.md §3.1.1, AMD-014).
@@ -111,7 +112,7 @@ export async function POST(req: NextRequest) {
 
   let b: { action?: unknown; kind?: unknown; value?: unknown; sessionIds?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

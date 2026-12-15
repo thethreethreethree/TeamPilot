@@ -5,6 +5,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { allowedTaskTransitions } from "@/lib/tasks/statusLabels";
 import { TaskCreateSchema } from "@/lib/api/validate";
 import { validationMessage } from "@/lib/api/validationMessage";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * Production task API. Live-mode only — the chain depends on real events being
@@ -66,7 +67,7 @@ export async function POST(req: NextRequest) {
   // permanently un-transitionable — a jammed row the board can't move. The schema
   // strips unknown fields, so we keep the raw body for the spawn-linkage fields it
   // deliberately doesn't model (validated by shape + the DB xor constraint below).
-  const raw = await req.json().catch(() => null);
+  const raw = await readJsonObject(req).catch(() => null);
   const parsed = TaskCreateSchema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json(
@@ -164,7 +165,7 @@ export async function PATCH(req: NextRequest) {
   const ctx = await getCompanyId();
   if ("error" in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
 
-  const body = (await req.json().catch(() => null)) ?? {};
+  const body = (await readJsonObject(req).catch(() => null)) ?? {};
   if (typeof body.id !== "string") {
     return NextResponse.json({ error: "id is required" }, { status: 400 });
   }

@@ -4,6 +4,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { currentSteps, currentVersion, gradeQuiz, type StepRow } from "@/lib/coach/remote/courses";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/remote/course-assignments/quiz { assignmentId, stepUid, answers: number[] } — the rep answers a quiz
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   let b: { assignmentId?: unknown; stepUid?: unknown; answers?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

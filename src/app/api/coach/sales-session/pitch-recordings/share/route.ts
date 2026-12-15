@@ -9,6 +9,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { notifyRecordingEvent } from "@/lib/coach/recordings/notifyRecording";
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/sales-session/pitch-recordings/share — guide Step 4, item 7.
@@ -37,7 +38,7 @@ export async function POST(req: NextRequest) {
 
   let body: { pitchId?: unknown; kind?: unknown; note?: unknown };
   try {
-    body = await req.json();
+    body = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

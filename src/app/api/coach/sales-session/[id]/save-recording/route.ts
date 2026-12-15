@@ -7,6 +7,7 @@ import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/sales-session/[id]/save-recording   body: { saved?: boolean }  (default true)
@@ -37,7 +38,7 @@ export async function POST(
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
 
-  const body = (await req.json().catch(() => ({}))) as { saved?: unknown };
+  const body = (await readJsonObject(req).catch(() => ({}))) as { saved?: unknown };
   const saved = body.saved === undefined ? true : body.saved === true;
 
   const { data: profileRow, error: profileRowErr } = await sb

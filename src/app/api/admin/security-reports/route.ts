@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { currentStatus, REPORT_STATUSES, type ReportStatus } from "@/lib/security/report";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/admin/security-reports — the founders' inbox for public security reports (0312). Vendor admins only.
@@ -71,7 +72,7 @@ export async function PUT(req: NextRequest) {
   if (gate instanceof NextResponse) return gate;
   let b: { reportId?: unknown; status?: unknown; note?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

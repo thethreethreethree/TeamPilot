@@ -7,6 +7,7 @@ import { canAppend, BODY_REQUIRED } from "@/lib/coach/patterns/eventPermission";
 import { notifyPatternEvent, notifyClipDisputed, NOTIFIED_KINDS } from "@/lib/coach/patterns/notifyPattern";
 import { describeItem } from "@/lib/coach/patterns/readPatterns";
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/sales-session/patterns/event — the four manager actions and the rep's reply.
@@ -37,7 +38,7 @@ export async function POST(req: NextRequest) {
 
   let payload: { patternId?: unknown; kind?: unknown; body?: unknown };
   try {
-    payload = await req.json();
+    payload = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

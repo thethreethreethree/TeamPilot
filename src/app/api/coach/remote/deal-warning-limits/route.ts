@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { DEFAULT_RISK_LIMITS, RISK_LIMIT_BOUNDS } from "@/lib/coach/remote/dealRisk";
 import { readRiskLimits, validLimits } from "@/lib/coach/remote/revenue/riskLimits";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/deal-warning-limits — the company's deal-warning limits (R4, 0407; Gong F20.5).
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const body = (await readJsonObject(req).catch(() => null)) as Record<string, unknown> | null;
   if (!body || !validLimits(body)) return NextResponse.json({ error: "Each limit is a whole number within its range." }, { status: 400 });
   const db = callerScopedDb(req) ?? (await createClient());
   const { error } = await db.from("deal_warning_limits").insert({

@@ -8,6 +8,7 @@ import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { transcriptTextForStorage } from "@/lib/coach/remote/redact";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redactionForStorage } from "@/lib/coach/remote/redactionSettings";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/sales-session/:id/notes — the rep's notes on a call (2026-11-23; migration 0316; Gong F9.20; founder picker:
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (session.agentId !== ctx.userId) return NextResponse.json({ error: "Only the rep on this call can add notes to it." }, { status: 403 });
   let b: { body?: unknown; atMs?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

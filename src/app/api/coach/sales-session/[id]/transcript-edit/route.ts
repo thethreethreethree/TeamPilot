@@ -17,6 +17,7 @@ import { transcriptTextForStorage } from "@/lib/coach/remote/redact";
 import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifacts";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { redactionForStorage } from "@/lib/coach/remote/redactionSettings";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/sales-session/:id/transcript-edit — correct a line of a call's transcript (2026-11-23; migration 0311;
@@ -115,7 +116,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (a.session.status === "active") return NextResponse.json({ error: "This call is still live. Correct the transcript once it has ended." }, { status: 409 });
   let b: { seq?: unknown; text?: unknown; speaker?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

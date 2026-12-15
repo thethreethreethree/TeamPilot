@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * §1.6 — Close the Loop.
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { problemId, action, reasoning, expectedOutcome } = await req.json();
+    const { problemId, action, reasoning, expectedOutcome } = await readJsonObject(req);
 
     if (typeof problemId !== "string") {
       return NextResponse.json({ error: "problemId is required" }, { status: 400 });

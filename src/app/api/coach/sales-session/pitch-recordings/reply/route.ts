@@ -7,6 +7,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 import { notifyCommentMention } from "@/lib/coach/recordings/notifyRecording";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/sales-session/pitch-recordings/reply { commentId, body } — a reply on a call comment (0467; Gong gap
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   let body: { commentId?: unknown; body?: unknown };
   try {
-    body = await req.json();
+    body = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

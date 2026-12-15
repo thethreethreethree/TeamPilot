@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { askPipeline, cleanHistory } from "@/lib/coach/remote/askPipeline";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 export const maxDuration = 60;
 
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   let body: { question?: unknown; scope?: unknown; today?: unknown; history?: unknown };
   try {
-    body = await req.json();
+    body = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

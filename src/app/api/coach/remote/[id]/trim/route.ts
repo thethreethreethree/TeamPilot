@@ -12,6 +12,7 @@ import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifacts";
 import { activeTrims, TrimError, validateTrim, type TrimRow } from "@/lib/coach/remote/trim";
 import { activeTrimsBySession } from "@/lib/coach/remote/trimRead";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/:id/trim — cut a section out of a call, or put it back (RSS Phase 8, migration 0284; F9.17).
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   let b: { startMs?: unknown; endMs?: unknown; restoreTrimId?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

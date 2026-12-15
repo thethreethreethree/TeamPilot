@@ -15,6 +15,7 @@ import {
   getAssetObjectInfo,
   validateUploadCandidate,
 } from "@/lib/storage/assets";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/care/conversations/[id]/upload
@@ -167,7 +168,7 @@ export async function POST(
   // bypassing the ~4.5 MB Vercel body limit. Here we get only { storagePath,
   // filename } and re-read the REAL object before attaching anything.
   if ((req.headers.get("content-type") ?? "").includes("application/json")) {
-    const body = (await req.json().catch(() => null)) as {
+    const body = (await readJsonObject(req).catch(() => null)) as {
       storagePath?: string;
       filename?: string;
     } | null;

@@ -123,3 +123,12 @@ describe("PATCH /api/departments — archive and unarchive say when nothing chan
     expect(await res.json()).toEqual({ ok: true });
   });
 });
+
+describe("a body of null is a 400, never an unhandled 500", () => {
+  it("POST and PATCH answer Invalid JSON", async () => {
+    setAuth({ isAdmin: true, companyId: "co1" });
+    const nullReq = { json: async () => null } as unknown as Parameters<typeof POST>[0];
+    expect((await POST(nullReq)).status).toBe(400);
+    expect((await PATCH(nullReq)).status).toBe(400);
+  });
+});

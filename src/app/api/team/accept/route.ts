@@ -4,6 +4,7 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { inviteStatus, type InviteRow } from "@/lib/team/inviteStatus";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * GET /api/team/accept?code=… — the state of an invitation link, before sign-up (2026-12-10 audit). The invite page
@@ -53,7 +54,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { code, fullName } = await req.json().catch(() => ({}));
+  const { code, fullName } = await readJsonObject(req).catch(() => ({}));
   if (typeof code !== "string" || code.length === 0) {
     return NextResponse.json(
       { error: "Invitation code required." },

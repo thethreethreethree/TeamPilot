@@ -8,6 +8,7 @@ import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { computeMarket } from "@/lib/coach/remote/market";
 import { readMarketInputs, readTopicGroups } from "@/lib/coach/remote/marketRead";
 import { candidates, parseSuggestions, suggestionPrompt, TOPIC_GROUP_SYSTEM } from "@/lib/coach/remote/topicSuggest";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 export const maxDuration = 60;
 
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   let b: { module?: unknown } = {};
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     /* no body: Remote Sales */
   }

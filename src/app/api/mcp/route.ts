@@ -32,6 +32,11 @@ export async function POST(req: Request) {
     await recordApiUsage(caller, "/api/mcp", 400);
     return fail(null, -32600, "Send one request at a time.");
   }
+  // `null`, a number or a string is valid JSON but not a request: reading .method off null threw, an unhandled 500.
+  if (typeof msg !== "object" || msg === null) {
+    await recordApiUsage(caller, "/api/mcp", 400);
+    return fail(null, -32600, "Invalid Request");
+  }
   const method = msg.method ?? "";
   // Recorded with the outcome (review 2026-12-14): a failed tool call or an unknown method is not a 200 in the usage
   // report. JSON-RPC answers stay HTTP 200 either way; only the record says what happened.

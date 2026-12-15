@@ -6,6 +6,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { agentDraftCoach } from "@/lib/claude";
 import { canUseFlow } from "@/lib/coach/remote/engage/agents";
 import { AGENT_DRAFT_SYSTEM, DESCRIPTION_MAX, DESCRIPTION_MIN, agentDraftPrompt, parseAgentDraft, type DraftRefs } from "@/lib/coach/remote/engage/agentDraft";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/remote/agents/draft { description } (managers and admins, who make agents) — natural-language agent
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Only a manager or admin can make agents." }, { status: 403 });
   let b: { description?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

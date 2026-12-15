@@ -5,6 +5,7 @@ import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { OUTSIDE_READER } from "@/lib/api/publicApi";
 import { hashShareToken, sharingEnabled, SHARING_OFF_MESSAGE, TOKEN_RE } from "@/lib/coach/remote/shareLinks";
 import { readSharedCall } from "@/lib/coach/remote/sharedCall";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/share { token } — what a customer share link shows, signed out (RSS Phase 10, 0399; Gong F9.11, F9.12).
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "share-open", windowMs: 60_000, max: 30 });
   if (limited) return limited;
   if (!sharingEnabled()) return GONE(SHARING_OFF_MESSAGE);
-  const body = (await req.json().catch(() => ({}))) as { token?: unknown; expect?: unknown; refresh?: unknown };
+  const body = (await readJsonObject(req).catch(() => ({}))) as { token?: unknown; expect?: unknown; refresh?: unknown };
   const token = String(body.token ?? "");
   if (!TOKEN_RE.test(token)) return GONE();
   const admin = createAdminClient();

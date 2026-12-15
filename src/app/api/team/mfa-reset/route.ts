@@ -5,6 +5,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { setMfaFlag } from "@/lib/auth/mfaFlag";
 import { isAdminRole } from "@/lib/roles";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/team/mfa-reset { userId } — a company admin removes a member's authenticator apps, e.g. after a lost phone
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest) {
   if (!ctx.isAdmin) return NextResponse.json({ error: "Only a company admin can reset sign-in codes." }, { status: 403 });
   let userId = "";
   try {
-    userId = String(((await req.json()) as { userId?: unknown }).userId ?? "");
+    userId = String(((await readJsonObject(req)) as { userId?: unknown }).userId ?? "");
   } catch {
     /* handled below */
   }

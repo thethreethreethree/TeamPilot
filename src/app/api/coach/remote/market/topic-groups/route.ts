@@ -9,6 +9,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { computeMarket, topicKey } from "@/lib/coach/remote/market";
 import { readMarketInputs, readTopicGroups } from "@/lib/coach/remote/marketRead";
 import { candidates } from "@/lib/coach/remote/topicSuggest";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/market/topic-groups — the company's Market topic groups (2026-11-23, 0319; founder picker "AI
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   let b: { module?: unknown; name?: unknown; members?: unknown; source?: unknown; replaces?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

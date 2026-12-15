@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { setMfaFlag } from "@/lib/auth/mfaFlag";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/me/mfa/verify { code, factorId? } — check a 6-digit authenticator code (multi-factor sign-in, 2026-11-23).
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
 
   let body: { code?: unknown; factorId?: unknown };
   try {
-    body = await req.json();
+    body = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

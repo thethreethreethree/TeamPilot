@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { unlockControlGate } from "@/lib/brain";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * Manually unlock the §3.4 Month-1 control window for this company. The reason
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
       { status: 403 }
     );
   }
-  const { reason } = await req.json().catch(() => ({}));
+  const { reason } = await readJsonObject(req).catch(() => ({}));
   if (typeof reason !== "string" || reason.trim().length < 20) {
     return NextResponse.json(
       {

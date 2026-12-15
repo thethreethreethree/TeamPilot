@@ -13,6 +13,7 @@ import { createClient } from "@/lib/supabase/server";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readCallComments } from "@/lib/coach/recordings/readRecordings";
 import { keyMoments } from "@/lib/coach/recordings/keyMoments";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/sales-session/pitch-recordings/comment — guide Step 4, item 6.
@@ -83,7 +84,7 @@ export async function POST(req: NextRequest) {
 
   let body: { pitchId?: unknown; sessionId?: unknown; timestampS?: unknown; body?: unknown; sendToRep?: unknown; visibility?: unknown; mentions?: unknown };
   try {
-    body = await req.json();
+    body = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }
@@ -365,7 +366,7 @@ export async function PATCH(req: NextRequest) {
 
   let body: { commentId?: unknown; body?: unknown; remove?: unknown };
   try {
-    body = await req.json();
+    body = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

@@ -8,6 +8,7 @@ import { getSession } from "@/lib/data/salesCoach";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { isRequestOpen, loadCoachingEvents } from "@/lib/coach/remote/feedback";
 import { notifyFeedbackRequested } from "@/lib/coach/gamification/notify";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/:id/feedback-request — a rep asks for feedback on their own phone/video call (RSS Phase 4,
@@ -130,7 +131,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   let body: { message?: unknown; recipientId?: unknown } = {};
   try {
-    body = await req.json();
+    body = await readJsonObject(req);
   } catch {
     body = {};
   }

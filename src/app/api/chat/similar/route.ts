@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { LlmError } from "@/lib/llm/errors";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/chat/similar
@@ -89,7 +90,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
 
-  const body = (await req.json().catch(() => ({}))) as {
+  const body = (await readJsonObject(req).catch(() => ({}))) as {
     newTopic?: { title?: string; description?: string };
     candidates?: Candidate[];
   };

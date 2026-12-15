@@ -9,6 +9,7 @@ import {
   renameDepartment,
   unarchiveDepartment,
 } from "@/lib/data/departments";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, {
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
   }
   let body: { name?: string; description?: string };
   try {
-    body = await req.json();
+    body = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
   }
@@ -79,7 +80,7 @@ export async function PATCH(req: NextRequest) {
     action?: "rename" | "archive" | "unarchive";
   };
   try {
-    body = await req.json();
+    body = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
   }

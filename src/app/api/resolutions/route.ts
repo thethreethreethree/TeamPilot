@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * PATCH /api/resolutions — fill in observed_outcome / durability for §3.5
@@ -19,7 +20,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
 
-  const { id, observedOutcome, durability } = (await req.json().catch(() => null)) ?? {};
+  const { id, observedOutcome, durability } = (await readJsonObject(req).catch(() => null)) ?? {};
   if (typeof id !== "string") {
     return NextResponse.json({ error: "id is required" }, { status: 400 });
   }

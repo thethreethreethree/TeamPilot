@@ -7,6 +7,7 @@ import {
   ProblemPatchSchema,
 } from "@/lib/api/validate";
 import { validationMessage } from "@/lib/api/validationMessage";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 // Each failure carries its own status (2026-10-01): not signed in is a 401, a missing database a 503, an
 // unfinished onboarding a 400. All three used to answer 400, so "not signed in" read as a bad request.
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
   // 100k-element array became one oversized insert) and requires each to be a
   // uuid up front, instead of letting the FK reject non-uuids only AFTER the
   // payload was assembled. Strings are length-capped too.
-  const parsed = ProblemCreateSchema.safeParse(await req.json().catch(() => null));
+  const parsed = ProblemCreateSchema.safeParse(await readJsonObject(req).catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
       { error: validationMessage(parsed.error.issues) },
@@ -104,7 +105,7 @@ export async function PATCH(req: NextRequest) {
   const ctx = await getCtx();
   if ("error" in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
 
-  const parsed = ProblemPatchSchema.safeParse(await req.json().catch(() => null));
+  const parsed = ProblemPatchSchema.safeParse(await readJsonObject(req).catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
       { error: validationMessage(parsed.error.issues) },
@@ -167,7 +168,7 @@ export async function PUT(req: NextRequest) {
   const ctx = await getCtx();
   if ("error" in ctx) return NextResponse.json({ error: ctx.error }, { status: ctx.status });
 
-  const parsed = ProblemLinkSchema.safeParse(await req.json().catch(() => null));
+  const parsed = ProblemLinkSchema.safeParse(await readJsonObject(req).catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
       { error: validationMessage(parsed.error.issues) },

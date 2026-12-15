@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { currentSteps, type StepRow } from "@/lib/coach/remote/courses";
 import { openListenItem } from "@/lib/coach/remote/lessonListenServer";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /** A missing silenced copy of a trimmed call is made after the answer (ffmpeg, traced in next.config.ts). */
 export const maxDuration = 300;
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   let b: { assignmentId?: unknown; stepUid?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

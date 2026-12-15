@@ -17,6 +17,7 @@ import { getSession } from "@/lib/data/salesCoach";
 import { archivedFolderIds, canPlay, folderPathParts, FolderPathError, folderPaths, reusableItem, shareBySession, SnippetError, underArchived, validateSnippet } from "@/lib/coach/remote/library";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { ASSETS_BUCKET, assetUrlToStoragePath, getAssetObjectInfo, signAssetUrls } from "@/lib/storage/assets";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /** Missing silenced copies of trimmed calls are made after the answer (ffmpeg, traced in next.config.ts). */
 export const maxDuration = 300;
@@ -350,7 +351,7 @@ export async function POST(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   let body: Record<string, unknown>;
   try {
-    body = (await req.json()) as Record<string, unknown>;
+    body = (await readJsonObject(req)) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

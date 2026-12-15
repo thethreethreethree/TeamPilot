@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/capture-diag — record WHY a coach recorder (live sales / meeting / C.A.R.E voice) produced
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
   const companyId = (await getCurrentCompanyId()) ?? undefined;
   if (!companyId) return NextResponse.json({ error: "No company context." }, { status: 403 });
 
-  const parsed = Body.safeParse(await req.json().catch(() => null));
+  const parsed = Body.safeParse(await readJsonObject(req).catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid diagnostics." }, { status: 400 });
 
   // Subject scopes the event to its session when there is one; otherwise to the reporting user.

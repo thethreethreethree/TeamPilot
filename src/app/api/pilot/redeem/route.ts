@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { moduleLanding } from "@/lib/nav/landing";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/pilot/redeem — redeem a pilot code for the signed-in user.
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Sign in first to redeem a code." }, { status: 401 });
   }
 
-  const { code, companyName, fullName } = await req.json().catch(() => ({}));
+  const { code, companyName, fullName } = await readJsonObject(req).catch(() => ({}));
   if (typeof code !== "string" || code.trim().length === 0) {
     return NextResponse.json({ error: "Access code required." }, { status: 400 });
   }

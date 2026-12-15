@@ -40,6 +40,10 @@ describe("POST /api/pilot/redeem", () => {
     expect((await POST(req({ code: "   ", companyName: "Acme" }))).status).toBe(400);
   });
 
+  it("400 for a body of null (it threw an unhandled 500 before)", async () => {
+    expect((await POST(req(null))).status).toBe(400);
+  });
+
   it("400 when the company name is missing/blank", async () => {
     mock(fakeSb({}));
     expect((await POST(req({ code: "ABC" }))).status).toBe(400);

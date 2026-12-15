@@ -4,6 +4,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { isUuid } from "@/lib/api/isUuid";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { REMOTE_RUBRIC } from "@/lib/coach/pitchScore/rubricRegistry";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/scenarios/elements — which rubric items each practice scenario trains (2026-11-23, migration 0326;
@@ -41,7 +42,7 @@ export async function PUT(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   let b: { scenarioId?: unknown; elementId?: unknown; on?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

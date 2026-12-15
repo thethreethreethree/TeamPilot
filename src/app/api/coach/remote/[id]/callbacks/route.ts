@@ -7,6 +7,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
 import type { Callback } from "@/lib/coach/remote/followThrough";
 import { companyToday } from "@/lib/coach/remote/revenue/daily";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/remote/:id/callbacks { followThroughId, index } — turn one callback the customer asked for into a
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   let body: { followThroughId?: unknown; index?: unknown };
   try {
-    body = await req.json();
+    body = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

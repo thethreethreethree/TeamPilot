@@ -10,6 +10,7 @@ import { REMOTE_RUBRIC } from "@/lib/coach/pitchScore/rubricRegistry";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { RECENT_SCORED } from "@/lib/coach/remote/repNeeds";
 import { OPEN_PLANS_MAX, PLAN_GOAL_MAX, planProgress, validDueOn, type Progress } from "@/lib/coach/remote/coachingPlans";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/coaching-plans — a manager's coaching plan for one rep (C-ENAB-40, migration 0509).
@@ -112,7 +113,7 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
   const mgr = await requireSalesCoachManager(req);
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
-  const body = (await req.json().catch(() => null)) as Body | null;
+  const body = (await readJsonObject(req).catch(() => null)) as Body | null;
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Bad request." }, { status: 400 });
   const admin = createAdminClient();
 

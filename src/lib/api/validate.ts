@@ -22,7 +22,7 @@ export async function readBody<T>(
 ): Promise<T | NextResponse> {
   let raw: unknown;
   try {
-    raw = await req.json();
+    raw = await req.json(); // any JSON value: the schema below refuses a non-object
   } catch {
     return NextResponse.json(
       { error: "Request body must be valid JSON." },

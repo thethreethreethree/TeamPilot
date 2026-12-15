@@ -8,6 +8,7 @@ import { currentSteps, currentVersion, parseSteps, SUMMARY_MAX, TITLE_MAX, type 
 import { assignPractice, retiredScenarios, scenariosUsable } from "@/lib/coach/remote/coursePractice";
 import { currentDue } from "@/lib/coach/remote/training";
 import { itemListenNeed } from "@/lib/coach/remote/lessonListenServer";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * /api/coach/remote/courses — training courses: ordered lessons a manager writes (2026-11-26, Gong F17.1; migration 0355).
@@ -26,7 +27,7 @@ type Course = { id: string; title: string; summary: string | null; retired_at: s
 
 async function readBody(req: NextRequest): Promise<Record<string, unknown> | null> {
   try {
-    const b = await req.json();
+    const b = await readJsonObject(req);
     return b && typeof b === "object" ? (b as Record<string, unknown>) : null;
   } catch {
     return null;

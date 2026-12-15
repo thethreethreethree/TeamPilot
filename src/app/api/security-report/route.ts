@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { cleanReport } from "@/lib/security/report";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/security-report — the public vulnerability-disclosure form (/security, linked from
@@ -14,7 +15,7 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
   let b: Record<string, unknown>;
   try {
-    b = (await req.json()) as Record<string, unknown>;
+    b = (await readJsonObject(req)) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

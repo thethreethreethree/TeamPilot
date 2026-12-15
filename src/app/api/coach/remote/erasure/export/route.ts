@@ -6,6 +6,7 @@ import { recordAudit } from "@/lib/audit/recordAudit";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { ERASURE_KINDS, ErasureInputError, maskedHint, normaliseIdentifier, type ErasureKind } from "@/lib/coach/remote/erasure";
 import { buildPersonExport, exportFileName, type ExportInput } from "@/lib/coach/remote/personExport";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/remote/erasure/export — a copy of one customer's data (C-SEC-07). Company admins only.
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
 
   let b: Record<string, unknown>;
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return fail("Expected a JSON body.", 400);
   }

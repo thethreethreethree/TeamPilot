@@ -3,6 +3,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { courseDraftCoach } from "@/lib/claude";
 import { COURSE_DRAFT_SYSTEM, SOURCE_MAX, SOURCE_MIN, TOPIC_MAX, draftPrompt, parseCourseDraft, sourceParagraphs } from "@/lib/coach/remote/courseDraft";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/coach/remote/courses/draft { source, topic? } (managers) — the AI course builder (Gong C-ENAB-22). Drafts a
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   let b: { source?: unknown; topic?: unknown };
   try {
-    b = await req.json();
+    b = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Expected a JSON body." }, { status: 400 });
   }

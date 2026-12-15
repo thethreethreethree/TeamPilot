@@ -25,6 +25,7 @@ import { resolveEmailReplyBody } from "@/lib/care/emailReplyDelivery";
 import { LlmError } from "@/lib/llm/errors";
 import { constantTimeEqual } from "@/lib/api/constantTime";
 import { countSenderAiReplies } from "@/lib/care/senderAiReplies";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * POST /api/care/inbound/email
@@ -133,7 +134,7 @@ export async function POST(req: NextRequest) {
   // ─── 2. Parse + validate webhook body ────────────────────────
   let raw: unknown;
   try {
-    raw = await req.json();
+    raw = await readJsonObject(req);
   } catch {
     return NextResponse.json(
       { error: "Invalid JSON body." },

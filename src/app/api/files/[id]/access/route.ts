@@ -3,6 +3,7 @@ import { isUuid } from "@/lib/api/isUuid";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { createClient } from "@/lib/supabase/server";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * GET /api/files/[id]/access    — list current specific-people grants
@@ -98,7 +99,7 @@ export async function POST(
   if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   let body: { profileId?: string };
   try {
-    body = await req.json();
+    body = await readJsonObject(req);
   } catch {
     return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
   }

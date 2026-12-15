@@ -6,6 +6,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { libraryItemAccess } from "@/lib/coach/remote/libraryItemAccess";
+import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
  * GET / POST /api/coach/remote/library/[itemId]/comments — teammates comment on a call in the Library (gap C-ENAB-41,
@@ -85,7 +86,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ite
   const { itemId } = await params;
   if (!isUuid(itemId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   let body: unknown;
-  try { body = await req.json(); } catch { body = null; }
+  try { body = await readJsonObject(req); } catch { body = null; }
   const text = typeof (body as { body?: unknown } | null)?.body === "string" ? ((body as { body: string }).body).trim() : "";
   if (text.length < 1 || text.length > MAX_COMMENT) return NextResponse.json({ error: `A comment is 1 to ${MAX_COMMENT} characters.` }, { status: 400 });
 
