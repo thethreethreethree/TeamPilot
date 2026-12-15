@@ -1,7 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readCompanyKeyterms } from "@/lib/coach/remote/vocabulary";
-import { appendTranscriptSegment } from "@/lib/data/salesCoach";
+import { replaceSessionTranscript } from "@/lib/data/salesCoach";
 import { spokenAtFor } from "@/lib/coach/v5/segmentTiming";
 import { transcribeWithDiarization } from "@/lib/care/voice/elevenlabs";
 import { recordSessionFailure } from "@/lib/coach/remote/session/failures";
@@ -111,23 +111,30 @@ export async function saveUnattributedTranscript(
   startedAt: string | null | undefined,
   segments: Array<{ speakerId: string; text: string; start?: number; end?: number }>,
 ): Promise<void> {
+  if (segments.length === 0) return;
   try {
-    for (const [i, seg] of segments.entries()) {
-      await appendTranscriptSegment({
-        sessionId,
+    // ONE atomic write as a new version (review 2026-12-15), not a line-by-line append: every caller first checks the
+    // call has no rep lines, so this only ever supersedes another unattributed read. Appending used to collide on seq
+    // with an earlier upload's lines (each dropped as a duplicate), mixing two recordings, and a dropped line left a
+    // hole; it also cost one round trip per line on the upload request.
+    const saved = await replaceSessionTranscript(
+      sessionId,
+      segments.map((seg, i) => ({
         // UNKNOWN, never a guess. Which voice is the rep is exactly what nobody
         // has established yet, and inventing it would put a fabricated speaker
         // label under every coaching score that reads this transcript.
-        speaker: "unknown",
+        speaker: "unknown" as const,
         text: seg.text,
         seq: i,
         spokenAt: spokenAtFor(startedAt, seg.start),
         // When the line ended (0277, RSS Phase 2): the same base and the same honesty rule as spokenAt.
         endedAt: spokenAtFor(startedAt, seg.end),
         // Which voice (0270): the rep has not said yet, so keep who said what for when they do.
-        speakerCluster: seg.speakerId,
-      });
-    }
+        speakerId: seg.speakerId,
+      })),
+    );
+    // eslint-disable-next-line no-console
+    if (!saved.ok) console.error(`[upload-recording] transcript not saved session=${sessionId}; the voice step saves it`);
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(
