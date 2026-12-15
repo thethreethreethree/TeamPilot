@@ -118,20 +118,24 @@ export async function renameDepartment(
 
 export async function archiveDepartment(id: string): Promise<boolean> {
   const sb = await createClient();
-  const { error } = await sb
+  const { data, error } = await sb
     .from("departments")
     .update({ archived_at: new Date().toISOString() })
-    .eq("id", id);
-  return !error;
+    .eq("id", id)
+    .select("id");
+  // RLS refuses an update by filtering rows, not by erroring: no row back means nothing changed.
+  return !error && (data?.length ?? 0) > 0;
 }
 
 export async function unarchiveDepartment(id: string): Promise<boolean> {
   const sb = await createClient();
-  const { error } = await sb
+  const { data, error } = await sb
     .from("departments")
     .update({ archived_at: null })
-    .eq("id", id);
-  return !error;
+    .eq("id", id)
+    .select("id");
+  // RLS refuses an update by filtering rows, not by erroring: no row back means nothing changed.
+  return !error && (data?.length ?? 0) > 0;
 }
 
 export type ProfileDepartment = {

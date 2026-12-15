@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
+import { isUuid } from "@/lib/api/isUuid";
 import {
   archiveDepartment,
   createDepartment,
@@ -85,12 +86,18 @@ export async function PATCH(req: NextRequest) {
   if (!body.id) {
     return NextResponse.json({ error: "Missing id." }, { status: 400 });
   }
+  if (!isUuid(body.id)) {
+    return NextResponse.json({ error: "Department not found." }, { status: 404 });
+  }
+  const NOT_CHANGED = { error: "Department not found, or you can't change it." };
   if (body.action === "archive") {
     const ok = await archiveDepartment(body.id);
+    if (!ok) return NextResponse.json(NOT_CHANGED, { status: 404 });
     return NextResponse.json({ ok });
   }
   if (body.action === "unarchive") {
     const ok = await unarchiveDepartment(body.id);
+    if (!ok) return NextResponse.json(NOT_CHANGED, { status: 404 });
     return NextResponse.json({ ok });
   }
   // default: rename — mirror the POST create rule EXACTLY. Rename previously checked only non-empty, so an
