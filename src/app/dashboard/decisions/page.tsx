@@ -30,6 +30,7 @@ import TaskRefinementPanel from "@/components/tasks/TaskRefinementPanel";
 import type { SpawnContextPayload } from "@/lib/taskSpawn/types";
 import { formatInTimeZone } from "@/lib/datetime/format";
 import { errorText } from "@/lib/http/errorText";
+import { storedDecisionDialogue } from "@/lib/llm/decisionDialogue";
 
 interface DialogueResponse {
   engagement: string;
@@ -131,11 +132,17 @@ export default function DecisionsPage() {
   useEffect(() => {
     const persisted = loadDialogue<DecisionDialogueState>("decision");
     if (persisted) {
-      setPhase(persisted.state.phase);
+      // A saved response is read through the one shape check: a draft saved before 2026-12-15 could hold a
+      // suppressed reply as "the response", which crashed this page on every load. No usable suggestion → back to
+      // the proposal step, with the person's own words kept.
+      const restored = persisted.state.response ? storedDecisionDialogue(persisted.state.response) : null;
+      const usable = restored && restored.suggestion.action ? restored : null;
+      const phaseNeedsResponse = persisted.state.phase === "respond" || persisted.state.phase === "decide";
+      setPhase(phaseNeedsResponse && !usable ? "elicit" : persisted.state.phase);
       setSituation(persisted.state.situation);
       setUserDiagnosis(persisted.state.userDiagnosis);
       setUserProposal(persisted.state.userProposal);
-      setResponse(persisted.state.response);
+      setResponse(usable);
       setDecision(persisted.state.decision);
       setRestoredFrom(persisted.savedAt);
     }
@@ -316,6 +323,9 @@ export default function DecisionsPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not generate a response.");
+      // Guidance off for this account (§3.4) answers 200 { suppressed } with no response: shown as a response, the
+      // card read suggestion.action off it and the page crashed.
+      if (data.suppressed || !data.suggestion) throw new Error("The System isn't giving guidance on this account right now.");
       setResponse(data);
       setPhase("respond");
     } catch (err) {

@@ -1,3 +1,4 @@
+import { DIALOGUE_INCOMPLETE, parseDecisionDialogue } from "@/lib/llm/decisionDialogue";
 import { NextRequest, NextResponse } from "next/server";
 import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
@@ -132,12 +133,9 @@ export async function POST(
         { status: 200 }
       );
     }
-    const parsed = JSON.parse(r.text) as {
-      engagement: string;
-      addedPerspective: string;
-      suggestion: { action: string; why: string };
-      comparison: string;
-    };
+    // Checked before it is saved: an incomplete reply stored here crashed the card for everyone in the thread.
+    const parsed = parseDecisionDialogue(r.text);
+    if (!parsed) return NextResponse.json({ error: DIALOGUE_INCOMPLETE }, { status: 502 });
 
     const { data: updated, error: updateErr } = await supabase
       .from("chat_topic_decisions")

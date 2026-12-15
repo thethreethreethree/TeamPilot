@@ -1,3 +1,4 @@
+import { storedDecisionDialogue } from "@/lib/llm/decisionDialogue";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
 
 /**
@@ -75,7 +76,8 @@ function rowToDecision(row: TopicDecisionRow): TopicDecision {
     situation: row.situation ?? "",
     userDiagnosis: row.user_diagnosis ?? "",
     userProposal: row.user_proposal ?? "",
-    systemResponse: row.system_response,
+    // An old or incomplete stored response reads with empty parts instead of crashing the card (audit 2026-12-15).
+    systemResponse: storedDecisionDialogue(row.system_response),
     chosenPath: row.chosen_path,
     chosenNote: row.chosen_note ?? "",
     decidedAt: row.decided_at,
@@ -168,6 +170,8 @@ export async function requestTopicDecisionSystemResponse(
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error ?? "Could not request System response.");
+  // Guidance off for this account (§3.4): a 200 with no row. Reading a row from it threw a TypeError.
+  if (data.suppressed || !data.row) throw new Error("The System isn't giving guidance on this account right now.");
   return rowToDecision(data.row as TopicDecisionRow);
 }
 

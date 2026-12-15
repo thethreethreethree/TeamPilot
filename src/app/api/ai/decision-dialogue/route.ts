@@ -1,3 +1,4 @@
+import { DIALOGUE_INCOMPLETE, parseDecisionDialogue } from "@/lib/llm/decisionDialogue";
 import { NextRequest, NextResponse } from "next/server";
 import { proposeDecisionDialogue } from "@/lib/claude";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
@@ -43,7 +44,8 @@ export async function POST(req: NextRequest) {
         { status: 200 }
       );
     }
-    const parsed = JSON.parse(r.text);
+    const parsed = parseDecisionDialogue(r.text);
+    if (!parsed) return NextResponse.json({ error: DIALOGUE_INCOMPLETE }, { status: 502 });
     return NextResponse.json({ ...parsed, provider: r.provider, model: r.model });
   } catch (err) {
     if (err instanceof LlmError) {
