@@ -440,6 +440,8 @@ export function CareChatWidget() {
         // recovery branch consumes the body. We surface this to
         // the user no matter which path runs.
         let initialErrorString = `HTTP ${res.status}`;
+        // What the visitor reads: the route's own sentence, never a status code or a `detail` (review 2026-12-15).
+        let customerError = "Couldn't send. Please try again.";
         try {
           const errJson = await res.clone().json();
           const e = errJson?.error ?? null;
@@ -447,6 +449,7 @@ export function CareChatWidget() {
           if (typeof e === "string" || typeof d === "string") {
             initialErrorString = `${res.status} ${[e, d].filter(Boolean).join(" — ").slice(0, 220)}`;
           }
+          if (typeof e === "string" && e.trim()) customerError = e.trim().slice(0, 200);
         } catch {
           /* response wasn't JSON */
         }
@@ -507,11 +510,12 @@ export function CareChatWidget() {
         if (res.status === 410) {
           setConversationClosed(true);
         }
-        setError(
-          recoveryError
-            ? `${initialErrorString} · ${recoveryError}`
-            : initialErrorString
-        );
+        // The status, the route's detail and the recovery's outcome are diagnostics: they go to the console, where
+        // the founder triages from. The banner is read by a member of the public — on the marketing site, often a
+        // prospective client — so it carries one plain sentence (review 2026-12-15; the embedded widget already did).
+        // eslint-disable-next-line no-console
+        console.error(`[care-widget] send failed: ${recoveryError ? `${initialErrorString} · ${recoveryError}` : initialErrorString}`);
+        setError(customerError);
         // Remove the optimistic message AND restore the draft so the customer
         // can retry without re-typing — losing a member of the public's message
         // on a transient failure is a real support-experience gap.
