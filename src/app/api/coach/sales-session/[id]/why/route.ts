@@ -29,7 +29,13 @@ const BodySchema = z.object({
 const REP_KIND = "coach.session_why_recorded";
 const SYS_KIND = "coach.session_why_generated";
 
-async function readLatestWhy(sessionId: string) {
+/**
+ * The rep's read and the coach's read FOR THE CALL'S CURRENT OUTCOME (review 2026-12-15). Each coach read stores the
+ * outcome it reasoned about; when the rep later corrects the outcome ("not interested" to "sold"), a read written for
+ * the old one is not shown as the answer to the new one. Rep reads store their outcome from 2026-12-15 on; an older
+ * one without it is taken as written for the current outcome (its outcome was never recorded, so it is kept).
+ */
+async function readLatestWhy(sessionId: string, outcome: string | null) {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("events")
@@ -40,8 +46,12 @@ async function readLatestWhy(sessionId: string) {
   // A failed read is not "no why yet" — the rep would think their answer was lost and write it again.
   if (error) throw new Error(`Failed to load the session why: ${error.message}`);
   const rows = data ?? [];
-  const rep = rows.find((r) => r.kind === REP_KIND);
-  const sys = rows.find((r) => r.kind === SYS_KIND);
+  const forThisOutcome = (r: { payload: unknown }, legacyCounts: boolean) => {
+    const o = (r.payload as { outcome?: unknown } | null)?.outcome;
+    return o === undefined || o === null ? legacyCounts : o === outcome;
+  };
+  const rep = rows.find((r) => r.kind === REP_KIND && forThisOutcome(r, true));
+  const sys = rows.find((r) => r.kind === SYS_KIND && forThisOutcome(r, false));
   return {
     repHypothesis:
       (rep?.payload as { hypothesis?: string } | null)?.hypothesis ?? null,
@@ -107,7 +117,7 @@ export async function GET(
   }
   let latest: Awaited<ReturnType<typeof readLatestWhy>>;
   try {
-    latest = await readLatestWhy(id);
+    latest = await readLatestWhy(id, session.outcome ?? null);
   } catch (e) {
     console.error("[why GET] read failed:", e instanceof Error ? e.message : e);
     return NextResponse.json({ error: "Couldn't load the why right now. Try again." }, { status: 500 });
@@ -171,16 +181,30 @@ export async function POST(
 
   const admin = createAdminClient();
 
+  // A retry of the coach's read re-sends the read already recorded for this outcome (review 2026-12-15). Appending
+  // it again wrote a duplicate permanent event on every Try again; the same read is recorded once.
+  let recorded: Awaited<ReturnType<typeof readLatestWhy>>;
+  try {
+    recorded = await readLatestWhy(id, session.outcome);
+  } catch (e) {
+    console.error("[why POST] read failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "Couldn't check your earlier answer. Try again." }, { status: 500 });
+  }
+  const alreadyRecorded = recorded.repHypothesis?.trim() === body.hypothesis;
+
   // §3.3 — record the REP's own hypothesis first (append-only), always.
   // Review 2026-12-14: an unsaved hypothesis must stop here — before the billed AI call — not answer 200 with an
   // answer the next load cannot find.
-  const { error: repErr } = await admin.from("events").insert({
-    company_id: companyId,
-    actor: auth.user.id,
-    kind: REP_KIND,
-    subject: `sales_session:${id}`,
-    payload: { hypothesis: body.hypothesis },
-  });
+  const { error: repErr } = alreadyRecorded
+    ? { error: null }
+    : await admin.from("events").insert({
+        company_id: companyId,
+        actor: auth.user.id,
+        kind: REP_KIND,
+        subject: `sales_session:${id}`,
+        // The outcome it explains, so a later correction of the outcome asks again (readLatestWhy).
+        payload: { hypothesis: body.hypothesis, outcome: session.outcome },
+      });
   if (repErr) {
     console.error("[why POST] hypothesis insert failed:", repErr.message);
     return NextResponse.json({ error: "Couldn't save your answer. Try again." }, { status: 500 });

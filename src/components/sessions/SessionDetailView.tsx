@@ -440,6 +440,21 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   // outcome buttons AND saveDealValue route through it), so the latch here guards all of them by construction.
   // Released in finally, so a deliberate later re-record (a real correction) still works.
   const outcomeSubmitRef = useRef(false);
+  // Re-read the rep's and the coach's why for the call's current outcome (the route serves only reads for it).
+  const reloadWhy = async () => {
+    setRepHypothesis(null);
+    setSystemWhy(null);
+    try {
+      const r = await fetch(`/api/coach/sales-session/${id}/why`);
+      if (!r.ok) throw new Error(String(r.status));
+      const w = await r.json();
+      setRepHypothesis(w.repHypothesis ?? null);
+      setSystemWhy(w.systemWhy ?? null);
+      setPartFailed((p) => ({ ...p, why: false }));
+    } catch {
+      setPartFailed((p) => ({ ...p, why: true }));
+    }
+  };
   const recordOutcome = async (outcome: SalesOutcome, dealValue?: number | null) => {
     if (outcomeSubmitRef.current) return;
     outcomeSubmitRef.current = true;
@@ -454,8 +469,13 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
           ...(dealValue !== undefined ? { dealValue } : {}),
         }),
       });
-      if (res.ok) setSession((await res.json()).session);
-      else setError("Couldn't record the outcome.");
+      if (res.ok) {
+        const next = (await res.json()).session as Session | null;
+        const changed = !!next && next.outcome !== session?.outcome;
+        setSession(next);
+        // A corrected outcome needs its own why (review 2026-12-15): the reads shown were written for the old one.
+        if (changed) await reloadWhy();
+      } else setError("Couldn't record the outcome.");
     } catch {
       setError("Couldn't record the outcome.");
     } finally {
@@ -518,7 +538,10 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
       } else {
         const b = (await res.json().catch(() => null)) as {
           error?: string;
+          repHypothesis?: string;
         } | null;
+        // "Your answer is saved, but…": show it as saved, so the composer is not offered again for a second copy.
+        if (b?.repHypothesis) setRepHypothesis(b.repHypothesis);
         setError(b?.error ?? "Couldn't generate the why.");
       }
     } catch {

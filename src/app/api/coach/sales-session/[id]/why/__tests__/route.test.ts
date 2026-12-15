@@ -30,6 +30,8 @@ const setAuth = (userId: string | null) =>
   });
 
 const inserts: unknown[] = [];
+// Why events already on the call, newest first (the POST reads them before appending, review 2026-12-15).
+let stored: { kind: string; payload: Record<string, unknown>; created_at: string }[] = [];
 const mockAdmin = () =>
   (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
     from: () => ({
@@ -37,6 +39,7 @@ const mockAdmin = () =>
         inserts.push(row);
         return { error: null };
       },
+      select: () => ({ eq: () => ({ in: () => ({ order: async () => ({ data: stored, error: null }) }) }) }),
     }),
   });
 
@@ -47,6 +50,7 @@ const HYP = "The person I pitched wasn't the decision maker.";
 beforeEach(() => {
   vi.clearAllMocks();
   inserts.length = 0;
+  stored = [];
   mockAdmin();
   (getCurrentCompanyId as unknown as ReturnType<typeof vi.fn>).mockResolvedValue("co1");
   // Default: an accessible session owned by rep1, with an outcome recorded.
@@ -89,7 +93,21 @@ describe("POST /why — rep-only + outcome-first", () => {
     const res = await POST(req({ hypothesis: HYP }), ctx);
     expect(res.status).toBe(200);
     expect(inserts).toHaveLength(1); // the rep hypothesis (system why has no signal → not stored)
-    expect(inserts[0]).toMatchObject({ actor: "rep1", payload: { hypothesis: HYP } });
+    expect(inserts[0]).toMatchObject({ actor: "rep1", payload: { hypothesis: HYP, outcome: "no_sale" } });
+  });
+
+  it("a retry with the read already recorded for this outcome does not append it again (review 2026-12-15)", async () => {
+    setAuth("rep1");
+    stored = [{ kind: "coach.session_why_recorded", payload: { hypothesis: HYP, outcome: "no_sale" }, created_at: "2026-12-15T00:00:00Z" }];
+    expect((await POST(req({ hypothesis: HYP }), ctx)).status).toBe(200);
+    expect(inserts).toHaveLength(0);
+  });
+
+  it("the same words after the outcome changed are a new read for the new outcome", async () => {
+    setAuth("rep1");
+    stored = [{ kind: "coach.session_why_recorded", payload: { hypothesis: HYP, outcome: "sold" }, created_at: "2026-12-15T00:00:00Z" }];
+    expect((await POST(req({ hypothesis: HYP }), ctx)).status).toBe(200);
+    expect(inserts).toHaveLength(1);
   });
 });
 
@@ -172,4 +190,35 @@ describe("GET /why on a meeting or huddle (read side of sales-only, 2026-10-13)"
     expect(await res.json()).toEqual({ outcome: "sold", repHypothesis: null, systemWhy: null });
     expect(createAdminClient).not.toHaveBeenCalled();
   });
+
+describe("GET /why after the outcome is corrected (review 2026-12-15)", () => {
+  const rows = (r: { kind: string; payload: Record<string, unknown> }[]) =>
+    (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      from: () => ({ select: () => ({ eq: () => ({ in: () => ({ order: async () => ({ data: r.map((x) => ({ ...x, created_at: "2026-12-15T00:00:00Z" })), error: null }) }) }) }) }),
+    });
+  beforeEach(() => {
+    setAuth("rep1");
+    (getSession as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ agentId: "rep1", outcome: "sold", clientLabel: "Acme", context: "in_person", sessionKind: "sales" });
+  });
+
+  it("a coach read written for the old outcome is not served", async () => {
+    rows([
+      { kind: "coach.session_why_generated", payload: { hasSignal: true, primaryDriver: "old", outcome: "no_sale" } },
+      { kind: "coach.session_why_recorded", payload: { hypothesis: HYP, outcome: "no_sale" } },
+    ]);
+    const body = await (await GET({} as never, ctx)).json();
+    expect(body.systemWhy).toBeNull();
+    expect(body.repHypothesis).toBeNull();
+  });
+
+  it("reads written for the current outcome are served; an older rep read with no outcome is kept", async () => {
+    rows([
+      { kind: "coach.session_why_generated", payload: { hasSignal: true, primaryDriver: "now", outcome: "sold" } },
+      { kind: "coach.session_why_recorded", payload: { hypothesis: HYP } },
+    ]);
+    const body = await (await GET({} as never, ctx)).json();
+    expect(body.systemWhy.primaryDriver).toBe("now");
+    expect(body.repHypothesis).toBe(HYP);
+  });
+});
 });
