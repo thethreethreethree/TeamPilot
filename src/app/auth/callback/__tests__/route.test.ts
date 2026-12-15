@@ -27,4 +27,10 @@ describe("GET /auth/callback", () => {
     exchange.mockResolvedValue({ error: { message: "bad code" } });
     expect((await get("?code=zzz")).headers.get("location")).toBe("https://elostate.com/login?error=oauth_failed");
   });
+  it("a failed or cancelled sign-in keeps a safe deep link, so a retry still lands there", async () => {
+    expect((await get("?error=access_denied&next=%2Fdashboard%2Fsales-coach%2Frecordings%3Fp%3D1")).headers.get("location")).toBe(
+      "https://elostate.com/login?error=oauth_cancelled&next=%2Fdashboard%2Fsales-coach%2Frecordings%3Fp%3D1"
+    );
+    expect((await get("?error=access_denied&next=//evil.example.com")).headers.get("location")).toBe("https://elostate.com/login?error=oauth_cancelled");
+  });
 });

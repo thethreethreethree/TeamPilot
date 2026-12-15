@@ -14,7 +14,11 @@ export async function GET(req: NextRequest) {
   const sp = new URL(req.url).searchParams;
   const code = sp.get("code");
   const next = safeNext(sp.get("next"));
-  const back = (code: "oauth_cancelled" | "oauth_incomplete" | "oauth_failed") => NextResponse.redirect(`${siteUrl()}/login?error=${code}`);
+  // A failed or cancelled sign-in keeps where the person was going (2026-12-15), so a retry with email still lands
+  // on the deep link rather than the dashboard. Only a safe same-site path is carried, and only when it isn't the default.
+  const keep = next !== "/dashboard" ? `&next=${encodeURIComponent(next)}` : "";
+  const back = (code: "oauth_cancelled" | "oauth_incomplete" | "oauth_failed") =>
+    NextResponse.redirect(`${siteUrl()}/login?error=${code}${keep}`);
   if (sp.get("error")) return back("oauth_cancelled");
   if (!code) return back("oauth_incomplete");
   const supabase = await createClient();
