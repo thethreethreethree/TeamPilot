@@ -1,4 +1,5 @@
 import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { isUuid } from "@/lib/api/isUuid";
 import type { SalesContext } from "@/lib/coach/sessionContext";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -597,6 +598,9 @@ export async function getSession(
    */
   client?: SupabaseClient
 ): Promise<SalesSession | null> {
+  // A malformed id ("abc", a truncated link) names no session: Postgres would reject it as invalid uuid syntax, the
+  // throw below would make it a 500, and 61 routes would answer "something broke" for what is a not-found.
+  if (!isUuid(sessionId)) return null;
   const sb = client ?? (await createServerClient());
   const { data, error } = await sb
     .from("coaching_sessions")

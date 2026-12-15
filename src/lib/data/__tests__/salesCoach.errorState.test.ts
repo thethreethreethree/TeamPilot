@@ -36,6 +36,8 @@ import {
   listAgentSessions,
 } from "../salesCoach";
 
+const SID = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
+
 beforeEach(() => {
   SERVER = { data: null, error: null };
   ADMIN = { data: null, error: null };
@@ -44,7 +46,7 @@ beforeEach(() => {
 describe("coaching-session reads — classify the error (no error-as-no-data)", () => {
   it("getSession THROWS on a read error (not null → false 'session not found')", async () => {
     SERVER = { data: null, error: { message: "connection reset" } };
-    await expect(getSession("s1")).rejects.toThrow(/Failed to load the coaching session/i);
+    await expect(getSession(SID)).rejects.toThrow(/Failed to load the coaching session/i);
   });
 
   it("getSessionTranscript THROWS on a read error (not [] → review from an empty transcript)", async () => {
@@ -57,9 +59,16 @@ describe("coaching-session reads — classify the error (no error-as-no-data)", 
     await expect(getSessionTranscriptAdmin("s1")).rejects.toThrow(/Failed to load the session transcript/i);
   });
 
+  it("getSession reads a malformed id as not-found without asking the database (a 404, not a 500)", async () => {
+    // The database would reject "abc" as invalid uuid syntax; that error must not become "something broke".
+    SERVER = { data: null, error: { message: 'invalid input syntax for type uuid: "abc"' } };
+    expect(await getSession("abc")).toBeNull();
+    expect(await getSession("")).toBeNull();
+  });
+
   it("getSession returns null on a genuine not-found (no error) — honest 404 preserved", async () => {
     SERVER = { data: null, error: null };
-    expect(await getSession("s1")).toBeNull();
+    expect(await getSession(SID)).toBeNull();
   });
 
   it("getSessionTranscript returns [] on a genuine empty transcript (no error)", async () => {
