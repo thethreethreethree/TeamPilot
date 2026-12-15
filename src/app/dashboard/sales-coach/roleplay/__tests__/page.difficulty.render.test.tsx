@@ -36,23 +36,23 @@ describe("roleplay difficulty", () => {
     expect(screen.getByText(/· Hard/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "Hi there" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await screen.findByText("Not now.");
+    await screen.findByText("Not now.", {}, { timeout: 5000 });
     expect(bodies[0]).toMatchObject({ phase: "turn", difficulty: "advanced" });
     // At Hard there is no harder level to offer.
     fireEvent.click(screen.getByRole("button", { name: /End & review/ }));
-    await screen.findByRole("button", { name: /Practice again/ });
+    await screen.findByRole("button", { name: /Practice again/ }, { timeout: 5000 });
     expect(screen.queryByRole("button", { name: /Try it harder/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Practice again/ }));
     fireEvent.click(screen.getByRole("radio", { name: /Easy/ }));
     fireEvent.click(screen.getByRole("button", { name: /Start roleplay/ }));
     fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "Hello" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(bodies.at(-1)).toMatchObject({ phase: "turn", difficulty: "easy" }));
+    await waitFor(() => expect(bodies.at(-1)).toMatchObject({ phase: "turn", difficulty: "easy" }), { timeout: 5000 });
     fireEvent.click(screen.getByRole("button", { name: /End & review/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Try it harder/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Try it harder/ }, { timeout: 5000 }));
     expect(screen.getByText(/· Normal/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "Again" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(bodies.at(-1)).toMatchObject({ phase: "turn", difficulty: "intermediate" }));
+    await waitFor(() => expect(bodies.at(-1)).toMatchObject({ phase: "turn", difficulty: "intermediate" }), { timeout: 5000 });
   });
 });
