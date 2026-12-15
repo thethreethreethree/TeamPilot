@@ -162,6 +162,9 @@ export default function CareHomePage() {
       if (inboxRes && inboxRes.ok) {
         const data = await inboxRes.json();
         setConvs(data.conversations ?? []);
+        // A good poll clears an earlier failure (audit 2026-12-15): this page polls, and one passing failure used to
+        // leave "Couldn't reach the server." on screen for the rest of the visit while the numbers kept refreshing.
+        setError(null);
       } else if (inboxRes && inboxRes.status === 403) {
         setError("Care is agent-only.");
       }
