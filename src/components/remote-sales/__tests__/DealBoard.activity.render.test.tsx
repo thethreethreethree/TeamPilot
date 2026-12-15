@@ -21,8 +21,8 @@ describe("DealBoard activity", () => {
     render(<DealBoard {...props} />);
     expect(await screen.findByRole("columnheader", { name: "Activity" })).toBeTruthy();
     const imgs = within(screen.getByRole("table")).getAllByRole("img");
-    expect(imgs[0]!.getAttribute("aria-label")).toMatch(/^This week: 2 calls, 1 email or message; Last week: nothing/);
-    expect(imgs[1]!.getAttribute("aria-label")).toMatch(/^This week: nothing; Last week: nothing/);
+    expect(imgs[0]!.getAttribute("aria-label")).toMatch(/^Last 7 days: 2 calls, 1 email or message; 7 to 14 days ago: nothing/);
+    expect(imgs[1]!.getAttribute("aria-label")).toMatch(/^Last 7 days: nothing; 7 to 14 days ago: nothing/);
   });
   it("C-DEAL-65: each deal carries its 4-week touches, the busier one marked hotter", async () => {
     stub({ weeks: 8, activity: { a: weeks({ calls: 2, emails: 1 }), b: weeks({ emails: 1 }) } });

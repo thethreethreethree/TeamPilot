@@ -21,6 +21,13 @@ export function weekStart(day: string): string {
   return addDays(day, -((dow + 6) % 7));
 }
 
+/** When the viewer's calendar week (Monday first, as weekStart) began, at their own local midnight: the pipeline's "this week". */
+export function localWeekStartMs(now: Date = new Date()): number {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.getTime();
+}
+
 /** The viewer's calendar day of an instant; `offsetMin` is the browser's getTimezoneOffset() (minutes behind UTC). */
 export const localDay = (iso: string, offsetMin: number): string => new Date(Date.parse(iso) - offsetMin * 60_000).toISOString().slice(0, 10);
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { addDays, buildWeek, localDay, weekStart } from "../calendar";
+import { addDays, buildWeek, localDay, weekStart, localWeekStartMs } from "../calendar";
 
 describe("calendar dates", () => {
   it("weekStart is the Monday on or before the day", () => {
@@ -41,5 +41,20 @@ describe("booked calls with a time (0325)", () => {
     const b = (prospectId: string, time: string | null) => ({ day: "2026-11-23", prospectId, repId: "r", name: prospectId, organization: null, time });
     const w = buildWeek("2026-11-23", [b("none", null), b("late", "16:00"), b("early", "09:30")], [], 0);
     expect(w[0]!.booked.map((x) => x.prospectId)).toEqual(["early", "late", "none"]);
+  });
+});
+
+describe("localWeekStartMs", () => {
+  it("is this Monday at local midnight, from any day of the week", () => {
+    const monday = new Date(2026, 11, 14).getTime(); // Monday 14 December, local midnight
+    expect(localWeekStartMs(new Date(2026, 11, 16, 12, 0))).toBe(monday); // Wednesday noon
+    expect(localWeekStartMs(new Date(2026, 11, 14, 0, 0))).toBe(monday); // Monday at midnight
+    expect(localWeekStartMs(new Date(2026, 11, 20, 23, 59))).toBe(monday); // Sunday night is still this week
+  });
+  it("a call last Sunday is not this week, though it is within seven days", () => {
+    const now = new Date(2026, 11, 15, 9, 0); // Tuesday morning
+    const lastSunday = new Date(2026, 11, 13, 18, 0).getTime();
+    expect(lastSunday < localWeekStartMs(now)).toBe(true);
+    expect(lastSunday >= now.getTime() - 7 * 86_400_000).toBe(true);
   });
 });

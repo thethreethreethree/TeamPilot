@@ -43,7 +43,8 @@ export function bucketActivity(
 
 /** The words a week's cell says, for its title and screen readers. */
 export function weekWords(w: WeekCounts, index: number): string {
-  const when = index === 0 ? "This week" : index === 1 ? "Last week" : `${index} weeks ago`;
+  // The columns are rolling 7-day spans back from now (weekOf), not calendar weeks, so they say so (review 2026-12-15).
+  const when = index === 0 ? "Last 7 days" : `${index * 7} to ${(index + 1) * 7} days ago`;
   const parts = [
     w.calls ? `${w.calls} call${w.calls === 1 ? "" : "s"}` : "",
     w.emails ? `${w.emails} email${w.emails === 1 ? "" : "s"} or message${w.emails === 1 ? "" : "s"}` : "",

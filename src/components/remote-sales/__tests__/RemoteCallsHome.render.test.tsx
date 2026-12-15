@@ -56,6 +56,21 @@ describe("Recordings: the list of calls", () => {
   });
 });
 
+describe("Recordings: this week is the calendar week", () => {
+  afterEach(() => vi.useRealTimers());
+  it("counts a call from Monday and not one from last Sunday", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 15, 9, 0)); // Tuesday morning, local
+    const monday = { ...ROW, id: "s-mon", clientLabel: "Monday Call", startedAt: new Date(2026, 11, 14, 10, 0).toISOString() };
+    const sunday = { ...ROW, id: "s-sun", clientLabel: "Sunday Call", startedAt: new Date(2026, 11, 13, 18, 0).toISOString() };
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ sessions: [monday, sunday], isManager: false }) });
+    render(<RemoteCallsList heading="Recordings" tiles />);
+    expect(await screen.findByText("Monday Call")).toBeTruthy();
+    const tile = screen.getByText("This week").parentElement!;
+    expect(tile.textContent).toBe("This week1");
+  });
+});
+
 describe("Calls: only starting a call", () => {
   it("a rep in Coaching opens on their Profile; a manager or admin keeps Calls (2026-12-13 revision)", async () => {
     nav.leads = false;

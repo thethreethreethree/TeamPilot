@@ -30,8 +30,8 @@ describe("dealActivity", () => {
     expect(a.d2!.reduce((n, w) => n + w.emails, 0)).toBe(0);
   });
   it("says each week in words", () => {
-    expect(weekWords({ calls: 1, emails: 2, meetings: 0 }, 0)).toBe("This week: 1 call, 2 emails or messages");
-    expect(weekWords(emptyWeeks()[3]!, 3)).toBe("3 weeks ago: nothing");
+    expect(weekWords({ calls: 1, emails: 2, meetings: 0 }, 0)).toBe("Last 7 days: 1 call, 2 emails or messages");
+    expect(weekWords(emptyWeeks()[3]!, 3)).toBe("21 to 28 days ago: nothing");
   });
 });
 

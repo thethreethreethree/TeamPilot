@@ -7,6 +7,7 @@ import { OutcomeBadge } from "@/components/sales-coach/OutcomeBadge";
 import { StageChips } from "@/components/sales-coach/StageChips";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { UpcomingCalls } from "./UpcomingCalls";
+import { localWeekStartMs } from "@/lib/coach/remote/calendar";
 
 /**
  * The list of phone and video calls (moved out of RemoteCallsHome, founder edits 2026-11-30, E5): in Macro Mode it is
@@ -54,10 +55,12 @@ export function RemoteCallsList({ heading = "Calls", onRows, tiles = false, upco
   }, []);
 
   // The at-a-glance counts (founder edits 2026-12-01 M1: with the list on Recordings), from the same rows.
-  const weekAgo = Date.now() - 7 * 86_400_000;
+  // "This week" is the calendar week from Monday, as the pipeline's "What changed this week" (review 2026-12-15: it was the
+  // last seven days, so the two screens disagreed about a call made last Sunday).
+  const weekFrom = localWeekStartMs();
   const glance = [
     { k: "Remote calls", v: rows ? rows.length : "—" },
-    { k: "This week", v: rows ? rows.filter((r) => Date.parse(r.startedAt) >= weekAgo).length : "—" },
+    { k: "This week", v: rows ? rows.filter((r) => Date.parse(r.startedAt) >= weekFrom).length : "—" },
     { k: "With an outcome", v: rows ? rows.filter((r) => r.outcome).length : "—" },
   ];
 
