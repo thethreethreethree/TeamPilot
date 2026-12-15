@@ -107,12 +107,39 @@ describe("POST/DELETE /api/files/[id]/access — basic guards", () => {
     expect((await POST(postReq({}), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(400);
   });
 
-  it("POST 200 grants access (RLS-scoped write)", async () => {
-    setAuth({ userId: "u1", companyId: "co1", isAdmin: false });
+  const P3 = "33333333-3333-4333-8333-333333333333";
+  /** profiles: the teammate row, or none; grants: the upsert's answer. */
+  const setDb = (o: { teammate?: boolean; upsertError?: unknown }) => {
+    const upsert = vi.fn(async () => ({ error: o.upsertError ?? null }));
     (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
-      from: () => ({ insert: async () => ({ error: null }) }),
+      from: (t: string) =>
+        t === "profiles"
+          ? { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: o.teammate === false ? null : { id: P3 }, error: null }) }) }) }) }
+          : { upsert },
     });
-    expect((await POST(postReq({ profileId: "u3" }), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(200);
+    return upsert;
+  };
+
+  it("POST 200 grants access (RLS-scoped write), and a repeat grant is not an error", async () => {
+    setAuth({ userId: "u1", companyId: "co1", isAdmin: false });
+    const upsert = setDb({});
+    expect((await POST(postReq({ profileId: P3 }), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(200);
+    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ profile_id: P3 }), expect.objectContaining({ ignoreDuplicates: true }));
+  });
+
+  it("POST 400 for a malformed id or someone outside the company, without writing (2026-12-15)", async () => {
+    setAuth({ userId: "u1", companyId: "co1", isAdmin: false });
+    let upsert = setDb({});
+    expect((await POST(postReq({ profileId: "u3" }), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(400);
+    upsert = setDb({ teammate: false });
+    expect((await POST(postReq({ profileId: P3 }), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(400);
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it("POST 403, not 500, when the caller may not share this file", async () => {
+    setAuth({ userId: "u2", companyId: "co1", isAdmin: false });
+    setDb({ upsertError: { code: "42501", message: "new row violates row-level security policy" } });
+    expect((await POST(postReq({ profileId: P3 }), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(403);
   });
 
   it("DELETE 400 when profileId is missing", async () => {

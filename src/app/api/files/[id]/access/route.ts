@@ -95,13 +95,32 @@ export async function POST(
   if (!body.profileId) {
     return NextResponse.json({ error: "Missing profileId." }, { status: 400 });
   }
+  // Answers, not failures (2026-12-15): a malformed id, someone outside the company, a repeat grant, and a caller who
+  // may not share this file each came back as a 500 "Couldn't grant file access." The insert policy checks who grants,
+  // not who receives — the file read policy already keeps another company's person out, so a stray grant gave no access,
+  // but it should not be written either.
+  if (typeof body.profileId !== "string" || !isUuid(body.profileId)) {
+    return NextResponse.json({ error: "That person isn't on your team." }, { status: 400 });
+  }
   const sb = await createClient();
-  const { error } = await sb.from("file_access_grants").insert({
-    file_id: id,
-    profile_id: body.profileId,
-    granted_by: auth.userId,
-  });
+  const { data: person, error: pErr } = await sb
+    .from("profiles")
+    .select("id")
+    .eq("id", body.profileId)
+    .eq("company_id", auth.companyId)
+    .maybeSingle();
+  if (pErr) {
+    console.error("[files/access POST] profile check failed:", pErr.message);
+    return NextResponse.json({ error: "Couldn't check that person. Try again." }, { status: 500 });
+  }
+  if (!person) return NextResponse.json({ error: "That person isn't on your team." }, { status: 400 });
+  const { error } = await sb
+    .from("file_access_grants")
+    .upsert({ file_id: id, profile_id: body.profileId, granted_by: auth.userId }, { onConflict: "file_id,profile_id", ignoreDuplicates: true });
   if (error) {
+    if (String(error.code) === "42501") {
+      return NextResponse.json({ error: "Only the person who uploaded this file or an admin can share it." }, { status: 403 });
+    }
     console.error("[files/access POST] failed to grant access:", error);
     return NextResponse.json({ error: "Couldn't grant file access." }, { status: 500 });
   }

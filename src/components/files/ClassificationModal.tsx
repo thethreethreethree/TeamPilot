@@ -114,8 +114,12 @@ export function ClassificationModal({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ profileId }),
           });
-      if (!res.ok) throw new Error("rejected");
-    } catch {
+      if (!res.ok) {
+        // The server's reason when it gives one ("That person isn't on your team.", "Only the person who uploaded…").
+        const j = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(j?.error ?? "");
+      }
+    } catch (e) {
       // §3.4: the server rejected the access change — REVERT the optimistic flip
       // so the checkbox doesn't assert a grant/revoke that never happened. This
       // is access control; a UI that silently lies here is the worst case of the
@@ -123,7 +127,8 @@ export function ClassificationModal({
       setGrants((g) =>
         wasGranted ? [...g, profileId] : g.filter((x) => x !== profileId)
       );
-      setError("Couldn't update who can access this file — the change was reverted.");
+      const why = e instanceof Error && e.message ? ` ${e.message}` : "";
+      setError(`Couldn't update who can access this file — the change was reverted.${why}`);
     }
   };
   const [title, setTitle] = useState(initial.title ?? "");
