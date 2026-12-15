@@ -82,7 +82,7 @@ export function RemoteCalendar({ scope, nameOf, onOpenProspect, categories = DEF
       </div>
 
       {failed ? (
-        <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">
+        <p role="alert" className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">
           Couldn&apos;t load the calendar.{" "}
           <button type="button" onClick={() => void load()} className="underline">
             Try again

@@ -80,7 +80,7 @@ export default function SecurityReportsPage() {
       </div>
       {msg && <p role="status" className="text-xs text-secondary">{msg}</p>}
       {failed ? (
-        <p className="rounded-xl border border-default bg-surface p-4 text-xs text-muted">
+        <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-muted">
           Couldn&apos;t load the security reports.{" "}
           <button type="button" onClick={() => void load()} className="underline">Try again</button>
         </p>

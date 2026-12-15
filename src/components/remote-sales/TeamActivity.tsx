@@ -81,7 +81,7 @@ export function TeamActivity() {
         )}
       </div>
       {failed ? (
-        <p className="text-xs text-secondary">Couldn&apos;t load the activity. Refresh to try again.</p>
+        <p role="alert" className="text-xs text-secondary">Couldn&apos;t load the activity. Refresh to try again.</p>
       ) : !res ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : res.items.length === 0 ? (

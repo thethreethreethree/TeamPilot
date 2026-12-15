@@ -78,7 +78,7 @@ export function TrackerAdoption({ trackerId }: { trackerId: string }) {
         </div>
       </div>
       {failed ? (
-        <p className="mt-2 text-muted">
+        <p role="alert" className="mt-2 text-muted">
           Couldn&apos;t work out adoption.{" "}
           <button type="button" onClick={() => void load()} className="underline">Try again</button>
         </p>

@@ -59,6 +59,17 @@ export function silentErrors(source: string, file = "x.tsx"): number[] {
         if (!announces(el.attributes) && !insideLive(n)) lines.push(sf.getLineAndCharacterOfPosition(el.getStart()).line + 1);
       }
     }
+    // `error ? <p>…</p> : …` shows the same line as `error && <p>…</p>`.
+    if (ts.isConditionalExpression(n)) {
+      const c = n.condition;
+      const name = ts.isIdentifier(c) ? c.text : ts.isPropertyAccessExpression(c) ? c.name.text : null;
+      let r: ts.Expression = n.whenTrue;
+      while (ts.isParenthesizedExpression(r)) r = r.expression;
+      const el = ts.isJsxElement(r) ? r.openingElement : ts.isJsxSelfClosingElement(r) ? r : null;
+      if (name && ERR.test(name) && el && ["p", "div", "span"].includes(el.tagName.getText())) {
+        if (!announces(el.attributes) && !insideLive(n)) lines.push(sf.getLineAndCharacterOfPosition(el.getStart()).line + 1);
+      }
+    }
     ts.forEachChild(n, visit);
   };
   visit(sf);
@@ -77,6 +88,9 @@ describe("an error that appears is announced", () => {
     expect(silentErrors(`const a = <div>{state.kind === "error" && <p>{state.message}</p>}</div>;`)).toEqual([1]);
     expect(silentErrors(`const a = <div>{st.status === "failed" && (<p role="alert">x</p>)}</div>;`)).toEqual([]);
     expect(silentErrors(`const a = <div>{state.kind === "idle" && <p>Ready</p>}</div>;`)).toEqual([]);
+    expect(silentErrors(`const a = <div>{failed ? <p>Couldn't load</p> : <List />}</div>;`)).toEqual([1]);
+    expect(silentErrors(`const a = <div>{loadError ? (<p role="alert">x</p>) : null}</div>;`)).toEqual([]);
+    expect(silentErrors(`const a = <div>{loading ? <p>Loading</p> : null}</div>;`)).toEqual([]);
   });
 
   it("no screen shows an error a screen reader never hears", () => {

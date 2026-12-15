@@ -77,7 +77,7 @@ export function CustomRedactionPanel() {
         </p>
       </div>
       {failed ? (
-        <p className="text-xs text-secondary">
+        <p role="alert" className="text-xs text-secondary">
           Couldn&apos;t load this setting.{" "}
           <button type="button" className="underline" onClick={() => void load()}>
             Try again

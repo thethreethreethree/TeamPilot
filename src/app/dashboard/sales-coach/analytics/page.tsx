@@ -410,7 +410,7 @@ export default function SalesCoachAnalyticsPage() {
                 </h2>
               </div>
               {seriesFailed ? (
-                <p className="text-xs text-amber-700 dark:text-amber-300">
+                <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
                   Couldn&apos;t load your cue reliance. Refresh the page to try again.
                 </p>
               ) : series.length === 0 ? (

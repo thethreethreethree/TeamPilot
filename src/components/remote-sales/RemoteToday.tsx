@@ -138,7 +138,7 @@ export function RemoteToday() {
           </>
         ) : !plan ? (
           failed ? (
-            <p className="mt-2 text-xs text-muted">Couldn&apos;t load your plan for today. Refresh to try again.</p>
+            <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t load your plan for today. Refresh to try again.</p>
           ) : (
             <p className="mt-2 flex items-center gap-2 text-xs text-muted">
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading your day…
@@ -190,7 +190,7 @@ export function RemoteToday() {
       {!simple && <RepRoutine />}
 
       {failed ? (
-        <p className="rounded-xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load today&apos;s calls and to-dos. Refresh to try again.</p>
+        <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-muted">Couldn&apos;t load today&apos;s calls and to-dos. Refresh to try again.</p>
       ) : !d ? (
         <p className="flex items-center gap-2 p-4 text-xs text-muted">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading…
@@ -200,7 +200,7 @@ export function RemoteToday() {
           <section className="rounded-xl border border-default bg-surface p-4">
             <h3 className="mb-2 text-sm font-semibold text-primary">From your pipeline</h3>
             {d.today.pipelineFailed ? (
-              <p className="text-xs text-muted">Couldn&apos;t read your pipeline right now.</p>
+              <p role="alert" className="text-xs text-muted">Couldn&apos;t read your pipeline right now.</p>
             ) : d.today.calls.length === 0 && d.today.todos.length === 0 && (d.today.steps ?? []).length === 0 && !d.today.stepsFailed ? (
               <p className="text-xs text-secondary">
                 No calls scheduled and nothing due today. <Link href="/dashboard/remote-sales/pipeline" className="underline">Open your pipeline</Link>.

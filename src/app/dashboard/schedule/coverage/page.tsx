@@ -190,7 +190,7 @@ export default function CoveragePage() {
       )}
 
       {error ? (
-        <div className="glass-card p-5 border border-red-500/30">
+        <div role="alert" className="glass-card p-5 border border-red-500/30">
           <p className="text-sm text-red-300">Couldn&apos;t load coverage requirements. Try again.</p>
           <button type="button" onClick={() => void load()} className="mt-3 text-sm font-semibold text-brand hover:underline">Retry</button>
         </div>

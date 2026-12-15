@@ -46,7 +46,7 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
     };
   }, [url]);
 
-  if (!wire) return readFailed ? <p className="text-xs text-muted">Couldn&apos;t load this call&apos;s follow-through. Reload to try again.</p> : null;
+  if (!wire) return readFailed ? <p role="alert" className="text-xs text-muted">Couldn&apos;t load this call&apos;s follow-through. Reload to try again.</p> : null;
   if (!wire.available) return <p className="text-xs text-muted">{wire.reason}</p>;
   if (!wire.remote) return null;
 

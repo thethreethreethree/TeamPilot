@@ -61,7 +61,7 @@ export function RepFeaturesPanel() {
         In Coaching mode reps see Profile, Recordings, Library, Objections, Role-play and Leaderboard. Everything else is hidden from them, not deleted. Tick a feature to show it to your reps; managers and admins always see everything.
       </p>
       {failed ? (
-        <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load this setting. Reload to try again.</p>
+        <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load this setting. Reload to try again.</p>
       ) : shown === null ? (
         <p className="mt-2 text-xs text-muted">Loading…</p>
       ) : (

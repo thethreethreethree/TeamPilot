@@ -121,7 +121,7 @@ export default function SalesCoachTeamPage() {
             Loading…
           </div>
         ) : loadError ? (
-          <div className="rounded-2xl border border-amber-400/30 bg-amber-400/5 p-5">
+          <div role="alert" className="rounded-2xl border border-amber-400/30 bg-amber-400/5 p-5">
             <p className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
               Couldn&apos;t load your team right now — this is an error, not an
               empty team, and it doesn&apos;t change your access. Try again shortly.

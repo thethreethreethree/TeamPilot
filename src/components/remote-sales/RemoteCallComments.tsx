@@ -72,7 +72,7 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
         {isManager ? "Comments" : "From your manager"}
       </h3>
       {failed ? (
-        <p className="text-xs text-muted">Couldn&apos;t load the comments on this call. Refresh to try again.</p>
+        <p role="alert" className="text-xs text-muted">Couldn&apos;t load the comments on this call. Refresh to try again.</p>
       ) : call === undefined ? (
         <p className="text-xs text-muted">Loading…</p>
       ) : (

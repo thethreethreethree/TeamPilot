@@ -79,7 +79,7 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
         {err && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
       </form>
       {failed ? (
-        <p className="text-secondary">Couldn&apos;t load the notes. <button type="button" onClick={() => void load()} className="underline">Try again</button></p>
+        <p role="alert" className="text-secondary">Couldn&apos;t load the notes. <button type="button" onClick={() => void load()} className="underline">Try again</button></p>
       ) : notes === null ? (
         <p className="flex items-center gap-2 text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading notes…</p>
       ) : notes.length === 0 ? (

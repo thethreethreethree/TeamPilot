@@ -86,7 +86,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
       </div>
 
       {failed ? (
-        <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t build the market view. Refresh to try again.</p>
+        <p role="alert" className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t build the market view. Refresh to try again.</p>
       ) : !res ? (
         <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Adding up your calls…</p>
       ) : res.withIntel === 0 ? (

@@ -165,7 +165,7 @@ export default function CareAgentsPage() {
               Loading…
             </div>
           ) : loadError ? (
-            <p className="text-xs text-muted py-6 text-center">
+            <p role="alert" className="text-xs text-muted py-6 text-center">
               Couldn&apos;t load teammates.{" "}
               <button
                 onClick={() => void refresh()}

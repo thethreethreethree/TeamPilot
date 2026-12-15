@@ -61,7 +61,7 @@ export function UpcomingCalls({ team }: { team: boolean }) {
         <CalendarClock className="h-4 w-4 text-brand" aria-hidden /> Upcoming calls
       </h2>
       {failed ? (
-        <p className="text-xs text-muted">Couldn&apos;t load the booked calls. Refresh to try again.</p>
+        <p role="alert" className="text-xs text-muted">Couldn&apos;t load the booked calls. Refresh to try again.</p>
       ) : rows === null ? (
         <p className="text-xs text-muted">Loading…</p>
       ) : rows.length === 0 ? (

@@ -880,7 +880,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                   </section>
                 </LearningHint>
               ) : prep.failed ? (
-                <p className="text-xs text-amber-700 dark:text-amber-300">
+                <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
                   Couldn&apos;t build the prep right now — try again in a moment.
                 </p>
               ) : (
@@ -951,7 +951,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                 </div>
                 {prepAnswer &&
                   (prepAnswer.failed ? (
-                    <p className="text-[11px] text-amber-700 dark:text-amber-300 pt-1 border-t border-default">
+                    <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300 pt-1 border-t border-default">
                       Couldn&apos;t answer right now — try again in a moment.
                     </p>
                   ) : prepAnswer.hasAnswer ? (
@@ -1146,7 +1146,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                       </p>
                     </div>
                   ) : systemWhy.failed ? (
-                    <div className="pt-2 border-t border-default space-y-2">
+                    <div role="alert" className="pt-2 border-t border-default space-y-2">
                       <p className="text-[11px] text-amber-700 dark:text-amber-300">
                         Couldn&apos;t generate the coach&apos;s read right now.
                       </p>

@@ -329,7 +329,7 @@ export function RemotePipeline() {
       <datalist id="stage-names-in-use">{stagesInUse((data?.prospects ?? []).map((p) => p.stageLabel)).map((s) => <option key={s} value={s} />)}</datalist>
       {view === "board" ? (
         failed ? (
-          <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline. Refresh to try again.</p>
+          <p role="alert" className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline. Refresh to try again.</p>
         ) : !data ? (
           <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading pipeline…</p>
         ) : (
@@ -398,7 +398,7 @@ export function RemotePipeline() {
       {!simple && data && data.prospects.length > 0 && <AskPipeline key={whose} scope={whose} onOpen={goTo} />}
 
       {failed ? (
-        <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline. Refresh to try again.</p>
+        <p role="alert" className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">Couldn&apos;t load the pipeline. Refresh to try again.</p>
       ) : !data ? (
         <p className="flex items-center justify-center gap-2 p-6 text-xs text-muted">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading pipeline…
@@ -1511,7 +1511,7 @@ function PipelineChanges({ whose, onOpen }: { whose: string; onOpen: (id: string
         </div>
       </div>
       {failed ? (
-        <p className="mt-2 text-xs text-muted">Couldn&apos;t load the changes. Refresh to try again.</p>
+        <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t load the changes. Refresh to try again.</p>
       ) : !res ? (
         <p className="mt-2 flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Reading the pipeline&apos;s history…</p>
       ) : res.changes.length === 0 ? (

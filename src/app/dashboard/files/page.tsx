@@ -441,7 +441,7 @@ export default function FilesLibraryPage() {
                 Loading files…
               </div>
             ) : loadError ? (
-              <div className="text-center py-16">
+              <div role="alert" className="text-center py-16">
                 <p className="text-sm text-primary mb-2">
                   Couldn&apos;t load your files.
                 </p>

@@ -113,7 +113,7 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
     <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Coaching plans">
       <h2 className="flex items-center gap-1.5 text-sm font-semibold text-primary"><Target className="h-4 w-4" aria-hidden /> {manager ? "Coaching plans" : "Your coaching plan"}</h2>
       {notReady ? <p className="text-xs text-muted">{notReady}</p> : failed ? (
-        <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load coaching plans. Reload to try again.</p>
+        <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load coaching plans. Reload to try again.</p>
       ) : plans === null ? <p className="text-xs text-muted">Loading…</p> : (
         <>
           {open.length === 0 ? <p className="text-xs text-muted">{manager ? "No open plans on your team." : "No open plan."}</p> : <ul className="space-y-1.5">{open.map(row)}</ul>}

@@ -326,7 +326,7 @@ export function TrainingManager() {
           <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Suggested practice">
             <h2 className="text-sm font-semibold text-primary">Suggested practice</h2>
             {needsFailed ? (
-              <p className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t read your team&apos;s scored calls, so there are no suggestions right now.</p>
+              <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t read your team&apos;s scored calls, so there are no suggestions right now.</p>
             ) : suggested.length === 0 ? (
               <p className="text-xs text-muted">No suggestions: no rep misses a rubric item that a scenario is tagged to train, on at least half of 3 or more scored calls, without already having that scenario.</p>
             ) : (

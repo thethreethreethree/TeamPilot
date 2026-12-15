@@ -187,7 +187,7 @@ export function TaskAssetsSection({
           Loading…
         </div>
       ) : loadError ? (
-        <div className="py-3 mt-2 text-center">
+        <div role="alert" className="py-3 mt-2 text-center">
           <p className="text-[11px] text-red-600 dark:text-red-400">
             Couldn&apos;t load this task&apos;s files.
           </p>

@@ -626,7 +626,7 @@ export default function AfterPitchPage() {
         ) : genError ? (
           /* The EXACT cause of a generation failure — a 504 timeout, an STT hiccup, a private read — in plain
              language, so the rep knows WHAT went wrong and that their recording is safe (founder 2026-08-14). */
-          <div className="rounded-xl border border-ember-500/40 bg-ember-500/[0.06] p-4 text-center space-y-2">
+          <div role="alert" className="rounded-xl border border-ember-500/40 bg-ember-500/[0.06] p-4 text-center space-y-2">
             <p className="text-xs text-primary font-medium">{genError.title}</p>
             {genError.detail && (
               <p className="text-[11px] text-muted leading-relaxed">{genError.detail}</p>
@@ -643,7 +643,7 @@ export default function AfterPitchPage() {
             </button>
           </div>
         ) : error ? (
-          <div className="rounded-xl border border-ember-500/40 bg-ember-500/[0.06] p-4 text-center space-y-3">
+          <div role="alert" className="rounded-xl border border-ember-500/40 bg-ember-500/[0.06] p-4 text-center space-y-3">
             <p className="text-xs text-primary">{error}</p>
             <button
               type="button"

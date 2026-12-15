@@ -67,7 +67,7 @@ export function CallAccessGrants({ sessionId }: { sessionId: string }) {
         told, and every open is logged.
       </p>
       {failed ? (
-        <p className="mt-2 text-xs text-muted">Couldn&apos;t load who has access. Refresh to try again.</p>
+        <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t load who has access. Refresh to try again.</p>
       ) : active.length > 0 ? (
         <ul className="mt-2 space-y-1 text-xs">
           {active.map((g) => (

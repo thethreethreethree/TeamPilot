@@ -211,7 +211,7 @@ export function SessionTranscript({
               <Loader2 size={14} className="animate-spin" /> Loading the transcript…
             </div>
           ) : error ? (
-            <p className="py-4 text-sm text-amber-600 dark:text-amber-400">
+            <p role="alert" className="py-4 text-sm text-amber-600 dark:text-amber-400">
               Couldn&apos;t load the transcript.{" "}
               <button type="button" onClick={() => void load()} className="font-semibold underline">
                 Retry

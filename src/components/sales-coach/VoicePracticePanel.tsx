@@ -64,7 +64,7 @@ export function VoicePracticePanel() {
         paid for, so voice is off until you set a monthly limit. Typed practice is never limited.
       </p>
       {failed ? (
-        <p className="text-xs text-secondary">
+        <p role="alert" className="text-xs text-secondary">
           Couldn&apos;t check this month&apos;s voice practice minutes.{" "}
           <button type="button" className="underline" onClick={() => void load()}>
             Try again

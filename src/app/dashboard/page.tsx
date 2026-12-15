@@ -536,7 +536,7 @@ export default function CommandDashboard() {
                   />
                 </div>
               ) : briefingError ? (
-                <p className="text-xs text-red-400">{briefingError}</p>
+                <p role="alert" className="text-xs text-red-400">{briefingError}</p>
               ) : (
                 <AwaitingEvidence
                   domain="executive"

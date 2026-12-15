@@ -55,7 +55,7 @@ export function RemoteContacts() {
         </label>
       </div>
       {failed ? (
-        <p className="text-xs text-secondary">Couldn&apos;t load contacts. Refresh to try again.</p>
+        <p role="alert" className="text-xs text-secondary">Couldn&apos;t load contacts. Refresh to try again.</p>
       ) : rows === null ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading contacts…</p>
       ) : rows.length === 0 ? (

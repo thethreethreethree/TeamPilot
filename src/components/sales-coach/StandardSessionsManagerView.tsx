@@ -205,7 +205,7 @@ function RepActivity({ member, onBack }: { member: Member; onBack: () => void })
       {loading ? (
         <p className="text-sm text-muted">Loading…</p>
       ) : error ? (
-        <p className="text-sm text-muted">Couldn&apos;t load activity — try again.</p>
+        <p role="alert" className="text-sm text-muted">Couldn&apos;t load activity — try again.</p>
       ) : (sessions ?? []).length === 0 ? (
         <p className="text-sm text-muted">No sessions in the last {windowDays} days.</p>
       ) : (

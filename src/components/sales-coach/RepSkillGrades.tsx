@@ -64,7 +64,7 @@ export function RepSkillGrades({ agentId }: { agentId: string }) {
       {loading ? (
         <p className="text-[11px] text-muted">Loading skill scores…</p>
       ) : error ? (
-        <p className="text-[11px] text-muted">Couldn&apos;t load skill scores — reopen to retry.</p>
+        <p role="alert" className="text-[11px] text-muted">Couldn&apos;t load skill scores — reopen to retry.</p>
       ) : scored.length === 0 ? (
         <p className="text-[11px] text-muted">Not enough recorded sessions yet for skill scores.</p>
       ) : (

@@ -810,7 +810,7 @@ function Analytics() {
           <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} className={`px-2.5 py-1 text-xs ${days === d ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{d} days</button>
         ))}
       </div>
-      {failed ? <p className="text-xs text-secondary">Couldn&apos;t load Engage analytics. Refresh to try again.</p> : !data ? (
+      {failed ? <p role="alert" className="text-xs text-secondary">Couldn&apos;t load Engage analytics. Refresh to try again.</p> : !data ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : data.byFlow.length === 0 ? (
         <p className="text-xs text-secondary">No one has been in a flow yet.</p>

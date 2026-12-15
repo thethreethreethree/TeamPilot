@@ -86,7 +86,7 @@ export function AdoptionBoard({ onOpen, canManage = false }: { onOpen: (trackerI
         </div>
       </div>
       {failed ? (
-        <p className="mt-2 text-xs text-muted">Couldn&apos;t build the board. Refresh to try again.</p>
+        <p role="alert" className="mt-2 text-xs text-muted">Couldn&apos;t build the board. Refresh to try again.</p>
       ) : !rows || rowsFor !== want ? (
         <p className="mt-2 flex items-center gap-1.5 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Counting…</p>
       ) : view === "deals" ? (

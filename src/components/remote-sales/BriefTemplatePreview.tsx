@@ -66,7 +66,7 @@ export function BriefTemplatePreview({ sections }: { sections: Array<{ question:
     <div className="space-y-2 rounded-lg border border-dashed border-default p-2" aria-label="Preview the template">
       <p className="text-[11px] text-muted">Try it on a call before you save it — nothing is stored.</p>
       {callsFailed ? (
-        <p className="text-xs text-secondary">Couldn&apos;t load your calls to try it on.</p>
+        <p role="alert" className="text-xs text-secondary">Couldn&apos;t load your calls to try it on.</p>
       ) : calls === null ? (
         <p className="text-xs text-muted">Loading your calls…</p>
       ) : calls.length === 0 ? (

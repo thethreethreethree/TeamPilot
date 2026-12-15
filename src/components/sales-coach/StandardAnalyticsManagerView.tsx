@@ -118,7 +118,7 @@ function RepProfile({ member, onBack }: { member: Member; onBack: () => void }) 
       {loading ? (
         <p className="text-sm text-muted">Loading…</p>
       ) : error ? (
-        <p className="text-sm text-muted">Couldn&apos;t load this rep&apos;s skills — try again.</p>
+        <p role="alert" className="text-sm text-muted">Couldn&apos;t load this rep&apos;s skills — try again.</p>
       ) : scored.length === 0 ? (
         // §3.5/§3.6 honest-empty: not enough sessions yet is not a bad grade.
         <p className="text-sm text-muted">

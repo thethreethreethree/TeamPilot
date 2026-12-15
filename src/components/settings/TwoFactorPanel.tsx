@@ -108,7 +108,7 @@ export function TwoFactorPanel() {
       </p>
 
       {failed ? (
-        <p className="text-xs text-muted">Couldn&apos;t load your sign-in methods. Refresh to try again.</p>
+        <p role="alert" className="text-xs text-muted">Couldn&apos;t load your sign-in methods. Refresh to try again.</p>
       ) : factors === null ? (
         <p className="flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : (

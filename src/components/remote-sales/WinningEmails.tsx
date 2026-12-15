@@ -47,7 +47,7 @@ export function WinningEmails({ onUse }: { onUse: (e: { title: string; body: str
       {open && (
         <div className="mt-1 space-y-1.5 rounded-lg border border-default bg-base p-2">
           {failed ? (
-            <p className="text-[11px] text-secondary">Couldn&apos;t read which emails worked. Close and open to try again.</p>
+            <p role="alert" className="text-[11px] text-secondary">Couldn&apos;t read which emails worked. Close and open to try again.</p>
           ) : !data ? (
             <p className="text-[11px] text-muted">Reading your flows…</p>
           ) : data.emails.length === 0 ? (

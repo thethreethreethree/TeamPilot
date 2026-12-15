@@ -869,7 +869,7 @@ function WidgetLoadEvents() {
           <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
         </div>
       ) : failed ? (
-        <p className="text-[11px] text-muted italic">
+        <p role="alert" className="text-[11px] text-muted italic">
           Couldn&apos;t load widget traffic. Refresh to try again.
         </p>
       ) : !summary || summary.total === 0 ? (

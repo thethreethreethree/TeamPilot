@@ -62,7 +62,7 @@ export function DealMove({ repId, busy, post }: { repId: string; busy: boolean; 
         <div className="space-y-1 rounded-lg border border-default p-2">
           <p className="text-[11px] text-secondary">Its open to-dos and flow steps go with it. Past calls stay with the rep who made them.</p>
           {teamFailed ? (
-            <p className="text-[11px] text-muted">Couldn&apos;t read the team, so there&apos;s no one to pick. Try again later.</p>
+            <p role="alert" className="text-[11px] text-muted">Couldn&apos;t read the team, so there&apos;s no one to pick. Try again later.</p>
           ) : !people ? (
             <p className="text-[11px] text-muted">Loading the team…</p>
           ) : (

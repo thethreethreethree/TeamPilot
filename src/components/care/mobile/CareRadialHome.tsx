@@ -754,7 +754,7 @@ export function CareRadialHome() {
                 {reply.coach && !reply.coach.loading && (
                   <div className="mt-2 rounded-lg border border-white/10 bg-black/40 p-3">
                     {reply.coach.error ? (
-                      <p className="text-xs text-red-300">{reply.coach.error}</p>
+                      <p role="alert" className="text-xs text-red-300">{reply.coach.error}</p>
                     ) : reply.coach.suggestion ? (
                       <>
                         <p className="text-[10px] uppercase tracking-widest text-amber-300/70 font-bold mb-1">

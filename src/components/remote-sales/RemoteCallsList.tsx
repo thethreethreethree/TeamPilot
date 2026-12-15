@@ -78,7 +78,7 @@ export function RemoteCallsList({ heading = "Calls", onRows, tiles = false, upco
       <section aria-label="Remote calls">
         <h2 className="mb-2 text-sm font-semibold text-primary">{heading}</h2>
         {failed ? (
-          <p className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">
+          <p role="alert" className="rounded-xl border border-default bg-surface p-6 text-center text-xs text-muted">
             Couldn&apos;t load your calls. Refresh to try again.
           </p>
         ) : rows === null ? (

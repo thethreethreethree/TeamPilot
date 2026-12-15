@@ -63,7 +63,7 @@ export function ScoreVisibilityPanel() {
         stay in each rep&apos;s history). {canEdit ? "" : "Only a company admin can change it."}
       </p>
       {failed ? (
-        <p className="text-xs text-secondary">
+        <p role="alert" className="text-xs text-secondary">
           Couldn&apos;t load this setting.{" "}
           <button type="button" className="underline" onClick={() => void load()}>
             Try again

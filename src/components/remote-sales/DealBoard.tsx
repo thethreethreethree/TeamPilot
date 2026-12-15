@@ -392,7 +392,7 @@ export function DealBoard({
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <Bookmark className="h-3.5 w-3.5 text-muted" aria-hidden />
-        {viewsFailed ? <span className="text-amber-700 dark:text-amber-300">Couldn&apos;t load your saved views.</span> : (views ?? []).length === 0 ? <span className="text-muted">No saved views yet.</span> : null}
+        {viewsFailed ? <span role="alert" className="text-amber-700 dark:text-amber-300">Couldn&apos;t load your saved views.</span> : (views ?? []).length === 0 ? <span className="text-muted">No saved views yet.</span> : null}
         {(views ?? []).map((v) => (
           <span key={v.name} className="inline-flex items-center gap-1 rounded-full border border-default px-2 py-0.5">
             <button type="button" onClick={() => setF(v.filters)} className="text-primary hover:underline">{v.name}</button>

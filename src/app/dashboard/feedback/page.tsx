@@ -278,7 +278,7 @@ function MyFeedbackInner() {
             Loading…
           </div>
         ) : loadError ? (
-          <div className="glass-card p-8 text-center">
+          <div role="alert" className="glass-card p-8 text-center">
             <MessageSquarePlus
               className="w-7 h-7 text-muted mx-auto mb-3"
               aria-hidden

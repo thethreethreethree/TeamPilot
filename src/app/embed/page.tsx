@@ -35,7 +35,7 @@ export default function EmbeddedPlayer() {
   };
   return (
     <main className="min-h-0 bg-base p-2 text-primary">
-      {err ? <p className="text-xs text-secondary">{err}</p> : audio ? <audio controls preload="none" src={audio} onError={onError} className="w-full" /> : <p className="text-xs text-muted">Loading…</p>}
+      {err ? <p role="alert" className="text-xs text-secondary">{err}</p> : audio ? <audio controls preload="none" src={audio} onError={onError} className="w-full" /> : <p className="text-xs text-muted">Loading…</p>}
     </main>
   );
 }

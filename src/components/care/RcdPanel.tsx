@@ -121,7 +121,7 @@ export default function RcdPanel({ defaultOpen = false }: { defaultOpen?: boolea
           {!listLoaded ? (
             <p className="px-4 py-6 text-sm text-muted">Loading captured conversations…</p>
           ) : listError ? (
-            <div className="px-4 py-6 text-sm text-muted">
+            <div role="alert" className="px-4 py-6 text-sm text-muted">
               <p>
                 Couldn&apos;t load your captures — this is a temporary error (your session may have expired),
                 not a sign they&apos;re missing. Your captured conversations are safe.
@@ -183,7 +183,7 @@ export default function RcdPanel({ defaultOpen = false }: { defaultOpen?: boolea
                 ) : detailLoading ? (
                   <p className="text-sm text-muted">Loading…</p>
                 ) : detailError ? (
-                  <div className="text-sm text-muted">
+                  <div role="alert" className="text-sm text-muted">
                     <p>Couldn&apos;t load this capture — a temporary error, not empty content.</p>
                     <button
                       type="button"

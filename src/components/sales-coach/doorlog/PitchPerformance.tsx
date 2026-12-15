@@ -69,7 +69,7 @@ export function PitchPerformance() {
       <p className="text-xs text-muted mb-5">Your recorded pitches and their after-pitch summary.</p>
 
       {error ? (
-        <div className="glass-card p-5 border border-red-500/30">
+        <div role="alert" className="glass-card p-5 border border-red-500/30">
           <p className="text-sm text-red-600 dark:text-red-300">
             Couldn&apos;t load your pitches — this is an error, not an empty history. Check your connection and try again.
           </p>

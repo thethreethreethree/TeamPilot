@@ -135,7 +135,7 @@ export default function TaxPage() {
             is pending a decision on how to attribute a credit note&apos;s tax to a jurisdiction.
           </p>
           {reportFailed ? (
-            <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">Couldn&apos;t load the tax report. Try again in a moment.</p>
+            <p role="alert" className="mt-3 text-sm text-amber-700 dark:text-amber-300">Couldn&apos;t load the tax report. Try again in a moment.</p>
           ) : !report || report.rows.length === 0 ? (
             <p className="text-xs text-muted">No tax in this period. Output tax comes from issued invoices, input tax from approved bills.</p>
           ) : (

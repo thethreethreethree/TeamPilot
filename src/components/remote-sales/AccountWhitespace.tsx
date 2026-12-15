@@ -36,7 +36,7 @@ export function AccountWhitespace({ accountId }: { accountId: string }) {
     <section aria-label="Whitespace" className="rounded-xl border border-default bg-surface p-4">
       <h3 className="text-sm font-semibold text-primary">Whitespace</h3>
       {failed ? (
-        <p className="mt-2 text-xs text-secondary">Couldn&apos;t read this account&apos;s product lines.</p>
+        <p role="alert" className="mt-2 text-xs text-secondary">Couldn&apos;t read this account&apos;s product lines.</p>
       ) : !w ? (
         <p className="mt-2 text-xs text-muted">Loading…</p>
       ) : w.catalog === 0 ? (

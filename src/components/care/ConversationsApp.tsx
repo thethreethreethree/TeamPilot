@@ -1814,7 +1814,7 @@ export function ConversationsApp({
             />
           )}
           {error ? (
-            <div className="p-4 text-xs text-red-700 dark:text-red-300">{error}</div>
+            <div role="alert" className="p-4 text-xs text-red-700 dark:text-red-300">{error}</div>
           ) : !conversations ? (
             <div className="flex items-center justify-center gap-2 text-xs text-muted py-10">
               <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
@@ -3960,7 +3960,7 @@ export function CustomerPanel({
             </p>
           </div>
         ) : patternsFailed ? (
-          <p className="text-[11px] text-secondary leading-relaxed italic">
+          <p role="alert" className="text-[11px] text-secondary leading-relaxed italic">
             Couldn&apos;t load this customer&apos;s history. Reopen the conversation to try again.
           </p>
         ) : (

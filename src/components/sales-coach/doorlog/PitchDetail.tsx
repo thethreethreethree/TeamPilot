@@ -89,7 +89,7 @@ export function PitchDetail({ pitchId }: { pitchId: string }) {
       </Link>
 
       {loadError ? (
-        <div className="glass-card p-4 border border-red-500/30">
+        <div role="alert" className="glass-card p-4 border border-red-500/30">
           <p className="text-sm text-red-600 dark:text-red-300">
             Couldn&apos;t load this pitch — this is an error, not a missing pitch. Check your connection and try again.
           </p>

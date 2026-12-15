@@ -96,7 +96,7 @@ export default function PeriodsPage() {
         <section className="glass-card p-5">
           <h2 className="text-sm font-semibold text-primary mb-3">Periods</h2>
           {loadFailed ? (
-            <p className="text-xs text-muted">Couldn&apos;t load periods. Refresh to try again.</p>
+            <p role="alert" className="text-xs text-muted">Couldn&apos;t load periods. Refresh to try again.</p>
           ) : periods.length === 0 ? (
             <p className="text-xs text-muted">No periods yet — initialize finance to seed the current year.</p>
           ) : (

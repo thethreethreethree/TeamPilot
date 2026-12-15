@@ -476,7 +476,7 @@ export function CoachAssessmentBoard() {
                 )}
               </div>
               {wire.briefFailed ? (
-                <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">
                   Couldn&apos;t load the training brief. Refresh the page to try again.
                 </p>
               ) : wire.priorities.length === 0 ? (

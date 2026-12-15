@@ -124,7 +124,7 @@ export function TodaysMetrics() {
       </div>
 
       {error ? (
-        <div className="glass-card p-5 border border-red-500/30">
+        <div role="alert" className="glass-card p-5 border border-red-500/30">
           <p className="text-sm text-red-600 dark:text-red-300">
             Couldn&apos;t load your metrics — this is an error, not an empty day. Check your connection and try again.
           </p>

@@ -357,7 +357,7 @@ export default function SalesCoachSessionsPage() {
             )}
           </div>
           {seriesFailed ? (
-            <p className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
+            <p role="alert" className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
               Couldn&apos;t load your cue reliance. Refresh the page to try again.
             </p>
           ) : trend ? (

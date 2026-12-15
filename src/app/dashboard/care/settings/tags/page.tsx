@@ -176,7 +176,7 @@ export default function CareTagsPage() {
         <div className="bg-white/[0.02] border border-default rounded-xl p-5">
           <h2 className="text-sm font-semibold text-primary mb-3">All tags</h2>
           {loadError ? (
-            <div className="flex flex-col items-center gap-2 text-xs text-muted py-4">
+            <div role="alert" className="flex flex-col items-center gap-2 text-xs text-muted py-4">
               <span>Couldn&apos;t load tags.</span>
               <button
                 onClick={() => void refresh()}

@@ -149,7 +149,7 @@ export function BlankReadRecovery({
         >
           None of these is me
         </button>
-        {answerError ? <p className="text-[11px] text-rose-700 dark:text-rose-300">{answerError}</p> : null}
+        {answerError ? <p role="alert" className="text-[11px] text-rose-700 dark:text-rose-300">{answerError}</p> : null}
       </section>
     );
   }
@@ -185,7 +185,7 @@ export function BlankReadRecovery({
             That&apos;s the customer
           </button>
         </div>
-        {answerError ? <p className="text-[11px] text-rose-700 dark:text-rose-300">{answerError}</p> : null}
+        {answerError ? <p role="alert" className="text-[11px] text-rose-700 dark:text-rose-300">{answerError}</p> : null}
       </section>
     );
   }
