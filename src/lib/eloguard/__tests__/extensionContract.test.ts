@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { AssessBody, PLATFORMS } from "../assess";
+import { AssessBody, PLATFORMS, parseAssessment } from "../assess";
 
 /**
  * The shipped extension (extension-eloguard/) against POST /api/eloguard/assess (2026-12-15). The route's body is
@@ -39,6 +39,15 @@ describe("Eloguard extension ↔ assess route", () => {
     expect(cap).toBeGreaterThan(0);
     expect(cap).toBeLessThanOrEqual(2000);
     expect(content).toMatch(/const local = r\.verdict === "caution" \? "caution" : "none";/);
+  });
+
+  it("the reply the route sends is one the extension reads: the same three verdicts and a reason", () => {
+    const parser = between(background, "function parseOpinion(body)", "// src/lib/redact.ts");
+    const theirs = [...parser.matchAll(/verdict !== "([a-z]+)"/g)].map((m) => m[1]!).sort();
+    expect(theirs).toEqual(["safe", "scam", "suspicious"]);
+    expect(parser).toMatch(/const \{ verdict, reason \} = body;/);
+    for (const v of theirs) expect(parseAssessment(JSON.stringify({ verdict: v, reason: "ok" }))).toMatchObject({ verdict: v });
+    expect(parseAssessment(JSON.stringify({ verdict: "maybe", reason: "ok" }))).toBeNull();
   });
 
   it("a body built the extension's way passes the route's schema", () => {
