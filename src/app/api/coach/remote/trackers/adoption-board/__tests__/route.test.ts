@@ -11,7 +11,7 @@ vi.mock("@/lib/supabase/server", () => ({
     rpc: async () => st.reads.rss_deal_signals ?? { data: [], error: null },
     from: (t: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in", "gte", "order", "limit"]) b[m] = () => b;
+      for (const m of ["select", "not", "eq", "in", "gte", "order", "limit"]) b[m] = () => b;
       b.range = async (from: number) => (from === 0 ? st.reads[t] : { data: [], error: null });
       b.then = (r: (v: unknown) => unknown) => r(st.reads[t] ?? { data: [], error: null });
       return b;

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { NON_SALES_IN } from "@/lib/coach/v5/nonSalesSubjects";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest) {
   if (prospects === null) return fail("prospects", "listProspects");
   const sessions = await fetchAllPagedResult<{ id: string; agent_id: string; client_label: string | null; started_at: string; ended_at: string | null; outcome: string | null }>(
     (a, b) => {
-      let q = db.from("coaching_sessions").select("id, agent_id, client_label, started_at, ended_at, outcome").in("context", [...REMOTE_CONTEXTS]).gte("started_at", since).order("started_at", { ascending: false }).order("id", { ascending: false });
+      let q = db.from("coaching_sessions").select("id, agent_id, client_label, started_at, ended_at, outcome").in("context", [...REMOTE_CONTEXTS]).not("session_kind", "in", NON_SALES_IN).gte("started_at", since).order("started_at", { ascending: false }).order("id", { ascending: false });
       if (repId) q = q.eq("agent_id", repId);
       return q.range(a, b);
     },

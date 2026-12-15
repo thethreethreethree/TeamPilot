@@ -18,7 +18,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in", "order", "range", "limit", "gte"]) q[m] = () => q;
+      for (const m of ["select", "not", "eq", "in", "order", "range", "limit", "gte"]) q[m] = () => q;
       (q as { then: unknown }).then = (res: (v: unknown) => unknown) => {
         const ids = Array.from({ length: st.calls }, (_, i) => `c${i}`);
         if (table === "coaching_sessions")

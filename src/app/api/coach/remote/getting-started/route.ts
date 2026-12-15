@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { NON_SALES_IN } from "@/lib/coach/v5/nonSalesSubjects";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
   const [call, review, prospect, practice] = await Promise.all([
-    db.from("coaching_sessions").select("id", { count: "exact", head: true }).eq("agent_id", ctx.userId).in("context", [...REMOTE_CONTEXTS]),
+    db.from("coaching_sessions").select("id", { count: "exact", head: true }).eq("agent_id", ctx.userId).in("context", [...REMOTE_CONTEXTS]).not("session_kind", "in", NON_SALES_IN),
     db.from("remote_checklist_reviews").select("id", { count: "exact", head: true }).eq("reviewed_by", ctx.userId),
     db.from("remote_prospects").select("id", { count: "exact", head: true }).eq("rep_id", ctx.userId),
     db.from("training_attempts").select("id", { count: "exact", head: true }).eq("rep_id", ctx.userId),

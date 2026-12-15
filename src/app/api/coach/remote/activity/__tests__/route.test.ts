@@ -15,7 +15,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (t: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "in", "gte", "order"]) b[m] = () => b;
+      for (const m of ["select", "not", "in", "gte", "order"]) b[m] = () => b;
       b.eq = (c: string, v: unknown) => (st.eqs.push([c, v]), b);
       const res = t === "coaching_sessions" ? st.sessions : t === "engage_activities" ? st.acts : st.enrol;
       b.range = async (from: number) => (res.error ? res : { data: from > 0 ? [] : res.data, error: null });

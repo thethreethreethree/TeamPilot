@@ -10,6 +10,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
       const q: Record<string, unknown> = {};
       q.select = () => q;
       q.in = () => q;
+      q.not = (k: string, op: string, v: unknown) => (st.filters.push([t, `not ${op} ${k}`, v]), q);
       q.eq = (k: string, v: unknown) => (st.filters.push([t, k, v]), q);
       q.then = (res: (v: unknown) => unknown) => res(t === st.fail ? { count: null, error: { message: "x" } } : { count: st.counts[t] ?? 0, error: null });
       return q;
@@ -32,6 +33,8 @@ describe("GET getting-started (F36.40)", () => {
     expect(j.complete).toBe(false);
     expect(st.filters).toContainEqual(["remote_checklist_reviews", "reviewed_by", "u1"]);
     expect(st.filters).toContainEqual(["training_attempts", "rep_id", "u1"]);
+    // A recorded meeting is not the rep's first call (2026-12-15).
+    expect(st.filters).toContainEqual(["coaching_sessions", "not in session_kind", "(meeting,huddle)"]);
   });
   it("a failed read is an error, never 'not done yet'", async () => {
     st.fail = "remote_prospects";

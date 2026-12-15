@@ -12,7 +12,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: () => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in", "gte", "order", "range", "limit", "is"]) q[m] = () => q;
+      for (const m of ["select", "not", "eq", "in", "gte", "order", "range", "limit", "is"]) q[m] = () => q;
       (q as { then: unknown }).then = (res: (v: unknown) => unknown) => Promise.resolve(res({ data: [], error: null }));
       return q;
     },

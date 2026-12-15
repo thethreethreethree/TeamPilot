@@ -27,7 +27,7 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       const filters: Array<[string, unknown]> = [];
-      for (const m of ["select", "eq", "in", "order", "range", "limit"]) q[m] = () => q;
+      for (const m of ["select", "not", "eq", "in", "order", "range", "limit"]) q[m] = () => q;
       q.gte = (col: string, v: unknown) => (filters.push([col, v]), q);
       (q as { then: unknown }).then = (res: (v: unknown) => unknown) => {
         if (table === "profiles") return Promise.resolve(res({ data: [{ id: "m1", full_name: "=Mia (manager)" }], error: null }));

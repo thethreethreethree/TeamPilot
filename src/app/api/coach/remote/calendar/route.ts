@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { NON_SALES_IN } from "@/lib/coach/v5/nonSalesSubjects";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -42,6 +43,7 @@ export async function GET(req: NextRequest) {
       .from("coaching_sessions")
       .select("id, agent_id, client_label, started_at, ended_at, outcome")
       .in("context", [...REMOTE_CONTEXTS])
+      .not("session_kind", "in", NON_SALES_IN) // sales calls only (2026-12-15)
       .gte("started_at", start)
       .lt("started_at", end)
       .order("started_at", { ascending: true })

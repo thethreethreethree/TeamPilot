@@ -1,4 +1,5 @@
 import { getScheduleSettings } from "@/lib/schedule/settings";
+import { NON_SALES_IN } from "@/lib/coach/v5/nonSalesSubjects";
 import { NextRequest, NextResponse } from "next/server";
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -53,6 +54,7 @@ export async function GET(req: NextRequest) {
         .select("id, agent_id, started_at, context")
         .eq("company_id", mgr.companyId)
         .in("context", ["phone", "video"])
+        .not("session_kind", "in", NON_SALES_IN) // a meeting is no call a tracker listens to (2026-12-15)
         .neq("status", "active")
         .gte("started_at", since)
         .order("id", { ascending: true })

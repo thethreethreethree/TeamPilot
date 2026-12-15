@@ -14,6 +14,9 @@ import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
  * Returns null when the read fails, so the caller degrades honestly instead of counting what it should have left out.
  */
 export const NON_SALES_KINDS = ["meeting", "huddle"] as const;
+/** The PostgREST `not in` value for NON_SALES_KINDS: `.not("session_kind", "in", NON_SALES_IN)`. session_kind is not
+ *  null (default 'sales', 0237), so the filter drops no sales call. */
+export const NON_SALES_IN = `(${NON_SALES_KINDS.join(",")})`;
 
 export async function nonSalesSubjects(
   admin: SupabaseClient,

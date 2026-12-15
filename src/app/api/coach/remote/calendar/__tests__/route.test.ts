@@ -14,7 +14,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (t: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "in", "gte", "lt", "order", "limit"]) b[m] = () => b;
+      for (const m of ["select", "not", "in", "gte", "lt", "order", "limit"]) b[m] = () => b;
       b.eq = (c: string, v: unknown) => (st.eqs.push([c, v]), b);
       b.then = (res: (v: unknown) => unknown) => res(t === "coaching_sessions" ? st.sessions : st.links);
       // Paged session reads (2026-11-23): slice the rows like PostgREST's range.

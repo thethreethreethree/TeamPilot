@@ -18,7 +18,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({
     from: (t: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "neq", "gte", "order"]) q[m] = () => q;
+      for (const m of ["select", "not", "neq", "gte", "order"]) q[m] = () => q;
       q.eq = (c: string, v: unknown) => (st.eqs.push([t, c, v]), q);
       q.in = (c: string, v: unknown) => (st.ins.push([t, c, v]), q);
       const result = () => (st.fail === t ? { data: null, error: { message: "boom" } } : { data: st.rows[t] ?? [], error: null });

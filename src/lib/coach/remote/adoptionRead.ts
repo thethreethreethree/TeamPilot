@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { NON_SALES_IN } from "@/lib/coach/v5/nonSalesSubjects";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import type { AdoptionCall, AdoptionHit } from "./adoption";
@@ -21,7 +22,7 @@ export type AdoptionInputs = { sessionsInWindow: number; calls: AdoptionCall[]; 
 export async function readAdoptionInputs(db: SupabaseClient, trackerIds: string[], since: string, stagesFor?: { companyId: string } | null): Promise<AdoptionInputs | null> {
   const sessions = await fetchAllPagedResult<{ id: string; agent_id: string; started_at: string; context: string | null }>(
     (from, to) =>
-      db.from("coaching_sessions").select("id, agent_id, started_at, context").in("context", [...REMOTE_CONTEXTS]).gte("started_at", since).order("started_at", { ascending: true }).order("id", { ascending: true }).range(from, to),
+      db.from("coaching_sessions").select("id, agent_id, started_at, context").in("context", [...REMOTE_CONTEXTS]).not("session_kind", "in", NON_SALES_IN).gte("started_at", since).order("started_at", { ascending: true }).order("id", { ascending: true }).range(from, to),
     { label: "adoption sessions" },
   );
   if (sessions.error) return null;

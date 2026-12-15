@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { NON_SALES_IN } from "@/lib/coach/v5/nonSalesSubjects";
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { toCsv } from "@/lib/export/toCsv";
@@ -75,6 +76,7 @@ export async function GET(req: NextRequest) {
         .select("id, agent_id, started_at, ended_at, audio_duration_seconds, client_label")
         .eq("company_id", mgr.companyId)
         .in("context", contexts)
+        .not("session_kind", "in", NON_SALES_IN) // sales calls only, never a recorded meeting (2026-12-15)
         .gte("started_at", callsSince)
         .order("started_at", { ascending: true })
         .order("id", { ascending: true }).range(from, to),

@@ -9,7 +9,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: () => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq"]) b[m] = () => b;
+      for (const m of ["select", "not", "eq"]) b[m] = () => b;
       b.maybeSingle = async () => adm.tracker;
       b.insert = async (row: unknown) => (adm.inserted.push(row), { error: null });
       return b;
@@ -23,7 +23,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (t: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in", "gte", "order", "limit"]) b[m] = () => b;
+      for (const m of ["select", "not", "eq", "in", "gte", "order", "limit"]) b[m] = () => b;
       b.maybeSingle = async () => st.reads[t];
       b.range = async (from: number) => (from === 0 ? st.reads[t] : { data: [], error: null });
       b.then = (r: (v: unknown) => unknown) => r(st.reads[t] ?? { data: [], error: null });

@@ -1,4 +1,5 @@
 import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { NON_SALES_IN } from "@/lib/coach/v5/nonSalesSubjects";
 import { NextRequest, NextResponse } from "next/server";
 import { outcomeConnected } from "@/lib/coach/v5/outcomeLabels";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
   const since = new Date(Date.now() - 30 * DAY).toISOString();
 
   const [sessions, chats, attempts, pevents, logged, engaged] = await Promise.all([
-    admin.from("coaching_sessions").select("agent_id, started_at, ended_at, audio_duration_seconds, context, outcome").eq("company_id", mgr.companyId).in("agent_id", ids).gte("started_at", since).limit(CAP),
+    admin.from("coaching_sessions").select("agent_id, started_at, ended_at, audio_duration_seconds, context, outcome").eq("company_id", mgr.companyId).in("agent_id", ids).not("session_kind", "in", NON_SALES_IN).gte("started_at", since).limit(CAP),
     admin.from("ask_coach_chats").select("id, owner_id").eq("company_id", mgr.companyId).in("owner_id", ids).limit(CAP),
     admin.from("training_attempts").select("rep_id, created_at").eq("company_id", mgr.companyId).in("rep_id", ids).gte("created_at", since).limit(CAP),
     admin.from("remote_prospect_events").select("actor_id, created_at").eq("company_id", mgr.companyId).in("actor_id", ids).gte("created_at", since).limit(CAP),
