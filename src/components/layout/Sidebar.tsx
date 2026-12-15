@@ -336,6 +336,20 @@ const productionNav: Array<{
       principle: "Protection that runs on the computer itself has nothing to leak.",
     },
   },
+  {
+    // Moved out of "Design preview" (audit 2026-12-15): the label was written in 2026-06, before the ledger was built,
+    // and still told users not to operate from a module whose own page says nothing in it is estimated or mocked.
+    label: "Finance",
+    href: "/dashboard/finance",
+    icon: DollarSign,
+    hint: {
+      whatItIs:
+        "The company's books: a double-entry ledger with bills, invoices, bank lines, expenses, budgets, tax and the financial statements, all read from posted journal entries.",
+      why: "Numbers kept where the work happens get read and acted on. Every figure here comes from what was posted; nothing is estimated.",
+      how: "Open Finance and set up the ledger once. Then post bills, invoices and bank lines; the statements, the tax report and the 1099 worksheet read from them.",
+      principle: "A figure is only as honest as the entries under it.",
+    },
+  },
 ];
 
 const testingNav: Array<{
@@ -512,25 +526,12 @@ const designPreviewNav: Array<{
   hint: NavHint;
 }> = [
   {
-    label: "Finance",
-    href: "/dashboard/finance",
-    icon: DollarSign,
-    hint: {
-      whatItIs:
-        "A design preview of the future Finance dashboard. The AI Finance Diagnosis feature was sunset in 2026-04 (it produced surface-level patterns that failed §3.2). The next version replays the same chain architecture you see in Operations, scoped to finance — when it ships, this preview becomes real.",
-      why: "Design previews exist so leadership can review the SHAPE of a future module before committing to build it. Showing layout + data structure ahead of the AI integration is honest about the build sequence: layout first, then chain, then AI lens.",
-      how: "Don't operate from this surface yet. Browse to see what's coming. Tell us if the shape doesn't match what your team would actually need.",
-      principle:
-        "Design preview is the honest tradeoff: SHOW what's coming, don't HIDE that it's not built.",
-    },
-  },
-  {
     label: "Marketing",
     href: "/dashboard/marketing",
     icon: Megaphone,
     hint: {
       whatItIs:
-        "Same design-preview pattern as Finance — a layout for the future Marketing dashboard. AI Marketing Diagnosis was sunset for the same reason: the chain architecture needs to be in place (events from real ad/CRM integrations, signals derived from at least 2 sources) before AI can compose anything trustworthy.",
+        "A design preview: a layout for the future Marketing dashboard, shown with sample data. AI Marketing Diagnosis was sunset for the same reason: the chain architecture needs to be in place (events from real ad/CRM integrations, signals derived from at least 2 sources) before AI can compose anything trustworthy.",
       why: "Build sequence: surface layout → chain events → durable signals → AI lens that won't fail §3.2. We're at step 1 here; the next steps require infrastructure that hasn't shipped.",
       how: "Browse for layout review. Don't depend on data shown here.",
       principle:
