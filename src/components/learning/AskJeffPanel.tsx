@@ -111,6 +111,10 @@ export function AskJeffPanel() {
       onClick={closeAskJeff}
     >
       <div
+        // A dialog to assistive tech (audit 2026-12-15); Escape already closes it above.
+        role="dialog"
+        aria-modal="true"
+        aria-label="Ask Jeff"
         // h-dvh keeps the drawer bound to the dynamic viewport so the
         // iOS keyboard doesn't push content beyond the screen edge.
         className="w-full max-w-md bg-base border-l border-ember-400/30 h-dvh flex flex-col"

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { BookOpen, CheckCircle2, Loader2, X } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { useDialog } from "@/components/ui/useDialog";
 
 /**
  * ResolutionCaptureModal — the §1.1 + §1.6 capture moment.
@@ -45,6 +46,8 @@ export function ResolutionCaptureModal({
   // immutable resolution records (and can double the mark-resolved
   // transition). See the append-only double-write class.
   const submittingRef = useRef(false);
+  // Escape closes, Tab stays inside, focus moves in and back (audit 2026-12-15: this one had none of it).
+  const dialogRef = useDialog(onClose, open);
 
   if (!open) return null;
 
@@ -88,12 +91,12 @@ export function ResolutionCaptureModal({
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="bg-base border border-default rounded-xl shadow-2xl w-full max-w-lg flex flex-col max-h-[90dvh] overflow-hidden">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="resolution-capture-title" className="bg-base border border-default rounded-xl shadow-2xl w-full max-w-lg flex flex-col max-h-[90dvh] overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 border-b border-default flex items-start gap-3">
           <BookOpen className="w-5 h-5 text-brand shrink-0 mt-0.5" aria-hidden />
           <div className="flex-1">
-            <h2 className="text-sm font-semibold text-primary">
+            <h2 id="resolution-capture-title" className="text-sm font-semibold text-primary">
               Capture what you learned
             </h2>
             <p className="text-[11px] text-muted leading-relaxed mt-0.5">

@@ -17,6 +17,7 @@ import { LearningHint } from "@/components/learning/LearningHint";
 import { useToast } from "@/components/ui/toast";
 import { useCompanyName } from "@/lib/hooks/useCompany";
 import { errorText } from "@/lib/http/errorText";
+import { useDialog } from "@/components/ui/useDialog";
 
 /**
  * /dashboard/admin/team-check — Pillar 2 admin digest.
@@ -274,6 +275,8 @@ function NudgeModal({
   const [body, setBody] = useState(row.suggestedNextStep);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  // Escape closes, Tab stays inside, focus moves in and back (audit 2026-12-15).
+  const dialogRef = useDialog(onClose);
 
   // Min length is 12 chars (NudgeSchema in the route enforces
   // .min(12). Earlier message read "at least 12 characters" but
@@ -307,7 +310,7 @@ function NudgeModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink-950/70 backdrop-blur-sm">
-      <div className="w-full max-w-lg glass-card p-5">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Send check-in" className="w-full max-w-lg glass-card p-5">
         <div className="flex items-start justify-between mb-3 gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-xs text-muted uppercase tracking-widest mb-0.5">

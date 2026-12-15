@@ -1364,8 +1364,10 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
           duration/KPI are attributable to a named call. */}
       {namingOpen && (
         <div className="fixed inset-0 z-[85] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-base border border-default rounded-xl shadow-2xl w-full max-w-md p-5">
-            <h2 className="text-sm font-semibold text-primary">Name this session</h2>
+          {/* An alert dialog to assistive tech (audit 2026-12-15): it demands an answer, so it stays required — no
+              Escape, no backdrop close. */}
+          <div role="alertdialog" aria-modal="true" aria-labelledby="name-session-title" className="bg-base border border-default rounded-xl shadow-2xl w-full max-w-md p-5">
+            <h2 id="name-session-title" className="text-sm font-semibold text-primary">Name this session</h2>
             <p className="text-[11px] text-muted mt-1 leading-relaxed">
               Give this call a name before your After-Pitch review — so you can find it again in Sessions
               (the customer, the door, or the deal).
