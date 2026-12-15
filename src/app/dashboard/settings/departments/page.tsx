@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSubmitLatch } from "@/lib/hooks/useSubmitLatch";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import TopBar from "@/components/layout/TopBar";
 import { useCompanyName } from "@/lib/hooks/useCompany";
 import { Archive, Building2, Loader2, Plus, RotateCcw } from "lucide-react";
@@ -26,15 +27,28 @@ export default function DepartmentsSettingsPage() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+  const beginLoad = useLatestOnly();
+
+  // A failed read must not look like "no departments": it shows its own message with a retry, and a network
+  // error clears the spinner. Only the newest read (after a Show archived toggle) may write the list.
   const refresh = async () => {
+    const isLatest = beginLoad();
     setLoading(true);
     const url = `/api/departments${includeArchived ? "?include_archived=1" : ""}`;
-    const res = await fetch(url);
-    if (res.ok) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(String(res.status));
       const data = await res.json();
+      if (!isLatest()) return;
       setItems(data.departments ?? []);
+      setLoadFailed(false);
+    } catch {
+      if (!isLatest()) return;
+      setLoadFailed(true);
+    } finally {
+      if (isLatest()) setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
@@ -165,6 +179,13 @@ export default function DepartmentsSettingsPage() {
           <div className="flex items-center justify-center py-12 text-muted text-sm">
             <Loader2 className="w-4 h-4 animate-spin mr-2" aria-hidden />
             Loading…
+          </div>
+        ) : loadFailed ? (
+          <div role="alert" className="text-center py-12 text-xs text-muted">
+            Couldn&apos;t load your departments.{" "}
+            <button type="button" onClick={() => void refresh()} className="text-brand hover:underline">
+              Retry
+            </button>
           </div>
         ) : items.length === 0 ? (
           <div className="text-center py-12 text-xs text-muted">

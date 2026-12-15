@@ -33,6 +33,7 @@ export default function TimeOffReviewPage() {
   const [timeOff, setTimeOff] = useState<TimeOffRow[]>([]);
   // A failed load hid the recorded list, so a manager saw nothing pending (review 2026-12-14).
   const [timeOffFailed, setTimeOffFailed] = useState(false);
+  const [rosterFailed, setRosterFailed] = useState(false);
   const [covering, setCovering] = useState<string | null>(null); // `${shiftId}:${employeeId}` being assigned
   const [covered, setCovered] = useState<Set<string>>(new Set()); // candidates assigned to cover, this eval
   const coverRef = useRef(false);
@@ -43,8 +44,9 @@ export default function TimeOffReviewPage() {
       if (res.ok) {
         const d = await res.json();
         setRoster((d.employees ?? []).filter((e: Employee) => e.status === "active"));
-      }
-    } catch { /* the picker just stays empty; the form still guards on employeeId */ }
+        setRosterFailed(false);
+      } else setRosterFailed(true);
+    } catch { setRosterFailed(true); /* say so: an empty picker otherwise reads as "no staff" */ }
   }, []);
   const loadTimeOff = useCallback(async () => {
     try {
@@ -136,6 +138,12 @@ export default function TimeOffReviewPage() {
       <p className="text-xs text-muted mb-5">Record a request and see its coverage impact before you decide.</p>
 
       <div className="glass-card p-4 mb-4 space-y-3">
+        {rosterFailed && (
+          <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
+            Your staff list couldn&apos;t be loaded, so there is no one to pick.{" "}
+            <button type="button" onClick={() => void loadRoster()} className="underline">Retry</button>
+          </p>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <select aria-label="Staff member" value={employeeId} onChange={(e) => { setEmployeeId(e.target.value); clearEval(); }}
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary">
