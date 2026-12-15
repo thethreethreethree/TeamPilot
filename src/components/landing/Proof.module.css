@@ -15,7 +15,6 @@
 .mark { color: rgba(255,218,3,.5); font-size: 34px; line-height: .6; font-weight: 800; }
 .qText { color: rgba(247,247,245,.58); font-style: italic; font-size: 15px; line-height: 1.55; margin: 10px 0 16px; }
 .qWho { color: rgba(247,247,245,.55); font-size: 13px; font-weight: 600; }
-.placeholderNote { text-align: center; color: rgba(247,247,245,.5); font-size: 12.5px; margin-top: 16px; letter-spacing: .02em; }
 
 @media (max-width: 760px) {
   .section { padding: 88px 20px; }

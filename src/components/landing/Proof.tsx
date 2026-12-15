@@ -3,8 +3,14 @@ import { CountUp } from "./CountUp";
 import styles from "./Proof.module.css";
 
 // PROOF — the honesty moat (founder message #3): we prove value in YOUR data, not benchmarks.
-// The stat tiles are honest STRUCTURAL facts about the offer (not fabricated customer results);
-// the testimonial cards are deliberate, clearly-labeled placeholders to fill as the pilot ships.
+// The stat tiles are honest STRUCTURAL facts about the offer (not fabricated customer results).
+//
+// Customer quotes: only real ones, added here as pilot customers give them. Until then the block is not drawn
+// (audit 2026-12-15): three "[Name], [Role, Company]" cards with a "Placeholder" note were live on the public
+// home page, in front of every prospect. Never write a quote here that a named customer did not give.
+type Quote = { text: string; name: string; role: string };
+export const QUOTES: Quote[] = [];
+
 export function Proof() {
   return (
     <section className={styles.section}>
@@ -51,20 +57,19 @@ export function Proof() {
           </Reveal>
         </div>
 
-        <div className={styles.quotes}>
-          {[0, 1, 2].map((i) => (
-            <Reveal key={i} delay={160 + i * 80}>
-              <div className={styles.quote}>
-                <div className={styles.mark}>&ldquo;</div>
-                <div className={styles.qText}>[A customer&apos;s words about the outcome — the shorter meetings, the problems that stopped coming back.]</div>
-                <div className={styles.qWho}>— [Name], [Role, Company]</div>
-              </div>
-            </Reveal>
-          ))}
-        </div>
-        <Reveal delay={120}>
-          <p className={styles.placeholderNote}>Placeholder — real quotes from pilot customers drop in here as the proof lands.</p>
-        </Reveal>
+        {QUOTES.length > 0 && (
+          <div className={styles.quotes}>
+            {QUOTES.map((q, i) => (
+              <Reveal key={q.name} delay={160 + i * 80}>
+                <div className={styles.quote}>
+                  <div className={styles.mark}>&ldquo;</div>
+                  <div className={styles.qText}>{q.text}</div>
+                  <div className={styles.qWho}>— {q.name}, {q.role}</div>
+                </div>
+              </Reveal>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );
