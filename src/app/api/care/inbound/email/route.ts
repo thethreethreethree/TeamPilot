@@ -244,7 +244,7 @@ export async function POST(req: NextRequest) {
   if (existingCustomer) {
     customerId = existingCustomer.id;
   } else {
-    const { data: newCustomer } = await admin
+    const { data: newCustomer, error: insErr } = await admin
       .from("support_customers")
       .insert({
         company_id: tenant.company_id,
@@ -256,6 +256,10 @@ export async function POST(req: NextRequest) {
       .single();
     if (newCustomer) {
       customerId = newCustomer.id;
+    } else if (insErr && insErr.code !== "23505") {
+      // Audit 2026-12-15: only the unique race below means the customer exists. Any other failed insert re-read nothing
+      // and filed the email under no customer with a 200, so the provider never redelivered it. 503, as the lookups do.
+      return lookupFailed("customer create", insErr);
     } else {
       // Insert returned nothing — almost always a concurrent first-email from the
       // SAME customer won the unique(company_id, email) race (23505). Re-select the
@@ -268,7 +272,8 @@ export async function POST(req: NextRequest) {
         .eq("email", customerEmail)
         .maybeSingle();
       if (racedErr) return lookupFailed("customer re-read", racedErr);
-      customerId = raced?.id ?? null;
+      if (!raced) return lookupFailed("customer re-read", { message: "no row after a duplicate create" });
+      customerId = raced.id;
     }
   }
 
