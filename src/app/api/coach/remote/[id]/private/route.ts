@@ -61,7 +61,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { error } = await db.from("call_private_marks").insert({ company_id: session.companyId, session_id: id, rep_id: ctx.userId, private: body.private });
   if (error) {
     if (error.code === "42501") return NextResponse.json({ error: "Only the rep on this call can make it private." }, { status: 403 });
-    if (MISSING.has(String(error.code))) return NextResponse.json({ error: "Private calls are waiting on database migration 0418." }, { status: 503 });
+    if (MISSING.has(String(error.code))) return NextResponse.json({ error: "Private calls are not available on this account yet." }, { status: 503 });
     console.error(`[call-private] write failed session=${id}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't change that." }, { status: 500 });
   }

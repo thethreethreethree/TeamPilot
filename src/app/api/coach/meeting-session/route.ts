@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
     // createSession returns null if the insert failed — most likely migration 0237 isn't applied yet (the
     // session_kind column is absent), which is a blocking setup step, not a user error. Fail honestly (A34).
     return NextResponse.json(
-      { error: "Couldn't start the meeting session. If this persists, migration 0237 may not be applied." },
+      { error: "Couldn't start the meeting session. If this keeps happening, contact EloState support." },
       { status: 500 }
     );
   }

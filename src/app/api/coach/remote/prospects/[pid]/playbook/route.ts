@@ -115,7 +115,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (!UUID.test(pid)) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   const db = (callerScopedDb(req) ?? (await createClient())) as unknown as Db;
   const r = await load(db, pid);
-  if (r === "missing") return NextResponse.json({ error: "Playbooks are waiting on database migration 0373." }, { status: 503 });
+  if (r === "missing") return NextResponse.json({ error: "Playbooks are not available on this account yet." }, { status: 503 });
   if (!r) return NextResponse.json({ error: "Couldn't load this deal's playbook." }, { status: 500 });
   if (!r.deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   if (!r.playbook) return NextResponse.json({ error: "Your company hasn't chosen a playbook yet." }, { status: 409 });

@@ -16,10 +16,7 @@ import {
 } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
 import { SkeletonRow } from "@/components/ui/Skeleton";
-import {
-  markNotificationsRead,
-  NOTIF_LAST_READ_KEY,
-} from "@/lib/notifications/state";
+import { markNotificationsRead } from "@/lib/notifications/state";
 import { LearningHint } from "@/components/learning/LearningHint";
 
 /**
@@ -237,9 +234,8 @@ export default function NotificationsPage() {
                 </div>
               );
             })}
-            <p className="text-[10px] text-muted text-center font-mono mt-3">
-              Read state synced locally — key:{" "}
-              <code>{NOTIF_LAST_READ_KEY}</code>
+            <p className="text-[10px] text-muted text-center mt-3">
+              What you&apos;ve read is remembered on this device.
             </p>
           </div>
           </LearningHint>

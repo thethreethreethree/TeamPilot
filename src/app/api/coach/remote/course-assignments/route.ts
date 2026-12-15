@@ -24,7 +24,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * tree check that can't be answered is a 503, never an empty team. Courses hold no call or customer data.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_READY = "Courses are waiting on database migration 0355.";
+const NOT_READY = "Courses are not available on this account yet.";
 const missing = (e: { code?: string; message: string }) => MISSING.has(String(e.code)) || /PGRST205|42P01|does not exist/.test(e.message);
 type A = { id: string; course_id: string; rep_id: string; assigned_by: string; due_at: string; created_at: string };
 type Admin = ReturnType<typeof createAdminClient>;

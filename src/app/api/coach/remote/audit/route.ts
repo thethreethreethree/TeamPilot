@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
   if (Number.isInteger(before) && before > 0) q = q.lt("id", before);
   const { data, error } = await q;
   if (error) {
-    if (MISSING.has(String(error.code))) return NextResponse.json({ rows: [], more: false, notReady: "The audit log is waiting on database migration 0284." });
+    if (MISSING.has(String(error.code))) return NextResponse.json({ rows: [], more: false, notReady: "The audit log is not available on this account yet." });
     console.error(`[audit] read failed company=${ctx.companyId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load the audit log." }, { status: 500 });
   }

@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     const missingParam = error.code === "PGRST202" || /p_cancel_shift_ids|could not find/i.test(error.message ?? "");
     console.error("[schedule/clear] clear failed:", error.message);
     return NextResponse.json(
-      { error: missingParam ? "The clear feature needs a database update (migration 0223)." : "Couldn't clear the schedule. Nothing was changed." },
+      { error: missingParam ? "Clearing the schedule isn't available on this account yet." : "Couldn't clear the schedule. Nothing was changed." },
       { status: missingParam ? 503 : 500 },
     );
   }

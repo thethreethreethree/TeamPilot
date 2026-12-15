@@ -112,8 +112,8 @@ export function CareNotificationsPanel() {
 
           {degraded && (
             <p className="text-[11px] text-yellow-700 dark:text-yellow-300">
-              Saving this preference needs a pending database update (migration 0204). Until it&apos;s
-              applied you&apos;ll keep receiving customer-reply notifications.
+              Saving this preference isn&apos;t available on this account yet. Until it is,
+              you&apos;ll keep receiving customer-reply notifications.
             </p>
           )}
           <p className="text-[11px] text-muted">

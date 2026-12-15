@@ -22,7 +22,7 @@ export async function GET() {
   if (gate instanceof NextResponse) return gate;
   const admin = createAdminClient();
   const reports = await admin.from("security_reports").select("id, summary, details, affected, reporter_name, reporter_contact, received_at").order("received_at", { ascending: false }).order("id", { ascending: false }).limit(REPORTS_SHOWN);
-  if (reports.error && MISSING.has(String(reports.error.code))) return NextResponse.json({ reports: [], notReady: "Waiting on database migration 0312." });
+  if (reports.error && MISSING.has(String(reports.error.code))) return NextResponse.json({ reports: [], notReady: "Not available on this account yet." });
   if (reports.error) {
     console.error(`[security-reports] read failed: ${reports.error.message}`);
     return NextResponse.json({ error: "Couldn't load the security reports." }, { status: 500 });

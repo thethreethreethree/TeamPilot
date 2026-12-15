@@ -96,7 +96,7 @@ describe("retention route", () => {
     db.insertError = { code: "23502", message: "null value in column keep_last_per_rep" };
     const res = await PUT(put({ useDefault: true }));
     expect(res.status).toBe(503);
-    expect((await res.json()).error).toMatch(/0308/);
+    expect((await res.json()).error).toMatch(/on this account yet/);
     expect(recordAudit).not.toHaveBeenCalled();
   });
   it("GET: a latest row with no count reads as the default", async () => {

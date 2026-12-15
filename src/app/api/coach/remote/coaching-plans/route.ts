@@ -26,7 +26,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * Writes use the service role after these checks (0509 has no client write policy). Company-pinned.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_READY = "Coaching plans are waiting on database migration 0509.";
+const NOT_READY = "Coaching plans are not available on this account yet.";
 const SHOWN = 200;
 /** Plans whose calls are read for progress: every open one, then the newest ended, up to this many. */
 const PROGRESS_MAX = 30;

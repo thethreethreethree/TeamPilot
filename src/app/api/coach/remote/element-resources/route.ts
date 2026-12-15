@@ -85,7 +85,7 @@ export async function POST(req: NextRequest) {
   const { error } = await db.from("element_resources").insert(row);
   if (error) {
     if (error.code === "42501") return NextResponse.json({ error: "Only a manager can change learning resources." }, { status: 403 });
-    if (MISSING.has(String(error.code))) return NextResponse.json({ error: "Learning resources are waiting on database migration 0416." }, { status: 503 });
+    if (MISSING.has(String(error.code))) return NextResponse.json({ error: "Learning resources are not available on this account yet." }, { status: 503 });
     console.error(`[element-resources] write failed company=${ctx.companyId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't save that." }, { status: 500 });
   }

@@ -16,7 +16,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  *   PUT { scenarioId, stage, on } → appends a tag/untag event (never an edit, §3.1).
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_READY = "Training by stage is waiting on database migration 0310.";
+const NOT_READY = "Training by stage is not available on this account yet.";
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-scenario-stages", windowMs: 60_000, max: 60 });

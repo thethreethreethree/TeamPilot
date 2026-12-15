@@ -26,7 +26,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * Writes use the service role after requireSalesCoachManager, pinned to the caller's company.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_READY = "Topic groups are waiting on database migration 0319.";
+const NOT_READY = "Topic groups are not available on this account yet.";
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "topic-groups-read", windowMs: 60_000, max: 60 });

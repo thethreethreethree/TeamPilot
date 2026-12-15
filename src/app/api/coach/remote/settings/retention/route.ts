@@ -18,7 +18,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * Saved recordings are never purged, whatever the window.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_APPLIED = `The retention setting is waiting on database migration 0284. Until then ${DEFAULT_RETENTION_DAYS === null ? "every recording is kept" : `recordings are kept for ${DEFAULT_RETENTION_DAYS} days`}.`;
+const NOT_APPLIED = `The retention setting is not available on this account yet. Until then ${DEFAULT_RETENTION_DAYS === null ? "every recording is kept" : `recordings are kept for ${DEFAULT_RETENTION_DAYS} days`}.`;
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-retention-read", windowMs: 60_000, max: 60 });
@@ -76,10 +76,10 @@ export async function PUT(req: NextRequest) {
     if (MISSING.has(String(error.code))) return NextResponse.json({ error: NOT_APPLIED }, { status: 503 });
     // 23502 = not-null violation: the count is still required, i.e. 0308 is not applied yet.
     if (transcriptOnly && (String(error.code) === "42703" || String(error.code) === "PGRST204")) {
-      return NextResponse.json({ error: "Keeping transcripts only is waiting on database migration 0314." }, { status: 503 });
+      return NextResponse.json({ error: "Keeping transcripts only is not available on this account yet." }, { status: 503 });
     }
     if (useDefault && String(error.code) === "23502") {
-      return NextResponse.json({ error: "Going back to the standard setting is waiting on database migration 0308." }, { status: 503 });
+      return NextResponse.json({ error: "Going back to the standard setting is not available on this account yet." }, { status: 503 });
     }
     console.error(`[retention] write failed company=${ctx.companyId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't save the retention setting." }, { status: 500 });

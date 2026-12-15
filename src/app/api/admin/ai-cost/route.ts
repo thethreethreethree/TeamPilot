@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
   const err = usageRes.error ?? priceRes.error;
   if (err) {
     if (MISSING_TABLE.has(String(err.code))) {
-      return NextResponse.json({ error: "The AI cost ledger is waiting on database migration 0272." }, { status: 503 });
+      return NextResponse.json({ error: "The AI cost ledger is not available on this account yet." }, { status: 503 });
     }
     console.error(`[admin/ai-cost] read failed: ${err.message}`);
     return NextResponse.json({ error: "Couldn't load AI cost." }, { status: 500 });

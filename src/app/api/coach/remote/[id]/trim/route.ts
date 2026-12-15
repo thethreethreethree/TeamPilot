@@ -27,7 +27,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * section would stay and "trimmed" would be untrue.
  */
 const MISSING = new Set(["PGRST205", "42P01", "PGRST202", "42883"]);
-const NOT_APPLIED = "Trimming is waiting on database migration 0284.";
+const NOT_APPLIED = "Trimming is not available on this account yet.";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const maxDuration = 300;

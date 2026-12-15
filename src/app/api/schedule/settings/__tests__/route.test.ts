@@ -81,7 +81,7 @@ describe("PATCH /api/schedule/settings", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.scheduleName).toBeNull(); // the name could not be saved — reported honestly, not silently
-    expect(body.notice).toMatch(/0234/);
+    expect(body.notice).toMatch(/on this account yet/);
     expect("schedule_name" in calls[0]!).toBe(true);  // first attempt included the new column
     expect("schedule_name" in calls[1]!).toBe(false); // retry saved only the pre-0234 columns
   });

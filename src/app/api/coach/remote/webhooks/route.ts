@@ -15,7 +15,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * the screen says so (§1.5.3: a missing external setting is loud, not silent).
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_APPLIED = "Webhooks are waiting on database migration 0286.";
+const NOT_APPLIED = "Webhooks are not available on this account yet.";
 
 async function admin(req: NextRequest) {
   const ctx = await resolveApiAuth(req);

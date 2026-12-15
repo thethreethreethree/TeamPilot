@@ -76,7 +76,7 @@ export async function PATCH(req: NextRequest) {
   if (error) {
     if (isMissingColumnError(error, "sales_coach_monthly_deal_target")) {
       return NextResponse.json(
-        { error: "Quota target isn't available yet (migration 0206 pending)." },
+        { error: "Saving a quota target isn't available on this account yet." },
         { status: 409 }
       );
     }

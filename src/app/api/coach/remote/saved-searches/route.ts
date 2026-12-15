@@ -149,7 +149,7 @@ export async function POST(req: NextRequest) {
     .select("id")
     .maybeSingle();
   if (error || !data) {
-    if (error && MISSING.has(String(error.code))) return NextResponse.json({ error: "Saved searches are waiting on database migration 0280." }, { status: 503 });
+    if (error && MISSING.has(String(error.code))) return NextResponse.json({ error: "Saved searches are not available on this account yet." }, { status: 503 });
     console.error(`[saved-searches] insert failed: ${error?.message ?? "no row"}`);
     return NextResponse.json({ error: "Couldn't save the search." }, { status: 500 });
   }

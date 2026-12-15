@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
         // createSession reports no cause, so this cannot know the DB check refused 'phone'; it says what is likely.
         error:
           body.context === "phone"
-            ? "Couldn't start the phone session. Phone needs a database update (migration 0275) that may not be applied yet — try Online video meanwhile."
+            ? "Couldn't start the phone session. Phone sessions may not be available on this account yet — try Online video meanwhile."
             : "Couldn't start the session.",
       },
       { status: 500 }

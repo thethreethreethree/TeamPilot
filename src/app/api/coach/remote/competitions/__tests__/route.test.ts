@@ -134,7 +134,7 @@ describe("GET — every rep sees live results", () => {
   it("says the feature is waiting on its migration rather than failing", async () => {
     asMock(createAdminClient).mockReturnValue({ from: () => ({ select: () => ({ eq: () => ({ order: () => ({ order: () => ({ limit: async () => ({ data: null, error: { code: "42P01", message: "x" } }) }) }) }) }) }) });
     const w = await (await get()).json();
-    expect(w.notReady).toMatch(/0498/);
+    expect(w.notReady).toMatch(/for this account yet/);
   });
   it("refuses an anonymous caller", async () => {
     asMock(resolveApiAuth).mockResolvedValue(null);

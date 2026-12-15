@@ -20,7 +20,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * Notes get the same number redaction as transcripts (D15), so a card number typed in is not stored.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_READY = "Call notes are waiting on database migration 0316.";
+const NOT_READY = "Call notes are not available on this account yet.";
 const MAX_MS = 6 * 3_600_000;
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

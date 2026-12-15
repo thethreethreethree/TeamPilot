@@ -36,7 +36,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { error } = await db.from("feature_requests").insert({ company_id: ctx.companyId, session_id: id, seq: body.seq, at_ms: body.atMs ?? null, title: body.title, actor_id: ctx.userId });
   if (error) {
     if (error.code === "42501" || error.code === "23503") return NextResponse.json({ error: "Call not found." }, { status: 404 });
-    if (error.code === "PGRST205" || error.code === "42P01") return NextResponse.json({ error: "Feature requests are waiting on database migration 0488." }, { status: 503 });
+    if (error.code === "PGRST205" || error.code === "42P01") return NextResponse.json({ error: "Feature requests are not available on this account yet." }, { status: 503 });
     console.error(`[feature-request] save failed session=${id}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't save the feature request." }, { status: 500 });
   }

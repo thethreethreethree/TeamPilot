@@ -114,6 +114,6 @@ describe("POST /api/team/set-manager", () => {
     state.readError = { code: "42703", message: "column profiles.manager_id does not exist" };
     const res = await POST(req({ memberId: REP, managerId: MGR }));
     expect(res.status).toBe(503);
-    expect((await res.json()).error).toMatch(/0272/);
+    expect((await res.json()).error).toMatch(/on this account yet/);
   });
 });

@@ -17,7 +17,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * A scenario "from this call" must name a call the manager can open AND whose rep the tree lets them see.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_READY = "Training is waiting on database migration 0282.";
+const NOT_READY = "Training is not available on this account yet.";
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() && v.trim().length <= max ? v.trim() : null);
 
 export async function GET(req: NextRequest) {

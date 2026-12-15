@@ -41,7 +41,7 @@ export const maxDuration = 300;
  * Writes use the service role (0276 has no client write policy), so the company is named in every statement.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_APPLIED = "Keyword trackers are waiting on database migration 0276.";
+const NOT_APPLIED = "Keyword trackers are not available on this account yet.";
 
 const CreateBody = z.object({
   name: z.string().trim().min(1).max(60),

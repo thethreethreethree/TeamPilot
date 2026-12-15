@@ -21,7 +21,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * Company-pinned on every statement (service role, INV29). Courses hold no call or customer data, so no hide check.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_READY = "Courses are waiting on database migration 0355.";
+const NOT_READY = "Courses are not available on this account yet.";
 const missing = (e: { code?: string; message: string }) => MISSING.has(String(e.code)) || /PGRST205|42P01|does not exist/.test(e.message);
 type Course = { id: string; title: string; summary: string | null; retired_at: string | null; created_at: string; created_by: string };
 

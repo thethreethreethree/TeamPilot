@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
   );
   if (readErr) {
     if (MISSING_COLUMN.has(String((readErr as { code?: string }).code))) {
-      return NextResponse.json({ error: "Reporting lines are waiting on database migration 0272." }, { status: 503 });
+      return NextResponse.json({ error: "Reporting lines are not available on this account yet." }, { status: 503 });
     }
     // eslint-disable-next-line no-console
     console.error(`[team/set-manager] read failed company=${ctx.companyId}: ${readErr.message}`);

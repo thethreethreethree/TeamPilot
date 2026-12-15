@@ -161,10 +161,8 @@ export function LlmConnectionPanel() {
             className="w-4 h-4 text-yellow-400 flex-shrink-0 mt-0.5"
           />
           <div className="text-xs text-secondary leading-relaxed">
-            No provider key detected. Add{" "}
-            <code className="text-brand font-mono">DEEPSEEK_API_KEY</code> to{" "}
-            <code className="text-brand font-mono">.env.local</code> and
-            restart the dev server, then run the test.
+            No AI provider is connected, so the AI features are off. EloState manages the
+            provider connection — contact EloState support.
           </div>
         </div>
       )}
@@ -190,14 +188,9 @@ export function LlmConnectionPanel() {
                 {caps?.providers.deepseek ? "DeepSeek" : "Anthropic"}
               </span>{" "}
               is configured. If it has an outage, an auth/quota block, or a
-              renamed model, every AI feature goes down with no automatic
-              fallback — the cross-provider cascade needs both keys. Add{" "}
-              <code className="text-brand font-mono">
-                {caps?.providers.deepseek
-                  ? "ANTHROPIC_API_KEY"
-                  : "DEEPSEEK_API_KEY"}
-              </code>{" "}
-              to enable failover.
+              renamed model, every AI feature pauses until it recovers — there is no
+              automatic fallback to a second provider. EloState manages the provider
+              connections.
             </div>
           </div>
         )}
@@ -374,23 +367,25 @@ function Row({
   );
 }
 
+// Hints are written for the client reading Settings (audit 2026-12-15): the test runs on EloState's servers with
+// EloState's provider keys, so the client's own network, files and billing are never the cause or the fix.
 function hintFor(kind?: string): string {
   switch (kind) {
     case "auth":
-      return "The provider rejected the key. Re-check the value in .env.local and restart the dev server (keys are read at process start).";
+      return "The provider rejected EloState's key. Contact EloState support.";
     case "quota":
-      return "Account has no balance / payment required. The key is valid — top up the DeepSeek account at platform.deepseek.com → Billing, then retry.";
+      return "The provider account EloState uses needs attention. Contact EloState support.";
     case "rate_limit":
-      return "The provider throttled the request. Wait a minute and retry. Persistent 429s usually mean a quota issue on the account.";
+      return "The provider is limiting requests right now. Wait a minute and run the test again.";
     case "timeout":
-      return "Provider didn't respond in time. Could be transient — retry. If it persists, check network/proxy.";
+      return "The provider didn't answer in time. Run the test again; if it keeps happening, contact EloState support.";
     case "network":
-      return "Couldn't reach the provider at all. Check your internet and any corporate proxy/firewall.";
+      return "EloState couldn't reach the provider. Run the test again shortly; if it keeps happening, contact EloState support.";
     case "server":
-      return "Provider returned a 5xx. Their problem, not yours — retry shortly.";
+      return "The provider had an error on its side. Run the test again shortly.";
     case "invalid_request":
-      return "Provider rejected the request shape. This usually means a code-side bug, not a configuration one.";
+      return "The provider refused the request. Contact EloState support.";
     default:
-      return "Check the dev server logs for more detail.";
+      return "Run the test again; if it keeps failing, contact EloState support.";
   }
 }

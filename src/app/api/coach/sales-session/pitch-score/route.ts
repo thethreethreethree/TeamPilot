@@ -182,7 +182,7 @@ export async function POST(req: NextRequest) {
     if (!archived.ok) {
       const [status, error] =
         archived.cause === "not_applied"
-          ? [503, "Re-scoring is waiting on database migration 0272, so the current score can't be kept first. Nothing was changed."]
+          ? [503, "Re-scoring is not available on this account yet. Nothing was changed."]
           : archived.cause === "not_found"
             ? [404, "This pitch's score was not found."]
             : [500, "Couldn't keep a copy of the current score, so it was not re-scored. Nothing was changed."];

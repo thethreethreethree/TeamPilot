@@ -111,7 +111,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const read = await readRequests(session.companyId, id);
   if (read.error) {
     if (MISSING.has(String(read.error.code))) {
-      return NextResponse.json({ available: false, reason: "Feedback requests are waiting on database migration 0278." });
+      return NextResponse.json({ available: false, reason: "Feedback requests are not available on this account yet." });
     }
     console.error(`[feedback-request] read failed session=${id}: ${read.error.message}`);
     return NextResponse.json({ error: "Couldn't load feedback requests." }, { status: 500 });
@@ -155,7 +155,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const existing = await readRequests(session.companyId, id);
   if (existing.error) {
     if (MISSING.has(String(existing.error.code))) {
-      return NextResponse.json({ error: "Feedback requests are waiting on database migration 0278." }, { status: 503 });
+      return NextResponse.json({ error: "Feedback requests are not available on this account yet." }, { status: 503 });
     }
     console.error(`[feedback-request] read failed session=${id}: ${existing.error.message}`);
     return NextResponse.json({ error: "Couldn't check earlier requests." }, { status: 500 });
@@ -185,7 +185,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     .maybeSingle();
   if (error || !inserted) {
     if (error && MISSING.has(String(error.code))) {
-      return NextResponse.json({ error: "Feedback requests are waiting on database migration 0278." }, { status: 503 });
+      return NextResponse.json({ error: "Feedback requests are not available on this account yet." }, { status: 503 });
     }
     console.error(`[feedback-request] insert failed session=${id}: ${error?.message ?? "no row"}`);
     return NextResponse.json({ error: "Couldn't send the request." }, { status: 500 });

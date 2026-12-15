@@ -21,7 +21,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * Service role, every read and write pinned to the caller's company.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_APPLIED = "Competitions aren't switched on yet (migration 0498).";
+const NOT_APPLIED = "Competitions aren't switched on for this account yet.";
 const LIST = 20;
 
 type Row = {

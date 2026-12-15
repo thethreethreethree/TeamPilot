@@ -26,7 +26,7 @@ export type VoiceAllowance =
   | { state: "unknown" };
 
 const MISSING = new Set(["PGRST205", "42P01"]);
-export const NOT_APPLIED = "Voice practice is waiting on database migration 0538.";
+export const NOT_APPLIED = "Voice practice is not available on this account yet.";
 
 export const monthStartUtc = (now: Date): Date => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 

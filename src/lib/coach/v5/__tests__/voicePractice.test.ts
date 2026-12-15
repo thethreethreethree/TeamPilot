@@ -58,7 +58,7 @@ describe("voicePracticeAllowance", () => {
   });
   it("migration not applied: off, and says so", async () => {
     st.setting = { data: null, error: { code: "PGRST205", message: "missing" } };
-    expect(await voicePracticeAllowance("c1")).toMatchObject({ state: "off", notReady: expect.stringMatching(/0538/) });
+    expect(await voicePracticeAllowance("c1")).toMatchObject({ state: "off", notReady: expect.stringMatching(/on this account yet/) });
   });
 });
 

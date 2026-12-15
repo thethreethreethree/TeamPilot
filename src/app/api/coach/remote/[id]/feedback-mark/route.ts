@@ -87,7 +87,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   });
   if (error) {
     if (error.code === "42501") return NextResponse.json({ error: "Only a manager over this rep can mark feedback given in person." }, { status: 403 });
-    if (MISSING.has(String(error.code))) return NextResponse.json({ error: "In-person feedback is waiting on database migration 0415." }, { status: 503 });
+    if (MISSING.has(String(error.code))) return NextResponse.json({ error: "In-person feedback is not available on this account yet." }, { status: 503 });
     console.error(`[feedback-mark] insert failed session=${id}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't save that." }, { status: 500 });
   }

@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
   );
   if (error) {
     if (MISSING_COLUMN.has(String((error as { code?: string }).code))) {
-      return NextResponse.json({ available: false, reason: "Reporting lines are waiting on database migration 0272." });
+      return NextResponse.json({ available: false, reason: "Reporting lines are not available on this account yet." });
     }
     // eslint-disable-next-line no-console
     console.error(`[team/managers] read failed company=${ctx.companyId}: ${error.message}`);

@@ -69,7 +69,7 @@ async function rankForRep(db: Awaited<ReturnType<typeof createClient>>, repId: s
   return rankByNeeds(scenarios, byScenario, missRates(((grades ?? []) as Array<{ element_id: string; grade: string }>).map((g) => ({ elementId: g.element_id, grade: g.grade }))));
 }
 
-const ERR: Record<number, string> = { 404: "Prospect not found.", 500: "Couldn't load practice for this stage.", 503: "Training by stage is waiting on database migration 0310." };
+const ERR: Record<number, string> = { 404: "Prospect not found.", 500: "Couldn't load practice for this stage.", 503: "Training by stage is not available on this account yet." };
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-stage-practice", windowMs: 60_000, max: 60 });

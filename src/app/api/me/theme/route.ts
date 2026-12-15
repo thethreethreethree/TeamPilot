@@ -110,7 +110,7 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json(
           {
             error:
-              "Theme persistence isn't available yet (migration 0201 pending). Your choice still applies on this device.",
+              "Saving your theme isn't available on this account yet. Your choice still applies on this device.",
           },
           { status: 409 }
         );
@@ -149,7 +149,7 @@ export async function PATCH(req: NextRequest) {
     if (error) {
       if (isMissingColumnError(error, "default_theme")) {
         return NextResponse.json(
-          { error: "Company theme default isn't available yet (migration 0201 pending)." },
+          { error: "A company theme default isn't available on this account yet." },
           { status: 409 }
         );
       }

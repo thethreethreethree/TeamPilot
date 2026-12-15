@@ -32,7 +32,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
 export const maxDuration = 300;
 
 const MISSING = new Set(["PGRST205", "42P01", "PGRST202", "42883"]);
-const NOT_READY = "Transcript corrections are waiting on database migration 0311.";
+const NOT_READY = "Transcript corrections are not available on this account yet.";
 
 async function access(req: NextRequest, id: string) {
   const ctx = await resolveApiAuth(req);
@@ -127,7 +127,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const admin = createAdminClient();
     const { data: version, error } = await admin.rpc("edit_transcript_speaker", { p_session_id: id, p_seq: seq, p_speaker: b.speaker, p_editor: a.ctx.userId });
     if (error) {
-      if (MISSING.has(String(error.code))) return NextResponse.json({ error: "Speaker corrections are waiting on database migration 0328." }, { status: 503 });
+      if (MISSING.has(String(error.code))) return NextResponse.json({ error: "Speaker corrections are not available on this account yet." }, { status: 503 });
       if (String(error.code) === "P0002") return NextResponse.json({ error: "That line isn't in this call's transcript." }, { status: 404 });
       console.error(`[transcript-edit] speaker edit failed session=${id}: ${error.message}`);
       return NextResponse.json({ error: "Couldn't save the change. Try again." }, { status: 500 });

@@ -20,7 +20,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * no call or customer data — only a manager's questions.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_READY = "Brief templates are waiting on database migration 0364.";
+const NOT_READY = "Brief templates are not available on this account yet.";
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-brief-templates", windowMs: 60_000, max: 60 });

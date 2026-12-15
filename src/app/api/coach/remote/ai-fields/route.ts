@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
   const { error } = await db.from("deal_ai_field_sets").insert({ company_id: ctx.companyId, fields: parsed.fields, actor_id: ctx.userId });
   if (error) {
     if (error.code === "42501") return NextResponse.json({ error: "Only a manager or admin can change the AI fields." }, { status: 403 });
-    if (MISSING.has(String(error.code))) return NextResponse.json({ error: "AI fields are waiting on database migration 0470." }, { status: 503 });
+    if (MISSING.has(String(error.code))) return NextResponse.json({ error: "AI fields are not available on this account yet." }, { status: 503 });
     console.error(`[ai-fields] save failed company=${ctx.companyId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't save the AI fields." }, { status: 500 });
   }

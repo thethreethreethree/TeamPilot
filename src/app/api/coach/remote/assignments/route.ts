@@ -20,7 +20,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * manager reach asked of the tree (INV36). A rep never changes their own due date.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_READY = "Training is waiting on database migration 0282.";
+const NOT_READY = "Training is not available on this account yet.";
 type A = { id: string; scenario_id: string; rep_id: string; assigned_by: string; due_at: string; created_at: string };
 
 /** The newest this many assignments are listed; `truncated` says when there are more. */

@@ -78,7 +78,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Notification preferences aren't available yet (migration 0204 pending). You'll keep receiving customer-reply notifications until then.",
+            "Notification preferences aren't available on this account yet. You'll keep receiving customer-reply notifications until then.",
         },
         { status: 409 }
       );

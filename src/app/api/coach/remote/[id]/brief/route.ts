@@ -42,7 +42,7 @@ async function read(req: NextRequest, id: string, userId: string) {
     .limit(1)
     .maybeSingle();
   if (error) {
-    if (MISSING.has(String(error.code))) return { status: 200 as const, body: { available: false, reason: "The call brief is waiting on database migration 0303." } };
+    if (MISSING.has(String(error.code))) return { status: 200 as const, body: { available: false, reason: "The call brief is not available on this account yet." } };
     console.error(`[call-brief] read failed session=${id}: ${error.message}`);
     return { status: 500 as const, body: { error: "Couldn't read the call brief." } };
   }

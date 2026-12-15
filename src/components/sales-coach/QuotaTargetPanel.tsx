@@ -113,7 +113,7 @@ export function QuotaTargetPanel() {
           </div>
           {degraded && (
             <p className="text-[11px] text-yellow-700 dark:text-yellow-300">
-              Saving needs a pending database update (migration 0206). Until it&apos;s applied, Quota Attainment
+              Saving a target isn&apos;t available on this account yet. Until it is, Quota Attainment
               stays &quot;building&quot;.
             </p>
           )}

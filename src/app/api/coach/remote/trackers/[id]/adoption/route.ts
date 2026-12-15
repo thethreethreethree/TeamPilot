@@ -106,7 +106,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     .from("tracker_goals")
     .insert({ company_id: mgr.companyId, tracker_id: id, direction: clear ? null : direction, target_pct: clear ? null : target, set_by: mgr.userId });
   if (error) {
-    if (["PGRST205", "42P01"].includes(String(error.code))) return NextResponse.json({ error: "Goals are waiting on database migration 0318." }, { status: 503 });
+    if (["PGRST205", "42P01"].includes(String(error.code))) return NextResponse.json({ error: "Goals are not available on this account yet." }, { status: 503 });
     console.error(`[tracker-goal] write failed: ${error.message}`);
     return NextResponse.json({ error: "Couldn't save the goal." }, { status: 500 });
   }

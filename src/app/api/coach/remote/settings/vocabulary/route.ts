@@ -14,7 +14,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  *       An empty list turns it off. Using it adds a 20% transcription surcharge, which the screen states.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_APPLIED = "Vocabulary is waiting on database migration 0306.";
+const NOT_APPLIED = "Vocabulary is not available on this account yet.";
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-vocabulary-read", windowMs: 60_000, max: 60 });

@@ -61,8 +61,8 @@ export function JeffGuidancePanel() {
       if (!res.ok) throw new Error(d?.error ?? "Save failed.");
       if (d?.assistanceGuidanceDeferred) {
         toast.error(
-          "Saved everything else — guidance needs a migration",
-          "The customer-assistance guidance field isn't available yet (migration 0202 pending)."
+          "Saved everything else — guidance wasn't saved",
+          "The customer-assistance guidance field isn't available on this account yet."
         );
       } else {
         setSaved(text);

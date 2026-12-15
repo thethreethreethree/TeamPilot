@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
   );
   if (error) {
     if (MISSING.has(String((error as { code?: string }).code)) || /PGRST205|42P01|does not exist/.test(error.message)) {
-      return NextResponse.json({ available: false, reason: "The coaching inbox is waiting on database migration 0278." });
+      return NextResponse.json({ available: false, reason: "The coaching inbox is not available on this account yet." });
     }
     console.error(`[coaching-inbox] read failed company=${mgr.companyId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load the coaching inbox." }, { status: 500 });

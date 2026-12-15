@@ -14,7 +14,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * Tags belong to company-wide scenarios: service role, company-pinned, after requireSalesCoachManager (as 0310's stages).
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_READY = "Rubric tags are waiting on database migration 0326.";
+const NOT_READY = "Rubric tags are not available on this account yet.";
 const ITEMS = REMOTE_RUBRIC.elements.map((e) => ({ id: e.id, label: e.label }));
 
 export async function GET(req: NextRequest) {

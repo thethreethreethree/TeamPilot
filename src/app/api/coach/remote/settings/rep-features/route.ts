@@ -15,7 +15,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  *       row. An unknown key is a 400, never dropped quietly.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_APPLIED = "Showing hidden features to reps is waiting on database migration 0497.";
+const NOT_APPLIED = "Showing hidden features to reps is not available on this account yet.";
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-rep-features-read", windowMs: 60_000, max: 120 });

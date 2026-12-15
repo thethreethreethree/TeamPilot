@@ -50,7 +50,7 @@ describe("rep-features route", () => {
   it("GET before 0497 says so and shows nothing extra; another read failure is a 500", async () => {
     vi.mocked(resolveApiAuth).mockResolvedValue(ADMIN as never);
     db.read = { data: null as never, error: { code: "42P01", message: "missing" } };
-    expect(await (await GET(get())).json()).toMatchObject({ shown: [], notReady: expect.stringContaining("0497") });
+    expect(await (await GET(get())).json()).toMatchObject({ shown: [], notReady: expect.stringContaining("on this account yet") });
     db.read = { data: null as never, error: { code: "XX000", message: "boom" } };
     expect((await GET(get())).status).toBe(500);
   });
@@ -77,6 +77,6 @@ describe("rep-features route", () => {
     db.insertError = { code: "PGRST205", message: "missing" };
     const r = await PUT(put({ shown: [] }));
     expect(r.status).toBe(503);
-    expect((await r.json()).error).toContain("0497");
+    expect((await r.json()).error).toContain("on this account yet");
   });
 });

@@ -726,10 +726,9 @@ export default function DiagnosePage() {
                       Ready to persist.
                     </p>
                     <p className="text-xs text-secondary mb-3">
-                      Closing the loop will atomically: surface the problem
-                      through the Understanding Gate, insert the resolution
-                      record, and emit the problem.resolved event into the
-                      chain.
+                      Closing the loop does three things in one step: surfaces
+                      the problem through the Understanding Gate, saves the
+                      resolution, and records that the problem was resolved.
                     </p>
                     <pre className="text-[10px] text-muted bg-surface p-3 rounded-lg overflow-x-auto mb-3">
 {JSON.stringify(liveRun.chosen, null, 2)}

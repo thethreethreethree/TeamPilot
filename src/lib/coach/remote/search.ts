@@ -316,7 +316,7 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
   if (f.trackerId) {
     const { data, error } = await db.from("tracker_hits").select("session_id").eq("tracker_id", f.trackerId).limit(READ_CAP);
     if (error) {
-      if (MISSING.has(String(error.code))) return { ok: false, status: 503, error: "Tracker filters are waiting on database migration 0276." };
+      if (MISSING.has(String(error.code))) return { ok: false, status: 503, error: "Tracker filters are not available on this account yet." };
       console.error(`[callSearch] tracker read failed: ${error.message}`);
       return { ok: false, status: 500, error: "The tracker filter failed." };
     }
@@ -331,7 +331,7 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
   if (f.categoryId) {
     const { data: inIt, error } = await db.from("call_category_picks").select("session_id").eq("category_id", f.categoryId).limit(READ_CAP);
     if (error) {
-      if (MISSING.has(String(error.code))) return { ok: false, status: 503, error: "Call categories are waiting on database migration 0367." };
+      if (MISSING.has(String(error.code))) return { ok: false, status: 503, error: "Call categories are not available on this account yet." };
       console.error(`[callSearch] category read failed: ${error.message}`);
       return { ok: false, status: 500, error: "The category filter failed." };
     }

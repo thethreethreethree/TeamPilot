@@ -31,7 +31,7 @@ async function read(req: NextRequest, id: string) {
     .limit(1)
     .maybeSingle();
   if (error) {
-    if (MISSING.has(String(error.code))) return { status: 200 as const, body: { available: false, reason: "Follow-through is waiting on database migration 0281." } };
+    if (MISSING.has(String(error.code))) return { status: 200 as const, body: { available: false, reason: "Follow-through is not available on this account yet." } };
     console.error(`[follow-through] read failed session=${id}: ${error.message}`);
     return { status: 500 as const };
   }

@@ -76,6 +76,6 @@ export async function PATCH(req: NextRequest) {
     timezone: body.timezone,
     workweekStart: body.workweekStart,
     scheduleName: nameSaved ? scheduleName : null,
-    ...(nameSaved ? {} : { notice: "Timezone and workweek saved. The custom schedule name needs a database update (migration 0234) that isn't applied yet, so it wasn't saved — the export uses your company name until then." }),
+    ...(nameSaved ? {} : { notice: "Timezone and workweek saved. The custom schedule name isn't available on this account yet, so it wasn't saved — the export uses your company name until then." }),
   });
 }

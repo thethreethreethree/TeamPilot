@@ -45,7 +45,7 @@ export const maxDuration = 300;
  * tree (treeFilterReps, INV36); adding requires the caller's own client to open the call (getSession).
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_READY = "The library is waiting on database migration 0280.";
+const NOT_READY = "The library is not available on this account yet.";
 /** The newest this many items are shown (each is signed for playback); the page says when there are more. */
 const SHOWN_ITEMS = 300;
 

@@ -87,7 +87,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
   if (!UUID.test(pid)) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   const db = (callerScopedDb(req) ?? (await createClient())) as unknown as Db;
   const r = await load(db, pid);
-  if (r === "missing") return NextResponse.json({ error: "AI fields are waiting on database migration 0470." }, { status: 503 });
+  if (r === "missing") return NextResponse.json({ error: "AI fields are not available on this account yet." }, { status: 503 });
   if (!r) return NextResponse.json({ error: "Couldn't load this deal's AI fields." }, { status: 500 });
   if (!r.deal) return NextResponse.json({ error: "Deal not found." }, { status: 404 });
   if (!r.fields) return NextResponse.json({ error: "Your company hasn't set up AI fields yet." }, { status: 409 });

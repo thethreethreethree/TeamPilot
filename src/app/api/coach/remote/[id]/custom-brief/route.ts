@@ -81,7 +81,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const admin = createAdminClient();
   const { data: t, error: tErr } = await admin.from("brief_templates").select("id, sections, retired_at").eq("company_id", ctx.companyId).eq("id", templateId).maybeSingle();
   if (tErr) {
-    if (MISSING.has(String(tErr.code))) return NextResponse.json({ error: "Brief templates are waiting on database migration 0364." }, { status: 503 });
+    if (MISSING.has(String(tErr.code))) return NextResponse.json({ error: "Brief templates are not available on this account yet." }, { status: 503 });
     console.error(`[custom-brief] template read failed: ${tErr.message}`);
     return NextResponse.json({ error: "Couldn't run that brief." }, { status: 500 });
   }

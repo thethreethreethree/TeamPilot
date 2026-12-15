@@ -71,7 +71,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (categoryId) {
     const { data: c, error: cErr } = await admin.from("call_categories").select("id, retired_at").eq("company_id", session.companyId).eq("id", categoryId).maybeSingle();
     if (cErr) {
-      if (MISSING.has(String(cErr.code))) return NextResponse.json({ error: "Call categories are waiting on database migration 0367." }, { status: 503 });
+      if (MISSING.has(String(cErr.code))) return NextResponse.json({ error: "Call categories are not available on this account yet." }, { status: 503 });
       console.error(`[call-category] category read failed: ${cErr.message}`);
       return NextResponse.json({ error: "Couldn't save the category." }, { status: 500 });
     }

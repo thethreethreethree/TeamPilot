@@ -13,7 +13,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * Founder picker 2026-11-26: the admin sets the list, the rep picks. Company-pinned (INV29). No customer data.
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
-const NOT_READY = "Call categories are waiting on database migration 0367.";
+const NOT_READY = "Call categories are not available on this account yet.";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function live(admin: ReturnType<typeof createAdminClient>, companyId: string) {
