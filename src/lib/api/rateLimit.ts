@@ -70,7 +70,9 @@ export function rateLimit(
     );
     return NextResponse.json(
       {
-        error: `Rate limit exceeded for ${args.id}. Try again in ${retryAfterSec}s.`,
+        // Screens show a route's error as written, so this is a sentence for a person: the bucket id is an internal name
+        // ("pitch-score-backfill") that told them nothing (review 2026-12-15). The Retry-After header keeps the number.
+        error: `Too many requests just now. Please try again in ${retryAfterSec} second${retryAfterSec === 1 ? "" : "s"}.`,
       },
       {
         status: 429,

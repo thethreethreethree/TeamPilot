@@ -30,9 +30,9 @@ describe("EloguardDownload", () => {
     render(<EloguardDownload version="0.1.0" noBuildText={NO_BUILD} />);
     const button = screen.getByRole("button", { name: /download eloguard/i }) as HTMLButtonElement;
     await waitFor(() => expect(button.disabled).toBe(false));
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "Rate limit exceeded for eloguard-download. Try again in 30s." }), { status: 429 }));
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "Too many requests just now. Please try again in 30 seconds." }), { status: 429 }));
     fireEvent.click(button);
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Try again in 30s/);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/try again in 30 seconds/);
   });
 
   it("still offers the download when the check itself can't be reached", async () => {

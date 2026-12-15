@@ -103,3 +103,18 @@ describe("rateLimit", () => {
   });
 });
 
+
+describe("rateLimit refusal sentence", () => {
+  it("speaks to a person and never names the internal bucket", async () => {
+    const { rateLimit } = await import("../rateLimit");
+    const { NextRequest } = await import("next/server");
+    const req = new NextRequest("http://localhost/x", { headers: { "x-forwarded-for": "203.0.113.77" } });
+    const args = { id: "internal-bucket-name-test", windowMs: 60_000, max: 1 };
+    expect(rateLimit(req, args)).toBeNull();
+    const r = rateLimit(req, args)!;
+    expect(r.status).toBe(429);
+    const { error } = (await r.json()) as { error: string };
+    expect(error).toMatch(/^Too many requests just now\. Please try again in \d+ seconds?\.$/);
+    expect(error).not.toContain("internal-bucket-name-test");
+  });
+});
