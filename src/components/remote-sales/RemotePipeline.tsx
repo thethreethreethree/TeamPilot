@@ -180,6 +180,8 @@ export function RemotePipeline() {
   // C-DASH-17: ?new=1&org=Acme (from an account with no open deal) opens the new-deal form with the company filled in.
   const startOrg = params.get("new") === "1" ? (params.get("org") ?? "").slice(0, 120) : null;
   const [adding, setAdding] = useState(startOrg !== null);
+  // What a new deal that was added only in part still needs (its account), said after its form closes.
+  const [addNote, setAddNote] = useState<string | null>(null);
 
   const beginLoad = useLatestOnly();
   const load = useCallback(async () => {
@@ -327,7 +329,13 @@ export function RemotePipeline() {
         </div>
       </div>
 
-      {adding && whose === "mine" && <NewProspect org0={startOrg ?? ""} onDone={(id) => { setAdding(false); void load(); if (id) open(id); }} />}
+      {adding && whose === "mine" && <NewProspect org0={startOrg ?? ""} onDone={(id, note) => { setAdding(false); setAddNote(note ?? null); void load(); if (id) open(id); }} />}
+      {addNote && (
+        <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">
+          {addNote}{" "}
+          <button type="button" onClick={() => setAddNote(null)} className="underline underline-offset-2">Dismiss</button>
+        </p>
+      )}
 
       {/* One datalist of the sources already used in this pipeline, for every source box on the page. */}
       <datalist id="lead-sources">{sourcesInUse(data?.prospects ?? []).map((s) => <option key={s} value={s} />)}</datalist>
@@ -497,7 +505,7 @@ export function RemotePipeline() {
   );
 }
 
-function NewProspect({ onDone, org0 = "" }: { onDone: (id: string | null) => void; org0?: string }) {
+function NewProspect({ onDone, org0 = "" }: { onDone: (id: string | null, note?: string) => void; org0?: string }) {
   const simpleNew = useContext(SimpleView);
   const [name, setName] = useState("");
   const [org, setOrg] = useState(org0);
@@ -506,10 +514,13 @@ function NewProspect({ onDone, org0 = "" }: { onDone: (id: string | null) => voi
   const [source, setSource] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const savingRef = useRef(false);
   const save = async () => {
     // "abc" created the deal at 0 and "1.2.3" dropped the amount unsaid (2026-12-15): said before anything is sent.
     const a = typedAmount(amount);
     if (a === null) return setErr(NOT_AN_AMOUNT);
+    if (savingRef.current) return;
+    savingRef.current = true;
     setBusy(true);
     setErr(null);
     try {
@@ -525,11 +536,15 @@ function NewProspect({ onDone, org0 = "" }: { onDone: (id: string | null) => voi
         }),
       });
       const d = (await r.json().catch(() => ({}))) as { id?: string; error?: string };
+      // Added, but a later step failed (its account): the deal exists, so the form closes on it and the warning goes
+      // with it. Leaving the form filled invited a second click and a second deal (review 2026-12-15).
+      if (!r.ok && d.id) return onDone(d.id, d.error ?? "The prospect was added, but not everything was saved.");
       if (!r.ok) throw new Error(d.error ?? "Couldn't add the prospect.");
       onDone(d.id ?? null);
     } catch (e) {
       setErr(errorText(e, "Couldn't add the prospect."));
     } finally {
+      savingRef.current = false;
       setBusy(false);
     }
   };
@@ -719,7 +734,12 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
   }, [load]);
 
   // `onOk` (R20a): the response body, for a caller that needs what was created (the brief needs the new to-do's id).
+  // A ref, not only `busy` (review 2026-12-15): a double click fires twice before the button re-renders disabled, and
+  // each post appends (an event, a to-do). useSubmitLatch.ts has the reasoning.
+  const postingRef = useRef(false);
   const post = async (body: Record<string, unknown>, onOk?: (j: Record<string, unknown>) => void) => {
+    if (postingRef.current) return false;
+    postingRef.current = true;
     setBusy(true);
     setErr(null);
     try {
@@ -734,6 +754,7 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
       setErr(errorText(e, "Couldn't save that."));
       return false;
     } finally {
+      postingRef.current = false;
       setBusy(false);
     }
   };

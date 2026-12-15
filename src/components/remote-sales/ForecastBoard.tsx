@@ -7,7 +7,7 @@ import { KeyDeals } from "./KeyDeals";
 import { forecastAlerts, type ForecastAlert } from "@/lib/coach/remote/revenue/forecastAlerts";
 import { RenewalForecastPanel } from "./RenewalForecastPanel";
 import { commitPattern, patternWords, quarterCalls } from "@/lib/coach/remote/revenue/commitPattern";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { accuracyBand, accuracyOverQuarter, attainment, heatBand, HEAT_BANDS, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, pipelineCreated, rollUp, scopeTarget, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
 import { toCsv } from "@/lib/export/toCsv";
@@ -84,6 +84,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
     return [...ids];
   }, [people, data, teamView]);
 
+  const savingRef = useRef(false);
   const save = async () => {
     if (!editing || !data) return;
     // "abc" read as 0 and submitted a forecast of $0 (2026-12-15): text that is no amount is said, nothing sent.
@@ -92,6 +93,10 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
     if (v === null) return setMsg(NOT_AN_AMOUNT);
     const typedMonths = split ? split.map(typedAmount) : null;
     if (typedMonths?.some((m) => m === null)) return setMsg("One of the months isn't a number — type it like 12500, or leave it empty for 0.");
+    // A ref, not only `busy` (review 2026-12-15): each save appends a submission or a target, and a double click
+    // would add two, which also shows as a movement in the forecast history.
+    if (savingRef.current) return;
+    savingRef.current = true;
     setBusy(true);
     setMsg(null);
     try {
@@ -112,6 +117,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
     } catch (e) {
       setMsg(errorText(e, "Couldn't save that."));
     } finally {
+      savingRef.current = false;
       setBusy(false);
     }
   };
