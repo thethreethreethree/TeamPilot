@@ -724,6 +724,7 @@ export function ConversationsApp({
           if (res.ok && !cancelled) {
             const data = await res.json();
             if (cancelled) return; // switch landed mid-parse — don't cross-render
+            setDetailFailed(false);
             // Only update if message count actually changed or last
             // message id moved — avoids re-render churn.
             setMessages((prev) => {
@@ -962,14 +963,23 @@ export function ConversationsApp({
   // context). Each call stamps the latest requested id; a response is applied
   // only if it's still the latest.
   const latestDetailReqRef = useRef<string | null>(null);
+  // The last read of the open conversation failed. Shown only while no messages are on screen, so a failed refresh of
+  // a conversation already showing keeps its thread.
+  const [detailFailed, setDetailFailed] = useState(false);
   const loadDetail = useCallback(async (id: string) => {
     latestDetailReqRef.current = id;
     setDetailLoading(true);
     try {
-      const [convRes, evRes] = await Promise.all([
+      const pair = await Promise.all([
         fetch(`/api/care/agent/conversations/${id}`),
         fetch(`/api/care/agent/conversations/${id}/events`),
-      ]);
+      ]).catch(() => null);
+      // A network failure on first open is said, not left as an empty (or stale) thread.
+      if (!pair) {
+        if (latestDetailReqRef.current === id) setDetailFailed(true);
+        return;
+      }
+      const [convRes, evRes] = pair;
       // A newer selection superseded this request — discard the stale response.
       // Re-check after EACH json() await, not just here: the parse is another
       // suspension point, so a switch landing mid-parse must not let this
@@ -979,6 +989,9 @@ export function ConversationsApp({
         const data = await convRes.json();
         if (latestDetailReqRef.current !== id) return;
         setMessages(data.messages ?? []);
+        setDetailFailed(false);
+      } else {
+        setDetailFailed(true);
       }
       if (evRes.ok) {
         const data = await evRes.json();
@@ -1025,6 +1038,11 @@ export function ConversationsApp({
     setFormulateOpen(false);
     setAskCoachOpen(false);
     if (selectedId) {
+      // Opening a different conversation clears the one on screen first: messages are a single shared list, and a
+      // slow or failed read must never leave customer A's messages under customer B's header (audit 2026-12-15).
+      setMessages([]);
+      setEvents([]);
+      setDetailFailed(false);
       void loadDetail(selectedId);
     }
   }, [selectedId, loadDetail]);
@@ -1976,6 +1994,16 @@ export function ConversationsApp({
                   <div className="flex items-center gap-2 text-xs text-muted py-12 justify-center">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     Loading…
+                  </div>
+                )}
+                {detailFailed && !detailLoading && messages.length === 0 && (
+                  <div role="alert" className="flex items-center justify-center gap-2 text-xs text-muted py-12">
+                    Couldn&apos;t open this conversation.
+                    {selectedId && (
+                      <button type="button" onClick={() => void loadDetail(selectedId)} className="text-brand hover:underline">
+                        Retry
+                      </button>
+                    )}
                   </div>
                 )}
                 {messages.map((m) => (
