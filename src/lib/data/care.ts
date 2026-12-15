@@ -4,7 +4,7 @@ import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createAdminClient as createServiceRoleClient } from "@/lib/supabase/admin";
 import { careQualityScore } from "@/lib/care/careQualityGrade";
 import { strictMutate } from "@/lib/supabase/strictUpdate";
-import { fetchAllPaged, fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn, fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { notifyAssignedAgentOfCustomerMessage, notifyManagersOfHandoff } from "@/lib/notifications/careNotify";
 import { sanitizeOrIlikeTerm } from "@/lib/data/searchTerm";
 import {
@@ -2956,11 +2956,13 @@ export async function careAgentsAmong(companyId: string, ids: readonly string[])
   const out = new Set<string>();
   if (ids.length === 0) return out;
   const sb = createServiceRoleClient();
-  const { data, error } = await sb
-    .from("profiles")
-    .select("id, role, is_support_agent, status")
-    .eq("company_id", companyId)
-    .in("id", [...ids]);
+  // 100 ids a request (2026-12-16): a support team of 400+ online agents put every one in a single `.in()`, past the
+  // gateway URL limit, and every new conversation was left unrouted.
+  const { data, error } = await fetchAllPagedInResult<{ id: string; role: string | null; is_support_agent: boolean | null; status: string | null }>(
+    [...ids],
+    (k, f, t) => sb.from("profiles").select("id, role, is_support_agent, status").eq("company_id", companyId).in("id", k).order("id").range(f, t),
+    { label: "careAgentsAmong" },
+  );
   if (error) throw new Error(`careAgentsAmong failed — ${error.message}`);
   for (const p of (data ?? []) as Array<{ id: string; role: string | null; is_support_agent: boolean | null; status: string | null }>) {
     if (deriveCareAccess({ role: p.role, isSupportAgent: p.is_support_agent, isRemoved: p.status === "removed" }).isAgent) out.add(String(p.id));
@@ -3027,13 +3029,15 @@ export async function routeNewConversation(args: {
   // the AI answers first and the inbox shows it waiting — the same fallback as a failed agent check above.
   let openConvs: { assigned_agent_id: string | null }[] = [];
   try {
-    openConvs = await fetchAllPaged<{ assigned_agent_id: string | null }>(
-      (from, to) =>
+    // 100 agents a request (2026-12-16): each open conversation belongs to one agent, so the chunks never overlap.
+    openConvs = await fetchAllPagedIn<{ assigned_agent_id: string | null }>(
+      agentIds,
+      (k, from, to) =>
         sb
           .from("support_conversations")
           .select("assigned_agent_id")
           .eq("company_id", args.companyId)
-          .in("assigned_agent_id", agentIds)
+          .in("assigned_agent_id", k)
           .in("status", OPEN_CONVERSATION_STATUSES)
           .order("id", { ascending: true }).range(from, to),
       { label: "routeNewConversation load count" },

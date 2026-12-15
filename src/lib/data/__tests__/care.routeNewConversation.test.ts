@@ -74,6 +74,19 @@ describe("routeNewConversation (DB-mock) — ai_responding coupling", () => {
     expect(upd).not.toHaveProperty("assigned_agent_id");
   });
 
+  it("a support team of 450 online agents is read 100 ids a request and still routes (2026-12-16)", async () => {
+    const ids = Array.from({ length: 450 }, (_, i) => `a${i}`);
+    const care_agent_state = { data: ids.map((id) => ({ agent_id: id, max_concurrent: 3, channels: ["email"], last_seen_at: "2026-07-01T00:00:00Z" })) };
+    const profiles = { data: ids.map((id) => ({ id, role: "Member", is_support_agent: true, status: "active" })), error: null };
+    const support_conversations = seq([{ data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [] }, { data: [{ id: "c1" }], error: null }]);
+    vi.mocked(createAdminClient).mockReturnValue(makeSupabaseClient({ care_agent_state, support_conversations, profiles }, calls) as never);
+    const res = await routeNewConversation({ conversationId: "c1", companyId: "co1", source: "email" });
+    expect(res.routingMethod).toBe("auto_least_loaded");
+    const inSizes = calls.filter(([m, a]) => m === "in" && Array.isArray(a[1]) && (a[0] === "id" || a[0] === "assigned_agent_id")).map(([, a]) => (a[1] as unknown[]).length);
+    expect(inSizes.length).toBeGreaterThanOrEqual(10);
+    expect(inSizes.every((n) => n <= 100)).toBe(true);
+  });
+
   it("assigns the least-loaded eligible agent and flips ai_responding=false", async () => {
     const care_agent_state = {
       data: [

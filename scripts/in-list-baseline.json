@@ -122,7 +122,7 @@
   "src/lib/coach/v5/dissectBackfill.ts": 2,
   "src/lib/coach/v5/salesElo.ts": 2,
   "src/lib/coach/v5/salesWhyPatterns.ts": 1,
-  "src/lib/data/care.ts": 8,
+  "src/lib/data/care.ts": 6,
   "src/lib/data/chats.ts": 1,
   "src/lib/data/files.ts": 2,
   "src/lib/data/salesCoach.ts": 2,
