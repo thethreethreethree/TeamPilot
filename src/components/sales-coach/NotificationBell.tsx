@@ -419,13 +419,21 @@ export function NotificationBell({
   }, []);
   useEffect(() => {
     void loadFollowed();
-    const t = setInterval(loadFollowed, FOLLOW_POLL_MS);
+    // A tab in the background doesn't poll; it catches up once when it's looked at again (audit 2026-12-15).
+    const t = setInterval(() => {
+      if (!document.hidden) void loadFollowed();
+    }, FOLLOW_POLL_MS);
     // The Search page says when it has recorded a search as seen, so the bell doesn't show it again for 10 minutes.
     const onSeen = () => void loadFollowed();
+    const onVisible = () => {
+      if (!document.hidden) void loadFollowed();
+    };
     window.addEventListener(FOLLOW_SEEN_EVENT, onSeen);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(t);
       window.removeEventListener(FOLLOW_SEEN_EVENT, onSeen);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [loadFollowed]);
   // The badge counts unread notices plus followed searches with new calls (each search once, however many calls).
@@ -452,8 +460,19 @@ export function NotificationBell({
 
   useEffect(() => {
     void load();
-    const t = setInterval(load, 60_000); // fallback poll (backstop for a dropped realtime socket)
-    return () => clearInterval(t);
+    // Fallback poll (backstop for a dropped realtime socket). Paused in a background tab; one catch-up when it's
+    // looked at again (audit 2026-12-15).
+    const t = setInterval(() => {
+      if (!document.hidden) void load();
+    }, 60_000);
+    const onVisible = () => {
+      if (!document.hidden) void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [load]);
 
   // Realtime (founder 2026-09-04): push new alerts instantly. Subscribe to this manager's own notification INSERTs

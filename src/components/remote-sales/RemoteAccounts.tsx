@@ -106,6 +106,8 @@ export function RemoteAccounts() {
           if (!live) return;
           if (!r.ok) return setState("failed");
           const j = (await r.json()) as { accounts: Row[]; capped: boolean; healthFailed?: boolean };
+          // The search changed while this answer was being read: the newer search's answer is the one shown.
+          if (!live) return;
           setRows(j.accounts);
           setCapped(j.capped);
           setHealthFailed(!!j.healthFailed);

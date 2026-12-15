@@ -56,8 +56,18 @@ export function RemoteCompetition() {
   const anyLive = Boolean(wire?.competitions.some((c) => c.status === "live"));
   useEffect(() => {
     if (!anyLive) return;
-    const t = setInterval(() => void load(), REFRESH_MS);
-    return () => clearInterval(t);
+    // Paused in a background tab; one catch-up when it's looked at again (audit 2026-12-15).
+    const t = setInterval(() => {
+      if (!document.hidden) void load();
+    }, REFRESH_MS);
+    const onVisible = () => {
+      if (!document.hidden) void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [anyLive, load]);
 
   const cancel = async (id: string) => {

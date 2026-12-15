@@ -40,13 +40,21 @@ export function useUnreadNotifications(): boolean {
     };
 
     void check();
-    const interval = window.setInterval(check, 60_000);
+    // A tab in the background doesn't poll; it checks once when it's looked at again (audit 2026-12-15).
+    const interval = window.setInterval(() => {
+      if (!document.hidden) void check();
+    }, 60_000);
+    const onVisible = () => {
+      if (!document.hidden) void check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     const onRead = () => setUnread(false);
     window.addEventListener("elostate:notifications-read", onRead);
 
     return () => {
       cancelled = true;
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("elostate:notifications-read", onRead);
     };
   }, []);
