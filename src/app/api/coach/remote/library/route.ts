@@ -321,6 +321,7 @@ export async function GET(req: NextRequest) {
       approved: inCompanyFolder ? shareable : null,
       pitchId: consent.get(String(i.session_id))?.pitchId ?? null,
       canOpenCall: viewerIsRep || viewerCanViewRep,
+      mine: viewerIsRep,
       // Managers in the company library: distinct people (not the rep) who played this call; null = not shown / unread.
       heardBy: heardBy ? heardBy.get(String(i.session_id)) ?? 0 : null,
       canRemove: String(i.added_by) === ctx.userId || folder?.owner_id === ctx.userId || (inCompanyFolder && isManager && viewerCanViewRep),

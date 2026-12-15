@@ -38,6 +38,8 @@ type Item = {
   pitchId: string | null;
   canOpenCall: boolean;
   canRemove: boolean;
+  /** The viewer is the call's rep (library route): they answer the approval themselves, nobody asks them. */
+  mine?: boolean;
   audioUrl: string | null;
   /** 0284: a manager's trim touches this recording, so its audio isn't handed out here (library route). */
   trimmed?: boolean;
@@ -174,6 +176,7 @@ export default function LibraryPage() {
   }, [scope, load]);
 
   const remove = async (id: string) => {
+    setNote(null);
     const r = await fetch("/api/coach/remote/library", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -215,6 +218,21 @@ export default function LibraryPage() {
       body: JSON.stringify({ pitchId, kind: "requested" }),
     }).catch(() => null);
     setNote(r?.ok ? "Asked. The rep sees the request in their notifications." : "Couldn't send the request.");
+  };
+  // The rep's own call waiting on their own approval (review 2026-12-15): they say yes here, as themselves (the
+  // share route's rep path; its insert policy is what makes it the rep's yes). "Ask again" was shown to them instead,
+  // and the server refuses a rep asking themselves.
+  const approve = async (pitchId: string) => {
+    setNote(null);
+    const r = await fetch("/api/coach/sales-session/pitch-recordings/share", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pitchId, kind: "granted" }),
+    }).catch(() => null);
+    if (r?.ok) {
+      setNote("Shared. Your team can hear it now.");
+      void load(scope);
+    } else setNote("Couldn't share it. Try again.");
   };
 
   // Grouped by folder id (two folders may share a name across owners); the heading is the folder's name.
@@ -380,8 +398,12 @@ export default function LibraryPage() {
                     {i.approved === true && <p className="mt-1 text-secondary">Approved by {i.repName ?? "the rep"}</p>}
                     {i.approved === false && (
                       <p className="mt-1 text-secondary">
-                        Waiting on {i.repName ?? "the rep"}&apos;s approval — the team can&apos;t hear it yet.
-                        {i.pitchId && (
+                        {i.mine ? <>Waiting on your approval — the team can&apos;t hear it yet.</> : <>Waiting on {i.repName ?? "the rep"}&apos;s approval — the team can&apos;t hear it yet.</>}
+                        {i.pitchId && i.mine && (
+                          <button type="button" onClick={() => void latch.run(async () => approve(i.pitchId!))} disabled={latch.busy} className="ml-2 font-medium text-emerald-700 hover:underline disabled:opacity-50 dark:text-emerald-300">Share it with the team</button>
+                        )}
+                        {/* Only a manager can ask (the share route refuses anyone else). */}
+                        {i.pitchId && !i.mine && wire && wire.available && wire.isManager && (
                           <button type="button" onClick={() => void latch.run(async () => ask(i.pitchId!))} disabled={latch.busy} className="ml-2 text-brand hover:underline disabled:opacity-50">Ask again</button>
                         )}
                       </p>
@@ -399,7 +421,7 @@ export default function LibraryPage() {
                     )}
                   </div>
                   {i.canRemove && (
-                    <button type="button" onClick={() => remove(i.id)} aria-label="Take out of the library" className="p-1 text-muted hover:text-primary">
+                    <button type="button" onClick={() => void latch.run(async () => remove(i.id))} disabled={latch.busy} aria-label="Take out of the library" className="p-1 text-muted hover:text-primary disabled:opacity-50">
                       <Trash2 className="h-4 w-4" aria-hidden />
                     </button>
                   )}
