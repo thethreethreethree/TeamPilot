@@ -9,9 +9,18 @@ import { VENDOR_COMPANY_ID } from "@/lib/crm/vendorCompanyId";
  * (comma-separated, set in the deployment's environment; see docs/ELOGUARD-MODULE.md). Anyone else is told plainly
  * that their company has no build yet. A generic build for every company is a separate decision.
  */
+/**
+ * The client this build was made for (founder, 2026-12-15): its company on elostate.com, created that day. Listed here
+ * so the client's staff can download and connect without a change in the hosting dashboard, which no one could reach
+ * from the build machine. An id is not a secret, and this one only names the company the build already belongs to.
+ * ELOGUARD_COMPANY_IDS still adds any other company.
+ */
+export const ELOGUARD_CLIENT_COMPANY_IDS: readonly string[] = ["69038af9-d52f-4ac2-ba29-22adc624bbc0"];
+
 export function eloguardAllowed(companyId: string | null | undefined, listed = process.env.ELOGUARD_COMPANY_IDS): boolean {
   if (!companyId) return false;
   if (companyId === VENDOR_COMPANY_ID) return true;
+  if (ELOGUARD_CLIENT_COMPANY_IDS.includes(companyId.toLowerCase())) return true;
   return (listed ?? "")
     .split(",")
     .map((s) => s.trim().toLowerCase())

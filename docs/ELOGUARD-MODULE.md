@@ -28,8 +28,12 @@ A public, generic build would need a separate build from the Eloguard repository
 Who may download is set by **`ELOGUARD_COMPANY_IDS`** in the Vercel production environment: a comma-separated list
 of company ids. ELOSTATE's own company is always allowed.
 
-- **Unset (today):** only ELOSTATE staff can download. They can install it on the client's computers themselves.
-- **To let the client's own staff download:** add the client's company id to `ELOGUARD_COMPANY_IDS` and redeploy.
+- **The client this build was made for** is allowed in code: `ELOGUARD_CLIENT_COMPANY_IDS` in
+  `src/lib/eloguard/access.ts` (added 2026-12-15, when the hosting dashboard could not be reached from the build machine).
+  Its staff can download and connect with nothing set in Vercel.
+- **Unset env:** ELOSTATE staff and the client above can download.
+- **To let another company's staff download:** add its company id to `ELOGUARD_COMPANY_IDS` and redeploy, or to the
+  code list above and push.
 
 To check it: sign in as a user of the listed company and open `/dashboard/eloguard`. The **Download Eloguard**
 button shows; a company that isn't listed sees "Eloguard is set up for each company…" instead.
