@@ -157,7 +157,7 @@ export default function RecurringPage() {
           {templates.length === 0 ? (
             <p className="text-xs text-muted">No recurring templates yet.</p>
           ) : (
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto"><table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-default text-muted text-xs uppercase tracking-wider">
                   <th className="text-left pb-2 pr-3">Description</th>
@@ -187,7 +187,7 @@ export default function RecurringPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </section>
       </div>

@@ -234,7 +234,7 @@ function MarginTable({
       {rows.length === 0 ? (
         <p className="text-xs text-muted">{empty}</p>
       ) : (
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto"><table className="w-full text-sm">
           <thead>
             <tr className="border-b border-default text-muted text-xs uppercase tracking-wider">
               <th className="text-left pb-2 pr-3">Name</th>
@@ -258,7 +258,7 @@ function MarginTable({
               );
             })}
           </tbody>
-        </table>
+        </table></div>
       )}
     </section>
   );

@@ -166,7 +166,7 @@ export function ApiKeysPanel() {
         <div className="mt-3">
           <h4 className="font-semibold text-primary">Usage, last 7 days</h4>
           {usage.lines.length === 0 ? <p className="mt-1 text-secondary">No requests in the last 7 days.</p> : (
-            <table className="mt-1 w-full text-left">
+            <div className="overflow-x-auto"><table className="mt-1 w-full text-left">
               <thead className="text-muted"><tr><th className="py-0.5 font-medium">Key</th><th className="font-medium">Route</th><th className="text-right font-medium">Requests</th><th className="text-right font-medium">Errors</th><th className="text-right font-medium" title="Refused for more than 3 a second">Too fast</th></tr></thead>
               <tbody>
                 {usage.lines.map((l) => (
@@ -179,7 +179,7 @@ export function ApiKeysPanel() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
           {usage.partial && <p className="mt-1 text-muted">Counts cover the newest 50,000 requests only; the week had more.</p>}
         </div>

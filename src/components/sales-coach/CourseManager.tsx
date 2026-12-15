@@ -431,7 +431,7 @@ export function CourseManager() {
         {progressFailed && <p role="alert" className="text-xs text-muted">Couldn&apos;t load your team&apos;s progress. Refresh to try again.</p>}
         {progress && progress.length === 0 && <p className="text-xs text-muted">No courses assigned yet.</p>}
         {progress && progress.length > 0 && (
-          <table className="w-full text-xs">
+          <div className="overflow-x-auto"><table className="w-full text-xs">
             <thead><tr className="text-left text-muted"><th className="py-1">Rep</th><th>Course</th><th>Steps</th><th>Quizzes</th><th>Due</th><th>Status</th></tr></thead>
             <tbody>
               {progress.map((p) => (
@@ -457,7 +457,7 @@ export function CourseManager() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
     </div>
