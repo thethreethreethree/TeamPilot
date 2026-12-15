@@ -81,8 +81,11 @@ export async function POST(req: NextRequest) {
     const state = evaluate(attempts, new Date());
     if (state.locked) {
       await record(email, ip, false);
+      // Minutes left, not a clock time (review 2026-12-15): "after 01:32 UTC" made a rep in Manila do timezone sums
+      // on the sign-in screen. A count of minutes reads the same everywhere.
+      const minutes = Math.max(1, Math.ceil((state.until.getTime() - Date.now()) / 60_000));
       return NextResponse.json(
-        { error: `Too many failed sign-ins. Try again after ${state.until.toISOString().slice(11, 16)} UTC.`, locked: true },
+        { error: `Too many failed sign-ins. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`, locked: true },
         { status: 429 }
       );
     }

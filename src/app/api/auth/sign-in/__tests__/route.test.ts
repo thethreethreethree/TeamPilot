@@ -78,7 +78,11 @@ describe("POST /api/auth/sign-in", () => {
     state.signIn.mockResolvedValue({ error: null });
     const res = await POST(req({ email: "rep@example.com", password: "pw" }));
     expect(res.status).toBe(429);
-    expect((await res.json()).locked).toBe(true);
+    const body = (await res.json()) as { locked: boolean; error: string };
+    expect(body.locked).toBe(true);
+    // Minutes left, the same in every timezone — never a UTC clock time (review 2026-12-15).
+    expect(body.error).toMatch(/^Too many failed sign-ins\. Try again in \d+ minutes?\.$/);
+    expect(body.error).not.toMatch(/UTC|\d\d:\d\d/);
     expect(state.signIn).not.toHaveBeenCalled();
   });
 
