@@ -834,8 +834,11 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
             inputMode="decimal"
             aria-label="Deal amount"
             onBlur={(e) => {
-              const v = Number(e.currentTarget.value.replace(/[^0-9.]/g, ""));
-              if (e.currentTarget.value.trim() && Number.isFinite(v) && v !== Number(p.amount)) void post({ action: "set", kind: "amount", value: v });
+              const typed = e.currentTarget.value.trim();
+              const v = Number(typed.replace(/[^0-9.]/g, ""));
+              // Text that reads as no number ("1.2.3", "abc") stayed in the box as if saved, with nothing said (2026-12-15).
+              if (typed && (!/[0-9]/.test(typed) || !Number.isFinite(v))) return setErr("That amount isn't a number — type it like 12500 or 12,500.50.");
+              if (typed && v !== Number(p.amount)) void post({ action: "set", kind: "amount", value: v });
             }}
             className={`${field} w-28`}
           />
