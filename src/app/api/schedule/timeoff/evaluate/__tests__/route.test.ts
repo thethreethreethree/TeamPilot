@@ -63,6 +63,13 @@ describe("POST /api/schedule/timeoff/evaluate", () => {
     expect(j.proposal).toBe("Recommend Vera."); // advisory proposal included
   });
 
+  it("a range that ends before it starts is refused, not judged as having no coverage impact", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    const res = await POST(req({ employeeId: U, start: "2026-08-22", end: "2026-08-21" }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).verdict).toBeUndefined();
+  });
+
   it("non-manager 403; unauthenticated 401", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u2", companyId: "c1", role: "Member", isAdmin: false });
     expect((await POST(req({ employeeId: U, start: "2026-08-21", end: "2026-08-21" }))).status).toBe(403);

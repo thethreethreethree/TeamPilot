@@ -13,6 +13,14 @@ const id = z.string().uuid();
 // Regex-shaped AND a real calendar date — the regex alone lets 2026-02-30 / 2026-13-45 through, and a shift
 // or time-off on a non-existent day is bad data. Enforced HERE at the event boundary so every path is covered.
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD").refine(isRealDate, "not a real calendar date");
+/** A real calendar day (YYYY-MM-DD). Shared so a route's request check and the event check cannot drift. */
+export const calendarDaySchema = isoDate;
+/** True when a time-off range ends on or after the day it starts. A range that ends first covers no day: it would
+ *  be recorded forever (events are append-only) and show no coverage impact, so it is refused at every entry. */
+export function timeOffRangeInOrder(r: { start: string; end: string }): boolean {
+  return r.end >= r.start;
+}
+export const TIME_OFF_RANGE_MESSAGE = "The last day off can't be before the first day.";
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "expected HH:mm");
 const roleCounts = z.record(z.string().min(1), z.number().int().nonnegative());
 const timeOffType = z.enum(["vacation", "sick", "personal", "day_off"]);
@@ -40,7 +48,7 @@ const PAYLOADS: Record<ScheduleEventType, z.ZodType> = {
     start: isoDate,
     end: isoDate,
     partial: z.boolean().optional(),
-  }),
+  }).refine(timeOffRangeInOrder, { message: TIME_OFF_RANGE_MESSAGE, path: ["end"] }),
   TIMEOFF_APPROVED: z.object({ timeOffId: id }),
   TIMEOFF_DENIED: z.object({ timeOffId: id }),
   AVAILABILITY_SET: z.object({

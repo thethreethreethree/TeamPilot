@@ -52,6 +52,15 @@ describe("POST /api/schedule/timeoff", () => {
     expect(rpcTypes).toEqual(["TIMEOFF_REQUESTED", "TIMEOFF_DENIED"]);
   });
 
+  it("a range that ends before it starts, or a day that does not exist, is refused and nothing is recorded", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    const reversed = await POST(req({ ...base, start: "2026-08-22", end: "2026-08-21", decision: "approve" }));
+    expect(reversed.status).toBe(400);
+    expect((await reversed.json()).error).toMatch(/last day off can't be before the first/);
+    expect((await POST(req({ ...base, start: "2026-02-30", end: "2026-03-02" }))).status).toBe(400);
+    expect(rpcTypes).toEqual([]);
+  });
+
   it("non-manager 403; unauthenticated 401", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u2", companyId: "c1", role: "Member", isAdmin: false });
     expect((await POST(req(base))).status).toBe(403);

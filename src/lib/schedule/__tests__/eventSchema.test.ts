@@ -44,6 +44,12 @@ describe("validateScheduleEvent — append-boundary guard", () => {
     expect(validateScheduleEvent("TIMEOFF_REQUESTED", { timeOffId: U1, employeeId: U2, type: "holiday", start: "2026-08-21", end: "2026-08-22" }).ok).toBe(false);
   });
 
+  it("refuses a TIMEOFF_REQUESTED whose last day is before its first; a one-day range is fine", () => {
+    const r = validateScheduleEvent("TIMEOFF_REQUESTED", { timeOffId: U1, employeeId: U2, type: "vacation", start: "2026-08-22", end: "2026-08-21" });
+    expect(r.ok).toBe(false);
+    expect(validateScheduleEvent("TIMEOFF_REQUESTED", { timeOffId: U1, employeeId: U2, type: "vacation", start: "2026-08-21", end: "2026-08-21" }).ok).toBe(true);
+  });
+
   it("accepts COVERAGE_REQ_DEFINED with role minimums", () => {
     const r = validateScheduleEvent("COVERAGE_REQ_DEFINED", { requirementId: U1, appliesTo: "day", minHeadcount: 3, minByRole: { nurse: 1 } });
     expect(r.ok).toBe(true);

@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
+import { calendarDaySchema, timeOffRangeInOrder, TIME_OFF_RANGE_MESSAGE } from "@/lib/schedule/eventSchema";
 import { fetchAllPaged } from "@/lib/supabase/paginate";
 import { buildEvalContext } from "@/lib/schedule/evalContext";
 import { evaluateChange } from "@/lib/schedule/authority";
@@ -27,8 +28,8 @@ export const maxDuration = 60;
 
 const Body = z.object({
   employeeId: z.string().uuid(),
-  start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  start: calendarDaySchema,
+  end: calendarDaySchema,
 });
 
 export async function POST(req: NextRequest) {
@@ -37,6 +38,7 @@ export async function POST(req: NextRequest) {
 
   const body = await readBody(req, Body);
   if (body instanceof NextResponse) return body;
+  if (!timeOffRangeInOrder(body)) return NextResponse.json({ error: TIME_OFF_RANGE_MESSAGE }, { status: 400 });
 
   const ctx = await getCurrentAuthContext();
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });

@@ -59,7 +59,9 @@ export default function TimeOffReviewPage() {
   }, []);
   useEffect(() => { void loadRoster(); void loadTimeOff(); }, [loadRoster, loadTimeOff]);
 
-  const canEval = employeeId && start && end && busy === null;
+  // Same rule as the server (timeOffRangeInOrder): a range that ends before it starts covers no day.
+  const reversed = Boolean(start && end && end < start);
+  const canEval = employeeId && start && end && !reversed && busy === null;
 
   // Any input change invalidates a prior evaluation: a decision must act on a FRESH evaluation of the
   // CURRENT inputs, never a stale verdict computed for a different employee/date range. Without this, a
@@ -165,10 +167,13 @@ export default function TimeOffReviewPage() {
           </label>
           <label className="flex flex-col gap-1 text-[11px] text-muted">
             Last day off
-            <input type="date" value={end} onChange={(e) => { setEnd(e.target.value); clearEval(); }}
+            <input type="date" value={end} min={start || undefined} onChange={(e) => { setEnd(e.target.value); clearEval(); }}
               className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary" />
           </label>
         </div>
+        {reversed && (
+          <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">The last day off can&apos;t be before the first day.</p>
+        )}
         <button type="button" onClick={evaluate} disabled={!canEval}
           className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
           {busy === "eval" ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Sparkles className="w-3.5 h-3.5" aria-hidden />}
