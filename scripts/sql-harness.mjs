@@ -3324,6 +3324,38 @@ async function run() {
     })
   );
 
+  results.push(
+    await claim(c, "0540: the leaderboard week starts at the company midnight, and an unreadable timezone reads as UTC", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000540${n}`;
+      const [C, REP, S1, C2, REP2, S2] = ["c1", "a1", "b1", "c2", "a2", "b2"].map(id);
+      const TZ = "Pacific/Kiritimati"; // UTC+14: its Monday midnight is never the UTC one
+      const b = (await c.query(`select date_trunc('week', now() at time zone $1) at time zone $1 as l, date_trunc('week', now()) as u`, [TZ])).rows[0];
+      const local = new Date(b.l).getTime();
+      const utc = new Date(b.u).getTime();
+      // One sale a minute after the EARLIER of the two week starts: inside exactly one of the two weeks.
+      const at = new Date(Math.min(local, utc) + 60_000).toISOString();
+      const inLocalWeek = local < utc;
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name, timezone) values ('${C}','Claim 0540 Co','${TZ}'), ('${C2}','Claim 0540 Bad','Not/AZone')`);
+      await c.query(`insert into auth.users (id, email) values ('${REP}','r@c540.test'), ('${REP2}','r2@c540.test')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${REP}','${C}','Member','active'), ('${REP2}','${C2}','Member','active')`);
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at, outcome) values
+        ('${S1}','${C}','${REP}','in_person','${at}','sold'), ('${S2}','${C2}','${REP2}','in_person', now(),'sold')`);
+      await c.query(`insert into agent_point_ledger (company_id, agent_id, session_id, points, reason, created_at) values
+        ('${C}','${REP}','${S1}', 40, 'session_score','${at}'), ('${C2}','${REP2}','${S2}', 10, 'session_score', now())`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`set local role authenticated`);
+      const as = (u) => c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated" })]);
+      await as(REP);
+      const rows = (await c.query(`select * from gamification_leaderboard('week')`)).rows;
+      const counted = rows.length === 1 && Number(rows[0].total_points) === 40 && rows[0].deals === 1;
+      must(counted === inLocalWeek, `the sale at ${at} ${counted ? "counted" : "did not count"} this week; in the company week it ${inLocalWeek ? "does" : "does not"} (local start ${new Date(local).toISOString()}, UTC start ${new Date(utc).toISOString()})`);
+      await as(REP2);
+      const bad = (await c.query(`select * from gamification_leaderboard('month')`)).rows;
+      must(bad.length === 1 && Number(bad[0].total_points) === 10, `an unreadable timezone gave ${bad.length} rows`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
