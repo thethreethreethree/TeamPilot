@@ -23,6 +23,7 @@ export default function Modal({
   children,
   size = "md",
   closeOnBackdrop = true,
+  layerClass = "z-50",
 }: {
   open: boolean;
   onClose: () => void;
@@ -30,6 +31,9 @@ export default function Modal({
   children: React.ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
   closeOnBackdrop?: boolean;
+  /** The stacking layer. A question the person must answer before anything else (usePromptDialog) sits above every
+   *  panel, sheet and banner; ordinary modals keep z-50 so their existing order with other surfaces is unchanged. */
+  layerClass?: string;
 }) {
   // Escape, focus trap, focus return and scroll lock live in useDialog, shared with the hand-built dialogs.
   const dialogRef = useDialog(onClose, open);
@@ -45,7 +49,7 @@ export default function Modal({
 
   return (
     <div
-      className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+      className={`fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center ${layerClass} p-4`}
       onClick={(e) => {
         if (closeOnBackdrop && e.target === e.currentTarget) onClose();
       }}

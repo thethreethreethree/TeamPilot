@@ -76,7 +76,9 @@ export function usePromptDialog(): [(req: PromptRequest) => Promise<Record<strin
   };
 
   const dialog = (
-    <Modal open={open !== null} onClose={() => finish(null)} title={open?.title ?? ""} size="sm">
+    // z-[110]: above every panel, sheet and banner in the app (the chat widget panel is z-[55], the update banner z-[80],
+    // the screenshot editor z-[90]); a question opened behind the panel that asked it was invisible on a phone.
+    <Modal open={open !== null} onClose={() => finish(null)} title={open?.title ?? ""} size="sm" layerClass="z-[110]">
       {open && (
         <form onSubmit={submit} noValidate className="space-y-4">
           {open.description && <p className="text-sm text-secondary">{open.description}</p>}

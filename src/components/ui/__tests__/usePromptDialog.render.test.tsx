@@ -54,4 +54,15 @@ describe("usePromptDialog", () => {
     });
     await expect(pending).resolves.toBeNull();
   });
+
+  it("opens above the panels that ask it (chat widget z-[55], update banner z-[80], screenshot editor z-[90])", async () => {
+    render(<Harness req={{ title: "Start a new conversation?", fields: [] }} />);
+    fireEvent.click(screen.getByText("open"));
+    const overlay = screen.getByRole("dialog").parentElement!;
+    const z = Number(/z-\[(\d+)\]/.exec(overlay.className)?.[1] ?? /\bz-(\d+)\b/.exec(overlay.className)?.[1]);
+    expect(z).toBeGreaterThan(90);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    });
+  });
 });
