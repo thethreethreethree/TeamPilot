@@ -24,6 +24,6 @@ export default async function CareMobilePage() {
   const {
     data: { user },
   } = await sb.auth.getUser();
-  if (!user) redirect("/login");
+  if (!user) redirect("/login?next=%2Fcare%2Fmobile"); // back here after sign-in, as the middleware sends it
   return <CareRadialHome />;
 }

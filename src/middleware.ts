@@ -184,6 +184,11 @@ export const config = {
     "/widget/care/:path*",
     "/dashboard/:path*",
     "/onboarding/:path*",
+    // Signed-in pages outside /dashboard (audit 2026-12-15): without these the middleware never ran there, so a session
+    // that still owed its sign-in code was not held at the code screen — the founder pages render pilot codes on the
+    // server — and a signed-out visit to the phone Care screen lost where it was going.
+    "/care/mobile",
+    "/founder/:path*",
     "/login",
     // So the authed-user redirect on the branded login (above) actually
     // runs — without this entry the middleware never fires there.

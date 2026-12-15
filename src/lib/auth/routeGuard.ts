@@ -41,7 +41,7 @@ export interface AuthRedirectInput {
  */
 export function decideAuthRedirect({ hasUser, path, search }: AuthRedirectInput): string | null {
   const isProtected =
-    path.startsWith("/dashboard") || path.startsWith("/onboarding");
+    path.startsWith("/dashboard") || path.startsWith("/onboarding") || path === "/care/mobile";
 
   if (!hasUser && isProtected) {
     // Sales-Coach deep-links bounce to the branded login. (Its page doesn't yet honor ?next= — a follow-up;
