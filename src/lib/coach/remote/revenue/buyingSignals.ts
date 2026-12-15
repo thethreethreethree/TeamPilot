@@ -33,8 +33,8 @@ type In = Parameters<typeof dealRisk>[0];
 const DAY = 86_400_000;
 const POWER = new Set(["c_level", "vp", "director"]);
 
-export function buyingSignals(p: In, today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS): { positive: BuyingSignal[]; negative: ReturnType<typeof dealRisk>["reasons"]; level: ReturnType<typeof dealRisk>["level"] } {
-  const risk = dealRisk(p, today, limits);
+export function buyingSignals(p: In, today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS, tz?: string | null): { positive: BuyingSignal[]; negative: ReturnType<typeof dealRisk>["reasons"]; level: ReturnType<typeof dealRisk>["level"] } {
+  const risk = dealRisk(p, today, limits, tz);
   if (p.status !== "open") return { positive: [], negative: [], level: risk.level };
   const todayMs = Date.parse(`${today}T12:00:00Z`);
   const within = (iso: string | null | undefined, days: number) => !!iso && todayMs - Date.parse(iso) <= days * DAY;

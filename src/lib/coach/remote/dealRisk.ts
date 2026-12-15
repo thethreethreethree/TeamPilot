@@ -192,16 +192,39 @@ export function lastContactAt(p: { lastCallAt: string | null; lastReplyAt?: stri
   if (!a || !b) return a ?? b;
   return Date.parse(b) > Date.parse(a) ? b : a;
 }
-const dayOf = (iso: string) => iso.slice(0, 10);
+/**
+ * The calendar day a moment falls on, in `tz` — the company's timezone on the server, the viewer's (viewerTimeZone)
+ * on a screen, matching the today() it passes. Without one it is the UTC day, as before. The UTC day alone (review
+ * 2026-12-15) put a call made at 07:30 in Manila on the day before, so a deal whose next call was made on time read
+ * "missed next call".
+ */
+/** The viewer's own timezone, for a screen that passes its local today() to dealRisk. */
+export const viewerTimeZone = (): string | null => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+};
+
+function dayOf(iso: string, tz?: string | null): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz || "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}
 
 /** Why an OPEN deal may slip, and how much: two or more of the first six reasons = at risk; one = watch. A missing
  *  amount is a data gap, shown but never enough on its own to call a deal at risk. `today` is the viewer's YYYY-MM-DD. */
-export function dealRisk(p: P, today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS): { level: RiskLevel; reasons: RiskReason[] } {
+export function dealRisk(p: P, today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS, tz?: string | null): { level: RiskLevel; reasons: RiskReason[] } {
   if (p.status !== "open") return { level: "ok", reasons: [] };
   const reasons: RiskReason[] = [];
   const todayMs = Date.parse(`${today}T12:00:00Z`);
   if (!p.nextCallDate) reasons.push("no_next_call");
-  else if (p.nextCallDate < today && ![p.lastCallAt, p.lastMeetingAt ?? null].some((t) => t && dayOf(t) >= p.nextCallDate!)) reasons.push("missed_next_call");
+  else if (p.nextCallDate < today && ![p.lastCallAt, p.lastMeetingAt ?? null].some((t) => t && dayOf(t, tz) >= p.nextCallDate!)) reasons.push("missed_next_call");
   // A deal never called is measured from the day it was added, against the same company limit (2026-12-06: a fixed
   // 14 days ignored the company's setting, and the warning then said "No call or reply in 21+ days" of a 15-day-old deal).
   const contact = lastContactAt(p) ?? p.createdAt;
@@ -275,12 +298,12 @@ export type Forecast = {
   unpriced: number;
 };
 
-export function forecast(prospects: P[], today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS): Forecast {
+export function forecast(prospects: P[], today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS, tz?: string | null): Forecast {
   const open = prospects.filter((p) => p.status === "open");
   const won = prospects.filter((p) => p.status === "won").length;
   const closed = won + prospects.filter((p) => p.status === "lost").length;
   const openAmount = open.reduce((t, p) => t + (p.amount ?? 0), 0);
-  const atRisk = open.filter((p) => dealRisk(p, today, limits).level === "at_risk");
+  const atRisk = open.filter((p) => dealRisk(p, today, limits, tz).level === "at_risk");
   const atRiskAmount = atRisk.reduce((t, p) => t + (p.amount ?? 0), 0);
   const winRate = closed >= MIN_CLOSED_FOR_FORECAST ? won / closed : null;
   return {

@@ -13,8 +13,8 @@ export type Drivers = { rows: DriverRow[]; reasons: RiskReason[]; top: Partial<R
 export const TEAM_WIDE_SHARE = 0.5;
 export const TEAM_WIDE_REPS = 3;
 
-export function dealDrivers(deals: DriverDeal[], today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS): Drivers {
-  return driversOf(deals.filter((d) => d.status === "open").map((d) => ({ repId: d.repId, reasons: dealRisk(d, today, limits).reasons })));
+export function dealDrivers(deals: DriverDeal[], today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS, tz?: string | null): Drivers {
+  return driversOf(deals.filter((d) => d.status === "open").map((d) => ({ repId: d.repId, reasons: dealRisk(d, today, limits, tz).reasons })));
 }
 
 /**

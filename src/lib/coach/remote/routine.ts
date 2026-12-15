@@ -93,10 +93,10 @@ export function repRoutineSteps(c: RepCounts): RepStep[] {
  * dealRisk is the one verdict (§2.2); this only orders what it found. Pure.
  */
 export const FOCUS_TOP = 3;
-export function focusDeals(deals: Array<Parameters<typeof dealRisk>[0] & { repId: string }>, today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS) {
+export function focusDeals(deals: Array<Parameters<typeof dealRisk>[0] & { repId: string }>, today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS, tz?: string | null) {
   const atRisk = deals
     .filter((d) => d.status === "open")
-    .map((d) => ({ d, r: dealRisk(d, today, limits) }))
+    .map((d) => ({ d, r: dealRisk(d, today, limits, tz) }))
     .filter((x) => x.r.level === "at_risk")
     .sort((a, b) => (b.d.amount ?? -1) - (a.d.amount ?? -1) || String(a.d.name ?? "").localeCompare(String(b.d.name ?? "")));
   return {

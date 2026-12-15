@@ -1,5 +1,6 @@
 "use client";
 
+import { viewerTimeZone } from "@/lib/coach/remote/dealRisk";
 import { useEffect, useState } from "react";
 import { dealDrivers, driversFromSnapshots, type DriverDeal, type Drivers } from "@/lib/coach/remote/revenue/drivers";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
@@ -47,7 +48,7 @@ export function DealDrivers({ deals, nameOf, today, whose = "team" }: { deals: D
     if (past === "failed") return box("Couldn't load the warnings recorded that day. Try again.");
     if (!past.drivers) return box(`Nothing was recorded on ${past.day}: warnings are recorded each night once the nightly job runs.`);
   }
-  const d = when === "now" ? dealDrivers(deals, today, limits) : (past as { drivers: Drivers }).drivers;
+  const d = when === "now" ? dealDrivers(deals, today, limits, viewerTimeZone()) : (past as { drivers: Drivers }).drivers;
   if (d.rows.length === 0) return box("No open deals in this pipeline.");
   if (d.reasons.length === 0) return box(when === "now" ? "No open deal has a warning right now." : "No open deal had a warning that day.");
   return (

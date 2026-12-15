@@ -12,7 +12,7 @@ import { Loader2 } from "lucide-react";
 import { accuracyBand, accuracyOverQuarter, attainment, heatBand, HEAT_BANDS, categoryTotal, coverage, latest, warnedDeals, metrics, monthsOf, movement, pace, periodOf, pipelineCreated, rollUp, scopeTarget, shiftPeriod, splitFromDeals, splitMatches, type FDeal, type Submission, WEEKDAYS } from "@/lib/coach/remote/revenue/forecast";
 import { toCsv } from "@/lib/export/toCsv";
 import { GROUP_WORD, NOT_SET, groupRollUp, type GroupKind } from "@/lib/coach/remote/revenue/dealGroups";
-import { dealRisk } from "@/lib/coach/remote/dealRisk";
+import { dealRisk, viewerTimeZone } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { errorText } from "@/lib/http/errorText";
 
@@ -165,7 +165,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
       ? "Closed won already meets the target"
       : `${money(c.open)} open closing this quarter ÷ ${money(c.remaining)} still needed to reach the target${c.omitted ? ` · ${c.omitted} deal${c.omitted === 1 ? "" : "s"} marked Omitted left out` : ""}${c.unpriced ? ` · ${c.unpriced} with no amount not counted` : ""}`;
   // A deal row without the facts dealRisk needs (createdAt) can't be judged: it is shown as no warning, never guessed.
-  const judge = (d: FDeal) => ("createdAt" in d && typeof (d as { createdAt?: unknown }).createdAt === "string" ? dealRisk(d as unknown as Parameters<typeof dealRisk>[0], today, risk0.limits).level : "ok");
+  const judge = (d: FDeal) => ("createdAt" in d && typeof (d as { createdAt?: unknown }).createdAt === "string" ? dealRisk(d as unknown as Parameters<typeof dealRisk>[0], today, risk0.limits, viewerTimeZone()).level : "ok");
   const warnLine = (w: { atRisk: FDeal[]; watch: FDeal[] }, extra = "") =>
     w.atRisk.length + w.watch.length === 0 ? null : (
       <span className={`block text-[10px] ${w.atRisk.length ? "text-amber-700 dark:text-amber-300" : "text-muted"}${extra}`} title={[...w.atRisk.map((d) => `At risk: ${d.name ?? "Unnamed deal"}`), ...w.watch.map((d) => `Watch: ${d.name ?? "Unnamed deal"}`)].join("\n")}>

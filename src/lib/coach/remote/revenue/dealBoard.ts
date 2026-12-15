@@ -155,7 +155,7 @@ export function closeMatches(closeDate: string | null | undefined, period: Close
   return monthsOf(period, today).includes(closeDate.slice(0, 7));
 }
 
-export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS, categories: CategoryDef[] = []): T[] {
+export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, today: string, limits: RiskLimits = DEFAULT_RISK_LIMITS, categories: CategoryDef[] = [], tz?: string | null): T[] {
   const q = f.q?.trim().toLowerCase() ?? "";
   return deals.filter((d) => {
     if (f.status && d.status !== f.status) return false;
@@ -178,7 +178,7 @@ export function filterDeals<T extends BoardDeal>(deals: T[], f: BoardFilters, to
     if (f.aiField && !aiFieldMatches(d.aiFields?.[f.aiField.id], f.aiField.value)) return false;
     if (f.tracker && !d.trackers?.includes(f.tracker)) return false;
     if (f.risk) {
-      const level = dealRisk(d, today, limits).level;
+      const level = dealRisk(d, today, limits, tz).level;
       if (f.risk === "flagged" ? level === "ok" : level !== f.risk) return false;
     }
     if (q && ![d.name, d.accountName, d.stageLabel].some((x) => x?.toLowerCase().includes(q))) return false;

@@ -27,6 +27,17 @@ describe("dealRisk", () => {
     expect(dealRisk(p({ nextCallDate: "2026-11-18" }), TODAY).reasons).toEqual([]); // called on the 20th
     expect(dealRisk(p({ nextCallDate: "2026-11-21" }), TODAY).reasons).toEqual(["missed_next_call"]);
   });
+  it("the call is dated in the company's timezone: a 07:30 Manila call on the booked day is not a missed call", () => {
+    // 2026-11-20T23:30Z is 07:30 on the 21st in Manila (UTC+8) and still the 20th in UTC.
+    const early = p({ nextCallDate: "2026-11-21", lastCallAt: "2026-11-20T23:30:00Z" });
+    expect(dealRisk(early, TODAY, DEFAULT_RISK_LIMITS, "Asia/Manila").reasons).not.toContain("missed_next_call");
+    expect(dealRisk(early, TODAY, DEFAULT_RISK_LIMITS, "UTC").reasons).toContain("missed_next_call");
+    // West of UTC the other way: 2026-11-21T03:00Z is still the 20th in New York, the day before the booked call.
+    const late = p({ nextCallDate: "2026-11-21", lastCallAt: "2026-11-21T03:00:00Z" });
+    expect(dealRisk(late, TODAY, DEFAULT_RISK_LIMITS, "America/New_York").reasons).toContain("missed_next_call");
+    // An unset company timezone reads as UTC.
+    expect(dealRisk(early, TODAY, DEFAULT_RISK_LIMITS, null).reasons).toContain("missed_next_call");
+  });
   it("quiet: 21+ days since the last call; a deal never called is counted from the day it was added", () => {
     expect(dealRisk(p({ lastCallAt: "2026-10-30T12:00:00Z" }), TODAY).reasons).toContain("gone_quiet");
     expect(dealRisk(p({ lastCallAt: null, createdAt: "2026-11-15T00:00:00Z" }), TODAY).reasons).not.toContain("gone_quiet");

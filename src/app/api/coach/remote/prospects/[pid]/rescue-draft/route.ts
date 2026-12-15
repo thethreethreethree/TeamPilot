@@ -12,7 +12,7 @@ import { listProspects } from "@/lib/coach/remote/prospects";
 import { AccountReadError, contactsOfDeal } from "@/lib/coach/remote/revenue/accounts";
 import { loadDealCalls } from "@/lib/coach/remote/revenue/dealCalls";
 import { readRiskLimits } from "@/lib/coach/remote/revenue/riskLimits";
-import { companyToday } from "@/lib/coach/remote/revenue/daily";
+import { companyTimeZone, dayIn } from "@/lib/coach/remote/revenue/daily";
 import { rescueQuestion, rescueReasons } from "@/lib/coach/remote/revenue/rescueDraft";
 
 /**
@@ -48,7 +48,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
     console.error(`[rescue-draft] limits read failed company=${ctx.companyId}: ${e instanceof Error ? e.message : String(e)}`);
     return NextResponse.json({ error: "Couldn't read the warning limits — try again." }, { status: 500 });
   }
-  const reasons = rescueReasons(dealRisk(deal, await companyToday(db, ctx.companyId), limits).reasons);
+  const tz = await companyTimeZone(db, ctx.companyId);
+  const reasons = rescueReasons(dealRisk(deal, dayIn(tz, new Date()), limits, tz).reasons);
   if (deal.status !== "open" || !reasons.length) return NextResponse.json({ error: "This deal has no warning an email can answer." }, { status: 409 });
 
   let contactName: string | null = null;

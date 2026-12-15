@@ -11,7 +11,7 @@ import { AiFieldsEditor } from "@/components/remote-sales/AiFieldsEditor";
 import { filterChoices, type AiField, type BoardCell } from "@/lib/coach/remote/revenue/aiFields";
 import { parseElements, type Element } from "@/lib/coach/remote/revenue/playbook";
 import { BOARD_COLUMNS, BOARD_RECIPES, BOARD_SORTS, COLUMN_WORDS, SORT_WORDS, sameFilters, byStage, filterDeals, rollUp, sortDeals, visibleColumns, type BoardColumn, type BoardDeal, type BoardFilters, type ClosePeriod, type Stage } from "@/lib/coach/remote/revenue/dealBoard";
-import { dealRisk } from "@/lib/coach/remote/dealRisk";
+import { dealRisk, viewerTimeZone } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { WarningLimitsEditor } from "@/components/remote-sales/WarningLimitsEditor";
 import { WarningOutcomes } from "./WarningOutcomes";
@@ -193,9 +193,9 @@ export function DealBoard({
       live = false;
     };
   }, [f.sort, odds]);
-  const expectedOf = useMemo(() => (odds ? (d: BoardDeal) => expectedValue(d.amount, oddsFor(odds, dealRisk(d, today, risk0.limits).level)) : undefined), [odds, today, risk0.limits]);
+  const expectedOf = useMemo(() => (odds ? (d: BoardDeal) => expectedValue(d.amount, oddsFor(odds, dealRisk(d, today, risk0.limits, viewerTimeZone()).level)) : undefined), [odds, today, risk0.limits]);
   // C-DEAL-03: sorted once here; grouping keeps this order inside each stage.
-  const shown = useMemo(() => sortDeals(filterDeals(withCells, f, today, risk0.limits, categories), f.sort, expectedOf), [withCells, f, today, risk0.limits, categories, expectedOf]);
+  const shown = useMemo(() => sortDeals(filterDeals(withCells, f, today, risk0.limits, categories, viewerTimeZone()), f.sort, expectedOf), [withCells, f, today, risk0.limits, categories, expectedOf]);
   // C-DEAL-65: each deal's heat against the deals on the board now — the board reads as a heat map of the most active.
   const heatOf = useMemo(() => heatScale(activity ? shown.map((d) => recentTouches(d.activity)) : []), [shown, activity]);
   const catOf = (d: BoardDeal) => shownCategory(categories, d.forecastCategory ? { category: d.forecastCategory, label: d.forecastLabel } : null);
@@ -496,7 +496,7 @@ export function DealBoard({
                     <tr className="border-b border-default"><td colSpan={cols} className="px-3 py-1.5 text-[11px] text-muted">None.</td></tr>
                   )}
                   {g.deals.map((d) => {
-                    const risk = dealRisk(d, today, risk0.limits);
+                    const risk = dealRisk(d, today, risk0.limits, viewerTimeZone());
                     const overdueClose = !!d.closeDate && d.closeDate < today && d.status === "open";
                     return (
                       <tr key={d.id} onClick={() => onOpen(d.id)} className="cursor-pointer border-b border-default last:border-0 hover:bg-base/60">

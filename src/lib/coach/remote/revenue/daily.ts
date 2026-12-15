@@ -41,11 +41,11 @@ export function snapDate(v: unknown): string | null {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : null;
 }
 
-export function snapshotRows(companyId: string, day: string, deals: ProspectRow[], limits: RiskLimits = DEFAULT_RISK_LIMITS) {
+export function snapshotRows(companyId: string, day: string, deals: ProspectRow[], limits: RiskLimits = DEFAULT_RISK_LIMITS, tz?: string | null) {
   return deals
     .filter((d) => d.status === "open")
     .map((d) => {
-      const r = dealRisk(d, day, limits);
+      const r = dealRisk(d, day, limits, tz);
       // 0413 (F22.5): the deal as it stood that day — amount, stage, expected close — beside its warnings.
       // Each fact is checked against 0413's limits here, so one odd value can't fail the night's whole batch.
       return { company_id: companyId, day, prospect_id: d.id, rep_id: d.repId, level: r.level, reasons: r.reasons, amount: snapAmount(d.amount), stage_label: snapStage(d.stageLabel), close_date: snapDate(d.closeDate) };
@@ -133,10 +133,22 @@ export function dayIn(timezone: string | null | undefined, now: Date): string {
  * pre-meeting draft refused it (review 2026-12-14). A failed timezone read is logged and falls back to the UTC date,
  * which is what those routes used before, so a route still answers.
  */
+/** The company's timezone, or null (read as UTC) when it is unset or the read fails — the failure is logged. */
+export async function companyTimeZone(db: SupabaseClient, companyId: string): Promise<string | null> {
+  try {
+    const { data, error } = await db.from("companies").select("timezone").eq("id", companyId).maybeSingle();
+    if (error) console.error(`[companyToday] timezone read failed company=${companyId}: ${error.message}`);
+    const tz = (data as { timezone?: unknown } | null)?.timezone;
+    return typeof tz === "string" && tz ? tz : null;
+  } catch (e) {
+    // A day boundary is never worth failing the request over: UTC, as for an unset timezone, and the cause is logged.
+    console.error(`[companyToday] timezone read threw company=${companyId}: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+}
+
 export async function companyToday(db: SupabaseClient, companyId: string, now: Date = new Date()): Promise<string> {
-  const { data, error } = await db.from("companies").select("timezone").eq("id", companyId).maybeSingle();
-  if (error) console.error(`[companyToday] timezone read failed company=${companyId}: ${error.message}`);
-  return dayIn((data as { timezone?: string | null } | null)?.timezone ?? null, now);
+  return dayIn(await companyTimeZone(db, companyId), now);
 }
 
 /** How long one run may keep starting companies (the route has 300 s; the rest is left for the one in flight). */
@@ -205,7 +217,7 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
       if (fired === null) throw new Error("date agents failed");
       res.fired += fired;
       if (limits) {
-        const written = await writeSnapshots(admin, co.id, day, snapshotRows(co.id, day, deals, limits));
+        const written = await writeSnapshots(admin, co.id, day, snapshotRows(co.id, day, deals, limits, co.timezone));
         if (written === null) throw new Error("snapshots write failed");
         res.snapshots += written;
       }

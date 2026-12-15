@@ -43,7 +43,7 @@ import { RemoteCalendar } from "./RemoteCalendar";
 import { PromptLibrary } from "./PromptLibrary";
 import { sourcesInUse } from "@/lib/coach/remote/leadSource";
 import { valuesInUse } from "@/lib/coach/remote/revenue/dealGroups";
-import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, RISK_ACTION, RISK_FIX, withMovedDates } from "@/lib/coach/remote/dealRisk";
+import { byQuarter, dealRisk, forecast, forecastByMonth, MIN_CLOSED_FOR_FORECAST, RISK_ACTION, RISK_FIX, viewerTimeZone, withMovedDates } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { useDealCategories } from "@/lib/hooks/useDealCategories";
 import { dealVelocity, type Velocity } from "@/lib/coach/remote/revenue/dealVelocity";
@@ -752,7 +752,7 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
   const field = "rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary";
   const tabs = PANEL_TABS.filter((t) => (!simple || SIMPLE_TABS.has(t)) && (!d?.readOnly || READ_ONLY_TABS.has(t)));
   const shown: PanelTab = tabs.includes(tab) ? tab : "Overview";
-  const risk = listed ? dealRisk(listed, today(), riskLimits.limits) : null;
+  const risk = listed ? dealRisk(listed, today(), riskLimits.limits, viewerTimeZone()) : null;
   return (
     <div className="mt-1 space-y-3 rounded-xl border border-default bg-base/40 p-3">
       <div className="flex items-center justify-between">
@@ -999,7 +999,7 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
 
       {shown === "Warnings" && (
         <div className="space-y-2">
-          <DealWarnings risk={risk} positive={listed ? buyingSignals(listed, today(), riskLimits.limits).positive : null} velocity={listed && all ? dealVelocity(listed, all, today()) : null} dealId={p.id} competitors={listed?.signals?.competitors} addTodo={(title, due) => post({ action: "todo", title, due })} />
+          <DealWarnings risk={risk} positive={listed ? buyingSignals(listed, today(), riskLimits.limits, viewerTimeZone()).positive : null} velocity={listed && all ? dealVelocity(listed, all, today()) : null} dealId={p.id} competitors={listed?.signals?.competitors} addTodo={(title, due) => post({ action: "todo", title, due })} />
           {/* 0480 (C-ENG-28): how this team's closed deals at the same warning level ended. Open deals only. */}
           {risk && listed?.status === "open" && <DealOdds level={risk.level} />}
           {/* C-AI-14 (Deal Rescue): an open deal with a warning an email can answer gets a drafted re-engagement email. */}
@@ -1351,7 +1351,7 @@ function DealWarnings({ risk, positive, velocity, dealId, competitors, addTodo }
 /** Deal risk on a list row (2026-11-23, dealRisk.ts): the reasons, in words, for an open deal that may slip. */
 function RiskLine({ p }: { p: Prospect }) {
   const { limits, words: RISK_WORDS } = useRiskLimits();
-  const r = dealRisk(p, today(), limits);
+  const r = dealRisk(p, today(), limits, viewerTimeZone());
   if (r.level === "ok" && r.reasons.length === 0) return null;
   const tone = r.level === "at_risk" ? "text-amber-700 dark:text-amber-300" : "text-secondary";
   return (
@@ -1779,10 +1779,10 @@ function ForecastView({ prospects, failed, onOpen }: { prospects: Prospect[] | n
       </p>
     );
   const t = today();
-  const f = forecast(prospects, t, limits);
+  const f = forecast(prospects, t, limits, viewerTimeZone());
   const risky = prospects
     .filter((p) => p.status === "open")
-    .map((p) => ({ p, r: dealRisk(p, t, limits) }))
+    .map((p) => ({ p, r: dealRisk(p, t, limits, viewerTimeZone()) }))
     .filter((x) => x.r.level === "at_risk")
     .sort((a, b) => (b.p.amount ?? 0) - (a.p.amount ?? 0));
   const card = "rounded-xl border border-default bg-surface p-3";
