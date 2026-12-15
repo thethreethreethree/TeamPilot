@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isUuid } from "@/lib/api/isUuid";
+import { z } from "zod";
+import { readBody } from "@/lib/api/validate";
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import {
@@ -8,6 +10,19 @@ import {
 } from "@/lib/data/files";
 import { signAssetUrl } from "@/lib/storage/assets";
 import { emitAssetEvent } from "@/lib/data/assetEvents";
+
+const ClassifyBody = z.object({
+  departmentIds: z.array(z.string().uuid()).max(50).optional(),
+  taskIds: z.array(z.string().uuid()).max(100).optional(),
+  // classifyFile keeps 20 tags of up to 40 characters; this only refuses what isn't a tag list.
+  tags: z.array(z.string().max(200)).max(100).optional(),
+  // A title from a long file name is fine: classifyFile keeps its first 120 characters.
+  title: z.string().max(1000).optional(),
+  // The shared long-text bound (validate.ts NonEmptyText), so a description saved at upload can still be edited.
+  description: z.string().max(20_000).optional(),
+  accessRole: z.enum(["everyone", "admins", "ceo_admins", "specific_people"]).optional(),
+  userAction: z.enum(["accepted_as_is", "edited_then_saved", "rejected"]).optional(),
+});
 
 export async function GET(
   req: NextRequest,
@@ -79,20 +94,10 @@ export async function PATCH(
   }
   const { id } = await context.params;
   if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
-  let body: {
-    departmentIds?: string[];
-    taskIds?: string[];
-    tags?: string[];
-    title?: string;
-    description?: string;
-    accessRole?: "everyone" | "admins" | "ceo_admins" | "specific_people";
-    userAction?: "accepted_as_is" | "edited_then_saved" | "rejected";
-  };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
-  }
+  // A schema (2026-12-15): the body was cast and trusted, so tags sent as text crashed the save (a 500), and the
+  // description and id lists had no limit. Every field stays optional, with the same empty-list defaults.
+  const body = await readBody(req, ClassifyBody);
+  if (body instanceof NextResponse) return body;
   const file = await classifyFile({
     fileId: id,
     departmentIds: body.departmentIds ?? [],
