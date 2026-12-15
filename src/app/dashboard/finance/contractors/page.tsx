@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { HardHat, AlertTriangle, Download } from "lucide-react";
 import { toCsv } from "@/lib/export/toCsv";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Contractors / 1099.
@@ -50,21 +51,37 @@ export default function ContractorsPage() {
   const [blockersUnknown, setBlockersUnknown] = useState(false);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // The Tax year box keeps its own text (audit 2026-12-15). It used to be bound to `year`, which only changed when
+  // the server answered, so each keystroke asked for a partial year ("2", "20"), got "Invalid year." and the box
+  // snapped back. Typing a year was impossible. Now a read starts only for a whole year the API accepts
+  // (2000 to 2100, as in the route), and only the newest answer is shown.
+  const [yearText, setYearText] = useState<string>(String(new Date().getFullYear()));
+  const begin = useLatestOnly();
 
   const load = useCallback(async (y?: number) => {
+    const isLatest = begin();
     const res = await fetch(`/api/finance/contractors${y ? `?year=${y}` : ""}`);
     const j = await res.json();
+    if (!isLatest()) return;
     if (!res.ok || j.error) {
       setLoadError(j.error ?? "Could not load.");
       return;
     }
     setLoadError(null);
     setYear(j.year);
+    if (y === undefined) setYearText(String(j.year));
     setRows(j.rows ?? []);
     setBlockers(j.blockers);
     setBlockersUnknown(Boolean(j.blockersUnknown));
     setVendors(j.vendors ?? []);
-  }, []);
+  }, [begin]);
+
+  function pickYear(text: string) {
+    setYearText(text);
+    const y = Number(text);
+    if (!/^\d{4}$/.test(text) || y < 2000 || y > 2100) return;
+    load(y).catch(() => setLoadError("Check your connection and try again"));
+  }
 
   useEffect(() => {
     load().catch(() => setLoadFailed(true));
@@ -79,7 +96,7 @@ export default function ContractorsPage() {
     const j = res.j;
     if (!res.ok) return toast.error(j.error ?? "Could not update the vendor.");
     toast.success(is1099 ? "Marked as a 1099 contractor" : "No longer 1099-reportable");
-    load(year);
+    load(year).catch(() => setLoadError("Check your connection and try again"));
   }
 
   function exportCsv() {
@@ -171,8 +188,11 @@ export default function ContractorsPage() {
                 Tax year
                 <input
                   type="number"
-                  value={year}
-                  onChange={(e) => load(Number(e.target.value))}
+                  name="taxYear"
+                  min={2000}
+                  max={2100}
+                  value={yearText}
+                  onChange={(e) => pickYear(e.target.value)}
                   className="mt-1 block w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm tabular-nums"
                 />
               </label>

@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+
+/**
+ * Audit 2026-12-15: the 1099 Tax year box was bound to the loaded year and read on every keystroke, so typing "2025"
+ * asked for year 2, got "Invalid year." and snapped back. It now keeps the typed text and reads only a whole year.
+ */
+vi.mock("@/components/layout/TopBar", () => ({ default: () => null }));
+vi.mock("@/components/finance/FinanceNav", () => ({ default: () => null }));
+vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }) }));
+
+import ContractorsPage from "../contractors/page";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function stub() {
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+    urls.push(String(u));
+    const m = /year=(\d+)/.exec(String(u));
+    const y = m ? Number(m[1]) : 2026;
+    if (y < 2000) return { ok: false, status: 400, json: async () => ({ error: "Invalid year." }) };
+    return { ok: true, status: 200, json: async () => ({ year: y, rows: [], blockers: [], vendors: [] }) };
+  }));
+  return urls;
+}
+
+describe("Contractors tax year box", () => {
+  it("keeps partial text without reading it, then reads the whole year", async () => {
+    const urls = stub();
+    render(<ContractorsPage />);
+    const box = (await screen.findByLabelText("Tax year")) as HTMLInputElement;
+    await waitFor(() => expect(box.value).toBe("2026"));
+    fireEvent.change(box, { target: { value: "2" } });
+    expect(box.value).toBe("2");
+    fireEvent.change(box, { target: { value: "202" } });
+    expect(box.value).toBe("202");
+    fireEvent.change(box, { target: { value: "2025" } });
+    await waitFor(() => expect(urls.some((u) => u.endsWith("year=2025"))).toBe(true));
+    expect(urls.some((u) => /year=(2|202)$/.test(u))).toBe(false);
+    expect(screen.queryByText(/Invalid year/)).toBeNull();
+    expect(box.value).toBe("2025");
+  });
+});
