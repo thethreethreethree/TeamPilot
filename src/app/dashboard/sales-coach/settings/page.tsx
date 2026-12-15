@@ -376,7 +376,7 @@ function CorpusEditor() {
             why="This is the raw material of your custom coach. Everything the review coach says about a call is traced back through the words you put here, so specificity here becomes specificity in the coaching."
             how="Write in plain language: the principles you believe in, the moves you want reps making, the phrasing you want them using. Save when it reflects your team."
             principle="Vague input, vague coaching — the corpus is only as sharp as what you write into it.">
-            <textarea
+            <textarea aria-label="Paste or write your team's sales methodology — the principles, moves, and language you want the post-call coach to reason from. Saving it overrides the built-in methodology for your team."
               value={text}
               onChange={(e) => setText(e.target.value)}
               rows={14}
@@ -551,7 +551,7 @@ function ProductEditor() {
             how="Write it like a briefing: what it is, who it's for, pricing, the strongest benefits, and the objections you hear most. Saving appends a new version — history is kept."
             principle="A coach that doesn't know the product can only coach the delivery, not the substance."
           >
-            <textarea
+            <textarea aria-label="Describe the product/offer: what it is, who it's for, pricing, the strongest benefits, and the objections you hear most. The coach uses this to prep the rep on what they're selling."
               value={text}
               onChange={(e) => setText(e.target.value)}
               rows={12}

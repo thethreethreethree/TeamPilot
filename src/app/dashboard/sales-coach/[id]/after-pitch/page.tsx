@@ -594,7 +594,7 @@ export default function AfterPitchPage() {
             )}
             {session && renaming && (
               <div className="mt-1 flex items-center justify-center gap-1.5">
-                <input
+                <input aria-label="Name this call"
                   autoFocus
                   value={labelDraft}
                   onChange={(e) => setLabelDraft(e.target.value)}

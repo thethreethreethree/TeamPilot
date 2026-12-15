@@ -189,10 +189,10 @@ export default function TaxPage() {
             {codes.length === 0 && <span className="text-xs text-muted">No tax codes yet.</span>}
           </div>
           <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
-            <input value={cCode} onChange={(e) => setCCode(e.target.value)} placeholder="Code" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <input value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Name (e.g. VAT 20%)" className="md:col-span-2 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <input value={cJur} onChange={(e) => setCJur(e.target.value)} placeholder="Jurisdiction" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <input value={cRate} onChange={(e) => setCRate(e.target.value)} inputMode="decimal" placeholder="Rate %" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Code" value={cCode} onChange={(e) => setCCode(e.target.value)} placeholder="Code" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Name" value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Name (e.g. VAT 20%)" className="md:col-span-2 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Jurisdiction" value={cJur} onChange={(e) => setCJur(e.target.value)} placeholder="Jurisdiction" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Rate %" value={cRate} onChange={(e) => setCRate(e.target.value)} inputMode="decimal" placeholder="Rate %" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <select aria-label="Direction" value={cDir} onChange={(e) => setCDir(e.target.value as "output" | "input")} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
               <option value="output">Sales (output)</option>
               <option value="input">Purchases (input)</option>

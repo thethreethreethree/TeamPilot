@@ -136,7 +136,7 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
             <label className="block text-[11px] font-medium text-secondary mb-1">Email</label>
             <div className="relative">
               <Mail className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden />
-              <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoFocus placeholder="person@company.com"
+              <input aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoFocus placeholder="person@company.com"
                 className="w-full rounded-lg bg-base border border-default pl-8 pr-3 py-2 text-xs text-primary placeholder:text-muted" />
             </div>
             <p className="text-[10px] text-muted mt-1">
@@ -151,7 +151,7 @@ export function AddAgentDialog({ open, onClose, onAdded }: { open: boolean; onCl
               <label className="block text-[11px] font-medium text-secondary mb-1">Full name</label>
               <div className="relative">
                 <User className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden />
-                <input value={fullName} onChange={(e) => setFullName(e.target.value)} type="text" maxLength={120} placeholder="Jane Ramirez"
+                <input aria-label="Jane Ramirez" value={fullName} onChange={(e) => setFullName(e.target.value)} type="text" maxLength={120} placeholder="Jane Ramirez"
                   className="w-full rounded-lg bg-base border border-default pl-8 pr-3 py-2 text-xs text-primary placeholder:text-muted" />
               </div>
               <p className="text-[10px] text-muted mt-1">

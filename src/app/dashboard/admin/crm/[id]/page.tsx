@@ -811,14 +811,14 @@ function ContactsTab({
       {adding && (
         <div className="border border-default rounded-md p-3 space-y-2">
           <div className="grid grid-cols-2 gap-2">
-            <input
+            <input aria-label="Full name"
               type="text"
               placeholder="Full name"
               value={form.fullName}
               onChange={(e) => setForm({ ...form, fullName: e.target.value })}
               className="w-full bg-base border border-default focus:border-strong rounded-md px-2 py-1.5 text-xs text-primary focus:outline-none"
             />
-            <input
+            <input aria-label="Email"
               type="email"
               autoComplete="email"
               placeholder="Email"
@@ -826,7 +826,7 @@ function ContactsTab({
               onChange={(e) => setForm({ ...form, email: e.target.value })}
               className="w-full bg-base border border-default focus:border-strong rounded-md px-2 py-1.5 text-xs text-primary focus:outline-none"
             />
-            <input
+            <input aria-label="Role"
               type="text"
               placeholder="Role"
               value={form.role}
@@ -1234,7 +1234,7 @@ function NotesTab({
         Notes ({notes.length})
       </h2>
       <div className="border border-default rounded-md p-2 space-y-2">
-        <textarea
+        <textarea aria-label="Internal note about this account"
           value={body}
           onChange={(e) => setBody(e.target.value)}
           placeholder="Internal note about this account…"

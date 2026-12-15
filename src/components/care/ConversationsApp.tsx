@@ -1801,7 +1801,7 @@ export function ConversationsApp({
                 className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden
               />
-              <input
+              <input aria-label="Search subject, email, name"
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -4632,7 +4632,7 @@ function FormulateCarePanel({
             shapes your intent into a clear reply in the C.A.R.E
             voice — you stay in the driver&apos;s seat.
           </p>
-          <textarea
+          <textarea aria-label="What you want to say"
             value={intent}
             onChange={(e) => setIntent(e.target.value)}
             rows={4}
@@ -5054,7 +5054,7 @@ export function AskCoachCarePanel({
               void askFollowUp(followUpInput);
             }}
           >
-            <input
+            <input aria-label="Ask me anything about this draft"
               type="text"
               value={followUpInput}
               onChange={(e) => setFollowUpInput(e.target.value)}

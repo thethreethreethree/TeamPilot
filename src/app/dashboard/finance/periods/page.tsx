@@ -88,7 +88,7 @@ export default function PeriodsPage() {
         <section className="glass-card p-5">
           <h2 className="text-sm font-semibold text-primary mb-3">New period</h2>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (e.g. 2027 or 2026-08)" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (e.g. 2027 or 2026-08)" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <input aria-label="Period start" title="Period start" type="date" value={start} onChange={(e) => setStart(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <input aria-label="Period end" title="Period end" type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <button onClick={create} disabled={busy} className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">

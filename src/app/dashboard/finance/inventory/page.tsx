@@ -308,14 +308,14 @@ export default function InventoryPage() {
                   </td>
                   <td className="px-3 py-2">
                     <div className="flex flex-wrap items-center gap-1">
-                      <input
+                      <input aria-label="Quantity"
                         value={qty[i.id] ?? ""}
                         onChange={(e) => setQty({ ...qty, [i.id]: e.target.value })}
                         placeholder="qty"
                         inputMode="decimal"
                         className="w-16 rounded-md border border-neutral-300 px-1.5 py-1 text-xs"
                       />
-                      <input
+                      <input aria-label="Unit cost"
                         value={cost[i.id] ?? ""}
                         onChange={(e) => setCost({ ...cost, [i.id]: e.target.value })}
                         placeholder="unit cost"

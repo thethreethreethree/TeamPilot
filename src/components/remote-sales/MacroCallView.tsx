@@ -745,7 +745,7 @@ function Checklist({ sessionId, b, onChanged, own }: { sessionId: string; b: Bri
         ))}
       </ul>
       <div className="mt-2 flex gap-2">
-        <input
+        <input aria-label="Add your own item"
           value={adding}
           onChange={(e) => setAdding(e.currentTarget.value)}
           placeholder="Add your own item"

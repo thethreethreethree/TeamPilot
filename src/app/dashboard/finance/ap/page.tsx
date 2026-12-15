@@ -288,7 +288,7 @@ export default function ApPage() {
         <section className="glass-card p-5">
           <h2 className="text-sm font-semibold text-primary mb-3">Vendors</h2>
           <div className="flex gap-2 mb-3">
-            <input
+            <input aria-label="Vendor name"
               value={vName}
               onChange={(e) => setVName(e.target.value)}
               placeholder="Vendor name"
@@ -322,7 +322,7 @@ export default function ApPage() {
                 <option key={v.id} value={v.id}>{v.name}</option>
               ))}
             </select>
-            <input value={bNumber} onChange={(e) => setBNumber(e.target.value)} placeholder="Bill #" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Bill #" value={bNumber} onChange={(e) => setBNumber(e.target.value)} placeholder="Bill #" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <input aria-label="Bill date" type="date" value={bDate} onChange={(e) => setBDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
           </div>
           <div className="space-y-2">
@@ -341,9 +341,9 @@ export default function ApPage() {
                     <option key={a.id} value={a.id}>{a.code} {a.name}</option>
                   ))}
                 </select>
-                <input value={l.description} onChange={(e) => setBLine(i, { description: e.target.value })} placeholder="Description" className="col-span-7 md:col-span-4 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-                <input value={l.amount} onChange={(e) => setBLineTaxed(i, { amount: e.target.value })} inputMode="decimal" placeholder="Amount" className="col-span-3 md:col-span-2 bg-surface rounded-lg px-2 py-2 text-sm text-right text-primary border border-default" />
-                <input value={l.taxAmount} onChange={(e) => setBLine(i, { taxAmount: e.target.value })} inputMode="decimal" placeholder="Tax" className="col-span-2 md:col-span-1 bg-surface rounded-lg px-2 py-2 text-sm text-right text-primary border border-default" />
+                <input aria-label="Description" value={l.description} onChange={(e) => setBLine(i, { description: e.target.value })} placeholder="Description" className="col-span-7 md:col-span-4 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+                <input aria-label="Amount" value={l.amount} onChange={(e) => setBLineTaxed(i, { amount: e.target.value })} inputMode="decimal" placeholder="Amount" className="col-span-3 md:col-span-2 bg-surface rounded-lg px-2 py-2 text-sm text-right text-primary border border-default" />
+                <input aria-label="Tax" value={l.taxAmount} onChange={(e) => setBLine(i, { taxAmount: e.target.value })} inputMode="decimal" placeholder="Tax" className="col-span-2 md:col-span-1 bg-surface rounded-lg px-2 py-2 text-sm text-right text-primary border border-default" />
                 <button onClick={() => rmBLine(i)} disabled={bLines.length === 1} title="Remove line" className="col-span-12 md:col-span-1 text-xs text-muted hover:text-red-400 disabled:opacity-30 py-1">✕</button>
                 {(costCenters.length > 0 || projects.length > 0 || taxCodes.length > 0 || problems.length > 0) && (
                   <div className="col-span-12 flex flex-wrap gap-2 pl-1">
@@ -494,7 +494,7 @@ function PayButton({ defaultAmount, onPay, disabled }: { defaultAmount: number; 
   const [amt, setAmt] = useState(defaultAmount > 0 ? defaultAmount.toFixed(2) : "");
   return (
     <span className="inline-flex items-center gap-1">
-      <input value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="Amt" className="w-16 bg-surface rounded px-1.5 py-1 text-xs text-primary border border-default" />
+      <input aria-label="Amount" value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="Amt" className="w-16 bg-surface rounded px-1.5 py-1 text-xs text-primary border border-default" />
       <button onClick={() => onPay(Number(amt))} disabled={disabled || !amt} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded bg-brand/20 text-brand disabled:opacity-60">
         <DollarSign className="w-3 h-3" /> Pay
       </button>
@@ -512,7 +512,7 @@ function ScheduleButton({ defaultAmount, onSchedule, disabled }: { defaultAmount
   const [date, setDate] = useState(todayIso());
   return (
     <span className="inline-flex items-center gap-1">
-      <input value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="Amt" className="w-16 bg-surface rounded px-1.5 py-1 text-xs text-primary border border-default" />
+      <input aria-label="Amount" value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="Amt" className="w-16 bg-surface rounded px-1.5 py-1 text-xs text-primary border border-default" />
       <input aria-label="Payment date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="bg-surface rounded px-1.5 py-1 text-xs text-primary border border-default" />
       <button onClick={() => onSchedule(Number(amt), date)} disabled={disabled || !amt || !date} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded bg-surface-raised text-secondary border border-default disabled:opacity-60">
         <CalendarClock className="w-3 h-3" /> Schedule

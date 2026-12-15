@@ -293,7 +293,7 @@ export function MeetingPrepUp({ onStart }: { onStart?: (prepId: string) => void 
             <p className="text-sm text-primary flex items-center gap-2">
               <ImageIcon className="w-4 h-4 text-brand" aria-hidden /> {pending.file.name}
             </p>
-            <textarea
+            <textarea aria-label="Add a note describing what this image shows (the coach reads this)"
               value={pending.note}
               onChange={(e) => setPending((p) => (p ? { ...p, note: e.target.value } : p))}
               rows={2}

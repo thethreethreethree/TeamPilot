@@ -153,10 +153,10 @@ export default function CreditNotesPage() {
                   <option key={i.id} value={i.id}>{i.invoice_number}</option>
                 ))}
             </select>
-            <input value={cNum} onChange={(e) => setCNum(e.target.value)} placeholder="Credit #" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Credit #" value={cNum} onChange={(e) => setCNum(e.target.value)} placeholder="Credit #" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <input aria-label="Credit note date" type="date" value={cDate} onChange={(e) => setCDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <input value={cAmount} onChange={(e) => setCAmount(e.target.value)} inputMode="decimal" placeholder="Amount" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <input value={cReason} onChange={(e) => setCReason(e.target.value)} placeholder="Reason (optional)" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Amount" value={cAmount} onChange={(e) => setCAmount(e.target.value)} inputMode="decimal" placeholder="Amount" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Reason" value={cReason} onChange={(e) => setCReason(e.target.value)} placeholder="Reason (optional)" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
           </div>
           <button onClick={create} disabled={busy} className="mt-3 inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
             <Plus className="w-4 h-4" /> Create draft credit note

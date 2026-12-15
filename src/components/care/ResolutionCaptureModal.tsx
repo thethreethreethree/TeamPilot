@@ -173,7 +173,7 @@ export function ResolutionCaptureModal({
             <label className="block text-[10px] uppercase tracking-widest text-muted mb-1.5">
               Category <span className="text-muted normal-case">(optional · short phrase)</span>
             </label>
-            <input
+            <input aria-label="Category"
               type="text"
               value={category}
               onChange={(e) => setCategory(e.target.value)}

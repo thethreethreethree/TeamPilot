@@ -346,7 +346,7 @@ export default function OnboardingPage() {
                 how="Enter the name your team knows the business by. You can refine details on the next steps."
                 principle="The system is built around your company specifically, never a one-size template."
               >
-              <input
+              <input aria-label="Acme Corp"
                 type="text"
                 value={form.companyName}
                 onChange={(e) => update("companyName", e.target.value)}
@@ -375,7 +375,7 @@ export default function OnboardingPage() {
                       their company instead of creating a new one.
                     </p>
                     <div className="flex gap-2">
-                      <input
+                      <input aria-label="Invite code"
                         type="text"
                         value={joinCode}
                         onChange={(e) => setJoinCode(e.target.value)}
@@ -577,7 +577,7 @@ export default function OnboardingPage() {
                 how="Enter your real name. This is you specifically, not a role label — teammates you invite will name themselves when they join."
                 principle="A record of who-did-what is only useful when 'who' is a real, named person."
               >
-              <input
+              <input aria-label="Your name"
                 type="text"
                 value={form.ceoName}
                 onChange={(e) => update("ceoName", e.target.value)}
@@ -699,7 +699,7 @@ Always hand off to a human for:
               <div className="space-y-2 mb-3">
                 {form.teamInvites.map((row, idx) => (
                   <div key={idx} className="flex items-center gap-2">
-                    <input
+                    <input aria-label="Teammate email"
                       type="email"
                       autoComplete="email"
                       inputMode="email"

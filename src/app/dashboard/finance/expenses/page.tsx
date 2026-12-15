@@ -148,7 +148,7 @@ export default function ExpensesPage() {
 
         <section className="glass-card p-5">
           <h2 className="text-sm font-semibold text-primary mb-3">New expense report</h2>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Report title (e.g. Client trip — Berlin)" className="w-full mb-3 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+          <input aria-label="Report title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Report title (e.g. Client trip — Berlin)" className="w-full mb-3 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
           <div className="space-y-2">
             <div className="hidden md:grid grid-cols-12 gap-2 text-[10px] uppercase tracking-wider text-muted px-1">
               <span className="col-span-4">Expense account</span>
@@ -164,10 +164,10 @@ export default function ExpensesPage() {
                   <option value="">Expense account…</option>
                   {expenseAccounts.map((a) => (<option key={a.id} value={a.id}>{a.code} {a.name}</option>))}
                 </select>
-                <input value={x.category} onChange={(e) => setItem(i, { category: e.target.value })} placeholder="Category" className="col-span-6 md:col-span-3 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-                <input value={x.description} onChange={(e) => setItem(i, { description: e.target.value })} placeholder="Note" className="col-span-6 md:col-span-2 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-                <input value={x.amount} onChange={(e) => setItem(i, { amount: e.target.value })} inputMode="decimal" placeholder="Amount" className="col-span-6 md:col-span-1 bg-surface rounded-lg px-2 py-2 text-sm text-right text-primary border border-default" />
-                <input value={x.taxAmount} onChange={(e) => setItem(i, { taxAmount: e.target.value })} inputMode="decimal" placeholder="Tax" className="col-span-4 md:col-span-1 bg-surface rounded-lg px-2 py-2 text-sm text-right text-primary border border-default" />
+                <input aria-label="Category" value={x.category} onChange={(e) => setItem(i, { category: e.target.value })} placeholder="Category" className="col-span-6 md:col-span-3 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+                <input aria-label="Note" value={x.description} onChange={(e) => setItem(i, { description: e.target.value })} placeholder="Note" className="col-span-6 md:col-span-2 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+                <input aria-label="Amount" value={x.amount} onChange={(e) => setItem(i, { amount: e.target.value })} inputMode="decimal" placeholder="Amount" className="col-span-6 md:col-span-1 bg-surface rounded-lg px-2 py-2 text-sm text-right text-primary border border-default" />
+                <input aria-label="Tax" value={x.taxAmount} onChange={(e) => setItem(i, { taxAmount: e.target.value })} inputMode="decimal" placeholder="Tax" className="col-span-4 md:col-span-1 bg-surface rounded-lg px-2 py-2 text-sm text-right text-primary border border-default" />
                 <button onClick={() => rmItem(i)} disabled={items.length === 1} title="Remove item" className="col-span-2 md:col-span-1 text-xs text-muted hover:text-red-400 disabled:opacity-30 py-1">✕</button>
                 {(costCenters.length > 0 || projects.length > 0 || problems.length > 0) && (
                   <div className="col-span-12 flex flex-wrap gap-2 pl-1">

@@ -386,7 +386,7 @@ export function ClassificationModal({
             <label className="text-[10px] uppercase tracking-widest text-muted font-bold mb-1 block">
               Title <span className="text-red-300">*</span>
             </label>
-            <input
+            <input aria-label="Title"
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value.slice(0, 120))}

@@ -350,7 +350,7 @@ export function CoachTogglePanel({ canEdit = true }: { canEdit?: boolean }) {
                 why="A skip without a reason is just a bypass. The reason is what the outcomes readout attributes the override to later, so it has to carry substance, not a shrug."
                 how="State the genuine reason in plain language. It's stored verbatim on the chain alongside who skipped and when — you can't edit it afterward."
                 principle="If it's worth overriding a safeguard, it's worth writing down why.">
-                <textarea
+                <textarea aria-label="Why are you skipping? (≥20 chars)"
                   value={skipReason}
                   onChange={(e) => setSkipReason(e.target.value)}
                   rows={2}

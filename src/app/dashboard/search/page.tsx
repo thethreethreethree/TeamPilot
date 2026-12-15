@@ -136,7 +136,7 @@ export default function SearchPage() {
               className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2"
               aria-hidden
             />
-            <input
+            <input aria-label="Search files, chats, calls, accounts, deals, contacts"
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}

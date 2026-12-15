@@ -337,10 +337,10 @@ export default function ScheduleImportPage() {
           <div className="glass-card p-4 mb-4 space-y-3">
             <label className="text-sm font-semibold text-secondary">1. Paste the schedule (CSV)</label>
             <p className="text-[11px] text-muted">Staff down the side, dates across the top.</p>
-            <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={7}
+            <textarea aria-label="Schedule CSV: a header row of dates, then one row per person" value={csv} onChange={(e) => setCsv(e.target.value)} rows={7}
               placeholder={"NAME,AUG 16,AUG 17,AUG 18\nALICE,6-3,6-3,OFF\nABRIL,OFF,2-11,2-11"}
               className="w-full rounded-lg bg-surface border border-white/10 px-3 py-2 text-xs font-mono text-primary placeholder:text-muted" />
-            <input value={contextHint} onChange={(e) => setContextHint(e.target.value)}
+            <input aria-label="Context" value={contextHint} onChange={(e) => setContextHint(e.target.value)}
               placeholder="Context (optional), e.g. the title row: SCHEDULE AUGUST 16-30 2026"
               className="w-full rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted" />
             <button type="button" onClick={() => propose()} disabled={!csv.trim() || busy !== null}

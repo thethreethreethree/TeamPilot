@@ -106,7 +106,7 @@ export function JeffGuidancePanel() {
             />
           </div>
 
-          <textarea
+          <textarea aria-label="Jeff's guidance"
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={10}

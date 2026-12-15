@@ -133,12 +133,12 @@ export default function RecurringPage() {
               <option value="">Vendor…</option>
               {vendors.map((v) => (<option key={v.id} value={v.id}>{v.name}</option>))}
             </select>
-            <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Description" className="md:col-span-2 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Description" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Description" className="md:col-span-2 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <select aria-label="Account" value={account} onChange={(e) => setAccount(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
               <option value="">Account…</option>
               {expenseAccounts.map((a) => (<option key={a.id} value={a.id}>{a.code} {a.name}</option>))}
             </select>
-            <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="Amount" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="Amount" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <select aria-label="Frequency" value={freq} onChange={(e) => setFreq(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
               {["weekly", "monthly", "quarterly", "annual"].map((f) => (<option key={f} value={f}>{f}</option>))}
             </select>

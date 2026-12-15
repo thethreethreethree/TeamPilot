@@ -727,7 +727,7 @@ export function CareRadialHome() {
               <p className="text-sm text-emerald-300">Sent.</p>
             ) : (
               <>
-                <textarea
+                <textarea aria-label="Type your reply"
                   value={reply.text}
                   onChange={(e) =>
                     setReply({ ...reply, text: e.target.value })

@@ -294,7 +294,7 @@ export function InThreadDecisionDialogue({
               value={situation}
               onChange={setSituation}
             />
-            <textarea
+            <textarea aria-label="What's happening, in your words. Type @file to cite a file."
               ref={situationRef}
               value={situation}
               onChange={(e) => setSituation(e.target.value)}
@@ -494,7 +494,11 @@ export function InThreadDecisionDialogue({
               />
 
               {(chosenPath === "hybrid" || chosenPath === "defer") && (
-                <textarea
+                <textarea aria-label={
+                    chosenPath === "hybrid"
+                      ? "Describe the combined approach you're actually adopting."
+                      : "What's the gap in understanding that justified deferring?"
+                  }
                   value={chosenNote}
                   onChange={(e) => setChosenNote(e.target.value)}
                   rows={2}
@@ -801,7 +805,7 @@ function ElicitField({
           value={value}
           onChange={onChange}
         />
-        <textarea
+        <textarea aria-label={placeholder}
           ref={textareaRef}
           value={value}
           onChange={(e) => onChange(e.target.value)}

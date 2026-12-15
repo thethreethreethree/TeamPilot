@@ -587,7 +587,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
         how="Write one concrete question about a real moment in the call. The coach answers from the transcript, not from generic sales advice."
         principle="Ask about the moment that stung — that's where the learning is."
       >
-      <textarea
+      <textarea aria-label={chatId ? "Ask a follow-up…" : "Ask the coach about this call — e.g. 'How could I have handled the price objection?'"}
         value={question}
         onChange={(e) => setQuestion(e.target.value)}
         placeholder={chatId ? "Ask a follow-up…" : "Ask the coach about this call — e.g. 'How could I have handled the price objection?'"}

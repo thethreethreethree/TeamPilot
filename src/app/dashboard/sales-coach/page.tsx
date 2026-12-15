@@ -535,7 +535,7 @@ export default function SalesCoachHome() {
               how="Give it something you'll recognize ('Door 17', 'Acme renewal'). It's required — the session won't start without it. A trailing number auto-increments when you use 'Start Next Door'."
               principle="A conversation you can't find later is a lesson you can't revisit."
             >
-              <input
+              <input aria-label="Client / campaign"
                 type="text"
                 value={clientLabel}
                 onChange={(e) => setClientLabel(e.target.value)}
@@ -727,7 +727,7 @@ function CaptureInput({
   placeholder: string;
 }) {
   return (
-    <input
+    <input aria-label={placeholder}
       type="text"
       value={value}
       onChange={(e) => onChange(e.target.value)}

@@ -255,7 +255,7 @@ function RedeemInner() {
                   <label className="text-xs text-secondary mb-1 block">
                     Your name <span className="text-muted">(optional)</span>
                   </label>
-                  <input
+                  <input aria-label="Your name"
                     type="text"
                     autoComplete="name"
                     value={fullName}

@@ -572,7 +572,7 @@ export default function SalesCoachSessionsPage() {
                 className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted"
                 aria-hidden
               />
-              <input
+              <input aria-label={isManager ? "Search client or agent…" : "Search client…"}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={isManager ? "Search client or agent…" : "Search client…"}

@@ -269,7 +269,7 @@ export default function ArPage() {
         <section className="glass-card p-5">
           <h2 className="text-sm font-semibold text-primary mb-3">Customers</h2>
           <div className="flex gap-2 mb-3">
-            <input value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Customer name" className="flex-1 bg-surface rounded-lg px-3 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Customer name" value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Customer name" className="flex-1 bg-surface rounded-lg px-3 py-2 text-sm text-primary border border-default" />
             <button onClick={addCustomer} disabled={busy} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60">
               <Plus className="w-4 h-4" /> Add
             </button>
@@ -289,7 +289,7 @@ export default function ArPage() {
               <option value="">Customer…</option>
               {customers.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
             </select>
-            <input value={iNum} onChange={(e) => setINum(e.target.value)} placeholder="Invoice #" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Invoice #" value={iNum} onChange={(e) => setINum(e.target.value)} placeholder="Invoice #" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <input aria-label="Invoice date" type="date" value={iDate} onChange={(e) => setIDate(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
           </div>
           <div className="space-y-2">
@@ -306,9 +306,9 @@ export default function ArPage() {
                   <option value="">Revenue account…</option>
                   {revenueAccounts.map((a) => (<option key={a.id} value={a.id}>{a.code} {a.name}</option>))}
                 </select>
-                <input value={l.description} onChange={(e) => setILine(i, { description: e.target.value })} placeholder="Description" className="col-span-7 md:col-span-4 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-                <input value={l.amount} onChange={(e) => setILineTaxed(i, { amount: e.target.value })} inputMode="decimal" placeholder="Amount" className="col-span-3 md:col-span-2 bg-surface rounded-lg px-2 py-2 text-sm text-right text-primary border border-default" />
-                <input value={l.taxAmount} onChange={(e) => setILine(i, { taxAmount: e.target.value })} inputMode="decimal" placeholder="Tax" className="col-span-2 md:col-span-1 bg-surface rounded-lg px-2 py-2 text-sm text-right text-primary border border-default" />
+                <input aria-label="Description" value={l.description} onChange={(e) => setILine(i, { description: e.target.value })} placeholder="Description" className="col-span-7 md:col-span-4 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+                <input aria-label="Amount" value={l.amount} onChange={(e) => setILineTaxed(i, { amount: e.target.value })} inputMode="decimal" placeholder="Amount" className="col-span-3 md:col-span-2 bg-surface rounded-lg px-2 py-2 text-sm text-right text-primary border border-default" />
+                <input aria-label="Tax" value={l.taxAmount} onChange={(e) => setILine(i, { taxAmount: e.target.value })} inputMode="decimal" placeholder="Tax" className="col-span-2 md:col-span-1 bg-surface rounded-lg px-2 py-2 text-sm text-right text-primary border border-default" />
                 <button onClick={() => rmILine(i)} disabled={iLines.length === 1} title="Remove line" className="col-span-12 md:col-span-1 text-xs text-muted hover:text-red-400 disabled:opacity-30 py-1">✕</button>
                 {(costCenters.length > 0 || projects.length > 0 || taxCodes.length > 0 || stock.length > 0) && (
                   <div className="col-span-12 flex flex-wrap gap-2 pl-1">
@@ -335,7 +335,7 @@ export default function ArPage() {
                           {stock.map((it) => (<option key={it.id} value={it.id}>{it.sku} ({it.qty_on_hand} left)</option>))}
                         </select>
                         {l.itemId && (
-                          <input value={l.qty} onChange={(e) => setILine(i, { qty: e.target.value })} inputMode="decimal" placeholder="units"
+                          <input aria-label="Units" value={l.qty} onChange={(e) => setILine(i, { qty: e.target.value })} inputMode="decimal" placeholder="units"
                             className="w-16 text-xs bg-surface rounded px-2 py-1 text-primary border border-default" />
                         )}
                       </>
@@ -451,7 +451,7 @@ function ReceiptButton({ defaultAmount, onReceipt, disabled }: { defaultAmount: 
   const [amt, setAmt] = useState(defaultAmount > 0 ? defaultAmount.toFixed(2) : "");
   return (
     <span className="inline-flex items-center gap-1">
-      <input value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="Amt" className="w-16 bg-surface rounded px-1.5 py-1 text-xs text-primary border border-default" />
+      <input aria-label="Amount" value={amt} onChange={(e) => setAmt(e.target.value)} inputMode="decimal" placeholder="Amt" className="w-16 bg-surface rounded px-1.5 py-1 text-xs text-primary border border-default" />
       <button onClick={() => onReceipt(Number(amt))} disabled={disabled || !amt} className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded bg-brand/20 text-brand disabled:opacity-60">
         <DollarSign className="w-3 h-3" /> Receive
       </button>

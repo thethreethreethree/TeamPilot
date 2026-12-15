@@ -422,7 +422,7 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
               <label className="block text-[10px] uppercase tracking-widest text-muted mb-1.5">
                 Title <span className="text-brand">*</span>
               </label>
-              <input
+              <input aria-label="One sentence — what happened or what you noticed"
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}

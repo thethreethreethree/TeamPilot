@@ -920,7 +920,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                     why="A vague question gets a vague answer. Naming the exact thing you're stuck on — this offer, this objection — is what makes the grounded answer useful instead of generic."
                     how="Be specific: 'how do I reframe it costs too much for a homeowner?' beats 'sales tips'. Press Enter to send."
                     principle="The sharper the question, the more usable the answer.">
-                    <input
+                    <input aria-label="Your question"
                       type="text"
                       value={prepQuestion}
                       onChange={(e) => setPrepQuestion(e.target.value)}
@@ -1094,7 +1094,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                       <span className="text-primary">you</span> think drove this
                       outcome?
                     </p>
-                    <textarea
+                    <textarea aria-label="Your honest read — even a hunch."
                       value={whyDraft}
                       onChange={(e) => setWhyDraft(e.target.value)}
                       placeholder="Your honest read — even a hunch."
@@ -1372,7 +1372,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               Give this call a name before your After-Pitch review — so you can find it again in Sessions
               (the customer, the door, or the deal).
             </p>
-            <input
+            <input aria-label="Session name"
               type="text"
               autoFocus
               value={sessionName}

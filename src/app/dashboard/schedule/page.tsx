@@ -160,25 +160,25 @@ export default function ScheduleRosterPage() {
           <UserPlus className="w-4 h-4" aria-hidden /> Add a staff member
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input
+          <input aria-label="Name"
             value={form.name}
             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
             placeholder="Name (required)"
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted"
           />
-          <input
+          <input aria-label="Role"
             value={form.role}
             onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
             placeholder="Role (e.g. cashier)"
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted"
           />
-          <input
+          <input aria-label="Skills, comma separated"
             value={form.skills}
             onChange={(e) => setForm((f) => ({ ...f, skills: e.target.value }))}
             placeholder="Skills, comma separated"
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted"
           />
-          <input
+          <input aria-label="Max hours / week"
             value={form.maxHours}
             onChange={(e) => setForm((f) => ({ ...f, maxHours: e.target.value }))}
             placeholder="Max hours / week (optional)"
@@ -219,13 +219,13 @@ export default function ScheduleRosterPage() {
             editingId === emp.id ? (
               <li key={emp.id} className="glass-card p-3.5 space-y-2">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input value={editForm.name} onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                  <input aria-label="Name" value={editForm.name} onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
                     placeholder="Name" className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary" />
-                  <input value={editForm.role} onChange={(e) => setEditForm((f) => ({ ...f, role: e.target.value }))}
+                  <input aria-label="Role" value={editForm.role} onChange={(e) => setEditForm((f) => ({ ...f, role: e.target.value }))}
                     placeholder="Role" className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary" />
-                  <input value={editForm.skills} onChange={(e) => setEditForm((f) => ({ ...f, skills: e.target.value }))}
+                  <input aria-label="Skills (comma separated)" value={editForm.skills} onChange={(e) => setEditForm((f) => ({ ...f, skills: e.target.value }))}
                     placeholder="Skills (comma separated)" className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary" />
-                  <input value={editForm.maxHours} onChange={(e) => setEditForm((f) => ({ ...f, maxHours: e.target.value }))}
+                  <input aria-label="Max hours/week" value={editForm.maxHours} onChange={(e) => setEditForm((f) => ({ ...f, maxHours: e.target.value }))}
                     placeholder="Max hours/week" inputMode="numeric" className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary" />
                 </div>
                 <div className="flex items-center gap-2">

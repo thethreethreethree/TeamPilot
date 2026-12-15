@@ -107,11 +107,11 @@ export function TeamPasswordsDialog({ open, onClose }: { open: boolean; onClose:
         {/* Create */}
         <form onSubmit={create} className="rounded-xl border border-default bg-surface-raised p-3 mb-4 space-y-2">
           <div className="flex gap-2">
-            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title (e.g. Sales Team)" maxLength={80}
+            <input aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title (e.g. Sales Team)" maxLength={80}
               className="flex-1 rounded-lg bg-base border border-default px-3 py-2 text-xs text-primary placeholder:text-muted" />
           </div>
           <div className="flex gap-2">
-            <input value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Password" maxLength={200}
+            <input aria-label="Password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Password" maxLength={200}
               className="flex-1 rounded-lg bg-base border border-default px-3 py-2 text-xs font-mono text-primary placeholder:text-muted" />
             <button type="submit" disabled={busy}
               className="inline-flex items-center gap-1.5 text-xs font-semibold bg-ember-400 text-[#09090B] px-3 py-2 rounded-lg disabled:opacity-50 hover:bg-ember-300 transition-colors">

@@ -692,12 +692,12 @@ export default function FinanceControlsPage() {
                 </p>
               )}
               <div className="mt-2 flex flex-wrap items-end gap-2">
-                <input value={fxFrom} onChange={(e) => setFxFrom(e.target.value.toUpperCase())} maxLength={3} placeholder="EUR"
+                <input aria-label="EUR" value={fxFrom} onChange={(e) => setFxFrom(e.target.value.toUpperCase())} maxLength={3} placeholder="EUR"
                   className="w-16 rounded-md border border-neutral-300 px-2 py-1.5 text-sm uppercase" />
                 <span className="pb-2 text-xs text-neutral-500">to</span>
-                <input value={fxTo} onChange={(e) => setFxTo(e.target.value.toUpperCase())} maxLength={3} placeholder="GBP"
+                <input aria-label="GBP" value={fxTo} onChange={(e) => setFxTo(e.target.value.toUpperCase())} maxLength={3} placeholder="GBP"
                   className="w-16 rounded-md border border-neutral-300 px-2 py-1.5 text-sm uppercase" />
-                <input value={fxRate} onChange={(e) => setFxRate(e.target.value)} inputMode="decimal" placeholder="0.8540"
+                <input aria-label="0.8540" value={fxRate} onChange={(e) => setFxRate(e.target.value)} inputMode="decimal" placeholder="0.8540"
                   className="w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-sm" />
                 <button
                   onClick={() => void latch.run(async () => {

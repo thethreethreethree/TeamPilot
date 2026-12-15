@@ -126,18 +126,18 @@ export default function CoveragePage() {
             <option value="shift">Per shift</option>
             <option value="role">Per role</option>
           </select>
-          <input value={form.minHeadcount} onChange={(e) => setForm((f) => ({ ...f, minHeadcount: e.target.value }))}
+          <input aria-label={form.appliesTo === "role" ? "How many of this role" : "Minimum people"} value={form.minHeadcount} onChange={(e) => setForm((f) => ({ ...f, minHeadcount: e.target.value }))}
             placeholder={form.appliesTo === "role" ? "How many of this role" : "Minimum people"} inputMode="numeric"
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted" />
           {form.appliesTo === "role" && (
-            <input value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
+            <input aria-label="Role" value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
               placeholder="Role (e.g. nurse)"
               className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted" />
           )}
-          <input value={form.start} onChange={(e) => setForm((f) => ({ ...f, start: e.target.value }))}
+          <input aria-label="From (HH:mm, optional)" value={form.start} onChange={(e) => setForm((f) => ({ ...f, start: e.target.value }))}
             placeholder="From (HH:mm, optional)"
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted" />
-          <input value={form.end} onChange={(e) => setForm((f) => ({ ...f, end: e.target.value }))}
+          <input aria-label="To (HH:mm, optional)" value={form.end} onChange={(e) => setForm((f) => ({ ...f, end: e.target.value }))}
             placeholder="To (HH:mm, optional)"
             className="rounded-lg bg-surface border border-white/10 px-3 py-2 text-sm text-primary placeholder:text-muted" />
         </div>

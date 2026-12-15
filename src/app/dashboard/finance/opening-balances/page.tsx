@@ -209,7 +209,7 @@ export default function OpeningBalancesPage() {
             </label>
           </div>
 
-          <textarea
+          <textarea aria-label="Opening balances, one account per line: code, debit, credit"
             value={raw}
             onChange={(e) => setRaw(e.target.value)}
             rows={8}

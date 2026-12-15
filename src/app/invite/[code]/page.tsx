@@ -179,7 +179,7 @@ export default function InviteAcceptPage() {
                   how="Use your real work address. If the invite was sent to a specific email, using that same one keeps everything consistent."
                   principle="You join as a single, identifiable person — the team's record starts honest."
                 >
-                <input
+                <input aria-label="Email"
                   type="email"
                   autoComplete="email"
                   inputMode="email"
@@ -219,7 +219,7 @@ export default function InviteAcceptPage() {
                     how="Type how you'd like to appear to the team. Skip it if you'd rather — nothing is blocked, and you can set it from your profile afterward."
                     principle="The system captures contribution; a name makes that contribution recognizably yours."
                   >
-                  <input
+                  <input aria-label="Your name"
                     type="text"
                     autoComplete="name"
                     value={fullName}
@@ -298,7 +298,7 @@ export default function InviteAcceptPage() {
                 how="Type the name you'd like teammates to see, or leave it blank and set it later. Either way, accepting still works."
                 principle="Identity for access is one thing; being recognizable to your team is another — this is the second."
               >
-              <input
+              <input aria-label="Your name (optional, used in team views)"
                 type="text"
                 autoComplete="name"
                 value={fullName}

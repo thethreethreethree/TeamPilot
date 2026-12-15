@@ -190,8 +190,8 @@ export default function BudgetsPage() {
             ))}
           </div>
           <div className="flex gap-2">
-            <input value={bName} onChange={(e) => setBName(e.target.value)} placeholder="Budget name (e.g. FY2026 plan)" className="flex-1 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <input value={bYear} onChange={(e) => setBYear(e.target.value)} inputMode="numeric" placeholder="Year" className="w-20 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Budget name" value={bName} onChange={(e) => setBName(e.target.value)} placeholder="Budget name (e.g. FY2026 plan)" className="flex-1 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Year" value={bYear} onChange={(e) => setBYear(e.target.value)} inputMode="numeric" placeholder="Year" className="w-20 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <button onClick={createBudget} disabled={busy} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60"><Plus className="w-4 h-4" /> New</button>
           </div>
         </section>
@@ -232,7 +232,7 @@ export default function BudgetsPage() {
                 <option value="0">Whole year</option>
                 <option value="1">Q1</option><option value="2">Q2</option><option value="3">Q3</option><option value="4">Q4</option>
               </select>
-              <input value={lAmt} onChange={(e) => setLAmt(e.target.value)} inputMode="decimal" placeholder="Budget amount" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+              <input aria-label="Budget amount" value={lAmt} onChange={(e) => setLAmt(e.target.value)} inputMode="decimal" placeholder="Budget amount" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
               <button onClick={addLine} disabled={busy} className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60"><Plus className="w-4 h-4" /> Save line</button>
             </div>
             {lines.length === 0 ? (

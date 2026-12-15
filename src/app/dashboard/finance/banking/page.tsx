@@ -289,9 +289,9 @@ export default function BankingPage() {
           )}
           {/* Add bank account */}
           <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-            <input value={nName} onChange={(e) => setNName(e.target.value)} placeholder="Account name" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <input value={nInst} onChange={(e) => setNInst(e.target.value)} placeholder="Institution" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-            <input value={nMask} onChange={(e) => setNMask(e.target.value)} placeholder="Last 4" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Account name" value={nName} onChange={(e) => setNName(e.target.value)} placeholder="Account name" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Institution" value={nInst} onChange={(e) => setNInst(e.target.value)} placeholder="Institution" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+            <input aria-label="Last 4" value={nMask} onChange={(e) => setNMask(e.target.value)} placeholder="Last 4" className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <select aria-label="Cash GL account" value={nGl} onChange={(e) => setNGl(e.target.value)} className="bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
               <option value="">Cash GL account…</option>
               {cashAccounts.map((a) => (<option key={a.id} value={a.id}>{a.code} {a.name}</option>))}

@@ -389,7 +389,7 @@ export default function FilesLibraryPage() {
               className="w-3.5 h-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2"
               aria-hidden
             />
-            <input
+            <input aria-label="Search title or description"
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}

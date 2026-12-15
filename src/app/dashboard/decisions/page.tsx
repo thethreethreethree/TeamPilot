@@ -652,7 +652,7 @@ export default function DecisionsPage() {
                         the System&apos;s suggestion you&apos;re taking, so the recorded
                         outcome is the decision you actually made, not a blank.
                       </p>
-                      <textarea
+                      <textarea aria-label="Describe what you're actually doing"
                         value={decision.note}
                         onChange={(e) =>
                           setDecision({ kind: "hybrid", note: e.target.value })
@@ -916,7 +916,7 @@ function ElicitField({
           onAcceptRevision={(revised) => onChange(revised)}
         />
       )}
-      <textarea
+      <textarea aria-label={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}

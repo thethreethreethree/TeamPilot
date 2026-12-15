@@ -110,16 +110,16 @@ export default function ProfitabilityPage() {
             <div>
               <p className="text-[11px] uppercase tracking-wider text-muted mb-2">New cost center</p>
               <div className="flex gap-2">
-                <input value={ccCode} onChange={(e) => setCcCode(e.target.value)} placeholder="Code" className="w-24 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-                <input value={ccName} onChange={(e) => setCcName(e.target.value)} placeholder="Name (e.g. Engineering)" className="flex-1 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+                <input aria-label="Code" value={ccCode} onChange={(e) => setCcCode(e.target.value)} placeholder="Code" className="w-24 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+                <input aria-label="Name" value={ccName} onChange={(e) => setCcName(e.target.value)} placeholder="Name (e.g. Engineering)" className="flex-1 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
                 <button aria-label="Add cost center" title="Add cost center" onClick={() => ccCode && ccName && createDim({ kind: "cost_center", code: ccCode, name: ccName }, () => { setCcCode(""); setCcName(""); })} disabled={busy} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-brand text-black text-sm font-medium disabled:opacity-60"><Plus className="w-4 h-4" /></button>
               </div>
             </div>
             <div>
               <p className="text-[11px] uppercase tracking-wider text-muted mb-2">New project</p>
               <div className="flex gap-2">
-                <input value={pCode} onChange={(e) => setPCode(e.target.value)} placeholder="Code" className="w-20 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
-                <input value={pName} onChange={(e) => setPName(e.target.value)} placeholder="Name" className="flex-1 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+                <input aria-label="Code" value={pCode} onChange={(e) => setPCode(e.target.value)} placeholder="Code" className="w-20 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
+                <input aria-label="Name" value={pName} onChange={(e) => setPName(e.target.value)} placeholder="Name" className="flex-1 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
                 <select aria-label="Client" value={pCust} onChange={(e) => setPCust(e.target.value)} className="w-28 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default">
                   <option value="">Client…</option>
                   {customers.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}

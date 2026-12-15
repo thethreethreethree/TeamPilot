@@ -159,7 +159,7 @@ export function AddParticipantsDialog({
               className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2"
               aria-hidden
             />
-            <input
+            <input aria-label="Filter by name or role"
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}

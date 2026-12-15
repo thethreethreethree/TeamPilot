@@ -336,7 +336,7 @@ function NudgeModal({
           not. Edit the suggested text to match your voice and relationship
           with {row.userName.split(" ")[0]}.
         </p>
-        <textarea
+        <textarea aria-label="Open the conversation. Frame as a doorway, not a deadline."
           value={body}
           onChange={(e) => setBody(e.target.value)}
           rows={5}

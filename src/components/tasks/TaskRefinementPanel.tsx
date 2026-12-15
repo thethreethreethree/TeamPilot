@@ -317,7 +317,7 @@ export default function TaskRefinementPanel({
               how="Describe what should change, then Refine. Keep iterating until the draft fits; it never saves on its own."
               principle="Steer the whole draft with intent, not just the words one field at a time."
             >
-            <textarea
+            <textarea aria-label="What should change in the next revision?"
               value={adjustmentPrompt}
               onChange={(e) => setAdjustmentPrompt(e.target.value)}
               maxLength={2000}

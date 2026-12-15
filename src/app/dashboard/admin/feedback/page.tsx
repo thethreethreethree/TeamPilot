@@ -364,7 +364,7 @@ function FeedbackRowCard({
                 </div>
               </>
             )}
-            <textarea
+            <textarea aria-label="Resolution / decline note (saved with the transition event)"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               rows={2}

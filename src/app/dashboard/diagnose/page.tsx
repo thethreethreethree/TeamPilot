@@ -503,7 +503,7 @@ export default function DiagnosePage() {
                   Counter tunnel vision (§1.3). State YOUR current read; the System
                   generates alternative framings from a stance with no investment in it.
                 </p>
-                <textarea
+                <textarea aria-label="What do you currently think is going on?"
                   value={currentRead}
                   onChange={(e) => setCurrentRead(e.target.value)}
                   placeholder="What do you currently think is going on?"
@@ -551,19 +551,19 @@ export default function DiagnosePage() {
                   problem unless evidence + WHY are sufficient.
                 </p>
                 <div className="space-y-3">
-                  <input
+                  <input aria-label="Problem title — one line"
                     value={hypothesisTitle}
                     onChange={(e) => setHypothesisTitle(e.target.value)}
                     placeholder="Problem title — one line"
                     className="w-full bg-surface border border-default rounded-xl px-4 py-2.5 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-ember-400/50"
                   />
-                  <input
+                  <input aria-label="Kind"
                     value={hypothesisKind}
                     onChange={(e) => setHypothesisKind(e.target.value)}
                     placeholder="Kind — e.g. operational_bottleneck, financial_risk"
                     className="w-full bg-surface border border-default rounded-xl px-4 py-2.5 text-sm text-secondary placeholder:text-muted focus:outline-none focus:border-ember-400/50 font-mono"
                   />
-                  <textarea
+                  <textarea aria-label="Diagnosis — state the WHY. Required to be ≥80 characters."
                     value={hypothesisDiagnosis}
                     onChange={(e) => setHypothesisDiagnosis(e.target.value)}
                     placeholder="Diagnosis — state the WHY. Required to be ≥80 characters."
@@ -592,13 +592,13 @@ export default function DiagnosePage() {
                   Propose an action. The System traces what else it affects, with WHY
                   for each ripple (§1.5, §2).
                 </p>
-                <input
+                <input aria-label="Candidate action — what would you do?"
                   value={candidateAction}
                   onChange={(e) => setCandidateAction(e.target.value)}
                   placeholder="Candidate action — what would you do?"
                   className="w-full bg-surface border border-default rounded-xl px-4 py-2.5 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-ember-400/50 mb-3"
                 />
-                <input
+                <input aria-label="Expected outcome (your prediction — recorded for measurement)"
                   value={candidateExpected}
                   onChange={(e) => setCandidateExpected(e.target.value)}
                   placeholder="Expected outcome (your prediction — recorded for measurement)"
@@ -677,7 +677,7 @@ export default function DiagnosePage() {
                     </div>
                   ))
                 )}
-                <textarea
+                <textarea aria-label="Optional note — what made this the right call from your perspective?"
                   value={chosenNote}
                   onChange={(e) => setChosenNote(e.target.value)}
                   placeholder="Optional note — what made this the right call from your perspective?"

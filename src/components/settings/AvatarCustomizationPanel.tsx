@@ -221,7 +221,7 @@ export function AvatarCustomizationPanel() {
             why="Sometimes you need a specific brand or personal color the palette doesn't include. This allows it — but it's validated on save, because an invalid color would render a broken avatar for everyone who sees you."
             how="Enter a hex like #FACC15, or leave it blank to fall back to the brand-derived default. The foreground text color is chosen automatically for contrast."
             principle="Give the exact-control escape hatch, but validate it — freedom without a guardrail breaks the surface.">
-            <input
+            <input aria-label="Custom avatar color (hex)"
               type="text"
               value={color}
               onChange={(e) => setColor(e.target.value)}

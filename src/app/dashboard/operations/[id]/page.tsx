@@ -764,7 +764,7 @@ function GateForm({
       </div>
 
       <Field label="What are we trying to accomplish?" required>
-        <textarea
+        <textarea aria-label="One clear sentence. Not 'fix the bug' — 'restore pin durability on chat refresh'."
           value={what}
           onChange={(e) => setWhat(e.target.value)}
           rows={2}
@@ -776,7 +776,7 @@ function GateForm({
       {mode === "real" && (
         <>
           <Field label="Tools / assets / resources we have" required>
-            <textarea
+            <textarea aria-label="What can the team draw on? Existing docs, services, prior work, people who've solved this before."
               value={resources}
               onChange={(e) => setResources(e.target.value)}
               rows={2}
@@ -785,7 +785,7 @@ function GateForm({
             />
           </Field>
           <Field label="Who's involved + their roles" required>
-            <textarea
+            <textarea aria-label="One line per person — name, what they own, what they're accountable for."
               value={roles}
               onChange={(e) => setRoles(e.target.value)}
               rows={2}
