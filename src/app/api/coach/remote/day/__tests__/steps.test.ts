@@ -35,7 +35,7 @@ const DATA: Record<string, unknown[]> = {
 const client = {
   from: (t: string) => {
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "in", "gte", "lt", "order", "limit"]) b[m] = () => b;
+    for (const m of ["select", "eq", "in", "not", "gte", "lt", "order", "limit"]) b[m] = () => b;
     b.maybeSingle = async () => ({ data: null, error: null });
     const res = () =>
       (t === "pitch_score_elements" && st.elError) || (t === "remote_call_briefs" && st.briefError)

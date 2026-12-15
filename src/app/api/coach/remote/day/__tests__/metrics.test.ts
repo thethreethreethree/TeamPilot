@@ -15,7 +15,7 @@ vi.mock("@/lib/coach/remote/prospects", () => ({
     { id: "d2", name: "Beta", status: "open", nextCallDate: "2026-12-05", nextTodo: null },
   ]),
 }));
-const st = vi.hoisted(() => ({ elError: false, briefError: false }));
+const st = vi.hoisted(() => ({ elError: false, briefError: false, nots: [] as Array<[string, unknown[]]> }));
 const DATA: Record<string, unknown[]> = {
   coaching_sessions: [{ id: "s1", outcome: "sold" }],
   pitch_scores_by_channel: [{ id: "p1", total: 80, rubric_version: "attfiber-remote-v1" }],
@@ -27,7 +27,8 @@ const DATA: Record<string, unknown[]> = {
 const client = {
   from: (t: string) => {
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "in", "gte", "lt", "order", "limit"]) b[m] = () => b;
+    for (const m of ["select", "eq", "in", "not", "gte", "lt", "order", "limit"]) b[m] = () => b;
+    b.not = (...args: unknown[]) => (st.nots.push([t, args]), b);
     b.maybeSingle = async () => ({ data: null, error: null });
     const res = () =>
       (t === "pitch_score_elements" && st.elError) || (t === "remote_call_briefs" && st.briefError)
@@ -48,9 +49,14 @@ const get = async () => (await GET(new NextRequest("http://x/api/coach/remote/da
 beforeEach(() => {
   st.elError = false;
   st.briefError = false;
+  st.nots = [];
 });
 
 describe("Yesterday's Metrics and Next Meeting's Focus", () => {
+  it("yesterday's calls are sales calls only, never a recorded meeting (2026-12-15)", async () => {
+    await get();
+    expect(st.nots).toContainEqual(["coaching_sessions", ["session_kind", "in", "(meeting,huddle)"]]);
+  });
   it("five skills from yesterday's scored calls; the soonest booked call with its brief's focus", async () => {
     const j = await get();
     expect(j.yesterdayMetrics.scored).toBe(1);

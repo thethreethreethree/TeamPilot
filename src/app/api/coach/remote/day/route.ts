@@ -7,6 +7,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
+import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
 import { dayPlanCoach } from "@/lib/claude";
 import { clampOffset, DAY_PLAN_SYSTEM, dayBounds, parseDayPlan, prevDay, summariseYesterday } from "@/lib/coach/remote/macroMode";
 import { listProspects } from "@/lib/coach/remote/prospects";
@@ -56,7 +57,8 @@ export async function GET(req: NextRequest) {
 
   const [ys, ye] = dayBounds(prevDay(day.data), offset);
   const [calls, scores] = await Promise.all([
-    db.from("coaching_sessions").select("id, outcome").eq("agent_id", ctx.userId).in("context", [...REMOTE_CONTEXTS]).gte("started_at", ys).lt("started_at", ye),
+    // Sales calls only (2026-12-15): a recorded meeting is a video session too, and counted as one of yesterday's calls.
+    db.from("coaching_sessions").select("id, outcome").eq("agent_id", ctx.userId).in("context", [...REMOTE_CONTEXTS]).not("session_kind", "in", `(${NON_SALES_KINDS.join(",")})`).gte("started_at", ys).lt("started_at", ye),
     db.from("pitch_scores_by_channel").select("id, total, rubric_version").eq("rep_id", ctx.userId).in("channel", [...REMOTE_CONTEXTS]).gte("recorded_at", ys).lt("recorded_at", ye),
   ]);
   if (calls.error || scores.error) {
