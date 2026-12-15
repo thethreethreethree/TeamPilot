@@ -31,6 +31,7 @@ import { LiveCoachingPanel } from "@/components/sales-coach/LiveCoachingPanel";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { speakerName } from "@/lib/coach/v5/speakerName";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 import { useExperienceMode } from "@/components/experience/ExperienceModeProvider";
 import {
   OUTCOME_LABELS,
@@ -170,7 +171,11 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
 
   // Guard against a stale-response race on rapid session navigation (A→B): a slow
   // load for A must not overwrite B's session/review. Stamp + verify still-current.
-  const loadReqIdRef = useRef("");
+  // Stamped per LOAD, not per call id (review 2026-12-15): a manager's page reloads the same call at "processing" and
+  // again at "scored", and an id stamp let the slower earlier answer land last and put back an empty summary.
+  const beginLoad = useLatestOnly();
+  // Why the call itself could not be shown: "missing" (404: gone, or not visible to this viewer) or "failed".
+  const [loadFailed, setLoadFailed] = useState<null | "missing" | "failed">(null);
   // RSS Phase 2: the call panel registers its player's seek here, so the transcript and tracker chips can play
   // from a moment without owning the player. Null when there is no player (door sessions, no recording).
   const seekRef = useRef<((seconds: number) => void) | null>(null);
@@ -179,7 +184,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   }, []);
   const seekTo = useCallback((seconds: number) => seekRef.current?.(seconds), []);
   const load = useCallback(async () => {
-    loadReqIdRef.current = id;
+    const isLatest = beginLoad();
     try {
       const [sRes, rRes, sumRes, wRes] = await Promise.all([
         fetch(`/api/coach/sales-session/${id}`).catch(() => null),
@@ -187,21 +192,30 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         fetch(`/api/coach/sales-session/${id}/summarize`).catch(() => null),
         fetch(`/api/coach/sales-session/${id}/why`).catch(() => null),
       ]);
-      if (loadReqIdRef.current !== id) return; // superseded by a newer session
+      if (!isLatest()) return; // superseded by a newer load
       if (sRes && sRes.ok) {
         const d = await sRes.json();
+        if (!isLatest()) return;
         setSession(d.session);
         setTranscript(d.transcript ?? []);
+        setLoadFailed(null);
+        setError(null);
       } else {
+        setLoadFailed(sRes && sRes.status === 404 ? "missing" : "failed");
         setError("Couldn't load the session.");
       }
       // A failed read of a part is NOT "this call has none" (2026-11-23 sweep): with the review unread the button said
       // "Generate growth review" (a paid run) over a review that existed; with the rep's read unread the composer let
       // them append a second, permanent one. Each part remembers its own failure.
       setPartFailed({ review: !(rRes && rRes.ok), summary: !(sumRes && sumRes.ok), why: !(wRes && wRes.ok) });
-      if (rRes && rRes.ok) setReview((await rRes.json()).review);
+      if (rRes && rRes.ok) {
+        const rj = await rRes.json();
+        if (!isLatest()) return;
+        setReview(rj.review);
+      }
       if (sumRes && sumRes.ok) {
         const sj = await sumRes.json();
+        if (!isLatest()) return;
         setSummary(sj.summary ?? null);
         setPivot((sj.pivot as PivotMoment | null) ?? null);
         setMoments(Array.isArray(sj.moments) ? (sj.moments as SalesMoment[]) : []);
@@ -209,13 +223,14 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
       }
       if (wRes && wRes.ok) {
         const w = await wRes.json();
+        if (!isLatest()) return;
         setRepHypothesis(w.repHypothesis ?? null);
         setSystemWhy(w.systemWhy ?? null);
       }
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [id]);
+  }, [id, beginLoad]);
 
   useEffect(() => {
     void load();
@@ -716,6 +731,31 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
           <div className="flex items-center gap-2 text-xs text-muted py-12 justify-center">
             <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
             Loading…
+          </div>
+        ) : !session && loadFailed ? (
+          // A call that could not be read is not an empty call (review 2026-12-15): no upload box, no "No transcript
+          // yet", no coach tools over a call that may well have a transcript.
+          <div role="alert" className="rounded-lg border border-default bg-base p-4 text-sm space-y-2">
+            <p className="text-primary font-semibold">
+              {loadFailed === "missing" ? "This call isn't available." : "Couldn't load this call."}
+            </p>
+            <p className="text-xs text-muted">
+              {loadFailed === "missing"
+                ? "It may have been removed, or it isn't shared with you."
+                : "Your connection or the server had a problem. Nothing was changed."}
+            </p>
+            {loadFailed === "failed" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  void load();
+                }}
+                className="text-xs font-semibold text-brand underline underline-offset-2"
+              >
+                Try again
+              </button>
+            )}
           </div>
         ) : (
           <>
