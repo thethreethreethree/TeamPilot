@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Eloguard</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<div class="pop">
+  <header class="pop-head">
+    <div class="brand"><span class="logo" id="logo"></span><span class="wordmark">Elo<span>guard</span></span></div>
+    <span class="pill ok">Protection on</span>
+  </header>
+
+  <section class="hero" id="hero">
+    <div class="hero-shield" id="hero-shield"></div>
+    <h1 id="hero-title">Checking this site…</h1>
+    <p class="hero-host" id="hero-host"></p>
+    <p class="hero-detail" id="hero-detail"></p>
+  </section>
+
+  <section class="stats">
+    <div class="stat"><span class="stat-num" id="st-today">0</span><span class="stat-lbl">Blocked today</span></div>
+    <div class="stat"><span class="stat-num" id="st-total">0</span><span class="stat-lbl">Blocked in total</span></div>
+    <div class="stat"><span class="stat-num" id="st-pw">0/0</span><span class="stat-lbl">Passwords protected</span></div>
+  </section>
+
+  <div class="nudge" id="nudge" hidden></div>
+
+  <section class="prot">
+    <div class="prot-head"><h2>Protection</h2><span class="pill ok" id="prot-count"></span></div>
+    <ul class="prot-icons" id="prot-grid"></ul>
+  </section>
+
+  <footer class="pop-foot">
+    <button class="btn btn-secondary" id="report"><span class="ic" id="ic-flag"></span>Report this site</button>
+    <button class="btn btn-primary" id="dash"><span class="ic" id="ic-grid"></span>Open dashboard</button>
+  </footer>
+  <p class="msg good foot-msg" id="report-msg" role="status"></p>
+</div>
+<script src="popup.js"></script>
+</body>
+</html>

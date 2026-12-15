@@ -12,7 +12,7 @@ import { join } from "node:path";
  */
 const MODULES = ["remote-sales", "care", "schedule", "finance", "sales-coach", "admin", "meeting-coach", "bootcamp", "settings"];
 /** Single-page areas: their own layout names the tab. */
-const SINGLE = ["brain", "decisions", "diagnose", "dissect", "feedback", "files", "marketing", "my-growth", "notifications", "operations", "problems", "resolutions", "search", "smoke-test", "team"];
+const SINGLE = ["brain", "decisions", "diagnose", "dissect", "eloguard", "feedback", "files", "marketing", "my-growth", "notifications", "operations", "problems", "resolutions", "search", "smoke-test", "team"];
 const root = join(process.cwd(), "src/app/dashboard");
 
 describe("every module section names its tab", () => {

@@ -21,9 +21,10 @@ export function Footer() {
           <div className={styles.links}>
             <div className={styles.col}>
               <div className={styles.colHead}>Product</div>
-              <Link href="#modules" className={styles.link}>Platform</Link>
-              <Link href="#differentiator" className={styles.link}>How it works</Link>
+              <Link href="/#modules" className={styles.link}>Platform</Link>
+              <Link href="/#differentiator" className={styles.link}>How it works</Link>
               <Link href="/pitch" className={styles.link}>See it work</Link>
+              <Link href="/eloguard" className={styles.link}>Eloguard</Link>
             </div>
             <div className={styles.col}>
               <div className={styles.colHead}>Get started</div>

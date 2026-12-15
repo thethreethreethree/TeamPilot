@@ -328,3 +328,47 @@ Also read: F14.2 (runs only on tracker-flagged calls), F14.3 (monthly quota), F1
 page, INFERRED). Our wording throughout; Gong is research only.
 
 Not opened: the comparison JSON beside it (gong-vs-elostate-comparison.json) — the 2026-11-30 gap scan supersedes it.
+
+## 2026-12-15 — Eloguard module (peer request relayed from the founder)
+
+Sources opened (R1):
+- `/Users/elostate/Desktop/REPOS/ELOGUARD-EXTENSION/manifest.json` · 1,858 bytes · opened 2026-12-15 — name "Eloguard", version
+  "0.1.0", minimum_chrome_version "120", options_page "options.html", host_permissions `<all_urls>`. The folder's other files
+  (background.js, content.js, main-world.js, popup/options/warning pages, fonts, icons) were copied unchanged, not read line by
+  line; a grep found the client's name in six of them, which is why the package stays behind sign-in.
+- `src/app/extension/download-sales/page.tsx` · 8,746 bytes · opened 2026-12-15 — the pattern followed: manifest-sourced version,
+  a STEPS array (unzip, chrome://extensions, Developer mode, Load unpacked, pin) and a download button.
+
+Screenshots, `/Users/elostate/Desktop/REPOS/FRENDZ-GUARD-BUILD-PLAN/screens/` (R3, one line each; "public" = used on /eloguard):
+- banner-gmail.png · 39,460 — red "this message looks like a scam" banner over a Booking.com verification-code message; names a
+  place tied to the client → not public.
+- block-page.png · 103,456 — light "This is a fake website", secure-id.xyz imitating Booking.com (extranet), Back to safety.
+- dark-block-page.png · 94,944 — same in dark, booking.com.secure-id.xyz → public.
+- dark-dashboard-accounts.png · 200,808 — nine account cards including client-specific platforms → not public.
+- dark-dashboard-activity.png · 181,997 — 13 blocked/warned rows; two rows name a client-specific platform → not public.
+- dark-dashboard-extensions.png · 77,531 — "Coupon Helper (test)" high risk; text names the client's business type → not public.
+- dark-dashboard-overview.png · 137,434 — "This computer is protected", 4 / 13 / 5/9 / 1, seven-day bar chart → public (hero).
+- dark-popup-blocked.png · 53,916 — popup "Fake Booking.com (extranet) site", 9 of 9 on → public.
+- dark-warning-page.png · 124,068 — "This may be a fake website", bookinq-partners.com → public.
+- dashboard-about.png · 86,012 — version 0.1.0, extension ID, "Data that leaves this PC: None", accounts list → not public.
+- dashboard-accounts-form.png · 217,395 — Slack password form open; client-specific platforms → not public.
+- dashboard-accounts.png · 200,603 — light Accounts; client-specific platforms → not public.
+- dashboard-activity.png · 173,806 — light Activity, 12 rows; client-specific platform → not public.
+- dashboard-blocked.png · 74,133 — "Block a site" input and block list with booking-guest-verify.com → public.
+- dashboard-extensions.png · 77,440 — light Extensions; names the client's business type → not public.
+- dashboard-overview.png · 157,036 — light Overview, 3 / 12 / 5/9 / 1.
+- dashboard-protection.png · 130,838 — the nine protections with descriptions; one names a client-specific platform → not public
+  (the nine titles were used as card titles).
+- overlay-scareware.png · 60,151 — "This virus warning is fake", Leave this page → public.
+- popup-blocked.png · 53,619 — light version of dark-popup-blocked.
+- popup-genuine.png · 54,240 — "Real Booking.com (extranet) login", account.booking.com → public.
+- popup-neutral.png · 48,163 — "Not a work site", www.example-bakery.com.
+- warning-page-continue.png · 105,908 — warning page with the "Why is this safe?" box focused.
+- warning-page.png · 105,397 — light warning page, bookinq-partners.com.
+- `ELOGUARD-EXTENSION/icons/icon-128.png` — black shield, yellow rim and check, transparent, no text → public logo.
+
+[OBSERVED] Every public claim on /eloguard is one of the peer's verified facts or text visible in a public screenshot.
+
+Not opened: `ELOGUARD-INSTALL-GUIDE.pdf` (on-disk PDF rule; the install steps follow the standard Load unpacked flow and the
+popup's "Open dashboard" button seen in the screenshots), `docs/06-UI-SPEC.md` in the plan folder, the logo SVG in icons.ts (the
+PNG icon was used), and the `keys/` folder (never opened, never copied).

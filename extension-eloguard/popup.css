@@ -1,0 +1,50 @@
+body { width: 372px; background: var(--card) }
+.pop { display: grid }
+.pop-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 10px }
+.brand { display: flex; align-items: center; gap: 8px }
+.brand .logo { width: 26px; height: 26px }
+
+.hero { margin: 0 12px; padding: 16px 16px 14px; border-radius: 14px; text-align: center;
+  background: linear-gradient(180deg, var(--ok-bg), var(--ok-fade)); border: 1px solid var(--ok-line) }
+.hero.warn { background: linear-gradient(180deg, var(--warn-bg), var(--warn-fade)); border-color: var(--warn-line) }
+.hero.bad { background: linear-gradient(180deg, var(--bad-bg), var(--bad-fade)); border-color: var(--bad-line) }
+.hero.neutral { background: linear-gradient(180deg, var(--hover), var(--info-fade)); border-color: var(--info-line) }
+.hero-shield { width: 52px; height: 52px; margin: 0 auto 8px; filter: drop-shadow(0 6px 12px rgba(16, 146, 84, .25)) }
+.hero.warn .hero-shield { filter: drop-shadow(0 6px 12px rgba(194, 65, 12, .25)) }
+.hero.bad .hero-shield { filter: drop-shadow(0 6px 12px rgba(201, 36, 27, .25)) }
+.hero.neutral .hero-shield { filter: drop-shadow(0 6px 12px rgba(9, 9, 11, .18)) }
+.hero h1 { font-size: 17px; font-weight: 800 }
+.hero-host { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere }
+.hero-detail { margin-top: 4px; font-size: 12.5px; line-height: 1.45; color: var(--muted) }
+
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); margin: 10px 12px 0; border: 1px solid var(--line); border-radius: 12px }
+.stat { display: grid; justify-items: center; align-content: center; padding: 8px 4px }
+.stat + .stat { border-left: 1px solid var(--line) }
+.stat-num { font: 800 19px var(--display); letter-spacing: -.02em }
+.stat-lbl { font-size: 11px; line-height: 1.3; color: var(--muted); text-align: center }
+
+.nudge { display: flex; gap: 10px; align-items: center; margin: 10px 12px 0; padding: 8px 10px; border-radius: 12px;
+  background: var(--warn-bg); border: 1px solid var(--warn-line); font-size: 12.5px; color: var(--note-ink) }
+.nudge .ico { width: 30px; height: 30px; border-radius: 9px; background: var(--card); color: var(--warn) }
+.nudge .ico svg { width: 17px; height: 17px }
+.nudge b { display: block; color: var(--ink) }
+.nudge button { margin-left: auto; flex: none }
+
+.prot { margin: 10px 12px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px }
+.prot-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px }
+.prot-head h2 { font: 700 13.5px var(--font); letter-spacing: 0 }
+/* all 9 protections at a glance; names on hover and for screen readers */
+.prot-icons { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px }
+.prot-icons li { position: relative; display: grid; place-items: center; height: 30px; border-radius: 8px; background: var(--hover); color: var(--ink-2) }
+.prot-icons li svg { width: 16px; height: 16px }
+.prot-icons li::after { content: ""; position: absolute; right: 2px; bottom: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--card) }
+
+.pop-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 12px 4px }
+.pop-foot .btn { min-height: 44px; padding: 0 10px; font-size: 13px }
+.ic { width: 17px; height: 17px; display: inline-block }
+.foot-msg { padding: 0 14px 10px; text-align: center; font-size: 12px }
+/* "Checking this site…": shown until the confirmed-phishing list is in (first ~2 s after Chrome starts). */
+.hero.checking .hero-shield { width: 40px; height: 40px; margin: 12px auto 20px; border-radius: 50%; filter: none;
+  border: 4px solid var(--info-line); border-top-color: var(--brand); animation: eg-spin .8s linear infinite }
+@keyframes eg-spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { .hero.checking .hero-shield { animation: none } }

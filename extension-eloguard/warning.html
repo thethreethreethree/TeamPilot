@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blocked · Eloguard</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="warning.css">
+</head>
+<body>
+<header class="w-top"><span class="logo" id="logo"></span><span class="wordmark">Elo<span>guard</span></span></header>
+<main class="w-wrap">
+  <article class="card w-card">
+    <div class="w-shield" id="shield"></div>
+    <span class="pill bad" id="kind">Blocked</span>
+    <h1 id="title">This is not the site it pretends to be.</h1>
+    <p class="w-site"><span class="w-site-ic" id="ic-globe"></span><b id="domain"></b></p>
+    <p class="w-reason" id="reason"></p>
+
+    <div class="w-do">
+      <h2>What to do</h2>
+      <ul>
+        <li>Open the real site from your bookmarks or by typing its address.</li>
+        <li>If a message sent you here, do not reply to it. Show it to the manager.</li>
+        <li>Never enter a password, code or card details on this page.</li>
+      </ul>
+    </div>
+
+    <button class="btn btn-primary btn-lg btn-block" id="leave"><span class="ic" id="ic-back"></span>Back to safety</button>
+
+    <div id="override" class="w-override">
+      <button class="linkbtn" id="show">I checked with the manager. Continue anyway.</button>
+      <div id="why" hidden class="w-why">
+        <div class="field">
+          <label for="note">Why is this safe?</label>
+          <textarea class="input" id="note"></textarea>
+          <small class="muted" id="hint">Your manager will see this.</small>
+        </div>
+        <button class="btn btn-secondary" id="go">Continue to the site</button>
+      </div>
+    </div>
+  </article>
+  <p class="w-foot">Think this block is a mistake? <button class="linkbtn" id="mistake">Report it to the manager</button> <span class="msg good" id="mistake-msg" role="status"></span></p>
+</main>
+<script src="warning.js"></script>
+</body>
+</html>

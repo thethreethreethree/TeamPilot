@@ -94,6 +94,8 @@ const nextConfig: NextConfig = {
     "/api/coach/remote/shared/*": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
     "/api/coach/remote/library": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
     "/api/coach/remote/course-assignments/listen": ["./node_modules/@ffmpeg-installer/linux-x64/ffmpeg"],
+    // The Eloguard extension, zipped on request behind sign-in (it names its client, so it is never a public file).
+    "/api/eloguard/download": ["./extension-eloguard/**/*"],
   },
   images: {
     // No remote sources — every image in the product is currently local.

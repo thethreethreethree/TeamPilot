@@ -6,7 +6,7 @@ describe("sitemap", () => {
   const paths = sitemap().map((e) => new URL(e.url).pathname);
 
   it("lists every public page the home page links to", () => {
-    for (const p of ["/", "/login", "/pitch", "/help", "/security", "/status", "/privacy", "/terms"]) {
+    for (const p of ["/", "/login", "/pitch", "/eloguard", "/help", "/security", "/status", "/privacy", "/terms"]) {
       expect(paths).toContain(p);
     }
   });

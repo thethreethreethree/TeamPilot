@@ -322,6 +322,18 @@ const productionNav: Array<{
         "Capability built deliberately compounds; capability left to osmosis evaporates with turnover.",
     },
   },
+  {
+    label: "Eloguard",
+    href: "/dashboard/eloguard",
+    icon: ShieldCheck,
+    hint: {
+      whatItIs:
+        "Eloguard, the anti-phishing Chrome extension: it blocks fake and known phishing sites, stops work passwords being typed anywhere but the real login page, blocks unapproved sign-in apps, warns on scam messages, and cancels dangerous downloads. It runs entirely on each computer.",
+      why: "One stolen work password can hand over an inbox or a whole work account. Eloguard stops the attack at the browser, before the password or the code is typed.",
+      how: "Open Eloguard, download the package, and follow the five install steps on each computer your team works from. Then add each work account's password once in its dashboard.",
+      principle: "Protection that runs on the computer itself has nothing to leak.",
+    },
+  },
 ];
 
 const testingNav: Array<{

@@ -1,0 +1,40 @@
+# Eloguard module (2026-12-15)
+
+Eloguard is the anti-phishing Chrome extension (Manifest V3, v0.1.0, extension ID `pmkppiinkpicmkogmoconkhoilcgmmgb`),
+built and tested in its own repository and copied here unchanged into `extension-eloguard/` (without `.DS_Store`).
+The signing key folder of that repository is never copied.
+
+## Where it lives
+
+| Surface | Route | Who sees it |
+|---|---|---|
+| Public page | `/eloguard` | Anyone. Listed in the sitemap and the landing footer. No download. |
+| Module page | `/dashboard/eloguard` | Any signed-in user (sidebar entry "Eloguard"). Shows the install steps. |
+| Download | `GET /api/eloguard/download` | Signed in **and** the company is allowed (below). The route zips `extension-eloguard/` on request. |
+| Access check | `HEAD /api/eloguard/download` | Same check, no file. The module page uses it to say up front whether the download is available. |
+
+## Why the download is not public
+
+This build is made for one client: its files name that client and its accounts. So:
+
+- it is never a file under `public/`: it is zipped behind sign-in;
+- the public page and its pictures never name the client (`src/app/eloguard/__tests__/page.test.ts` enforces this);
+- other signed-in companies cannot download it.
+
+A public, generic build would need a separate build from the Eloguard repository. That is a founder decision.
+
+## Setup step (blocking, outside the repo — CLAUDE.md §1.5.3)
+
+Who may download is set by **`ELOGUARD_COMPANY_IDS`** in the Vercel production environment: a comma-separated list
+of company ids. ELOSTATE's own company is always allowed.
+
+- **Unset (today):** only ELOSTATE staff can download. They can install it on the client's computers themselves.
+- **To let the client's own staff download:** add the client's company id to `ELOGUARD_COMPANY_IDS` and redeploy.
+
+To check it: sign in as a user of the listed company and open `/dashboard/eloguard`. The **Download Eloguard**
+button shows; a company that isn't listed sees "Eloguard is set up for each company…" instead.
+
+## Updating the extension
+
+Copy the new build into `extension-eloguard/` (again without `.DS_Store` and without the key folder), then run
+`npx vitest run src/app/api/eloguard`. The page version comes from `extension-eloguard/manifest.json`.

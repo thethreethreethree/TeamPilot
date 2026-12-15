@@ -1,0 +1,121 @@
+/*
+ * Eloguard design system: popup, dashboard and block page.
+ * Elostate look (elostate.com, measured 2026-12-15): "ember" yellow accent with
+ * black text, "ink" zinc neutrals, Inter body, Sora headings, white cards with
+ * 12 px radius, a black sidebar. Status colours are NOT Elostate's (it maps
+ * every status to yellow): staff must tell safe from dangerous at a glance, so
+ * green / orange / red stay reserved for status, and yellow means "Eloguard".
+ * Fonts are bundled (fonts/, SIL OFL): nothing is loaded from the internet.
+ */
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 400 800; font-display: swap; src: url("fonts/inter-latin.woff2") format("woff2") }
+@font-face { font-family: "Sora"; font-style: normal; font-weight: 600 800; font-display: swap; src: url("fonts/sora-latin.woff2") format("woff2") }
+:root {
+  /* Elostate ember (yellow) */
+  --brand: #facc15;          /* ember-400: buttons, active marks */
+  --brand-hover: #eab308;    /* ember-500 */
+  --on-brand: #09090b;       /* text on yellow */
+  --brand-text: #a16207;     /* ember-700: yellow-family text that is readable on white */
+  --brand-50: #fefce8;
+  --ring: rgba(202, 138, 4, .55);
+  /* Elostate ink (zinc) */
+  --side: #09090b; --side-2: #18181b; --side-ink: #a1a1aa; --side-line: #27272a;
+  --bg: #fafafa;
+  --card: #ffffff;
+  --line: #e4e4e7;
+  --line-2: #d4d4d8;
+  --ink: #18181b;
+  --ink-2: #3f3f46;
+  --muted: #71717a;
+  --surface-2: #f4f4f5;
+  --hover: #f4f4f5;
+  /* status: kept distinct from the brand yellow */
+  --ok: #15803d; --ok-bg: #f0fdf4; --ok-line: #bbf7d0; --ok-fade: #f7fef9;
+  --warn: #c2410c; --warn-bg: #fff7ed; --warn-line: #fed7aa; --warn-fade: #fffbf7;
+  --bad: #dc2626; --bad-bg: #fef2f2; --bad-line: #fecaca; --bad-fade: #fffafa;
+  --info-line: #e4e4e7; --info-fade: #fafafa;
+  --note-ink: #9a3412;
+  --bar-empty: #f4f4f5;
+  --page-bad: #fafafa; --page-bad-glow: #fee2e2;
+  --radius: 12px;
+  --shadow: 0 1px 2px rgba(9, 9, 11, .04), 0 4px 16px rgba(9, 9, 11, .05);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --display: "Sora", "Inter", system-ui, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --brand-text: #facc15; --brand-50: #2a2408; --ring: rgba(250, 204, 21, .5);
+    --side: #09090b; --side-2: #1c1c1f; --side-line: #232326;
+    --bg: #0f0f10; --card: #18181b; --line: #27272a; --line-2: #3f3f46;
+    --ink: #fafafa; --ink-2: #d4d4d8; --muted: #a1a1aa;
+    --surface-2: #131315; --hover: #232326;
+    --ok: #4ade80; --ok-bg: #0f2418; --ok-line: #14532d; --ok-fade: #18181b;
+    --warn: #fb923c; --warn-bg: #2a1708; --warn-line: #7c2d12; --warn-fade: #18181b;
+    --bad: #f87171; --bad-bg: #2a1010; --bad-line: #7f1d1d; --bad-fade: #18181b;
+    --info-line: #27272a; --info-fade: #18181b;
+    --note-ink: #fdba74; --bar-empty: #232326;
+    --page-bad: #0f0f10; --page-bad-glow: #3a1010;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 6px 20px rgba(0, 0, 0, .4);
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; min-width: 0 }
+html, body { margin: 0 }
+body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased }
+h1, h2, h3, h4 { margin: 0; line-height: 1.2; letter-spacing: -.01em }
+h1, h2 { font-family: var(--display); letter-spacing: -.02em }
+p { margin: 0 }
+a { color: var(--brand-text); text-decoration: none }
+a:hover { text-decoration: underline }
+svg { display: block; width: 100%; height: 100% }
+:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; border-radius: 8px }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
+
+/* buttons */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px;
+  border-radius: 8px; border: 1px solid transparent; font: 600 14px var(--font); cursor: pointer; white-space: nowrap;
+  transition: background .15s, border-color .15s, box-shadow .15s }
+.btn svg { width: 18px; height: 18px }
+.btn-primary { background: var(--brand); color: var(--on-brand); box-shadow: 0 1px 2px rgba(161, 98, 7, .25), 0 4px 14px rgba(250, 204, 21, .25) }
+.btn-primary:hover { background: var(--brand-hover) }
+.btn-secondary { background: var(--card); color: var(--ink); border-color: var(--line) }
+.btn-secondary:hover { border-color: var(--line-2); background: var(--surface-2) }
+.btn-danger { background: var(--card); color: var(--bad); border-color: var(--bad-line) }
+.btn-danger:hover { background: var(--bad-bg) }
+.btn-ghost { background: transparent; color: var(--muted); padding: 0 10px; min-height: 44px }
+.btn-ghost:hover { color: var(--ink); background: var(--hover) }
+.btn-lg { min-height: 48px; padding: 0 26px; font-size: 15px; border-radius: 10px }
+.btn-block { width: 100% }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; cursor: pointer }
+.linkbtn:hover { color: var(--ink) }
+
+/* inputs */
+.field { display: grid; gap: 6px }
+.field label { font-weight: 600; font-size: 13px; color: var(--ink-2) }
+.input { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--card); color: var(--ink); font: 16px var(--font) }
+.input:focus { outline: none; border-color: var(--brand-hover); box-shadow: 0 0 0 3px rgba(250, 204, 21, .3) }
+textarea.input { min-height: 80px; resize: vertical }
+
+/* cards and pills */
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow) }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap }
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor }
+.pill.ok { background: var(--ok-bg); color: var(--ok) }
+.pill.warn { background: var(--warn-bg); color: var(--warn) }
+.pill.bad { background: var(--bad-bg); color: var(--bad) }
+.pill.info { background: var(--brand-50); color: var(--brand-text) }
+.pill.neutral { background: var(--hover); color: var(--muted) }
+.ico { display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--hover); color: var(--ink-2); flex: none }
+.ico svg { width: 20px; height: 20px }
+.ico.ok { background: var(--ok-bg); color: var(--ok) }
+.ico.warn { background: var(--warn-bg); color: var(--warn) }
+.ico.bad { background: var(--bad-bg); color: var(--bad) }
+
+.logo { width: 30px; height: 30px; flex: none }
+.wordmark { font: 800 15px var(--display); letter-spacing: .12em; text-transform: uppercase }
+.wordmark span { color: var(--brand-text) }
+.msg { font-size: 13px; font-weight: 600; min-height: 1.3em }
+.msg.err { color: var(--bad) }
+.msg.good { color: var(--ok) }
+.muted { color: var(--muted) }

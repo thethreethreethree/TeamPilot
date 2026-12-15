@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Eloguard</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="side-brand"><span class="logo" id="logo"></span><span class="wordmark">Elo<span>guard</span></span></div>
+    <nav class="nav" id="nav" aria-label="Sections"></nav>
+    <div class="side-foot">
+      <span class="dot"></span>
+      <div><b>Protection on</b><small id="side-mode"></small></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="page-title">Overview</h1>
+        <p class="muted" id="page-sub"></p>
+      </div>
+      <span class="pill ok">All protections on</span>
+    </header>
+
+    <!-- OVERVIEW -->
+    <section class="view" data-view="overview">
+      <div class="status card">
+        <div class="status-shield" id="ov-shield"></div>
+        <div class="status-text">
+          <h2>This computer is protected</h2>
+          <p class="muted" id="ov-status-sub"></p>
+        </div>
+        <div class="status-actions">
+          <a class="btn btn-secondary" href="#accounts">Manage accounts</a>
+        </div>
+      </div>
+      <div class="kpis" id="ov-kpis"></div>
+      <div class="two">
+        <div class="card pad chart-card">
+          <div class="card-head"><h3>Blocks in the last 7 days</h3></div>
+          <div class="chart" id="ov-chart"></div>
+        </div>
+        <div class="card pad">
+          <div class="card-head"><h3>Recent activity</h3><a href="#activity">View all</a></div>
+          <ul class="feed" id="ov-feed"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACCOUNTS -->
+    <section class="view" data-view="accounts" hidden>
+      <p class="lead">Fake copies of every site below are blocked automatically. Add each account's password once and Eloguard stops it from being typed anywhere except the real login page. Only a scrambled fingerprint is kept, never the password, and it never leaves this computer.</p>
+      <div class="acc-grid" id="acc-grid"></div>
+    </section>
+
+    <!-- PROTECTION -->
+    <section class="view" data-view="protection" hidden>
+      <p class="lead">Every protection is always on and cannot be switched off at the desk. For the dangerous ones, staff see a block page and cannot continue.</p>
+      <div class="prot-grid" id="prot-grid"></div>
+    </section>
+
+    <!-- ACTIVITY -->
+    <section class="view" data-view="activity" hidden>
+      <div class="card">
+        <div class="card-head pad-x"><h3>Blocked and warned</h3><span class="muted" id="act-count"></span></div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>What happened</th><th>Site</th><th>When</th><th>Result</th></tr></thead><tbody id="act-rows"></tbody></table></div>
+      </div>
+      <div class="card" style="margin-top:18px">
+        <div class="card-head pad-x"><h3>Reported by staff</h3><span class="muted">Sites staff reported from the toolbar, and blocks they think were a mistake</span></div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Site</th><th>Report</th><th>When</th><th></th></tr></thead><tbody id="rep-rows"></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- BLOCKED SITES -->
+    <section class="view" data-view="blocked" hidden>
+      <div class="card pad">
+        <h3>Block a site</h3>
+        <p class="muted" style="margin:4px 0 14px">Paste a link, website or sender address you know is phishing. It is blocked straight away, with every subdomain, wherever it appears: typed, clicked, in a message or as a download. Genuine platform sites cannot be blocked.</p>
+        <form id="blockform" class="row-form">
+          <label for="blockentry" class="sr">Site, link or sender address</label>
+          <input class="input" id="blockentry" type="text" autocomplete="off" placeholder="e.g. booking-verify-guest.com or a link from the email">
+          <button class="btn btn-primary" type="submit">Block site</button>
+        </form>
+        <p id="blockmsg" class="msg" role="status"></p>
+      </div>
+      <div class="card" style="margin-top:18px">
+        <div class="card-head pad-x"><h3>Block list</h3><span class="muted" id="bl-count"></span></div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Site</th><th>Added by</th><th></th></tr></thead><tbody id="bl-rows"></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- EXTENSIONS -->
+    <section class="view" data-view="extensions" hidden>
+      <p class="lead">Other extensions run inside the same browser and can read every page, including logged-in Booking.com and Gmail. Reception PCs should run only what the hostel needs. Anything you don't recognise: remove it.</p>
+      <div class="card">
+        <div class="card-head pad-x"><h3>Installed extensions</h3><span class="muted" id="ext-count"></span></div>
+        <ul class="ext-list" id="ext-list"></ul>
+      </div>
+    </section>
+
+    <!-- ABOUT -->
+    <section class="view" data-view="about" hidden>
+      <div class="card pad about">
+        <div class="about-brand"><span class="logo big" id="logo2"></span><div><h2>Eloguard</h2><p class="muted" id="ab-version"></p></div></div>
+        <dl class="kv" id="ab-kv"></dl>
+      </div>
+      <div class="card pad" style="margin-top:18px">
+        <h3>Login addresses still to confirm</h3>
+        <ul class="gaps" id="ab-gaps"></ul>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="options.js"></script>
+</body>
+</html>

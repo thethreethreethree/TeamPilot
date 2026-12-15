@@ -28,6 +28,8 @@ const eslintConfig = [
       "docs/**",
       // The iOS app (Expo / React Native, migrated 2026-12-06) has its own lint, typecheck and tests (mobile/ios-app).
       "mobile/**",
+      // The Eloguard extension: built output of its own repo, with its own tests (copied in 2026-12-15).
+      "extension-eloguard/**",
     ],
   },
   ...coreWebVitals,

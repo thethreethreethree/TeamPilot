@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "properties": {
+    "consoleUrl": { "title": "Console (Supabase) URL", "description": "Leave unset for local-only mode.", "type": "string" },
+    "consoleAnonKey": { "title": "Console public (anon) key", "type": "string" },
+    "deviceToken": { "title": "This device's enrolment token", "description": "Shown once in the console when the device is enrolled.", "type": "string" },
+    "deviceLabel": { "title": "Device label", "type": "string" },
+    "blockedDomains": { "title": "Confirmed phishing sites", "description": "Comma-separated domains, URLs or sender addresses to block on this PC, with all their subdomains. Genuine platform domains are refused.", "type": "string" },
+    "approvedOAuthClients": { "title": "Approved sign-in apps", "description": "Comma-separated provider:clientId pairs, e.g. google:123.apps.googleusercontent.com. Every other app is blocked.", "type": "string" },
+    "notificationHosts": { "title": "Sites allowed to show notifications", "description": "Comma-separated domains, e.g. a booking tool not in the built-in list. The built-in platforms are always allowed.", "type": "string" }
+  }
+}
