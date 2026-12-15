@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Search, Users } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 type Customer = {
   id: string;
@@ -23,36 +24,44 @@ export default function CareCustomersPage() {
   // left customers null → "No customers yet." — telling an agent whose session expired that the team has no
   // customers. Extracted to a retryable load(). (The error-dressed-as-no-data class, fixed 4th time here.)
   const [loadError, setLoadError] = useState(false);
+  // The server's answer stops at `limit` customers; `capped` says it did (audit 2026-12-15).
+  const [capped, setCapped] = useState<{ limit: number } | null>(null);
+  // The search the shown list answers, so the empty message says "no match" rather than "no customers yet".
+  const [shownFor, setShownFor] = useState("");
+  const beginLoad = useLatestOnly();
 
-  const load = useCallback(async () => {
+  // Search runs on the server over every customer (audit 2026-12-15): it used to filter only the 500 the page was
+  // sent, so an older customer could not be found.
+  const load = useCallback(async (term: string) => {
+    const isLatest = beginLoad();
     setLoadError(false);
     setLoading(true);
     try {
-      const res = await fetch("/api/care/agent/customers");
+      const q = term.trim();
+      const res = await fetch(`/api/care/agent/customers${q ? `?q=${encodeURIComponent(q)}` : ""}`);
+      if (!isLatest()) return;
       if (res.ok) {
         const data = await res.json();
+        if (!isLatest()) return;
         setCustomers(data.customers ?? []);
+        setCapped(data.capped ? { limit: Number(data.limit) || (data.customers ?? []).length } : null);
+        setShownFor(q);
       } else {
         setLoadError(true);
       }
     } catch {
-      setLoadError(true);
+      if (isLatest()) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, []);
+  }, [beginLoad]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    const t = setTimeout(() => void load(search), search.trim() ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [load, search]);
 
-  const filtered =
-    customers?.filter(
-      (c) =>
-        !search.trim() ||
-        (c.name ?? "").toLowerCase().includes(search.toLowerCase()) ||
-        (c.email ?? "").toLowerCase().includes(search.toLowerCase())
-    ) ?? [];
+  const filtered = customers ?? [];
 
   return (
     <>
@@ -60,9 +69,9 @@ export default function CareCustomersPage() {
         as="block"
         category="C.A.R.E · Customers"
         title="Customer index"
-        whatItIs="Every visitor who's ever messaged the team via C.A.R.E (widget or email) shows up here as a customer card — name, email, total conversation count, lifetime profile. Searchable by name or email. The card links into a specific conversation history view."
+        whatItIs="Every visitor who's ever messaged the team via C.A.R.E (widget or email) shows up here as a customer card — name, email, total conversation count, lifetime profile. Searchable by name or email, most recently seen first."
         why="Conversation history alone isn't enough — the team needs a customer-centric view that answers 'who is this person across all our conversations' without searching the inbox conversation by conversation. The customer index is that view: per §A11 patterns, never per-person verdicts."
-        how="Browse to scan recent visitors. Search when you know the email or name. Click a card to see the lifetime conversation history for that customer."
+        how="Browse to scan recent visitors. Search when you know the email or name — search covers every customer, not only the ones listed."
         principle="Customer view is institutional memory of the relationship. The team that knows who they're talking to delivers better support."
       >
       <header className="px-4 md:px-8 py-4 border-b border-default bg-base/60 flex items-center justify-between flex-wrap gap-2">
@@ -91,14 +100,14 @@ export default function CareCustomersPage() {
       </LearningHint>
 
       <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6">
-        {loading && (
+        {loading && customers === null && !loadError && (
           <div className="flex items-center gap-2 text-xs text-muted py-12 justify-center">
             <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
             Loading…
           </div>
         )}
-        {!loading && loadError && (
-          <div className="text-center py-16">
+        {loadError && (
+          <div role="alert" className="text-center py-16">
             <Users className="w-8 h-8 text-muted mx-auto mb-2" aria-hidden />
             <p className="text-sm text-primary mb-1">Couldn&apos;t load customers.</p>
             <p className="text-xs text-muted max-w-md mx-auto mb-3">
@@ -107,14 +116,21 @@ export default function CareCustomersPage() {
             </p>
             <button
               type="button"
-              onClick={() => void load()}
+              onClick={() => void load(search)}
               className="text-xs text-secondary underline hover:text-primary"
             >
               Try again
             </button>
           </div>
         )}
-        {!loading && !loadError && filtered.length === 0 && (
+        {customers !== null && !loadError && filtered.length === 0 && shownFor && (
+          <div className="text-center py-16">
+            <Users className="w-8 h-8 text-muted mx-auto mb-2" aria-hidden />
+            <p className="text-sm text-primary mb-1">No customer matches &ldquo;{shownFor}&rdquo;.</p>
+            <p className="text-xs text-muted max-w-md mx-auto">Search looks at names and emails.</p>
+          </div>
+        )}
+        {customers !== null && !loadError && filtered.length === 0 && !shownFor && (
           <div className="text-center py-16">
             <Users className="w-8 h-8 text-muted mx-auto mb-2" aria-hidden />
             <p className="text-sm text-primary mb-1">No customers yet.</p>
@@ -124,7 +140,12 @@ export default function CareCustomersPage() {
             </p>
           </div>
         )}
-        {!loading && filtered.length > 0 && (
+        {customers !== null && !loadError && filtered.length > 0 && capped && (
+          <p className="text-[11px] text-muted mb-3">
+            Showing the {capped.limit.toLocaleString()} most recently seen{shownFor ? " matches" : " customers"}. Search by name or email to find others.
+          </p>
+        )}
+        {customers !== null && !loadError && filtered.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {filtered.map((c) => (
               <CustomerCard key={c.id} customer={c} />

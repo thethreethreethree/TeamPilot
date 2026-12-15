@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
+import { sanitizeOrIlikeTerm } from "@/lib/data/searchTerm";
 
-export async function GET() {
+/** The most customers one answer carries (most recently seen first). */
+const CUSTOMER_LIMIT = 500;
+
+export async function GET(req: Request) {
   const auth = await requireCareAgent();
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -18,14 +22,20 @@ export async function GET() {
   // even though RLS on support_customers (migration 0034) also
   // enforces it. Route-level filter survives future RLS changes
   // and makes the auth boundary auditable at the route surface.
-  const { data, error } = await auth.sb
+  // Search runs here, over every customer (audit 2026-12-15): the page used to filter only the 500 it was sent, so
+  // an older customer could not be found, and it never said the list stopped at 500.
+  const q = sanitizeOrIlikeTerm((new URL(req.url).searchParams.get("q") ?? "").slice(0, 80));
+  let query = auth.sb
     .from("support_customers")
     .select(
       "id, name, email, phone, lifetime_value, signup_date, last_seen_at, support_conversations(count)"
     )
-    .eq("company_id", auth.companyId)
+    .eq("company_id", auth.companyId);
+  if (q) query = query.or(`name.ilike.%${q}%,email.ilike.%${q}%`);
+  const { data, error } = await query
     .order("last_seen_at", { ascending: false, nullsFirst: false })
-    .limit(500);
+    .order("id", { ascending: true })
+    .limit(CUSTOMER_LIMIT);
 
   // A DB read error must NOT return 200 + [] — that renders as "No customers yet" and tells the agent
   // the team has no customers (the error-dressed-as-no-data class). Surface it as a 500 so the client's
@@ -55,5 +65,5 @@ export async function GET() {
     };
   });
 
-  return NextResponse.json({ customers });
+  return NextResponse.json({ customers, capped: customers.length === CUSTOMER_LIMIT, limit: CUSTOMER_LIMIT });
 }
