@@ -100,19 +100,20 @@ export default function HelpPage() {
           as="block"
           category="Help · Feedback"
           title="In-product Feedback"
-          whatItIs="The Feedback button on every page — the fast path for bugs, ideas, and anything that reads as wrong."
+          whatItIs="Send feedback, in the app's sidebar — the fast path for bugs, ideas, and anything that reads as wrong."
           why="Feedback that lands in a real, tracked chain (not a void) is what turns pilot users into co-builders. Every report becomes an asset on the record, not a lost email."
-          how="Use it for anything tactical; it auto-attaches a screenshot for bugs. Save email for account, billing, or sensitive concerns."
+          how="Use it for anything tactical; add a screenshot for bugs. Save email for account, billing, or sensitive concerns."
           principle="Feedback is data, not noise — so it goes on the record, not in an inbox."
         >
         <Section icon={MessageSquarePlus} title="In-product Feedback (fast)">
           <p>
-            Every page has a Feedback button — bottom-right on most
-            pages, top-right or in the chip row on chat detail pages.
-            Use this for:
+            Inside the app, open <strong>Send feedback</strong> in the
+            sidebar (under Testing); on a chat&apos;s own page it sits in
+            the row of buttons at the top. Your page and screen details
+            are attached for you. Use it for:
           </p>
           <ul className="list-disc pl-5 space-y-1 mt-2">
-            <li>Bug reports (screenshots auto-attached)</li>
+            <li>Bug reports (capture or paste a screenshot)</li>
             <li>Feature ideas</li>
             <li>Things that read as wrong / unclear</li>
             <li>Anything you want on the event chain</li>
