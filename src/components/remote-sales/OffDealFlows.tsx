@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Engage E39 (workflow continuity for E37): in the deal panel, right under the contacts, the people taken off this
@@ -39,7 +40,7 @@ export function OffDealFlows({ dealId }: { dealId: string }) {
       if (!r.ok) throw new Error(j.error ?? "Couldn't take them out of the flow.");
       await load();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't take them out of the flow.");
+      setErr(errorText(e, "Couldn't take them out of the flow."));
     } finally {
       setBusy(null);
     }

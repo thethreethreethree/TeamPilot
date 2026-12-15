@@ -6,6 +6,7 @@ import Modal from "@/components/ui/Modal";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { fetchTeam, type TeamMember } from "@/lib/data/team";
 import { addParticipantsToTopic } from "@/lib/data/chats";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * AddParticipantsDialog — semantically distinct from the team-
@@ -106,7 +107,7 @@ export function AddParticipantsDialog({
       setDone(added);
       onAdded?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't add members.");
+      setError(errorText(err, "Couldn't add members."));
     } finally {
       setSubmitting(false);
     }

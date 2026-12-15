@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { UserPlus, X } from "lucide-react";
 import { AddContact } from "./DealAccountContacts";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Who was on this call (revenue Phase 1, 0370; Gong F29.1 by hand — there is no CRM to match attendees against, plan
@@ -47,7 +48,7 @@ export function CallContacts({ sessionId }: { sessionId: string }) {
       setAdding(false);
       await load();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save who was on this call.");
+      setErr(errorText(e, "Couldn't save who was on this call."));
     } finally {
       setBusy(false);
     }

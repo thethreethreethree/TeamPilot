@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Send, Users, X } from "lucide-react";
 import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Share this call with a colleague, with a note (RSS Phase 15b; Gong F9.10). Anyone who can open the call: pick a
@@ -66,7 +67,7 @@ export function ShareWithColleague({ sessionId, repId }: { sessionId: string; re
       setNote("");
       await load();
     } catch (e) {
-      setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't share the call." });
+      setMsg({ ok: false, text: errorText(e, "Couldn't share the call.") });
     } finally {
       setBusy(false);
     }
@@ -80,7 +81,7 @@ export function ShareWithColleague({ sessionId, repId }: { sessionId: string; re
       if (!r.ok) throw new Error(j.error ?? "Couldn't take the share back.");
       await load();
     } catch (e) {
-      setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't take the share back." });
+      setMsg({ ok: false, text: errorText(e, "Couldn't take the share back.") });
     } finally {
       setBusy(false);
     }

@@ -27,6 +27,7 @@ import { useEffect, useState } from "react";
 import { InstallTeamChatBanner } from "@/components/pwa/InstallTeamChatBanner";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { formatInTimeZone } from "@/lib/datetime/format";
+import { errorText } from "@/lib/http/errorText";
 
 interface DailyQuestions {
   todaysQuestions: string[];
@@ -180,7 +181,7 @@ export default function CommandDashboard() {
         }
       }
     } catch (err) {
-      setBriefingError(err instanceof Error ? err.message : "Unable to generate.");
+      setBriefingError(errorText(err, "Unable to generate."));
     } finally {
       setLoadingBriefing(false);
     }

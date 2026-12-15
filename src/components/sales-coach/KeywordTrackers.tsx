@@ -5,6 +5,7 @@ import { TrackerAdoption } from "./TrackerAdoption";
 import { TrackerReview } from "./TrackerReview";
 import { AdoptionBoard } from "./AdoptionBoard";
 import { similarTrackers } from "@/lib/coach/remote/trackerSimilarity";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Keyword trackers — the manager screen (RSS Phase 3 step 3, Gong F11.1). In Settings → Coaching.
@@ -120,7 +121,7 @@ export function KeywordTrackers() {
       setPreview(j.preview);
     } catch (e) {
       setPreview(null);
-      setMsg(e instanceof Error ? e.message : "Couldn't preview the tracker.");
+      setMsg(errorText(e, "Couldn't preview the tracker."));
     } finally {
       setPreviewing(false);
     }

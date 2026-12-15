@@ -5,6 +5,7 @@ import { Loader2, Paperclip, X } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { createClient } from "@/lib/supabase/client";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Asset System v1 — drag/drop + click-to-pick zone.
@@ -236,7 +237,7 @@ export function FileDropzone({
           setProgress(0);
         }, 250);
       } catch (e) {
-        const msg = e instanceof Error ? e.message : "Network error.";
+        const msg = errorText(e, "Network error.");
         setError(msg);
         onUploadComplete?.({ ok: false, error: msg });
         setUploading(false);

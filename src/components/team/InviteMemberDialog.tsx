@@ -13,6 +13,7 @@ import { Field, Input, Select } from "@/components/ui/Field";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { inviteRoleGroups, type AssignableOrgRole } from "@/lib/roles";
 import { siteUrl } from "@/lib/siteUrl";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * InviteMemberDialog — shared invite modal mounted in-place wherever
@@ -102,7 +103,7 @@ export function InviteMemberDialog({
       setInviteUrl(url);
       onInvited?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invite failed.");
+      setError(errorText(err, "Invite failed."));
     } finally {
       setSubmitting(false);
     }

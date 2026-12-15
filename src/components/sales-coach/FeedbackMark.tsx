@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Handshake, Loader2 } from "lucide-react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Feedback given in person, on a finished phone/video call (RSS Phase 14a, 0415; Gong F16.3).
@@ -46,7 +47,7 @@ export function FeedbackMark({ sessionId }: { sessionId: string }) {
       if (j.marks) setWire({ ...wire, marks: j.marks });
       else setWire({ ...wire, marks: withdraw ? wire.marks.filter((m) => m.managerId !== wire.viewerId) : [...wire.marks, { managerId: wire.viewerId, at: new Date().toISOString() }] });
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save that.");
+      setErr(errorText(e, "Couldn't save that."));
     } finally {
       setBusy(false);
     }

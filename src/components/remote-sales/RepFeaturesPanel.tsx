@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { EyeOff } from "lucide-react";
 import { REP_FEATURE_KEYS, REP_FEATURE_LABEL, type RepFeature } from "@/lib/coach/remote/repFeatures";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * "What reps see" (0497; founder "Online sales coach revision", 2026-12-13). In Coaching mode a rep sees Profile, Recordings,
@@ -46,7 +47,7 @@ export function RepFeaturesPanel() {
       setShown(d.shown ?? next);
       setMsg("Saved. Reps see the change next time they open Remote Sales.");
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't save.");
+      setMsg(errorText(e, "Couldn't save."));
     } finally {
       setSaving(false);
     }

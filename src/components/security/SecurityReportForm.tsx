@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { errorText } from "@/lib/http/errorText";
 
 /** The public security-report form (/security; 2026-11-23, 0312). No account needed. */
 const field = "w-full rounded-lg border border-default bg-surface px-3 py-2 text-sm text-primary";
@@ -34,7 +35,7 @@ export function SecurityReportForm() {
           if (!r.ok) throw new Error(j.error ?? "Your report could not be sent. Please try again.");
           setDone(j.reference ?? null);
         } catch (x) {
-          setErr(x instanceof Error ? x.message : "Your report could not be sent. Please try again.");
+          setErr(errorText(x, "Your report could not be sent. Please try again."));
         } finally {
           setBusy(false);
         }

@@ -10,6 +10,7 @@ import type {
   SpawnedTaskDraft,
 } from "@/lib/taskSpawn/types";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * TaskRefinementPanel — shared review surface for the Task Spawn
@@ -91,7 +92,7 @@ export default function TaskRefinementPanel({
         setDraft(json.task as SpawnedTaskDraft);
         if (opts?.withAdjustment) setAdjustmentPrompt("");
       } catch (e) {
-        const msg = e instanceof Error ? e.message : "Unknown error";
+        const msg = errorText(e);
         setError(msg);
       } finally {
         setGenerating(false);
@@ -145,7 +146,7 @@ export default function TaskRefinementPanel({
       onSaved?.(json.taskId);
       onClose();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
+      const msg = errorText(e);
       setError(msg);
       toast.error(msg);
     } finally {

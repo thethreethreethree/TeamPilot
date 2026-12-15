@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * /dashboard/my-growth — §3.6 make-learning-visible surface.
@@ -68,7 +69,7 @@ export default function MyGrowthPage() {
         const data = (await res.json()) as { snapshot: Snapshot };
         setSnap(data.snapshot);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Unknown error");
+        setError(errorText(e));
       } finally {
         setLoading(false);
       }

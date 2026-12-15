@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Loader2, Sparkles } from "lucide-react";
 import type { Element, NoteState, NoteView } from "@/lib/coach/remote/revenue/playbook";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * A deal's playbook (revenue Phase 3b, 0373; Gong F20.6 letters, F20.7 AI Deal Reviewer), inside the deal panel. One
@@ -53,7 +54,7 @@ export function DealPlaybook({ dealId }: { dealId: string }) {
       await load();
       return true;
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't save that.");
+      setMsg(errorText(e, "Couldn't save that."));
       return false;
     } finally {
       setBusy(false);

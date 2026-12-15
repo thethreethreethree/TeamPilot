@@ -40,6 +40,7 @@ import { InteractionStatsCard } from "@/components/sales-coach/InteractionStatsC
 
 // Type-only import (server-only module erased at build) — the scenario is fetched over HTTP, not imported.
 import type { PracticeScenario } from "@/lib/coach/v5/practiceScenario";
+import { errorText } from "@/lib/http/errorText";
 
 type Msg = { role: "rep" | "prospect"; text: string };
 type Review = {
@@ -443,7 +444,7 @@ export default function SalesCoachRoleplayPage() {
       setMessages((m) => [...m, { role: "prospect", text: reply as string }]);
       if (voiceOn) void speak(reply as string);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
       // Roll back the optimistic rep turn — a failed send must not strand an
       // unanswered message in the thread (which would also push two rep turns
       // in a row to the prospect on the next attempt). Restore the text to the
@@ -489,7 +490,7 @@ export default function SalesCoachRoleplayPage() {
         /* ignore */
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     } finally {
       setReviewing(false);
     }

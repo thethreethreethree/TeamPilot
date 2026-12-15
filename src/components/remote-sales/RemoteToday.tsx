@@ -10,6 +10,7 @@ import type { Suggestion } from "@/lib/coach/remote/revenue/suggestedTodos";
 import { StartSessionPanel } from "@/components/sales-coach/StartSessionPanel";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { markTodaySeen } from "@/lib/coach/remote/todayShown";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Remote Sales → Today (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303) — the brain dump at the start of the day.
@@ -94,7 +95,7 @@ export function RemoteToday() {
       setEditing(false);
       await load();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save your plan.");
+      setErr(errorText(e, "Couldn't save your plan."));
     } finally {
       setBusy(false);
     }

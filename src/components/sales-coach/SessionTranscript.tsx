@@ -5,6 +5,7 @@ import type { SpeakerNames } from "@/lib/coach/remote/speakerNames";
 import { useCallback, useMemo, useState } from "react";
 import { notesPredateCorrections } from "@/lib/coach/transcriptEdits";
 import { ChevronDown, Lightbulb, Loader2, FileText, Pencil, Search } from "lucide-react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * SessionTranscript — a collapsible full-transcript view for a session (partner meeting 9/2, John Ramos: admin
@@ -145,7 +146,7 @@ export function SessionTranscript({
         await load();
       }
     } catch (err) {
-      setNote(err instanceof Error ? err.message : "Couldn't save the correction.");
+      setNote(errorText(err, "Couldn't save the correction."));
     } finally {
       setSaving(false);
     }
@@ -167,7 +168,7 @@ export function SessionTranscript({
       setNote(`Saved: that line is now the ${speaker === "agent" ? "rep's" : "customer's"}. Talk stats and keyword hits follow it.`);
       await load();
     } catch (err) {
-      setNote(err instanceof Error ? err.message : "Couldn't save the change.");
+      setNote(errorText(err, "Couldn't save the change."));
     } finally {
       setSaving(false);
     }

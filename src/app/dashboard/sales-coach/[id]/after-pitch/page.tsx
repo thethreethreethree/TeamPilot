@@ -54,6 +54,7 @@ import {
   type SalesOutcome,
 } from "@/lib/coach/v5/outcomeLabels";
 import { CONTEXT_LABEL, isRemoteContext, micHearsRepOnly, type SalesContext } from "@/lib/coach/sessionContext";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * After Pitch Summary — the rep's private "between doors" debrief (AMD-006
@@ -499,7 +500,7 @@ export default function AfterPitchPage() {
       const { session: next } = await res.json();
       router.push(`/dashboard/sales-coach/${next.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
       startingRef.current = false;
       setStarting(false);
     }

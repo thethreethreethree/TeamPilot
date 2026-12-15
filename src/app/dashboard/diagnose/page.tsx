@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatInTimeZone } from "@/lib/datetime/format";
+import { errorText } from "@/lib/http/errorText";
 
 const STEP_META: Record<
   DiagnosisStep,
@@ -219,7 +220,7 @@ export default function DiagnosePage() {
       if (!res.ok) throw new Error(data.error ?? "outside view failed");
       setRun((r) => ({ ...r, outsideViews: data.readings ?? [] }));
     } catch (err) {
-      setOutsideError(err instanceof Error ? err.message : "Unknown error");
+      setOutsideError(errorText(err));
     } finally {
       setLoadingOutside(false);
     }
@@ -243,7 +244,7 @@ export default function DiagnosePage() {
       if (!res.ok) throw new Error(data.error ?? "ripple trace failed");
       setRipples(data.ripples ?? []);
     } catch (err) {
-      setRippleError(err instanceof Error ? err.message : "Unknown error");
+      setRippleError(errorText(err));
     } finally {
       setLoadingRipples(false);
     }
@@ -356,7 +357,7 @@ export default function DiagnosePage() {
       clearRun();
     } catch (err) {
       setCloseError(
-        err instanceof Error ? err.message : "Network error closing the loop."
+        errorText(err, "Network error closing the loop.")
       );
     } finally {
       setClosingLoop(false);

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { CalendarClock, Check, ClipboardCopy, Loader2, Mail, MessageSquareText, Sparkles } from "lucide-react";
 import { RemoteCallComments } from "@/components/remote-sales/RemoteCallComments";
 import { downloadIcs } from "@/lib/coach/remote/ics";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Remote Sales Macro Mode — one call, three tabs (docs/rss/MACRO-MODE-SPEC.md: "KEEP IT SIMPLE … 3 tabs").
@@ -73,7 +74,7 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
       if (!r.ok) throw new Error(d.error ?? "Couldn't prepare the brief.");
       setB(d);
     } catch (e) {
-      setB((prev) => (prev ? { ...prev, reason: e instanceof Error ? e.message : "Couldn't prepare the brief." } : prev));
+      setB((prev) => (prev ? { ...prev, reason: errorText(e, "Couldn't prepare the brief.") } : prev));
     } finally {
       setBriefing(false);
     }
@@ -263,7 +264,7 @@ function FollowUp({ sessionId }: { sessionId: string }) {
       if (!r.ok || !d.draft) throw new Error(d.error ?? "Couldn't write the follow-up.");
       setDrafts((p) => [d.draft!, ...p]);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't write the follow-up.");
+      setErr(errorText(e, "Couldn't write the follow-up."));
     } finally {
       setBusy(null);
     }
@@ -362,7 +363,7 @@ function Coaching({ sessionId, isOwner }: { sessionId: string; isOwner: boolean 
       if (!d.review?.hasSignal) throw new Error("There isn't enough of your side of the call to coach from yet.");
       setReview(d.review);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't prepare your coaching.");
+      setErr(errorText(e, "Couldn't prepare your coaching."));
     } finally {
       setBusy(false);
     }
@@ -582,7 +583,7 @@ function NextCallDate({ b, onChanged, sessionId }: { b: BriefRes; onChanged: () 
       }
       onChanged();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save the date.");
+      setErr(errorText(e, "Couldn't save the date."));
     } finally {
       setBusy(false);
     }
@@ -697,7 +698,7 @@ function Checklist({ sessionId, b, onChanged, own }: { sessionId: string; b: Bri
       if (d.failed) setErr(`${d.failed} item${d.failed === 1 ? "" : "s"} couldn't be added to Tasks.`);
       onChanged();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save the checklist.");
+      setErr(errorText(e, "Couldn't save the checklist."));
     } finally {
       setBusy(false);
     }

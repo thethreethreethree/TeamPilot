@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Loader2, Mic } from "lucide-react";
 import { transcriptVoices, voiceLineFromRow, type TranscriptVoice } from "@/lib/coach/v5/transcriptVoices";
 import { ConsentCheck, confirmRecordingConsent } from "./RecordingConsent";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * "Pick your voice" on a call that came in through the API (Engage plan E6/E10; founder picker 2026-11-27 "Rep picks it in
@@ -71,7 +72,7 @@ export function PickYourVoice({ sessionId, onDone }: { sessionId: string; onDone
       setShow(false);
       onDone();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save your answer.");
+      setErr(errorText(e, "Couldn't save your answer."));
     } finally {
       setBusy(false);
     }

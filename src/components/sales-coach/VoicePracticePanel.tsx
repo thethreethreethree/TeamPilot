@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Mic } from "lucide-react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Voice practice minutes (0538; D9, founder picker 2026-12-15 "Build, capped"). Company admins set how many minutes a
@@ -44,7 +45,7 @@ export function VoicePracticePanel() {
       setMsg("off" in body ? "Voice practice is off." : "Saved.");
       await load();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't save the voice practice minutes.");
+      setMsg(errorText(e, "Couldn't save the voice practice minutes."));
     } finally {
       setBusy(false);
     }

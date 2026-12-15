@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Words trend on Search (Gong "Trends: explore calls by words said, speaker and time"; gap C-CI-90): for the words in the
@@ -30,7 +31,7 @@ export function WordsTrend({ q, saidBy }: { q: string; saidBy: "all" | "rep" | "
       setData(j.weeks as Week[]);
     } catch (e) {
       setData(null);
-      setError(e instanceof Error ? e.message : "Couldn't build the trend.");
+      setError(errorText(e, "Couldn't build the trend."));
     } finally {
       setBusy(false);
     }

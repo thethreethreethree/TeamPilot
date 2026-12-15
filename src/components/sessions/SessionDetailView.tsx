@@ -65,6 +65,7 @@ import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { useRemoteLeadState } from "@/lib/hooks/useCurrentUserRole";
 import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * /dashboard/sales-coach/[id] — session review surface.
@@ -299,7 +300,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
       if (!res.ok) throw new Error(`Review failed (HTTP ${res.status})`);
       setReview((await res.json()).review);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     } finally {
       setGenerating(false);
       reviewSubmitRef.current = false;

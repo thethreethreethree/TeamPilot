@@ -20,6 +20,7 @@ import {
   type SalesMoment,
   type SalesIntel,
 } from "@/components/sales-coach/PivotAndScores";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * SessionCoachTools — C.A.R.E features applied to a Live Sales Coach
@@ -242,7 +243,7 @@ function DissectPanel({ sessionId }: { sessionId: string }) {
         setError(emptyDissectMessage((d.dissect as DissectView | null)?.emptyShape));
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't run the dissect.");
+      setError(errorText(e, "Couldn't run the dissect."));
     } finally {
       setLoading(false);
       runningRef.current = false;
@@ -398,7 +399,7 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
       if (!res.ok) throw new Error(d.error ?? `HTTP ${res.status}`);
       apply(d);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     } finally {
       setLoading(false);
     }
@@ -554,7 +555,7 @@ function AskCoachPanel({ sessionId, onSeek }: { sessionId: string; onSeek?: (sec
       if (d.chatId) setChatId(d.chatId);
       setQuestion("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     } finally {
       setLoading(false);
     }

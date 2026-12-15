@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Modal from "@/components/ui/Modal";
 import { Loader2, Tag, X } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Asset System v1 — the classification gate UI.
@@ -263,7 +264,7 @@ export function ClassificationModal({
         });
         onClose();
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Upload failed.");
+        setError(errorText(e, "Upload failed."));
       } finally {
         setSaving(false);
       }
@@ -322,7 +323,7 @@ export function ClassificationModal({
       onSaved(data.file);
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Network error.");
+      setError(errorText(e, "Network error."));
     } finally {
       setSaving(false);
     }

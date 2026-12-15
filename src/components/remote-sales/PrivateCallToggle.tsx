@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Eye, Loader2, Lock } from "lucide-react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Make this call private (RSS Phase 15c, 0418/0419; Gong F9.19). The call's rep can make it private — then only they,
@@ -41,7 +42,7 @@ export function PrivateCallToggle({ sessionId }: { sessionId: string }) {
       setWire({ ...wire, private: to });
       setConfirming(false);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't change that.");
+      setErr(errorText(e, "Couldn't change that."));
     } finally {
       setBusy(false);
     }

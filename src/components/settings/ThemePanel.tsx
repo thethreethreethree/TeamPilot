@@ -5,6 +5,7 @@ import { Monitor, Moon, Sun, Palette, Loader2 } from "lucide-react";
 import { useTheme, type ThemePreference } from "@/components/theme/ThemeProvider";
 import { useToast } from "@/components/ui/toast";
 import { supabaseEnabled } from "@/lib/supabase/client";
+import { errorText } from "@/lib/http/errorText";
 
 const OPTIONS: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
   { value: "system", label: "System", icon: Monitor },
@@ -62,7 +63,7 @@ export function ThemePanel() {
       setCompanyDefault(value);
       toast.success("Company default theme saved");
     } catch (err) {
-      toast.error("Not saved", err instanceof Error ? err.message : "Save failed.");
+      toast.error("Not saved", errorText(err, "Save failed."));
     } finally {
       setSavingCompany(null);
     }

@@ -26,6 +26,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 import type { TaskCanonicalStatus } from "@/lib/tasks/statusLabels";
+import { errorText } from "@/lib/http/errorText";
 
 // Derived from the canonical status set (single source) + the "All" sentinel.
 type FilterType = "All" | TaskCanonicalStatus;
@@ -250,7 +251,7 @@ function OperationsInner() {
       closeForm();
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Save failed.");
+      setError(errorText(err, "Save failed."));
     } finally {
       submittingRef.current = false;
       setSubmitting(false);

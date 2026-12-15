@@ -1,5 +1,6 @@
 "use client";
 
+import { errorText } from "@/lib/http/errorText";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import TopBar from "@/components/layout/TopBar";
 import { useCompanyName } from "@/lib/hooks/useCompany";
@@ -242,7 +243,7 @@ export default function FilesLibraryPage() {
       } catch (e) {
         skipped.push({
           name: file.name,
-          reason: e instanceof Error ? e.message : "failed",
+          reason: errorText(e, "failed"),
         });
       }
     }

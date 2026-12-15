@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, ShieldAlert } from "lucide-react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Founders' inbox of public security reports (/security → 0312). Newest first; each report's status is the latest
@@ -60,7 +61,7 @@ export default function SecurityReportsPage() {
       setMsg(`Marked “${LABEL[status]}”.`);
       await load();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't save the status.");
+      setMsg(errorText(e, "Couldn't save the status."));
     } finally {
       setBusy(false);
     }

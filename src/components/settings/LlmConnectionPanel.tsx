@@ -11,6 +11,7 @@ import {
   Zap,
 } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * LLM connection status panel.
@@ -100,7 +101,7 @@ export function LlmConnectionPanel() {
         state: "fail",
         data: {
           ok: false,
-          error: err instanceof Error ? err.message : "Network error.",
+          error: errorText(err, "Network error."),
           kind: "network",
         },
       });

@@ -41,6 +41,7 @@ import {
   isTaskClosed,
   TASK_STATUS_TRANSITIONS as STATUS_TRANSITIONS,
 } from "@/lib/tasks/statusLabels";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * /dashboard/operations/[id] — task detail.
@@ -175,7 +176,7 @@ export default function TaskDetailPage() {
     } catch (err) {
       toast.error(
         "Couldn't post",
-        err instanceof Error ? err.message : "Unknown error"
+        errorText(err)
       );
     } finally {
       submittingRef.current = false;
@@ -204,7 +205,7 @@ export default function TaskDetailPage() {
     } catch (err) {
       toast.error(
         "Couldn't change status",
-        err instanceof Error ? err.message : "Unknown error"
+        errorText(err)
       );
     } finally {
       transitioningRef.current = false;
@@ -683,7 +684,7 @@ function GateForm({
     } catch (err) {
       toast.error(
         "Couldn't clear gate",
-        err instanceof Error ? err.message : "Unknown error"
+        errorText(err)
       );
     } finally {
       submittingRef.current = false;

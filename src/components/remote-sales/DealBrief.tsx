@@ -7,6 +7,7 @@ import { ListPlus, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import type { DealBriefBody, Point } from "@/lib/coach/remote/revenue/dealBrief";
 import { accountHealth, type AccountBriefBody, type HealthVerdict, type Signal } from "@/lib/coach/remote/revenue/accountBrief";
 import { RECENT_DAYS, stepSource, type StepState } from "@/lib/coach/remote/revenue/dealSteps";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * A deal's brief (revenue Phase 3c, 0374; Gong F20.3 Briefs, F20.4 suggested updates), inside the deal panel: where it
@@ -72,7 +73,7 @@ export function ContactBrief({ contactId, name }: { contactId: string; name: str
       setBrief(j.brief);
       setAt(j.writtenAt ?? null);
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't write the brief.");
+      setMsg(errorText(e, "Couldn't write the brief."));
     } finally {
       setBusy(false);
     }
@@ -216,7 +217,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
       if (!r.ok || !j.brief) throw new Error(j.error ?? "Couldn't write the brief.");
       setData({ available: true, brief: j.brief, briefId: j.briefId, steps: j.steps ?? null, callDates: j.callDates, createdAt: j.createdAt, stale: false });
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't write the brief.");
+      setMsg(errorText(e, "Couldn't write the brief."));
     } finally {
       setBusy(false);
     }
@@ -232,7 +233,7 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
       if (!r.ok) throw new Error(j.error ?? "Couldn't record that.");
       return true;
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't record that.");
+      setMsg(errorText(e, "Couldn't record that."));
       return false;
     }
   };

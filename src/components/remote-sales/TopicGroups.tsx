@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, Sparkles } from "lucide-react";
 import { topicKey } from "@/lib/coach/remote/market";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Topic groups on Market (2026-11-23, 0319; founder picker "AI suggests, manager OKs"). Managers see the groups in use
@@ -74,7 +75,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
       await load();
       onChanged();
     } catch (e) {
-      setDrafts((all) => all!.map((x, k) => (k === i ? { ...x, saving: false, error: e instanceof Error ? e.message : "Couldn't save the group." } : x)));
+      setDrafts((all) => all!.map((x, k) => (k === i ? { ...x, saving: false, error: errorText(e, "Couldn't save the group.") } : x)));
     }
   };
 
@@ -109,7 +110,7 @@ export function TopicGroups({ module, onChanged }: { module: "remote_sales" | "s
       await load();
       onChanged();
     } catch (e) {
-      setForm((x) => (x ? { ...x, saving: false, error: e instanceof Error ? e.message : "Couldn't save the group." } : x));
+      setForm((x) => (x ? { ...x, saving: false, error: errorText(e, "Couldn't save the group.") } : x));
     }
   };
 

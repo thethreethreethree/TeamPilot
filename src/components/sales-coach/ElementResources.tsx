@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { BookOpen, ExternalLink, Loader2, Plus, X } from "lucide-react";
 import { lowScoreResources, PER_ELEMENT_MAX, RUBRIC_ELEMENTS, type Resource, type ResourceRubric } from "@/lib/coach/remote/elementResources";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Learning resources on a scorecard element (RSS Phase 14b, 0416; Gong F15.16).
@@ -114,7 +115,7 @@ export function ElementResourceManager() {
       else void reload();
       return true;
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't save that.");
+      setMsg(errorText(e, "Couldn't save that."));
       return false;
     } finally {
       setBusy(false);

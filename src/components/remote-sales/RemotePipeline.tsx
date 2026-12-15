@@ -50,6 +50,7 @@ import { dealVelocity, type Velocity } from "@/lib/coach/remote/revenue/dealVelo
 import { buyingSignals, buyingSignalWords, type BuyingSignal } from "@/lib/coach/remote/revenue/buyingSignals";
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, shownCategory, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
 import { stageFunnel, type CategoryWeek, type CreatedWeek, type Waterfall } from "@/lib/coach/remote/pipelineChanges";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Remote Sales → Pipeline (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303) — ELOSTATE's own simple CRM, so a rep does
@@ -515,7 +516,7 @@ function NewProspect({ onDone, org0 = "" }: { onDone: (id: string | null) => voi
       if (!r.ok) throw new Error(d.error ?? "Couldn't add the prospect.");
       onDone(d.id ?? null);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't add the prospect.");
+      setErr(errorText(e, "Couldn't add the prospect."));
     } finally {
       setBusy(false);
     }
@@ -718,7 +719,7 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
       onChanged();
       return true;
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save that.");
+      setErr(errorText(e, "Couldn't save that."));
       return false;
     } finally {
       setBusy(false);
@@ -740,7 +741,7 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
       await load();
       onChanged();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't mark it done.");
+      setErr(errorText(e, "Couldn't mark it done."));
     } finally {
       setBusy(false);
     }
@@ -1240,7 +1241,7 @@ function StagePractice({ prospectId }: { prospectId: string }) {
       if (!r.ok || !j.assignmentId) throw new Error(j.error ?? "Couldn't start the practice.");
       router.push(`/dashboard/remote-sales/practice?assignment=${j.assignmentId}`);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't start the practice.");
+      setErr(errorText(e, "Couldn't start the practice."));
       setBusy(null);
     }
   };

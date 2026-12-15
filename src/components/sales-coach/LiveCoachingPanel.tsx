@@ -14,6 +14,7 @@ import { persistRecording } from "@/lib/coach/v5/persistRecording";
 import { callAudioNote, callAudioSupported } from "@/lib/coach/v5/callAudio";
 import { micHearsRepOnly } from "@/lib/coach/sessionContext";
 import { canStartLive, ConsentCheck, confirmRecordingConsent } from "@/components/remote-sales/RecordingConsent";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * LiveCoachingPanel — Live Sales Coach S1b surface.
@@ -107,7 +108,7 @@ export function LiveCoachingPanel({
     consentSavedRef.current = true;
     confirmRecordingConsent(sessionId, "live").catch((e) => {
       consentSavedRef.current = false;
-      setConsentErr(`${e instanceof Error ? e.message : "Couldn't record that the prospect agreed."} Your recording continues.`);
+      setConsentErr(`${errorText(e, "Couldn't record that the prospect agreed.")} Your recording continues.`);
     });
   }, [remoteCall, consentOk, audioCapturing, sessionId]);
   const [canShareCallAudio, setCanShareCallAudio] = useState(true);

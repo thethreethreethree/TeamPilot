@@ -34,6 +34,7 @@ import {
 import { LearningHint } from "@/components/learning/LearningHint";
 import { ONE_LINERS_LABEL, ROLEPLAY_PRACTICE_LABEL } from "@/lib/coach/labels";
 import type { SalesContext } from "@/lib/coach/sessionContext";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * /dashboard/sales-coach — Sales Coach product home.
@@ -183,7 +184,7 @@ export default function SalesCoachHome() {
       const { session } = await res.json();
       router.push(`/dashboard/sales-coach/${session.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
       startingRef.current = false;
       setStarting(false);
     }

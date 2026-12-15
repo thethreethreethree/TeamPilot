@@ -19,6 +19,7 @@ import { QUIET_DAYS } from "@/lib/coach/remote/dealRisk";
 import { AGENT_TAG, CALL_OUTCOME_KEYS, callOutcomeWord } from "@/lib/coach/remote/engage/agentSchema";
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
 import { sendJson } from "@/lib/http/fetchJson";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Remote Sales → Engage (plan E1, 0377; Gong M24 flows, F26.3 to-dos, M25 outcomes). Today: every step due across your
@@ -249,7 +250,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
       onDone();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save that.");
+      setErr(errorText(e, "Couldn't save that."));
     } finally {
       setBusy(false);
     }
@@ -577,7 +578,7 @@ function FlowEditor({ canCompany, onSaved, onCancel }: { canCompany: boolean; on
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the flow.");
       onSaved();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save the flow.");
+      setErr(errorText(e, "Couldn't save the flow."));
     } finally {
       setBusy(false);
     }

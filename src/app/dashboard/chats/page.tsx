@@ -34,6 +34,7 @@ import { useSearchHotkey } from "@/components/ui/useSearchHotkey";
 import { InviteMemberDialog } from "@/components/team/InviteMemberDialog";
 import { useCurrentUserRole } from "@/lib/hooks/useCurrentUserRole";
 import { isAdminRole } from "@/lib/roles";
+import { errorText } from "@/lib/http/errorText";
 
 const STATUS_BADGE: Record<string, string> = {
   open: "bg-surface-raised text-active-text border border-ember-400/30",
@@ -539,7 +540,7 @@ function CreateTopicModal({
         }
       } catch (err) {
         if ((err as { name?: string })?.name === "AbortError") return;
-        setMatchError(err instanceof Error ? err.message : "Lookup failed");
+        setMatchError(errorText(err, "Lookup failed"));
       } finally {
         setMatching(false);
       }
@@ -576,7 +577,7 @@ function CreateTopicModal({
       });
       onCreated(created.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Create failed.");
+      setError(errorText(err, "Create failed."));
     } finally {
       submittingRef.current = false;
       setSubmitting(false);

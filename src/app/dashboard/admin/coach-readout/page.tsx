@@ -11,6 +11,7 @@ import {
 import TopBar from "@/components/layout/TopBar";
 import { phaseLabel, type CompanyCyclePhase } from "@/lib/cycle/phase";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * /dashboard/admin/coach-readout
@@ -185,7 +186,7 @@ export default function CoachReadoutPage() {
         const json = (await res.json()) as Readout;
         setData(json);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load");
+        setError(errorText(err, "Failed to load"));
       } finally {
         setLoading(false);
       }

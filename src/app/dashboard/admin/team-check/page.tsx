@@ -16,6 +16,7 @@ import TopBar from "@/components/layout/TopBar";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { useToast } from "@/components/ui/toast";
 import { useCompanyName } from "@/lib/hooks/useCompany";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * /dashboard/admin/team-check — Pillar 2 admin digest.
@@ -76,7 +77,7 @@ export default function TeamCheckPage() {
       setRows(data.rows ?? []);
       setStaleDays(data.staleDays ?? 4);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error.");
+      setError(errorText(err));
     } finally {
       setLoading(false);
     }
@@ -298,7 +299,7 @@ function NudgeModal({
       if (!res.ok) throw new Error(data.error ?? "Send failed.");
       onSent();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Send failed.");
+      setError(errorText(err, "Send failed."));
     } finally {
       setSubmitting(false);
     }

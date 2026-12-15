@@ -23,6 +23,7 @@ import { useEffect, useRef, useState } from "react";
 import { FileMentionAutocomplete } from "@/components/files/FileMentionAutocomplete";
 import { renderInline } from "@/lib/chat/markdown";
 import { formatInTimeZone } from "@/lib/datetime/format";
+import { errorText } from "@/lib/http/errorText";
 
 const DURABILITY_META: Record<
   string,
@@ -332,7 +333,7 @@ function ReviewModal({
       if (!res.ok) throw new Error(data.error ?? "Save failed.");
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Save failed.");
+      setError(errorText(err, "Save failed."));
     } finally {
       setSubmitting(false);
     }

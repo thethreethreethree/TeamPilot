@@ -22,6 +22,7 @@ import { LoadingButton } from "@/components/sales-coach/ui/LoadingButton";
 import { DocUploadButton } from "@/components/sales-coach/DocUploadButton";
 import { VoiceEnrollment } from "@/components/sales-coach/VoiceEnrollment";
 import { RepGoalPanel } from "@/components/sales-coach/doorlog/RepGoalPanel";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Sales Coach → Settings (Phase 4). Role-aware: every staff/admin gets
@@ -306,7 +307,7 @@ function CorpusEditor() {
       }
       await load();
     } catch (e) {
-      toast.error("Couldn't save", e instanceof Error ? e.message : undefined);
+      toast.error("Couldn't save", errorText(e, "Please try again."));
     } finally {
       setSaving(false);
     }
@@ -497,7 +498,7 @@ function ProductEditor() {
       }
       await load();
     } catch (e) {
-      toast.error("Couldn't save", e instanceof Error ? e.message : undefined);
+      toast.error("Couldn't save", errorText(e, "Please try again."));
     } finally {
       setSaving(false);
     }
@@ -688,7 +689,7 @@ function VoicePicker() {
       toast.success("Cue voice saved");
       await load();
     } catch (e) {
-      toast.error("Couldn't save", e instanceof Error ? e.message : undefined);
+      toast.error("Couldn't save", errorText(e, "Please try again."));
     } finally {
       setSaving(false);
     }

@@ -13,6 +13,7 @@ import {
   isValidAvatarColor,
   isValidAvatarInitials,
 } from "@/lib/brand/avatar";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * AvatarCustomizationPanel — Settings → Avatar.
@@ -96,7 +97,7 @@ export function AvatarCustomizationPanel() {
       );
       setSavedAtIso(new Date().toISOString());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Save failed.");
+      setError(errorText(err, "Save failed."));
     } finally {
       setSaving(false);
     }

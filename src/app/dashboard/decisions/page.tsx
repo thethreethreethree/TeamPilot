@@ -29,6 +29,7 @@ import type { CoachContextPayload } from "@/lib/coach/v5/types";
 import TaskRefinementPanel from "@/components/tasks/TaskRefinementPanel";
 import type { SpawnContextPayload } from "@/lib/taskSpawn/types";
 import { formatInTimeZone } from "@/lib/datetime/format";
+import { errorText } from "@/lib/http/errorText";
 
 interface DialogueResponse {
   engagement: string;
@@ -318,7 +319,7 @@ export default function DecisionsPage() {
       setResponse(data);
       setPhase("respond");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
+      setError(errorText(err));
     } finally {
       setLoading(false);
       loadingRef.current = false;

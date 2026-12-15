@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2, ShieldAlert } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * The objection tracker (RSS Phase 18, 0421; founder "Macro Mode Off.pdf" p.5: "what objections are being said during
@@ -64,7 +65,7 @@ export function ObjectionTracker() {
             : "Every call from the last 30 days is read already.",
       );
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't start reading recent calls.");
+      setMsg(errorText(e, "Couldn't start reading recent calls."));
     } finally {
       setBusy(false);
     }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, Save, MessageCircleHeart } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { DocUploadButton } from "@/components/sales-coach/DocUploadButton";
+import { errorText } from "@/lib/http/errorText";
 
 const MAX_CHARS = 8000;
 
@@ -68,7 +69,7 @@ export function JeffGuidancePanel() {
         toast.success("Guidance saved", "Jeff now follows it on every reply.");
       }
     } catch (e) {
-      toast.error("Couldn't save", e instanceof Error ? e.message : undefined);
+      toast.error("Couldn't save", errorText(e, "Please try again."));
     } finally {
       setSaving(false);
     }

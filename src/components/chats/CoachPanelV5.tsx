@@ -12,6 +12,7 @@ import type {
 } from "@/lib/coach/v5/types";
 import { hapticSuccess } from "@/lib/pwa/haptics";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * CoachPanelV5 — the conversational Coach surface.
@@ -138,7 +139,7 @@ export function CoachPanelV5({
       if (controller.signal.aborted) return;
       setState({
         kind: "error",
-        message: err instanceof Error ? err.message : "Coach call failed",
+        message: errorText(err, "Coach call failed"),
       });
     }
   };
@@ -305,7 +306,7 @@ export function CoachPanelV5({
     } catch (err) {
       const errorTurn: Turn = {
         role: "coach",
-        content: err instanceof Error ? err.message : "Follow-up call failed",
+        content: errorText(err, "Follow-up call failed"),
       };
       setState((curr) =>
         curr.kind === "showing"

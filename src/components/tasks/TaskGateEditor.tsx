@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Loader2, Pencil, Save, X } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * TaskGateEditor — persistent, always-editable Understanding-Gate
@@ -108,7 +109,7 @@ export function TaskGateEditor({
     } catch (err) {
       toast.error(
         "Couldn't save",
-        err instanceof Error ? err.message : "Unknown error."
+        errorText(err)
       );
     } finally {
       setSaving(false);

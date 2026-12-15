@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Lightbulb } from "lucide-react";
 import type { Suggestion } from "@/lib/coach/remote/revenue/suggestedTodos";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * C-ENG-09: suggested to-dos on Today — Gong's "No next meeting" / "Follow up" cards. Each says why it is there and when
@@ -51,7 +52,7 @@ export function SuggestedTodos({ suggestions, today, onAdded }: { suggestions: S
       if (!r.ok) throw new Error(j.error ?? "Couldn't add that to-do — try again.");
       onAdded();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't add that to-do — try again.");
+      setErr(errorText(e, "Couldn't add that to-do — try again."));
     } finally {
       setBusy(null);
     }

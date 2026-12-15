@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Loader2, Save, UserRound } from "lucide-react";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
 import { useToast } from "@/components/ui/toast";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * ProfilePanel — Settings → Your profile.
@@ -80,7 +81,7 @@ export function ProfilePanel() {
       setFullName(name);
       toast.success("Name updated", "Your name updates across the app on the next refresh.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Save failed.");
+      setError(errorText(err, "Save failed."));
     } finally {
       setSaving(false);
     }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CheckCircle2, Loader2, Sparkles } from "lucide-react";
 import { valueWord, type AiField, type FieldValue, type FieldView } from "@/lib/coach/remote/revenue/aiFields";
 import type { NoteState } from "@/lib/coach/remote/revenue/playbook";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * A deal's AI fields (0470; Gong gap C-AI-09), in the deal panel under the playbook. One row per field the company set
@@ -57,7 +58,7 @@ export function DealAiFields({ dealId }: { dealId: string }) {
       await load();
       return true;
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't save that.");
+      setMsg(errorText(e, "Couldn't save that."));
       return false;
     } finally {
       setBusy(false);

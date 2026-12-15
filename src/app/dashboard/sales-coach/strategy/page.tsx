@@ -14,6 +14,7 @@ import {
   Loader2,
   Lightbulb,
 } from "lucide-react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Sales Coach → Strategy Library (founder 2026-07-05; decisions 2026-07-06:
@@ -59,7 +60,7 @@ export default function SalesCoachStrategyPage() {
         if (!res.ok) throw new Error(`Couldn't load (HTTP ${res.status})`);
         setData((await res.json()) as Data);
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        setError(errorText(e));
       } finally {
         setLoading(false);
       }

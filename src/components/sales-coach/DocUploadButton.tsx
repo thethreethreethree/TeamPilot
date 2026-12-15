@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Upload, Loader2 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
+import { errorText } from "@/lib/http/errorText";
 
 const ACCEPT = ".txt,.md,.markdown,.html,.htm,.rtf,.docx,.odt,.epub,.pdf";
 const ACCEPT_LABEL = "PDF, Word (.docx), .txt, .md, .rtf, .odt, .epub, .html";
@@ -73,7 +74,7 @@ export function DocUploadButton({
     } catch (err) {
       toast.error(
         "Couldn't import that file",
-        err instanceof Error ? err.message : "Try exporting it as PDF, DOCX, or TXT."
+        errorText(err, "Try exporting it as PDF, DOCX, or TXT.")
       );
     } finally {
       setBusy(false);

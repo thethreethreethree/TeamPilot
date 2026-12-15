@@ -14,6 +14,7 @@ import { toCsv } from "@/lib/export/toCsv";
 import { GROUP_WORD, NOT_SET, groupRollUp, type GroupKind } from "@/lib/coach/remote/revenue/dealGroups";
 import { dealRisk } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Pipeline → Forecast → the board (revenue Phase 6, 0376; Gong M22). One row per person in view — you, or your team —
@@ -96,7 +97,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
       setAmount("");
       await load();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't save that.");
+      setMsg(errorText(e, "Couldn't save that."));
     } finally {
       setBusy(false);
     }
@@ -111,7 +112,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the due day.");
       await load();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't save the due day.");
+      setMsg(errorText(e, "Couldn't save the due day."));
     } finally {
       setBusy(false);
     }

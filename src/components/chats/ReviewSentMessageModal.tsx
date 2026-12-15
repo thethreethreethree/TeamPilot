@@ -10,6 +10,7 @@ import type {
   CoachContextPayload,
   CoachFollowUpResponse,
 } from "@/lib/coach/v5/types";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * ReviewSentMessageModal — Coach v5.0 retrospective coaching surface.
@@ -102,7 +103,7 @@ export function ReviewSentMessageModal({
         if (controller.signal.aborted) return;
         setState({
           kind: "error",
-          message: err instanceof Error ? err.message : "Coach call failed",
+          message: errorText(err, "Coach call failed"),
         });
       }
     })();
@@ -184,7 +185,7 @@ export function ReviewSentMessageModal({
     } catch (err) {
       const errorTurn: Turn = {
         role: "coach",
-        content: err instanceof Error ? err.message : "Follow-up call failed",
+        content: errorText(err, "Follow-up call failed"),
       };
       setState((curr) =>
         curr.kind === "ready"

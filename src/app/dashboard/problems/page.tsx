@@ -22,6 +22,7 @@ import {
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { sendJson } from "@/lib/http/fetchJson";
+import { errorText } from "@/lib/http/errorText";
 
 const STATUS_BADGE: Record<string, string> = {
   draft: "bg-surface-raised text-secondary border border-strong",
@@ -437,7 +438,7 @@ function CreateProblemModal({
       if (!res.ok) throw new Error(data.error ?? "Create failed.");
       onCreated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Create failed.");
+      setError(errorText(err, "Create failed."));
     } finally {
       submittingRef.current = false;
       setSubmitting(false);

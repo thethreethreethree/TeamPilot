@@ -6,6 +6,7 @@ import { LoadingButton } from "@/components/sales-coach/ui/LoadingButton";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { createClient } from "@/lib/supabase/client";
 import { ConsentCheck, confirmRecordingConsent } from "@/components/remote-sales/RecordingConsent";
+import { errorText } from "@/lib/http/errorText";
 
 // Voice-memo + recording formats a phone actually produces — Apple Voice Memos (.m4a/.caf),
 // Android recorders (.m4a/.amr/.3gp/.ogg/.wav), plus the universal ones. Listed explicitly (on
@@ -144,7 +145,7 @@ export function SessionRecordingUpload({
       await applyTranscribeResponse(res);
       setPhase("idle");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorText(err));
       setPhase("idle");
     } finally {
       uploadingRef.current = false;
@@ -171,7 +172,7 @@ export function SessionRecordingUpload({
       await applyTranscribeResponse(res);
       setPhase("idle");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorText(err));
       setPhase("idle");
     } finally {
       retranscribingRef.current = false;
@@ -206,7 +207,7 @@ export function SessionRecordingUpload({
       try {
         await confirmRecordingConsent(sessionId, "upload");
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Couldn't record that the prospect agreed.");
+        setError(errorText(err, "Couldn't record that the prospect agreed."));
         e.target.value = "";
         return;
       }
@@ -243,7 +244,7 @@ export function SessionRecordingUpload({
       setSpeakers([]);
       onLabeled();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorText(err));
       // Reset the latch so the rep can retry after a transient failure.
       labelingRef.current = false;
       setPhase("idle");

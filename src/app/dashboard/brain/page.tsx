@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { formatInTimeZone } from "@/lib/datetime/format";
+import { errorText } from "@/lib/http/errorText";
 
 interface BrainState {
   brain: {
@@ -463,7 +464,7 @@ function UnlockModal({
       if (!res.ok) throw new Error(data.error ?? "Unlock failed.");
       onUnlocked();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unlock failed.");
+      setError(errorText(err, "Unlock failed."));
     } finally {
       submittingRef.current = false;
       setSubmitting(false);

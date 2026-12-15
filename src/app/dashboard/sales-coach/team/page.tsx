@@ -7,6 +7,7 @@ import { useToast } from "@/components/ui/toast";
 import { AddAgentDialog } from "@/components/team/AddAgentDialog";
 import { TeamPasswordsDialog } from "@/components/team/TeamPasswordsDialog";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Sales Coach → Team (Phase 3). A manager assigns company members as
@@ -88,7 +89,7 @@ export default function SalesCoachTeamPage() {
       setMembers((ms) =>
         (ms ?? []).map((x) => (x.id === m.id ? { ...x, salesCoachRole: prev } : x))
       );
-      toast.error("Couldn't update", e instanceof Error ? e.message : undefined);
+      toast.error("Couldn't update", errorText(e, "Please try again."));
     }
   };
 
@@ -107,7 +108,7 @@ export default function SalesCoachTeamPage() {
       toast.success("Invite canceled", `The invite to ${inv.email} was canceled.`);
     } catch (e) {
       void load(); // restore the real list — the revoke didn't land
-      toast.error("Couldn't cancel the invite", e instanceof Error ? e.message : undefined);
+      toast.error("Couldn't cancel the invite", errorText(e, "Please try again."));
     }
   };
 

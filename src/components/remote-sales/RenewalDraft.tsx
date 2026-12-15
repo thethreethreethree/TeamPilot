@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Copy, Sparkles } from "lucide-react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Gong gap C-ACCT-08: draft the renewal email on a renewal deal (0479). The draft is written from the deal's newest
@@ -30,7 +31,7 @@ export function RenewalDraft({ dealId, closeDate, contacts }: { dealId: string; 
       }
       setDraft(j.draft ?? "");
     } catch (e) {
-      setNote(e instanceof Error ? e.message : "Couldn't draft the email — try again.");
+      setNote(errorText(e, "Couldn't draft the email — try again."));
     } finally {
       setBusy(false);
     }

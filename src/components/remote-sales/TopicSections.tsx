@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Loader2, Rows3 } from "lucide-react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Topic sections on the call page (Gong F11.11; founder picker 2026-11-27 "On request per call"; topicSections.ts).
@@ -51,7 +52,7 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
       setEditing(null);
       setReload((n) => n + 1);
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't save that title.");
+      setMsg(errorText(e, "Couldn't save that title."));
     } finally {
       setBusy(false);
     }
@@ -66,7 +67,7 @@ export function TopicSections({ sessionId, onSeek }: { sessionId: string; onSeek
       if (!r.ok || !Array.isArray(j.sections)) throw new Error(j.error ?? "Couldn't split this call into topics.");
       setState({ sections: j.sections, lines: j.lines ?? null, of: j.of ?? null, hasTranscript: true });
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't split this call into topics.");
+      setMsg(errorText(e, "Couldn't split this call into topics."));
     } finally {
       setBusy(false);
     }

@@ -85,6 +85,7 @@ import TaskRefinementPanel from "@/components/tasks/TaskRefinementPanel";
 import type { SpawnContextPayload } from "@/lib/taskSpawn/types";
 import { ListChecks, ListPlus, MessageSquarePlus } from "lucide-react";
 import { FeedbackPanel } from "@/components/feedback/FeedbackPanel";
+import { errorText } from "@/lib/http/errorText";
 
 export default function TeamChatTopicPage() {
   const params = useParams<{ id: string }>();
@@ -596,7 +597,7 @@ export default function TeamChatTopicPage() {
       setReplyTo(replyToSnapshot);
       toast.error(
         "Couldn't post",
-        err instanceof Error ? err.message : "Unknown error."
+        errorText(err)
       );
     } finally {
       submittingRef.current = false;
@@ -650,7 +651,7 @@ export default function TeamChatTopicPage() {
     } catch (err) {
       toast.error(
         "Couldn't open dialogue",
-        err instanceof Error ? err.message : "Unknown error."
+        errorText(err)
       );
     } finally {
       setOpeningDialogue(false);
@@ -693,7 +694,7 @@ export default function TeamChatTopicPage() {
       );
       toast.error(
         "Pin toggle failed",
-        err instanceof Error ? err.message : "Unknown error."
+        errorText(err)
       );
     }
   };
@@ -959,7 +960,7 @@ export default function TeamChatTopicPage() {
                       setTopic({ ...topic, locked: !next });
                       toast.error(
                         "Couldn't change the lock",
-                        e instanceof Error ? e.message : undefined
+                        errorText(e, "Please try again.")
                       );
                     }
                   }}
@@ -1739,7 +1740,7 @@ export default function TeamChatTopicPage() {
             } catch (err) {
               toast.error(
                 "Couldn't record outcome",
-                err instanceof Error ? err.message : "Unknown error."
+                errorText(err)
               );
             }
           }}
@@ -1767,7 +1768,7 @@ export default function TeamChatTopicPage() {
             } catch (err) {
               toast.error(
                 "Couldn't post summary",
-                err instanceof Error ? err.message : "Unknown error."
+                errorText(err)
               );
             }
           }}

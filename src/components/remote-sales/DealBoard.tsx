@@ -17,6 +17,7 @@ import { WarningLimitsEditor } from "@/components/remote-sales/WarningLimitsEdit
 import { WarningOutcomes } from "./WarningOutcomes";
 import { CATEGORIES_CHANGED } from "@/lib/hooks/useDealCategories";
 import { CATEGORY_WORD, DEAL_CATEGORIES, DEFAULT_CATEGORY_LIST, shownCategory, type CategoryDef } from "@/lib/coach/remote/revenue/dealCategory";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Pipeline → Board (revenue Phase 2, 0371; Gong F20.1 deal boards; F20.13 in part — personal saved views, no shipped recipe views). The deals in view, filtered by
@@ -256,7 +257,7 @@ export function DealBoard({
       setViewName("");
       await loadViews();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't save that view.");
+      setMsg(errorText(e, "Couldn't save that view."));
     } finally {
       setSaving(false);
     }
@@ -612,7 +613,7 @@ function CategoriesEditor({ categories, onSaved }: { categories: CategoryDef[]; 
       if (!res.ok) throw new Error(j.error ?? "Couldn't save the categories.");
       onSaved();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save the categories.");
+      setErr(errorText(e, "Couldn't save the categories."));
     } finally {
       setBusy(false);
     }
@@ -693,7 +694,7 @@ function StagesEditor({ stages, onSaved }: { stages: Stage[] | null; onSaved: ()
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the stages.");
       onSaved();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save the stages.");
+      setErr(errorText(e, "Couldn't save the stages."));
     } finally {
       setBusy(false);
     }
@@ -825,7 +826,7 @@ export function PlaybookPicker({ onSaved }: { onSaved: () => void }) {
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the playbook.");
       onSaved();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save the playbook.");
+      setErr(errorText(e, "Couldn't save the playbook."));
     } finally {
       setBusy(false);
     }

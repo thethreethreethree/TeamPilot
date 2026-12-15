@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Eye, Loader2 } from "lucide-react";
+import { errorText } from "@/lib/http/errorText";
 
 type CallRow = { sessionId: string; repName: string | null; callLabel: string | null; startedAt: string };
 type Answer = { question: string; answer: string; seqs: number[] };
@@ -54,7 +55,7 @@ export function BriefTemplatePreview({ sections }: { sections: Array<{ question:
       setAnswers(j.answers ?? []);
       setTried(sessionId);
     } catch (e) {
-      setNote(e instanceof Error ? e.message : "Couldn't preview it — try again.");
+      setNote(errorText(e, "Couldn't preview it — try again."));
     } finally {
       setBusy(false);
     }

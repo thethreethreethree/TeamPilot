@@ -6,6 +6,7 @@ import { TopicGroups } from "./TopicGroups";
 import { ThemeSpotter } from "./ThemeSpotter";
 import { CitedAnswer, citedPlainText, type Citation } from "@/components/sales-coach/CitedAnswer";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Market (2026-11-23, market.ts): which competitors come up on calls, how often and how deals go when they do, and the
@@ -51,7 +52,7 @@ export function MarketView({ module }: { module: "remote_sales" | "sales_coach" 
       void fetch("/api/coach/remote/trackers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "scan" }) }).catch(() => {});
       setTracked((x) => ({ ...x, [t.name]: "done" }));
     } catch (e) {
-      setTracked((x) => ({ ...x, [t.name]: e instanceof Error ? e.message : "Couldn't create the tracker." }));
+      setTracked((x) => ({ ...x, [t.name]: errorText(e, "Couldn't create the tracker.") }));
     }
   };
 

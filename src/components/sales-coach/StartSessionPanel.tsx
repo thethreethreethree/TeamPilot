@@ -11,6 +11,7 @@ import {
 } from "@/components/sales-coach/ui/deck";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { micHearsRepOnly, type SalesContext } from "@/lib/coach/sessionContext";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * StartSessionPanel — the "Start a coaching session" card, self-contained so it
@@ -80,7 +81,7 @@ export function StartSessionPanel({ module = "sales_coach" }: { module?: "sales_
       const { session } = await res.json();
       router.push(remote ? `/dashboard/remote-sales/calls/${session.id}` : `/dashboard/sales-coach/${session.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
       startingRef.current = false;
       setStarting(false);
     }

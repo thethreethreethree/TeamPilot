@@ -25,6 +25,7 @@ import { FileMentionAutocomplete } from "@/components/files/FileMentionAutocompl
 import { renderInline } from "@/lib/chat/markdown";
 import { LearningHint } from "@/components/learning/LearningHint";
 import type { CoachContextPayload } from "@/lib/coach/v5/types";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * InThreadDecisionDialogue — renders the 4-phase Decision Dialogue
@@ -200,7 +201,7 @@ export function InThreadDecisionDialogue({
       const updated = await saveTopicDecision(decision.id, patch);
       onChange(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not advance.");
+      setError(errorText(err, "Could not advance."));
     } finally {
       setAdvancing(false);
     }
@@ -222,7 +223,7 @@ export function InThreadDecisionDialogue({
       const updated = await requestTopicDecisionSystemResponse(decision.id);
       onChange(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "System didn't respond.");
+      setError(errorText(err, "System didn't respond."));
     } finally {
       askingSystemRef.current = false;
       setAskingSystem(false);
@@ -241,7 +242,7 @@ export function InThreadDecisionDialogue({
       );
       onChange(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not record decision.");
+      setError(errorText(err, "Could not record decision."));
     } finally {
       setDeciding(false);
     }

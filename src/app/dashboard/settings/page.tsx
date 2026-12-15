@@ -29,6 +29,7 @@ import { ProfilePanel } from "@/components/settings/ProfilePanel";
 import { ThemePanel } from "@/components/settings/ThemePanel";
 import { NotificationMutesPanel } from "@/components/settings/NotificationMutesPanel";
 import { formatInTimeZone } from "@/lib/datetime/format";
+import { errorText } from "@/lib/http/errorText";
 
 interface Settings {
   company: {
@@ -116,7 +117,7 @@ export default function SettingsPage() {
         llm_provider_preference: data.company.llm_provider_preference ?? "",
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load.");
+      setError(errorText(err, "Failed to load."));
     } finally {
       setLoading(false);
     }
@@ -146,7 +147,7 @@ export default function SettingsPage() {
       toast.success("Settings saved");
       await load();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Save failed.";
+      const msg = errorText(err, "Save failed.");
       setError(msg);
       toast.error("Settings not saved", msg);
     } finally {

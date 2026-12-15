@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, StickyNote } from "lucide-react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * The rep's notes on a call (2026-11-23; 0316; Gong F9.20). The call's rep writes during or after the call; a note
@@ -52,7 +53,7 @@ export function CallNotes({ sessionId, onSeek }: { sessionId: string; onSeek?: (
       setDraft("");
       await load();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save the note.");
+      setErr(errorText(e, "Couldn't save the note."));
     } finally {
       setBusy(false);
     }

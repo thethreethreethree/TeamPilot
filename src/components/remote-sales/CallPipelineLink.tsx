@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Which prospect a phone/video call belongs to, on EVERY remote call page (2026-11-23). The call's rep adds it to one of
@@ -77,7 +78,7 @@ export function CallPipelineLink({ sessionId, onLinked }: { sessionId: string; o
       // Views that read the prospect elsewhere (Macro Mode's next-call date) refresh too.
       onLinked?.();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't add the call to your pipeline.");
+      setErr(errorText(e, "Couldn't add the call to your pipeline."));
     } finally {
       setBusy(false);
     }

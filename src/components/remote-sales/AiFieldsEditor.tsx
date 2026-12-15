@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { FIELD_TYPES, MAX_FIELDS, parseFieldList, TYPE_WORD, type AiField, type FieldType } from "@/lib/coach/remote/revenue/aiFields";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * The company's AI fields (0470; Gong gap C-AI-09), on the Board for a manager or admin. Each field is a question the AI
@@ -46,7 +47,7 @@ export function AiFieldsEditor({ onSaved }: { onSaved: () => void }) {
       if (!r.ok) throw new Error(j.error ?? "Couldn't save the AI fields.");
       onSaved();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save the AI fields.");
+      setErr(errorText(e, "Couldn't save the AI fields."));
     } finally {
       setBusy(false);
     }

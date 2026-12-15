@@ -6,6 +6,7 @@ import { OffDealFlows } from "./OffDealFlows";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Building2, UserPlus, X } from "lucide-react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * A deal's account and contacts (revenue Phase 1, 0370; Gong F20.3 Contacts tab). Inside the Pipeline deal panel.
@@ -280,7 +281,7 @@ export function AddContact({
       if (!r.ok || !j.id) throw new Error(j.error ?? "Couldn't add the contact.");
       await onPicked(j.id, role);
     } catch (e) {
-      onError(e instanceof Error ? e.message : "Couldn't add the contact.");
+      onError(errorText(e, "Couldn't add the contact."));
     } finally {
       setSaving(false);
     }
@@ -351,7 +352,7 @@ function ContactReach({ dealId, contact, onSaved }: { dealId: string; contact: D
       if (!r.ok) throw new Error(j.error ?? (kind === "email" ? "That doesn't look like an email address." : "That doesn't look like a phone number."));
       onSaved();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't save that.");
+      setMsg(errorText(e, "Couldn't save that."));
     } finally {
       setSaving(false);
     }
@@ -366,7 +367,7 @@ function ContactReach({ dealId, contact, onSaved }: { dealId: string; contact: D
       setMsg("Added. Their steps are on Engage → Today.");
       setFlowId("");
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Couldn't add them to the flow.");
+      setMsg(errorText(e, "Couldn't add them to the flow."));
     } finally {
       setSaving(false);
     }

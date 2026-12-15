@@ -25,6 +25,7 @@ import { AskCoachButton } from "@/components/chats/AskCoachButton";
 import { useCoachEnabled } from "@/lib/coach/useCoachEnabled";
 import type { CoachContextPayload } from "@/lib/coach/v5/types";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * FeedbackPanel — slide-out form for submitting feedback.
@@ -289,7 +290,7 @@ export function FeedbackPanel({ onClose }: { onClose: () => void }) {
     } catch (err) {
       toast.error(
         "Network error",
-        err instanceof Error ? err.message : "Try again"
+        errorText(err, "Try again")
       );
     } finally {
       setSubmitting(false);

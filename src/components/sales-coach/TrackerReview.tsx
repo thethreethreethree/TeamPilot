@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { accuracyWords } from "@/lib/coach/remote/trackerReview";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Review a tracker's hits (0483; Gong gap C-CI-53). A manager marks each recent catch right or wrong; the tracker's
@@ -23,7 +24,7 @@ export function TrackerReview({ trackerId }: { trackerId: string }) {
       setRes({ accuracy: j.accuracy, hits: j.hits });
       setErr(null);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't load this tracker's hits.");
+      setErr(errorText(e, "Couldn't load this tracker's hits."));
     }
   }, [trackerId]);
   useEffect(() => {
@@ -38,7 +39,7 @@ export function TrackerReview({ trackerId }: { trackerId: string }) {
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that review.");
       await load();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Couldn't save that review.");
+      setErr(errorText(e, "Couldn't save that review."));
     } finally {
       setBusy(null);
     }

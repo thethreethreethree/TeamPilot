@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Copy, Sparkles } from "lucide-react";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * A customer email drafted from a deal's calls, shown for the rep to read, change and send from their own mail —
@@ -31,7 +32,7 @@ export function DealEmailDraft({ dealId, contacts, endpoint, words }: { dealId: 
       }
       setDraft(j.draft ?? "");
     } catch (e) {
-      setNote(e instanceof Error ? e.message : "Couldn't draft the email — try again.");
+      setNote(errorText(e, "Couldn't draft the email — try again."));
     } finally {
       setBusy(false);
     }

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { UserX } from "lucide-react";
 import { CitedAnswer, type Citation } from "@/components/sales-coach/CitedAnswer";
+import { errorText } from "@/lib/http/errorText";
 
 /**
  * Gong gap C-DEAL-70: hidden detractors on a deal. The rep says first who they think may be against it (optional); the
@@ -29,7 +30,7 @@ export function HiddenDetractors({ dealId }: { dealId: string }) {
       }
       setRes({ answer: j.answer ?? "", citations: Array.isArray(j.citations) ? j.citations : [] });
     } catch (e) {
-      setNote(e instanceof Error ? e.message : "Couldn't read the deal's calls — try again.");
+      setNote(errorText(e, "Couldn't read the deal's calls — try again."));
     } finally {
       setBusy(false);
     }
