@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Eloguard",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Anti-phishing protection: blocks fake logins, look-alike sites, scam messages, paste-a-command tricks, account-takeover apps, fake virus pages and risky downloads.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -63,5 +63,10 @@
   "storage": {
     "managed_schema": "managed_schema.json"
   },
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAz0G9lb/EOaY7THSh+FgYZWFZzux3TB14SUntqQH738KJbaS7E2RErizd93OUUvpWg83siyDCloPGiPHEoLJQ1OqEWVexH5oiUE/7FJmZX/IgeSv14F6aAdVBVhkAgU2J1tQ7fLNykM9G7zLDJdnTWtIiLbsz58A8KEpyPLRhwlHqnMO03BjqrH6RHBclLurDUdPR76H+3oIwK/ruRCsugyQycxacnjfp6HDEGpIXSFSSkmgs56uJrY1T9hHNIlDE9J0FsWu/FDess9ZN8XlgWjaqRnXnHpIGa3Vm/hTzIho4BYYY4A+cN8FPudypjFWtrzuzdbWqOb3ivOZSxB4UswIDAQAB"
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAz0G9lb/EOaY7THSh+FgYZWFZzux3TB14SUntqQH738KJbaS7E2RErizd93OUUvpWg83siyDCloPGiPHEoLJQ1OqEWVexH5oiUE/7FJmZX/IgeSv14F6aAdVBVhkAgU2J1tQ7fLNykM9G7zLDJdnTWtIiLbsz58A8KEpyPLRhwlHqnMO03BjqrH6RHBclLurDUdPR76H+3oIwK/ruRCsugyQycxacnjfp6HDEGpIXSFSSkmgs56uJrY1T9hHNIlDE9J0FsWu/FDess9ZN8XlgWjaqRnXnHpIGa3Vm/hTzIho4BYYY4A+cN8FPudypjFWtrzuzdbWqOb3ivOZSxB4UswIDAQAB",
+  "externally_connectable": {
+    "matches": [
+      "https://elostate.com/*"
+    ]
+  }
 }

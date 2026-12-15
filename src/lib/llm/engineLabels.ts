@@ -59,6 +59,7 @@ export const ENGINE_LABEL: Record<string, string> = {
   rss_day_plan: "Day plans",
   rss_follow_through: "Follow-through from calls",
   rss_followup_draft: "Follow-up drafts",
+  eloguard_assess: "Eloguard second opinions",
   rss_meeting_debrief: "Meeting debrief feedback",
   rss_scenario_draft: "Practice scenarios",
   rss_objections: "Objection tracker",

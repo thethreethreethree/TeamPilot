@@ -190,7 +190,7 @@ export default function EloguardPage() {
               appears.
             </li>
             <li className={styles.fact}>
-              <b>Tested.</b> 312 unit tests and 52 of 52 real-browser smoke checks.
+              <b>Tested.</b> 334 unit tests and 52 of 52 real-browser smoke checks.
             </li>
           </ul>
           <div className={styles.heroShot}>

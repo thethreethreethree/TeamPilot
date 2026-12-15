@@ -1711,6 +1711,134 @@
     }
   }
 
+  // src/lib/aiopinion.ts
+  var AI_DAILY_CAP = 200;
+  function parseOpinion(body) {
+    if (!body || typeof body !== "object") return null;
+    const { verdict, reason } = body;
+    if (verdict !== "scam" && verdict !== "suspicious" && verdict !== "safe") return null;
+    const text = typeof reason === "string" ? reason.replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, 140) : "";
+    return { verdict, reason: text };
+  }
+
+  // src/lib/redact.ts
+  var AI_MAX_CHARS = 2e3;
+  var EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+  var CARD = /\b\d(?:[ -]?\d){12,18}\b/g;
+  var IBAN = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){10,30}\b/g;
+  var PHONE = /(?<![\w/])\+?\(?\d(?:[\s.()-]{0,2}\d){8,14}(?![\w/])/g;
+  function redactForAi(text) {
+    return text.replace(EMAIL, "[email]").replace(IBAN, "[account]").replace(CARD, "[card number]").replace(PHONE, "[phone]").replace(/\s+/g, " ").trim().slice(0, AI_MAX_CHARS);
+  }
+
+  // src/extension/ai.ts
+  var ELOSTATE = "https://elostate.com";
+  var TIMEOUT_MS = 8e3;
+  var today = () => (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  async function getAuth() {
+    const { eloAuth } = await chrome.storage.local.get("eloAuth");
+    const a = eloAuth;
+    return a && typeof a.token === "string" && a.token ? a : null;
+  }
+  async function connect(token, refresh) {
+    await chrome.storage.local.set({ eloAuth: { token, refresh } });
+  }
+  async function disconnect() {
+    await chrome.storage.local.remove("eloAuth");
+    cache.clear();
+  }
+  async function status() {
+    const { aiDay } = await chrome.storage.local.get("aiDay");
+    const d = aiDay;
+    return { connected: !!await getAuth(), used: d?.day === today() ? d.count : 0, cap: AI_DAILY_CAP };
+  }
+  async function takeOne() {
+    const { aiDay } = await chrome.storage.local.get("aiDay");
+    const d = aiDay;
+    const count = d?.day === today() ? d.count : 0;
+    if (count >= AI_DAILY_CAP) return false;
+    await chrome.storage.local.set({ aiDay: { day: today(), count: count + 1 } });
+    return true;
+  }
+  async function post(path, body, token) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+    try {
+      return await fetch(ELOSTATE + path, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...token ? { authorization: `Bearer ${token}` } : {} },
+        body: JSON.stringify(body),
+        signal: ctl.signal,
+        credentials: "omit"
+      });
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(t);
+    }
+  }
+  var refreshing = null;
+  function refreshToken() {
+    refreshing ??= (async () => {
+      const a = await getAuth();
+      if (!a?.refresh) return null;
+      const res = await post("/api/eloguard/refresh", { refresh_token: a.refresh });
+      if (!res) return null;
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        await disconnect();
+        return null;
+      }
+      if (!res.ok) return null;
+      const d = await res.json().catch(() => null);
+      if (!d?.access_token) {
+        await disconnect();
+        return null;
+      }
+      await connect(d.access_token, d.refresh_token ?? a.refresh);
+      return d.access_token;
+    })().finally(() => {
+      refreshing = null;
+    });
+    return refreshing;
+  }
+  var cache = /* @__PURE__ */ new Map();
+  async function key(s) {
+    const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+    return btoa(String.fromCharCode(...new Uint8Array(h)));
+  }
+  async function assess(text, platform, signals, local) {
+    const auth = await getAuth();
+    if (!auth) return null;
+    const clean = redactForAi(text);
+    if (!clean) return null;
+    const k = await key(`${platform}
+${clean}`);
+    const hit = cache.get(k);
+    if (hit) return hit;
+    const run = (async () => {
+      if (!await takeOne()) return null;
+      const body = { text: clean, platform, signals: signals.slice(0, 13), local };
+      let res = await post("/api/eloguard/assess", body, auth.token);
+      if (res?.status === 401) {
+        const fresh = await refreshToken();
+        if (!fresh) return null;
+        res = await post("/api/eloguard/assess", body, fresh);
+      }
+      if (res?.status === 403) {
+        await disconnect();
+        return null;
+      }
+      if (!res?.ok) return null;
+      return parseOpinion(await res.json().catch(() => null));
+    })();
+    cache.set(k, run);
+    if (cache.size > 500) cache.delete(cache.keys().next().value);
+    void run.then((o) => {
+      if (!o) cache.delete(k);
+    });
+    return run;
+  }
+
   // src/extension/background.ts
   var MAX_LOCAL_ALERTS = 200;
   var queue = Promise.resolve();
@@ -2094,6 +2222,18 @@
           await record(msg.alert);
           if (sender.tab?.id) await chrome.tabs.update(sender.tab.id, { url: "chrome://newtab" });
           return reply(true);
+        case "aiAssess": {
+          if (sender.id !== chrome.runtime.id || sender.tab?.id === void 0) return reply(null);
+          if (typeof msg.text !== "string" || msg.local !== "none" && msg.local !== "caution") return reply(null);
+          return reply(await assess(msg.text, String(msg.platform), Array.isArray(msg.signals) ? msg.signals.map(String) : [], msg.local));
+        }
+        case "aiStatus":
+          if (!sender.url?.startsWith(chrome.runtime.getURL("options.html"))) return reply(null);
+          return reply(await status());
+        case "aiDisconnect":
+          if (!sender.url?.startsWith(chrome.runtime.getURL("options.html"))) return reply(false);
+          await disconnect();
+          return reply(true);
         default:
           return reply(void 0);
       }
@@ -2104,6 +2244,15 @@
       } catch {
       }
     });
+    return true;
+  });
+  chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
+    const m = msg;
+    if (sender.origin !== ELOSTATE || m?.type !== "eloguard-connect" || typeof m.token !== "string" || !m.token.trim()) {
+      reply({ ok: false });
+      return;
+    }
+    void connect(m.token.trim(), typeof m.refreshToken === "string" ? m.refreshToken : null).then(() => reply({ ok: true }), () => reply({ ok: false }));
     return true;
   });
 })();

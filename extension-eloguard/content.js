@@ -1651,6 +1651,21 @@
     return { verdict, signals, summary };
   }
 
+  // src/lib/aiopinion.ts
+  function shouldAsk(r) {
+    if (r.verdict === "scam") return false;
+    if (r.verdict === "caution") return true;
+    return r.signals.length > 0;
+  }
+  var RANK = { none: 0, caution: 1, scam: 2 };
+  var FROM_AI = { safe: "none", suspicious: "caution", scam: "scam" };
+  function merge(local, ai) {
+    if (!ai) return { verdict: local, raised: false };
+    const fromAi = FROM_AI[ai.verdict];
+    if (!fromAi || RANK[fromAi] <= RANK[local]) return { verdict: local, raised: false };
+    return { verdict: fromAi, raised: true };
+  }
+
   // src/lib/scareware.ts
   var INFECTED = /(your (computer|pc|device|system|windows|mac|iphone)\s+(is|has been|may be)\s+(infected|compromised|hacked|locked|blocked)|(virus|trojan|spyware|malware|pornographic spyware)(es)?\s+(detected|found)|\bsecurity (alert|warning)\b.{0,60}\b(windows|microsoft|apple|mcafee|norton)|windows defender (alert|warning)|access to this (pc|computer) has been blocked|do not (restart|shut down|close) (your|this) (computer|pc|page))/i;
   var CALL = /(call|contact|dial)\s+(microsoft|apple|windows|technical|tech|customer)?\s*(support|helpline|help desk|technician)|toll[- ]free/i;
@@ -1741,7 +1756,7 @@
   }
 
   // src/extension/banner.ts
-  function showBanner(before, level, summary) {
+  function showBanner(before, level, summary, aiReason) {
     const host2 = document.createElement("frendz-guard-banner");
     const root = host2.attachShadow({ mode: "closed" });
     const scam = level === "scam";
@@ -1754,7 +1769,7 @@
 strong{display:block;font-size:14px;margin-bottom:2px}
 </style><div class="b" role="alert"><span class="i">${statusShield(scam ? "bad" : "warn")}</span><div><strong id="t"></strong><span id="s"></span></div></div>`;
     root.getElementById("t").textContent = scam ? "Eloguard: this message looks like a scam" : "Eloguard: be careful with this message";
-    root.getElementById("s").textContent = `It ${summary}. Never send a code, a password or card details in a chat. ` + (scam ? "Do not click its links or pay. Show it to the manager." : "Check it in the official app before acting.");
+    root.getElementById("s").textContent = (summary ? `It ${summary}. ` : "") + (aiReason ? `AI check: ${aiReason.replace(/[.\s]+$/, "")}. ` : "") + "Never send a code, a password or card details in a chat. " + (scam ? "Do not click its links or pay. Show it to the manager." : "Check it in the official app before acting.");
     before.parentElement?.insertBefore(host2, before);
     return host2;
   }
@@ -2142,19 +2157,33 @@ button:focus-visible,textarea:focus-visible{outline:3px solid rgba(202,138,4,.55
         r.verdict = "scam";
         r.summary = "asks for a WhatsApp or login code" + (r.summary ? ", " + r.summary : "");
       }
-      if (r.verdict === "none") continue;
-      bannerOf.set(el, showBanner(el, r.verdict, r.summary));
-      if (r.verdict === "scam" && reportedOnPage++ < 5) {
-        void send({ type: "record", alert: {
-          rule: "scam-message",
-          severity: "high",
-          platform: inbox.platform,
-          domain,
-          resolution: "left_page",
-          note: `banner shown: ${r.signals.join(", ")}`
-        } });
+      if (r.verdict !== "none") {
+        bannerOf.set(el, showBanner(el, r.verdict, r.summary));
+        if (r.verdict === "scam") reportScam(r.signals.join(", "));
       }
+      if (r.verdict !== "scam" && shouldAsk(r)) void secondOpinion(el, text, r);
     }
+  }
+  function reportScam(note) {
+    if (!inbox || reportedOnPage++ >= 5) return;
+    void send({ type: "record", alert: {
+      rule: "scam-message",
+      severity: "high",
+      platform: inbox.platform,
+      domain,
+      resolution: "left_page",
+      note: `banner shown: ${note}`
+    } });
+  }
+  async function secondOpinion(el, text, r) {
+    if (!inbox) return;
+    const local = r.verdict === "caution" ? "caution" : "none";
+    const opinion = await send({ type: "aiAssess", text, platform: inbox.platform, signals: r.signals, local });
+    const m = merge(local, opinion ?? null);
+    if (!m.raised || m.verdict === "none" || !el.isConnected) return;
+    bannerOf.get(el)?.remove();
+    bannerOf.set(el, showBanner(el, m.verdict, r.summary, opinion?.reason || "this message looks unsafe"));
+    if (m.verdict === "scam") reportScam(`AI second opinion${r.signals.length ? "; " + r.signals.join(", ") : ""}`);
   }
   var timer = 0;
   var schedule = () => {

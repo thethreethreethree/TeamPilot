@@ -1594,8 +1594,9 @@
         ${sec ? `<button class="btn btn-ghost" data-remove="${p.id}">Remove</button>` : ""}
       </div>
       ${openForm.has(p.id) ? `<form class="pwform" data-form="${p.id}">
-        <div class="field"><label for="pw-${p.id}">Password for ${esc(p.name)}</label><input class="input" id="pw-${p.id}" type="password" autocomplete="off"></div>
+        <div class="field"><label for="pw-${p.id}">Your current ${esc(p.name)} password</label><input class="input" id="pw-${p.id}" type="password" autocomplete="off"></div>
         <div class="field"><label for="pw2-${p.id}">Same password again</label><input class="input" id="pw2-${p.id}" type="password" autocomplete="off"></div>
+        <p class="pwhint">Type the password you already use. Nothing changes on ${esc(p.name)}. If you change it there later, come back and press Change password.</p>
         <div class="row"><button class="btn btn-primary" type="submit">Save</button><button class="btn btn-ghost" type="button" data-cancel="${p.id}">Cancel</button></div>
         <p class="msg" id="msg-${p.id}" role="status"></p></form>` : ""}
     </article>`;
@@ -1609,6 +1610,15 @@
       <div class="prot-title"><h3>${esc(p.title)}</h3><span class="pill ok">On</span></div>
       <p>${esc(p.desc)}</p><span class="stat">${n} blocked on this computer</span></article>`;
     }).join("");
+  }
+  async function renderAi() {
+    const st = await chrome.runtime.sendMessage({ type: "aiStatus" }).catch(() => null);
+    const on = !!st?.connected;
+    $("ai-card").innerHTML = `
+    <div class="prot-title"><h3>AI second opinion on messages</h3><span class="pill ${on ? "ok" : "warn"}">${on ? "Connected" : "Not connected"}</span></div>
+    <p>The checks above run on this computer. When this computer is connected to an elostate.com account, messages they are unsure about are also checked by the AI that elostate.com uses. The AI can make a warning stronger, never remove one. Emails, card numbers and phone numbers are taken out first, and the text is not kept. Passwords are never sent.</p>
+    ${on ? `<p>${st.used} of ${st.cap} checks used today.</p>` : ""}
+    <div class="row">${on ? `<button class="btn btn-ghost" data-aioff="1">Disconnect</button>` : `<button class="btn btn-primary" data-aion="1">Connect to elostate.com</button>`}</div>`;
   }
   function renderActivity(s2) {
     $("act-count").textContent = `${s2.alerts.length} in total`;
@@ -1665,6 +1675,7 @@
     renderOverview(state);
     renderAccounts(state);
     renderProtection(state);
+    void renderAi();
     renderActivity(state);
     renderBlocked(state);
     renderExtensions(state);
@@ -1704,6 +1715,11 @@
       await edit({ type: "edit", key: "reports", remove: d.dismiss }).catch(() => void 0);
     } else if (d.disable) {
       await chrome.management.setEnabled(d.disable, false).catch(() => void 0);
+    } else if (d.aion) {
+      await chrome.tabs.create({ url: `https://elostate.com/extension/connect?product=eloguard&ext=${chrome.runtime.id}` });
+      return;
+    } else if (d.aioff) {
+      await chrome.runtime.sendMessage({ type: "aiDisconnect" }).catch(() => void 0);
     } else if (d.uninstall) {
       await chrome.management.uninstall(d.uninstall, { showConfirmDialog: true }).catch(() => void 0);
     } else return;

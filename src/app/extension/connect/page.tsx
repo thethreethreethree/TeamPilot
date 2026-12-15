@@ -19,6 +19,7 @@ import { useEffect, useState } from "react";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
 import { isExtensionHandoffAllowed } from "@/lib/care/extensionHandoff";
 import { selectConnectPanel } from "@/lib/care/connectPanelState";
+import { ELOGUARD_CONNECT_TYPE, ELOGUARD_EXTENSION_ID } from "@/lib/eloguard/extensionId";
 
 // Minimal typing for the extension-messaging bridge that externally_connectable exposes on this origin.
 type ChromeRuntime = {
@@ -47,20 +48,26 @@ export default function ExtensionConnectPage() {
   // byte-for-byte unchanged; the Sales Coach extension opens /extension/connect?product=sales. One page,
   // both extensions (A21) — each gets its own message type + its own pinned extension id.
   const [isSales, setIsSales] = useState(false);
-  const productLabel = isSales ? "Sales Coach" : "C.A.R.E";
+  // Eloguard (docs 10, 2026-12-15): /extension/connect?product=eloguard. Its id is always pinned, and the session is
+  // handed over only after the server confirms this user's company may use Eloguard.
+  const [isEloguard, setIsEloguard] = useState(false);
+  const [eloguardAccess, setEloguardAccess] = useState<"checking" | "allowed" | "refused" | "failed">("checking");
+  const productLabel = isEloguard ? "Eloguard" : isSales ? "Sales Coach" : "C.A.R.E";
 
   useEffect(() => {
     // Read the product up front so the labels + the login-return path reflect it even before the session resolves.
     const productParam = new URLSearchParams(window.location.search).get("product") || "care";
     const sales = productParam === "sales";
+    const eloguard = productParam === "eloguard";
     setIsSales(sales);
+    setIsEloguard(eloguard);
 
     if (!supabaseEnabled) {
       setState("signedout");
       return;
     }
     const sb = createClient();
-    sb.auth.getSession().then(({ data }) => {
+    sb.auth.getSession().then(async ({ data }) => {
       const t = data.session?.access_token ?? null;
       const refresh = data.session?.refresh_token ?? null;
       setToken(t);
@@ -71,6 +78,14 @@ export default function ExtensionConnectPage() {
       // straight to it — so "Sign in" is a one-click connect with no manual paste. The refresh token lets
       // the extension renew silently instead of dropping you after ~1h (audit A4).
       if (!t) return;
+      // Eloguard: the company list lives on the server (ELOGUARD_COMPANY_IDS), so ask it, through the same check the
+      // download uses (HEAD → 204 allowed, 403 not). Nothing is handed over unless it says yes.
+      if (eloguard) {
+        const r = await fetch("/api/eloguard/download", { method: "HEAD", cache: "no-store" }).catch(() => null);
+        const access = r?.status === 204 ? "allowed" : r?.status === 403 || r?.status === 401 ? "refused" : "failed";
+        setEloguardAccess(access);
+        if (access !== "allowed") return;
+      }
       const ext = new URLSearchParams(window.location.search).get("ext");
       const chromeApi = (window as unknown as { chrome?: ChromeRuntime }).chrome;
       // SECURITY (founder audit 2026-07-23): `ext` is an attacker-controllable URL param, and we're about to hand
@@ -84,9 +99,10 @@ export default function ExtensionConnectPage() {
       // connect message type), so a lure to ?ext=<malicious-id> can't exfiltrate the token to another
       // extension. Sales uses NEXT_PUBLIC_SALES_EXTENSION_ID; C.A.R.E keeps NEXT_PUBLIC_CARE_EXTENSION_ID.
       const idEnvName = sales ? "NEXT_PUBLIC_SALES_EXTENSION_ID" : "NEXT_PUBLIC_CARE_EXTENSION_ID";
-      const allowedExtId =
-        (sales ? process.env.NEXT_PUBLIC_SALES_EXTENSION_ID : process.env.NEXT_PUBLIC_CARE_EXTENSION_ID) || "";
-      const connectType = sales ? "sales-connect" : "care-connect";
+      const allowedExtId = eloguard
+        ? ELOGUARD_EXTENSION_ID
+        : (sales ? process.env.NEXT_PUBLIC_SALES_EXTENSION_ID : process.env.NEXT_PUBLIC_CARE_EXTENSION_ID) || "";
+      const connectType = eloguard ? ELOGUARD_CONNECT_TYPE : sales ? "sales-connect" : "care-connect";
       const extAllowed = isExtensionHandoffAllowed(ext, allowedExtId);
       if (ext && allowedExtId && !extAllowed) {
         setRefusedExtId(ext);
@@ -131,7 +147,15 @@ export default function ExtensionConnectPage() {
 
   // ONE decision for which panel to show (see selectConnectPanel) — the security invariant (never offer the
   // token on a refused/connected state) lives in that pure, tested function instead of six inline conditions.
-  const panel = selectConnectPanel({ state, token, autoConnected, refusedExtId, isSales });
+  const panel = selectConnectPanel({
+    state,
+    token,
+    autoConnected,
+    refusedExtId,
+    isSales,
+    isEloguard,
+    eloguardAllowed: eloguardAccess === "checking" ? null : eloguardAccess === "allowed",
+  });
 
   return (
     <div className="min-h-screen bg-base text-primary px-6 py-16">
@@ -150,7 +174,13 @@ export default function ExtensionConnectPage() {
           <div className="glass-card p-6">
             <p className="text-sm text-secondary mb-4">You&apos;re not signed in. Sign in first, then come back here.</p>
             <a
-              href={isSales ? "/login?next=%2Fextension%2Fconnect%3Fproduct%3Dsales" : "/login?next=%2Fextension%2Fconnect"}
+              href={
+                isEloguard
+                  ? "/login?next=%2Fextension%2Fconnect%3Fproduct%3Deloguard"
+                  : isSales
+                    ? "/login?next=%2Fextension%2Fconnect%3Fproduct%3Dsales"
+                    : "/login?next=%2Fextension%2Fconnect"
+              }
               className="inline-flex items-center gap-2 bg-ember-400 hover:bg-ember-500 text-[#09090B] font-semibold px-5 py-2.5 rounded-lg transition-colors text-sm"
             >
               Sign in
@@ -208,6 +238,31 @@ export default function ExtensionConnectPage() {
               <strong className="text-primary">Sign in</strong> again (or hit the panel&apos;s{" "}
               <strong className="text-primary">↻ Restart</strong> button). If it keeps failing, your extension may
               not be the one this site is pinned to — tell the person who set it up.
+            </p>
+          </div>
+        )}
+
+        {/* Eloguard, refused: this company may not use it (or access couldn't be confirmed). Nothing is handed over. */}
+        {panel === "not-allowed" && (
+          <div role="alert" className="glass-card p-6 border border-amber-500/40">
+            <p className="text-lg font-bold text-primary mb-1 flex items-center gap-2">
+              <span className="inline-block w-2.5 h-2.5 rounded-full bg-amber-500" />
+              {eloguardAccess === "failed" ? "Couldn't check your access" : "Eloguard isn't set up for your company"}
+            </p>
+            <p className="text-sm text-secondary leading-relaxed">
+              {eloguardAccess === "failed"
+                ? "We couldn't confirm that your company may use Eloguard, so the extension was not signed in. Reload this page to try again."
+                : "Eloguard is set up for each company, and yours doesn't have it yet, so the extension was not signed in. Ask your ELOSTATE contact to set it up."}
+            </p>
+          </div>
+        )}
+
+        {panel === "eloguard-guidance" && (
+          <div className="glass-card p-6">
+            <p className="text-sm text-secondary leading-relaxed">
+              The one-click connect didn&apos;t complete. Open Eloguard&apos;s dashboard, go to{" "}
+              <strong className="text-primary">Protection</strong>, and click <strong className="text-primary">Connect</strong>{" "}
+              again. There is no manual token step.
             </p>
           </div>
         )}

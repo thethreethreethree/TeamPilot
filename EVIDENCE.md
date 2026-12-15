@@ -376,6 +376,12 @@ Screenshots, `/Users/elostate/Desktop/REPOS/FRENDZ-GUARD-BUILD-PLAN/screens/` (R
   key unchanged, so the ID holds; download name becomes eloguard-0.2.0.zip.
 - `FRENDZ-GUARD-BUILD-PLAN/README.md` · 2,557 bytes · opened 2026-12-15 — line 13 "312 unit tests (audit 2026-12-15)",
   line 14 "52/52 real-browser smoke checks (6 runs); 21/21 genuine sites with no false alarm" → the /eloguard "Tested." line.
+- `ELOGUARD-EXTENSION.zip` (0.3.0, SHA-1 239db1e2d6277613d4fe4025cd13a0671bad13d6, the peer's rebuild) — 23 entries, the same
+  23 paths as tracked `extension-eloguard/`; no dotfiles, no keys. Six files changed: background.js, content.js, manifest.json,
+  options.css, options.html, options.js. manifest.json: version "0.2.0" → "0.3.0", adds `externally_connectable`
+  ["https://elostate.com/*"], same `key`. Download name becomes eloguard-0.3.0.zip.
+- `FRENDZ-GUARD-BUILD-PLAN/EVIDENCE.md` line 318 "vitest 334/334 (22 new in tests/aiopinion.test.ts) · smoke 52/52" → the
+  /eloguard "Tested." line now says 334 (the plan README line 13 still says 312, written before the AI-opinion tests).
 
 [OBSERVED] Every public claim on /eloguard is one of the peer's verified facts or text visible in a public screenshot.
 

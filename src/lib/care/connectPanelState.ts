@@ -14,6 +14,8 @@
  * - "refused"       — the ext id didn't match the pinned official id; explain, offer NO token.
  * - "sales-guidance"— Sales ready-but-not-connected: guide back to one-click Sign in (no manual paste).
  * - "care-token"    — C.A.R.E ready-but-not-connected: the manual copy-token fallback.
+ * - "not-allowed"   — Eloguard (docs 10, 2026-12-15): the signed-in user's company may not use Eloguard; hand NOTHING.
+ * - "eloguard-guidance" — Eloguard ready-but-not-connected: back to one-click Connect (no manual paste, like Sales).
  */
 export type ConnectPanel =
   | "loading"
@@ -21,7 +23,9 @@ export type ConnectPanel =
   | "connected"
   | "refused"
   | "sales-guidance"
-  | "care-token";
+  | "care-token"
+  | "not-allowed"
+  | "eloguard-guidance";
 
 export function selectConnectPanel(args: {
   state: "loading" | "ready" | "signedout";
@@ -29,10 +33,16 @@ export function selectConnectPanel(args: {
   autoConnected: boolean;
   refusedExtId: string | null;
   isSales: boolean;
+  /** Eloguard: which panel set to use, and whether this user's company may use it (null while that is checked). */
+  isEloguard?: boolean;
+  eloguardAllowed?: boolean | null;
 }): ConnectPanel {
-  const { state, token, autoConnected, refusedExtId, isSales } = args;
+  const { state, token, autoConnected, refusedExtId, isSales, isEloguard = false, eloguardAllowed = null } = args;
   if (state === "loading") return "loading";
   if (state === "signedout") return "signedout";
+  // Eloguard: no handoff until the server says this company may use it; a refusal offers nothing at all.
+  if (isEloguard && eloguardAllowed === null) return "loading";
+  if (isEloguard && eloguardAllowed === false) return "not-allowed";
   // state === "ready"
   if (autoConnected) return "connected";
   // A refused handoff must NOT fall through to any token-offering panel — the whole point of the id pin is to
@@ -40,5 +50,6 @@ export function selectConnectPanel(args: {
   if (refusedExtId) return "refused";
   // Ready but no token is a defensive dead-end (shouldn't happen — "ready" implies a token) → treat as signed out.
   if (!token) return "signedout";
+  if (isEloguard) return "eloguard-guidance";
   return isSales ? "sales-guidance" : "care-token";
 }

@@ -81,3 +81,19 @@ describe("selectConnectPanel", () => {
     expect(tokenPanels.length).toBe(1);
   });
 });
+
+describe("selectConnectPanel — Eloguard (docs 09, 2026-12-15)", () => {
+  const e = { ...base, isEloguard: true };
+  it("waits for the access answer before any panel that could hand over", () => {
+    expect(selectConnectPanel({ ...e, eloguardAllowed: null })).toBe("loading");
+  });
+  it("a refused company gets not-allowed, never a token panel, even if a handoff was refused too", () => {
+    expect(selectConnectPanel({ ...e, eloguardAllowed: false })).toBe("not-allowed");
+    expect(selectConnectPanel({ ...e, eloguardAllowed: false, refusedExtId: "x" })).toBe("not-allowed");
+  });
+  it("allowed: connected, refused or the one-click guidance, never the C.A.R.E token panel", () => {
+    expect(selectConnectPanel({ ...e, eloguardAllowed: true, autoConnected: true })).toBe("connected");
+    expect(selectConnectPanel({ ...e, eloguardAllowed: true, refusedExtId: "x" })).toBe("refused");
+    expect(selectConnectPanel({ ...e, eloguardAllowed: true })).toBe("eloguard-guidance");
+  });
+});
