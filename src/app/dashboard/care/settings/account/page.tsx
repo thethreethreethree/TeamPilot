@@ -16,13 +16,13 @@ export default function CareAccountPage() {
           title="Subscription"
           whatItIs="Your current plan and billing status for C.A.R.E — today, that's the invite-only pilot."
           why="It's the honest statement of where the product is: pilots come first so the model is validated before anyone is charged. Billing tiers arrive only once the pilots prove out."
-          how="Nothing to set here yet. When Stripe and plan tiers ship, this is where you'll manage them."
+          how="Nothing to set here yet. When plans exist, this is where you'll manage them."
           principle="Charge for value only after it's proven, not before."
         >
           <Section title="Subscription">
             <p className="text-xs text-secondary">
-              Pilot-stage · invite-only. Stripe + plan tiers ship in
-              State B once pilots validate the model.
+              Invite-only pilot. There is no billing on this account yet;
+              plans will be managed here once they exist.
             </p>
           </Section>
         </LearningHint>
@@ -56,7 +56,7 @@ export default function CareAccountPage() {
             <p className="text-xs text-secondary leading-relaxed">
               Row-level security on every table. Customer-side widget
               traffic uses session tokens; agent-side uses standard auth.
-              Service-role keys never touch client bundles.
+              Administrative keys never reach the browser.
             </p>
           </Section>
         </LearningHint>

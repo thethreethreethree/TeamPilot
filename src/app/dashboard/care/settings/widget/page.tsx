@@ -401,8 +401,8 @@ export default function CareWidgetSettingsPage() {
           category="C.A.R.E · Settings"
           title="Email channel"
           whatItIs="An inbound support address that turns every incoming email into a C.A.R.E conversation, with agent replies threading back to the customer's inbox."
-          why="It brings email into the same queue, AI first-responder, and Coach grading as the widget — so support isn't split across two tools. It only appears once the deployment has the email env vars set; otherwise it's honestly marked as off."
-          how="Forward your support@ address to the address shown here. If it reads 'not configured', an operator needs to set the CARE_EMAIL env vars first."
+          why="It brings email into the same queue, AI first-responder, and Coach grading as the widget — so support isn't split across two tools. It works once EloState has turned it on for your account; until then it's marked as off."
+          how="Forward your support@ address to the address shown here. If it says it isn't turned on yet, contact EloState support to enable it."
           principle="One queue for every channel beats a great answer no one can find the thread of."
         >
         <Section
@@ -447,10 +447,8 @@ export default function CareWidgetSettingsPage() {
           ) : (
             <div className="bg-amber-500/5 border border-amber-500/30 rounded-md px-3 py-2.5">
               <p className="text-xs text-primary">
-                Email channel not configured on this deployment yet.
-                Set <code className="font-mono">CARE_EMAIL_HOST_DOMAIN</code>{" "}
-                and <code className="font-mono">CARE_INBOUND_EMAIL_SECRET</code>{" "}
-                env vars to enable it.
+                The email channel isn&apos;t turned on for your account yet.
+                Contact EloState support to enable it.
               </p>
             </div>
           )}

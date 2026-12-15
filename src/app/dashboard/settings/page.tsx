@@ -309,8 +309,8 @@ export default function SettingsPage() {
                 <h2 className="text-sm font-semibold text-primary">Company profile</h2>
               </div>
               <p className="text-xs text-muted mb-5">
-                Used by the brain (AMD-003) as background context for every LLM call. Honest
-                values make the per-company memory more accurate over time.
+                The AI reads this as background for every answer it gives your team. Accurate
+                values make its answers fit your company better over time.
               </p>
               {!settings.canEdit && (
                 <p className="text-xs text-secondary mb-4">
@@ -369,9 +369,9 @@ export default function SettingsPage() {
                 <h2 className="text-sm font-semibold text-primary">LLM provider</h2>
               </div>
               <p className="text-xs text-muted mb-5">
-                Per AMD-003: DeepSeek is the default. Anthropic is kept as a configurable
-                alternate. You can pin a preference here; if the preferred provider has
-                no API key configured, the system falls back to whichever has a key set.
+                DeepSeek is the default; Anthropic is available as an alternate. You can pin a
+                preference here. If the preferred provider isn&apos;t set up, the system uses
+                whichever one is.
               </p>
 
               <div
@@ -410,17 +410,15 @@ export default function SettingsPage() {
                     })
                   }
                 >
-                  <option value="">(use env default — DeepSeek if available)</option>
-                  <option value="deepseek">DeepSeek (primary per AMD-003)</option>
+                  <option value="">Default (DeepSeek when available)</option>
+                  <option value="deepseek">DeepSeek (default)</option>
                   <option value="anthropic">Anthropic (alternate)</option>
                 </Select>
               </Field>
               </fieldset>
               <p className="text-[10px] text-muted mt-2 leading-relaxed">
-                API keys live in <code className="text-brand">.env.local</code> or in
-                your deployment&apos;s environment — they are never stored in the database.
-                Set <code className="text-brand">DEEPSEEK_API_KEY</code> (primary) or{" "}
-                <code className="text-brand">ANTHROPIC_API_KEY</code> (alternate).
+                The AI providers&apos; keys are held by EloState and are never stored with your
+                company&apos;s data.
               </p>
             </div>
 

@@ -245,8 +245,8 @@ function WiredDashboard({ s }: { s: Summary }) {
             ))}
           </div>
           <p className="text-[11px] text-muted mt-3">
-            Point-in-time totals from the ledger. A month-by-month trend arrives with Phase 6
-            reporting (period-over-period) — shown honestly rather than mocked.
+            Totals from the ledger as of today. A month-by-month trend isn&apos;t available yet, so none
+            is drawn.
           </p>
         </div>
 

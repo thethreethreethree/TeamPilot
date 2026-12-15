@@ -706,10 +706,9 @@ export default function DiagnosePage() {
                     </p>
                     <p className="text-xs text-secondary mb-4 leading-relaxed">
                       The problem was surfaced through the Understanding
-                      Gate, the resolution was atomically inserted, and a
-                      problem.resolved event landed in the §3.1 chain. The
-                      durability review will be scheduled per the 7-day
-                      window from migration 0036.
+                      Gate and the resolution is saved to the record (§3.1).
+                      A durability review is scheduled for 7 days from now,
+                      to check whether the fix held.
                     </p>
                     <button
                       type="button"
