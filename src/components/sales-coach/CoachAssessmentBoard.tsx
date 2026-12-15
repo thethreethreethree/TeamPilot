@@ -18,6 +18,7 @@ import type { RepDetail } from "@/lib/coach/assessment/readTeamAssessment";
 // scale is 0-100; `bandFor` clamps, so 106.5 bands as Elite, which is the right answer.
 import { bandFor } from "@/lib/coach/pitchScore/storePitchScore";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { countOf } from "@/lib/format/countOf";
 
 /**
  * Coach Assessment — the manager dashboard, guide Step 3.
@@ -368,7 +369,7 @@ export function CoachAssessmentBoard() {
                 <Card
                   label="Door → presentation"
                   value={pct(wire.team.kpis.doorToPresentationRate)}
-                  sub={`of ${wire.team.kpis.doorsKnocked} doors`}
+                  sub={`of ${countOf(wire.team.kpis.doorsKnocked, "door")}`}
                 />
                 <Card
                   label="Close rate"

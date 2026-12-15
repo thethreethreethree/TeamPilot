@@ -14,6 +14,7 @@ import {
   type RepProgressRow,
   type AttentionLevel,
 } from "@/lib/coach/patterns/repProgress";
+import { countOf } from "@/lib/format/countOf";
 
 /**
  * Pattern Interrupt, Rep progress tab — built from the board opened at full resolution
@@ -149,7 +150,7 @@ function TeamCardRow({ cards }: { cards: TeamCards }) {
         tone="text-emerald-700 dark:text-emerald-400"
         // NULL IS NOT ZERO. A team that has fixed nothing has no average, and "Avg 0.0 days to
         // fix" on that tile reads as instant.
-        sub={cards.avgDaysToFix === null ? "Nothing fixed yet" : `Avg ${cards.avgDaysToFix} days to fix`}
+        sub={cards.avgDaysToFix === null ? "Nothing fixed yet" : `Avg ${countOf(cards.avgDaysToFix, "day")} to fix`}
       />
       <Card
         label="Stalled"

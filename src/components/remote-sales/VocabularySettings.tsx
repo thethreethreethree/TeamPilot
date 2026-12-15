@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { Loader2 } from "lucide-react";
 import { parseVocabularyLines, VocabularyError, type Correction } from "@/lib/coach/remote/vocabulary";
+import { countOf } from "@/lib/format/countOf";
 
 /**
  * Protection → Transcription vocabulary (Gong F8.9, 0306). Names speech-to-text should get right — products, plans,
@@ -170,7 +171,7 @@ export function VocabularySettings() {
                 <div className="space-y-1 text-xs">
                   <p className="text-primary">
                     {past.calls === 0
-                      ? `None of the last ${past.scanned} calls would change.`
+                      ? `None of the last ${countOf(past.scanned, "call")} would change.`
                       : `${past.calls} ${past.calls === 1 ? "call" : "calls"} (${past.lines} ${past.lines === 1 ? "line" : "lines"}) would change${past.capped ? ` among the newest ${past.scanned}` : ""}. Each fixed call's notes, summary and review are redone — one AI pass per call.`}
                   </p>
                   {past.calls > 0 && (

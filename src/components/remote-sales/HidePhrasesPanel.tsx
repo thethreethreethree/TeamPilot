@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { countOf } from "@/lib/format/countOf";
 
 /**
  * Remote Sales → Protection → Hide calls by phrase (0337, F33.8; company admins). A call whose transcript contains a
@@ -98,7 +99,7 @@ export function HidePhrasesPanel() {
       )}
       <div className="mt-3 flex flex-wrap gap-2">
         <input value={text} onChange={(e) => setText(e.currentTarget.value)} maxLength={120} placeholder="e.g. this is a personal call" aria-label="Phrase" className="min-w-0 flex-1 rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary" />
-        <button type="button" disabled={busy || text.trim().length < 3} onClick={() => void send("POST", { phrase: text.trim() }, (j) => j.checking == null ? "Added. New calls are checked as they come in, but recent calls couldn't be checked — add it again later to retry." : `Added. Checking the last ${j.checking} calls for it now; new calls are checked as they come in.`)} className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-50">
+        <button type="button" disabled={busy || text.trim().length < 3} onClick={() => void send("POST", { phrase: text.trim() }, (j) => j.checking == null ? "Added. New calls are checked as they come in, but recent calls couldn't be checked — add it again later to retry." : `Added. Checking the last ${countOf(j.checking, "call")} for it now; new calls are checked as they come in.`)} className="rounded-lg bg-brand px-2.5 py-1 text-xs font-semibold text-black disabled:opacity-50">
           Add phrase
         </button>
       </div>

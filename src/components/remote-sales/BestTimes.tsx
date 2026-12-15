@@ -1,6 +1,7 @@
 "use client";
 
 import { BANDS, DAYS, MIN_CALLS, slotWords, type BestTimes as Data } from "@/lib/coach/remote/engage/bestTime";
+import { countOf } from "@/lib/format/countOf";
 
 /**
  * Best time to call (Gong gap C-ENG-21), under Engage analytics: when this team's logged calls connected, by day and
@@ -45,7 +46,7 @@ export function BestTimes({ data, days }: { data: Data & { timeZone: string }; d
                   const c = data.cells.find((x) => x.day === day && x.band === band)!;
                   const enough = c.calls >= MIN_CALLS && c.rate !== null;
                   return (
-                    <td key={day} data-enough={enough ? "1" : "0"} className={`px-2 py-1 text-center tabular-nums ${enough ? shade(c.rate!) : ""}`} title={c.calls ? `${c.connected} of ${c.calls} calls connected${enough ? "" : ` — too few to judge (needs ${MIN_CALLS})`}` : "No calls"}>
+                    <td key={day} data-enough={enough ? "1" : "0"} className={`px-2 py-1 text-center tabular-nums ${enough ? shade(c.rate!) : ""}`} title={c.calls ? `${c.connected} of ${countOf(c.calls, "call")} connected${enough ? "" : ` — too few to judge (needs ${MIN_CALLS})`}` : "No calls"}>
                       {c.calls === 0 ? <span className="text-muted">—</span> : enough ? <span className="text-primary">{Math.round(c.rate! * 100)}%</span> : <span className="text-muted">{c.calls}</span>}
                     </td>
                   );

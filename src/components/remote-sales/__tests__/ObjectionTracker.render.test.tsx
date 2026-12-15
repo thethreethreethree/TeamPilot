@@ -90,4 +90,10 @@ describe("ObjectionTracker — struggle and handle-well cards (2026-12-13 revisi
     expect(screen.queryByText(/None of the 9 phone and video calls/)).toBeNull();
     expect(screen.getByText(/None of the 3 phone and video calls/)).toBeTruthy();
   });
+
+  it("one call read with no objections says 1 call, not 1 calls (audit 2026-12-15)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ok({ ...EMPTY, calls: 1, callsRead: 1 })));
+    render(<ObjectionTracker />);
+    expect(await screen.findByText("No objections on the 1 call read in the last 90 days.")).toBeTruthy();
+  });
 });

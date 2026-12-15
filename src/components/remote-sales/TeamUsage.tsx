@@ -4,6 +4,7 @@ import { withTeam } from "@/lib/coach/remote/teamQuery";
 import { useEffect, useState } from "react";
 import { Activity, Loader2 } from "lucide-react";
 import type { CallTime, Counts, PersonUsage } from "@/lib/coach/remote/usage";
+import { countOf } from "@/lib/format/countOf";
 
 /**
  * Remote Sales → Coaching → Team usage (2026-11-23, usage.ts). For managers: who used the product in the last 7 and 30
@@ -85,7 +86,7 @@ export function TeamUsage({ team }: { team?: string } = {}) {
       ) : (
         <>
           <p className="mt-2 text-xs text-secondary">
-            <span className="font-semibold text-primary">{range === "last7" ? data.active7 : data.active30}</span> of {data.people} people used ELOSTATE in
+            <span className="font-semibold text-primary">{range === "last7" ? data.active7 : data.active30}</span> of {countOf(data.people, "person", "people")} used ELOSTATE in
             the last {range === "last7" ? "7" : "30"} days.
           </p>
           <div className="mt-2 overflow-x-auto">
@@ -123,7 +124,7 @@ export function TeamUsage({ team }: { team?: string } = {}) {
                             // Connect rate (F25.8): calls with an outcome that reached someone; a dash when none had an outcome.
                             const c = range === "last7" ? p.reached7 : p.reached30;
                             return (
-                              <td className={`py-1.5 pr-3 text-right tabular-nums ${c?.withOutcome ? "text-primary" : "text-muted"}`} title={c?.withOutcome ? `${c.reached} of ${c.withOutcome} calls with an outcome` : "No phone or video call has an outcome yet"}>
+                              <td className={`py-1.5 pr-3 text-right tabular-nums ${c?.withOutcome ? "text-primary" : "text-muted"}`} title={c?.withOutcome ? `${c.reached} of ${countOf(c.withOutcome, "call")} with an outcome` : "No phone or video call has an outcome yet"}>
                                 {c?.withOutcome ? `${Math.round((c.reached / c.withOutcome) * 100)}%` : "—"}
                               </td>
                             );

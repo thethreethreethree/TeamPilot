@@ -21,6 +21,7 @@ import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, type Cat
 import { sendJson } from "@/lib/http/fetchJson";
 import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { countOf } from "@/lib/format/countOf";
 
 /**
  * Remote Sales → Engage (plan E1, 0377; Gong M24 flows, F26.3 to-dos, M25 outcomes). Today: every step due across your
@@ -851,7 +852,7 @@ type RunRow = { id: number; agent_id: string; prospect_id: string | null; test: 
 /** 0508 (C-AI-26): the owner's decision on a waiting run. */
 type Decision = { run_id: number; decision: "approve" | "decline"; actor_id: string; created_at: string };
 const WAITING = "Waiting for approval";
-const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal brief" : a.kind === "playbook" ? "read the playbook from the deal's calls" : a.kind === "fields" ? "fill the AI fields from the deal's calls" : a.kind === "notify" ? (a.to === "rep" ? "notify the deal's rep" : "notify me") : a.kind === "todo" ? `add the to-do “${a.title}”${a.due_days ? ` due in ${a.due_days} days` : ""}` : a.kind === "add_to_flow" ? `add the deal's ${a.role ? `${ROLE_WORD[a.role]} ` : ""}contacts to a flow` : a.kind === "set_category" ? `put the deal in “${CATEGORY_WORD[a.category]}” (${REASON_WORD[a.reason].toLowerCase()})` : a.kind === "on_demand" ? "run an on-demand agent and keep its answer as a deal note" : "send an agent.ran webhook");
+const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal brief" : a.kind === "playbook" ? "read the playbook from the deal's calls" : a.kind === "fields" ? "fill the AI fields from the deal's calls" : a.kind === "notify" ? (a.to === "rep" ? "notify the deal's rep" : "notify me") : a.kind === "todo" ? `add the to-do “${a.title}”${a.due_days ? ` due in ${countOf(a.due_days, "day")}` : ""}` : a.kind === "add_to_flow" ? `add the deal's ${a.role ? `${ROLE_WORD[a.role]} ` : ""}contacts to a flow` : a.kind === "set_category" ? `put the deal in “${CATEGORY_WORD[a.category]}” (${REASON_WORD[a.reason].toLowerCase()})` : a.kind === "on_demand" ? "run an on-demand agent and keep its answer as a deal note" : "send an agent.ran webhook");
 
 /**
  * Engage → Agents (plan E5, 0379; Gong M27): when a deal reaches a stage (or is won or lost), do these things in order.

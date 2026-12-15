@@ -51,6 +51,7 @@ import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { useUnreadNotifications } from "@/lib/notifications/useUnread";
 import { LightbulbMark } from "@/components/brand/Logo";
 import { FeedbackPanel } from "@/components/feedback/FeedbackPanel";
+import { countOf } from "@/lib/format/countOf";
 
 type NavHint = {
   whatItIs: string;
@@ -815,7 +816,7 @@ export default function Sidebar() {
                   cyclePhase.phase === "control"
                     ? `Month 1 control · Coach unlocks in ${cyclePhase.daysRemainingInPhase} day${cyclePhase.daysRemainingInPhase === 1 ? "" : "s"}`
                     : cyclePhase.phase === "intervention"
-                      ? `Month 2 single-variable intervention · ${cyclePhase.daysRemainingInPhase} days until proof checkpoint`
+                      ? `Month 2 single-variable intervention · ${countOf(cyclePhase.daysRemainingInPhase, "day")} until proof checkpoint`
                       : "Past the §3.4 proof checkpoint — compounding window"
                 }
                 className={`inline-flex items-center gap-1 text-[10px] font-mono mt-0.5 ${

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2, Sparkles } from "lucide-react";
 import { themeTrackerDraft } from "@/lib/coach/remote/themeSpotter";
+import { countOf } from "@/lib/format/countOf";
 
 /**
  * Theme Spotter (RSS Phase 19b, 0424; Gong F14.1, F14.2, F14.5). A manager asks a question over the customers' side of
@@ -189,7 +190,7 @@ export function ThemeSpotter() {
                             {typeof t.calls === "number" && typeof detail.calls === "number" && detail.calls > 0 && (
                               <p className="text-[11px] text-muted">
                                 Came up on <span className="font-semibold tabular-nums text-primary">{t.calls} of {detail.calls}</span> calls ({Math.round((t.calls / detail.calls) * 100)}%)
-                                {typeof t.accounts === "number" && typeof detail.accounts === "number" && detail.accounts > 0 ? ` · ${t.accounts} of ${detail.accounts} accounts` : ""}
+                                {typeof t.accounts === "number" && typeof detail.accounts === "number" && detail.accounts > 0 ? ` · ${t.accounts} of ${countOf(detail.accounts, "account")}` : ""}
                                 {typeof t.openDeals === "number" && typeof detail.openDeals === "number" && detail.openDeals > 0 ? ` · on ${t.openDeals} of ${detail.openDeals} open deals (${Math.round((t.openDeals / detail.openDeals) * 100)}%)` : ""}
                               </p>
                             )}

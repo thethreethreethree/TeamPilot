@@ -6,6 +6,7 @@ import { TrackerReview } from "./TrackerReview";
 import { AdoptionBoard } from "./AdoptionBoard";
 import { similarTrackers } from "@/lib/coach/remote/trackerSimilarity";
 import { errorText } from "@/lib/http/errorText";
+import { countOf } from "@/lib/format/countOf";
 
 /**
  * Keyword trackers — the manager screen (RSS Phase 3 step 3, Gong F11.1). In Settings → Coaching.
@@ -572,7 +573,7 @@ export function KeywordTrackers() {
                   <p className="text-primary">
                     {preview.callsChecked === 0
                       ? "No finished phone or video calls to try it on yet."
-                      : `Would catch ${preview.hitCount} ${preview.hitCount === 1 ? "mention" : "mentions"} in ${preview.callsWithHits} of your last ${preview.callsChecked} calls.`}{" "}
+                      : `Would catch ${preview.hitCount} ${preview.hitCount === 1 ? "mention" : "mentions"} in ${preview.callsWithHits} of your last ${countOf(preview.callsChecked, "call")}.`}{" "}
                     <span className="text-muted">Nothing is saved until you add it.</span>
                   </p>
                   {preview.perPhrase.length > 1 && (

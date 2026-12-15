@@ -7,6 +7,7 @@ import { Loader2, ShieldAlert } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { countOf } from "@/lib/format/countOf";
 
 /**
  * The objection tracker (RSS Phase 18, 0421; founder "Macro Mode Off.pdf" p.5: "what objections are being said during
@@ -115,7 +116,7 @@ export function ObjectionTracker() {
         <p className="mt-3 text-xs text-secondary">
           {wire.callsRead === 0
             ? `None of the ${wire.calls} phone and video calls in the last ${wire.days} days has been read for objections yet. New calls are read as they're transcribed${isManager ? "; Read recent calls catches up any the last 30 days missed" : "; a call that was missed is caught up when a manager reads recent calls"}.`
-            : `No objections on the ${wire.callsRead} calls read in the last ${wire.days} days.`}
+            : `No objections on the ${countOf(wire.callsRead, "call")} read in the last ${wire.days} days.`}
         </p>
       ) : (
         <>
@@ -179,7 +180,7 @@ export function ObjectionTracker() {
             </div>
           )}
           <p className="mt-2 text-[11px] text-muted">
-            From {wire.callsRead} of {wire.calls} calls read{wire.callsUnusable ? ` (${wire.callsUnusable} couldn't be read)` : ""}. Handled means the rep answered it and the customer accepted the answer or moved on.
+            From {wire.callsRead} of {countOf(wire.calls, "call")} read{wire.callsUnusable ? ` (${wire.callsUnusable} couldn't be read)` : ""}. Handled means the rep answered it and the customer accepted the answer or moved on.
           </p>
         </>
       )}
