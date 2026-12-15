@@ -9,6 +9,7 @@ import type { ExperienceMode } from "@/lib/experience/mode";
 import { LearningModeFab } from "@/components/learning/LearningModeFab";
 import { AskJeffPanel } from "@/components/learning/AskJeffPanel";
 import { VersionWatcher } from "@/components/system/VersionWatcher";
+import { BrowserOwner } from "@/components/system/BrowserOwner";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
@@ -67,6 +68,8 @@ export default async function DashboardLayout({
   let initialLearningEnabled: boolean | undefined = undefined;
   // Revenue phase 11 (0397): a sandbox company says "Sample data" on every page. Best-effort like the preferences read.
   let sandbox = false;
+  // Who is signed in, for BrowserOwner: a different person on this browser clears the previous person's drafts.
+  let signedInId: string | null = null;
   if (supabaseEnabled) {
     const supabase = await createClient();
     const {
@@ -77,6 +80,7 @@ export default async function DashboardLayout({
       // Live mode without a session — send to /login.
       redirect("/login");
     }
+    signedInId = user.id;
 
     // Even with a session, the user might not have completed onboarding
     // (just signed up, no company yet). Redirect them through the flow.
@@ -166,6 +170,7 @@ export default async function DashboardLayout({
                 time (missing-suspense-with-csr-bailout) — which is CI-visible even where a secretless build
                 keeps the route static. This boundary covers every /dashboard/** page, including those whose
                 useSearchParams lives in a nested component and so isn't obvious at the page level. */}
+            <BrowserOwner userId={signedInId} />
             <Suspense fallback={null}>{children}</Suspense>
           </main>
           <CommandPalette />

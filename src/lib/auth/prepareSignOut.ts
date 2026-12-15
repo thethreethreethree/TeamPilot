@@ -6,6 +6,7 @@ import { releasePushOnSignOut } from "@/lib/notifications/releasePushOnSignOut";
  * person's half-written decision (its problem and their own thinking), their diagnosis run, a course draft, the
  * pending invite or access key flag, and their notifications read marker. Display preferences (theme, collapsed
  * panels, dismissed banners) stay: they belong to the computer more than the person and say nothing about anyone.
+ * The browser-owner tag (BrowserOwner) stays too: it is how a different person signing in is noticed.
  */
 export const PERSONAL_KEYS = [
   "execos.diagnosis.run.v1",
