@@ -23,4 +23,16 @@ describe("safeRelativePath — open-redirect guard for post-auth ?next=", () => 
     expect(safeRelativePath(null)).toBeNull();
     expect(safeRelativePath(undefined)).toBeNull();
   });
+
+  it("REJECTS a tab, newline or carriage return that the URL parser would drop to make //evil.com (review 2026-12-15)", () => {
+    for (const n of ["/\t/evil.com", "/\n/evil.com", "/\r\\evil.com", "/\u0000/evil.com", "/dash\tboard"]) {
+      expect(safeRelativePath(n), JSON.stringify(n)).toBeNull();
+    }
+  });
+
+  it("keeps a same-site path with a query, a hash or a decoded space", () => {
+    expect(safeRelativePath("/dashboard/search?q=hello world")).toBe("/dashboard/search?q=hello world");
+    expect(safeRelativePath("/extension/connect#done")).toBe("/extension/connect#done");
+    expect(safeRelativePath("/%09/evil.com")).toBe("/%09/evil.com"); // still encoded: a path on our own site
+  });
 });

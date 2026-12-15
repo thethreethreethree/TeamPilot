@@ -15,5 +15,15 @@ export function safeRelativePath(next: string | null | undefined): string | null
   if (typeof next !== "string" || next.length === 0) return null;
   // Must be a rooted relative path; reject protocol-relative (`//`, `/\`) and any scheme (`https:`, `javascript:`).
   if (!/^\/(?![/\\])/.test(next)) return null;
+  // No control characters anywhere (review 2026-12-15): browsers and the URL parser drop tab, newline and carriage
+  // return before reading a URL, so "/\t/evil.com" passed the check above and then became "//evil.com". A real path
+  // never contains them. (A plain space is kept: a search like ?q=hello%20world decodes to one.)
+  if (/[\u0000-\u001F\u007F]/.test(next)) return null;
+  // The same normalization ends with a single resolve: whatever is left must still land on our own origin.
+  try {
+    if (new URL(next, "https://same.origin.invalid").origin !== "https://same.origin.invalid") return null;
+  } catch {
+    return null;
+  }
   return next;
 }
