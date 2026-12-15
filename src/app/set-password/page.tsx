@@ -44,6 +44,12 @@ export default function SetPasswordPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: pw }),
       });
+      // Signed out (an expired session, or the page opened directly): sign in and come back here, rather than an error
+      // after the password was typed (2026-12-15).
+      if (res.status === 401) {
+        router.replace(`/login?next=${encodeURIComponent("/set-password")}`);
+        return;
+      }
       if (!res.ok) {
         const j = await res.json().catch(() => null);
         setState({ kind: "error", message: j?.error ?? "Couldn't set your password. Please try again." });
@@ -67,8 +73,8 @@ export default function SetPasswordPage() {
           <h1 className="text-xl font-bold text-primary">Set your password</h1>
         </div>
         <p className="text-sm text-secondary mb-6">
-          Welcome to the team. Your account was created with a shared team password — choose your own password to
-          finish setting up. You&apos;ll use it every time you sign in.
+          Welcome. Your account was set up with a temporary password — choose your own password to finish setting
+          up. You&apos;ll use it every time you sign in.
         </p>
 
         <form onSubmit={submit} className="space-y-4">
