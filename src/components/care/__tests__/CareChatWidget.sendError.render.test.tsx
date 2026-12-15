@@ -15,6 +15,7 @@ vi.mock("../HandoffCard", () => ({ HandoffCard: () => null }));
 Element.prototype.scrollIntoView = vi.fn();
 import { CareChatWidget } from "../CareChatWidget";
 
+const KEY = "elostate-care-session";
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
 
 afterEach(() => {
@@ -41,5 +42,19 @@ describe("Care chat widget — a failed send", () => {
     expect(banner.textContent).toBe("Our assistant is busy. Please try again.");
     expect(banner.textContent).not.toMatch(/500|pg:|recovery|POST/);
     expect(box.value).toBe("Do you serve Austin?");
+  });
+  it("a failed upload is said in the banner a phone visitor sees, in a plain sentence (review 2026-12-15)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    localStorage.setItem(KEY, JSON.stringify({ conversationId: "c1", sessionToken: "t1" }));
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: { method?: string }) => {
+      if (url.includes("/upload") && init?.method === "POST") return Promise.reject(new TypeError("Failed to fetch"));
+      return json({ messages: [] });
+    }));
+    const { container } = render(<CareChatWidget />);
+    fireEvent.click(screen.getByLabelText("Open support chat"));
+    await screen.findByLabelText("Type your message");
+    const file = new File(["x"], "receipt.png", { type: "image/png" });
+    fireEvent.change(container.ownerDocument.querySelector('input[type="file"]')!, { target: { files: [file] } });
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't reach the server. Please try again.");
   });
 });

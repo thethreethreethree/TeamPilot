@@ -62,4 +62,17 @@ describe("Coaching / Action switch", () => {
     expect(sw().getAttribute("aria-checked")).toBe("false");
     expect(coaching().getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("in the header, a failed switch is shown, not only announced, in the rep's words (review 2026-12-15)", async () => {
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ enabled: false }) })
+      .mockResolvedValueOnce({ ok: false, json: async () => ({}) });
+    render(<RemoteMacroToggle compact />);
+    await waitFor(() => expect(sw().hasAttribute("disabled")).toBe(false));
+    flip();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Couldn't switch modes. Try again.");
+    expect(alert.className).not.toMatch(/sr-only/);
+  });
 });
+

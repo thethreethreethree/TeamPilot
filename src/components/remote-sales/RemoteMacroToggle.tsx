@@ -18,7 +18,7 @@ const MODES = [
 export function RemoteMacroToggle({ compact = false }: { compact?: boolean } = {}) {
   const { enabled, saving, error, setMode } = useRemoteMacroMode();
   const group = (
-    <div role="group" aria-label="Mode" className="inline-flex rounded-full border border-default bg-base p-0.5" title={error ?? undefined}>
+    <div role="group" aria-label="Mode" className="inline-flex rounded-full border border-default bg-base p-0.5">
       {MODES.map(({ action, label, Icon, hint }) => {
         const on = enabled !== null && enabled === action;
         return (
@@ -41,7 +41,8 @@ export function RemoteMacroToggle({ compact = false }: { compact?: boolean } = {
     return (
       <div className="flex items-center gap-2">
         {group}
-        {error && <span role="alert" className="sr-only">{error}</span>}
+        {/* Seen, not only heard: as a screen-reader line and a tooltip, a failed switch showed sighted reps nothing (review 2026-12-15). */}
+        {error && <span role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{error}</span>}
       </div>
     );
   }

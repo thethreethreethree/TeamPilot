@@ -835,6 +835,7 @@ export function CareChatWidget() {
                   onUploaded={() => {
                     void loadMessages();
                   }}
+                  onError={setError}
                 />
                 {/* "Call Jeff" — customer opt-in to phone-call
                     mode. Click starts a continuous conversation
@@ -1034,10 +1035,13 @@ function CustomerUploadButton({
   sessionToken,
   conversationId,
   onUploaded,
+  onError,
 }: {
   sessionToken: string | null;
   conversationId: string | null;
   onUploaded: () => void;
+  /** A failed upload is said in the chat's error banner: as a tooltip only, a phone visitor never saw it (review 2026-12-15). */
+  onError: (message: string | null) => void;
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   // Synchronous re-entrancy latch (recording-upload F7 lesson): the `uploading`
@@ -1045,7 +1049,11 @@ function CustomerUploadButton({
   // upload + finalize. Checked/set before the first await, released in finally.
   const uploadingRef = useRef(false);
   const [uploading, setUploading] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErrState] = useState<string | null>(null);
+  const setErr = (m: string | null) => {
+    setErrState(m);
+    onError(m);
+  };
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0 || !sessionToken || !conversationId)
@@ -1078,7 +1086,7 @@ function CustomerUploadButton({
       );
       if (!signRes.ok) {
         const data = await signRes.json().catch(() => null);
-        setErr(data?.error ?? `Upload failed (${signRes.status})`);
+        setErr(data?.error ?? "Upload failed — please try again.");
         return;
       }
       const { bucket, storagePath, token } = await signRes.json();
@@ -1109,12 +1117,15 @@ function CustomerUploadButton({
       );
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        setErr(data?.error ?? `Upload failed (${res.status})`);
+        setErr(data?.error ?? "Upload failed — please try again.");
         return;
       }
       onUploaded();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Network error.");
+      // A visitor reads this: a plain sentence, the cause to the console (review 2026-12-15).
+      // eslint-disable-next-line no-console
+      console.error("[care-widget] upload failed:", e);
+      setErr("Couldn't reach the server. Please try again.");
     } finally {
       uploadingRef.current = false;
       setUploading(false);

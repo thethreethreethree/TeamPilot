@@ -40,11 +40,12 @@ export function useRemoteMacroMode() {
         body: JSON.stringify({ enabled: next }),
       });
       const d = (await r.json().catch(() => ({}))) as { enabled?: boolean; error?: string };
-      if (!r.ok) throw new Error(d.error ?? "Could not save Macro Mode.");
+      // The rep's words are Coaching and Action (2026-12-13), never "Macro Mode" (review 2026-12-15).
+      if (!r.ok) throw new Error(d.error ?? "Couldn't switch modes. Try again.");
       window.dispatchEvent(new CustomEvent(EVENT, { detail: Boolean(d.enabled) }));
     } catch (e) {
       window.dispatchEvent(new CustomEvent(EVENT, { detail: !next }));
-      setError(e instanceof Error ? e.message : "Could not save Macro Mode.");
+      setError(e instanceof Error ? e.message : "Couldn't switch modes. Try again.");
     } finally {
       setSaving(false);
     }
