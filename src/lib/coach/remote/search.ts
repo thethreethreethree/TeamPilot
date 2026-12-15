@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { categoriesOf } from "./callCategoriesRead";
+import { currentTranscriptVersions } from "./currentBriefs";
 import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
 import { toCsv } from "@/lib/export/toCsv";
 import { REMOTE_CONTEXTS, SALES_CONTEXTS, isRemoteContext } from "@/lib/coach/sessionContext";
@@ -314,14 +315,23 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
 
   // 2. Tracker → which calls mention it.
   if (f.trackerId) {
-    const { data, error } = await db.from("tracker_hits").select("session_id").eq("tracker_id", f.trackerId).limit(READ_CAP);
+    const { data, error } = await db.from("tracker_hits").select("session_id, transcript_version").eq("tracker_id", f.trackerId).limit(READ_CAP);
     if (error) {
       if (MISSING.has(String(error.code))) return { ok: false, status: 503, error: "Tracker filters are not available on this account yet." };
       console.error(`[callSearch] tracker read failed: ${error.message}`);
       return { ok: false, status: 500, error: "The tracker filter failed." };
     }
     if ((data ?? []).length >= READ_CAP) narrower = true;
-    const ids = new Set(((data ?? []) as Array<{ session_id: string }>).map((r) => String(r.session_id)));
+    // Only hits on the call's CURRENT transcript (2026-12-15): a trimmed or corrected call keeps its old version's hits,
+    // so a call whose words no longer mention the tracker still matched. The version is the one rule's
+    // (currentTranscriptVersions, as the call's own tracker chips read it); a failed read is a failed filter.
+    const hitRows = (data ?? []) as Array<{ session_id: string; transcript_version: number | null }>;
+    const current = hitRows.length ? await currentTranscriptVersions(db, hitRows.map((r) => String(r.session_id))) : new Map<string, number>();
+    if (!current) {
+      console.error("[callSearch] tracker version read failed");
+      return { ok: false, status: 500, error: "The tracker filter failed." };
+    }
+    const ids = new Set(hitRows.filter((r) => current.get(String(r.session_id)) === Math.max(1, Number(r.transcript_version) || 1)).map((r) => String(r.session_id)));
     restrictTo = restrictTo ? new Set([...restrictTo].filter((id) => ids.has(id))) : ids;
     if (restrictTo.size === 0) return { ok: true, rows: [], truncated: false };
   }
