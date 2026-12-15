@@ -21,7 +21,8 @@ import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
  * matched afresh.
  *
  * D1: remote sales sessions only (phone/video, session_kind sales). Door sessions and meetings are skipped.
- * Never throws; returns how many hits it wrote, or null when it could not run (logged).
+ * Never throws; returns how many NEW hits it wrote (a re-scan of a stored version is 0, so "N new mentions" is true),
+ * or null when it could not run (logged).
  */
 export async function scanSessionTrackers(sessionId: string, client?: SupabaseClient): Promise<number | null> {
   try {
@@ -113,7 +114,7 @@ export async function scanSessionTrackers(sessionId: string, client?: SupabaseCl
     const key = (t: unknown, seq: unknown, m: unknown) => `${String(t)}|${Number(seq)}|${String(m)}`;
     const stored = new Set(((had ?? []) as Array<{ tracker_id: string; seq: number; matched: string }>).map((r) => key(r.tracker_id, r.seq, r.matched)));
     const fresh = hits.filter((h) => !stored.has(key(h.trackerId, h.seq ?? 0, h.matched)));
-    if (fresh.length === 0) return hits.length;
+    if (fresh.length === 0) return 0;
 
     const { error } = await admin.from("tracker_hits").insert(
       fresh.map((h) => ({
@@ -128,14 +129,16 @@ export async function scanSessionTrackers(sessionId: string, client?: SupabaseCl
         transcript_version: version,
       }))
     );
-    // 23505: a concurrent scan of the same version stored them first, which is the outcome this call wanted.
-    if (error && error.code !== "23505") {
+    // 23505: a concurrent scan of the same version stored them first, which is the outcome this call wanted (and they
+    // are that scan's new hits, not this one's).
+    if (error && error.code === "23505") return 0;
+    if (error) {
       console.error(`[trackerScan] hits write failed session=${sessionId}: ${error.message}`);
       return null;
     }
     // Engage E5 (0380): agents watching a tracker heard on this call for the first time.
-    if (!error) await fireTrackerAgents(admin, { companyId, sessionId, version, heard: fresh.map((h) => h.trackerId) });
-    return hits.length;
+    await fireTrackerAgents(admin, { companyId, sessionId, version, heard: fresh.map((h) => h.trackerId) });
+    return fresh.length;
   } catch (err) {
     console.error(`[trackerScan] threw session=${sessionId}:`, err);
     return null;

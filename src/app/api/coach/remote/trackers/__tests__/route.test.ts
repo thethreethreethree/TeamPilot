@@ -42,7 +42,9 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (table: string) => {
       const filters: Array<[string, unknown]> = [];
       let patch: Record<string, unknown> | null = null;
+      let span: [number, number] | null = null; // the scan's paged list (2026-12-15)
       const b: Record<string, unknown> = {};
+      b.range = (f: number, t: number) => ((span = [f, t]), b);
       for (const m of ["select", "in", "neq", "order", "limit"]) b[m] = () => b;
       b.eq = (k: string, v: unknown) => (filters.push([k, v]), b);
       b.gte = (k: string, v: unknown) => (db.ranges.push(["gte", k, v]), b);
@@ -58,7 +60,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         if (db.insertError) return { data: null, error: db.insertError };
         return { data: { id: "t-new", ...db.read }, error: null };
       };
-      b.then = (res: (v: unknown) => unknown) => res({ data: db.sessions, count: db.smartOn, error: null });
+      b.then = (res: (v: unknown) => unknown) => res({ data: span ? db.sessions.slice(span[0], span[1] + 1) : db.sessions, count: db.smartOn, error: null });
       return b;
     },
   }),
@@ -149,6 +151,27 @@ describe("POST /api/coach/remote/trackers", () => {
     const res = await POST(req({ action: "scan" }));
     expect(await res.json()).toEqual({ scanned: 1, hits: 2 });
     expect(mock(scanSessionTrackers).mock.calls.map((c) => c[0])).toEqual(["s1"]);
+  });
+
+  it("scan reaches past the company's newest 50 to the manager's own calls, and skips meetings (2026-12-15)", async () => {
+    // 50 newer calls by reps outside the team, then a meeting and a sales call of the manager's rep.
+    db.sessions = [
+      ...Array.from({ length: 50 }, (_, i) => ({ id: `o${i}`, agent_id: "r-outside", session_kind: "sales" })),
+      { id: "m1", agent_id: "r1", session_kind: "meeting" },
+      { id: "s-mine", agent_id: "r1", session_kind: "sales" },
+    ];
+    mock(treeFilterRepsChecked).mockImplementation(async (_r: unknown, ids: string[]) => ids.filter((x) => x === "r1"));
+    const res = await POST(req({ action: "scan" }));
+    expect(await res.json()).toEqual({ scanned: 1, hits: 2 });
+    expect(mock(scanSessionTrackers).mock.calls.map((c) => c[0])).toEqual(["s-mine"]);
+  });
+
+  it("scan stops at 50 of the manager's calls", async () => {
+    db.sessions = Array.from({ length: 120 }, (_, i) => ({ id: `s${i}`, agent_id: "r1", session_kind: "sales" }));
+    mock(treeFilterRepsChecked).mockImplementation(async (_r: unknown, ids: string[]) => ids);
+    const res = await POST(req({ action: "scan" }));
+    expect((await res.json()).scanned).toBe(50);
+    expect(mock(scanSessionTrackers).mock.calls.map((c) => c[0])).toEqual(Array.from({ length: 50 }, (_, i) => `s${i}`));
   });
 
   it("a failed tree check is a 503, not a scan of no calls (review 2026-12-14)", async () => {

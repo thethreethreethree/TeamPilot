@@ -43,11 +43,12 @@ describe("scanSessionTrackers", () => {
       { speaker: "agent", text: "Spectrum is fine", seq: 4, spoken_at: null, version: 2 },
     ];
     const { db, inserts } = fake(S, segs, T, [{ tracker_id: "t1", seq: 3, matched: "spectrum" }]);
-    expect(await scanSessionTrackers("s1", db)).toBe(2);
+    // The count is the NEW hits (2026-12-15): "Checked N calls; M new mentions" said 2 here on every re-scan.
+    expect(await scanSessionTrackers("s1", db)).toBe(1);
     expect((inserts[0]!.rows as Array<{ seq: number }>).map((r) => r.seq)).toEqual([4]);
 
     const all = fake(S, segs, T, [{ tracker_id: "t1", seq: 3, matched: "spectrum" }, { tracker_id: "t1", seq: 4, matched: "spectrum" }]);
-    expect(await scanSessionTrackers("s1", all.db)).toBe(2);
+    expect(await scanSessionTrackers("s1", all.db)).toBe(0);
     expect(all.inserts).toHaveLength(0);
   });
 

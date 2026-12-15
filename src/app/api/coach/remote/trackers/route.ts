@@ -21,6 +21,9 @@ import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /** A new smart tracker reads this many recent calls in the background (one AI read each), then new calls as they land. */
 const SMART_BACKFILL_CALLS = 10;
+// "Check recent calls": the manager's newest SCAN_CALLS finished sales calls, read SCAN_CALLS company calls a page.
+const SCAN_CALLS = 50;
+const SCAN_PAGES = 10;
 export const maxDuration = 300;
 
 /**
@@ -125,29 +128,37 @@ export async function POST(req: NextRequest) {
   if (raw?.action === "scan") {
     const body = await readBody(req, ScanBody);
     if (body instanceof NextResponse) return body;
-    const { data: sessions, error } = await admin
-      .from("coaching_sessions")
-      .select("id, agent_id")
-      .eq("company_id", manager.companyId)
-      .in("context", ["phone", "video"])
-      .neq("status", "active")
-      .order("started_at", { ascending: false })
-      .limit(50);
-    if (error) {
-      console.error(`[remote/trackers] scan list failed company=${manager.companyId}: ${error.message}`);
-      return NextResponse.json({ error: "Couldn't list recent calls." }, { status: 500 });
+    // The manager's 50 most recent finished sales calls (2026-12-15): the company's newest 50 were taken first and
+    // the team filter ran after, so a manager whose reps were quiet lately scanned a handful of calls, or none, and
+    // meetings counted as "checked". Pages are walked until 50 of their own sales calls, at most SCAN_PAGES pages.
+    const mine: string[] = [];
+    for (let page = 0; page < SCAN_PAGES && mine.length < SCAN_CALLS; page++) {
+      const { data: sessions, error } = await admin
+        .from("coaching_sessions")
+        .select("id, agent_id, session_kind")
+        .eq("company_id", manager.companyId)
+        .in("context", ["phone", "video"])
+        .neq("status", "active")
+        .order("started_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(page * SCAN_CALLS, page * SCAN_CALLS + SCAN_CALLS - 1);
+      if (error) {
+        console.error(`[remote/trackers] scan list failed company=${manager.companyId}: ${error.message}`);
+        return NextResponse.json({ error: "Couldn't list recent calls." }, { status: 500 });
+      }
+      const rows = ((sessions ?? []) as Array<{ id: string; agent_id: string; session_kind: string | null }>).filter((r) => isSalesCall(r.session_kind ?? "sales"));
+      // Reporting tree (RSS Phase 0 step 8): only calls of reps this manager may see.
+      // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 503 to retry instead of an empty view.
+      const visibleIds = rows.length ? await treeFilterRepsChecked(req, [...new Set(rows.map((r) => String(r.agent_id)))]) : [];
+      if (visibleIds === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
+      const visible = new Set(visibleIds);
+      for (const r of rows) if (visible.has(String(r.agent_id)) && mine.length < SCAN_CALLS) mine.push(String(r.id));
+      if ((sessions ?? []).length < SCAN_CALLS) break;
     }
-    const rows = (sessions ?? []) as Array<{ id: string; agent_id: string }>;
-    // Reporting tree (RSS Phase 0 step 8): only calls of reps this manager may see.
-    // A failed tree check is not "nobody on your team" (review 2026-12-14): the checked form, and a 503 to retry instead of an empty view.
-    const visibleIds = await treeFilterRepsChecked(req, [...new Set(rows.map((r) => String(r.agent_id)))]);
-    if (visibleIds === null) return NextResponse.json({ error: "Couldn't check your team right now. Try again." }, { status: 503 });
-    const visible = new Set(visibleIds);
     let scanned = 0;
     let hits = 0;
-    for (const r of rows) {
-      if (!visible.has(String(r.agent_id))) continue;
-      const n = await scanSessionTrackers(String(r.id), admin);
+    for (const id of mine) {
+      const n = await scanSessionTrackers(id, admin);
       scanned += 1;
       if (n) hits += n;
     }
