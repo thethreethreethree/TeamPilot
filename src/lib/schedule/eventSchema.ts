@@ -22,7 +22,12 @@ export function timeOffRangeInOrder(r: { start: string; end: string }): boolean 
 }
 export const TIME_OFF_RANGE_MESSAGE = "The last day off can't be before the first day.";
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "expected HH:mm");
-const roleCounts = z.record(z.string().min(1), z.number().int().nonnegative());
+// Bounded (2026-12-15): events are kept for good, and a headcount or role list had no ceiling. 1,000 people on one
+// shift and 50 roles are far past any team on the product; a role name is a label.
+const headcount = z.number().int().nonnegative().max(1000);
+const roleCounts = z
+  .record(z.string().trim().min(1).max(60), headcount)
+  .refine((r) => Object.keys(r).length <= 50, { message: "Up to 50 roles." });
 const timeOffType = z.enum(["vacation", "sick", "personal", "day_off"]);
 
 const PAYLOADS: Record<ScheduleEventType, z.ZodType> = {
@@ -31,7 +36,7 @@ const PAYLOADS: Record<ScheduleEventType, z.ZodType> = {
     date: isoDate,
     start: hhmm,
     end: hhmm,
-    requiredHeadcount: z.number().int().nonnegative(),
+    requiredHeadcount: headcount,
     requiredByRole: roleCounts.optional(),
   }),
   SHIFT_PUBLISHED: z.object({ shiftId: id }),
@@ -71,14 +76,14 @@ const PAYLOADS: Record<ScheduleEventType, z.ZodType> = {
     requirementId: id,
     appliesTo: z.enum(["day", "shift", "role"]),
     timeWindow: z.object({ start: hhmm, end: hhmm }).optional(),
-    minHeadcount: z.number().int().nonnegative(),
+    minHeadcount: headcount,
     minByRole: roleCounts.optional(),
   }),
   COVERAGE_REQ_CHANGED: z.object({
     requirementId: id,
     appliesTo: z.enum(["day", "shift", "role"]).optional(),
     timeWindow: z.object({ start: hhmm, end: hhmm }).optional(),
-    minHeadcount: z.number().int().nonnegative().optional(),
+    minHeadcount: headcount.optional(),
     minByRole: roleCounts.optional(),
   }),
   // Tombstone: remove a coverage requirement (the projector deletes it). Corrections stay append-only.

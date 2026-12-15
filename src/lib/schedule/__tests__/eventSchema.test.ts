@@ -80,3 +80,17 @@ describe("validateScheduleEvent — AVAILABILITY_SET is bounded before it is kep
     expect(set([], days.slice(0, 366)).ok).toBe(true);
   });
 });
+
+describe("validateScheduleEvent — headcounts and roles have a ceiling (2026-12-15)", () => {
+  const shift = (extra: Record<string, unknown>) =>
+    validateScheduleEvent("SHIFT_DEFINED", { shiftId: U1, date: "2026-08-21", start: "09:00", end: "17:00", requiredHeadcount: 2, ...extra });
+  it("accepts ordinary counts and roles", () => {
+    expect(shift({ requiredHeadcount: 1000, requiredByRole: { Cook: 2, Server: 4 } }).ok).toBe(true);
+  });
+  it("refuses an absurd headcount, a long role name, or more than 50 roles", () => {
+    expect(shift({ requiredHeadcount: 1001 }).ok).toBe(false);
+    expect(shift({ requiredByRole: { ["x".repeat(61)]: 1 } }).ok).toBe(false);
+    expect(shift({ requiredByRole: Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`r${i}`, 1])) }).ok).toBe(false);
+  });
+});
+
