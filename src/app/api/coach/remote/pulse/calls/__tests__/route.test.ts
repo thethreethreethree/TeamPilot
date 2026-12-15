@@ -11,13 +11,15 @@ const st = vi.hoisted(() => ({
   ctx: { userId: "m-1", companyId: "co1" } as null | { userId: string; companyId: string },
   tables: {} as Record<string, Res>,
   asked: [] as string[],
+  inSizes: [] as Array<[string, number]>,
 }));
 
 function chain(table: string) {
   st.asked.push(table);
   const res = st.tables[table] ?? { data: [], error: null };
   const q: Record<string, unknown> = {};
-  for (const m of ["select", "gte", "order", "limit", "in", "eq", "range"]) q[m] = () => q;
+  for (const m of ["select", "gte", "order", "limit", "eq", "range"]) q[m] = () => q;
+  q.in = (_c: string, ids: unknown[]) => { st.inSizes.push([table, ids.length]); return q; };
   q.then = (ok: (r: Res) => unknown) => Promise.resolve(res).then(ok);
   return q;
 }
@@ -36,6 +38,7 @@ const get = async () => {
 beforeEach(() => {
   st.ctx = { userId: "m-1", companyId: "co1" };
   st.asked = [];
+  st.inSizes = [];
   st.tables = {
     remote_call_briefs: { data: [{ session_id: "s1", key_points: [{ text: "Budget approved", seq: 3 }], next_steps: [{ text: "Send the quote", seq: 9 }], transcript_version: 1, created_at: "2026-12-06T10:00:00Z" }], error: null },
     coaching_sessions: { data: [{ id: "s1", agent_id: "rep-1", client_label: "Acme call", started_at: "2026-12-06T09:00:00Z" }], error: null },
@@ -74,6 +77,16 @@ describe("pulse calls route", () => {
       expect(r.body.calls).toBeUndefined();
     });
   }
+
+  it("a full week of 300 calls reads its ids 100 a request, never one long filter", async () => {
+    const rows = Array.from({ length: 300 }, (_, i) => ({ session_id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, key_points: [], next_steps: [], transcript_version: 1, created_at: "2026-12-06T10:00:00Z" }));
+    st.tables.remote_call_briefs = { data: rows, error: null };
+    const r = await get();
+    expect(r.status).toBe(200);
+    const sessionReads = st.inSizes.filter(([t]) => t === "coaching_sessions");
+    expect(sessionReads.map(([, n]) => n)).toEqual([100, 100, 100]);
+    expect(st.inSizes.every(([, n]) => n <= 100)).toBe(true);
+  });
 
   it("never uses the service-role client: the caller's RLS is the gate", () => {
     const src = readFileSync(join(__dirname, "..", "route.ts"), "utf8");

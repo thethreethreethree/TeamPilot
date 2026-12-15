@@ -3,7 +3,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn, readIn } from "@/lib/supabase/paginate";
 import { PULSE_CALL_DAYS, pulseCalls, type BriefRow, type CallRow, type ObjectionRowLite } from "@/lib/coach/remote/pulseCalls";
 
 /**
@@ -15,8 +15,11 @@ import { PULSE_CALL_DAYS, pulseCalls, type BriefRow, type CallRow, type Objectio
  * rep-name and deal reads are under their own tables' RLS. Only stored briefs are read — no model call.
  * Each call also carries its objections from the objection tracker (0421), types and handled only.
  * A failed read is a 500, never an empty feed: a quiet week and a broken read must not look the same.
+ * The id lists (up to BRIEF_ROWS calls, their reps and deals) are read 100 ids a request (readIn / fetchAllPagedIn):
+ * 300 uuids in one `.in()` is close to the ~390-id URL limit the gateway refuses (audit 2026-12-15).
  */
 const BRIEF_ROWS = 300;
+const ROWS_CAP = 100_000;
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-pulse-calls", windowMs: 60_000, max: 60 });
@@ -41,25 +44,27 @@ export async function GET(req: NextRequest) {
   const ids = [...new Set(briefs.map((x) => String(x.session_id)))];
   if (!ids.length) return NextResponse.json({ days: PULSE_CALL_DAYS, calls: [] });
 
+  // Each call, link and deal row belongs to one id, so the chunks never overlap; ROWS_CAP is far above any real total.
   const [c, links, obj] = await Promise.all([
-    db.from("coaching_sessions").select("id, agent_id, client_label, started_at").in("id", ids),
-    db.from("remote_prospect_calls").select("session_id, prospect_id").in("session_id", ids),
+    readIn<CallRow>(ids, (k) => db.from("coaching_sessions").select("id, agent_id, client_label, started_at").in("id", k), { cap: ROWS_CAP }),
+    readIn<{ session_id: string; prospect_id: string }>(ids, (k) => db.from("remote_prospect_calls").select("session_id, prospect_id").in("session_id", k), { cap: ROWS_CAP }),
     // The objection tracker's rows (0421): a type and handled yes/no, read under the call's own RLS. Paged, never cut off.
-    fetchAllPagedResult<ObjectionRowLite & { id: number }>(
-      (f, t) => db.from("call_objections").select("id, session_id, transcript_version, category, handled").in("session_id", ids).order("id").range(f, t),
+    fetchAllPagedIn<ObjectionRowLite & { id: number }>(
+      ids,
+      (k, f, t) => db.from("call_objections").select("id, session_id, transcript_version, category, handled").in("session_id", k).order("id").range(f, t),
       { label: "pulse objections" },
-    ),
+    ).then((data) => ({ data, error: null }), (e: unknown) => ({ data: [], error: { message: e instanceof Error ? e.message : String(e) } })),
   ]);
   if (c.error) return fail("calls", c.error.message);
   if (links.error) return fail("deal links", links.error.message);
   if (obj.error) return fail("objections", obj.error.message);
-  const calls = (c.data ?? []) as CallRow[];
+  const calls = c.data;
 
   const repIds = [...new Set(calls.map((x) => String(x.agent_id)))];
   const prospectIds = [...new Set((links.data ?? []).map((l) => String(l.prospect_id)))];
   const [people, prospects] = await Promise.all([
-    repIds.length ? db.from("profiles").select("id, full_name").in("id", repIds) : Promise.resolve({ data: [], error: null }),
-    prospectIds.length ? db.from("remote_prospects_current").select("id, name").in("id", prospectIds) : Promise.resolve({ data: [], error: null }),
+    readIn<{ id: string; full_name: string | null }>(repIds, (k) => db.from("profiles").select("id, full_name").in("id", k), { cap: ROWS_CAP }),
+    readIn<{ id: string; name: string | null }>(prospectIds, (k) => db.from("remote_prospects_current").select("id, name").in("id", k), { cap: ROWS_CAP }),
   ]);
   if (people.error) return fail("names", people.error.message);
   if (prospects.error) return fail("deals", prospects.error.message);
