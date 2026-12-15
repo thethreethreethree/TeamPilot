@@ -214,3 +214,35 @@ describe("RemoteAccounts — saving a tab when the connection drops (2026-12-15)
     expect(posts).toBe(1);
   });
 });
+
+describe("RemoteAccounts — review 2026-12-15", () => {
+  it("with health unread, a health filter says it can't be applied instead of 'No account matches'", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ accounts: [row("1", "Acme"), row("2", "Globex")], capped: false, healthFailed: true }))));
+    render(<RemoteAccounts />);
+    await screen.findByText("Acme");
+    fireEvent.change(screen.getByLabelText("Health"), { target: { value: "at_risk" } });
+    expect(await screen.findByText(/so the health filters can.t be applied/)).toBeTruthy();
+    expect(screen.queryByText("No account matches these filters.")).toBeNull();
+  });
+
+  it("Ask covers the searched accounts, not every account", async () => {
+    const asks: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes("ask-accounts")) {
+        asks.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ answer: "Fine.", citations: [], accounts: 1 }));
+      }
+      const q = new URL(String(url), "http://x").searchParams.get("q");
+      const all = [row("11111111-1111-4111-8111-111111111111", "Acme"), row("22222222-2222-4222-8222-222222222222", "Globex")];
+      return new Response(JSON.stringify({ accounts: q ? all.filter((a) => a.name.toLowerCase().includes(q.toLowerCase())) : all, capped: false }));
+    }));
+    render(<RemoteAccounts />);
+    await screen.findByText("Globex");
+    fireEvent.change(screen.getByPlaceholderText(/Search/), { target: { value: "acme" } });
+    await screen.findByPlaceholderText(/Ask about the 1 filtered account/, {}, { timeout: 3000 });
+    fireEvent.change(screen.getByLabelText("Question about these accounts"), { target: { value: "Which ones are going quiet?" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Ask$/ }));
+    await screen.findByText("Fine.");
+    expect(asks[0]!.ids).toEqual(["11111111-1111-4111-8111-111111111111"]);
+  });
+});

@@ -206,7 +206,9 @@ export function RemoteAccounts() {
       {/* C-AI-35: with filters on, the question is about the accounts they leave on screen. */}
       {rows && rows.length > 0 && (() => {
         const kept = applyAccountFilters(rows, f);
-        return kept.length > 0 ? <AskAccounts scope={scope} ids={kept.length < rows.length ? kept.map((a) => a.id) : undefined} /> : null;
+        // A search narrows `rows` on the server, so it counts as narrowing too (review 2026-12-15): without it the
+        // question covered every account while the screen showed the searched few.
+        return kept.length > 0 ? <AskAccounts scope={scope} ids={kept.length < rows.length || q.trim() ? kept.map((a) => a.id) : undefined} /> : null;
       })()}
 
       {state === "loading" && !rows ? (
@@ -214,7 +216,14 @@ export function RemoteAccounts() {
       ) : state === "failed" ? (
         <p className="text-xs text-secondary">Couldn&apos;t load accounts. Refresh to try again.</p>
       ) : rows && rows.length > 0 && applyAccountFilters(rows, f).length === 0 ? (
-        <div className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">No account matches these filters.</div>
+        // With health unread, a health filter keeps nothing: that is "couldn't tell", not "none match" (review 2026-12-15).
+        healthFailed && (f.health || f.expansion || f.churn) ? (
+          <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-amber-700 dark:text-amber-300">
+            Couldn&apos;t read account health just now, so the health filters can&apos;t be applied. Refresh to try again.
+          </p>
+        ) : (
+          <div className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">No account matches these filters.</div>
+        )
       ) : rows && rows.length === 0 ? (
         <div className="rounded-xl border border-default bg-surface p-4 text-xs text-secondary">
           {q.trim() ? `No account matches “${q.trim()}”.` : (

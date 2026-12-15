@@ -1,7 +1,7 @@
 "use client";
 
 import { CopyAnswer, namedPlainText } from "@/components/sales-coach/CopyAnswer";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, Sparkles } from "lucide-react";
 import { PromptLibrary } from "./PromptLibrary";
@@ -24,9 +24,14 @@ export function AskAccounts({ scope, ids }: { scope: "mine" | "team"; ids?: stri
   const [busy, setBusy] = useState(false);
   const [thread, setThread] = useState<Turn[]>([]);
   const [note, setNote] = useState<string | null>(null);
+  // Bumped when the accounts in view change: an answer still in flight was about the old ones and is dropped
+  // (review 2026-12-15), instead of landing in the cleared thread under the new filters.
+  const genRef = useRef(0);
   useEffect(() => {
+    genRef.current += 1;
     setThread([]);
     setNote(null);
+    setBusy(false);
   }, [scope, idsKey]);
 
   const ask = async (question: string) => {
@@ -35,6 +40,7 @@ export function AskAccounts({ scope, ids }: { scope: "mine" | "team"; ids?: stri
     setQ(text);
     setBusy(true);
     setNote(null);
+    const gen = genRef.current;
     try {
       const r = await fetch("/api/coach/remote/ask-accounts", {
         method: "POST",
@@ -42,6 +48,7 @@ export function AskAccounts({ scope, ids }: { scope: "mine" | "team"; ids?: stri
         body: JSON.stringify({ question: text, scope, ...(ids ? { ids } : {}), history: thread.map((t) => ({ question: t.question, answer: t.answer })) }),
       });
       const j = (await r.json().catch(() => ({}))) as { answer?: string | null; suppressed?: boolean; citations?: Citation[]; accounts?: number; capped?: boolean; error?: string };
+      if (gen !== genRef.current) return;
       if (!r.ok) setNote(j.error ?? "Couldn't get an answer. Try again.");
       else if (j.suppressed || !j.answer) setNote("Coaching answers are switched off for this account right now.");
       else {
@@ -49,9 +56,9 @@ export function AskAccounts({ scope, ids }: { scope: "mine" | "team"; ids?: stri
         setQ("");
       }
     } catch {
-      setNote("Couldn't reach the coach. Check your connection and try again.");
+      if (gen === genRef.current) setNote("Couldn't reach the coach. Check your connection and try again.");
     } finally {
-      setBusy(false);
+      if (gen === genRef.current) setBusy(false);
     }
   };
 

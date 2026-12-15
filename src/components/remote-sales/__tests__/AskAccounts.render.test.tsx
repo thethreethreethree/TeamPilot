@@ -58,3 +58,17 @@ describe("AskAccounts", () => {
     expect(JSON.parse(String(f.mock.calls[0]![1]!.body)).ids).toEqual(["a1", "a2"]);
   });
 });
+
+describe("AskAccounts — the accounts in view change while an answer is on its way (review 2026-12-15)", () => {
+  it("the late answer about the old accounts is dropped", async () => {
+    const { render, screen, fireEvent, act } = await import("@testing-library/react");
+    let release: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => { release = r; })));
+    const { rerender } = render(<AskAccounts scope="mine" />);
+    fireEvent.change(screen.getByLabelText("Question about these accounts"), { target: { value: "Which ones are going quiet?" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Ask$/ }));
+    rerender(<AskAccounts scope="team" />);
+    await act(async () => { release(new Response(JSON.stringify({ answer: "Answer about my accounts.", citations: [], accounts: 2 }))); });
+    expect(screen.queryByText("Answer about my accounts.")).toBeNull();
+  });
+});
