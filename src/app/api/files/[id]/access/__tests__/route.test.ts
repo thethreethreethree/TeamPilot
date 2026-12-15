@@ -147,11 +147,33 @@ describe("POST/DELETE /api/files/[id]/access — basic guards", () => {
     expect((await DELETE(delReq(null), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(400);
   });
 
-  it("DELETE 200 revokes access", async () => {
+  const del = () => {
+    const fn = vi.fn(() => ({ eq: () => ({ eq: async () => ({ error: null }) }) }));
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ from: () => ({ delete: fn }) });
+    return fn;
+  };
+
+  it("DELETE 200 revokes access for the uploader", async () => {
     setAuth({ userId: "u1", companyId: "co1", isAdmin: false });
-    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
-      from: () => ({ delete: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }) }),
-    });
-    expect((await DELETE(delReq("u3"), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(200);
+    setAdmin({ uploader_id: "u1", company_id: "co1" });
+    const fn = del();
+    expect((await DELETE(delReq(P3), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(200);
+    expect(fn).toHaveBeenCalled();
+  });
+
+  it("DELETE 403, not a silent ok, for someone who may not change sharing (2026-12-15)", async () => {
+    setAuth({ userId: "u2", companyId: "co1", isAdmin: false });
+    setAdmin({ uploader_id: "u1", company_id: "co1" });
+    const fn = del();
+    expect((await DELETE(delReq(P3), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(403);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("DELETE 400 for a malformed person id, without asking the database", async () => {
+    setAuth({ userId: "u1", companyId: "co1", isAdmin: false });
+    setAdmin({ uploader_id: "u1", company_id: "co1" });
+    const fn = del();
+    expect((await DELETE(delReq("u3"), ctx({ id: "bd19836d-db62-411c-85ab-251ccaca5645" }))).status).toBe(400);
+    expect(fn).not.toHaveBeenCalled();
   });
 });

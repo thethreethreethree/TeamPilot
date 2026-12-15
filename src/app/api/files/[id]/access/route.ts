@@ -13,6 +13,33 @@ import { createClient } from "@/lib/supabase/server";
  * the uploader always sees their own file regardless, so the
  * whitelist only matters for OTHERS to gain access.
  */
+/**
+ * Uploader, or an admin of the file's company — the rule the grant policies and the grants list share. Null when the
+ * caller passes; otherwise the answer to send. Read with the service role (0063: the grants select policy is
+ * grantee-only), and a failed read is an error, not a missing file.
+ */
+async function fileManagerGate(
+  id: string,
+  auth: { userId: string; companyId: string; isAdmin: boolean },
+  what: string,
+): Promise<NextResponse | null> {
+  const { createAdminClient } = await import("@/lib/supabase/admin");
+  const { data: file, error: fileErr } = await createAdminClient()
+    .from("files")
+    .select("uploader_id, company_id")
+    .eq("id", id)
+    .is("deprecated_at", null)
+    .maybeSingle();
+  if (fileErr) throw new Error(`[files/[id]/access] read failed: ${fileErr.message}`);
+  if (!file) return NextResponse.json({ error: "File not found." }, { status: 404 });
+  const isUploader = (file.uploader_id as string | null) === auth.userId;
+  const sameCompany = (file.company_id as string) === auth.companyId;
+  if (!isUploader && !(auth.isAdmin && sameCompany)) {
+    return NextResponse.json({ error: `Only the file's uploader or a company admin can ${what}.` }, { status: 403 });
+  }
+  return null;
+}
+
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -37,27 +64,10 @@ export async function GET(
   // is the uploader OR a company admin. This is a STRONGER
   // authorization than the RLS allowed before — RLS only checked
   // membership; here we check ownership-or-admin explicitly.
+  const gate = await fileManagerGate(id, auth, "list grants");
+  if (gate) return gate;
   const { createAdminClient } = await import("@/lib/supabase/admin");
   const admin = createAdminClient();
-  const { data: file, error: fileErr } = await admin
-    .from("files")
-    .select("uploader_id, company_id")
-    .eq("id", id)
-    .is("deprecated_at", null)
-    .maybeSingle();
-  // A failed read is not a missing row (review 2026-12-14): it answered Not found.
-  if (fileErr) throw new Error(`[files/[id]/access] read failed: ${fileErr.message}`);
-  if (!file) {
-    return NextResponse.json({ error: "File not found." }, { status: 404 });
-  }
-  const isUploader = (file.uploader_id as string | null) === auth.userId;
-  const sameCompany = (file.company_id as string) === auth.companyId;
-  if (!isUploader && !(auth.isAdmin && sameCompany)) {
-    return NextResponse.json(
-      { error: "Only the file's uploader or a company admin can list grants." },
-      { status: 403 }
-    );
-  }
 
   const { data, error } = await admin
     .from("file_access_grants")
@@ -147,6 +157,12 @@ export async function DELETE(
   if (!profileId) {
     return NextResponse.json({ error: "Missing profileId." }, { status: 400 });
   }
+  if (!isUuid(profileId)) return NextResponse.json({ error: "That person isn't on your team." }, { status: 400 });
+  // The same uploader-or-admin rule as the delete policy, said up front (2026-12-15): a delete the policy refuses
+  // removes no row and returns no error, so a caller who may not change sharing was told it was removed — the screen
+  // showed the person off the list while they kept access.
+  const gate = await fileManagerGate(id, auth, "change who can open it");
+  if (gate) return gate;
   const sb = await createClient();
   const { error } = await sb
     .from("file_access_grants")
