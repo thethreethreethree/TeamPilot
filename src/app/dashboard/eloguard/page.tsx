@@ -2,6 +2,7 @@ import Link from "next/link";
 import TopBar from "@/components/layout/TopBar";
 import { EloguardDownload } from "@/components/eloguard/EloguardDownload";
 import { NO_BUILD_TEXT } from "@/lib/eloguard/access";
+import { ELOGUARD_EXTENSION_ID } from "@/lib/eloguard/extensionId";
 // The shipped manifest is the one source of the version, so the page can never name a different one.
 import eloguardManifest from "../../../../extension-eloguard/manifest.json";
 
@@ -14,7 +15,6 @@ import eloguardManifest from "../../../../extension-eloguard/manifest.json";
  */
 
 const VERSION = eloguardManifest.version;
-const EXTENSION_ID = "pmkppiinkpicmkogmoconkhoilcgmmgb";
 
 const code = "px-1 py-0.5 rounded bg-surface text-primary text-[0.9em]";
 
@@ -63,7 +63,7 @@ const STEPS: Array<{ title: string; body: React.ReactNode }> = [
       <>
         Click <strong className="text-primary">Load unpacked</strong> and choose the <code className={code}>eloguard</code>{" "}
         folder (the one containing <code className={code}>manifest.json</code>). Check that the ID shown on the
-        Eloguard card is <code className={code}>{EXTENSION_ID}</code>.
+        Eloguard card is <code className={code}>{ELOGUARD_EXTENSION_ID}</code>.
       </>
     ),
   },

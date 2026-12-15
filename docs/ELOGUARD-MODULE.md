@@ -1,6 +1,6 @@
 # Eloguard module (2026-12-15)
 
-Eloguard is the anti-phishing Chrome extension (Manifest V3, v0.2.0, extension ID `pmkppiinkpicmkogmoconkhoilcgmmgb`),
+Eloguard is the anti-phishing Chrome extension (Manifest V3, v0.3.0, extension ID `pmkppiinkpicmkogmoconkhoilcgmmgb`),
 built and tested in its own repository and copied here unchanged into `extension-eloguard/` (without `.DS_Store`).
 The signing key folder of that repository is never copied.
 
