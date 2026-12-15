@@ -67,8 +67,18 @@ export default function StatementsPage() {
   const [cTo, setCTo] = useState("");
   const { from, to } = rangeFor(period, cFrom, cTo);
   const prior = priorRange(from, to);
+  // A custom range that ends before it starts holds no day: say so instead of reading it (which would show an empty
+  // Income Statement for a period that cannot exist, or "No data — initialize finance").
+  const reversed = period === "custom" && !!cFrom && !!cTo && cTo < cFrom;
 
   useEffect(() => {
+    if (reversed) {
+      setLoading(false);
+      setLoadError(false);
+      setS(null);
+      setSPrior(null);
+      return;
+    }
     setLoading(true);
     setLoadError(false);
     // Clicking "This month" then "This year" starts two reads; the one for the period no longer selected is dropped,
@@ -151,7 +161,7 @@ export default function StatementsPage() {
             <span className="inline-flex items-center gap-1 text-xs text-muted">
               <input aria-label="From" type="date" value={cFrom} onChange={(e) => setCFrom(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
               <span>→</span>
-              <input aria-label="To" type="date" value={cTo} onChange={(e) => setCTo(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
+              <input aria-label="To" type="date" value={cTo} min={cFrom || undefined} onChange={(e) => setCTo(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
             </span>
           )}
         </div>
@@ -184,7 +194,12 @@ export default function StatementsPage() {
             </button>
           </div>
         )}
-        {!loading && !loadError && !s && <div className="glass-card p-6 text-sm text-muted">No data — initialize finance and post entries.</div>}
+        {reversed && (
+          <p role="alert" className="glass-card p-4 text-sm text-amber-700 dark:text-amber-300">
+            The To date is before the From date. Pick a To date on or after the From date.
+          </p>
+        )}
+        {!loading && !loadError && !s && !reversed && <div className="glass-card p-6 text-sm text-muted">No data — initialize finance and post entries.</div>}
         {!loading && s && (
           <>
             <div className="flex justify-end">

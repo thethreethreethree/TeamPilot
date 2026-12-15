@@ -254,10 +254,17 @@ export default function SearchCallsPage() {
             </label>
             <div className="grid grid-cols-2 gap-2">
               <label className="block text-[11px] text-muted">From<input type="date" value={f.from} onChange={set("from")} className={input} /></label>
-              <label className="block text-[11px] text-muted">To<input type="date" value={f.to} onChange={set("to")} className={input} /></label>
+              <label className="block text-[11px] text-muted">To<input type="date" value={f.to} min={f.from || undefined} onChange={set("to")} className={input} /></label>
               <label className="block text-[11px] text-muted">Score ≥<input inputMode="numeric" value={f.scoreMin} onChange={set("scoreMin")} className={input} /></label>
               <label className="block text-[11px] text-muted">Score ≤<input inputMode="numeric" value={f.scoreMax} onChange={set("scoreMax")} className={input} /></label>
             </div>
+            {/* A backward range matches nothing; say which one rather than leave "No calls match" to explain it. */}
+            {f.from && f.to && f.to < f.from && (
+              <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">The To date is before the From date, so no call can match.</p>
+            )}
+            {f.scoreMin.trim() !== "" && f.scoreMax.trim() !== "" && Number(f.scoreMax) < Number(f.scoreMin) && (
+              <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">Score ≤ is lower than Score ≥, so no call can match.</p>
+            )}
             <label className="block text-[11px] text-muted">
               Topic or competitor
               <input value={f.topic} onChange={set("topic")} placeholder="e.g. pricing, Spectrum" maxLength={60} className={input} />

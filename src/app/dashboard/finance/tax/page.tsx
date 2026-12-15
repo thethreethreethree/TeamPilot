@@ -51,8 +51,15 @@ export default function TaxPage() {
 
   // Each date edit starts a read; only the newest may land, or a slower answer for the old range sits under the new one.
   const reportSeq = useRef(0);
+  // A range that ends before it starts holds no day: say so rather than read it and show "No tax in this period".
+  const reversed = Boolean(from && to && to < from);
   const loadReport = useCallback(async () => {
     const seq = ++reportSeq.current;
+    if (to && from && to < from) {
+      setReport(null);
+      setReportFailed(false);
+      return;
+    }
     const qs = new URLSearchParams();
     if (from) qs.set("from", from);
     if (to) qs.set("to", to);
@@ -125,7 +132,7 @@ export default function TaxPage() {
             <span className="inline-flex items-center gap-1 text-xs text-muted">
               <input aria-label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
               <span>→</span>
-              <input aria-label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
+              <input aria-label="To" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className="bg-surface rounded px-2 py-1 text-primary border border-default" />
             </span>
           </div>
           <p className="text-xs text-amber-500/90 mb-3">
@@ -134,7 +141,9 @@ export default function TaxPage() {
             owed (the ledger&apos;s Taxes Payable is correct; this report isn&apos;t netted yet). Netting
             is pending a decision on how to attribute a credit note&apos;s tax to a jurisdiction.
           </p>
-          {reportFailed ? (
+          {reversed ? (
+            <p role="alert" className="mt-3 text-sm text-amber-700 dark:text-amber-300">The To date is before the From date. Pick a To date on or after the From date.</p>
+          ) : reportFailed ? (
             <p role="alert" className="mt-3 text-sm text-amber-700 dark:text-amber-300">Couldn&apos;t load the tax report. Try again in a moment.</p>
           ) : !report || report.rows.length === 0 ? (
             <p className="text-xs text-muted">No tax in this period. Output tax comes from issued invoices, input tax from approved bills.</p>
