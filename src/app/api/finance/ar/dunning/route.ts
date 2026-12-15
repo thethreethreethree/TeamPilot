@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUuid } from "@/lib/api/isUuid";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
-import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { finDbError, finNothingChanged } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Dunning / collections (migration 0159).
@@ -109,8 +110,10 @@ export async function DELETE(req: NextRequest) {
   const sb = await createClient();
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "Missing id." }, { status: 400 });
-  const { error } = await sb.from("fin_dunning_policies").delete().eq("id", id);
+  if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
+  const { data: removed, error } = await sb.from("fin_dunning_policies").delete().eq("id", id).select("id");
   if (error) return finDbError(error, 403, "finance/ar/dunning");
+  if (!removed?.length) return finNothingChanged(); // RLS refuses a delete by removing nothing (2026-12-15)
   return NextResponse.json({ ok: true });
 }
 

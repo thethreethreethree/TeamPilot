@@ -22,6 +22,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 import { POST as contractors } from "@/app/api/finance/contractors/route";
 import { POST as reports } from "@/app/api/finance/reports/route";
+import { DELETE as dunning } from "@/app/api/finance/ar/dunning/route";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const post = (body: unknown) => new NextRequest("http://x", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
@@ -46,5 +47,11 @@ describe("finance writes refused by row-level security", () => {
     expect((await reports(post({ action: "delete", id: ID }))).status).toBe(403);
     st.rows = [{ id: ID }];
     expect((await reports(post({ action: "delete", id: ID }))).status).toBe(200);
+  });
+  it("deleting a reminder policy someone may not delete is a 403; a malformed id is a 404", async () => {
+    expect((await dunning(new NextRequest(`http://x/api/finance/ar/dunning?id=${ID}`, { method: "DELETE" }))).status).toBe(403);
+    expect((await dunning(new NextRequest("http://x/api/finance/ar/dunning?id=abc", { method: "DELETE" }))).status).toBe(404);
+    st.rows = [{ id: ID }];
+    expect((await dunning(new NextRequest(`http://x/api/finance/ar/dunning?id=${ID}`, { method: "DELETE" }))).status).toBe(200);
   });
 });
