@@ -302,7 +302,8 @@ export function CareRadialHome() {
           label: "Co-Pilot",
           loading: false,
           result: null,
-          error: data?.detail ?? data?.error ?? "Co-Pilot unavailable.",
+          // §3.4 control window: say so, as the desktop does, rather than "unavailable".
+          error: data?.suppressed ? (data.message ?? "Co-Pilot is in control window — draft solo for now.") : data?.detail ?? data?.error ?? "Co-Pilot unavailable.",
         });
         return;
       }
@@ -350,7 +351,9 @@ export function CareRadialHome() {
                 error: res.ok
                   ? suggestion
                     ? null
-                    : "Coach had nothing to add."
+                    : data?.suppressed
+                      ? "Coach is in control window — no guidance on this account yet."
+                      : "Coach had nothing to add."
                   : data?.detail ?? data?.error ?? "Coach unavailable.",
               },
             }
