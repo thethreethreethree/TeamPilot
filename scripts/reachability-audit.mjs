@@ -59,7 +59,7 @@ const ALLOWLIST = new Map([
   ],
   [
     "src/lib/coach/emit.ts",
-    "DEBT, not a decision. Coach v4 instrumentation, dead since commit 7904f180 (2026-06-13) which deleted its only caller and said so: 'emit.ts is now technically dead... Future cleanup will retire emit.ts + the v3 readout together.' That cleanup has not happened in three months. CONSEQUENCE: /api/admin/coach-readout and /api/brain/learning-summary still read coach.suggestion_offered/accepted/dismissed, and nothing has written one since June — those surfaces report a frozen accept rate with no indication it stopped. Retiring both together is a founder call about an admin surface.",
+    "DEBT, not a decision. Coach v4 instrumentation, dead since commit 7904f180 (2026-06-13) which deleted its only caller and said so: 'emit.ts is now technically dead... Future cleanup will retire emit.ts + the v3 readout together.' That cleanup has not happened in three months. CONSEQUENCE: /api/admin/coach-readout and /api/brain/learning-summary still read coach.suggestion_offered/accepted/dismissed, and nothing has written one since June — the coach readout now says on the page that those counts stopped on 2026-06-13 (audit 2026-12-15), and the Brain page shows only pattern counts, which observe.ts still writes. Retiring both together is a founder call about an admin surface.",
   ],
   [
     "src/components/ui/EmptyState.tsx",

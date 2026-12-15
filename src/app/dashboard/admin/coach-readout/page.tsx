@@ -203,6 +203,14 @@ export default function CoachReadoutPage() {
         subtitle="An instrument, not a verdict · raw counts — the reader interprets"
       />
       <div className="p-4 md:p-6 max-w-5xl mx-auto space-y-5">
+        {/* Audit 2026-12-15 (§3.4, fail loud): the suggestion offered / accepted / dismissed events stopped on
+            2026-06-13, when the v4 coach surface was retired (commit 7904f180) and its only writer went with it.
+            Without this line the tables below read as a quiet coach rather than as counts that stopped. Retiring
+            this page is a founder decision; saying so is not. */}
+        <p role="note" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-700 dark:text-amber-300">
+          Suggestion counts stopped on June 13, 2026, when this version of the coach was retired. Offered, accepted
+          and dismissed numbers after that date are not activity; they are no longer recorded.
+        </p>
         {/* Discipline preamble — explicit so the reader knows what
             this surface IS and IS NOT. */}
         <LearningHint
