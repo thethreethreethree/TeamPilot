@@ -16,6 +16,7 @@ import { dealRisk, viewerTimeZone } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { typedAmount, NOT_AN_AMOUNT } from "@/lib/format/typedAmount";
 
 /**
  * Pipeline → Forecast → the board (revenue Phase 6, 0376; Gong M22). One row per person in view — you, or your team —
@@ -82,12 +83,16 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
 
   const save = async () => {
     if (!editing || !data) return;
-    const v = Number(amount.replace(/[^0-9.]/g, ""));
-    if (!amount.trim() || !Number.isFinite(v)) return setMsg("Enter an amount.");
+    // "abc" read as 0 and submitted a forecast of $0 (2026-12-15): text that is no amount is said, nothing sent.
+    const v = typedAmount(amount);
+    if (v === "empty") return setMsg("Enter an amount.");
+    if (v === null) return setMsg(NOT_AN_AMOUNT);
+    const typedMonths = split ? split.map(typedAmount) : null;
+    if (typedMonths?.some((m) => m === null)) return setMsg("One of the months isn't a number — type it like 12500, or leave it empty for 0.");
     setBusy(true);
     setMsg(null);
     try {
-      const months = split ? split.map((x) => Number(x.replace(/[^0-9.]/g, "") || "0")) : null;
+      const months = typedMonths ? typedMonths.map((m) => (typeof m === "number" ? m : 0)) : null;
       if (months && !splitMatches(months, v)) {
         setBusy(false);
         return setMsg(`The three months add up to ${money(months.reduce((a, b) => a + b, 0))}, not ${money(v)}.`);

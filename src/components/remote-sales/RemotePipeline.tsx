@@ -52,6 +52,7 @@ import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, shownCat
 import { stageFunnel, type CategoryWeek, type CreatedWeek, type Waterfall } from "@/lib/coach/remote/pipelineChanges";
 import { errorText } from "@/lib/http/errorText";
 import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
+import { typedAmount, NOT_AN_AMOUNT } from "@/lib/format/typedAmount";
 
 /**
  * Remote Sales → Pipeline (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303) — ELOSTATE's own simple CRM, so a rep does
@@ -505,17 +506,19 @@ function NewProspect({ onDone, org0 = "" }: { onDone: (id: string | null) => voi
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const save = async () => {
+    // "abc" created the deal at 0 and "1.2.3" dropped the amount unsaid (2026-12-15): said before anything is sent.
+    const a = typedAmount(amount);
+    if (a === null) return setErr(NOT_AN_AMOUNT);
     setBusy(true);
     setErr(null);
     try {
-      const a = amount.trim() ? Number(amount.replace(/[^0-9.]/g, "")) : undefined;
       const r = await fetch("/api/coach/remote/prospects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
           ...(org.trim() ? { organization: org.trim() } : {}),
-          ...(a !== undefined && Number.isFinite(a) ? { amount: a } : {}),
+          ...(a !== "empty" ? { amount: a } : {}),
           ...(next ? { nextCallDate: next } : {}),
           ...(source.trim() ? { source: source.trim() } : {}),
         }),
@@ -834,11 +837,10 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
             inputMode="decimal"
             aria-label="Deal amount"
             onBlur={(e) => {
-              const typed = e.currentTarget.value.trim();
-              const v = Number(typed.replace(/[^0-9.]/g, ""));
-              // Text that reads as no number ("1.2.3", "abc") stayed in the box as if saved, with nothing said (2026-12-15).
-              if (typed && (!/[0-9]/.test(typed) || !Number.isFinite(v))) return setErr("That amount isn't a number — type it like 12500 or 12,500.50.");
-              if (typed && v !== Number(p.amount)) void post({ action: "set", kind: "amount", value: v });
+              // Text that is no amount ("abc" saved the deal at 0; "1.2.3" was dropped unsaid) is said (2026-12-15).
+              const v = typedAmount(e.currentTarget.value);
+              if (v === null) return setErr(NOT_AN_AMOUNT);
+              if (v !== "empty" && v !== Number(p.amount)) void post({ action: "set", kind: "amount", value: v });
             }}
             className={`${field} w-28`}
           />
