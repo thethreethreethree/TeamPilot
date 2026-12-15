@@ -71,4 +71,23 @@ describe("ObjectionTracker — struggle and handle-well cards (2026-12-13 revisi
     expect(await screen.findByText("The team struggles with most")).toBeTruthy();
     expect(screen.getByText("The team handles well")).toBeTruthy();
   });
+
+  it("switching 90 to 30 days while 90 is still loading shows 30, even when the 90-day answer lands last (audit 2026-12-15)", async () => {
+    let release90!: () => void;
+    const slow = new Promise<void>((r) => (release90 = r));
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => {
+      if (String(u).includes("days=90")) {
+        await slow;
+        return ok({ ...EMPTY, days: 90, calls: 9 });
+      }
+      return ok({ ...EMPTY, days: 30, calls: 3 });
+    }));
+    render(<ObjectionTracker />);
+    fireEvent.click(await screen.findByRole("button", { name: "30 days" }));
+    expect(await screen.findByText(/None of the 3 phone and video calls/)).toBeTruthy();
+    release90();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText(/None of the 9 phone and video calls/)).toBeNull();
+    expect(screen.getByText(/None of the 3 phone and video calls/)).toBeTruthy();
+  });
 });

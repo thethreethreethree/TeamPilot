@@ -11,6 +11,7 @@ import { StartSessionPanel } from "@/components/sales-coach/StartSessionPanel";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { markTodaySeen } from "@/lib/coach/remote/todayShown";
 import { errorText } from "@/lib/http/errorText";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Remote Sales → Today (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303) — the brain dump at the start of the day.
@@ -62,16 +63,21 @@ export function RemoteToday() {
   }, [macro]);
   const tz = new Date().getTimezoneOffset();
 
+  const beginLoad = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = beginLoad();
     try {
       const r = await fetch(`/api/coach/remote/day?day=${day}&tz=${tz}`, { cache: "no-store" });
+      if (!isLatest()) return;
       if (!r.ok) throw new Error(String(r.status));
-      setD(await r.json());
+      const j = await r.json();
+      if (!isLatest()) return;
+      setD(j);
       setFailed(false); // a later success clears an earlier failure (2026-11-23)
     } catch {
-      setFailed(true);
+      if (isLatest()) setFailed(true);
     }
-  }, [day, tz]);
+  }, [day, tz, beginLoad]);
   useEffect(() => {
     void load();
     fetch("/api/me/identity")

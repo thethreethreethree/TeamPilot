@@ -14,6 +14,7 @@ import {
 } from "@/lib/coach/pitchScore/rubric";
 import { ScoringRubricSheet } from "./ScoringRubricSheet";
 import type { PeriodAggregate, ElementStat } from "@/lib/coach/pitchScore/aggregate";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 /**
  * The Breakdown board — a rep's rubric averages over a period.
@@ -75,12 +76,15 @@ export function PitchBreakdown({ repId }: { repId?: string }) {
   const [rubricOpen, setRubricOpen] = useState(false);
   const [openSection, setOpenSection] = useState<SectionId | null>(null);
 
+  const beginLoad = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = beginLoad();
     setState({ kind: "loading" });
     try {
       const qs = new URLSearchParams({ period });
       if (repId) qs.set("repId", repId);
       const res = await fetch(`${ENDPOINT}?${qs}`);
+      if (!isLatest()) return;
       if (!res.ok) {
         setState({ kind: "failed" });
         return;
@@ -90,6 +94,7 @@ export function PitchBreakdown({ repId }: { repId?: string }) {
         skippedPreVerdict: number;
         capped?: boolean;
       };
+      if (!isLatest()) return;
       setState({
         kind: "ready",
         agg: body.aggregate,
@@ -100,9 +105,9 @@ export function PitchBreakdown({ repId }: { repId?: string }) {
         capped: body.capped === true,
       });
     } catch {
-      setState({ kind: "failed" });
+      if (isLatest()) setState({ kind: "failed" });
     }
-  }, [period, repId]);
+  }, [period, repId, beginLoad]);
 
   useEffect(() => {
     void load();

@@ -20,6 +20,7 @@ import { AGENT_TAG, CALL_OUTCOME_KEYS, callOutcomeWord } from "@/lib/coach/remot
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
 import { sendJson } from "@/lib/http/fetchJson";
 import { errorText } from "@/lib/http/errorText";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Remote Sales → Engage (plan E1, 0377; Gong M24 flows, F26.3 to-dos, M25 outcomes). Today: every step due across your
@@ -103,16 +104,21 @@ function Today() {
   const [scope, setScope] = useState<"mine" | "team">("mine");
   const [data, setData] = useState<{ items: Item[]; outcomes: Outcome[] } | null>(null);
   const [failed, setFailed] = useState(false);
+  const beginLoad = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = beginLoad();
     setFailed(false);
     try {
       const r = await fetch(`/api/coach/remote/engage/enrolments?scope=${scope}`, { cache: "no-store" });
+      if (!isLatest()) return;
       if (!r.ok) throw new Error(String(r.status));
-      setData(await r.json());
+      const j = await r.json();
+      if (!isLatest()) return;
+      setData(j);
     } catch {
-      setFailed(true);
+      if (isLatest()) setFailed(true);
     }
-  }, [scope]);
+  }, [scope, beginLoad]);
   useEffect(() => {
     setData(null);
     void load();

@@ -17,6 +17,7 @@ import type { RepDetail } from "@/lib/coach/assessment/readTeamAssessment";
 // Arena gauge and "Strong" in the card beneath it, on one page. Scores run 0-130 and the band
 // scale is 0-100; `bandFor` clamps, so 106.5 bands as Elite, which is the right answer.
 import { bandFor } from "@/lib/coach/pitchScore/storePitchScore";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Coach Assessment — the manager dashboard, guide Step 3.
@@ -160,13 +161,16 @@ export function CoachAssessmentBoard() {
   const [backfilling, setBackfilling] = useState(false);
   const [backfillMsg, setBackfillMsg] = useState<string | null>(null);
 
+  const beginLoad = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = beginLoad();
     setState({ kind: "loading" });
     try {
       const res = await fetch(
         // The viewer's local date, so Day/Week count the same doors as the rep's own screen (route note, 2026-12-10).
         `/api/coach/sales-session/coach-assessment/dashboard?period=${period}&today=${new Date().toLocaleDateString("en-CA")}`
       );
+      if (!isLatest()) return;
       if (res.status === 403) {
         setState({ kind: "forbidden" });
         return;
@@ -176,12 +180,13 @@ export function CoachAssessmentBoard() {
         return;
       }
       const wire = (await res.json()) as Wire;
+      if (!isLatest()) return;
       setState({ kind: "ready", wire });
       setSelected((prev) => prev ?? wire.reps[0]?.repId ?? null);
     } catch {
-      setState({ kind: "failed" });
+      if (isLatest()) setState({ kind: "failed" });
     }
-  }, [period]);
+  }, [period, beginLoad]);
 
   useEffect(() => {
     void load();

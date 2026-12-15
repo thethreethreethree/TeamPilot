@@ -5,6 +5,7 @@ import TopBar from "@/components/layout/TopBar";
 import { useCompanyName } from "@/lib/hooks/useCompany";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 type Window = "7d" | "30d" | "60d" | "all";
 
@@ -111,25 +112,30 @@ export default function AssetReadoutPage() {
   // empty state — an error dressed as "no assets yet", which is a lie.
   const [error, setError] = useState<string | null>(null);
 
+  const beginLoad = useLatestOnly();
   const refresh = useCallback(async () => {
+    const isLatest = beginLoad();
     setLoading(true);
     setError(null);
     try {
       const res = await fetch(`/api/admin/asset-readout?window=${windowParam}`);
+      if (!isLatest()) return;
       if (res.ok) {
         const j = await res.json();
+        if (!isLatest()) return;
         setData(j.readout);
       } else {
         setData(null);
         setError("Couldn't load the asset readout right now — this is an error, not an empty readout. Try again shortly.");
       }
     } catch {
+      if (!isLatest()) return;
       setData(null);
       setError("Couldn't load the asset readout (network error). Try again shortly.");
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [windowParam]);
+  }, [windowParam, beginLoad]);
 
   useEffect(() => {
     void refresh();

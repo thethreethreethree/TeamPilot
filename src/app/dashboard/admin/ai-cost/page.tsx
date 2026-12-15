@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Coins } from "lucide-react";
 import type { CostGroup, CostReport } from "@/lib/coach/remote/costReport";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 /**
  * The vendor AI cost view (RSS Phase 0 step 6, Gong F28.7). Vendor-super-admin only (server layout + API).
@@ -25,20 +26,23 @@ export default function AiCostPage() {
   const [prices, setPrices] = useState<PriceRow[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  const beginLoad = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = beginLoad();
     setError(null);
     try {
       const [r, p] = await Promise.all([fetch(`/api/admin/ai-cost?day=${day}`), fetch("/api/admin/ai-cost/prices")]);
       const j = await r.json();
+      if (!isLatest()) return;
       if (!r.ok) {
         setWire(null);
         setError(j.error ?? "Couldn't load AI cost.");
       } else setWire(j as Wire);
       if (p.ok) setPrices(((await p.json()).prices ?? []) as PriceRow[]);
     } catch {
-      setError("Couldn't load AI cost.");
+      if (isLatest()) setError("Couldn't load AI cost.");
     }
-  }, [day]);
+  }, [day, beginLoad]);
 
   useEffect(() => {
     void load();

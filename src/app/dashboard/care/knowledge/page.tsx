@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { formatInTimeZone } from "@/lib/datetime/format";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 /**
  * /dashboard/care/knowledge — the resolution corpus AS knowledge
@@ -75,7 +76,9 @@ export default function CareKnowledgePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const beginLoad = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = beginLoad();
     setLoading(true);
     setError(null);
     try {
@@ -85,6 +88,7 @@ export default function CareKnowledgePage() {
       const res = await fetch(
         `/api/care/agent/knowledge?${params.toString()}`
       );
+      if (!isLatest()) return;
       if (res.status === 403) {
         setError("Knowledge base is for support agents.");
         return;
@@ -94,18 +98,20 @@ export default function CareKnowledgePage() {
         return;
       }
       const data = await res.json();
+      if (!isLatest()) return;
       setResolutions(data.resolutions ?? []);
       setCategories(data.categories ?? []);
     } catch (e) {
+      if (!isLatest()) return;
       setError(
         e instanceof Error
           ? `Could not load knowledge — ${errorText(e, "please try again.")}`
           : "Could not load knowledge (network error)."
       );
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [categoryFilter, outcomeFilter]);
+  }, [categoryFilter, outcomeFilter, beginLoad]);
 
   useEffect(() => {
     void load();

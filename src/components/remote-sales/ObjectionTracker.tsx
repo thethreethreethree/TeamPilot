@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Loader2, ShieldAlert } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { errorText } from "@/lib/http/errorText";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 /**
  * The objection tracker (RSS Phase 18, 0421; founder "Macro Mode Off.pdf" p.5: "what objections are being said during
@@ -34,17 +35,22 @@ export function ObjectionTracker() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
+  const beginLoad = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = beginLoad();
     setFailed(false);
     setWire(null);
     try {
       const r = await fetch(`/api/coach/remote/objections?days=${days}`, { cache: "no-store" });
+      if (!isLatest()) return;
       if (!r.ok) throw new Error(String(r.status));
-      setWire((await r.json()) as Wire);
+      const j = (await r.json()) as Wire;
+      if (!isLatest()) return;
+      setWire(j);
     } catch {
-      setFailed(true);
+      if (isLatest()) setFailed(true);
     }
-  }, [days]);
+  }, [days, beginLoad]);
   useEffect(() => {
     void load();
   }, [load]);

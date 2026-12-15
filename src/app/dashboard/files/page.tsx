@@ -21,6 +21,7 @@ import { useToast } from "@/components/ui/toast";
 import { Loader2, Search } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 type ApiFile = {
   id: string;
@@ -75,7 +76,9 @@ export default function FilesLibraryPage() {
   const folderName = pendingItems[0]?.path.split("/")[0] || "folder";
   const toast = useToast();
 
+  const beginLoad = useLatestOnly();
   const refresh = useCallback(async () => {
+    const isLatest = beginLoad();
     setLoading(true);
     setLoadError(false);
     const params = new URLSearchParams();
@@ -90,8 +93,11 @@ export default function FilesLibraryPage() {
         fetch("/api/tasks"),
         fetch("/api/team"),
       ]);
+      // A newer search started while this one ran: its answer wins, this one is dropped.
+      if (!isLatest()) return;
       if (filesRes.ok) {
         const data = await filesRes.json();
+        if (!isLatest()) return;
         setFiles(data.files ?? []);
         setCasualKnown(!!data.casual);
         setCasual(data.casual ?? { today: 0, cap: 3, remaining: 3 });
@@ -133,11 +139,11 @@ export default function FilesLibraryPage() {
     } catch {
       // A network throw (or a non-JSON body) on the primary fetch — same
       // treatment: surface an error rather than a fake-empty library.
-      setLoadError(true);
+      if (isLatest()) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
-  }, [search, departmentFilter, taskFilter, laneFilter]);
+  }, [search, departmentFilter, taskFilter, laneFilter, beginLoad]);
 
   useEffect(() => {
     void refresh();

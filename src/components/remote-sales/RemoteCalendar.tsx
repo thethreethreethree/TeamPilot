@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CalendarClock, ChevronLeft, ChevronRight, Loader2, PhoneCall } from "lucide-react";
 import { addDays, weekStart, type CalendarDay, type DealFacts } from "@/lib/coach/remote/calendar";
 import { DEFAULT_CATEGORY_LIST, shownCategory, type CategoryDef } from "@/lib/coach/remote/revenue/dealCategory";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Remote Sales → Pipeline → Calendar (2026-11-23; Gong's Activity Calendar). One week of customer calls: booked (an
@@ -32,18 +33,23 @@ export function RemoteCalendar({ scope, nameOf, onOpenProspect, categories = DEF
   const [days, setDays] = useState<CalendarDay[] | null>(null);
   const [failed, setFailed] = useState(false);
 
+  const beginLoad = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = beginLoad();
     setFailed(false);
     setDays(null);
     try {
       const q = new URLSearchParams({ week, scope, tz: String(new Date().getTimezoneOffset()) });
       const r = await fetch(`/api/coach/remote/calendar?${q}`, { cache: "no-store" });
+      if (!isLatest()) return;
       if (!r.ok) throw new Error(String(r.status));
-      setDays(((await r.json()) as { days: CalendarDay[] }).days);
+      const j = (await r.json()) as { days: CalendarDay[] };
+      if (!isLatest()) return;
+      setDays(j.days);
     } catch {
-      setFailed(true);
+      if (isLatest()) setFailed(true);
     }
-  }, [week, scope]);
+  }, [week, scope, beginLoad]);
   useEffect(() => {
     void load();
   }, [load]);

@@ -51,6 +51,7 @@ import { buyingSignals, buyingSignalWords, type BuyingSignal } from "@/lib/coach
 import { CATEGORY_REASONS, CATEGORY_WORD, DEAL_CATEGORIES, REASON_WORD, shownCategory, type CategoryReason, type DealCategory } from "@/lib/coach/remote/revenue/dealCategory";
 import { stageFunnel, type CategoryWeek, type CreatedWeek, type Waterfall } from "@/lib/coach/remote/pipelineChanges";
 import { errorText } from "@/lib/http/errorText";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Remote Sales → Pipeline (Macro Mode, docs/rss/MACRO-MODE-SPEC.md, 0303) — ELOSTATE's own simple CRM, so a rep does
@@ -179,20 +180,27 @@ export function RemotePipeline() {
   const startOrg = params.get("new") === "1" ? (params.get("org") ?? "").slice(0, 120) : null;
   const [adding, setAdding] = useState(startOrg !== null);
 
+  const beginLoad = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = beginLoad();
     setFailed(false);
     try {
       const q = whose === "mine" ? "" : `?repId=${encodeURIComponent(whose)}`;
       const r = await fetch(`/api/coach/remote/prospects${q}`, { cache: "no-store" });
+      if (!isLatest()) return;
       if (!r.ok) throw new Error(String(r.status));
-      setData(await r.json());
+      const j = await r.json();
+      // Switching Whose pipeline quickly: only the newest person's answer is shown (audit 2026-12-15).
+      if (!isLatest()) return;
+      setData(j);
     } catch {
+      if (!isLatest()) return;
       // Clear what was shown (2026-11-23): otherwise, after switching "Whose pipeline", the stage totals kept the
       // PREVIOUS person's amounts and counts above "Couldn't load the pipeline".
       setData(null);
       setFailed(true);
     }
-  }, [whose]);
+  }, [whose, beginLoad]);
   // A different person's pipeline: clear the last one first (review 2026-11-26), so no view briefly shows the previous
   // person's deals — and so Sources never pairs them with the new person's mentions.
   useEffect(() => {

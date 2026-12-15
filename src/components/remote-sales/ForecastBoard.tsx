@@ -15,6 +15,7 @@ import { GROUP_WORD, NOT_SET, groupRollUp, type GroupKind } from "@/lib/coach/re
 import { dealRisk, viewerTimeZone } from "@/lib/coach/remote/dealRisk";
 import { useRiskLimits } from "@/lib/hooks/useRiskLimits";
 import { errorText } from "@/lib/http/errorText";
+import { useLatestOnly } from "@/lib/hooks/useLatestOnly";
 
 /**
  * Pipeline → Forecast → the board (revenue Phase 6, 0376; Gong M22). One row per person in view — you, or your team —
@@ -51,19 +52,23 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
   const [split, setSplit] = useState<string[] | null>(null);
   useEffect(() => setSplit(null), [editing]);
 
+  const beginLoad = useLatestOnly();
   const load = useCallback(async () => {
+    const isLatest = beginLoad();
     setFailed(false);
     try {
       const r = await fetch(`/api/coach/remote/forecast?period=${period}`, { cache: "no-store" });
+      if (!isLatest()) return;
       if (!r.ok) throw new Error(String(r.status));
       const j = (await r.json()) as Partial<Data>;
+      if (!isLatest()) return;
       // A reply in any other shape is a failed read, said as one — never a board built on nothing.
       if (!Array.isArray(j.submissions) || !Array.isArray(j.targets) || typeof j.viewerId !== "string") throw new Error("shape");
       setData(j as Data);
     } catch {
-      setFailed(true);
+      if (isLatest()) setFailed(true);
     }
-  }, [period]);
+  }, [period, beginLoad]);
   useEffect(() => {
     setData(null);
     void load();
