@@ -347,7 +347,7 @@ export default function CommandDashboard() {
               category="C.A.R.E"
               title="Open conversations"
               whatItIs="Count of customer conversations that aren't yet resolved or closed — status is open (AI first responder), in_conversation (agent replying), or awaiting_customer. Includes every channel: web widget, email, voice."
-              why="Customer support is the most-time-sensitive surface in the company. A growing open conversation count means demand is outpacing the team's resolution rate. The number sits on the Command Center because support state is operational — the founder's daily decisions should include it, not require navigating to a separate module."
+              why="Customer support is the most-time-sensitive surface in the company. A growing open conversation count means demand is outpacing the team's resolution rate. The number sits on the Command Center because support state is operational — leadership's daily decisions should include it, not require navigating to a separate module."
               how="Click to open the C.A.R.E inbox. A rising number across days, without a corresponding rise in resolved count, is the first signal of support being underwatered. Pair this with Awaiting first reply (next tile) to see whether the slowness is at intake or at resolution."
               principle="Hubs that don't surface support state make support invisible to leadership until it's a crisis. ELOSTATE refuses to let that happen."
             >
@@ -490,7 +490,7 @@ export default function CommandDashboard() {
                 <LearningHint
                   category="AI · §3.3"
                   title="Surface questions (daily briefing)"
-                  whatItIs="On-demand briefing that asks the System to surface today's open questions, uncertainties, and things worth noticing — based on the live chain state. The output is structured into three categories and streams in real time as the LLM generates it."
+                  whatItIs="On-demand briefing that asks the System to surface today's open questions, uncertainties, and things worth noticing — based on the live chain state. The output is structured into three categories and streams in real time as the AI writes it."
                   why="Every other 'AI dashboard' product on the market generates verdicts: 'Here's what you should do.' The System refuses that frame structurally. The briefing surfaces what's worth holding open — the questions the executive should be carrying today — and explicitly ends every uncertainty with 'looking for X would sharpen the picture.' The forbidden words are 'recommend,' 'should,' 'must.' If they appeared, the System would be overtaking. They don't."
                   how="Click when you want a read of today's state from the System. The output streams over ~5-10 seconds. Read it as a SECOND OPINION on what you're already attending to, not as a to-do list. If the surfaced questions match what you'd hold open anyway, the chain is calibrated. If they're way off, the chain has incomplete data — the gap is more interesting than the briefing itself."
                   principle="A briefing that tells you what to do is a briefing that has overtaken your judgment. The right briefing surfaces what's worth holding open and trusts you to decide."

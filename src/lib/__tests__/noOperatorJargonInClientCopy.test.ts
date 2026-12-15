@@ -12,8 +12,12 @@ const PAGES = [
   "src/app/dashboard/care/settings/account/page.tsx",
   "src/app/dashboard/finance/page.tsx",
   "src/app/dashboard/diagnose/page.tsx",
+  "src/app/dashboard/page.tsx",
+  "src/app/dashboard/search/page.tsx",
+  "src/app/dashboard/admin/asset-readout/page.tsx",
+  "src/components/layout/Sidebar.tsx",
 ];
-const JARGON = /\.env\.local|env vars?\b|_API_KEY|CARE_EMAIL_|CARE_INBOUND_|AMD-\d{3}|State B\b|Phase 6\b|migration \d{3,4}|atomically inserted|Service-role keys|use env default/;
+const JARGON = /\.env\.local|env vars?\b|_API_KEY|CARE_EMAIL_|CARE_INBOUND_|AMD-\d{3}|State B\b|Phase 6\b|migration \d{3,4}|atomically inserted|Service-role keys|use env default|the founder verifies|founder's daily|founder red-pen|hammer the API|Debounced \d/;
 
 /** The file with comments removed, so only rendered text and code remain. */
 function rendered(src: string): string {
@@ -25,7 +29,7 @@ describe("client settings copy", () => {
     it(`${p} shows no operator or build-plan jargon`, () => {
       const lines = rendered(readFileSync(p, "utf8")).split("\n")
         // The demo-mode notice only renders where no database is configured, which is never a client's deployment.
-        .filter((l) => !/process\.env|isDemo|supabaseEnabled|Demo mode/.test(l));
+        .filter((l) => !/process\.env|isDemo|supabaseEnabled|Demo mode|What you see is the design/.test(l));
       expect(lines.filter((l) => JARGON.test(l))).toEqual([]);
     });
   }

@@ -127,8 +127,8 @@ export default function SearchPage() {
           category="Search · v1"
           title="Cross-surface search"
           whatItIs="A single search box across the team's three durable surfaces — files (title + description), team chat messages (body), and C.A.R.E support conversations (body, excluding internal notes). Results grouped by type so you can scan for the surface you're actually looking for."
-          why="A discipline-driven system without honest retrieval becomes a discipline-driven graveyard. The team writes good messages and classifies good files — search is what makes that work pay off later. Per founder red-pen 2026-06-19."
-          how="Type any term. Debounced 250ms so it doesn't hammer the API. Click any result to jump into context. The search respects access role — you only see what you'd see in the original surface."
+          why="A discipline-driven system without honest retrieval becomes a discipline-driven graveyard. The team writes good messages and classifies good files — search is what makes that work pay off later."
+          how="Type any term; results update as you type. Click any result to jump into context. The search respects access role — you only see what you'd see in the original surface."
           principle="Retrieval is what makes capture worth it. Without search, every chain becomes a write-only log."
         >
           <div className="relative mb-6">

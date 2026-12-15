@@ -107,7 +107,7 @@ const productionNav: Array<{
       whatItIs:
         "A single search box across the team's three durable surfaces — files (title + description), team chat messages (body), and C.A.R.E support conversations (body, excluding internal notes). Results grouped by type.",
       why: "Capture without retrieval is a write-only log. Search is what makes the team's writing pay off later — the message you write today is the answer somebody finds next month.",
-      how: "Type any term. Debounced 250ms. Click any result to jump into context. Respects access roles — you only see what you'd see in the original surface.",
+      how: "Type any term; results update as you type. Click any result to jump into context. Respects access roles — you only see what you'd see in the original surface.",
       principle:
         "Retrieval is what makes capture worth it.",
     },
@@ -406,7 +406,7 @@ const adminNav: Array<{
     hint: {
       whatItIs:
         "The Asset System v1 §4 readout — measures whether files become team assets or sit unused. Four metrics per the spec: re-retrieval rate (target > 40%), cross-actor retrieval (target > 25%), citation rate, and routing-rule acceptance. Time windows: 7 / 30 / 60 days / all-time.",
-      why: "A file storage layer without measurement is a graveyard. The discipline only pays off if files compound as team assets. This page is how the founder verifies the discipline is working — and surfaces graveyard signals (rate < 15%) when it isn't.",
+      why: "A file storage layer without measurement is a graveyard. The discipline only pays off if files compound as team assets. This page is how your admins check the discipline is working — and surfaces graveyard signals (rate < 15%) when it isn't.",
       how: "Pick a window. Read each metric's evaluation (Healthy / Below target / Graveyard). Below-target rates are signals to ask 'why don't people retrieve their files later?' — not failures to suppress.",
       principle:
         "Measurement anchored to consequence is what makes the discipline real. Measurement anchored to adoption is grading our own homework.",

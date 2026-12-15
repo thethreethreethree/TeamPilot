@@ -161,7 +161,7 @@ export default function AssetReadoutPage() {
           category="Readout · §3.5"
           title="Why this readout exists"
           whatItIs="The Asset System's §4 readout — the consequence-anchored measurement of whether files become team assets or sit unused. Measures re-retrieval rate, cross-actor retrieval, citation rate, and routing-rule acceptance, all per §3.5 (downstream consequence, not adoption)."
-          why="A file storage layer without a measurement layer is a graveyard. The discipline only pays off if it produces compounding team assets. This page is how the founder verifies the discipline is working — files are being retrieved, retrieved by people other than the uploader, and the deterministic routing rules' accuracy is honest."
+          why="A file storage layer without a measurement layer is a graveyard. The discipline only pays off if it produces compounding team assets. This page is how your admins check the discipline is working — files are being retrieved, retrieved by people other than the uploader, and the deterministic routing rules' accuracy is honest."
           how="Pick a time window. Read the four metrics + their evaluations. Below-target rates are not failures — they're signals to ask why. Graveyard rates after 60 days mean the discipline isn't producing assets and a §1.7 audit of how the team uses files is warranted."
           principle="Measurement anchored to consequence is what makes the discipline real. Measurement anchored to adoption (did people use the feature?) is grading our own homework."
         >
