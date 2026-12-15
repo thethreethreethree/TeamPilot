@@ -20,6 +20,9 @@ export function errorText(err: unknown, fallback = "Something went wrong. Please
   if (/session missing|session_not_found|jwt expired|invalid jwt|refresh token/i.test(raw)) {
     return "Your link or session has expired. Request a new link, or sign in again.";
   }
+  // A gateway or error page is not JSON; 401 screens parse a reply with res.json(), and its parse error
+  // ("Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON") is not a sentence for a person.
+  if (err instanceof SyntaxError || /is not valid JSON|unexpected token|unexpected end of (JSON|input)|JSON\.parse/i.test(raw)) return fallback;
   // "Couldn't load (HTTP 500)" keeps its sentence without the code.
   const text = raw.trim().replace(/\s*\((?:HTTP |status )?[1-5]\d\d\)(\.?)$/, "$1");
   // A sentence a person can read; an empty message, a bare status, or a code/stack/JSON blob is not one.

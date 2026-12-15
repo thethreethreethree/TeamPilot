@@ -20,5 +20,7 @@ describe("errorText", () => {
     expect(errorText(new Error('{"code":"23505"}'), "x")).toBe("x");
     expect(errorText(new Error("boom at foo.js:12"), "x")).toBe("x");
     expect(errorText(undefined, "x")).toBe("x");
+    expect(errorText(new SyntaxError(`Unexpected token '<', "<!DOCTYPE "... is not valid JSON`), "x")).toBe("x");
+    expect(errorText(new Error("Unexpected end of JSON input"), "x")).toBe("x");
   });
 });
