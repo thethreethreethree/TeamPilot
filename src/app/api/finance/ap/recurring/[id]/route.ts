@@ -4,7 +4,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
-import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { finDbError, finNothingChanged } from "@/lib/finance/dbErrorResponse";
 
 /**
  * POST /api/finance/ap/recurring/[id] —
@@ -29,11 +29,13 @@ export async function POST(
   if (body instanceof NextResponse) return body;
 
   if (body.action === "toggle") {
-    const { error } = await sb
+    const { data: changed, error } = await sb
       .from("fin_recurring_bills")
       .update({ is_active: body.active ?? true })
-      .eq("id", id);
+      .eq("id", id)
+      .select("id");
     if (error) return finDbError(error, 400, "finance/ap/recurring/[id]");
+    if (!changed?.length) return finNothingChanged();
     return NextResponse.json({ ok: true });
   }
 

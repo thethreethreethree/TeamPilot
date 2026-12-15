@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
-import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { finDbError, finNothingChanged } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Contractor / 1099 reporting (0170).
@@ -85,8 +85,9 @@ export async function POST(req: NextRequest) {
   if (b.taxId !== undefined) patch.tax_id = b.taxId.trim() || null;
   if (b.taxClassification !== undefined) patch.tax_classification = b.taxClassification;
 
-  const { error } = await sb.from("fin_vendors").update(patch).eq("id", b.vendorId);
-  // RLS decides who may write a vendor; its refusal is the authoritative one.
+  const { data: changed, error } = await sb.from("fin_vendors").update(patch).eq("id", b.vendorId).select("id");
+  // RLS decides who may write a vendor; its refusal is the authoritative one — and it refuses by touching no row.
   if (error) return finDbError(error, 403, "finance/contractors");
+  if (!changed?.length) return finNothingChanged();
   return NextResponse.json({ ok: true });
 }

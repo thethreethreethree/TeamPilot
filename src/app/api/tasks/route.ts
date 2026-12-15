@@ -273,15 +273,19 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
-  const { error } = await ctx.supabase
+  const { data: changed, error } = await ctx.supabase
     .from("tasks")
     .update(safePatch)
-    .eq("id", id);
+    .eq("id", id)
+    .select("id");
 
   if (error) {
     console.error("[tasks PATCH] failed to update task:", error);
     return NextResponse.json({ error: "Couldn't update the task." }, { status: 500 });
   }
+  // No row touched is not saved (2026-12-15): a task outside what this person may change (or already gone) is refused by
+  // row-level security with no error, and the edit used to answer ok.
+  if (!changed?.length) return NextResponse.json({ error: "Task not found, or you can't change it." }, { status: 404 });
   return NextResponse.json({ ok: true });
 }
 
@@ -294,15 +298,17 @@ export async function DELETE(req: NextRequest) {
   if (id && !isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
 
-  const { error } = await ctx.supabase
+  const { data: removed, error } = await ctx.supabase
     .from("tasks")
     .update({ deleted_at: new Date().toISOString() })
-    .eq("id", id);
+    .eq("id", id)
+    .select("id");
 
   if (error) {
     console.error("[tasks DELETE] failed to soft-delete task:", error);
     return NextResponse.json({ error: "Couldn't delete the task." }, { status: 500 });
   }
+  if (!removed?.length) return NextResponse.json({ error: "Task not found, or you can't delete it." }, { status: 404 });
   return NextResponse.json({ ok: true });
 }
 

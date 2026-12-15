@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
-import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { finDbError, finNothingChanged } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Scheduled report delivery (0172).
@@ -91,15 +91,18 @@ export async function POST(req: NextRequest) {
     // Only is_active moves. recipient_id and report_id are frozen by trigger, so even if this route were
     // one day extended carelessly, an existing schedule could not be silently re-pointed at someone else
     // and inherit its already-granted legitimacy.
-    const { error } = await sb
+    const { data: changed, error } = await sb
       .from("fin_report_schedules")
       .update({ is_active: b.active })
-      .eq("id", b.id);
+      .eq("id", b.id)
+      .select("id");
     if (error) return finDbError(error, 403, "finance/reports/schedules");
+    if (!changed?.length) return finNothingChanged();
     return NextResponse.json({ ok: true });
   }
 
-  const { error } = await sb.from("fin_report_schedules").delete().eq("id", b.id);
+  const { data: removed, error } = await sb.from("fin_report_schedules").delete().eq("id", b.id).select("id");
   if (error) return finDbError(error, 403, "finance/reports/schedules");
+  if (!removed?.length) return finNothingChanged(); // RLS refuses a delete by removing nothing
   return NextResponse.json({ ok: true });
 }

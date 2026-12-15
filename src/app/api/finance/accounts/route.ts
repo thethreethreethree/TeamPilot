@@ -3,7 +3,7 @@ import { z } from "zod";
 import { readBody } from "@/lib/api/validate";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
-import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { finDbError, finNothingChanged } from "@/lib/finance/dbErrorResponse";
 
 /**
  * GET /api/finance/accounts — the company's Chart of Accounts (RLS: finance view access). Used by
@@ -64,10 +64,12 @@ export async function PATCH(req: NextRequest) {
   if (b instanceof NextResponse) return b;
 
   // RLS gates who may write the chart of accounts (controller/CFO). Not re-implemented here.
-  const { error } = await sb
+  const { data: changed, error } = await sb
     .from("fin_accounts")
     .update({ cost_type: b.costType })
-    .eq("id", b.accountId);
+    .eq("id", b.accountId)
+    .select("id");
   if (error) return finDbError(error, 403, "finance/accounts");
+  if (!changed?.length) return finNothingChanged(); // RLS refuses an update by filtering, without an error
   return NextResponse.json({ ok: true });
 }

@@ -32,3 +32,15 @@ export function finDbError(error: DbError, status: number, label: string): NextR
   console.error(`[finance] ${label} failed (${code || "no code"}): ${said}`);
   return plain("Couldn't complete that just now. Try again.", 500);
 }
+
+/**
+ * An update or delete that touched no row (2026-12-15). Row-level security refuses an UPDATE or DELETE by filtering the
+ * rows out — no error, nothing changed — so routes that branched only on `error` answered `{ ok: true }` to a person
+ * without permission (a vendor marked 1099 that stayed unmarked). The row is either gone or not this person's to change;
+ * neither is "done". Use with `.select("id")` on the write.
+ */
+export const FIN_NOTHING_CHANGED = "Nothing was changed — you don't have permission to change this, or it no longer exists.";
+export function finNothingChanged(): NextResponse {
+  return plain(FIN_NOTHING_CHANGED, 403);
+}
+

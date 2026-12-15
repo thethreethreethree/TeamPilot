@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
-import { finDbError } from "@/lib/finance/dbErrorResponse";
+import { finDbError, finNothingChanged } from "@/lib/finance/dbErrorResponse";
 
 /**
  * Custom report builder (0171).
@@ -77,8 +77,9 @@ export async function POST(req: NextRequest) {
   if (b.action === "delete") {
     // RLS decides who may delete (the author, or a controller). We do not re-implement that here — a
     // second, weaker copy of an authz rule is how the two drift apart.
-    const { error } = await sb.from("fin_report_definitions").delete().eq("id", b.id);
+    const { data: removed, error } = await sb.from("fin_report_definitions").delete().eq("id", b.id).select("id");
     if (error) return finDbError(error, 403, "finance/reports");
+    if (!removed?.length) return finNothingChanged(); // RLS refuses a delete by removing nothing
     return NextResponse.json({ ok: true });
   }
 

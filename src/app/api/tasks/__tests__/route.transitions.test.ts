@@ -24,8 +24,10 @@ function fakeSb(opts: {
   blockerReason?: string | null;
   updateError?: unknown;
   readError?: { code: string; message: string } | null;
+  /** The rows the update touched: none when row-level security refuses it (2026-12-15). */
+  updatedRows?: Array<{ id: string }>;
 }) {
-  const { currentStatus, blockerReason = null, updateError = null, readError = null } = opts;
+  const { currentStatus, blockerReason = null, updateError = null, readError = null, updatedRows = [{ id: "t1" }] } = opts;
   return {
     auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
     from: (table: string) => {
@@ -51,7 +53,7 @@ function fakeSb(opts: {
             }),
           }),
           // the final update
-          update: () => ({ eq: async () => ({ error: updateError }) }),
+          update: () => ({ eq: () => ({ select: async () => ({ data: updateError ? null : updatedRows, error: updateError }) }) }),
         };
       }
       throw new Error(`unexpected table ${table}`);
@@ -122,6 +124,13 @@ describe("PATCH task status transitions", () => {
     const body = await res.json();
     expect(body.error).toBe("Couldn't update the task.");
     expect(JSON.stringify(body)).not.toContain("internal pg detail");
+  });
+
+  it("404s, not ok, when the update touched no row — row-level security refused it (2026-12-15)", async () => {
+    mock(fakeSb({ currentStatus: "To Do", updatedRows: [] }));
+    const res = await PATCH(req({ id: ID, status: "In Progress" }));
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toMatch(/can't change it/);
   });
 });
 
