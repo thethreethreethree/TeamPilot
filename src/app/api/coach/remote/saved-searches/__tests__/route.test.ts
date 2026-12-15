@@ -94,6 +94,13 @@ describe("saved searches", () => {
     expect(st.inserts).toEqual([]);
   });
 
+  it("refuses a query too long to be a real search, and keeps a long real one", async () => {
+    expect((await POST(req("POST", { name: "x", query: "q=price&junk=" + "a".repeat(5000) }))).status).toBe(400);
+    expect(st.inserts).toEqual([]);
+    const phrase = encodeURIComponent("é".repeat(200));
+    expect((await POST(req("POST", { name: "x", query: `q=${phrase}&rep=11111111-1111-4111-8111-111111111111` }))).status).toBe(200);
+  });
+
   it("removes only the caller's own (company + owner on the update)", async () => {
     expect((await PATCH(req("PATCH", { id: "ss1" }))).status).toBe(200);
     expect(scoped("update")).toEqual({ company: true, owner: true });

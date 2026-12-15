@@ -22,6 +22,8 @@ import { followStates, newMatches, sharedNow, type SearchEvent, type ShareEvent 
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
 
+const MAX_QUERY = 2000;
+
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-saved-searches", windowMs: 60_000, max: 60 });
   if (limited) return limited;
@@ -135,6 +137,9 @@ export async function POST(req: NextRequest) {
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const query = typeof body.query === "string" ? body.query.replace(/^\?/, "") : "";
   if (!name || name.length > 60) return NextResponse.json({ error: "Give the search a name (up to 60 characters)." }, { status: 400 });
+  // Every filter is bounded by parseCallSearch, but keys it does not read pass through untouched, so without this the
+  // stored string was bounded only by the request body. A real search, its phrase fully encoded, stays well under it.
+  if (query.length > MAX_QUERY) return NextResponse.json({ error: "That search is too long to save." }, { status: 400 });
   const parsed = parseCallSearch(new URLSearchParams(query));
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const { data, error } = await createAdminClient()
