@@ -620,8 +620,11 @@ export function ConversationsApp({
         setError("Care is agent-only.");
         return;
       }
+      // The 5-second poll calls this too (audit 2026-12-15). Once the list has loaded, a failed reload keeps it on
+      // screen and the next poll retries; before, one passing failure replaced the inbox with an error that nothing
+      // cleared until a page reload. Only a load that never succeeded shows the error.
       if (!inboxRes.ok) {
-        setError("Couldn't load conversations.");
+        if (!inboxPrimedRef.current) setError("Couldn't load conversations.");
         return;
       }
       const data = await inboxRes.json();
@@ -647,8 +650,9 @@ export function ConversationsApp({
       inboxSeenRef.current = nextSeen;
       inboxPrimedRef.current = true;
       setConversations(convos);
+      setError(null);
     } catch {
-      setError("Couldn't reach the server.");
+      if (!inboxPrimedRef.current) setError("Couldn't reach the server.");
     }
   }, []);
 
