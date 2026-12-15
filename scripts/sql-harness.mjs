@@ -3291,6 +3291,39 @@ async function run() {
     })
   );
 
+  // Review 2026-12-15: removal is soft and keeps the session, and 21 tables' policies read the caller's role from
+  // profiles with no status term. What holds them is "own profile - select" refusing a removed person their own row, so
+  // each `exists (select … from profiles where id = auth.uid() …)` finds nothing. This pins that: a change to the
+  // profiles read policy that let a removed person see their row would reopen every one of those tables.
+  results.push(
+    await claim(c, "removed people: a removed admin writes nothing to C.A.R.E settings or departments (profiles hide their row); an active admin still does", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000006${n}`;
+      const [C, ADM, GONE, D] = ["c1", "a1", "a2", "d1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0540 Co')`);
+      await c.query(`insert into auth.users (id) values ('${ADM}'),('${GONE}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${ADM}','${C}','CEO','active'), ('${GONE}','${C}','CEO','removed')`);
+      await c.query(`insert into care_tenant_config (company_id) values ('${C}') on conflict do nothing`);
+      await c.query(`insert into departments (id, company_id, name) values ('${D}','${C}','Sales')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      const as = (u) => c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated", aal: "aal2" })]);
+      const changed = async (sql) => {
+        await c.query("savepoint k");
+        try { const n = (await c.query(sql)).rowCount ?? 0; await c.query("release savepoint k"); return n > 0; } catch { await c.query("rollback to savepoint k"); return false; }
+      };
+      await as(GONE);
+      must(!(await changed(`update care_tenant_config set widget_greeting = 'Hijacked' where company_id = '${C}'`)), "a removed admin changed the C.A.R.E settings");
+      must(!(await changed(`update departments set name = 'Hijacked' where id = '${D}'`)), "a removed admin renamed a department");
+      must(!(await changed(`insert into departments (company_id, name) values ('${C}','Hijacked')`)), "a removed admin created a department");
+      await as(ADM);
+      must(await changed(`update care_tenant_config set widget_greeting = 'Hello' where company_id = '${C}'`), "an active admin couldn't change the C.A.R.E settings");
+      must(await changed(`update departments set name = 'Sales team' where id = '${D}'`), "an active admin couldn't rename a department");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
