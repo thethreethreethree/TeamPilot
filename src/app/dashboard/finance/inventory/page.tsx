@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { usePromptDialog } from "@/components/ui/usePromptDialog";
 import { Package, AlertTriangle, Plus } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
+import { inventoryRequestBody, type InventoryAction } from "@/lib/finance/inventoryRequest";
 
 /**
  * Inventory — weighted average, perpetual.
@@ -78,22 +79,29 @@ export default function InventoryPage() {
     load().catch(() => setLoadFailed(true));
   }, [load]);
 
-  async function post(body: Record<string, unknown>, ok: string) {
-    if (!periodId) {
-      return toast.error("No open period for today", "Inventory posts to the ledger dated today, so today's date must fall in an open period. Open or create the current period in Finance → Periods, then try again.");
+  // Resolves true only when the server accepted the action, so a form clears on success and keeps its input on failure.
+  async function post(action: InventoryAction, ok: string): Promise<boolean> {
+    const req = inventoryRequestBody(action, periodId);
+    if ("needsPeriod" in req) {
+      toast.error("No open period for today", "Inventory posts to the ledger dated today, so today's date must fall in an open period. Open or create the current period in Finance → Periods, then try again.");
+      return false;
     }
     setBusy(true);
     try {
       const res = await sendJson("/api/finance/inventory", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, periodId }),
+        body: JSON.stringify(req.body),
       });
       const j = res.j;
       // The database's message is the useful one — it names the quantity actually on hand.
-      if (!res.ok) return toast.error(j.error ?? "That didn't work.");
+      if (!res.ok) {
+        toast.error(j.error ?? "That didn't work.");
+        return false;
+      }
       toast.success(ok);
       void load().catch(() => setLoadFailed(true));
+      return true;
     } finally {
       setBusy(false);
     }
@@ -260,7 +268,8 @@ export default function InventoryPage() {
             <button
               onClick={() => {
                 if (!sku.trim() || !name.trim()) return toast.error("A SKU and a name, please.");
-                post({ action: "create", sku, name }, "Item added").then(() => {
+                void post({ action: "create", sku: sku.trim(), name: name.trim() }, "Item added").then((added) => {
+                  if (!added) return;
                   setSku("");
                   setName("");
                 });

@@ -57,6 +57,9 @@ const Set_ = z.object({
     // Revenue Phase 13b (0412; Gong F22.6): where the deal stands in the forecast, and why (a fixed list, never text).
     // 0462: `label` is the company entry picked (deal_category_list_current); it must be on the list and map to `category`.
     z.object({ category: z.enum(DEAL_CATEGORIES), reason: z.enum(CATEGORY_REASONS), label: z.string().regex(LABEL_ID).optional() }).strict(),
+    // 0325: a next call with the rep's local time, as the deal drawer sends it. eventValue checks the date and the time;
+    // without this shape the union refused every drawer save with a 400 (audit 2026-12-15).
+    z.object({ date: z.string().max(10), time: z.string().max(5).nullable().optional() }).strict(),
   ]),
 });
 const Link = z.object({ action: z.literal("link"), sessionId: z.string().uuid() });

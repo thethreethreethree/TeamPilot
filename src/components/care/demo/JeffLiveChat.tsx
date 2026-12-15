@@ -174,6 +174,7 @@ export function JeffLiveChat() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask Jeff anything…"
+              maxLength={1000}
               aria-label="Ask Jeff"
               className="flex-1 bg-transparent text-[11px] text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
             />

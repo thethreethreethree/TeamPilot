@@ -20,7 +20,7 @@ afterEach(() => {
 
 describe("Ask Jeff — a failed question", () => {
   it("is taken out of the thread, put back in the box, and the next ask sends it once", async () => {
-    const bodies: Array<{ history: Array<{ role: string; content: string }> }> = [];
+    const bodies: Array<{ history: Array<{ role: string; content: string }>; userQuestion: string }> = [];
     let n = 0;
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init: { body: string }) => {
       bodies.push(JSON.parse(init.body));
@@ -35,6 +35,28 @@ describe("Ask Jeff — a failed question", () => {
     expect(screen.queryByText("What is a stage?")).toBeNull();
     fireEvent.click(screen.getByLabelText("Send message to Jeff"));
     await screen.findByText("Here is how.");
-    expect(bodies[1]!.history.filter((t) => t.role === "user")).toHaveLength(1);
+    expect(bodies[1]!.history).toEqual([]);
+    expect(bodies[1]!.userQuestion).toBe("What is a stage?");
+  });
+});
+
+describe("Ask Jeff — a long conversation", () => {
+  it("keeps answering past the 6th question: history is the earlier turns only, never over the route's 12", async () => {
+    const bodies: Array<{ history: Array<{ role: string; content: string }>; userQuestion: string }> = [];
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init: { body: string }) => {
+      bodies.push(JSON.parse(init.body));
+      return { ok: true, status: 200, json: async () => ({ answer: `Answer ${++n}` }) };
+    }));
+    render(<AskJeffPanel />);
+    const box = screen.getByLabelText("Ask Jeff about this feature") as HTMLInputElement;
+    for (let i = 1; i <= 8; i++) {
+      fireEvent.change(box, { target: { value: `Question ${i}` } });
+      fireEvent.click(screen.getByLabelText("Send message to Jeff"));
+      await screen.findByText(`Answer ${i}`);
+    }
+    expect(bodies.map((b) => b.history.length)).toEqual([0, 2, 4, 6, 8, 10, 12, 12]);
+    expect(bodies[7]!.history[0]).toEqual({ role: "user", content: "Question 2" });
+    expect(bodies[7]!.history.some((t) => t.content === "Question 8")).toBe(false);
   });
 });

@@ -5,6 +5,15 @@ import { Loader2, MessageCircle, Send, X } from "lucide-react";
 import { LearningBulb } from "./LearningBulb";
 import { useLearningMode } from "./LearningModeProvider";
 
+// The route takes at most 12 earlier turns of at most 4,000 characters each, and the question on its own. Sending the
+// whole thread (question included) refused every ask from the 7th on with a 400 that read as "couldn't reach the
+// server", and put the question in twice (audit 2026-12-15). The most recent turns are the ones a follow-up needs.
+export const ASK_JEFF_HISTORY_MAX = 12;
+export const ASK_JEFF_TURN_MAX = 4000;
+export function askJeffHistory(prior: readonly Turn[]): Turn[] {
+  return prior.slice(-ASK_JEFF_HISTORY_MAX).map((t) => ({ role: t.role, content: t.content.slice(0, ASK_JEFF_TURN_MAX) }));
+}
+
 type Turn =
   | { role: "user"; content: string }
   | { role: "jeff"; content: string };
@@ -80,7 +89,7 @@ export function AskJeffPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           featureContext: askJeffContext,
-          history: nextTurns,
+          history: askJeffHistory(turns),
           userQuestion: trimmed,
         }),
       });

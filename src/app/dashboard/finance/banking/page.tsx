@@ -200,7 +200,7 @@ export default function BankingPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ accountId }),
     });
-    const j = res.j.catch(() => ({}));
+    const j = res.j;
     setBusy(false);
     if (!res.ok) {
       // The database's message names the real obstacle ("no OPEN period covers that date"). Replacing it

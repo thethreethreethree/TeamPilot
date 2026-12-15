@@ -83,7 +83,7 @@ export default function PosPage() {
     setBusy(true);
     const body =
       action === "convert"
-        ? { action, billNumber: `BILL-${po.po_number}`, billDate: todayIso() }
+        ? { action, billNumber: `BILL-${po.po_number}`.slice(0, 100), billDate: todayIso() }
         : { action };
     const res = await sendJson(`/api/finance/ap/pos/${po.id}`, {
       method: "POST",
