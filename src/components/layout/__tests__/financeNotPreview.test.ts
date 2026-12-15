@@ -17,6 +17,8 @@ describe("Finance is a module, not a design preview", () => {
     expect(preview).not.toContain('label: "Finance"');
     expect(s.indexOf('href: "/dashboard/finance"')).toBeLessThan(s.indexOf("const designPreviewNav"));
     expect(s).not.toMatch(/design preview of the future Finance/);
+    // The Marketing hint once leaned on the Finance hint ("for the same reason"); it must stand on its own.
+    expect(preview).not.toMatch(/same reason|as Finance/);
   });
 
   it("the command palette names Finance plainly and still marks Marketing", () => {

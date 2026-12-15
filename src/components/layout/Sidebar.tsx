@@ -531,7 +531,7 @@ const designPreviewNav: Array<{
     icon: Megaphone,
     hint: {
       whatItIs:
-        "A design preview: a layout for the future Marketing dashboard, shown with sample data. AI Marketing Diagnosis was sunset for the same reason: the chain architecture needs to be in place (events from real ad/CRM integrations, signals derived from at least 2 sources) before AI can compose anything trustworthy.",
+        "A design preview: a layout for the future Marketing dashboard, shown with sample data. AI Marketing Diagnosis was sunset because it produced surface-level patterns: the chain architecture needs to be in place (events from real ad/CRM integrations, signals derived from at least 2 sources) before AI can compose anything trustworthy.",
       why: "Build sequence: surface layout → chain events → durable signals → AI lens that won't fail §3.2. We're at step 1 here; the next steps require infrastructure that hasn't shipped.",
       how: "Browse for layout review. Don't depend on data shown here.",
       principle:
