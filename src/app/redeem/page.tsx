@@ -213,6 +213,7 @@ function RedeemInner() {
                   <label className="text-xs text-secondary mb-1 block">Company name</label>
                   <input aria-label="Company name"
                     value={companyName}
+                    maxLength={200}
                     onChange={(e) => setCompanyName(e.target.value)}
                     required
                     placeholder="Acme Inc."
@@ -253,6 +254,7 @@ function RedeemInner() {
                     type="text"
                     autoComplete="name"
                     value={fullName}
+                    maxLength={200}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Your name"
                     className="w-full bg-surface border border-default rounded-lg px-3.5 py-2.5 text-sm text-primary focus:outline-none focus:border-ember-400/50"

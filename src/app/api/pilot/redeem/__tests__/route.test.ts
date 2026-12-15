@@ -71,3 +71,14 @@ describe("POST /api/pilot/redeem", () => {
     expect(typeof body.landing).toBe("string");
   });
 });
+
+describe("POST /api/pilot/redeem — names have the settings page's bounds (2026-12-15)", () => {
+  it("400 for a company name or a full name over 200 characters, without redeeming", async () => {
+    const rpc = vi.fn(async () => ({ data: null, error: null }));
+    mock({ ...fakeSb({}), rpc });
+    expect((await POST(req({ code: "ABC", companyName: "x".repeat(201) }))).status).toBe(400);
+    expect((await POST(req({ code: "ABC", companyName: "Acme", fullName: "y".repeat(201) }))).status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});
+

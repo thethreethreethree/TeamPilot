@@ -39,6 +39,15 @@ export async function POST(req: NextRequest) {
   if (typeof companyName !== "string" || companyName.trim().length === 0) {
     return NextResponse.json({ error: "Company name required." }, { status: 400 });
   }
+  // The same bounds as the settings page (company name, 200) and a profile (full name, 200), 2026-12-15: neither the
+  // route nor redeem_pilot_code limited them, and the company name is shown on every page.
+  if (companyName.trim().length > 200) {
+    return NextResponse.json({ error: "Keep the company name to 200 characters." }, { status: 400 });
+  }
+  if (typeof fullName === "string" && fullName.trim().length > 200) {
+    return NextResponse.json({ error: "Keep your name to 200 characters." }, { status: 400 });
+  }
+  if (code.length > 200) return NextResponse.json({ error: "Invalid access code." }, { status: 400 });
 
   const { data, error } = await supabase.rpc("redeem_pilot_code", {
     p_code: code,
