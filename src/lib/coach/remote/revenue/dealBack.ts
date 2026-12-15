@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { dayInZone } from "@/lib/datetime/dayOf";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { dealRisk, lastContactAt, type RiskLimits } from "../dealRisk";
 import type { ProspectRow } from "../prospects";
@@ -33,15 +34,17 @@ export function newestPerDeal(rows: Array<{ prospect_id: string; day: string; re
 }
 
 /** The deals back on `day`, each with the contact that brought it back. Pure. */
-export function dealsBack<T extends BackDeal>(deals: T[], prior: Map<string, PriorSnapshot>, day: string, limits: RiskLimits): Array<{ deal: T; backAt: string }> {
+export function dealsBack<T extends BackDeal>(deals: T[], prior: Map<string, PriorSnapshot>, day: string, limits: RiskLimits, tz?: string | null): Array<{ deal: T; backAt: string }> {
   const out: Array<{ deal: T; backAt: string }> = [];
   for (const d of deals) {
     if (d.status !== "open") continue;
     const snap = prior.get(String(d.id));
     if (!snap || snap.day >= day || !snap.reasons.includes("gone_quiet")) continue;
-    if (dealRisk(d, day, limits).reasons.includes("gone_quiet")) continue;
+    if (dealRisk(d, day, limits, tz).reasons.includes("gone_quiet")) continue;
     const at = lastContactAt(d);
-    if (!at || Number.isNaN(Date.parse(at)) || new Date(at).toISOString().slice(0, 10) < snap.day) continue;
+    // The contact's day in the company's timezone, the calendar the snapshot days are kept in (its UTC date put a
+    // Manila reply at 07:00 on the day before, so the deal never read as back).
+    if (!at || Number.isNaN(Date.parse(at)) || dayInZone(at, tz) < snap.day) continue;
     out.push({ deal: d, backAt: at });
   }
   return out;
@@ -53,7 +56,7 @@ export function dealsBack<T extends BackDeal>(deals: T[], prior: Map<string, Pri
  * pinned to the company. Returns how many were told, or null when a read failed. A single failed insert is logged and
  * the rest still go.
  */
-export async function sendBackAlerts(admin: SupabaseClient, companyId: string, deals: BackDeal[], day: string, limits: RiskLimits): Promise<number | null> {
+export async function sendBackAlerts(admin: SupabaseClient, companyId: string, deals: BackDeal[], day: string, limits: RiskLimits, tz?: string | null): Promise<number | null> {
   const open = deals.filter((d) => d.status === "open");
   if (!open.length) return 0;
   const { data: rows, error } = await fetchAllPagedResult<{ prospect_id: string; day: string; reasons: string[] | null }>(
@@ -64,7 +67,7 @@ export async function sendBackAlerts(admin: SupabaseClient, companyId: string, d
     console.error(`[deal-back] snapshots read failed company=${companyId}: ${error.message}`);
     return null;
   }
-  const back = dealsBack(open, newestPerDeal(rows ?? []), day, limits);
+  const back = dealsBack(open, newestPerDeal(rows ?? []), day, limits, tz);
   if (!back.length) return 0;
   const owners = [...new Set(back.flatMap((b) => renewalOwners(b.deal)))];
   const { data: people, error: pErr } = await admin.from("profiles").select("id, status").eq("company_id", companyId).in("id", owners);

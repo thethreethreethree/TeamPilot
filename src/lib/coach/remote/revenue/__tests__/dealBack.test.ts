@@ -28,6 +28,12 @@ describe("dealsBack", () => {
     const deals = [deal("still"), deal("won", { status: "won", lastReplyAt: `${DAY}T09:00:00Z` }), deal("fine", { lastReplyAt: `${DAY}T09:00:00Z` }), deal("new", { lastReplyAt: `${DAY}T09:00:00Z` })];
     expect(dealsBack(deals, prior, DAY, DEFAULT_RISK_LIMITS)).toEqual([]);
   });
+  it("the contact's day is the company's: a 07:00 Manila reply on the snapshot day brings the deal back", () => {
+    // 2026-12-11T23:00Z is 07:00 on 12 Dec in Manila — the quiet snapshot's day — and still 11 Dec in UTC.
+    const early = [deal("reply", { lastReplyAt: "2026-12-11T23:00:00Z" })];
+    expect(dealsBack(early, prior, DAY, DEFAULT_RISK_LIMITS, "Asia/Manila").map((b) => (b.deal as { id: string }).id)).toEqual(["reply"]);
+    expect(dealsBack(early, prior, DAY, DEFAULT_RISK_LIMITS, "UTC")).toEqual([]);
+  });
   it("a raised quiet limit clears gone quiet with no new contact: nobody is told", () => {
     const limits = { ...DEFAULT_RISK_LIMITS, quietDays: 365 };
     expect(dealsBack([deal("limit")], prior, DAY, limits)).toEqual([]);

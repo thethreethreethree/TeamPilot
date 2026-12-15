@@ -205,7 +205,7 @@ export async function runRevenueDaily(admin: SupabaseClient, now: Date, budgetMs
         // 0481 (C-ENG-50): deals the last snapshot saw gone quiet that the customer has since answered — read BEFORE
         // today's snapshots are written, so "the last one" is an earlier day. A failed send is logged and counted, never
         // a reason to skip the snapshots and agents below.
-        const back = await sendBackAlerts(admin, co.id, deals, day, limits);
+        const back = await sendBackAlerts(admin, co.id, deals, day, limits, co.timezone);
         if (back === null) res.backFailed = (res.backFailed ?? 0) + 1;
         else res.back = (res.back ?? 0) + back;
       }
