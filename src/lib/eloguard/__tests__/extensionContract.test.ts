@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { AssessBody, PLATFORMS, parseAssessment } from "../assess";
+import { ELOGUARD_CONNECT_TYPE, ELOGUARD_EXTENSION_ID } from "../extensionId";
 
 /**
  * The shipped extension (extension-eloguard/) against POST /api/eloguard/assess (2026-12-15). The route's body is
@@ -48,6 +50,18 @@ describe("Eloguard extension ↔ assess route", () => {
     expect(parser).toMatch(/const \{ verdict, reason \} = body;/);
     for (const v of theirs) expect(parseAssessment(JSON.stringify({ verdict: v, reason: "ok" }))).toMatchObject({ verdict: v });
     expect(parseAssessment(JSON.stringify({ verdict: "maybe", reason: "ok" }))).toBeNull();
+  });
+
+  it("the connect page reaches this build: the pinned id is the manifest key's id, and the message is the one it takes", () => {
+    const manifest = JSON.parse(read("manifest.json")) as { key: string; externally_connectable?: { matches?: string[] } };
+    // Chrome's id: the first 32 hex digits of the key's SHA-256, each digit mapped 0-f → a-p.
+    const hex = createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest("hex").slice(0, 32);
+    expect([...hex].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("")).toBe(ELOGUARD_EXTENSION_ID);
+    expect(manifest.externally_connectable?.matches).toEqual(["https://elostate.com/*"]);
+    const listener = between(background, "chrome.runtime.onMessageExternal.addListener", "return true;");
+    expect(listener).toContain(`m?.type !== "${ELOGUARD_CONNECT_TYPE}"`);
+    expect(listener).toMatch(/m\.token/);
+    expect(listener).toMatch(/m\.refreshToken/);
   });
 
   it("a body built the extension's way passes the route's schema", () => {
