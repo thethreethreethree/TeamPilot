@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
+import { isUuid } from "@/lib/api/isUuid";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { REMOTE_RUBRIC } from "@/lib/coach/pitchScore/rubricRegistry";
 
@@ -47,6 +48,8 @@ export async function PUT(req: NextRequest) {
   const scenarioId = typeof b.scenarioId === "string" ? b.scenarioId : "";
   const elementId = typeof b.elementId === "string" ? b.elementId : "";
   if (!scenarioId || typeof b.on !== "boolean") return NextResponse.json({ error: "Name a scenario and a rubric item." }, { status: 400 });
+  // Not a uuid → no such scenario; sent on, the database refused the cast and this answered 500 with an error logged.
+  if (!isUuid(scenarioId)) return NextResponse.json({ error: "Scenario not found." }, { status: 404 });
   if (!REMOTE_RUBRIC.elementsById.has(elementId)) return NextResponse.json({ error: "That isn't an item on the phone & video rubric." }, { status: 400 });
   const admin = createAdminClient();
   const { data: scen, error: sErr } = await admin.from("training_scenarios").select("id, retired_at").eq("company_id", mgr.companyId).eq("id", scenarioId).maybeSingle();

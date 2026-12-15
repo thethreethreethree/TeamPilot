@@ -28,7 +28,7 @@ beforeEach(() => {
   vi.mocked(requireSalesCoachManager).mockResolvedValue({ userId: "m1", companyId: "co1" });
   st.reads = {
     training_scenarios: { data: { id: "s1", retired_at: null }, error: null },
-    training_scenario_stages_current: { data: [{ scenario_id: "s1", stage_label: "Demo", stage_label_now: "Demo" }], error: null },
+    training_scenario_stages_current: { data: [{ scenario_id: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", stage_label: "Demo", stage_label_now: "Demo" }], error: null },
     remote_prospects_current: { data: [{ stage_label: "Demo" }, { stage_label: "Demo" }, { stage_label: "demo" }, { stage_label: "Close" }], error: null },
     deal_stage_list_current: { data: null, error: null },
   };
@@ -40,10 +40,10 @@ describe("scenario stages route", () => {
   it("managers only", async () => {
     vi.mocked(requireSalesCoachManager).mockResolvedValue(null);
     expect((await GET(get())).status).toBe(403);
-    expect((await PUT(put({ scenarioId: "s1", stage: "Demo", on: true }))).status).toBe(403);
+    expect((await PUT(put({ scenarioId: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", stage: "Demo", on: true }))).status).toBe(403);
   });
   it("GET returns the tags and the stage names in use", async () => {
-    expect(await (await GET(get())).json()).toEqual({ available: true, tags: [{ scenarioId: "s1", label: "Demo" }], stages: ["Close", "Demo"] });
+    expect(await (await GET(get())).json()).toEqual({ available: true, tags: [{ scenarioId: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", label: "Demo" }], stages: ["Close", "Demo"] });
   });
   it("GET offers the company's own stage list first (0371), then other names in use", async () => {
     st.reads.deal_stage_list_current = { data: { stages: [{ name: "Discovery", kind: "open" }, { name: "Demo", kind: "open" }] }, error: null };
@@ -56,24 +56,28 @@ describe("scenario stages route", () => {
     expect((await GET(get())).status).toBe(500);
   });
   it("PUT appends an event with the normalised key", async () => {
-    expect((await PUT(put({ scenarioId: "s1", stage: "  Demo   Booked ", on: true }))).status).toBe(200);
-    expect(st.inserted[0]).toEqual({ company_id: "co1", scenario_id: "s1", stage_label: "Demo Booked", stage_key: "demo booked", is_on: true, set_by: "m1" });
+    expect((await PUT(put({ scenarioId: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", stage: "  Demo   Booked ", on: true }))).status).toBe(200);
+    expect(st.inserted[0]).toEqual({ company_id: "co1", scenario_id: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", stage_label: "Demo Booked", stage_key: "demo booked", is_on: true, set_by: "m1" });
   });
   it("PUT refuses a bad body, an unknown scenario, and tagging a retired one", async () => {
-    expect((await PUT(put({ scenarioId: "s1", stage: "", on: true }))).status).toBe(400);
-    expect((await PUT(put({ scenarioId: "s1", stage: "Demo" }))).status).toBe(400);
+    expect((await PUT(put({ scenarioId: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", stage: "", on: true }))).status).toBe(400);
+    expect((await PUT(put({ scenarioId: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", stage: "Demo" }))).status).toBe(400);
     st.reads.training_scenarios = { data: null, error: null };
-    expect((await PUT(put({ scenarioId: "s1", stage: "Demo", on: true }))).status).toBe(404);
+    expect((await PUT(put({ scenarioId: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", stage: "Demo", on: true }))).status).toBe(404);
     st.reads.training_scenarios = { data: { id: "s1", retired_at: "2026-11-01" }, error: null };
-    expect((await PUT(put({ scenarioId: "s1", stage: "Demo", on: true }))).status).toBe(409);
-    expect((await PUT(put({ scenarioId: "s1", stage: "Demo", on: false }))).status).toBe(200); // untagging a retired one is fine
+    expect((await PUT(put({ scenarioId: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", stage: "Demo", on: true }))).status).toBe(409);
+    expect((await PUT(put({ scenarioId: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", stage: "Demo", on: false }))).status).toBe(200); // untagging a retired one is fine
   });
   // 0447/0448: after "Discovery" was renamed "Qualify", a tag set under "Discovery" shows as Qualify (the old-named row is
   // listed last on purpose: a reader of stage_label would show "Discovery"); untagging writes one off event for Qualify.
   it("a tag set before a rename shows by the new name, once, and untagging switches it off", async () => {
-    st.reads.training_scenario_stages_current = { data: [{ scenario_id: "s1", stage_label: "Qualify", stage_label_now: "Qualify" }, { scenario_id: "s1", stage_label: "Discovery", stage_label_now: "Qualify" }], error: null };
-    expect((await (await GET(get())).json()).tags).toEqual([{ scenarioId: "s1", label: "Qualify" }]);
-    expect((await PUT(put({ scenarioId: "s1", stage: "Qualify", on: false }))).status).toBe(200);
+    st.reads.training_scenario_stages_current = { data: [{ scenario_id: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", stage_label: "Qualify", stage_label_now: "Qualify" }, { scenario_id: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", stage_label: "Discovery", stage_label_now: "Qualify" }], error: null };
+    expect((await (await GET(get())).json()).tags).toEqual([{ scenarioId: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", label: "Qualify" }]);
+    expect((await PUT(put({ scenarioId: "5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c", stage: "Qualify", on: false }))).status).toBe(200);
     expect(st.inserted).toEqual([expect.objectContaining({ stage_key: "qualify", is_on: false })]); // 0448: the view groups by stage, so this off event covers the old-named tag; a "Discovery" row would hit a new stage of that name;
+  });
+
+  it("a scenario id that is not a uuid is not found (404), never a 500 from the database", async () => {
+    expect((await PUT(put({ scenarioId: "s1", stage: "Demo", on: true }))).status).toBe(404);
   });
 });

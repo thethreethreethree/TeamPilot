@@ -3,6 +3,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
+import { isUuid } from "@/lib/api/isUuid";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { cleanStageLabel, stageChoices, stageKey, stagesInUse } from "@/lib/coach/remote/stageTraining";
 
@@ -67,6 +68,8 @@ export async function PUT(req: NextRequest) {
   const scenarioId = typeof b.scenarioId === "string" ? b.scenarioId : "";
   const label = cleanStageLabel(b.stage);
   if (!scenarioId || !label || typeof b.on !== "boolean") return NextResponse.json({ error: "Name a scenario and a stage (up to 60 characters)." }, { status: 400 });
+  // Not a uuid → no such scenario; sent on, the database refused the cast and this answered 500 with an error logged.
+  if (!isUuid(scenarioId)) return NextResponse.json({ error: "Scenario not found." }, { status: 404 });
   const admin = createAdminClient();
   const { data: scen, error: sErr } = await admin.from("training_scenarios").select("id, retired_at").eq("company_id", mgr.companyId).eq("id", scenarioId).maybeSingle();
   if (sErr) {

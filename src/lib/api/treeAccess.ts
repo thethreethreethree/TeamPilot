@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
+import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -17,6 +18,8 @@ import { createClient } from "@/lib/supabase/server";
  *   · any other error → refused / empty: an access check that cannot be answered fails closed.
  */
 const MISSING_FUNCTION = new Set(["PGRST202", "42883"]);
+// A value that is not a uuid cannot be a rep: it is "not allowed", decided here. Sent on, the database refuses the cast
+// and the caller read it as "couldn't check your team" (503) — or, before 0273, as allowed and passed on.
 
 /** The caller's own client: Bearer token (phone, extension) first, else the cookie session. */
 async function callerDb(req: Request): Promise<SupabaseClient> {
@@ -25,6 +28,7 @@ async function callerDb(req: Request): Promise<SupabaseClient> {
 
 /** @deprecated A failed tree call reads as not allowed. Use the Checked form (gate 14q forbids this one outside tests). */
 export async function treeAllowsRep(req: Request, repId: string): Promise<boolean> {
+  if (!isUuid(repId)) return false;
   try {
     const db = await callerDb(req);
     const { data, error } = await db.rpc("rss_tree_allows", { rep: repId });
@@ -42,6 +46,7 @@ export async function treeAllowsRep(req: Request, repId: string): Promise<boolea
 
 /** The subset of `repIds` the caller may see. Order is preserved. @deprecated A failed tree call reads as not allowed. Use the Checked form (gate 14q forbids this one outside tests). */
 export async function treeFilterReps(req: Request, repIds: readonly string[]): Promise<string[]> {
+  repIds = repIds.filter(isUuid);
   if (repIds.length === 0) return [];
   try {
     const db = await callerDb(req);
@@ -65,6 +70,7 @@ export async function treeFilterReps(req: Request, repIds: readonly string[]): P
  * is still "everyone", as treeFilterReps.
  */
 export async function treeFilterRepsChecked(req: Request, repIds: readonly string[]): Promise<string[] | null> {
+  repIds = repIds.filter(isUuid);
   if (repIds.length === 0) return [];
   try {
     const db = await callerDb(req);
@@ -87,6 +93,7 @@ export async function treeFilterRepsChecked(req: Request, repIds: readonly strin
  * (503) instead of "not in your team" (404) for a manager who is in fact allowed. A missing function is still "allowed".
  */
 export async function treeAllowsRepChecked(req: Request, repId: string): Promise<boolean | null> {
+  if (!isUuid(repId)) return false;
   try {
     const db = await callerDb(req);
     const { data, error } = await db.rpc("rss_tree_allows", { rep: repId });
