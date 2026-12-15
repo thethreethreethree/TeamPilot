@@ -60,7 +60,16 @@ export function AskJeffPanel() {
   const submit = async () => {
     const trimmed = input.trim();
     if (!trimmed || busy) return;
-    const nextTurns: Turn[] = [...turns, { role: "user", content: trimmed }];
+    const turn: Turn = { role: "user", content: trimmed };
+    const nextTurns: Turn[] = [...turns, turn];
+    // A failed ask is taken back out of the thread and its words go back in the box: left in, it was sent to the AI as
+    // history on the next ask, beside a "couldn't respond" line it never wrote, and the person had to retype it
+    // (review 2026-12-15; the role-play send already did this).
+    const failed = (message: string) => {
+      setTurns((t) => t.filter((x) => x !== turn));
+      setInput(trimmed);
+      setError(message);
+    };
     setTurns(nextTurns);
     setInput("");
     setBusy(true);
@@ -75,10 +84,7 @@ export function AskJeffPanel() {
           userQuestion: trimmed,
         }),
       });
-      if (!res.ok) {
-        setError("Jeff couldn't reach the server. Try again.");
-        return;
-      }
+      if (!res.ok) return failed("Jeff couldn't reach the server. Your question is back in the box — try again.");
       const data = await res.json();
       if (data.suppressed) {
         setTurns((t) => [...t, { role: "jeff", content: data.answer }]);
@@ -87,10 +93,10 @@ export function AskJeffPanel() {
       if (typeof data.answer === "string" && data.answer.length > 0) {
         setTurns((t) => [...t, { role: "jeff", content: data.answer }]);
       } else {
-        setError("Jeff returned an empty response. Try rephrasing.");
+        failed("Jeff returned an empty response. Try rephrasing.");
       }
     } catch {
-      setError("Jeff couldn't reach the server. Try again.");
+      failed("Jeff couldn't reach the server. Your question is back in the box — try again.");
     } finally {
       setBusy(false);
     }

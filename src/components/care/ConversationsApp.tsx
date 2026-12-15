@@ -4713,6 +4713,7 @@ export function AskCoachCarePanel({
   const [error, setError] = useState<string | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [followUpInput, setFollowUpInput] = useState("");
+  const [followUpError, setFollowUpError] = useState<string | null>(null);
   const [followingUp, setFollowingUp] = useState(false);
   const [starters, setStarters] = useState<string[]>([]);
   const [needsDraft, setNeedsDraft] = useState(false);
@@ -4787,7 +4788,17 @@ export function AskCoachCarePanel({
   async function askFollowUp(question: string) {
     if (!question.trim() || followingUp) return;
     const trimmed = question.trim();
-    setTurns((t) => [...t, { role: "user", content: trimmed }]);
+    const turn = { role: "user" as const, content: trimmed };
+    // A failed ask is taken back out of the thread and its words go back in the box: left in, it was sent to the AI as
+    // history on the next ask, beside a "couldn't respond" line it never wrote, and the person had to retype it
+    // (review 2026-12-15; the role-play send already did this).
+    const failed = (message: string) => {
+      setTurns((t) => t.filter((x) => x !== turn));
+      setFollowUpInput(trimmed);
+      setFollowUpError(message);
+    };
+    setFollowUpError(null);
+    setTurns((t) => [...t, turn]);
     setFollowUpInput("");
     setFollowingUp(true);
     try {
@@ -4809,23 +4820,10 @@ export function AskCoachCarePanel({
       );
       if (!res.ok) {
         const body = await res.json().catch(() => null);
-        setTurns((t) => [
-          ...t,
-          {
-            role: "coach",
-            content: body?.error ?? "Coach couldn't respond just now.",
-          },
-        ]);
-        return;
+        return failed(body?.error ?? "Coach couldn't respond just now. Your question is back in the box.");
       }
       const data = await res.json();
-      if (data.suppressed || !data.response) {
-        setTurns((t) => [
-          ...t,
-          { role: "coach", content: "Coach is unavailable right now." },
-        ]);
-        return;
-      }
+      if (data.suppressed || !data.response) return failed("Coach is unavailable right now. Your question is back in the box.");
       const reply = data.response as {
         reply: string;
         alternativeRevision?: string;
@@ -4841,10 +4839,7 @@ export function AskCoachCarePanel({
       ]);
       setStarters(reply.conversationStarters ?? []);
     } catch {
-      setTurns((t) => [
-        ...t,
-        { role: "coach", content: "Couldn't reach the server." },
-      ]);
+      failed("Couldn't reach the server. Your question is back in the box.");
     } finally {
       setFollowingUp(false);
     }
@@ -5041,6 +5036,7 @@ export function AskCoachCarePanel({
               <Send className="w-3.5 h-3.5" aria-hidden />
             </button>
           </form>
+          {followUpError && <p role="alert" className="pt-1 text-[11px] text-red-500">{followUpError}</p>}
         </div>
       )}
     </ToolPanelShell>

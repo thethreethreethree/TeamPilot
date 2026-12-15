@@ -43,6 +43,7 @@ export default function DissectPage() {
   const [hypothesis, setHypothesis] = useState("");
   const [sharedHypothesis, setSharedHypothesis] = useState(false);
   const [question, setQuestion] = useState("");
+  const [askError, setAskError] = useState<string | null>(null);
   const [thread, setThread] = useState<CoachTurn[]>([]);
   const [asking, setAsking] = useState(false);
 
@@ -100,7 +101,7 @@ export default function DissectPage() {
     setAnalyzing(true);
     setAnalyzeErr(null);
     setDissect(null);
-    setThread([]);
+    setThread([]); setAskError(null);
     setSavedId(null);
     try {
       const res = await fetch("/api/dissect/analyze", {
@@ -132,8 +133,18 @@ export default function DissectPage() {
     // you think?"). Cap to the last 40 turns to bound payload.
     const priorThread = thread.slice(-40);
     const seq = requestSeq.current; // invalidated by Close / a new dissect / a load
+    // A failed ask is taken back out of the thread and its words go back in the box: left in, it was sent to the AI as
+    // history on the next ask, beside a "couldn't respond" line it never wrote, and the person had to retype it
+    // (review 2026-12-15; the role-play send already did this).
+    const turn = { role: "user" as const, text: question };
+    const failed = () => {
+      setThread((t) => t.filter((x) => x !== turn));
+      setQuestion(question);
+      setAskError("The coach couldn't respond just now. Your question is back in the box — send it again.");
+    };
     setAsking(true);
-    setThread((t) => [...t, { role: "user", text: question }]);
+    setAskError(null);
+    setThread((t) => [...t, turn]);
     setQuestion("");
     try {
       const res = await fetch("/api/dissect/ask-coach", {
@@ -148,22 +159,13 @@ export default function DissectPage() {
         }),
       });
       if (seq !== requestSeq.current) return; // superseded — don't touch the reset thread
-      if (!res.ok) {
-        setThread((t) => [
-          ...t,
-          { role: "coach", text: "I couldn't respond just now — try again in a moment." },
-        ]);
-        return;
-      }
+      if (!res.ok) return failed();
       const d = await res.json();
       if (seq !== requestSeq.current) return;
       setThread((t) => [...t, { role: "coach", text: d.reply as string }]);
     } catch {
       if (seq !== requestSeq.current) return;
-      setThread((t) => [
-        ...t,
-        { role: "coach", text: "I couldn't respond just now — try again in a moment." },
-      ]);
+      failed();
     } finally {
       setAsking(false);
     }
@@ -210,7 +212,7 @@ export default function DissectPage() {
     requestSeq.current++; // invalidate any in-flight analyze/ask/load so it can't repopulate
     setSourceText("");
     setDissect(null);
-    setThread([]);
+    setThread([]); setAskError(null);
     setHypothesis("");
     setSharedHypothesis(false);
     setQuestion("");
@@ -241,7 +243,7 @@ export default function DissectPage() {
       };
       setSourceText(topic.sourceText);
       setDissect(topic.dissect);
-      setThread([]);
+      setThread([]); setAskError(null);
       setSavedId(id);
       setReadonly(true);
       setAnalyzeErr(null);
@@ -617,6 +619,7 @@ export default function DissectPage() {
                     )}
                   </button>
                 </form>
+                {askError && <p role="alert" className="mt-2 text-xs text-red-500">{askError}</p>}
               </div>
               </LearningHint>
             </section>
