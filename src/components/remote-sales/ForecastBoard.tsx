@@ -77,9 +77,12 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
 
   const rows = useMemo(() => {
     const ids = new Set(people);
-    if (data) ids.add(data.viewerId);
+    // Your own row belongs on your board and on the whole team's, never on one picked rep's (review 2026-12-15): it
+    // added your commit and target to theirs and judged your row against their deals.
+    const oneRep = !teamView && people.length > 0 && !(data && people.includes(data.viewerId));
+    if (data && !oneRep) ids.add(data.viewerId);
     return [...ids];
-  }, [people, data]);
+  }, [people, data, teamView]);
 
   const save = async () => {
     if (!editing || !data) return;

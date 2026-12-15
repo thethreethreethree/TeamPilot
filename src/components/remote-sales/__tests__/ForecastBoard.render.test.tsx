@@ -119,7 +119,7 @@ describe("ForecastBoard", () => {
   it("with one rep picked (not the whole team), the team row shows no team target and offers none (review)", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ period: "2026-Q4", viewerId: "me", submissions: [], targets: [{ userId: "me", period: "2026-Q4", amount: 4000, team: true }] }))));
     render(<ForecastBoard deals={deals} people={["r2"]} isManager nameOf={(id) => (id === "r2" ? "Sam" : null)} today="2026-11-27" teamView={false} />);
-    await screen.findAllByText("Team");
+    await screen.findAllByText("Sam");
     expect(screen.queryByText(/of team target/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Set team target|4,000/ })).toBeNull();
   });
@@ -175,5 +175,18 @@ describe("ForecastBoard roll-up by region and product line (0463, C-FCST-05)", (
     fireEvent.click(screen.getByRole("button", { name: "Person" }));
     await screen.findAllByText("Team");
     expect(within(screen.getAllByRole("table")[0]!).getByText("Team")).toBeTruthy();
+  });
+  it("one picked rep's board is that rep alone: the viewer's own commit and target are not added (review 2026-12-15)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      period: "2026-Q4", viewerId: "me",
+      submissions: [{ userId: "me", period: "2026-Q4", category: "commit", amount: 9000, createdAt: "2026-11-20T10:00:00Z" }],
+      targets: [{ userId: "me", period: "2026-Q4", amount: 50000 }],
+    }))));
+    render(<ForecastBoard deals={deals.filter((d) => d.repId === "r2")} people={["r2"]} isManager nameOf={(id) => (id === "r2" ? "Sam" : null)} today="2026-11-27" teamView={false} />);
+    await screen.findAllByText("Sam");
+    expect(screen.queryByText("You")).toBeNull();
+    expect(screen.queryByText("Team")).toBeNull();
+    expect(screen.queryByText(/9,000/)).toBeNull();
+    expect(screen.queryByText(/50,000/)).toBeNull();
   });
 });

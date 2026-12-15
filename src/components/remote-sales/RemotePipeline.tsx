@@ -389,7 +389,8 @@ export function RemotePipeline() {
               // 0395: your own board also counts your share of deals you co-own; a team view's rows are its reps (a share
               // credited to someone outside the view is said under the board).
               deals={whose === "mine" ? [...data.prospects, ...(data.coOwned ?? [])] : data.prospects}
-              people={whose === "mine" ? [] : [...new Set(data.prospects.map((p) => p.repId))]}
+              // One picked rep is that rep's row even with no deals yet; the team view lists the reps behind its deals.
+              people={whose === "mine" ? [] : whose === "team" ? [...new Set(data.prospects.map((p) => p.repId))] : [whose]}
               teamView={whose === "team"}
               isManager={isManager}
               nameOf={nameOf}
