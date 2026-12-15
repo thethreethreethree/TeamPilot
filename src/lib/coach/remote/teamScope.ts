@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isAdminRole } from "@/lib/roles";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { reportsOf, TreeError, type Person } from "@/lib/coach/remote/access";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * "Show one manager's team" on the coaching screens (2026-11-26; Gong ledger F10.9 / F16.6: switch to another
@@ -10,7 +11,11 @@ import { reportsOf, TreeError, type Person } from "@/lib/coach/remote/access";
  * caller must be allowed to see the chosen manager (the route asks treeAllowsRep before calling this).
  */
 export async function companyPeople(admin: SupabaseClient, companyId: string): Promise<Person[]> {
-  const { data, error } = await admin.from("profiles").select("id, company_id, manager_id, role, sales_coach_role").eq("company_id", companyId);
+  // Paged (2026-12-16): one read stopped at 1000 people, so a larger company lost managers and reports from every team.
+  const { data, error } = await fetchAllPagedResult(
+    (from, to) => admin.from("profiles").select("id, company_id, manager_id, role, sales_coach_role").eq("company_id", companyId).order("id").range(from, to),
+    { label: "team people" },
+  );
   if (error) throw new Error(`team read failed: ${error.message}`);
   return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
     id: String(r.id),

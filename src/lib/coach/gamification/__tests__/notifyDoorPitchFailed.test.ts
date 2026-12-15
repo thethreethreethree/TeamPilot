@@ -23,6 +23,8 @@ vi.mock("@/lib/supabase/admin", () => ({
         return { data: st.pitch, error: null };
       };
       if (t === "profiles") {
+        q.order = () => q;
+        q.range = () => q;
         q.maybeSingle = async () => ({ data: { full_name: "Rae" }, error: null });
         q.then = (res: (v: unknown) => unknown) => res({ data: [{ id: "ceo", role: "CEO", sales_coach_role: null }, { id: "mgr", role: "staff", sales_coach_role: "admin" }, { id: "peer", role: "staff", sales_coach_role: null }, { id: "rep", role: "staff", sales_coach_role: null }], error: null });
       }

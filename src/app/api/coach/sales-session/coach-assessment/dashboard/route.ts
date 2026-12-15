@@ -11,6 +11,7 @@ import { readReviewFlags } from "@/lib/coach/assessment/reviewFlags";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { periodStartLocal } from "@/lib/coach/doorlog/period";
 import { isRealDay } from "@/lib/datetime/isoDay";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/coach/sales-session/coach-assessment/dashboard?period=day|week|month|all
@@ -65,11 +66,11 @@ export async function GET(req: NextRequest) {
   // exactly the people the board is for — and those reps have no row the caller-scoped read
   // would return.
   const admin = createAdminClient();
-  const { data: profiles, error: profilesErr } = await admin
-    .from("profiles")
-    .select("id, full_name")
-    .eq("company_id", manager.companyId)
-    .eq("status", "active");
+  // Paged (2026-12-16): one read stopped at 1000 members.
+  const { data: profiles, error: profilesErr } = await fetchAllPagedResult(
+    (from, to) => admin.from("profiles").select("id, full_name").eq("company_id", manager.companyId).eq("status", "active").order("id").range(from, to),
+    { label: "coach assessment roster" },
+  );
   // A failed read is not an empty or foreign result (review 2026-12-14): it answered as not on your team or no one.
   if (profilesErr) throw new Error(`[coach/sales-session/coach-assessment/dashboard] profiles read failed: ${profilesErr.message}`);
 

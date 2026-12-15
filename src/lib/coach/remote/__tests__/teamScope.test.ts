@@ -24,6 +24,8 @@ describe("team scope (F10.9 / F16.6)", () => {
       const q: Record<string, unknown> = {};
       q.select = () => q;
       q.eq = () => q;
+      q.order = () => q;
+      q.range = () => q;
       q.then = (res: (v: unknown) => unknown) => res({ data: people.map((p) => ({ id: p.id, company_id: "co1", manager_id: p.managerId, role: "Member", sales_coach_role: null })), error: null });
       return q;
     },

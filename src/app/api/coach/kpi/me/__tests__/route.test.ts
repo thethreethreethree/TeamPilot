@@ -11,7 +11,7 @@ vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentAuthContext: vi.fn() }
 const team = vi.hoisted(() => ({ allowed: true, people: [] as Array<{ id: string; company_id: string; manager_id: string | null; role: string; sales_coach_role: string | null }> }));
 vi.mock("@/lib/api/treeAccess", () => ({ treeAllowsRep: vi.fn(async () => team.allowed), treeAllowsRepChecked: vi.fn(async () => team.allowed) }));
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ from: () => ({ select: () => ({ eq: async () => ({ data: team.people, error: null }) }) }) }),
+  createAdminClient: () => ({ from: () => ({ select: () => ({ eq: () => ({ order: () => ({ range: async () => ({ data: team.people, error: null }) }) }) }) }) }),
 }));
 /** Every .in(column, values) the route sent, by table — to see which reps a read was narrowed to. */
 const inCalls: Array<{ table: string; col: string; vals: unknown[] }> = [];

@@ -5,7 +5,7 @@ import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { OPEN_CONVERSATION_STATUSES } from "@/lib/data/care";
 import { byOrgRank } from "@/lib/roles";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 async function requireCompanyAdmin() {
   const auth = await requireCareAgent();
@@ -26,11 +26,18 @@ export async function GET() {
   // Every read here fails loud (500). Before, a failed read showed an empty roster, or every agent as
   // offline with zero load, and the admin would act on that false picture.
   const [profRes, stateRes] = await Promise.all([
-    ctx.sb
-      .from("profiles")
-      .select("id, full_name, role, is_support_agent, status")
-      .eq("company_id", ctx.companyId)
-      .order("full_name", { ascending: true }),
+    // Paged (2026-12-16): one read stopped at 1000 members.
+    fetchAllPagedResult(
+      (from, to) =>
+        ctx.sb
+          .from("profiles")
+          .select("id, full_name, role, is_support_agent, status")
+          .eq("company_id", ctx.companyId)
+          .order("full_name", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "care agents roster" },
+    ),
     ctx.sb
       .from("care_agent_state")
       .select("agent_id, status, max_concurrent, channels, last_seen_at")

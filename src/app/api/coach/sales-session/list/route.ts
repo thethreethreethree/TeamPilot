@@ -6,6 +6,7 @@ import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { readIssueFor } from "@/lib/coach/v5/readIssue";
 import { fetchAllPagedIn } from "@/lib/supabase/paginate";
+import { profileNames } from "@/lib/team/profileNames";
 import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
 import {
   classifySession,
@@ -312,14 +313,11 @@ export async function GET(req: Request) {
   };
 
   // Agent names — manager view only (per-agent visibility, not ranking).
-  const names = new Map<string, string | null>();
-  if (ctx.isManager) {
-    const { data: profs } = await admin
-      .from("profiles")
-      .select("id, full_name")
-      .eq("company_id", ctx.companyId);
-    for (const p of profs ?? []) names.set(p.id as string, p.full_name as string | null);
-  }
+  // Only the reps on this page (2026-12-16): the whole company's profiles in one read stopped at 1000 people, so a
+  // larger company's reps past it read "Unnamed". profileNames reads 100 ids a request and logs a failure.
+  const names: Map<string, string> = ctx.isManager
+    ? await profileNames(admin, sessions.map((s) => String(s.agent_id)), "sales-session-list")
+    : new Map();
 
   const rows = sessions.map((s) => {
     const id = s.id as string;

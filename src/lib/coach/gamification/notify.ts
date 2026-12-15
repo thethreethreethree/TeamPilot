@@ -5,6 +5,7 @@ import { NEEDS_COACHING_BAND } from "./bands";
 import { managerChain, type Person } from "@/lib/coach/remote/access";
 import { repMaySeeScore } from "@/lib/coach/pitchScore/scoreVisibility";
 import { PITCH_FAILURE_GENERIC, pitchFailureMessage } from "@/lib/coach/doorlog/pitchFailureMessage";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * Gamification Phase 4 — manager notifications (in-app only). Exactly two triggers: a strong session (points at/above
@@ -39,10 +40,11 @@ async function resolveManagers(companyId: string, excludeAgentId: string): Promi
     treeActive = false; // can't tell → today's fan-out
   }
   if (treeActive) {
-    const { data: lines, error: linesErr } = await admin
-      .from("profiles")
-      .select("id, manager_id")
-      .eq("company_id", companyId);
+    // Paged (2026-12-16): one read stopped at 1000 people and could cut a manager chain short.
+    const { data: lines, error: linesErr } = await fetchAllPagedResult(
+      (from, to) => admin.from("profiles").select("id, manager_id").eq("company_id", companyId).order("id").range(from, to),
+      { label: "gamification manager lines" },
+    );
     if (!linesErr && lines) {
       try {
         const people: Person[] = (lines as Array<{ id: string; manager_id: string | null }>).map((p) => ({
@@ -61,10 +63,10 @@ async function resolveManagers(companyId: string, excludeAgentId: string): Promi
     }
   }
 
-  const { data, error } = await admin
-    .from("profiles")
-    .select("id, role, sales_coach_role")
-    .eq("company_id", companyId);
+  const { data, error } = await fetchAllPagedResult(
+    (from, to) => admin.from("profiles").select("id, role, sales_coach_role").eq("company_id", companyId).order("id").range(from, to),
+    { label: "gamification managers" },
+  );
   // A failed read is not "no managers" (review 2026-12-14): the alert went to nobody with no trace. Thrown into each
   // caller's catch, which logs it.
   if (error) throw new Error(`[gamification-notify] manager read failed company=${companyId}: ${error.message}`);

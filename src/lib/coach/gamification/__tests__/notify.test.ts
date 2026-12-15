@@ -23,6 +23,8 @@ vi.mock("@/lib/supabase/admin", () => ({
         const chain: Record<string, unknown> = {};
         chain.select = () => chain;
         chain.eq = () => chain;
+        chain.order = () => chain;
+        chain.range = () => chain;
         // resolveManagers awaits the chain (list); the agent-name lookup calls maybeSingle.
         chain.maybeSingle = async () => ({ data: { full_name: "The Rep" }, error: null });
         chain.then = (resolve: (v: unknown) => unknown) => resolve(state.profilesError ? { data: null, error: state.profilesError } : { data: state.profiles, error: null });

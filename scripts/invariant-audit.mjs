@@ -806,7 +806,6 @@ const PROFILE_READ_ALLOWLIST = new Map([
   ["src/app/api/coach/remote/shared/[id]/route.ts::by", "a display name only; a failed read leaves the name blank and changes no decision"],
   ["src/app/api/coach/remote/[id]/share-colleague/route.ts::me", "the sharer display name read after the grant has landed; throwing here would answer 500 to a saved share and invite a duplicate retry"],
   ["src/app/api/coach/sales-session/capture-health/route.ts::profs", "a display name only; a failed read leaves the name blank and changes no decision"],
-  ["src/app/api/coach/sales-session/list/route.ts::profs", "a display name only; a failed read leaves the name blank and changes no decision"],
   ["src/app/api/coach/sales-session/pitch-recordings/comment/route.ts::me", "a display name read after the write has landed; throwing here would answer 500 to a saved request and invite a duplicate retry"],
   ["src/app/api/coach/sales-session/pitch-recordings/reply/route.ts::me", "a display name read after the write has landed; throwing here would answer 500 to a saved request and invite a duplicate retry"],
   ["src/app/api/coach/sales-session/realtime-token/route.ts::prof", "the company vocabulary lookup, documented best-effort; a failure gives no vocabulary and must never cost the rep the live token"],

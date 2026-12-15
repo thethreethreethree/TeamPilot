@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireCareAgent, deriveCareAccess } from "@/lib/api/careAgentAuth";
 import { byOrgRank } from "@/lib/roles";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/care/agent/team
@@ -36,11 +37,19 @@ export async function GET() {
       { status: 403 }
     );
   }
-  const { data: profiles, error } = await auth.sb
-    .from("profiles")
-    .select("id, full_name, role, is_support_agent, status")
-    .eq("company_id", auth.companyId)
-    .order("full_name", { ascending: true });
+  // Paged (2026-12-16): one read stopped at 1000 members.
+  const companyId = auth.companyId;
+  const { data: profiles, error } = await fetchAllPagedResult(
+    (from, to) =>
+      auth.sb
+        .from("profiles")
+        .select("id, full_name, role, is_support_agent, status")
+        .eq("company_id", companyId)
+        .order("full_name", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "care team" },
+  );
   if (error) {
     return NextResponse.json({ error: "Couldn't load the team." }, { status: 500 });
   }

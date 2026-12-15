@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * Tell a rep their manager said something about one of their patterns.
@@ -114,10 +115,11 @@ export async function notifyClipDisputed(notice: {
     const admin = createAdminClient();
 
     // 0242's rule, read from the same table with the same predicate.
-    const { data: profiles, error: profilesErr } = await admin
-      .from("profiles")
-      .select("id, role, sales_coach_role")
-      .eq("company_id", notice.companyId);
+    // Paged (2026-12-16): one read stopped at 1000 people and could miss managers.
+    const { data: profiles, error: profilesErr } = await fetchAllPagedResult(
+      (from, to) => admin.from("profiles").select("id, role, sales_coach_role").eq("company_id", notice.companyId).order("id").range(from, to),
+      { label: "pattern notice managers" },
+    );
     // A failed read is not "no managers" (review 2026-12-14): thrown into the catch below, which logs it.
     if (profilesErr) throw new Error(`manager read failed: ${profilesErr.message}`);
 

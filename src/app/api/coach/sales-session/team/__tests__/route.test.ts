@@ -113,7 +113,7 @@ function getClient(opts: {
     auth: { getUser: async () => ({ data: { user: { id: "boss" } } }) },
     from: (table: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "is", "order"]) q[m] = () => q;
+      for (const m of ["select", "eq", "is", "order", "range"]) q[m] = () => q;
       (q as { maybeSingle: unknown }).maybeSingle = async () => ({ data: opts.profile });
       (q as { then: unknown }).then = (res: (v: unknown) => void) =>
         res(

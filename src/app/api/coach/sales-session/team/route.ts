@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { readBody } from "@/lib/api/validate";
 import { byOrgRank } from "@/lib/roles";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * Sales Coach → Team management (Phase 3). Where sales_coach_role
@@ -69,12 +70,19 @@ export async function GET() {
   // Members + pending invites in one round-trip. The pending list lets the Team page show who's been invited but
   // hasn't joined yet, so the two-step (invite → assign Staff once they accept) is visible and trackable.
   const [membersRes, invitesRes] = await Promise.all([
-    ctx.sb
-      .from("profiles")
-      .select("id, full_name, role, sales_coach_role")
-      .eq("company_id", ctx.companyId)
-      .is("removed_at", null)
-      .order("full_name", { ascending: true }),
+    // Paged (2026-12-16): one read stopped at 1000 members.
+    fetchAllPagedResult(
+      (from, to) =>
+        ctx.sb
+          .from("profiles")
+          .select("id, full_name, role, sales_coach_role")
+          .eq("company_id", ctx.companyId)
+          .is("removed_at", null)
+          .order("full_name", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "sales coach team" },
+    ),
     ctx.sb
       .from("team_invitations")
       .select("id, email, invited_at, expires_at")

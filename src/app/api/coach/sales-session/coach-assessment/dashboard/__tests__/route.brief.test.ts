@@ -14,7 +14,7 @@ vi.mock("@/lib/coach/v5/teamTrainingBrief", () => ({ getLatestTeamBrief: st.brie
 vi.mock("@/lib/coach/assessment/readTeamAssessment", () => ({ readTeamAssessment: vi.fn(async () => ({ period: { from: null, to: "x" }, reps: [], priorities: [] })) }));
 vi.mock("@/lib/coach/assessment/reviewFlags", () => ({ readReviewFlags: vi.fn(async () => ({ flags: [], total: 0 })) }));
 vi.mock("@/lib/supabase/admin", () => {
-  const q = { select: () => q, eq: () => q, then: (r: (v: unknown) => unknown) => r({ data: [{ id: "r1", full_name: "Dana" }], error: null }) };
+  const q = { select: () => q, eq: () => q, order: () => q, range: () => q, then: (r: (v: unknown) => unknown) => r({ data: [{ id: "r1", full_name: "Dana" }], error: null }) };
   return { createAdminClient: () => ({ from: () => q, rpc: async () => ({ data: 0, error: null }) }) };
 });
 

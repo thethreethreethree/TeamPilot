@@ -14,6 +14,7 @@ import {
   summarizeTeamPractice,
   type ManagerPracticeSummary,
 } from "@/lib/coach/v5/practiceAnalytics";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/coach/sales-session/coach-assessment
@@ -103,11 +104,11 @@ export async function GET(req: NextRequest) {
   // — org rank is NOT a performance grade, so the order says nothing about how well an agent coaches; it only
   // mirrors the org chart. `role` is selected so byOrgRank can rank the roster below.
   // §3.4: a failed query must NOT render as "no assessments yet" — degrade honestly so the page shows an error.
-  const { data: profs, error: profErr } = await admin
-    .from("profiles")
-    .select("id, full_name, role")
-    .eq("company_id", ctx.companyId)
-    .is("removed_at", null);
+  // Paged (2026-12-16): one read stopped at 1000 members.
+  const { data: profs, error: profErr } = await fetchAllPagedResult(
+    (from, to) => admin.from("profiles").select("id, full_name, role").eq("company_id", ctx.companyId).is("removed_at", null).order("id").range(from, to),
+    { label: "coach assessment agents" },
+  );
   if (profErr) {
     return NextResponse.json({ degraded: true });
   }

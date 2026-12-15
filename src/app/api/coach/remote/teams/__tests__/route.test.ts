@@ -18,6 +18,8 @@ vi.mock("@/lib/supabase/admin", () => ({
       const q: Record<string, unknown> = {};
       q.select = () => q;
       q.in = () => q;
+      q.order = () => q;
+      q.range = () => q;
       q.eq = (c: string, v: unknown) => (eqs.push([c, v]), q);
       q.then = (res: (v: unknown) => unknown) => res({ data: PEOPLE, error: null });
       return q;

@@ -7,7 +7,7 @@ import { STRONG_SESSION_THRESHOLD, bandFor, BAND_LABEL, type PointsBand } from "
 import { isAdminRole } from "@/lib/roles";
 import { competitionRanks } from "./competitionRank";
 import { contextsOf } from "@/lib/coach/sessionContext";
-import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * Weekly manager digest (founder 2026-09-04) — a once-a-week email to each manager summarizing their team's last
@@ -239,12 +239,13 @@ export async function runWeeklyManagerDigest(deps?: {
     // Company name + managers.
     const { data: company } = await admin.from("companies").select("name").eq("id", companyId).maybeSingle();
     const companyName = (company as { name?: string } | null)?.name ?? "Your team";
-    const { data: managers, error: mgrErr } = await admin
-      .from("profiles")
-      .select("id, full_name, role, sales_coach_role")
-      .eq("company_id", companyId)
-      // A removed manager is no longer on the team: no team digest (review 2026-12-14; status is active|removed).
-      .neq("status", "removed");
+    // A removed manager is no longer on the team: no team digest (review 2026-12-14; status is active|removed).
+    // Paged (2026-12-16): one read stopped at 1000 people and could miss managers.
+    const { data: managers, error: mgrErr } = await fetchAllPagedResult(
+      (from, to) =>
+        admin.from("profiles").select("id, full_name, role, sales_coach_role").eq("company_id", companyId).neq("status", "removed").order("id").range(from, to),
+      { label: "weekly digest managers" },
+    );
     if (mgrErr) throw new Error(`[weeklyDigest] managers read failed company=${companyId}: ${mgrErr.message}`);
     const mgrs = (managers ?? []).filter((m) =>
       ADMIN_ROLE_PREDICATE((m as { role: string | null }).role, (m as { sales_coach_role: string | null }).sales_coach_role),
