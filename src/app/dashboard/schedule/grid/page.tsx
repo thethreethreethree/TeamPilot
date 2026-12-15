@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { Loader2, CalendarDays, ChevronLeft, ChevronRight, AlertTriangle, Printer, Download, ChevronDown, FileImage, FileText, FileSpreadsheet } from "lucide-react";
 import type { Employee, ScheduleState } from "@/lib/schedule/types";
 import { weekStartOf, addDaysIso } from "@/lib/schedule/constraints";
@@ -40,6 +41,7 @@ function weekdayOf(iso: string): string {
 }
 
 export default function ScheduleGridPage() {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const companyName = useCompanyName(); // for the printed/downloaded schedule header
   const [state, setState] = useState<ScheduleState | null>(null);
   const [roster, setRoster] = useState<Employee[]>([]);
@@ -120,7 +122,7 @@ export default function ScheduleGridPage() {
   const busyRef = useRef(false);
   const unassign = useCallback(async (shiftId: string, empId: string, empName: string) => {
     if (busyRef.current) return;
-    if (typeof window !== "undefined" && !window.confirm(`Unassign ${empName} from this shift?`)) return;
+    if (!(await confirm({ title: `Unassign ${empName}?`, description: "They come off this shift. The change is kept in the schedule history.", confirmLabel: "Unassign" }))) return;
     busyRef.current = true;
     setActionError(null);
     setUnassigning(`${shiftId}:${empId}`);
@@ -140,7 +142,7 @@ export default function ScheduleGridPage() {
       busyRef.current = false;
       setUnassigning(null);
     }
-  }, [load]);
+  }, [load, confirm]);
 
   const dayLabel = (iso: string) => { const [, m, d] = iso.split("-"); return `${m}/${d}`; };
   const shiftWeek = (n: number) => setWeekStart((w) => addDaysIso(w, n) ?? w);
@@ -428,6 +430,7 @@ export default function ScheduleGridPage() {
 
   return (
     <>
+      {confirmDialog}
     <div className="flex-1 min-h-0 overflow-y-auto bg-base px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-10 max-w-full mx-auto w-full print:hidden">
       <ScheduleNav />
       <div className="flex items-center gap-2 mb-1">

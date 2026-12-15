@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { Loader2 } from "lucide-react";
 import { parseVocabularyLines, VocabularyError, type Correction } from "@/lib/coach/remote/vocabulary";
 
@@ -19,6 +20,7 @@ const toLines = (v: Pick<Vocab, "terms" | "corrections">) =>
   });
 
 export function VocabularySettings() {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const [v, setV] = useState<Vocab | null>(null);
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
@@ -104,6 +106,7 @@ export function VocabularySettings() {
 
   return (
     <section className="rounded-xl border border-default bg-surface p-4" aria-label="Transcription vocabulary">
+      {confirmDialog}
       <h3 className="text-sm font-semibold text-primary">Transcription vocabulary</h3>
       <p className="mt-1 text-xs text-secondary">
         Names transcription should get right — your products and plans, competitors, place names. Used for every recording
@@ -174,8 +177,8 @@ export function VocabularySettings() {
                     <button
                       type="button"
                       disabled={pastBusy}
-                      onClick={() => {
-                        if (window.confirm(`Fix ${past.batch} ${past.batch === 1 ? "call" : "calls"} now and redo their AI notes (${past.batch} AI ${past.batch === 1 ? "pass" : "passes"})?`)) void reapply(true);
+                      onClick={async () => {
+                        if (await confirm({ title: `Fix ${past.batch} ${past.batch === 1 ? "call" : "calls"} now?`, description: `Their AI notes are redone: ${past.batch} AI ${past.batch === 1 ? "pass" : "passes"}.`, confirmLabel: "Fix now" })) void reapply(true);
                       }}
                       className="rounded-lg bg-ember-400 px-3 py-1 text-xs font-semibold text-ink-950 disabled:opacity-50"
                     >

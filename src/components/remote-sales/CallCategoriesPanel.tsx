@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { Tag } from "lucide-react";
 
 /**
@@ -11,6 +12,7 @@ import { Tag } from "lucide-react";
 type Category = { id: string; name: string };
 
 export function CallCategoriesPanel() {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const [list, setList] = useState<Category[] | null>(null);
   const [canManage, setCanManage] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -56,6 +58,7 @@ export function CallCategoriesPanel() {
   };
   return (
     <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Call categories">
+      {confirmDialog}
       <h2 className="flex items-center gap-1.5 text-sm font-semibold text-primary"><Tag className="h-4 w-4 text-brand" aria-hidden /> Call categories</h2>
       <p className="text-[11px] text-muted">The list reps pick from on each phone or video call&apos;s page once it&apos;s over — e.g. Discovery, Demo, Renewal.</p>
       {msg && <p role="status" className="text-xs text-secondary">{msg}</p>}
@@ -76,7 +79,7 @@ export function CallCategoriesPanel() {
           {list.map((c) => (
             <li key={c.id} className="flex items-center gap-1 rounded-full border border-default px-2 py-0.5 text-xs text-primary">
               {c.name}
-              <button type="button" disabled={busy} aria-label={`Retire ${c.name}`} onClick={() => { if (window.confirm(`Retire “${c.name}”? Calls already in it keep it; reps can't pick it any more.`)) void send("PATCH", { id: c.id, retire: true }, "Retired."); }} className="text-muted hover:text-primary">×</button>
+              <button type="button" disabled={busy} aria-label={`Retire ${c.name}`} onClick={async () => { if (await confirm({ title: `Retire “${c.name}”?`, description: "Calls already in it keep it; reps can't pick it any more.", confirmLabel: "Retire" })) void send("PATCH", { id: c.id, retire: true }, "Retired."); }} className="text-muted hover:text-primary">×</button>
             </li>
           ))}
         </ul>

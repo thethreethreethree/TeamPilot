@@ -127,3 +127,23 @@ export function usePromptDialog(): [(req: PromptRequest) => Promise<Record<strin
 
   return [ask, dialog];
 }
+
+/**
+ * A yes/no question in the same dialog, in place of window.confirm (2026-12-15). Resolves true only when the person
+ * presses the confirm button; Cancel, Escape and the backdrop all answer false.
+ *
+ *   const [confirm, confirmDialog] = useConfirmDialog();
+ *   if (!(await confirm({ title: "Retire this course?", description: "Reps who have it keep it.", confirmLabel: "Retire" }))) return;
+ */
+export function useConfirmDialog(): [
+  (req: { title: string; description?: string; confirmLabel?: string }) => Promise<boolean>,
+  React.ReactNode,
+] {
+  const [ask, dialog] = usePromptDialog();
+  const confirm = useCallback(
+    async (req: { title: string; description?: string; confirmLabel?: string }) =>
+      (await ask({ title: req.title, description: req.description, submitLabel: req.confirmLabel ?? "Confirm", fields: [] })) !== null,
+    [ask],
+  );
+  return [confirm, dialog];
+}

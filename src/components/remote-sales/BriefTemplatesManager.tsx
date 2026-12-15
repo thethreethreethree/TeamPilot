@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { BriefTemplatePreview } from "./BriefTemplatePreview";
 import { ListChecks, Trash2 } from "lucide-react";
 
@@ -16,6 +17,7 @@ type Template = { id: string; name: string; sections: Sec[] };
 const input = "w-full rounded-lg border border-default bg-base px-2 py-1.5 text-xs text-primary";
 
 export function BriefTemplatesManager() {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [canManage, setCanManage] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -85,6 +87,7 @@ export function BriefTemplatesManager() {
 
   return (
     <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Brief templates">
+      {confirmDialog}
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-primary"><ListChecks className="h-4 w-4 text-brand" aria-hidden /> Brief templates</h2>
         {!editing && (
@@ -156,7 +159,7 @@ export function BriefTemplatesManager() {
               <span className="text-muted">{t.sections.length} question{t.sections.length === 1 ? "" : "s"}</span>
               <span className="ml-auto flex gap-2">
                 <button type="button" onClick={() => setEditing({ name: t.name, sections: t.sections.map((s) => ({ ...s })) })} className="text-secondary hover:text-primary" title="Start a new template from this one">Copy</button>
-                <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Retire “${t.name}”? Answers already given keep it; it can't be run again.`)) void send("PATCH", { id: t.id, retire: true }, "Retired."); }} className="text-muted hover:text-primary">Retire</button>
+                <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Retire “${t.name}”?`, description: "Answers already given keep it; it can't be run again.", confirmLabel: "Retire" })) void send("PATCH", { id: t.id, retire: true }, "Retired."); }} className="text-muted hover:text-primary">Retire</button>
               </span>
             </div>
             <ol className="mt-1 list-decimal pl-5 text-secondary">

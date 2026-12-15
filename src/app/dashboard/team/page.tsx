@@ -25,7 +25,7 @@ import {
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
-import { usePromptDialog } from "@/components/ui/usePromptDialog";
+import { useConfirmDialog, usePromptDialog } from "@/components/ui/usePromptDialog";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useDialog } from "@/components/ui/useDialog";
 import { formatInTimeZone } from "@/lib/datetime/format";
@@ -366,6 +366,7 @@ function MemberRow({
   onChanged: () => void;
   onRemoved: () => void;
 }) {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const [busy, setBusy] = useState(false);
   const [savingRole, setSavingRole] = useState(false);
   const [savingManager, setSavingManager] = useState(false);
@@ -379,9 +380,7 @@ function MemberRow({
   const toast = useToast();
 
   const resetPassword = async () => {
-    if (!confirm(`Reset the password for ${member.fullName ?? "this member"}?
-
-Their current password stops working immediately.`)) return;
+    if (!(await confirm({ title: `Reset the password for ${member.fullName ?? "this member"}?`, description: "Their current password stops working immediately.", confirmLabel: "Reset password" }))) return;
     setResetting(true);
     const res = await sendJson("/api/team/reset-password", {
       method: "POST",
@@ -405,9 +404,7 @@ Their current password stops working immediately.`)) return;
   // password reset; the route refuses self and admin targets too.
   const [resettingCodes, setResettingCodes] = useState(false);
   const resetCodes = async () => {
-    if (!confirm(`Remove ${member.fullName ?? "this member"}'s authenticator apps?
-
-They'll sign in with their password alone until they set codes up again.`)) return;
+    if (!(await confirm({ title: `Remove ${member.fullName ?? "this member"}'s authenticator apps?`, description: "They'll sign in with their password alone until they set codes up again.", confirmLabel: "Remove apps" }))) return;
     setResettingCodes(true);
     const res = await sendJson("/api/team/mfa-reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userId: member.id }) });
     setResettingCodes(false);
@@ -504,7 +501,7 @@ They'll sign in with their password alone until they set codes up again.`)) retu
   };
 
   const remove = async () => {
-    if (!confirm(`Remove ${member.fullName ?? "this member"}?`)) return;
+    if (!(await confirm({ title: `Remove ${member.fullName ?? "this member"}?`, description: "They lose access; their calls and history stay.", confirmLabel: "Remove" }))) return;
     setBusy(true);
     const res = await sendJson(`/api/team?memberId=${encodeURIComponent(member.id)}`, {
       method: "DELETE",
@@ -532,6 +529,7 @@ They'll sign in with their password alone until they set codes up again.`)) retu
     .toUpperCase();
   return (
     <div className="flex items-center justify-between py-3 gap-2">
+      {confirmDialog}
       <div className="flex items-center gap-3 min-w-0">
         <div className="w-8 h-8 rounded-full bg-gradient-to-br from-ember-400 to-[#FDE047] flex items-center justify-center text-xs font-bold text-white shrink-0">
           {initials}

@@ -23,6 +23,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { useSearchParams } from "next/navigation";
 
 import type { TaskCanonicalStatus } from "@/lib/tasks/statusLabels";
@@ -131,6 +132,7 @@ export default function OperationsPage() {
 }
 
 function OperationsInner() {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [mode, setMode] = useState<FetchTasksMode>("demo-fixtures");
   const [loading, setLoading] = useState(true);
@@ -260,7 +262,7 @@ function OperationsInner() {
 
   const deleteTask = async (t: Task) => {
     if (!supabaseEnabled) return;
-    if (!confirm(`Delete "${t.title}"? This emits a task.deleted event; the record is preserved.`)) return;
+    if (!(await confirm({ title: `Delete “${t.title}”?`, description: "The task leaves the board; its history is kept.", confirmLabel: "Delete" }))) return;
     try {
       const res = await fetch(`/api/tasks?id=${encodeURIComponent(t.id)}`, {
         method: "DELETE",
@@ -281,6 +283,7 @@ function OperationsInner() {
 
   return (
     <div className="min-h-screen bg-base">
+      {confirmDialog}
       <TopBar
         title="Tasks"
         subtitle="Production task management · every mutation emits an event onto the record"

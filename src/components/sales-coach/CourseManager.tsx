@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { ArrowDown, ArrowUp, BookOpen, Trash2 } from "lucide-react";
 import { dayOf, dueEndOfDay } from "@/lib/coach/remote/dueDay";
 import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
@@ -72,6 +73,7 @@ function assignedSentence(j: Record<string, unknown>): string {
 }
 
 export function CourseManager() {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const me = useCurrentUserId();
   const [courses, setCourses] = useState<Course[] | null>(null);
   const [notReady, setNotReady] = useState<string | null>(null);
@@ -231,6 +233,7 @@ export function CourseManager() {
 
   return (
     <div className="space-y-4">
+      {confirmDialog}
       <section className="rounded-2xl border border-default bg-surface p-4 space-y-2" aria-label="Courses">
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-1.5 text-sm font-semibold text-primary"><BookOpen className="h-4 w-4 text-brand" aria-hidden /> Courses</h2>
@@ -387,7 +390,7 @@ export function CourseManager() {
                 <span className="ml-auto flex gap-2">
                   <button type="button" onClick={() => { setAssignFor(assignFor === c.id ? null : c.id); setPicked([]); }} className="text-brand hover:underline">Assign</button>
                   <button type="button" onClick={() => openEditor({ id: c.id, title: c.title, summary: c.summary ?? "", steps: c.steps.map((s) => ({ ...s })), version: c.version })} className="text-secondary hover:text-primary">Edit lessons</button>
-                  <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Retire “${c.title}”? Reps who have it keep it; it can't be assigned again.`)) void send("PATCH", "/api/coach/remote/courses", { courseId: c.id, retire: true }, "Retired."); }} className="text-muted hover:text-primary">Retire</button>
+                  <button type="button" disabled={busy} onClick={async () => { if (await confirm({ title: `Retire “${c.title}”?`, description: "Reps who have it keep it; it can't be assigned again.", confirmLabel: "Retire" })) void send("PATCH", "/api/coach/remote/courses", { courseId: c.id, retire: true }, "Retired."); }} className="text-muted hover:text-primary">Retire</button>
                 </span>
               </div>
               {c.steps.some((x) => x.keyMissing) && (

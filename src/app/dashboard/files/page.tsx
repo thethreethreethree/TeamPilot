@@ -2,6 +2,7 @@
 
 import { errorText } from "@/lib/http/errorText";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import TopBar from "@/components/layout/TopBar";
 import { useCompanyName } from "@/lib/hooks/useCompany";
 import { FileDropzone, type PickedFile } from "@/components/files/FileDropzone";
@@ -41,6 +42,7 @@ type ApiFile = {
 type CasualSnap = { today: number; cap: number; remaining: number };
 
 export default function FilesLibraryPage() {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const companyName = useCompanyName();
   const [files, setFiles] = useState<ApiFile[]>([]);
   const [departments, setDepartments] = useState<ClassificationDept[]>([]);
@@ -322,7 +324,7 @@ export default function FilesLibraryPage() {
   };
 
   const deleteFile = async (id: string) => {
-    if (!confirm("Deprecate this file? Soft-delete; the row is preserved for §3.1 record.")) {
+    if (!(await confirm({ title: "Remove this file from the library?", description: "It is hidden, not erased: the record of it is kept.", confirmLabel: "Remove" }))) {
       return;
     }
     // Per the 2026-06-26 audit (Finding A): check the response. The
@@ -341,6 +343,7 @@ export default function FilesLibraryPage() {
 
   return (
     <>
+      {confirmDialog}
       <TopBar
         title="Files · Asset library"
         subtitle={`${companyName ?? "Your team"} · §3.1 chain applied to assets`}

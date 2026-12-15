@@ -93,11 +93,13 @@ describe("transcription vocabulary — past calls (F8.9, founder picker 2026-11-
       }
       return { ok: true, json: async () => ({ terms: ["Spectrum"], corrections: [{ term: "Spectrum", heard: ["spec trum"] }], canManage: true, max: 100 }) };
     });
-    vi.stubGlobal("confirm", () => true);
     render(<VocabularySettings />);
     fireEvent.click(await screen.findByRole("button", { name: "Check past calls" }));
     expect(await screen.findByText(/3 calls \(5 lines\) would change.*one AI pass per call/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Fix 3 calls" }));
+    // The product's own dialog names the cost before anything runs.
+    expect(screen.getByRole("dialog").textContent).toMatch(/Fix 3 calls now\?.*3 AI passes/);
+    fireEvent.click(screen.getByRole("button", { name: "Fix now" }));
     await screen.findByText(/Fixed 3 calls; their notes are being redone now/);
     expect(posts).toEqual([{ apply: false }, { apply: true }]);
   });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import TopBar from "@/components/layout/TopBar";
@@ -738,6 +739,7 @@ function ContactsTab({
   contacts: CrmContact[];
   onChanged: () => void;
 }) {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({
     fullName: "",
@@ -780,7 +782,7 @@ function ContactsTab({
   };
 
   const remove = async (id: string) => {
-    if (!confirm("Remove this contact?")) return;
+    if (!(await confirm({ title: "Remove this contact?", confirmLabel: "Remove" }))) return;
     const res = await sendJson(`/api/admin/crm/contacts/${id}`, { method: "DELETE" });
     if (!res.ok) {
       toast.error("Couldn't remove the contact", "Please try again.");
@@ -791,6 +793,7 @@ function ContactsTab({
 
   return (
     <div className="glass-card p-4 space-y-3">
+      {confirmDialog}
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold text-primary">
           Contacts ({contacts.length})

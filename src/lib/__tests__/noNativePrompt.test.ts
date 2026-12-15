@@ -17,9 +17,15 @@ function grep(pattern: string): string[] {
   }
 }
 
-describe("no window.prompt in the product", () => {
+describe("no browser prompt or confirm box in the product", () => {
   it("every value is asked for in usePromptDialog", () => {
-    const hits = grep("(window\\.|[^.a-zA-Z_])prompt\\(\\s*[\"'`]").filter((l) => !/^\S+:\d+:\s*(\/\/|\*|\/\*)/.test(l));
+    const hits = grep("window\\.prompt\\(|[^.a-zA-Z_]prompt\\(\\s*[\"'`]").filter((l) => !/^\S+:\d+:\s*(\/\/|\*|\/\*)/.test(l));
+    expect(hits).toEqual([]);
+  });
+
+  it("every yes/no question is asked in useConfirmDialog", () => {
+    // Inside a customer's site the browser's box read "elostate.com says…"; in the app it could not say what survives.
+    const hits = grep("window\\.confirm\\(|[^.a-zA-Z_]confirm\\(\\s*[\"'`]").filter((l) => !/^\S+:\d+:\s*(\/\/|\*|\/\*)/.test(l));
     expect(hits).toEqual([]);
   });
 
@@ -29,5 +35,9 @@ describe("no window.prompt in the product", () => {
     expect(re.test(`  const p = window.prompt("Link URL", "https://")`)).toBe(true);
     expect(re.test(`  const r = prompt("Reason?")`)).toBe(true);
     expect(re.test(`  prompt(): Promise<void>;`)).toBe(false);
+    const c = /(window\.|[^.a-zA-Z_])confirm\(\s*["'`]/;
+    expect(c.test(`    if (!confirm("Remove this contact?")) return;`)).toBe(true);
+    expect(c.test(`      window.confirm(\``)).toBe(true);
+    expect(c.test(`    if (!(await confirm({ title: "Remove" }))) return;`)).toBe(false);
   });
 });

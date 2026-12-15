@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { isAdminRole } from "@/lib/roles";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -293,6 +294,7 @@ export function ConversationsApp({
 }: {
   initialId?: string | null;
 }) {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const router = useRouter();
   const searchParams = useSearchParams();
   const toast = useToast();
@@ -1583,6 +1585,7 @@ export function ConversationsApp({
 
   return (
     <div className="flex flex-1 min-h-0 overflow-hidden">
+      {confirmDialog}
       {/* LEFT — Views + search + tag filters */}
       {viewsCollapsed ? (
         <CollapsedRail
@@ -1947,13 +1950,13 @@ export function ConversationsApp({
                     void changeStatus("closed");
                     return;
                   }
-                  if (
-                    window.confirm(
-                      "Close this conversation without capturing a resolution? Use Resolve instead if there's a learning to record."
-                    )
-                  ) {
-                    void changeStatus("closed");
-                  }
+                  void confirm({
+                    title: "Close without a resolution?",
+                    description: "Use Resolve instead if there's a learning to record.",
+                    confirmLabel: "Close conversation",
+                  }).then((ok) => {
+                    if (ok) void changeStatus("closed");
+                  });
                 }}
                 onPriorityChange={setPriority}
               />

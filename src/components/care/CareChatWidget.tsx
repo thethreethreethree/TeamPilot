@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { usePathname } from "next/navigation";
 import {
   Loader2,
@@ -109,6 +110,7 @@ function clearSession() {
 }
 
 export function CareChatWidget() {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const pathname = usePathname();
   const hiddenHere =
     pathname !== null &&
@@ -596,6 +598,7 @@ export function CareChatWidget() {
 
   return (
     <>
+      {confirmDialog}
       {/* Floating bubble button — closed state */}
       {!open && (
         <button
@@ -643,11 +646,14 @@ export function CareChatWidget() {
               {session && (
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
+                    // In the widget's own dialog: inside a customer's site, the browser's box read "elostate.com says…".
                     if (
-                      window.confirm(
-                        "Start a new conversation? Your current one will stay with our team but you'll be talking on a fresh thread."
-                      )
+                      await confirm({
+                        title: "Start a new conversation?",
+                        description: "Your current one stays with our team; you'll be talking on a fresh thread.",
+                        confirmLabel: "Start new",
+                      })
                     ) {
                       resetConversation();
                     }

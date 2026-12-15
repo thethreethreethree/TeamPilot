@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { RefreshCw } from "lucide-react";
 
 /**
@@ -130,6 +131,7 @@ function safeSessionStorage(): Storage | undefined {
 }
 
 export function VersionWatcher() {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const [stale, setStale] = useState(false);
   const [reloading, setReloading] = useState(false);
   const checkingRef = useRef(false);
@@ -278,6 +280,8 @@ export function VersionWatcher() {
   if (!stale) return null;
 
   return (
+    <>
+    {confirmDialog}
     <div
       role="status"
       className="fixed inset-x-0 bottom-0 z-[80] flex items-center gap-3 justify-center px-4 py-2.5 bg-ember-400 text-[#09090B] text-xs font-semibold shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.4)] mb-[env(safe-area-inset-bottom)]"
@@ -292,15 +296,18 @@ export function VersionWatcher() {
           is held then) or if the once-per-commit loop guard stopped the auto-reload. */}
       <button
         type="button"
-        onClick={() => {
+        onClick={async () => {
           // The AUTOMATIC paths are recording-guarded; this MANUAL tap was not (audit finding). A reflexive tap
           // mid-call would reload the page and DESTROY the in-progress recording — the exact capture-loss failure
           // the guards exist to prevent. Confirm during a live call so it can't happen accidentally; the mic keeps
           // recording while they decide, and the auto-update still applies the moment the call ends.
           if (
             isRecordingActive() &&
-            typeof window.confirm === "function" &&
-            !window.confirm("A call is recording — updating now will end it and lose the recording. Update anyway?")
+            !(await confirm({
+              title: "A call is recording",
+              description: "Updating now ends the call and loses the recording.",
+              confirmLabel: "Update anyway",
+            }))
           ) {
             return;
           }
@@ -314,5 +321,6 @@ export function VersionWatcher() {
         Reload
       </button>
     </div>
+    </>
   );
 }

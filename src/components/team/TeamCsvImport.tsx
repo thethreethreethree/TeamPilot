@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { FileUp, Loader2 } from "lucide-react";
 
 /**
@@ -29,6 +30,7 @@ function managerWords(p: PlanRow): string {
 }
 
 export function TeamCsvImport({ onDone }: { onDone: () => void | Promise<void> }) {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const [open, setOpen] = useState(false);
   const [csv, setCsv] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -85,6 +87,7 @@ export function TeamCsvImport({ onDone }: { onDone: () => void | Promise<void> }
   }
   return (
     <section className="glass-card space-y-3 p-4" aria-label="Import a team from a CSV file">
+      {confirmDialog}
       <div className="flex items-start gap-2">
         <div>
           <h2 className="text-sm font-semibold text-primary">Import a team from a CSV file</h2>
@@ -131,10 +134,10 @@ export function TeamCsvImport({ onDone }: { onDone: () => void | Promise<void> }
               </li>
             ))}
           </ul>
-          <button type="button" disabled={busy || actions === 0 || !csv} onClick={() => {
+          <button type="button" disabled={busy || actions === 0 || !csv} onClick={async () => {
               if (!csv) return;
               // Removing people is the one thing here that takes access away: ask once (their calls and history stay).
-              if (removals && !window.confirm(`Remove ${removals} ${removals === 1 ? "person" : "people"} from the team? They'll lose access; their calls and history stay.`)) return;
+              if (removals && !(await confirm({ title: `Remove ${removals} ${removals === 1 ? "person" : "people"} from the team?`, description: "They'll lose access; their calls and history stay.", confirmLabel: "Remove" }))) return;
               void send(csv, true);
             }}
             className="rounded-lg bg-ember-400 px-3 py-1.5 text-xs font-semibold text-ink-950 disabled:opacity-50">

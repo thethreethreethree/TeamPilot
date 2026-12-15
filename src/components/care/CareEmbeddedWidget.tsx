@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 import { Loader2, MessageCircle, Phone, RotateCcw, Send, X } from "lucide-react";
 import { VoiceSurface } from "./voice/VoiceSurface";
 import { useVoiceMode } from "./voice/useVoiceMode";
@@ -93,6 +94,7 @@ const DEFAULT_CONFIG: WidgetConfig = {
 };
 
 export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
+  const [confirm, confirmDialog] = useConfirmDialog();
   const [config, setConfig] = useState<WidgetConfig>(DEFAULT_CONFIG);
   const [bootstrapped, setBootstrapped] = useState(false);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
@@ -576,6 +578,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
 
   return (
     <>
+      {confirmDialog}
       {!open && (
         // Wrapper carries the fixed position so the unread dot can sit OUTSIDE the button's
         // overflow-hidden (which clips the logo to the circle and would otherwise clip the dot).
@@ -657,11 +660,14 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
               {session && (
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
+                    // In the widget's own dialog: inside a customer's site, the browser's box read "elostate.com says…".
                     if (
-                      window.confirm(
-                        "Start a new conversation? Your current one will stay with our team but you'll be talking on a fresh thread."
-                      )
+                      await confirm({
+                        title: "Start a new conversation?",
+                        description: "Your current one stays with our team; you'll be talking on a fresh thread.",
+                        confirmLabel: "Start new",
+                      })
                     ) {
                       resetConversation();
                     }
