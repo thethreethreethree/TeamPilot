@@ -11,7 +11,8 @@ import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
-import { previewTracker, TrackerError, type PreviewCall, type Segment } from "@/lib/coach/remote/trackers";
+import { previewTracker, TrackerError, trackerAppliesTo, type PreviewCall, type Segment } from "@/lib/coach/remote/trackers";
+import { companyTimeZone } from "@/lib/coach/remote/revenue/daily";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
@@ -49,17 +50,22 @@ export async function POST(req: NextRequest) {
     .eq("company_id", manager.companyId)
     .in("context", body.channels?.length ? [...new Set(body.channels)] : [...REMOTE_CONTEXTS])
     .neq("status", "active");
-  if (body.startsOn) sq = sq.gte("started_at", `${body.startsOn}T00:00:00Z`);
-  if (body.endsOn) sq = sq.lt("started_at", new Date(Date.parse(`${body.endsOn}T00:00:00Z`) + 86_400_000).toISOString());
-  const { data: sessions, error } = await sq.order("started_at", { ascending: false }).limit(CALLS);
+  // The dates are the company's calendar days, as the real scan and backfill judge them (audit 2026-12-15: the preview
+  // cut UTC days, so a dated tracker previewed on a different set of calls than it then counted). The read is widened a
+  // day each side (no zone is more than 14 hours from UTC); trackerAppliesTo then places each call in the company zone.
+  const dated = Boolean(body.startsOn || body.endsOn);
+  if (body.startsOn) sq = sq.gte("started_at", new Date(Date.parse(`${body.startsOn}T00:00:00Z`) - 86_400_000).toISOString());
+  if (body.endsOn) sq = sq.lt("started_at", new Date(Date.parse(`${body.endsOn}T00:00:00Z`) + 2 * 86_400_000).toISOString());
+  const timeZone = dated ? ((await companyTimeZone(db, manager.companyId)) ?? "UTC") : "UTC";
+  const { data: sessions, error } = await sq.order("started_at", { ascending: false }).limit(dated ? CALLS * 2 : CALLS);
   if (error) {
     console.error(`[tracker-preview] sessions read failed company=${manager.companyId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't read recent calls." }, { status: 500 });
   }
   // Sales calls only — the one verdict (isSalesCall), as the real scan asks it.
   const rows = ((sessions ?? []) as Array<{ id: string; client_label: string | null; started_at: string; audio_started_at: string | null; session_kind: string | null; audio_duration_seconds: number | null; ended_at: string | null }>).filter(
-    (s) => isSalesCall(s.session_kind ?? "sales"),
-  );
+    (s) => isSalesCall(s.session_kind ?? "sales") && trackerAppliesTo({ starts_on: body.startsOn, ends_on: body.endsOn, timeZone }, s.started_at),
+  ).slice(0, CALLS);
   if (rows.length === 0) return NextResponse.json({ preview: { callsChecked: 0, callsWithHits: 0, hitCount: 0, perPhrase: [], examples: [] } });
 
   // In chunks of calls, each paged in a STABLE order (call, then line): ordering by line alone across many calls let

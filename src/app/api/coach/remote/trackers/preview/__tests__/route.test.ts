@@ -83,10 +83,36 @@ describe("tracker preview — sample, dates and a stable read (26 Nov)", () => {
     asMock(createClient).mockResolvedValue({ from });
     const res = await POST(req({ phrases: ["promo"], side: "any", startsOn: "2026-12-01", endsOn: "2026-12-31" }));
     expect(res.status).toBe(200);
-    expect(calls).toContainEqual(["coaching_sessions", "limit", 100]);
-    expect(calls).toContainEqual(["coaching_sessions", "gte", ["started_at", "2026-12-01T00:00:00Z"]]);
-    expect(calls).toContainEqual(["coaching_sessions", "lt", ["started_at", "2027-01-01T00:00:00.000Z"]]);
+    // A dated preview reads a day wider each side (company days, 2026-12-15) and twice the sample, then keeps 100.
+    expect(calls).toContainEqual(["coaching_sessions", "limit", 200]);
+    expect(calls).toContainEqual(["coaching_sessions", "gte", ["started_at", "2026-11-30T00:00:00.000Z"]]);
+    expect(calls).toContainEqual(["coaching_sessions", "lt", ["started_at", "2027-01-02T00:00:00.000Z"]]);
     const segOrder = calls.filter(([t, m]) => t === "coaching_transcript_segments_current" && m === "order").map(([, , a]) => a);
     expect(segOrder).toEqual(["session_id", "seq"]);
+  });
+});
+
+describe("tracker preview — the dates are the company calendar days (audit 2026-12-15)", () => {
+  it("a Manila company: a Dec 1 morning call counts, a Jan 1 morning call does not", async () => {
+    asMock(requireSalesCoachManager).mockResolvedValue({ userId: "m1", companyId: "co1" });
+    const sessions = [
+      // Jan 1 01:00 in Manila, still Dec 31 in UTC: after the tracker ends.
+      { id: "late", client_label: "Late", started_at: "2026-12-31T17:00:00Z", audio_started_at: null, session_kind: "sales" },
+      // Dec 1 01:00 in Manila, still Nov 30 in UTC: inside the tracker.
+      { id: "early", client_label: "Early", started_at: "2026-11-30T17:00:00Z", audio_started_at: null, session_kind: "sales" },
+    ];
+    const from = (table: string) => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "in", "neq", "range", "order", "limit", "gte", "lt"]) q[m] = () => q;
+      q.maybeSingle = async () => ({ data: { timezone: "Asia/Manila" }, error: null });
+      (q as { then: unknown }).then = (res: (v: unknown) => unknown) =>
+        Promise.resolve(res(table === "coaching_sessions" ? { data: sessions, error: null } : { data: [], error: null }));
+      return q;
+    };
+    asMock(createClient).mockResolvedValue({ from });
+    const res = await POST(req({ phrases: ["promo"], side: "any", startsOn: "2026-12-01", endsOn: "2026-12-31" }));
+    expect(res.status).toBe(200);
+    const { preview } = await res.json();
+    expect(preview.callsChecked).toBe(1);
   });
 });
