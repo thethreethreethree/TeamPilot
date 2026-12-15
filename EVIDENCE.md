@@ -372,6 +372,8 @@ Screenshots, `/Users/elostate/Desktop/REPOS/FRENDZ-GUARD-BUILD-PLAN/screens/` (R
 - `ELOGUARD-EXTENSION/` vs `extension-eloguard/` — `diff -rq` after copy: identical apart from the source folder's `.DS_Store`
   (not copied). Six files changed: background.js, content.js, main-world.js, options.js, popup.js, warning.js (453+ / 179−).
   manifest.json unchanged: version "0.1.0", same pinned `key`, so the extension ID is unchanged.
+- `ELOGUARD-EXTENSION/manifest.json` re-diffed 2026-12-15 after the peer's bump: the only change is line 4, `"version": "0.1.0"` → `"0.2.0"`;
+  key unchanged, so the ID holds; download name becomes eloguard-0.2.0.zip.
 - `FRENDZ-GUARD-BUILD-PLAN/README.md` · 2,557 bytes · opened 2026-12-15 — line 13 "312 unit tests (audit 2026-12-15)",
   line 14 "52/52 real-browser smoke checks (6 runs); 21/21 genuine sites with no false alarm" → the /eloguard "Tested." line.
 
