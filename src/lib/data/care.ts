@@ -2968,6 +2968,15 @@ export async function careAgentsAmong(companyId: string, ids: readonly string[])
   return out;
 }
 
+/**
+ * Mark a conversation unrouted (the AI answers first; the inbox shows it waiting). The write's error was ignored, so a
+ * refused marker was silent; it is logged now and the routing answer stands either way (audit 2026-12-15).
+ */
+async function markUnrouted(sb: ReturnType<typeof createServiceRoleClient>, conversationId: string): Promise<void> {
+  const { error } = await sb.from("support_conversations").update({ routing_method: "unrouted" }).eq("id", conversationId);
+  if (error) console.error(`[routeNewConversation] unrouted marker not saved conversation=${conversationId}: ${error.message}`);
+}
+
 export async function routeNewConversation(args: {
   conversationId: string;
   companyId: string;
@@ -3003,10 +3012,7 @@ export async function routeNewConversation(args: {
   const candidates = (online ?? []).filter((c) => agents.has(String(c.agent_id)));
 
   if (!candidates || candidates.length === 0) {
-    await sb
-      .from("support_conversations")
-      .update({ routing_method: "unrouted" })
-      .eq("id", args.conversationId);
+    await markUnrouted(sb, args.conversationId);
     return { assignedAgentId: null, routingMethod: "unrouted" };
   }
 
@@ -3034,10 +3040,7 @@ export async function routeNewConversation(args: {
     );
   } catch (e) {
     console.error(`[routeNewConversation] load count failed, leaving unrouted: ${e instanceof Error ? e.message : String(e)}`);
-    await sb
-      .from("support_conversations")
-      .update({ routing_method: "unrouted" })
-      .eq("id", args.conversationId);
+    await markUnrouted(sb, args.conversationId);
     return { assignedAgentId: null, routingMethod: "unrouted" };
   }
 
@@ -3063,10 +3066,7 @@ export async function routeNewConversation(args: {
     });
 
   if (eligible.length === 0) {
-    await sb
-      .from("support_conversations")
-      .update({ routing_method: "unrouted" })
-      .eq("id", args.conversationId);
+    await markUnrouted(sb, args.conversationId);
     return { assignedAgentId: null, routingMethod: "unrouted" };
   }
 
@@ -3243,10 +3243,13 @@ export async function fetchTeamPresence(
  */
 export async function touchAgentHeartbeat(agentId: string): Promise<void> {
   const sb = await createServerClient();
-  await sb
+  // A refused heartbeat leaves the agent looking offline, so routing skips them. Its caller is best-effort and swallows
+  // a throw, so it is logged here (audit 2026-12-15).
+  const { error } = await sb
     .from("care_agent_state")
     .update({ last_seen_at: new Date().toISOString() })
     .eq("agent_id", agentId);
+  if (error) console.error(`[care] agent heartbeat not saved agent=${agentId}: ${error.message}`);
 }
 
 /**
@@ -3335,7 +3338,7 @@ export async function touchVisitorPresence(args: {
     // was createServerClient (authed) → RLS deny-all → this write silently no-op'd and the Live Monitor
     // stayed empty once 0192 applied — the code diverged from its own migration's stated contract.)
     const sb = createServiceRoleClient();
-    await sb.from("care_visitor_presence").upsert(
+    const { error } = await sb.from("care_visitor_presence").upsert(
       {
         company_id: args.companyId,
         visitor_id: args.visitorId,
@@ -3345,6 +3348,9 @@ export async function touchVisitorPresence(args: {
       },
       { onConflict: "company_id,visitor_id" }
     );
+    // supabase-js returns an error rather than throwing, so the catch below never saw a refused write: the 2026-07-24
+    // empty Live Monitor was exactly this, silent. Still best-effort for the visitor, but logged (audit 2026-12-15).
+    if (error) console.error(`[care] visitor presence not saved company=${args.companyId}: ${error.message}`);
   } catch {
     // Presence is best-effort ephemeral state; never surface a write failure to the visitor's widget.
   }
@@ -3364,11 +3370,12 @@ export async function fetchLiveVisitors(
     const purgeCutoff = new Date(
       Date.now() - VISITOR_PRESENCE_PURGE_SECONDS * 1000
     ).toISOString();
-    await sb
+    const { error: purgeErr } = await sb
       .from("care_visitor_presence")
       .delete()
       .eq("company_id", companyId)
       .lt("last_seen_at", purgeCutoff);
+    if (purgeErr) console.error(`[care] stale visitor purge failed company=${companyId}: ${purgeErr.message}`);
 
     const windowCutoff = new Date(Date.now() - windowSeconds * 1000).toISOString();
     const { data, error } = await sb

@@ -1276,7 +1276,11 @@ export async function postMessage(args: {
                 cited_in_message: data.id,
               },
             }));
-          if (rows.length > 0) await supabase.from("events").insert(rows);
+          if (rows.length > 0) {
+            // A refused insert returns an error, it doesn't throw; log it so a lost citation is seen (audit 2026-12-15).
+            const { error: citeErr } = await supabase.from("events").insert(rows);
+            if (citeErr) console.error(`[chats] file citation events not saved: ${citeErr.message}`);
+          }
         }
       } catch {
         /* observation failure is non-fatal */
