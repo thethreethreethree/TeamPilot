@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -68,6 +69,21 @@ export async function POST(req: NextRequest) {
   }
 
   const userAgent = req.headers.get("user-agent") ?? null;
+
+  // The endpoint belongs to this browser. If it is still filed under someone who used this browser before (a shared
+  // computer, or a sign-out from before 2026-12-15 that didn't let go of it), it moves to the person turning
+  // notifications on now: left there, the upsert below met the other person's row, RLS refused it, this person got an
+  // error and never a notification, and the earlier person's notifications went on arriving here. Service role,
+  // scoped to this one endpoint and to rows that aren't the caller's.
+  const { error: moveErr } = await createAdminClient()
+    .from("notification_subscriptions")
+    .delete()
+    .eq("endpoint", body.endpoint)
+    .neq("user_id", auth.user.id);
+  if (moveErr) {
+    console.error("[notifications/subscribe POST] couldn't free the endpoint:", moveErr.message);
+    return NextResponse.json({ error: "Couldn't save your subscription." }, { status: 500 });
+  }
 
   // Upsert by endpoint — same browser re-registering updates the
   // existing row instead of creating a duplicate.
