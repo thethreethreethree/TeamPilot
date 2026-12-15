@@ -13,6 +13,8 @@
  * fires. Keep this in sync with `middleware.ts`'s `config.matcher`.
  */
 
+import { safeNextPastLogin } from "@/lib/nav/safeRedirect";
+
 export interface AuthRedirectInput {
   /** Whether the request carries an authenticated Supabase user. */
   hasUser: boolean;
@@ -44,10 +46,10 @@ export function decideAuthRedirect({ hasUser, path, search }: AuthRedirectInput)
     path.startsWith("/dashboard") || path.startsWith("/onboarding") || path === "/care/mobile";
 
   if (!hasUser && isProtected) {
-    // Sales-Coach deep-links bounce to the branded login. (Its page doesn't yet honor ?next= — a follow-up;
-    // threading it needs sales-coach/login updated too.)
+    // Sales-Coach deep-links bounce to the branded login, keeping where they were going (2026-12-15: a shared
+    // recording link used to land on the Sales Coach home after sign-in). The branded page honors ?next= the same way.
     if (path.startsWith("/dashboard/sales-coach")) {
-      return "/sales-coach/login";
+      return path === "/dashboard/sales-coach" && !search ? "/sales-coach/login" : `/sales-coach/login?next=${encodeURIComponent(path + (search ?? ""))}`;
     }
     // Preserve the intended destination (path + query) so a post-login redirect returns the user THERE, not
     // the generic dashboard — deep-link continuity (an agent's bookmarked /dashboard/care/*?filter=… survives
@@ -57,12 +59,12 @@ export function decideAuthRedirect({ hasUser, path, search }: AuthRedirectInput)
     return `/login?next=${encodeURIComponent(path + (search ?? ""))}`;
   }
 
-  if (hasUser && path === "/login") {
-    return "/dashboard";
-  }
-
-  if (hasUser && path === "/sales-coach/login") {
-    return "/dashboard/sales-coach";
+  // A signed-in person on a login page goes where its ?next= says (the page itself would send them there after
+  // signing in), never to another login page — that would loop.
+  if (hasUser && (path === "/login" || path === "/sales-coach/login")) {
+    const next = safeNextPastLogin(new URLSearchParams(search ?? "").get("next"));
+    if (next) return next;
+    return path === "/login" ? "/dashboard" : "/dashboard/sales-coach";
   }
 
   return null;

@@ -51,7 +51,13 @@ describe("decideAuthRedirect — auth gate", () => {
       ).toBe("/sales-coach/login");
       expect(
         decideAuthRedirect({ hasUser: false, path: "/dashboard/sales-coach/session/42" })
-      ).toBe("/sales-coach/login");
+      ).toBe("/sales-coach/login?next=%2Fdashboard%2Fsales-coach%2Fsession%2F42");
+    });
+
+    it("keeps a Sales-Coach deep link's query too (a shared recording link survives sign-in)", () => {
+      expect(
+        decideAuthRedirect({ hasUser: false, path: "/dashboard/sales-coach/recordings", search: "?pitch=p1" })
+      ).toBe("/sales-coach/login?next=%2Fdashboard%2Fsales-coach%2Frecordings%3Fpitch%3Dp1");
     });
   });
 
@@ -64,6 +70,20 @@ describe("decideAuthRedirect — auth gate", () => {
       expect(decideAuthRedirect({ hasUser: true, path: "/sales-coach/login" })).toBe(
         "/dashboard/sales-coach"
       );
+    });
+
+    it("a signed-in visit to a login page with a safe ?next= goes there", () => {
+      expect(decideAuthRedirect({ hasUser: true, path: "/login", search: "?next=%2Fdashboard%2Fcare" })).toBe("/dashboard/care");
+      expect(
+        decideAuthRedirect({ hasUser: true, path: "/sales-coach/login", search: "?next=%2Fdashboard%2Fsales-coach%2Frecordings" })
+      ).toBe("/dashboard/sales-coach/recordings");
+    });
+
+    it("never to another site, and never to a login page (no loop)", () => {
+      expect(decideAuthRedirect({ hasUser: true, path: "/login", search: "?next=https%3A%2F%2Fevil.example" })).toBe("/dashboard");
+      expect(decideAuthRedirect({ hasUser: true, path: "/login", search: "?next=%2F%2Fevil.example" })).toBe("/dashboard");
+      expect(decideAuthRedirect({ hasUser: true, path: "/login", search: "?next=%2Flogin%3Fnext%3D%252Flogin" })).toBe("/dashboard");
+      expect(decideAuthRedirect({ hasUser: true, path: "/sales-coach/login", search: "?next=%2Fsales-coach%2Flogin" })).toBe("/dashboard/sales-coach");
     });
   });
 

@@ -2,14 +2,17 @@
 
 import { ArrowRight, Loader2, GraduationCap } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
 import { signInViaServer } from "@/lib/auth/signInViaServer";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { authErrorText } from "@/lib/auth/authErrorText";
+import { safeNextPastLogin } from "@/lib/nav/safeRedirect";
+
+const HOME = "/dashboard/sales-coach";
 
 /**
  * Sales Coach — branded login (Phase 5).
@@ -27,6 +30,17 @@ import { authErrorText } from "@/lib/auth/authErrorText";
  * UNTESTED at runtime.
  */
 export default function SalesCoachLoginPage() {
+  // Suspense so useSearchParams() doesn't break static generation (same as /login).
+  return (
+    <Suspense fallback={null}>
+      <SalesCoachLogin />
+    </Suspense>
+  );
+}
+
+function SalesCoachLogin() {
+  const searchParams = useSearchParams();
+  const destination = safeNextPastLogin(searchParams?.get("next")) ?? HOME;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -39,7 +53,7 @@ export default function SalesCoachLoginPage() {
 
     if (!supabaseEnabled) {
       setLoading(true);
-      router.push("/dashboard/sales-coach");
+      router.push(destination);
       return;
     }
 
@@ -52,7 +66,7 @@ export default function SalesCoachLoginPage() {
       if (signInError) throw new Error(signInError);
       // Land in the Sales Coach shell. If the account somehow has no
       // company, the dashboard layout's gate sends them to /onboarding.
-      router.push("/dashboard/sales-coach");
+      router.push(destination);
       router.refresh();
       // Leave loading=true through the redirect so the button stays
       // disabled (same rule as the Elostate login).
@@ -95,7 +109,7 @@ export default function SalesCoachLoginPage() {
           )}
 
           <div className="mb-4">
-            <OAuthButtons next="/dashboard/sales-coach" />
+            <OAuthButtons next={destination} />
           </div>
           <form onSubmit={handleSubmit} className="space-y-4">
             <LearningHint

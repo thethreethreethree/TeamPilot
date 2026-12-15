@@ -27,3 +27,13 @@ export function safeRelativePath(next: string | null | undefined): string | null
   }
   return next;
 }
+
+/**
+ * A safe `?next=` that is not itself a login page, else null. Used where a signed-in person is sent on from a
+ * login page (the route guard, and the Sales Coach login after sign-in): following a `next` that points back at
+ * /login or /sales-coach/login would bounce between them forever.
+ */
+export function safeNextPastLogin(next: string | null | undefined): string | null {
+  const safe = safeRelativePath(next);
+  return safe && !/^\/(sales-coach\/)?login(?:[/?#]|$)/.test(safe) ? safe : null;
+}

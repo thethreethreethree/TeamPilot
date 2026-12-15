@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { safeRelativePath } from "@/lib/nav/safeRedirect";
+import { safeRelativePath, safeNextPastLogin } from "@/lib/nav/safeRedirect";
 
 describe("safeRelativePath — open-redirect guard for post-auth ?next=", () => {
   it("allows same-origin relative paths (incl. query)", () => {
@@ -34,5 +34,17 @@ describe("safeRelativePath — open-redirect guard for post-auth ?next=", () => 
     expect(safeRelativePath("/dashboard/search?q=hello world")).toBe("/dashboard/search?q=hello world");
     expect(safeRelativePath("/extension/connect#done")).toBe("/extension/connect#done");
     expect(safeRelativePath("/%09/evil.com")).toBe("/%09/evil.com"); // still encoded: a path on our own site
+  });
+});
+
+describe("safeNextPastLogin", () => {
+  it("keeps a safe page", () => {
+    expect(safeNextPastLogin("/dashboard/sales-coach/recordings?pitch=1")).toBe("/dashboard/sales-coach/recordings?pitch=1");
+    expect(safeNextPastLogin("/login-help")).toBe("/login-help");
+  });
+  it("refuses a login page (loop) and anything unsafe", () => {
+    for (const n of ["/login", "/login?next=%2Fx", "/sales-coach/login", "/sales-coach/login#a", "//evil.example", "https://evil.example", null, ""]) {
+      expect(safeNextPastLogin(n)).toBeNull();
+    }
   });
 });
