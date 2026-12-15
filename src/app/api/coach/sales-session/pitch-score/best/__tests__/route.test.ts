@@ -129,8 +129,18 @@ describe("GET /pitch-score/best", () => {
   it("honours an explicit repId, which RLS still has to allow", async () => {
     const { client, calls } = db([]);
     asMock(createClient).mockResolvedValue(client);
-    await GET(req("repId=someone-else"));
-    expect((calls.eq as Record<string, unknown>).rep_id).toBe("someone-else");
+    await GET(req("repId=22222222-2222-4222-8222-222222222222"));
+    expect((calls.eq as Record<string, unknown>).rep_id).toBe("22222222-2222-4222-8222-222222222222");
+  });
+
+  it("answers a malformed repId as not found, without reading", async () => {
+    // Sent to the database it errors, and the route would say "Could not load your best pitches" (a 500) about a rep
+    // who cannot exist.
+    const { client, calls } = db([]);
+    asMock(createClient).mockResolvedValue(client);
+    const res = await GET(req("repId=someone-else"));
+    expect(res.status).toBe(404);
+    expect((calls.eq as Record<string, unknown> | undefined)?.rep_id).toBeUndefined();
   });
 
   it("bounds the limit rather than trusting it", async () => {

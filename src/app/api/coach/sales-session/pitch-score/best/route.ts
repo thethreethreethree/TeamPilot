@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { rateLimit } from "@/lib/api/rateLimit";
+import { isUuid } from "@/lib/api/isUuid";
 import { contextsOf } from "@/lib/coach/sessionContext";
 
 /**
@@ -67,6 +68,9 @@ export async function GET(req: NextRequest) {
   // Defaults to the caller's own pitches. Without this a manager's request with no repId would rank
   // the whole company's pitches and present them as one person's best.
   const repId = params.get("repId") ?? ctx.userId;
+  // A malformed id is no rep, not a failed read: the query would error and answer 500 "could not load" (the breakdown
+  // route answers the same case 404).
+  if (params.get("repId") !== null && !isUuid(repId)) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   let q = sb
     .from("pitch_scores_by_channel")
