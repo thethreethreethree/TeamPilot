@@ -6,6 +6,7 @@ import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney, parseMoneyInput } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
+import { usePromptDialog } from "@/components/ui/usePromptDialog";
 import { Package, AlertTriangle, Plus } from "lucide-react";
 import { sendJson } from "@/lib/http/fetchJson";
 
@@ -42,6 +43,7 @@ type MissingCogs = { invoice_id: string; invoice_number: string; invoice_date: s
 
 export default function InventoryPage() {
   const toast = useToast();
+  const [ask, promptDialog] = usePromptDialog();
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
@@ -98,19 +100,33 @@ export default function InventoryPage() {
   }
 
   async function adjust(item: Item) {
-    const raw = window.prompt(
-      `Adjust ${item.sku} (currently ${item.qty_on_hand} on hand).\n\nEnter the change: -3 for stock lost, +3 for stock found.`,
-    );
-    if (!raw) return;
-    const delta = Number(raw);
-    if (!Number.isFinite(delta) || delta === 0) return toast.error("Enter a number, positive or negative.");
     // The reason is required by the API schema, not merely requested here. A write-off with no reason is the
-    // shape every inventory fraud takes.
-    const reason = window.prompt("Why? (required — damaged, miscounted, stolen, expired…)");
-    if (!reason || reason.trim().length < 3) {
-      return toast.error("An adjustment needs a reason", "This is the record of where the stock went.");
-    }
-    post({ action: "adjust", itemId: item.id, qtyDelta: delta, reason: reason.trim() }, "Adjustment posted");
+    // shape every inventory fraud takes. Both answers sit on one form, so a wrong change is caught before the reason.
+    const r = await ask({
+      title: `Adjust ${item.sku}`,
+      description: `Currently ${item.qty_on_hand} on hand.`,
+      submitLabel: "Post adjustment",
+      fields: [
+        {
+          name: "delta",
+          label: "Change",
+          hint: "-3 for stock lost, +3 for stock found.",
+          inputMode: "numeric",
+          validate: (s) => {
+            const n = Number(s.trim());
+            return s.trim() !== "" && Number.isFinite(n) && n !== 0 ? null : "Enter a number other than 0, positive or negative.";
+          },
+        },
+        {
+          name: "reason",
+          label: "Why?",
+          placeholder: "Damaged, miscounted, stolen, expired…",
+          validate: (s) => (s.trim().length >= 3 ? null : "An adjustment needs a reason: this is the record of where the stock went."),
+        },
+      ],
+    });
+    if (!r) return;
+    post({ action: "adjust", itemId: item.id, qtyDelta: Number((r.delta ?? "").trim()), reason: (r.reason ?? "").trim() }, "Adjustment posted");
   }
 
   if (loadFailed) return <FinanceLoadFailed feature="Inventory" />;
@@ -120,6 +136,7 @@ export default function InventoryPage() {
 
   return (
     <>
+      {promptDialog}
       <TopBar title="Inventory" />
       <FinanceNav />
       <main className="mx-auto max-w-5xl px-4 py-6 space-y-6">

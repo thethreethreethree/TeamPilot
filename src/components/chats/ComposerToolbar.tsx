@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { usePromptDialog } from "@/components/ui/usePromptDialog";
 
 /**
  * ComposerToolbar — markdown formatting controls + keyboard shortcuts
@@ -70,7 +71,8 @@ export function ComposerToolbar({
    *  affordances that should NOT take a new row (e.g., Attach). */
   trailing?: React.ReactNode;
 }) {
-  const apply = (action: Action) => {
+  const [ask, promptDialog] = usePromptDialog();
+  const apply = async (action: Action) => {
     const el = textareaRef.current;
     if (!el) return;
     const start = el.selectionStart;
@@ -107,12 +109,21 @@ export function ComposerToolbar({
         break;
       }
       case "link": {
-        // Prompting is the simplest path that doesn't require an
-        // anchored mini-modal. Slack uses the same flow for Cmd+K.
-        const url =
-          typeof window !== "undefined"
-            ? window.prompt("Link URL", "https://")
-            : null;
+        // Asked in the product's own dialog (2026-12-15), which checks the address before it is inserted; the
+        // browser prompt took "https://" alone or a bare word and wrote a broken link into the message.
+        const r = await ask({
+          title: "Insert a link",
+          submitLabel: "Insert",
+          fields: [
+            {
+              name: "url",
+              label: "Link address",
+              defaultValue: "https://",
+              validate: (u) => (/^(https?:\/\/[^\s/]+\.[^\s]+|mailto:\S+@\S+)$/i.test(u.trim()) ? null : "Enter a full address, like https://example.com."),
+            },
+          ],
+        });
+        const url = r?.url?.trim();
         if (!url) return;
         const label = selected || "link";
         inserted = `[${label}](${url})`;
@@ -211,6 +222,7 @@ export function ComposerToolbar({
       how="Select text first, then click the formatting button (or use the keyboard shortcut). To insert a link, select the link text and click the link icon — you'll be prompted for the URL. Lists work on the current line; press Enter to add a list item."
       principle="Structure compounds clarity. The 10 seconds you spend formatting a message saves the reader 30 seconds reading it."
     >
+    {promptDialog}
     <div
       className={cn(
         "flex items-center gap-0.5 flex-wrap py-1.5 px-2 border-b border-default",

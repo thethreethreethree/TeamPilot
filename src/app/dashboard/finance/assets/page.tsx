@@ -9,6 +9,7 @@ import FinanceNav from "@/components/finance/FinanceNav";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { formatMoney, parseMoneyInput } from "@/lib/finance/format";
 import { useToast } from "@/components/ui/toast";
+import { usePromptDialog } from "@/components/ui/usePromptDialog";
 import { Boxes, Plus } from "lucide-react";
 import { accountsFrom } from "@/lib/finance/accountsFrom";
 import { sendJson } from "@/lib/http/fetchJson";
@@ -49,6 +50,7 @@ export default function AssetsPage() {
   // A create runs once: a double-click no longer makes two (2026-12-15).
   const latch = useBusyLatch();
   const toast = useToast();
+  const [ask, promptDialog] = usePromptDialog();
   // A failed load is "couldn't load", not "not set up" (2026-11-23; see FinanceLoadFailed).
   const [loadFailed, setLoadFailed] = useState(false);
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -163,6 +165,7 @@ export default function AssetsPage() {
 
   return (
     <>
+      {promptDialog}
       <TopBar title="Fixed assets" />
       <FinanceNav />
       <main className="mx-auto max-w-6xl px-4 py-6 space-y-6">
@@ -289,12 +292,26 @@ export default function AssetsPage() {
                             </button>
                           )}
                           <button
-                            onClick={() => {
-                              const p = window.prompt(`Proceeds from disposing "${a.name}"? (0 if scrapped)`, "0");
-                              if (p === null) return;
-                              const v = parseMoneyInput(p);
-                              if (!Number.isFinite(v) || v < 0) return toast.error("Enter a valid amount.");
-                              void act(a.id, "dispose", v);
+                            onClick={async () => {
+                              const r = await ask({
+                                title: `Dispose ${a.name}`,
+                                submitLabel: "Dispose",
+                                fields: [
+                                  {
+                                    name: "proceeds",
+                                    label: "Proceeds received",
+                                    hint: "Enter 0 if it was scrapped.",
+                                    defaultValue: "0",
+                                    inputMode: "decimal",
+                                    validate: (s) => {
+                                      const v = parseMoneyInput(s);
+                                      return Number.isFinite(v) && v >= 0 ? null : "Enter an amount of 0 or more.";
+                                    },
+                                  },
+                                ],
+                              });
+                              if (!r) return;
+                              void act(a.id, "dispose", parseMoneyInput(r.proceeds ?? "0"));
                             }}
                             disabled={busy === a.id || !openPeriod}
                             className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs disabled:opacity-40"

@@ -25,6 +25,7 @@ import {
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
+import { usePromptDialog } from "@/components/ui/usePromptDialog";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useDialog } from "@/components/ui/useDialog";
 import { formatInTimeZone } from "@/lib/datetime/format";
@@ -764,6 +765,7 @@ function InviteRow({
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const toast = useToast();
+  const [ask, promptDialog] = usePromptDialog();
 
   // Canonical origin, not window.location.origin — an invite link copied from a preview/marketing
   // deployment must still point at the real app (same origin-drift class as the recovery-redirect
@@ -784,7 +786,19 @@ function InviteRow({
   };
 
   const revoke = async () => {
-    const reason = prompt("Reason for revoking this invitation?", "Revoked by admin");
+    const r = await ask({
+      title: "Revoke this invitation",
+      submitLabel: "Revoke",
+      fields: [
+        {
+          name: "reason",
+          label: "Reason",
+          defaultValue: "Revoked by admin",
+          validate: (s) => (s.trim() ? null : "Give a reason; it is kept with the invitation."),
+        },
+      ],
+    });
+    const reason = r?.reason?.trim();
     if (!reason) return;
     setBusy(true);
     const res = await sendJson(
@@ -810,6 +824,7 @@ function InviteRow({
 
   return (
     <div className="py-3">
+      {promptDialog}
       <div className="flex items-start sm:items-center justify-between gap-3 flex-col sm:flex-row">
         <div className="min-w-0 w-full sm:w-auto">
           <p className="text-sm text-primary flex items-center gap-2 flex-wrap min-w-0">
