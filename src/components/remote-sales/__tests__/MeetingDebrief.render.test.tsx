@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { MeetingDebrief } from "../MeetingDebrief";
+
+/** Action Mode edits (2026-12-15): the rep writes how the meeting went, presses Enter, and reads the coach's feedback. */
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+const FEEDBACK = { agree: [{ point: "The price lock landed.", quote: "Okay, that sounds good." }], add: [{ point: "Ask about channels.", quote: null }], nextTime: "Ask what they watch first." };
+
+describe("MeetingDebrief", () => {
+  it("Enter sends the rep's words; the feedback shows, green first, with the next step", async () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn((_u: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === "POST") {
+        posts.push(JSON.parse(init.body!));
+        return json({ debrief: "They liked the price lock a lot.", feedback: FEEDBACK, isOwner: true });
+      }
+      return json({ debrief: null, feedback: null, isOwner: true });
+    }));
+    render(<MeetingDebrief sessionId="s1" />);
+    const box = await screen.findByLabelText("Your debrief");
+    fireEvent.change(box, { target: { value: "They liked the price lock a lot." } });
+    // Shift + Enter is a new line, not a send.
+    fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+    expect(posts).toEqual([]);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByText("The price lock landed.")).toBeTruthy();
+    expect(posts).toEqual([{ text: "They liked the price lock a lot." }]);
+    expect(screen.getByText("Where you read it right")).toBeTruthy();
+    expect(screen.getByText("Ask what they watch first.")).toBeTruthy();
+    expect(screen.getByText("Your debrief")).toBeTruthy();
+  });
+
+  it("a saved debrief with failed feedback keeps the words and says so", async () => {
+    vi.stubGlobal("fetch", vi.fn((_u: string, init?: { method?: string }) =>
+      init?.method === "POST" ? json({ debrief: "Went well, they want a quote.", feedback: null, error: "Your debrief is saved, but the feedback didn't come through. Try again." }, 502) : json({ debrief: null, feedback: null, isOwner: true }),
+    ));
+    render(<MeetingDebrief sessionId="s1" />);
+    const box = await screen.findByLabelText("Your debrief");
+    fireEvent.change(box, { target: { value: "Went well, they want a quote." } });
+    fireEvent.click(screen.getByRole("button", { name: "Get feedback" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/saved, but the feedback/);
+    expect((screen.getByLabelText("Your debrief") as HTMLTextAreaElement).value).toBe("Went well, they want a quote.");
+  });
+
+  it("a manager reads the rep's debrief and cannot write one", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => json({ debrief: "Rough call.", feedback: FEEDBACK, isOwner: false })));
+    render(<MeetingDebrief sessionId="s1" />);
+    expect(await screen.findByText("The rep's debrief")).toBeTruthy();
+    expect(screen.queryByLabelText("Your debrief")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Write a new debrief/ })).toBeNull();
+  });
+
+  it("not shown where the route refuses the call; a failed read says so", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => json({ error: "Call not found." }, 404)));
+    const { container } = render(<MeetingDebrief sessionId="s1" />);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container.textContent).toBe("");
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(() => json({ error: "boom" }, 500)));
+    render(<MeetingDebrief sessionId="s1" />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn.t load the debrief/);
+  });
+});

@@ -1,5 +1,6 @@
 "use client";
 
+import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
 import Link from "next/link";
 import { splitTags } from "@/lib/coach/remote/commentTags";
 import { useCallback, useEffect, useState } from "react";
@@ -60,6 +61,10 @@ export function RemoteCallComments({ sessionId, onSeek }: { sessionId: string; o
 
   useEffect(() => {
     void load();
+    // A comment left on a transcript line (SessionTranscript) shows here at once.
+    const on = () => void load();
+    window.addEventListener(CALL_COMMENTS_CHANGED, on);
+    return () => window.removeEventListener(CALL_COMMENTS_CHANGED, on);
   }, [load]);
 
   // Nothing to say to a rep with no comments: an empty panel on every call trains them to stop looking.

@@ -985,6 +985,24 @@ export async function followUpDraftCoach(args: { companyId?: string; systemPromp
   });
 }
 
+/**
+ * Meeting Debrief (Action Mode edits 2026-12-15): coach feedback on the rep's own debrief of a call, from its transcript.
+ * Rep-first (§3.3): it only ever runs on words the rep wrote and recorded first. controlExempt like the growth review,
+ * the call's other rep-facing coaching (salesReview.ts).
+ */
+export async function meetingDebriefCoach(args: { companyId?: string; systemPrompt: string; userMessage: string; sessionId: string }): Promise<CallResult> {
+  return call({
+    companyId: args.companyId,
+    expectJson: true,
+    maxTokens: 900,
+    systemPrompt: args.systemPrompt,
+    userContent: args.userMessage,
+    controlExempt: true,
+    engine: "rss_meeting_debrief",
+    sessionId: args.sessionId,
+  });
+}
+
 /** Remote Sales Macro Mode (0303): the rep's morning brain dump, organised into a day plan. The rep's own words. */
 export async function dayPlanCoach(args: { companyId?: string; systemPrompt: string; userMessage: string }): Promise<CallResult> {
   return call({

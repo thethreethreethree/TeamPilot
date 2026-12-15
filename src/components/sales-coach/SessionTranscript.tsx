@@ -4,7 +4,9 @@ import { SpeakerNamesForm } from "@/components/sales-coach/SpeakerNamesForm";
 import type { SpeakerNames } from "@/lib/coach/remote/speakerNames";
 import { useCallback, useMemo, useState } from "react";
 import { notesPredateCorrections } from "@/lib/coach/transcriptEdits";
-import { ChevronDown, Lightbulb, Loader2, FileText, Pencil, Search } from "lucide-react";
+import { ChevronDown, Loader2, FileText, MessageSquarePlus, Pencil, Search } from "lucide-react";
+import { isCompanyAdminRole, useCurrentUserRole, useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
+import { CALL_COMMENTS_CHANGED } from "@/lib/coach/remote/callCommentsEvent";
 import { errorText } from "@/lib/http/errorText";
 
 /**
@@ -30,8 +32,14 @@ export function SessionTranscript({
   onSeek,
   speakerNames = false,
   featureRequests = false,
+  lineComments = false,
 }: {
   sessionId: string;
+  /**
+   * Action Mode edits (2026-12-15, "Manager Section Idea"): a manager reading the transcript leaves feedback or a lesson
+   * on a line, as a call comment at that second (the same comments the rep reads on the Coaching tab).
+   */
+  lineComments?: boolean;
   /** C-CI-81 (0488): phone/video sales calls — flag a customer's line as a feature request. */
   featureRequests?: boolean;
   /** Phone/video calls (0343, F8.5): show the speakers' given names and let the rep or a manager set them. */
@@ -58,6 +66,38 @@ export function SessionTranscript({
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [showOriginal, setShowOriginal] = useState<number | null>(null);
+  const scManager = useIsSalesCoachManager();
+  const role = useCurrentUserRole();
+  const canComment = lineComments && (scManager || isCompanyAdminRole(role));
+  // The line a manager is commenting on, their words, and the result.
+  const [commenting, setCommenting] = useState<number | null>(null);
+  const [comment, setComment] = useState("");
+  const [commentBusy, setCommentBusy] = useState(false);
+  const [commented, setCommented] = useState<{ seq: number; ok: boolean; text: string } | null>(null);
+  const sendComment = async (seq: number, atS: number) => {
+    if (!comment.trim() || commentBusy) return;
+    setCommentBusy(true);
+    try {
+      const r = await fetch("/api/coach/sales-session/pitch-recordings/comment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, timestampS: Math.floor(atS), body: comment.trim(), sendToRep: true, visibility: "everyone", mentions: [] }),
+      });
+      const j = (await r.json().catch(() => ({}))) as { error?: string; notified?: boolean };
+      if (!r.ok) {
+        setCommented({ seq, ok: false, text: j.error ?? "Couldn't save the comment." });
+        return;
+      }
+      setCommented({ seq, ok: true, text: j.notified ? "Sent to the rep. It's in the call's comments." : "Saved and visible to the rep, but the notification didn't go out." });
+      setCommenting(null);
+      setComment("");
+      window.dispatchEvent(new Event(CALL_COMMENTS_CHANGED));
+    } catch {
+      setCommented({ seq, ok: false, text: "Couldn't reach the server." });
+    } finally {
+      setCommentBusy(false);
+    }
+  };
   // C-CI-81: the line being flagged as a feature request, its words, and the result.
   const [asking, setAsking] = useState<number | null>(null);
   const [ask, setAsk] = useState("");
@@ -336,17 +376,58 @@ export function SessionTranscript({
                           <Pencil size={12} aria-hidden />
                         </button>
                       )}
-                      {featureRequests && s.speaker === "customer" && asking !== s.seq && (
+                      {/* Action Mode edits (2026-12-15): the light bulb is gone ("too incognito"). A manager gets an
+                          obvious Comment button on every line; the feature-request flag (C-CI-81) is kept, inside the
+                          manager's comment box and, for a rep, as a labeled button. */}
+                      {canComment && secondsOf(s) !== null && commenting !== s.seq && (
+                        <button
+                          type="button"
+                          onClick={() => { setCommenting(s.seq); setComment(""); setCommented(null); setAsking(null); }}
+                          aria-label={`Comment on this line for the rep`}
+                          className="ml-2 inline-flex items-center gap-1 rounded-full border border-emerald-500/50 bg-emerald-500/10 px-2 py-0.5 align-middle text-[11px] font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+                        >
+                          <MessageSquarePlus size={12} aria-hidden /> Comment
+                        </button>
+                      )}
+                      {!canComment && featureRequests && s.speaker === "customer" && asking !== s.seq && (
                         <button
                           type="button"
                           onClick={() => { setAsking(s.seq); setAsk(""); setAsked(null); }}
                           aria-label="Flag this line as a feature request"
-                          title="Flag this line as a feature request"
-                          className="ml-1.5 inline-flex align-middle text-muted opacity-60 hover:text-primary hover:opacity-100"
+                          className="ml-2 align-middle text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline"
                         >
-                          <Lightbulb size={12} aria-hidden />
+                          Feature request
                         </button>
                       )}
+                      {commenting === s.seq && (
+                        <span className="mt-1.5 block space-y-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-2">
+                          <span className="block text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            Feedback or a lesson for the rep at {Math.floor(secondsOf(s)! / 60)}:{String(Math.floor(secondsOf(s)! % 60)).padStart(2, "0")}
+                          </span>
+                          <textarea
+                            autoFocus
+                            value={comment}
+                            maxLength={2000}
+                            rows={2}
+                            onChange={(e) => setComment(e.currentTarget.value)}
+                            placeholder="What should the rep hear here?"
+                            aria-label="Comment for the rep"
+                            className="w-full rounded-lg border border-default bg-base px-2 py-1 text-sm text-primary"
+                          />
+                          <span className="flex flex-wrap items-center gap-2">
+                            <button type="button" disabled={commentBusy || !comment.trim()} onClick={() => void sendComment(s.seq, secondsOf(s)!)} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50">
+                              {commentBusy ? "Sending…" : "Send to the rep"}
+                            </button>
+                            <button type="button" disabled={commentBusy} onClick={() => setCommenting(null)} className="text-xs text-muted hover:text-primary">Cancel</button>
+                            {featureRequests && s.speaker === "customer" && (
+                              <button type="button" disabled={commentBusy} onClick={() => { setCommenting(null); setAsking(s.seq); setAsk(""); setAsked(null); }} className="ml-auto text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline">
+                                Flag as a feature request instead
+                              </button>
+                            )}
+                          </span>
+                        </span>
+                      )}
+                      {commented?.seq === s.seq && <span role={commented.ok ? "status" : "alert"} className="mt-0.5 block text-[11px] text-secondary">{commented.text}</span>}
                       {asking === s.seq && (
                         <span className="mt-1 flex flex-wrap items-center gap-2">
                           <input

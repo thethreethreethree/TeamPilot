@@ -48,6 +48,7 @@ import { ShareWithColleague } from "@/components/remote-sales/ShareWithColleague
 import { PrivateCallToggle } from "@/components/remote-sales/PrivateCallToggle";
 import { FollowThroughPanel } from "@/components/sales-coach/FollowThroughPanel";
 import { RemoteCallComments } from "@/components/remote-sales/RemoteCallComments";
+import { MeetingDebrief } from "@/components/remote-sales/MeetingDebrief";
 import { MacroCallView } from "@/components/remote-sales/MacroCallView";
 import { CallPipelineLink } from "@/components/remote-sales/CallPipelineLink";
 import { CallContacts } from "@/components/remote-sales/CallContacts";
@@ -579,12 +580,14 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-start">
             <div className="lg:sticky lg:top-4 lg:order-2">
               <RemoteCallPanel key={id} sessionId={id} registerSeek={registerSeek} simple />
+              {/* Action Mode edits (2026-12-15): the rep's Meeting Debrief, under the player. */}
+              <MeetingDebrief key={`debrief-${id}`} sessionId={id} />
             </div>
             <div className="min-w-0 lg:order-1">
               <MacroCallView sessionId={id} onFullView={() => setFullView(true)} onSeek={seekTo} />
               {/* Founder edits 2026-11-30 (E2): the transcript comes with the feedback, after the call — not during it. */}
               <div className="mt-4">
-                <SessionTranscript sessionId={id} startedAt={audioBaseIso(session.startedAt, session.audioStartedAt)} onSeek={seekTo} speakerNames featureRequests />
+                <SessionTranscript sessionId={id} startedAt={audioBaseIso(session.startedAt, session.audioStartedAt)} onSeek={seekTo} speakerNames featureRequests lineComments />
               </div>
             </div>
           </div>
@@ -716,7 +719,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         {!loading && !macroLiveRep && (
           <SessionTranscript
             sessionId={id}
-            {...(session && isRemoteContext(session.context) ? { startedAt: audioBaseIso(session.startedAt, session.audioStartedAt), onSeek: seekTo, speakerNames: true, featureRequests: module === "remote_sales" && isSalesCall(session.sessionKind) } : {})}
+            {...(session && isRemoteContext(session.context) ? { startedAt: audioBaseIso(session.startedAt, session.audioStartedAt), onSeek: seekTo, speakerNames: true, featureRequests: module === "remote_sales" && isSalesCall(session.sessionKind), lineComments: module === "remote_sales" } : {})}
           />
         )}
 
