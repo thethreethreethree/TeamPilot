@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { dayAtOffset, dayInZone, dayStartInZone, periodStartInZone } from "../dayOf";
+import { dayAtOffset, dayInZone, dayStartInZone, periodStartInZone, localDayOf } from "../dayOf";
 
 describe("the day a moment falls on", () => {
   it("in a timezone: 23:30 UTC is the next morning in Manila and the same evening in New York", () => {
@@ -41,5 +41,12 @@ describe("periodStartInZone", () => {
   it("starts the month on the company's 1st", () => {
     expect(periodStartInZone("month", new Date("2026-12-01T02:00:00Z"), "Asia/Manila")).toBe("2026-11-30T16:00:00.000Z");
     expect(periodStartInZone("month", new Date("2026-12-01T02:00:00Z"), "America/New_York")).toBe("2026-11-01T04:00:00.000Z");
+  });
+});
+
+describe("localDayOf", () => {
+  it("is the browser's own calendar day, zero-padded", () => {
+    expect(localDayOf(new Date(2026, 0, 5, 7, 30))).toBe("2026-01-05");
+    expect(localDayOf(new Date(2026, 11, 31, 23, 59))).toBe("2026-12-31");
   });
 });

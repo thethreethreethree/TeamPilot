@@ -12,9 +12,6 @@ import { join, relative } from "node:path";
  */
 const UTC_ON_PURPOSE: Record<string, string> = {
   "src/app/dashboard/admin/ai-cost/page.tsx": "AI cost is reported per UTC day, matching the ledger's day buckets",
-  "src/components/sales-coach/KeywordTrackers.tsx": "fallback only when the company's own day is missing",
-  "src/components/remote-sales/TeamCallStats.tsx": "a search link's from-day; a one-day edge at most",
-  "src/components/remote-sales/DealBrief.tsx": "compared with call days that are themselves UTC days",
 };
 
 function files(dir: string, out: string[] = []): string[] {

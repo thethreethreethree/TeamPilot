@@ -8,6 +8,7 @@ import type { DealBriefBody, Point } from "@/lib/coach/remote/revenue/dealBrief"
 import { accountHealth, type AccountBriefBody, type HealthVerdict, type Signal } from "@/lib/coach/remote/revenue/accountBrief";
 import { RECENT_DAYS, stepSource, type StepState } from "@/lib/coach/remote/revenue/dealSteps";
 import { errorText } from "@/lib/http/errorText";
+import { localDayOf } from "@/lib/datetime/dayOf";
 
 /**
  * A deal's brief (revenue Phase 3c, 0374; Gong F20.3 Briefs, F20.4 suggested updates), inside the deal panel: where it
@@ -171,8 +172,9 @@ type Steps = Record<number, StepState> | null;
 /** R20b: which call a next step came from; one resting only on calls over two weeks old says so. */
 function StepSource({ p, callDates }: { p: Point; callDates?: Record<string, string> }) {
   if (!callDates) return null;
-  const today = new Date().toISOString().slice(0, 10);
-  const s = stepSource(p.cites, callDates, today);
+  const today = localDayOf();
+  // Today and each call's day where the reader is, so "from the Dec 3 call" is the day they made it.
+  const s = stepSource(p.cites, callDates, today, (iso) => localDayOf(new Date(iso)));
   if (!s) return null;
   const words = new Date(`${s.day}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
   return (

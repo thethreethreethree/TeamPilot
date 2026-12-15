@@ -59,8 +59,14 @@ export async function readStepDecisions(db: SupabaseClient, briefId: number): Pr
  * calls' dates is known (then nothing is claimed). Pure.
  */
 export const RECENT_DAYS = 14;
-export function stepSource(cites: Array<{ sessionId: string }>, callDates: Record<string, string>, today: string): { day: string; old: boolean } | null {
-  const days = cites.map((c) => callDates[c.sessionId]?.slice(0, 10)).filter((d): d is string => !!d).sort();
+export function stepSource(
+  cites: Array<{ sessionId: string }>,
+  callDates: Record<string, string>,
+  today: string,
+  /** The calendar day of a call's start, in the same zone as `today` (review 2026-12-15: the brief read both in UTC, so a Manila morning call was "the Dec 2 call" on Dec 3). UTC by default. */
+  dayOf: (iso: string) => string = (iso) => iso.slice(0, 10),
+): { day: string; old: boolean } | null {
+  const days = cites.map((c) => callDates[c.sessionId]).filter((d): d is string => !!d).map(dayOf).sort();
   const day = days.at(-1);
   if (!day) return null;
   const ageDays = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000;

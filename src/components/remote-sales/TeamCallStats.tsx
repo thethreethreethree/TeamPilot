@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BarChart3, Loader2 } from "lucide-react";
 import { gapTo, teamStatsCsv, type Averages, type RepStats, type StatKey, type WeekStats } from "@/lib/coach/remote/teamStats";
+import { localDayOf } from "@/lib/datetime/dayOf";
 
 /**
  * Remote Sales → Coaching → Team call stats (2026-11-25; ledger F10.9). For managers: the interaction stats every call
@@ -29,7 +30,7 @@ const readBench = (): Bench => {
 };
 const benchParam = (b: Bench) => (b.kind === "top" ? "&bench=top" : b.kind === "picked" && b.ids.length ? `&bench=${b.ids.join(",")}` : "");
 /** YYYY-MM-DD of `days` ago, the Search "from" filter for the same period. */
-const sinceDay = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+const sinceDay = (days: number) => localDayOf(new Date(Date.now() - days * 86_400_000));
 const pct = (x: number | null) => (x == null ? "—" : `${Math.round(x * 100)}%`);
 // Whole seconds first, then split — rounding the leftover seconds alone could show "1:60" (review 2026-11-25).
 const mmss = (ms: number | null) => {

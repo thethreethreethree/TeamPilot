@@ -43,6 +43,10 @@ describe("R20b: which call a next step comes from", () => {
   it("refused: over two weeks is marked old; unknown calls claim nothing", () => {
     expect(stepSource([{ sessionId: "s2" }], dates, "2026-12-06")).toEqual({ day: "2026-11-21", old: true }); // 15 days
     expect(stepSource([{ sessionId: "zz" }], dates, "2026-12-06")).toBeNull();
+    // The day of a call in the reader's zone: 23:00 UTC on Dec 2 is the morning of Dec 3 in Manila.
+    const manila = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date(iso));
+    expect(stepSource([{ sessionId: "m" }], { m: "2026-12-02T23:00:00Z" }, "2026-12-03", manila)).toEqual({ day: "2026-12-03", old: false });
+    expect(stepSource([{ sessionId: "m" }], { m: "2026-12-02T23:00:00Z" }, "2026-12-03")).toEqual({ day: "2026-12-02", old: false }); // the UTC reading
     expect(stepSource([], dates, "2026-12-06")).toBeNull();
   });
 });

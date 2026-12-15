@@ -61,3 +61,8 @@ export function periodStartInZone(period: "week" | "month", now: Date, tz: strin
   const back = (new Date(t).getUTCDay() + 6) % 7;
   return dayStartInZone(new Date(t - back * 86_400_000).toISOString().slice(0, 10), tz);
 }
+
+/** The calendar day (YYYY-MM-DD) of `d` where this browser is. `toISOString().slice(0, 10)` is the UTC day: before 08:00 in Manila it is still yesterday. */
+export function localDayOf(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}

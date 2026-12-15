@@ -7,6 +7,7 @@ import { AdoptionBoard } from "./AdoptionBoard";
 import { similarTrackers } from "@/lib/coach/remote/trackerSimilarity";
 import { errorText } from "@/lib/http/errorText";
 import { countOf } from "@/lib/format/countOf";
+import { localDayOf } from "@/lib/datetime/dayOf";
 
 /**
  * Keyword trackers — the manager screen (RSS Phase 3 step 3, Gong F11.1). In Settings → Coaching.
@@ -44,7 +45,7 @@ const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(unde
 function datesLabel(t: Tracker, companyToday?: string): string {
   if (!t.starts_on && !t.ends_on) return "";
   // The company's today (2026-12-06): tracker dates are its calendar days, so "ended" matches when counting stops.
-  const today = companyToday ?? new Date().toISOString().slice(0, 10);
+  const today = companyToday ?? localDayOf();
   if (t.ends_on && t.ends_on < today) return ` · ended ${fmtDay(t.ends_on)}`;
   if (t.starts_on && t.starts_on > today) return ` · scheduled from ${fmtDay(t.starts_on)}${t.ends_on ? ` until ${fmtDay(t.ends_on)}` : ""}`;
   if (t.starts_on && t.ends_on) return ` · ${fmtDay(t.starts_on)} – ${fmtDay(t.ends_on)}`;
