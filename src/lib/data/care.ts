@@ -1744,13 +1744,21 @@ export async function listDueDurabilityChecks(
   companyId: string
 ): Promise<SupportDurabilityCheck[]> {
   const sb = await createServerClient();
-  const { data, error } = await sb
-    .from("support_durability_checks")
-    .select("*")
-    .eq("company_id", companyId)
-    .is("checked_at", null)
-    .lte("scheduled_for", new Date().toISOString())
-    .order("scheduled_for", { ascending: true });
+  // Paged (2026-12-16): one read stopped at 1000, so a backlog past it dropped the newest due checks off the queue.
+  const now = new Date().toISOString();
+  const { data, error } = await fetchAllPagedResult<Record<string, unknown>>(
+    (from, to) =>
+      sb
+        .from("support_durability_checks")
+        .select("*")
+        .eq("company_id", companyId)
+        .is("checked_at", null)
+        .lte("scheduled_for", now)
+        .order("scheduled_for", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "due durability checks" },
+  );
   // Error-as-no-data guard: an error would silently show the consequence-loop review queue as empty ("nothing due"). Fail closed; reserve [] for genuinely nothing due.
   if (error) throw new Error(`Failed to load the due durability checks: ${error.message}`);
   return (data ?? []).map(mapDurability);
