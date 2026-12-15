@@ -83,6 +83,8 @@ export default function SalesCoachHome() {
   // non-door-to-door cards and swap the stat pills for the 3 all-time door KPIs (founder 2026-08-18).
   const [macroOn, setMacroOn] = useState<boolean | null>(null);
   const [macroSaving, setMacroSaving] = useState(false);
+  // A failed switch flips back; say why, or the rep sees a switch that will not move (audit 2026-12-15).
+  const [macroError, setMacroError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/coach/sales-session/macro-mode")
@@ -95,6 +97,7 @@ export default function SalesCoachHome() {
     if (macroOn === null || macroSaving) return;
     const next = !macroOn;
     setMacroSaving(true);
+    setMacroError(null);
     setMacroOn(next); // optimistic
     // Broadcast so SalesCoachShell's sidebar hides/shows the two focus-out entries in sync with the toggle.
     window.dispatchEvent(new CustomEvent("elostate:macro-mode", { detail: next }));
@@ -107,10 +110,12 @@ export default function SalesCoachHome() {
       if (!res.ok) {
         setMacroOn(!next);
         window.dispatchEvent(new CustomEvent("elostate:macro-mode", { detail: !next }));
+        setMacroError(`Couldn't turn Macro Mode ${next ? "on" : "off"}. Try again.`);
       }
     } catch {
       setMacroOn(!next);
       window.dispatchEvent(new CustomEvent("elostate:macro-mode", { detail: !next }));
+      setMacroError("Couldn't reach the server, so Macro Mode didn't change. Check your connection and try again.");
     } finally {
       setMacroSaving(false);
     }
@@ -265,6 +270,7 @@ export default function SalesCoachHome() {
               <ArrowLeft className="w-3 h-3" aria-hidden />
               {macroSaving ? "Leaving…" : "Exit Macro Mode"}
             </button>
+            {macroError && <span role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">{macroError}</span>}
             </span>
           </div>
           <MobileHomePager
@@ -286,7 +292,7 @@ export default function SalesCoachHome() {
                     <MobileCard href="/dashboard/sales-coach/doors" icon={DoorOpen} title="Door Log" sub="Log every door, fast" />
                   </div>
                 </div>
-                <MacroModeToggle enabled={macroOn} saving={macroSaving} onToggle={toggleMacro} />
+                <MacroModeToggle enabled={macroOn} saving={macroSaving} onToggle={toggleMacro} error={macroError} />
                 <Link
                   href="/extension/download-sales"
                   className="mt-3 hidden sm:flex items-center justify-between gap-2 rounded-xl border border-ember-400/30 bg-ember-400/[0.06] px-4 py-3 hover:bg-ember-400/[0.1] transition-colors"
@@ -379,7 +385,7 @@ export default function SalesCoachHome() {
         )}
 
         {/* Macro Mode — per-rep door-to-door toggle (reveals Door Log + Report Card). */}
-        <MacroModeToggle enabled={macroOn} saving={macroSaving} onToggle={toggleMacro} />
+        <MacroModeToggle enabled={macroOn} saving={macroSaving} onToggle={toggleMacro} error={macroError} />
 
         {/* Stat bubbles — Pitches + Roleplays (the non-macro home; Roleplays is honestly 0 until Roleplay
             Practice ships — the no-instant-results honesty rule). Held while macroOn===null so nothing flashes

@@ -20,11 +20,14 @@ export function MacroModeToggle({
   saving = false,
   onToggle,
   showLinks = false,
+  error = null,
 }: {
   enabled: boolean | null;
   saving?: boolean;
   onToggle: () => void;
   showLinks?: boolean;
+  /** A failed switch, said where the rep tapped (the switch only flipped back before — audit 2026-12-15). */
+  error?: string | null;
 }) {
   return (
     <div className="rounded-xl border border-default bg-surface p-3.5 mt-3">
@@ -69,6 +72,8 @@ export function MacroModeToggle({
           />
         </button>
       </div>
+
+      {error && <p role="alert" className="mt-2 text-xs text-amber-700 dark:text-amber-300">{error}</p>}
 
       {/* Desktop nav to the door-to-door surfaces (mobile shows them as home cards instead). Pitch Performance
           was the third link until 2026-10-01 (founder: matches the app, which dropped it as a tab); the Door
