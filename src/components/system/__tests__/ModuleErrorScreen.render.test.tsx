@@ -31,7 +31,7 @@ describe("ModuleErrorScreen", () => {
     expect(reset).toHaveBeenCalledTimes(1);
   });
   it("each product module has its own error boundary with a way back to its home", () => {
-    for (const m of ["care", "sales-coach", "remote-sales", "finance", "schedule"]) {
+    for (const m of ["care", "sales-coach", "remote-sales", "finance", "schedule", "chats"]) {
       expect(existsSync(join(process.cwd(), "src/app/dashboard", m, "error.tsx")), m).toBe(true);
     }
   });
