@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
   inserts: [] as Array<Record<string, unknown>>,
   insertError: null as { message: string } | null,
   attempts: [] as Array<Record<string, unknown>>,
+  readError: null as { message: string } | null,
+  read: [] as Array<[string, ...unknown[]]>,
   signIn: vi.fn(),
 }));
 
@@ -21,7 +23,12 @@ vi.mock("@/lib/supabase/admin", () => ({
       const q: Record<string, unknown> = {
         select: () => q,
         eq: () => q,
-        gte: async () => ({ data: state.attempts, error: null }),
+        gte: (...a: unknown[]) => (state.read.push(["gte", ...a]), q),
+        order: (...a: unknown[]) => (state.read.push(["order", ...a]), q),
+        limit: async (...a: unknown[]) => {
+          state.read.push(["limit", ...a]);
+          return state.readError ? { data: null, error: state.readError } : { data: state.attempts, error: null };
+        },
         insert: async (row: Record<string, unknown>) => {
           if (!state.insertError) state.inserts.push(row);
           return { error: state.insertError };
@@ -47,6 +54,8 @@ beforeEach(() => {
   state.inserts = [];
   state.insertError = null;
   state.attempts = [];
+  state.readError = null;
+  state.read = [];
   state.signIn.mockReset();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -113,5 +122,26 @@ describe("POST /api/auth/sign-in", () => {
   it("a malformed body is a 400 before any sign-in", async () => {
     expect((await POST(req({ email: "", password: "" }))).status).toBe(400);
     expect(state.signIn).not.toHaveBeenCalled();
+  });
+
+  it("reads one policy window of attempts, newest first, capped (audit 2026-12-15)", async () => {
+    state.signIn.mockResolvedValue({ error: null });
+    const before = Date.now();
+    await POST(req({ email: "rep@example.com", password: "pw" }));
+    const gte = state.read.find((c) => c[0] === "gte")!;
+    const since = Date.parse(String(gte[2]));
+    expect(before - since).toBeGreaterThanOrEqual(60 * 60_000 - 1000);
+    expect(before - since).toBeLessThanOrEqual(60 * 60_000 + 1000);
+    expect(state.read.find((c) => c[0] === "order")).toEqual(["order", "created_at", { ascending: false }]);
+    expect(state.read.find((c) => c[0] === "limit")).toEqual(["limit", 500]);
+  });
+
+  it("a failed attempts read is logged and sign-in still proceeds (fails open, never silently)", async () => {
+    state.readError = { message: "connection reset" };
+    state.signIn.mockResolvedValue({ error: null });
+    const res = await POST(req({ email: "rep@example.com", password: "pw" }));
+    expect(res.status).toBe(200);
+    const logged = vi.mocked(console.error).mock.calls.map((c) => c.map(String).join(" ")).join("\n");
+    expect(logged).toMatch(/lockout check skipped.*attempts read failed: connection reset/);
   });
 });

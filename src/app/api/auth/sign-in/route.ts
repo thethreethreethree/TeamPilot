@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
-import { evaluate, type Attempt } from "@/lib/coach/remote/lockout";
+import { ATTEMPTS_READ_CAP, attemptsLookbackMs, evaluate, type Attempt } from "@/lib/coach/remote/lockout";
 import { NotDecidedError } from "@/lib/coach/remote/decisions";
 
 /**
@@ -34,8 +34,6 @@ const Body = z.object({
   email: z.string().trim().min(3).max(320),
   password: z.string().min(1).max(1000),
 });
-
-const LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
 function clientIp(req: NextRequest): string | null {
   // Same order as rateLimit.ts: x-real-ip is set by the platform; x-forwarded-for's leftmost is client-supplied.
@@ -67,12 +65,18 @@ export async function POST(req: NextRequest) {
 
   // Lockout BEFORE the password is checked. D4 undecided → NotDecidedError → continue, as the plan specifies.
   try {
-    const since = new Date(Date.now() - LOOKBACK_MS).toISOString();
-    const { data } = await createAdminClient()
+    // One policy window, newest first, capped (audit 2026-12-15): the old read took 24 hours unordered, so an email
+    // under heavy attack could pass the response row cap and come back without its newest failures.
+    const since = new Date(Date.now() - attemptsLookbackMs()).toISOString();
+    const { data, error: readError } = await createAdminClient()
       .from("login_attempts")
       .select("email, succeeded, created_at")
       .eq("email", email)
-      .gte("created_at", since);
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(ATTEMPTS_READ_CAP);
+    // Still fails open (a fault here must never lock everyone out), but said in the log instead of read as "no attempts".
+    if (readError) throw new Error(`attempts read failed: ${readError.message}`);
     const attempts: Attempt[] = ((data ?? []) as Array<{ email: string; succeeded: boolean; created_at: string }>).map((a) => ({
       email: a.email,
       succeeded: a.succeeded,
