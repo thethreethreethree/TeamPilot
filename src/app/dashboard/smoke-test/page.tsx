@@ -284,7 +284,7 @@ function SmokeTestList({
             <>
               <Trophy className="w-3.5 h-3.5 text-emerald-300" aria-hidden />
               <span className="text-emerald-300">
-                All {totalCount} items completed. Nice work.
+                {totalCount === 1 ? "The 1 item is" : `All ${totalCount} items`} completed. Nice work.
               </span>
             </>
           ) : (

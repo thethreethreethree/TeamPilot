@@ -434,7 +434,7 @@ function TopicCard({ topic }: { topic: ChatTopic }) {
         <div className="flex items-center gap-3">
           <span>{topic.participantCount} participants</span>
           <span>·</span>
-          <span>{topic.messageCount} messages</span>
+          <span>{topic.messageCount} message{topic.messageCount === 1 ? "" : "s"}</span>
         </div>
         <span>{formatRelative(topic.lastMessageAt ?? topic.createdAt)}</span>
       </div>

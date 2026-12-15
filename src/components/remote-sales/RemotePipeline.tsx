@@ -1304,7 +1304,7 @@ function DealWarnings({ risk, positive, velocity, dealId, competitors, addTodo }
   // C-DEAL-58: a note, never a warning — the deal against similar won deals (dealVelocity's rule).
   const pace = velocity ? (
     <p aria-label="Deal pace" className={`text-xs ${velocity.slow ? "text-amber-700 dark:text-amber-300" : "text-secondary"}`}>
-      {velocity.slow ? "Slower than usual: " : "On pace: "}open {velocity.openDays} day{velocity.openDays === 1 ? "" : "s"}; {velocity.similar} similar won deals took {velocity.median} days (half of them) and {velocity.p75} days (3 in 4).
+      {velocity.slow ? "Slower than usual: " : "On pace: "}open {velocity.openDays} day{velocity.openDays === 1 ? "" : "s"}; {velocity.similar} similar won deals took {velocity.median} day{velocity.median === 1 ? "" : "s"} (half of them) and {velocity.p75} day{velocity.p75 === 1 ? "" : "s"} (3 in 4).
     </p>
   ) : null;
   if (risk.reasons.length === 0) return <div className="space-y-1.5">{good}{pace}<p className="text-xs text-secondary">No warnings on this deal.</p></div>;

@@ -283,7 +283,7 @@ export default function LibraryPage() {
             <button
               type="button"
               onClick={() => downloadFolderUsage(wire.items)}
-              title={`How many teammates played each of the ${wire.items.length} items shown — counts only, never who; no customer names`}
+              title={`How many teammates played ${wire.items.length === 1 ? "the 1 item" : `each of the ${wire.items.length} items`} shown — counts only, never who; no customer names`}
               className="ml-auto inline-flex items-center gap-1 text-xs text-brand hover:underline"
             >
               <Download className="h-3.5 w-3.5" aria-hidden /> Download usage

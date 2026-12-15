@@ -79,6 +79,12 @@ describe("deal panel tabs", () => {
     render(<RemotePipeline />);
     fireEvent.click(await screen.findByRole("tab", { name: /Warnings/ }));
     expect(screen.queryByLabelText("Deal pace")).toBeNull();
+    cleanup();
+    // Deals that closed the day after they opened read "1 day", not "1 days" (audit 2026-12-15).
+    stub([old, won("w1", 1), won("w2", 1), won("w3", 1), won("w4", 1), won("w5", 2)]);
+    render(<RemotePipeline />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Warnings/ }));
+    expect(screen.getByLabelText("Deal pace").textContent).toBe("Slower than usual: open 57 days; 5 similar won deals took 1 day (half of them) and 1 day (3 in 4).");
   });
   it("C-AI-14: a quiet deal's Warnings offers a re-engagement draft from its calls; a deal with only record warnings doesn't", async () => {
     const quiet = { ...PROSPECT, amount: 500, nextCallDate: "2026-12-01", lastCallAt: "2026-10-01T10:00:00Z", createdAt: "2026-09-01T00:00:00Z", nextTodo: { due: "2026-12-02" } };
