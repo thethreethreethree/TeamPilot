@@ -87,12 +87,7 @@ export default function FilesLibraryPage() {
     if (taskFilter) params.set("task", taskFilter);
     if (laneFilter) params.set("lane", laneFilter);
     try {
-      const [filesRes, depsRes, tasksRes, teamRes] = await Promise.all([
-        fetch(`/api/files?${params.toString()}`),
-        fetch("/api/departments"),
-        fetch("/api/tasks"),
-        fetch("/api/team"),
-      ]);
+      const filesRes = await fetch(`/api/files?${params.toString()}`);
       // A newer search started while this one ran: its answer wins, this one is dropped.
       if (!isLatest()) return;
       if (filesRes.ok) {
@@ -103,10 +98,32 @@ export default function FilesLibraryPage() {
         setCasual(data.casual ?? { today: 0, cap: 3, remaining: 3 });
       } else {
         // The primary library fetch failed — flag it so the render shows an
-        // error, not the "No assets yet" empty state. (The deps/tasks/team
-        // fetches below are filter data; their failure just empties a dropdown.)
+        // error, not the "No assets yet" empty state. (The department/task/team
+        // lists load once in loadLists; their failure just empties a dropdown.)
         setLoadError(true);
       }
+    } catch {
+      // A network throw (or a non-JSON body) on the primary fetch — same
+      // treatment: surface an error rather than a fake-empty library.
+      if (isLatest()) setLoadError(true);
+    } finally {
+      if (isLatest()) setLoading(false);
+    }
+  }, [search, departmentFilter, taskFilter, laneFilter, beginLoad]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  // The department, task and team lists don't depend on the search or the filters, so they load once with the page
+  // instead of three extra requests on every keystroke in the search box (audit 2026-12-15).
+  const loadLists = useCallback(async () => {
+    try {
+      const [depsRes, tasksRes, teamRes] = await Promise.all([
+        fetch("/api/departments"),
+        fetch("/api/tasks"),
+        fetch("/api/team"),
+      ]);
       if (depsRes.ok) {
         const data = await depsRes.json();
         setDepartments(
@@ -137,17 +154,13 @@ export default function FilesLibraryPage() {
         );
       }
     } catch {
-      // A network throw (or a non-JSON body) on the primary fetch — same
-      // treatment: surface an error rather than a fake-empty library.
-      if (isLatest()) setLoadError(true);
-    } finally {
-      if (isLatest()) setLoading(false);
+      // Filter data only: a failed list leaves its dropdown empty, the library still shows.
     }
-  }, [search, departmentFilter, taskFilter, laneFilter, beginLoad]);
+  }, []);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void loadLists();
+  }, [loadLists]);
 
   // Upload the held file WITH the classification collected by the
   // pre-upload modal. Providing department + task + description means
@@ -233,6 +246,7 @@ export default function FilesLibraryPage() {
         (classified ? "Classified — one team asset. " : "Uploaded as casual. ") +
           "The folder is preserved inside the .zip."
       );
+      void loadLists();
       await refresh();
       return;
     }
@@ -278,6 +292,7 @@ export default function FilesLibraryPage() {
           ? ` ${skipped.length} skipped (unsupported type or error).`
           : "")
     );
+    void loadLists();
     await refresh();
   };
 
@@ -456,7 +471,10 @@ export default function FilesLibraryPage() {
                   Couldn&apos;t load your files.
                 </p>
                 <button
-                  onClick={() => void refresh()}
+                  onClick={() => {
+                    void refresh();
+                    void loadLists();
+                  }}
                   className="text-xs text-muted underline hover:text-primary"
                 >
                   Retry
@@ -511,6 +529,8 @@ export default function FilesLibraryPage() {
             onSaved={() => {
               setClassifyingId(null);
               void refresh();
+              // The modal can add a department; reload the lists so the filter offers it.
+              void loadLists();
             }}
             casualRemaining={casual.remaining}
           />
