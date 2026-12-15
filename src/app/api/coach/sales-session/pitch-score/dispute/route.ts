@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { notifyScoreDisputed } from "@/lib/coach/gamification/notify";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { callerCompanyId } from "@/lib/api/callerCompanyId";
 import { readBody } from "@/lib/api/validate";
@@ -29,10 +30,9 @@ import { rateLimit } from "@/lib/api/rateLimit";
  * would let a rep edit their own leaderboard position by complaining, and would destroy the one
  * thing that makes the number worth anything. A manager override is a separate, gated action.
  *
- * THE GATE IS THE READ. `pitch_scores` RLS scopes a select to the rep who gave the pitch or a manager
- * in the same company. Reading the pitch through the CALLER's client and 404-ing on null is
- * therefore the whole access check — a same-company peer rep cannot dispute someone else's score,
- * and no ownership rule is copied into this file to drift from the policy.
+ * THE GATE. Reading the pitch through the CALLER's client (404 on null) proves they can see it; since 0401 a company can
+ * show scores to everyone, so seeing is not disputing. The database's "rep_and_managers" verdict then decides — the
+ * rep, or a manager over them — so no ownership rule is copied into this file to drift from the policy.
  */
 const BodySchema = z.object({
   pitchId: z.string().uuid(),
@@ -78,6 +78,24 @@ export async function POST(req: NextRequest) {
   }
   if (!pitch) {
     return NextResponse.json({ error: "Pitch not found or not accessible." }, { status: 404 });
+  }
+
+  // Reading the pitch is no longer the whole gate (review 2026-12-15): a company may show scores to everyone (0401), and
+  // then a peer could read a teammate's pitch and file a dispute in their name to the rep's managers. Who may dispute is
+  // the database's own "rep_and_managers" verdict — the rep, or a manager over them — asked with the service role,
+  // which the function accepts for a named viewer (rss_score_visible_at, 0402); no ownership rule copied here (§2.2).
+  const { data: mayDispute, error: vErr } = await createAdminClient().rpc("rss_score_visible_at", {
+    p_viewer: auth.user.id,
+    p_rep: pitch.rep_id,
+    p_company: companyId,
+    p_level: "rep_and_managers",
+  });
+  if (vErr) {
+    console.error(`[pitch-dispute] dispute check failed pitch=${body.pitchId}: ${vErr.message}`);
+    return NextResponse.json({ error: "Could not open that pitch." }, { status: 500 });
+  }
+  if (mayDispute !== true) {
+    return NextResponse.json({ error: "Only the rep on this pitch, or their manager, can dispute its score." }, { status: 403 });
   }
 
   const { error } = await supabase.from("events").insert({

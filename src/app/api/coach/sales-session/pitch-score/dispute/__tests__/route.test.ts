@@ -17,6 +17,9 @@ vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: vi.fn(() => null) }
 vi.mock("@/lib/api/callerCompanyId", () => ({ callerCompanyId: vi.fn(async () => "co1") }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: vi.fn(() => null) }));
 vi.mock("@/lib/coach/gamification/notify", () => ({ notifyScoreDisputed: vi.fn(async () => 1) }));
+// The "rep_and_managers" verdict (review 2026-12-15). Default: allowed, as for the rep on their own pitch.
+const verdict = vi.hoisted(() => ({ rpc: vi.fn(async () => ({ data: true as boolean | null, error: null as null | { message: string } })) }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: verdict.rpc }) }));
 
 import { createClient } from "@/lib/supabase/server";
 import { callerCompanyId } from "@/lib/api/callerCompanyId";
@@ -211,5 +214,25 @@ describe("validation", () => {
     const res = await POST(req(GOOD));
     expect(res.status).toBe(200);
     expect(notifyScoreDisputed).toHaveBeenCalledWith(expect.objectContaining({ repId: "rep1", pitchId: PITCH_ID, sessionId: "sess1", channel: "phone", actorId: "rep1" }));
+  });
+});
+
+describe("review 2026-12-15: seeing a score is not disputing it", () => {
+  const req = () => ({ json: async () => ({ pitchId: PITCH_ID, note: "That opener was there." }) }) as never;
+  it("a peer who can see the pitch (scores shown to everyone) is refused, and nothing is filed", async () => {
+    setup({ user: "peer1" });
+    verdict.rpc.mockResolvedValueOnce({ data: false, error: null });
+    const res = await POST(req());
+    expect(res.status).toBe(403);
+    expect(inserted).toBeNull();
+    expect(verdict.rpc).toHaveBeenLastCalledWith("rss_score_visible_at", { p_viewer: "peer1", p_rep: "rep1", p_company: "co1", p_level: "rep_and_managers" });
+  });
+  it("a failed check is an error, never a filed dispute", async () => {
+    setup({ user: "rep1" });
+    verdict.rpc.mockResolvedValueOnce({ data: null, error: { message: "boom" } });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await POST(req());
+    expect(res.status).toBe(500);
+    expect(inserted).toBeNull();
   });
 });
