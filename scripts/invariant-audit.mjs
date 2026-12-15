@@ -3436,6 +3436,56 @@ console.log(`  Documented exceptions: ${CSV_EXPORT_ALLOWLIST.size + SERVICE_ROLE
 console.log(`  Append-only rule tables: ${RULE_TABLES.size} (replayed from the migrations)`);
 console.log(`  Violations:           ${findings.length}`);
 
+// INVARIANT 27 (2026-12-16) — no new single-request id list. One `.in(col, list)` past ~390 uuids is a URL the gateway
+// refuses (measured 2026-12-10), and the callers read the failure as empty, unknown names or a 500. On 2026-12-16 a
+// sweep of 131 such filters found 12 that grow with a company (chat authors, leaderboard names, revenue alerts) and 114
+// bounded by a limit, a max or a constant. This is a RATCHET that freezes the state of 2026-12-16: the per-file count
+// of `.in()` filters fed a computed list (not a literal, not a chunk) may not rise above scripts/in-list-baseline.json.
+// The baseline is wider than the sweep (287 filters over every column, against 131 on id-like columns); entries
+// outside the sweep are frozen, not cleared, and are reviewed as they are touched. A new one
+// goes through fetchAllPagedIn / fetchAllPagedInResult / readIn / countIn (src/lib/supabase/paginate.ts), whose chunk
+// argument this rule does not count; a bounded one is added to the baseline WITH its bound in the commit message.
+// A file whose count FELL must lower its baseline, so the ratchet only tightens.
+// Regenerate after review: node scripts/invariant-audit.mjs --write-in-baseline
+{
+  const IN_LIST_RE = /\.in\(\s*"[\w]+"\s*,\s*(?!chunk\b|k\b|c\b|part\b|ch\b|batch\b|\[\s*"|"|\[\s*\.\.\.(?:contextsOf|NON_|REMOTE_|ADMIN_|SALES_|[A-Z_]{3,}\b))([A-Za-z_$\[][^)]{0,200})/g;
+  const counts = {};
+  for (const f of FILES) {
+    const n = [...f.sql.matchAll(IN_LIST_RE)].length;
+    if (n > 0) counts[f.path] = n;
+  }
+  const BASELINE_PATH = "scripts/in-list-baseline.json";
+  if (process.argv.includes("--write-in-baseline")) {
+    const sorted = Object.fromEntries(Object.entries(counts).sort(([a], [b]) => (a < b ? -1 : 1)));
+    (await import("node:fs")).writeFileSync(BASELINE_PATH, JSON.stringify(sorted, null, 2) + "\n");
+    console.log(`wrote ${BASELINE_PATH}: ${Object.keys(sorted).length} files, ${Object.values(sorted).reduce((a, b) => a + b, 0)} filters`);
+  }
+  const baseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
+  for (const [path, n] of Object.entries(counts)) {
+    const allowed = baseline[path] ?? 0;
+    if (n > allowed) {
+      findings.push({
+        rule: "A new single-request id list (.in fed a computed list)",
+        file: path,
+        why:
+          `${n} computed .in() lists here, ${allowed} in the baseline. Past ~390 ids the gateway refuses the URL and the caller\n` +
+          "      reads it as empty. Chunk it (fetchAllPagedIn / fetchAllPagedInResult / readIn / countIn), or, if its length is\n" +
+          "      bounded, regenerate scripts/in-list-baseline.json and name the bound in the commit.",
+      });
+    }
+  }
+  for (const [path, allowed] of Object.entries(baseline)) {
+    const n = counts[path] ?? 0;
+    if (n < allowed) {
+      findings.push({
+        rule: "Stale in-list baseline entry",
+        file: path,
+        why: `${n} computed .in() lists now, baseline ${allowed}: lower it (node scripts/invariant-audit.mjs --write-in-baseline).`,
+      });
+    }
+  }
+}
+
 if (findings.length === 0) {
   console.log(
     "\n✓ CSV exports formula-safe · finance routes RLS-scoped · finance schema reachable ·" +
