@@ -6,6 +6,7 @@ import {
   ProblemLinkSchema,
   ProblemPatchSchema,
 } from "@/lib/api/validate";
+import { validationMessage } from "@/lib/api/validationMessage";
 
 // Each failure carries its own status (2026-10-01): not signed in is a 401, a missing database a 503, an
 // unfinished onboarding a 400. All three used to answer 400, so "not signed in" read as a bad request.
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest) {
   const parsed = ProblemCreateSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "Invalid problem fields." },
+      { error: validationMessage(parsed.error.issues) },
       { status: 400 }
     );
   }
@@ -106,7 +107,7 @@ export async function PATCH(req: NextRequest) {
   const parsed = ProblemPatchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "Invalid problem fields." },
+      { error: validationMessage(parsed.error.issues) },
       { status: 400 }
     );
   }
@@ -169,7 +170,7 @@ export async function PUT(req: NextRequest) {
   const parsed = ProblemLinkSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "id and signalIds[] are required" },
+      { error: validationMessage(parsed.error.issues) },
       { status: 400 }
     );
   }

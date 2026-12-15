@@ -37,6 +37,12 @@ describe("validationMessage", () => {
     expect(first(s, { a: "2026-02-01", b: "2026-01-01" })).toBe("The end date can't be before the start date.");
   });
 
+  it("keeps a message a route set on a built-in check, and words a custom check that has none", () => {
+    expect(first(z.object({ name: z.string().min(1, "The company name can't be blank.") }), { name: "" })).toBe("The company name can't be blank.");
+    expect(first(z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date like 2026-11-01.") }), { from: "x" })).toBe("Use a date like 2026-11-01.");
+    expect(first(z.object({ code: z.string().refine(() => false) }), { code: "x" })).toBe("Code isn't valid.");
+  });
+
   it("never answers the bare old phrase", () => {
     expect(validationMessage([])).not.toMatch(/Validation failed/);
   });

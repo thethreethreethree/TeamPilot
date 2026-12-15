@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { allowedTaskTransitions } from "@/lib/tasks/statusLabels";
 import { TaskCreateSchema } from "@/lib/api/validate";
+import { validationMessage } from "@/lib/api/validationMessage";
 
 /**
  * Production task API. Live-mode only — the chain depends on real events being
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest) {
   const parsed = TaskCreateSchema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "Invalid task fields." },
+      { error: validationMessage(parsed.error.issues) },
       { status: 400 }
     );
   }

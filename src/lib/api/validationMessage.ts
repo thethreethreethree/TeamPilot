@@ -35,12 +35,20 @@ export function fieldLabel(path: ReadonlyArray<PropertyKey> | undefined): string
 
 const n = (v: number | bigint | undefined) => (v === undefined ? "" : String(v));
 
+/** zod's own wording (v4: "Too small: …", "Invalid input: …", "Invalid option: …", "Unrecognized key: …"; v3: "String must …",
+ *  "Required"). Any other message was written by a route for a person, on any check, and is kept as written. */
+const ZOD_DEFAULT = /^(Too small|Too big|Invalid|Unrecognized key|Number must|String must|Array must|Expected|Required$)/;
+export function isAuthored(message: string | undefined): message is string {
+  return typeof message === "string" && message.trim() !== "" && !ZOD_DEFAULT.test(message.trim());
+}
+
 export function describeIssue(issue: IssueLike): string {
+  if (isAuthored(issue.message)) return issue.message.trim();
   const field = fieldLabel(issue.path);
   const missing = typeof issue.message === "string" && /received undefined/.test(issue.message);
   switch (issue.code) {
     case "custom":
-      return issue.message?.trim() || `${field} isn't valid.`;
+      return `${field} isn't valid.`;
     case "too_small":
       if (issue.origin === "string") return Number(issue.minimum ?? 0) <= 1 ? `${field} is required.` : `${field} needs at least ${n(issue.minimum)} characters.`;
       if (issue.origin === "array" || issue.origin === "set") return `${field} needs at least ${n(issue.minimum)}.`;
