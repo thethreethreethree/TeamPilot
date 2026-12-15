@@ -15,7 +15,7 @@ vi.mock("@/lib/coach/remote/feedback", async (orig) => ({
     { kind: "comment_sent_to_rep", managerId: "m1", repId: "rep1", at: hour(24 * 10), sessionId: "s2" },
   ]),
 }));
-const db = vi.hoisted(() => ({ eqs: [] as Array<[string, string, unknown]>, fail: new Set<string>() }));
+const db = vi.hoisted(() => ({ eqs: [] as Array<[string, string, unknown]>, ins: [] as Array<[string, string, unknown]>, fail: new Set<string>() }));
 const DATA: Record<string, Array<Record<string, unknown>>> = {
   feedback_requests: [
     { session_id: "s1", recipient_id: null, created_at: hour(5).toISOString() }, // answered 2h ago → counts
@@ -29,7 +29,11 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "gte", "order", "limit", "in"]) b[m] = () => b;
+      for (const m of ["select", "gte", "order", "limit", "range"]) b[m] = () => b;
+      b.in = (c: string, v: unknown[]) => {
+        db.ins.push([table, c, v.length]);
+        return b;
+      };
       b.eq = (c: string, v: unknown) => {
         db.eqs.push([table, c, v]);
         return b;
@@ -47,6 +51,7 @@ import { GET } from "../route";
 const req = () => new Request("http://x/api/coach/remote/my-coaching") as never;
 beforeEach(() => {
   db.eqs = [];
+  db.ins = [];
   db.fail = new Set();
 });
 
@@ -76,5 +81,14 @@ describe("GET my-coaching", () => {
     const j = await (await GET(req())).json();
     expect(j.notes).toBeNull();
     expect(j.answers).toEqual({ answered: 1, waiting: 1, newestSessionId: "s1" });
+  });
+  it("450 requested calls: the views read never puts more than 100 calls in one request (audit 2026-12-15)", async () => {
+    const saved = DATA.feedback_requests!;
+    DATA.feedback_requests = Array.from({ length: 450 }, (_, i) => ({ session_id: `s${i}`, recipient_id: "m1", created_at: hour(1).toISOString() }));
+    await GET(req());
+    const views = db.ins.filter(([t]) => t === "feedback_answer_views").map(([, , n]) => n as number);
+    expect(views.length).toBe(5);
+    expect(Math.max(...views)).toBeLessThanOrEqual(100);
+    DATA.feedback_requests = saved;
   });
 });

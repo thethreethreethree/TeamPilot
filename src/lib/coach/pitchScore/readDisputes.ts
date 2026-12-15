@@ -157,7 +157,9 @@ export async function readDisputes(args: {
   limit?: number;
 }): Promise<DisputeRow[] | null> {
   const admin = createAdminClient();
-  const limit = Math.min(args.limit ?? 200, 500);
+  // At most 250: the answers read sends one "pitch:<id>" subject per dispute in its URL, and ~290 of those pass the
+  // gateway's limit (paginate.ts IN_CHUNK; audit 2026-12-15). 500 would have made the queue fail to load.
+  const limit = Math.min(args.limit ?? 200, 250);
 
   // TWO BOUNDED QUERIES, not one big one. The first draft read every dispute AND answer event in
   // one call with a client-side limit of 2,000 rows — which PostgREST silently caps at its

@@ -8,6 +8,7 @@ import { listProspects, type ProspectRow } from "./prospects";
 import { readDealSentiment } from "./dealSentiment";
 import { dealRisk, DATA_GAPS, DEFAULT_RISK_LIMITS, lastContactAt, riskWords, type RiskLimits } from "./dealRisk";
 import { readRiskLimits } from "./revenue/riskLimits";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 
 /**
  * Ask Coach across a whole pipeline (2026-11-23; Gong's Assistant on Deal and Account Boards). Ask Coach over calls
@@ -112,23 +113,47 @@ export async function askPipeline(args: { db: SupabaseClient; companyId: string;
 
   // Each prospect's calls, then the latest brief per prospect. A failed read stops before the paid AI call.
   const ids = prospects.map((p) => p.id);
-  const { data: links, error: lErr } = await db.from("remote_prospect_calls").select("prospect_id, session_id, created_at").in("prospect_id", ids);
-  if (lErr) return { ok: false, status: 500, error: "Couldn't read the pipeline's calls — try again." };
-  const linkRows = (links ?? []) as Array<{ prospect_id: string; session_id: string }>;
+  // Paged and chunked (audit 2026-12-15): every call linked to the 60 deals went into one unpaged read and then one URL,
+  // so about 7 calls a deal passed the gateway's URL limit (~396 ids, paginate.ts) and Ask failed on every question,
+  // and past 1000 links or briefs the reads were cut short without a word.
+  type Link = { prospect_id: string; session_id: string };
+  type BriefRow = { session_id: string; transcript_version: number | null; key_points: unknown; next_steps: unknown; created_at: string };
+  let linkRows: Link[];
+  try {
+    linkRows = await fetchAllPagedIn<Link>(
+      ids,
+      (chunk, from, to) => db.from("remote_prospect_calls").select("prospect_id, session_id, id").in("prospect_id", chunk).order("id", { ascending: true }).range(from, to),
+      { label: "pipeline calls" },
+    );
+  } catch {
+    return { ok: false, status: 500, error: "Couldn't read the pipeline's calls — try again." };
+  }
   const sessionIds = [...new Set(linkRows.map((l) => l.session_id))];
   const briefs = new Map<string, Brief>();
   if (sessionIds.length) {
-    const { data: rows, error: bErr } = await db
-      .from("remote_call_briefs")
-      .select("session_id, transcript_version, key_points, next_steps, created_at")
-      .in("session_id", sessionIds)
-      .order("created_at", { ascending: false });
-    if (bErr) return { ok: false, status: 500, error: "Couldn't read the call briefs — try again." };
-    // Briefs on each call's current transcript only (review 2026-12-14): a pre-trim brief cites removed lines.
-    const current = await currentTranscriptVersions(db, sessionIds);
+    let rows: BriefRow[];
+    try {
+      rows = await fetchAllPagedIn<BriefRow>(
+        sessionIds,
+        (chunk, from, to) =>
+          db
+            .from("remote_call_briefs")
+            .select("session_id, transcript_version, key_points, next_steps, created_at, id")
+            .in("session_id", chunk)
+            .order("id", { ascending: true })
+            .range(from, to),
+        { label: "pipeline call briefs" },
+      );
+    } catch {
+      return { ok: false, status: 500, error: "Couldn't read the call briefs — try again." };
+    }
+    rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    // Briefs on each call's current transcript only (review 2026-12-14): a pre-trim brief cites removed lines. Asked
+    // only for the calls that have a brief, not every linked call.
+    const current = await currentTranscriptVersions(db, [...new Set(rows.map((r) => r.session_id))]);
     if (!current) return { ok: false, status: 500, error: "Couldn't read the call briefs — try again." };
     const latestBySession = new Map<string, { key_points: unknown; next_steps: unknown; created_at: string }>();
-    for (const r of onCurrentVersion((rows ?? []) as Array<{ session_id: string; transcript_version: number | null; key_points: unknown; next_steps: unknown; created_at: string }>, current)) {
+    for (const r of onCurrentVersion(rows, current)) {
       if (!latestBySession.has(r.session_id)) latestBySession.set(r.session_id, r);
     }
     for (const p of prospects) {

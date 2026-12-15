@@ -4,6 +4,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { isRequestOpen, loadCoachingEvents, requestAnsweredAt } from "@/lib/coach/remote/feedback";
+import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/coach/remote/my-coaching — the caller's own week for "Your coaching this week" on Remote Sales → Today
@@ -59,19 +60,30 @@ async function answers(admin: Admin, ctx: Ctx, weekAgo: number, now: number) {
     return null;
   }
   // When the rep last saw each call's answer (0321). Before the migration: never seen (today's behaviour).
-  const { data: views, error: vErr } = await admin
-    .from("feedback_answer_views")
-    .select("session_id, seen_at")
-    .eq("company_id", ctx.companyId)
-    .eq("rep_id", ctx.userId)
-    .in("session_id", [...new Set(rows.map((r) => String(r.session_id)))])
-    .limit(1000);
-  if (vErr && !MISSING.has(String(vErr.code))) {
-    console.error(`[my-coaching] view read failed: ${vErr.message}`);
-    return null;
+  // Chunked and paged (audit 2026-12-15): up to 500 calls went into one URL, past the gateway's ~396-id limit.
+  let views: Array<{ session_id: string; seen_at: string }> = [];
+  try {
+    views = await fetchAllPagedIn<{ session_id: string; seen_at: string }>(
+      [...new Set(rows.map((r) => String(r.session_id)))],
+      (chunk, from, to) =>
+        admin
+          .from("feedback_answer_views")
+          .select("session_id, seen_at, id")
+          .eq("company_id", ctx.companyId)
+          .eq("rep_id", ctx.userId)
+          .in("session_id", chunk)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "feedback answer views" },
+    );
+  } catch (e) {
+    if (!MISSING.has(String((e as { code?: string }).code))) {
+      console.error(`[my-coaching] view read failed: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    }
   }
   const lastSeen = new Map<string, number>();
-  for (const v of (views ?? []) as Array<{ session_id: string; seen_at: string }>) {
+  for (const v of views) {
     const t = Date.parse(v.seen_at);
     if (t > (lastSeen.get(String(v.session_id)) ?? 0)) lastSeen.set(String(v.session_id), t);
   }

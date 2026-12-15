@@ -10,18 +10,27 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * call's newest version, 0269/0295), one row per call through the caller's client; a call with no current lines (none
  * yet, or all trimmed) has no version, so no stored brief is shown for it. null = a read failed (callers say "couldn't read", never "none").
  */
+const LANES = 8;
+
 export async function currentTranscriptVersions(db: SupabaseClient, sessionIds: string[]): Promise<Map<string, number> | null> {
   const ids = [...new Set(sessionIds)];
-  const reads = await Promise.all(
-    ids.map(async (id) => {
-      const { data, error } = await db
-        .from("coaching_transcript_segments_current")
-        .select("version")
-        .eq("session_id", id)
-        .limit(1);
-      if (error) return { id, failed: true as const };
-      const v = Number(((data ?? []) as Array<{ version: number | null }>)[0]?.version ?? 0);
-      return { id, failed: false as const, version: Number.isFinite(v) ? v : 0 };
+  // At most LANES reads at a time (audit 2026-12-15): Ask Pipeline can pass a few hundred calls, and one request per call
+  // all at once crowds the connection pool for everyone else.
+  const reads: Array<{ id: string; failed: true } | { id: string; failed: false; version: number }> = [];
+  let next = 0;
+  const one = async (id: string) => {
+    const { data, error } = await db
+      .from("coaching_transcript_segments_current")
+      .select("version")
+      .eq("session_id", id)
+      .limit(1);
+    if (error) return { id, failed: true as const };
+    const v = Number(((data ?? []) as Array<{ version: number | null }>)[0]?.version ?? 0);
+    return { id, failed: false as const, version: Number.isFinite(v) ? v : 0 };
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(LANES, ids.length) }, async () => {
+      while (next < ids.length) reads.push(await one(ids[next++]!));
     }),
   );
   if (reads.some((r) => r.failed)) return null;

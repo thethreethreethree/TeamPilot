@@ -40,7 +40,7 @@ function db(tables: Record<string, { data?: unknown[]; error?: unknown }>) {
   return {
     from: (t: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "in", "order", "eq", "limit"]) b[m] = () => b;
+      for (const m of ["select", "in", "order", "eq", "limit", "range"]) b[m] = () => b;
       b.then = (res: (v: unknown) => unknown) => res({ data: tables[t]?.data ?? [], error: tables[t]?.error ?? null });
       return b;
     },
@@ -81,6 +81,47 @@ describe("resolvePipelineCitations", () => {
 });
 
 describe("askPipeline", () => {
+  it("60 deals with 500 calls: no request carries over 100 ids and version reads run 8 at a time (audit 2026-12-15)", async () => {
+    const deals = Array.from({ length: 60 }, (_, i) => p(`d${i}`, { lastCallAt: `2026-11-${String((i % 28) + 1).padStart(2, "0")}T00:00:00Z` }));
+    const links = Array.from({ length: 500 }, (_, i) => ({ prospect_id: `d${i % 60}`, session_id: `s${i}` }));
+    const briefRows = links.filter((_, i) => i % 5 === 0).map((l) => ({ session_id: l.session_id, transcript_version: 1, key_points: ["kp"], next_steps: [], created_at: "2026-11-20T00:00:00Z" }));
+    mock(listProspects).mockResolvedValue(deals);
+    mock(askCoachTurn).mockResolvedValue({ text: "ok", suppressed: false, provider: "x", model: "y" });
+    const lists: number[] = [];
+    const versionSessions: string[] = [];
+    let live = 0;
+    let peak = 0;
+    const big = {
+      from: (t: string) => {
+        const b: Record<string, unknown> = {};
+        let inList: string[] = [];
+        let eqSession = "";
+        b.select = () => b;
+        b.order = () => b;
+        b.in = (_c: string, v: string[]) => ((inList = v), lists.push(v.length), b);
+        b.eq = (_c: string, v: string) => ((eqSession = v), b);
+        b.range = async (from: number, to: number) => {
+          const all = t === "remote_prospect_calls" ? links.filter((l) => inList.includes(l.prospect_id)) : briefRows.filter((r) => inList.includes(r.session_id));
+          return { data: all.slice(from, to + 1), error: null };
+        };
+        b.limit = async () => {
+          versionSessions.push(eqSession);
+          peak = Math.max(peak, ++live);
+          await new Promise((r) => setTimeout(r, 1));
+          live--;
+          return { data: [{ version: 1 }], error: null };
+        };
+        return b;
+      },
+    } as never;
+    const r = await askPipeline({ db: big, companyId: "c", question: "q?" });
+    expect(r).toMatchObject({ ok: true });
+    expect(Math.max(...lists)).toBeLessThanOrEqual(100);
+    // Versions are read only for the 100 calls that have a brief, never for all 500.
+    expect(new Set(versionSessions).size).toBe(100);
+    expect(peak).toBeLessThanOrEqual(8);
+  });
+
   it("a failed pipeline read is an error, and the AI is never called", async () => {
     mock(listProspects).mockResolvedValue(null);
     const r = await askPipeline({ db: db({}), companyId: "c", question: "risk?" });
