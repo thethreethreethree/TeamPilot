@@ -199,7 +199,12 @@ function NewCompetition({ people, onDone }: { people: Array<{ id: string; name: 
   const [error, setError] = useState<string | null>(null);
 
   const repsOn = (k: "a" | "b") => Object.entries(sides).filter(([, v]) => v === k).map(([id]) => id);
+  // A cleared date field is "", and new Date("T00:00:00") throws on toISOString — after the button had already said
+  // "Starting…", so it stayed that way with nothing said (2026-12-15). Checked before anything is built or sent.
+  const reversed = !!start && !!end && end < start;
   const submit = async () => {
+    if (!start || !end) return setError("Set a first and a last day.");
+    if (reversed) return setError("The last day can't be before the first.");
     setBusy(true);
     setError(null);
     // Dates are local days: from the start of the first to the end of the last.
@@ -232,7 +237,7 @@ function NewCompetition({ people, onDone }: { people: Array<{ id: string; name: 
           <input type="date" className={`${input} w-full`} value={start} onChange={(e) => setStart(e.currentTarget.value)} />
         </label>
         <label className="space-y-1 text-[11px] text-secondary">To (last day)
-          <input type="date" className={`${input} w-full`} value={end} onChange={(e) => setEnd(e.currentTarget.value)} />
+          <input type="date" className={`${input} w-full`} value={end} min={start || undefined} aria-invalid={reversed || undefined} onChange={(e) => setEnd(e.currentTarget.value)} />
         </label>
         <label className="space-y-1 text-[11px] text-secondary sm:col-span-2">Prize (optional)
           <input className={`${input} w-full`} value={prize} maxLength={LIMITS.prize} onChange={(e) => setPrize(e.currentTarget.value)} placeholder="Team lunch" />
@@ -259,7 +264,10 @@ function NewCompetition({ people, onDone }: { people: Array<{ id: string; name: 
           ))}
         </ul>
       </fieldset>
-      {error && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">{error}</p>}
+      {/* Said as soon as the days are the wrong way round: the To picker's min also stops the form, with only the
+          browser's own bubble to say why. */}
+      {reversed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">The last day can&apos;t be before the first.</p>}
+      {error && !reversed && <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-400">{error}</p>}
       <div className="flex gap-2">
         <button type="submit" disabled={busy} className="rounded-full bg-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{busy ? "Starting…" : "Start competition"}</button>
         <button type="button" onClick={() => onDone(false)} className="text-xs text-muted hover:text-primary">Cancel</button>

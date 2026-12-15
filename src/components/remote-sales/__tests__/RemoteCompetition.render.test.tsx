@@ -95,6 +95,34 @@ describe("Competition", () => {
   });
 });
 
+describe("Competition — the new form's days are checked before anything is sent", () => {
+  const open = async () => {
+    const fn = stub({ competitions: [], isManager: true, names: {}, people: [], meId: "mgr" });
+    render(<RemoteCompetition />);
+    fireEvent.click(await screen.findByRole("button", { name: "New competition" }));
+    return fn;
+  };
+  const posted = (fn: ReturnType<typeof stub>) => fn.mock.calls.some(([, i]) => i?.method === "POST");
+  it("a cleared day says so and leaves the button usable, instead of sticking on Starting", async () => {
+    const fn = await open();
+    fireEvent.change(screen.getByLabelText("To (last day)"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start competition" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Set a first and a last day.");
+    expect(screen.getByRole("button", { name: "Start competition" })).toBeTruthy();
+    expect(posted(fn)).toBe(false);
+  });
+  it("a last day before the first is said at once, the To picker starts at the first day, and nothing is sent", async () => {
+    const fn = await open();
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-12-20" } });
+    fireEvent.change(screen.getByLabelText("To (last day)"), { target: { value: "2026-12-18" } });
+    expect((screen.getByLabelText("To (last day)") as HTMLInputElement).min).toBe("2026-12-20");
+    expect(screen.getByRole("alert").textContent).toBe("The last day can't be before the first.");
+    fireEvent.click(screen.getByRole("button", { name: "Start competition" }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(posted(fn)).toBe(false);
+  });
+});
+
 describe("Competition — the new form pre-fills the viewer's own day", () => {
   it("a New York manager at 9pm on Dec 14 gets Dec 14 to Dec 21, not the UTC date", async () => {
     const tz = process.env.TZ;
