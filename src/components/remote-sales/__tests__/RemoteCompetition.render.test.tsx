@@ -36,6 +36,15 @@ describe("Competition", () => {
     expect(screen.queryByRole("button", { name: "New competition" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
+  it("names the last day it runs, not the midnight after it", async () => {
+    const dec = { ...live, startsAt: new Date(2026, 11, 1).toISOString(), endsAt: new Date(2026, 11, 32).toISOString() };
+    stub({ competitions: [dec], isManager: false, names: NAMES, meId: "me" });
+    render(<RemoteCompetition />);
+    const fmt = (d: Date) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    expect(await screen.findByText(new RegExp(`${fmt(new Date(2026, 11, 1))} – ${fmt(new Date(2026, 11, 31))}`))).toBeTruthy();
+    expect(screen.queryByText(new RegExp(`– ${fmt(new Date(2027, 0, 1))}`))).toBeNull();
+  });
+
   it("a 1-on-1 names the two reps", async () => {
     stub({ competitions: [{ ...live, oneOnOne: true, sideA: { name: "A", reps: ["me"] }, sideB: { name: "B", reps: ["r3"] },
       results: { ...live.results, a: { ...live.results.a, reps: [{ repId: "me", value: 60 }] }, b: { ...live.results.b, reps: [{ repId: "r3", value: 70 }] } } }], isManager: false, names: NAMES, people: [], meId: "me" });

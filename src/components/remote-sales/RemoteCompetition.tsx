@@ -29,6 +29,13 @@ function timeLeft(endsAt: string, now: number): string {
   return `${Math.max(1, Math.round(ms / 60_000))} min left`;
 }
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+/** The last day a competition runs: its end is the exclusive midnight after that day (review 2026-12-15: Dec 1 – Dec 31 read "Dec 1 – Jan 1"). */
+const lastDay = (endsAt: string) => day(new Date(Date.parse(endsAt) - 1).toISOString());
+/** Local midnight after a YYYY-MM-DD day — by the calendar, so a daylight-saving night is not an hour off. */
+const midnightAfter = (d: string) => {
+  const [y, m, dd] = d.split("-").map(Number);
+  return new Date(y!, (m ?? 1) - 1, (dd ?? 1) + 1).toISOString();
+};
 const STATUS_LABEL: Record<CompetitionStatus, string> = { live: "Live", upcoming: "Starts soon", ended: "Ended", cancelled: "Cancelled" };
 
 export function RemoteCompetition() {
@@ -160,7 +167,7 @@ function Card({ c, name, meId, now, canCancel, onCancel }: { c: Comp; name: (id:
           {STATUS_LABEL[c.status]}
         </span>
         <span className="text-[11px] text-muted">
-          {MEASURE_LABEL[c.measure]} · {day(c.startsAt)} – {day(c.endsAt)}
+          {MEASURE_LABEL[c.measure]} · {day(c.startsAt)} – {lastDay(c.endsAt)}
           {c.status === "live" && ` · ${timeLeft(c.endsAt, now)}`}
         </span>
         {canCancel && (
@@ -209,7 +216,7 @@ function NewCompetition({ people, onDone }: { people: Array<{ id: string; name: 
     setError(null);
     // Dates are local days: from the start of the first to the end of the last.
     const startsAt = new Date(`${start}T00:00:00`).toISOString();
-    const endsAt = new Date(new Date(`${end}T00:00:00`).getTime() + 86_400_000).toISOString();
+    const endsAt = midnightAfter(end);
     const r = await fetch("/api/coach/remote/competitions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
