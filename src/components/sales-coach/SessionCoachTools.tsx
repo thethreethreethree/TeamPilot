@@ -409,6 +409,10 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
   // step): opening the Summarize tab ACTIVATES the feature. Read back an existing
   // summary first (cheap GET, no LLM); only generate (POST) if none exists yet.
   // No separate "Summarize this session" button.
+  // A failed read is not "nothing stored" (review 2026-12-15): it used to fall through to generate(), a paid run over
+  // a summary that may exist. It now says so; Try again re-reads, it does not generate.
+  const [readFailed, setReadFailed] = useState(false);
+  const [readNonce, setReadNonce] = useState(0);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -417,29 +421,36 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
           `/api/coach/sales-session/${sessionId}/summarize`
         );
         if (cancelled) return;
-        if (res.ok) {
-          const d = await res.json();
-          if (cancelled) return;
-          if (
-            d.summary ||
-            (Array.isArray(d.moments) && d.moments.length) ||
-            d.pivot ||
-            d.intel
-          ) {
-            apply(d);
-            setLoading(false);
-            return;
-          }
+        if (!res.ok) {
+          setReadFailed(true);
+          setLoading(false);
+          return;
+        }
+        setReadFailed(false);
+        const d = await res.json();
+        if (cancelled) return;
+        if (
+          d.summary ||
+          (Array.isArray(d.moments) && d.moments.length) ||
+          d.pivot ||
+          d.intel
+        ) {
+          apply(d);
+          setLoading(false);
+          return;
         }
         if (!cancelled) await generate();
       } catch {
-        if (!cancelled) await generate();
+        if (!cancelled) {
+          setReadFailed(true);
+          setLoading(false);
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [sessionId, apply, generate]);
+  }, [sessionId, apply, generate, readNonce]);
 
   return (
     <PanelBox>
@@ -447,6 +458,21 @@ function SummarizePanel({ sessionId }: { sessionId: string }) {
         <p className="inline-flex items-center gap-1.5 text-xs text-tertiary">
           <Loader2 className="h-3.5 w-3.5 animate-spin" /> Summarizing this
           session…
+        </p>
+      )}
+      {readFailed && (
+        <p role="alert" className="text-xs text-amber-300">
+          Couldn&apos;t load the summary.{" "}
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              setReadNonce((n) => n + 1);
+            }}
+            className="underline hover:no-underline"
+          >
+            Try again
+          </button>
         </p>
       )}
       {error && (

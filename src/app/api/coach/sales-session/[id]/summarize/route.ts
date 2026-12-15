@@ -240,6 +240,13 @@ export async function GET(
     latest("coach.session_pivot_generated"),
     latest("coach.session_intel_generated"),
   ]);
+  // A failed read is not "nothing generated" (review 2026-12-15): answering 200 with nulls hid the whole summary card,
+  // timeline and pivot included, over a summary that exists. A 503 lets the page say it couldn't load.
+  const readErr = summaryRow.error ?? momentsRow.error ?? pivotRow.error ?? intelRow.error;
+  if (readErr) {
+    console.error("[sales-session.summarize] read failed:", readErr.message);
+    return NextResponse.json({ error: "Couldn't load the summary. Try again shortly." }, { status: 503 });
+  }
   const summary = (summaryRow.data?.payload as Record<string, unknown> | undefined)
     ?.summary;
   const moments = (momentsRow.data?.payload as Record<string, unknown> | undefined)

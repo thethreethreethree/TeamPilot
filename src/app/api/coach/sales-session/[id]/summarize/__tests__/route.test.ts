@@ -88,3 +88,18 @@ describe("GET /[id]/summarize on a meeting or huddle (read side of sales-only, 2
     expect(await res.json()).toEqual({ summary: null, moments: [], pivot: null, intel: null });
   });
 });
+
+describe("GET /[id]/summarize when a read fails (review 2026-12-15)", () => {
+  it("answers 503, not 200 with nulls that hide an existing summary", async () => {
+    const chain: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "order", "limit"]) chain[m] = () => chain;
+    chain.maybeSingle = async () => ({ data: null, error: { message: "timeout" } });
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      auth: { getUser: async () => ({ data: { user: { id: "rep1" } } }) },
+      from: () => chain,
+    });
+    const res = await call();
+    expect(res.status).toBe(503);
+    expect(JSON.stringify(await res.json())).not.toContain("summary\":null");
+  });
+});
