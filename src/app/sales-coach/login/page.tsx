@@ -9,6 +9,7 @@ import { signInViaServer } from "@/lib/auth/signInViaServer";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
+import { authErrorText } from "@/lib/auth/authErrorText";
 
 /**
  * Sales Coach — branded login (Phase 5).
@@ -56,7 +57,7 @@ export default function SalesCoachLoginPage() {
       // Leave loading=true through the redirect so the button stays
       // disabled (same rule as the Elostate login).
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      setError(authErrorText(err));
       setLoading(false);
     }
   };

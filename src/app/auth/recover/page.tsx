@@ -9,6 +9,7 @@ import { detectRecoveryFlow } from "@/lib/auth/recoveryFlow";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { fetchLanding } from "@/lib/nav/landing";
+import { authErrorText } from "@/lib/auth/authErrorText";
 
 /**
  * /auth/recover — entry point for Supabase password recovery flows.
@@ -134,7 +135,7 @@ export default function RecoverPage() {
     const supabase = createClient();
     const { error } = await supabase.auth.updateUser({ password });
     if (error) {
-      setPhase({ kind: "error", message: error.message });
+      setPhase({ kind: "error", message: authErrorText(error) });
       return;
     }
     setPhase({ kind: "done" });

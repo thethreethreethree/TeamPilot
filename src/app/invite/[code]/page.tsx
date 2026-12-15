@@ -10,6 +10,7 @@ import { PasswordInput } from "@/components/ui/PasswordInput";
 import { fetchLanding } from "@/lib/nav/landing";
 import { signInViaServer } from "@/lib/auth/signInViaServer";
 import { INVITE_STATUS_MESSAGE } from "@/lib/team/inviteStatus";
+import { authErrorText } from "@/lib/auth/authErrorText";
 
 /**
  * /invite/[code] — accept-invitation surface.
@@ -98,7 +99,7 @@ export default function InviteAcceptPage() {
       }
       await acceptInvitation();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed.");
+      setError(authErrorText(err, "Couldn't create your account. Please try again."));
       setBusy(false);
     }
   };
@@ -119,7 +120,7 @@ export default function InviteAcceptPage() {
       const landing = await fetchLanding();
       setTimeout(() => router.push(landing), 1500);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Accept failed.");
+      setError(authErrorText(err, "Couldn't accept the invitation. Please try again."));
       setPhase("ready");
     } finally {
       setBusy(false);

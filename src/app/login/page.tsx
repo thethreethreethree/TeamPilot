@@ -15,6 +15,7 @@ import { fetchLanding } from "@/lib/nav/landing";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { BrandLogo } from "@/components/brand/Logo";
 import { LearningHint } from "@/components/learning/LearningHint";
+import { authErrorText } from "@/lib/auth/authErrorText";
 
 type Mode = "signin" | "signup";
 
@@ -127,13 +128,15 @@ function LoginPage() {
       // hub — resolved server-side (/api/me/landing) so app and website agree. safeNext
       // (extension flow) and intent still take precedence inside buildDestination.
       const { data: auth } = await supabase.auth.getUser();
-      const { data: profile } = await supabase
+      const { data: profile, error: profileErr } = await supabase
         .from("profiles")
         .select("company_id")
         .eq("id", auth.user!.id)
         .maybeSingle();
 
-      if (!profile?.company_id) {
+      // A failed read is not "no company": it sent a signed-in customer to set one up (review 2026-12-15). The
+      // landing route resolves where they belong on the server instead.
+      if (!profileErr && !profile?.company_id) {
         router.push("/onboarding");
       } else {
         router.push(buildDestination(await fetchLanding()));
@@ -144,7 +147,7 @@ function LoginPage() {
     } catch (err) {
       // Only the failure path resets loading; the user needs to fix
       // their input and retry.
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      setError(authErrorText(err));
       setLoading(false);
     }
   };

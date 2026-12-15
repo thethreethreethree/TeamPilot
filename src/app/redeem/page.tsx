@@ -6,6 +6,7 @@ import { createClient, supabaseEnabled } from "@/lib/supabase/client";
 import { signupConfirmRedirectUrl } from "@/lib/auth/passwordRecovery";
 import { Activity, CheckCircle2, Loader2, ArrowRight, KeyRound } from "lucide-react";
 import { PasswordInput } from "@/components/ui/PasswordInput";
+import { authErrorText } from "@/lib/auth/authErrorText";
 
 /**
  * /redeem — pilot access-code redemption (self-serve pilot onboarding).
@@ -84,7 +85,7 @@ function RedeemInner() {
       setCode(normalized);
       setPhase("details");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't check that code.");
+      setError(authErrorText(err, "Couldn't check that code."));
     } finally {
       setBusy(false);
     }
@@ -141,7 +142,7 @@ function RedeemInner() {
       setPhase("done");
       setTimeout(() => router.push(data.landing ?? "/dashboard"), 1400);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong.");
+      setError(authErrorText(err));
       creatingRef.current = false;
       setBusy(false);
     }

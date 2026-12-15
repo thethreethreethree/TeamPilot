@@ -10,6 +10,7 @@ import {
   canonicalRecoverUrl,
   RECOVERY_REQUESTED_MESSAGE,
 } from "@/lib/auth/passwordRecovery";
+import { authErrorText } from "@/lib/auth/authErrorText";
 
 /**
  * /auth/forgot — the REQUEST side of password recovery.
@@ -61,7 +62,7 @@ export default function ForgotPasswordPage() {
     // Anti-enumeration: on success we show the neutral "sent" state. A returned error here is a transport/
     // rate-limit failure (not "no such account"), so it's honest to surface it for a retry.
     if (error) {
-      setPhase({ kind: "error", message: error.message });
+      setPhase({ kind: "error", message: authErrorText(error) });
       return;
     }
     setPhase({ kind: "sent" });
