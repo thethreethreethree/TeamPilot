@@ -274,9 +274,9 @@ const productionNav: Array<{
     icon: Mic,
     hint: {
       whatItIs:
-        "Live Sales Coach. Real-time AI coaching during live customer conversations (in-person and online), then a post-conversation growth review. Records the diarized transcript + the cues delivered as immutable assets, and shows your reliance on live cues over time.",
+        "Live Sales Coach. Real-time AI coaching during in-person customer conversations (a door or a field visit), then a post-conversation growth review. Phone and video calls are in Remote Sales. Records the diarized transcript + the cues delivered as immutable assets, and shows your reliance on live cues over time.",
       why: "A scorecard tells you where you rank; it doesn't help you improve. The Live Sales Coach is a digital gym: it validates what you did well first, then frames growth as concrete next steps, and tracks you against your own past — so the live cues become training wheels that come off.",
-      how: "Start a session (online video or in-person), and your transcript, cues, and review attach to it. After the call, generate the growth review: strengths first, then opportunities with a concrete next step each. Watch your cue-reliance trend fall as the moves become yours.",
+      how: "Start an in-person session, and your transcript, cues, and review attach to it. After the call, generate the growth review: strengths first, then opportunities with a concrete next step each. Watch your cue-reliance trend fall as the moves become yours.",
       principle:
         "Coach toward independence, not dependence: the goal is needing fewer cues over time, measured against your own past — never a ranking against others.",
     },

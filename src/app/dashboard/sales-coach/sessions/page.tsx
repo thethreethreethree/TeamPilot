@@ -689,7 +689,7 @@ export default function SalesCoachSessionsPage() {
             as="block"
             category="Sales Coach · Sessions"
             title="A session row"
-            whatItIs="Each row is one recorded conversation. Left to right: a context icon (a video screen for video calls, a phone for phone calls, a map pin for in-person), the client label, then a detail line with the date, call length, lifecycle status, territory, and — for managers — which rep ran it. On the right sit the outcome and the artifact badges. Clicking a row opens the full session detail."
+            whatItIs="Each row is one recorded conversation. Left to right: a map pin for an in-person call (phone and video calls are listed in Remote Sales), the client label, then a detail line with the date, call length, lifecycle status, territory, and — for managers — which rep ran it. On the right sit the outcome and the artifact badges. Clicking a row opens the full session detail."
             why="This is your conversation history laid out so patterns surface — chronological, never ranked. Rank a rep against a leaderboard and they perform for the number; list calls plainly and the record stays honest enough to actually learn from. The row is a door back into a specific call, which is where real review happens."
             how="Scan the detail line to spot patterns — a string of short in-person calls, a run of the same outcome. Click any row to reopen that conversation and study what happened turn by turn. Managers: the rep's name is here for coaching that call, not for stacking people against each other."
             principle="A visible, chronological record teaches; a ranked one just makes people perform."
