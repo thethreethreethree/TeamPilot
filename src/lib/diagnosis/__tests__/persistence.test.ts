@@ -26,7 +26,7 @@ function removeWindow() {
   delete (globalThis as { window?: unknown }).window;
 }
 
-const RUN = { id: "d1", label: "test run" } as unknown as DiagnosisRun;
+const RUN = { id: "d1", startedAt: "2026-12-15T00:00:00Z", situation: "s", retrospective: [], outsideViews: [], problemHypothesis: null, gate: null, candidates: [] } as unknown as DiagnosisRun;
 
 describe("diagnosis run persistence (localStorage draft)", () => {
   beforeEach(() => installWindow());
@@ -56,6 +56,14 @@ describe("diagnosis run persistence (localStorage draft)", () => {
     );
     expect(() => loadRun()).not.toThrow();
     expect(loadRun()).toBeNull();
+  });
+
+  it("a saved run of another shape (older build, null, missing lists) starts fresh instead of crashing the page", () => {
+    const ls = (globalThis as { window: { localStorage: Storage } }).window.localStorage;
+    for (const v of ["null", '{"run":null}', '{"run":{"id":"d1","label":"old"},"savedAt":"x"}', JSON.stringify({ run: { ...RUN, candidates: undefined } })]) {
+      ls.setItem(KEY, v);
+      expect(loadRun()).toBeNull();
+    }
   });
 
   it("is a safe no-op / null under SSR (no window)", () => {
