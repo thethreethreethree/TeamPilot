@@ -4,6 +4,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/coach/remote/:id/tracker-hits — keyword tracker hits on one session's CURRENT transcript (RSS Phase 3,
@@ -24,20 +25,39 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const db = callerScopedDb(req) ?? (await createClient());
 
-  const { data, error } = await db
-    .from("tracker_hits")
-    .select("tracker_id, seq, at_ms, speaker, matched, transcript_version, keyword_trackers(name, kind)")
-    .eq("session_id", id)
-    .order("seq", { ascending: true });
+  // The call's CURRENT transcript version, the way the scan stores it (trackerScan.ts: max(1, version)). It used to be
+  // the newest version among the stored hits (review 2026-12-15), so a repair whose new transcript had no hits kept
+  // showing the old version's chips, quoting words the repair replaced.
+  const { data: seg, error: vErr } = await db.from("coaching_transcript_segments_current").select("version").eq("session_id", id).limit(1);
+  if (vErr) {
+    console.error(`[remote/tracker-hits] version read failed session=${id}: ${vErr.message}`);
+    return NextResponse.json({ error: "Couldn't load tracker hits." }, { status: 500 });
+  }
+  const first = ((seg ?? []) as Array<{ version: number | null }>)[0];
+  if (!first) return NextResponse.json({ available: true, hits: [] }); // no transcript, no hits
+  const version = Math.max(1, Number(first.version) || 1);
+
+  // Every hit on that version, paged (a long call can pass PostgREST's 1,000-row cap), ordered by a unique key last.
+  const { data, error } = await fetchAllPagedResult<Record<string, unknown>>(
+    (from, to) =>
+      db
+        .from("tracker_hits")
+        .select("tracker_id, seq, at_ms, speaker, matched, transcript_version, keyword_trackers(name, kind)")
+        .eq("session_id", id)
+        .eq("transcript_version", version)
+        .order("seq", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "tracker hits", maxRows: 20_000 },
+  );
   if (error) {
-    if (MISSING.has(String(error.code))) return NextResponse.json({ available: false, hits: [] });
+    // The pager wraps the error, so an unapplied 0276 is known by its code in the message.
+    if (MISSING.has(String((error as { code?: unknown }).code)) || /PGRST205|42P01|schema cache/.test(error.message)) return NextResponse.json({ available: false, hits: [] });
     console.error(`[remote/tracker-hits] read failed session=${id}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load tracker hits." }, { status: 500 });
   }
   const rows = (data ?? []) as Array<Record<string, unknown>>;
-  const latest = rows.reduce((m, r) => Math.max(m, Number(r.transcript_version) || 0), 0);
   const hits = rows
-    .filter((r) => Number(r.transcript_version) === latest)
     .map((r) => ({
       trackerId: String(r.tracker_id),
       name: String((r.keyword_trackers as { name?: string } | null)?.name ?? "Tracker"),

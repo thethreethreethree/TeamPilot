@@ -37,6 +37,26 @@ describe("Recordings: the list of calls", () => {
     expect(await screen.findByText("Pat Prospect")).toBeTruthy();
     expect(fetchMock.mock.calls.map((c) => String(c[0])).find((u) => u.includes("sales-session/list"))).toContain("context=remote");
   });
+  it("a cut list is said: counts read 'at least' and the list says it shows the newest (review 2026-12-15)", async () => {
+    const old = { ...ROW, id: "s0", clientLabel: "Old call", startedAt: "2020-01-01T10:00:00Z", outcome: "sold" };
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ sessions: [ROW, old], isManager: false, truncated: true }) });
+    render(<RemoteCallsList tiles />);
+    expect(await screen.findByText("Old call")).toBeTruthy();
+    const tiles = screen.getByRole("region", { name: "Remote calls at a glance" });
+    expect(tiles.textContent).toContain("Remote calls2+");
+    expect(tiles.textContent).toContain("With an outcome1+");
+    // The cut is long before this week, so this week's count is whole.
+    expect(tiles.textContent).toContain("This week1");
+    expect(tiles.textContent).not.toContain("This week1+");
+    expect(screen.getByText(/Showing the newest 2 calls/)).toBeTruthy();
+  });
+  it("a whole list says nothing extra", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ sessions: [ROW], isManager: false, truncated: false }) });
+    render(<RemoteCallsList tiles />);
+    await screen.findByText("Pat Prospect");
+    expect(screen.getByRole("region", { name: "Remote calls at a glance" }).textContent).toContain("Remote calls1This week");
+    expect(screen.queryByText(/Showing the newest/)).toBeNull();
+  });
   it("a failed read says so", async () => {
     fetchMock.mockResolvedValue({ ok: false, json: async () => ({}) });
     render(<RemoteCallsList />);
