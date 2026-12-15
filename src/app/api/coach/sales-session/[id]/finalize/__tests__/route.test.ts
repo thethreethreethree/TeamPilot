@@ -33,7 +33,7 @@ vi.mock("@/lib/coach/v5/salesMoments", () => ({ runAndStoreMoments: vi.fn(async 
 vi.mock("@/lib/coach/v5/salesIntel", () => ({ runAndStoreIntel: vi.fn(async () => ({})) }));
 
 import { createClient } from "@/lib/supabase/server";
-import { getSession, appendTranscriptSegment, setSessionStatus } from "@/lib/data/salesCoach";
+import { getSession, appendTranscriptSegment, setSessionStatus, getSessionTranscript } from "@/lib/data/salesCoach";
 import { runAndStoreDissect } from "@/lib/coach/v5/salesDissect";
 import { POST } from "../route";
 
@@ -139,5 +139,31 @@ describe("POST /finalize — a failed review-marker read is not 'not generated y
     expect((await res.json()).deferred).toBe(true);
     expect(appendTranscriptSegment).toHaveBeenCalled();
     expect(runAndStoreDissect).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /finalize — a line that failed to save is tried once more before the review (review 2026-12-15)", () => {
+  const TWO = { segments: [{ speaker: "agent", text: "Hi, thanks for your time.", seq: 0 }, { speaker: "customer", text: "Sure, go ahead.", seq: 1 }] };
+  it("retries only the missing line, then the review reads the whole transcript", async () => {
+    setAuth("rep1");
+    setSession({ id: "sess1", agentId: "rep1", context: "door" });
+    const read = getSessionTranscript as unknown as ReturnType<typeof vi.fn>;
+    read
+      .mockResolvedValueOnce([{ speaker: "agent", text: "Hi, thanks for your time.", seq: 0 }])
+      .mockResolvedValueOnce([{ speaker: "agent", text: "Hi, thanks for your time.", seq: 0 }, { speaker: "customer", text: "Sure, go ahead.", seq: 1 }]);
+    const res = await POST(req(TWO), ctx);
+    expect(res.status).toBe(200);
+    const seqs = (appendTranscriptSegment as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0].seq);
+    expect(seqs).toEqual([0, 1, 1]);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+  it("nothing missing is no retry and one read", async () => {
+    setAuth("rep1");
+    setSession({ id: "sess1", agentId: "rep1", context: "door" });
+    const read = getSessionTranscript as unknown as ReturnType<typeof vi.fn>;
+    read.mockResolvedValueOnce([{ speaker: "agent", text: "Hi", seq: 0 }]);
+    await POST(req(BODY), ctx);
+    expect((appendTranscriptSegment as unknown as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
+    expect(read).toHaveBeenCalledTimes(1);
   });
 });

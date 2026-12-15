@@ -110,8 +110,8 @@ export async function POST(
 
   // 1. Append the live attributed transcript (append-only, §3.1).
   let appended = 0;
-  for (const seg of body.segments ?? []) {
-    const r = await appendTranscriptSegment({
+  const appendSeg = (seg: NonNullable<typeof body.segments>[number]) =>
+    appendTranscriptSegment({
       sessionId: id,
       speaker: seg.speaker,
       text: seg.text,
@@ -120,6 +120,8 @@ export async function POST(
       endedAt: seg.endedAt ?? null,
       source: seg.source ?? null,
     });
+  for (const seg of body.segments ?? []) {
+    const r = await appendSeg(seg);
     if (r) appended += 1;
   }
 
@@ -135,7 +137,18 @@ export async function POST(
 
   // 2. Read the complete transcript (includes the just-appended turns + any
   //    earlier streamed segments).
-  const segments = await getSessionTranscript(id);
+  let segments = await getSessionTranscript(id);
+  // A line that failed to save looks the same as a replayed one (both come back null), and the review below runs once,
+  // so a dropped line used to stay a hole under it for good (review 2026-12-15). Any line sent that isn't in the saved
+  // transcript is tried once more before the review reads it; a replay is a no-op by the (session, version, seq) rule.
+  const savedSeqs = new Set(segments.map((s) => s.seq));
+  const missing = (body.segments ?? []).filter((seg) => !savedSeqs.has(seg.seq));
+  if (missing.length > 0) {
+    for (const seg of missing) if (await appendSeg(seg)) appended += 1;
+    segments = await getSessionTranscript(id);
+    const still = missing.filter((seg) => !segments.some((s) => s.seq === seg.seq)).length;
+    if (still > 0) console.error(`[finalize] ${still} line(s) still not saved session=${id}`);
+  }
 
   // SERVER IDEMPOTENCY (2026-08-14 finding): the five LLM engines below were run UNCONDITIONALLY — the only
   // guard was the client `finalizedRef`, which is per-mount, so a second POST (a 2nd tab, a retry, a future
