@@ -101,7 +101,13 @@ export async function GET(req: NextRequest) {
     if (calls.length) withCalls.push(pid);
     const names = new Set<string>();
     const ids = new Set<string>();
-    for (const s of calls) for (const t of trackersOn.get(s) ?? []) if (nameOf.has(t)) (names.add(nameOf.get(t)!), ids.add(t));
+    for (const s of calls) {
+      for (const t of trackersOn.get(s) ?? []) {
+        if (!nameOf.has(t)) continue;
+        names.add(nameOf.get(t)!);
+        ids.add(t);
+      }
+    }
     if (names.size) mentions[pid] = [...names].sort();
     if (ids.size) heard[pid] = [...ids].sort((a, b) => nameOf.get(a)!.localeCompare(nameOf.get(b)!));
   }

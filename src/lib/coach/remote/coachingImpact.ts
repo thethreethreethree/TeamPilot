@@ -64,8 +64,11 @@ export function coachingImpact(deals: Closed[], coached: Map<string, Set<string>
   for (const d of deals) {
     const t = by.get(d.repId) ?? { cw: 0, cl: 0, nw: 0, nl: 0 };
     const was = coached.get(d.repId)?.has(month(d.closedAt)) ?? false;
-    if (was) d.status === "won" ? t.cw++ : t.cl++;
-    else d.status === "won" ? t.nw++ : t.nl++;
+    if (was) {
+      if (d.status === "won") t.cw++;
+      else t.cl++;
+    } else if (d.status === "won") t.nw++;
+    else t.nl++;
     by.set(d.repId, t);
   }
   const reps = [...by.entries()]
@@ -108,8 +111,11 @@ export function programImpact(deals: Closed[], completions: Completion[]): Progr
     for (const c of cs) {
       for (const d of dealsBy.get(c.repId) ?? []) {
         const after = d.closedAt >= c.at;
-        if (d.status === "won") after ? aw++ : bw++;
-        else after ? al++ : bl++;
+        if (d.status === "won") {
+          if (after) aw++;
+          else bw++;
+        } else if (after) al++;
+        else bl++;
       }
     }
     out.push({ scenarioId, reps: cs.length, before: side(bw, bl), after: side(aw, al) });

@@ -22,7 +22,10 @@ export function latestVerdicts(rows: Array<{ id: number; hit_id: number | string
 export type Accuracy = { reviewed: number; right: number; wrong: number; rate: number | null };
 export function accuracy(verdicts: Map<string, Verdict>): Accuracy {
   let right = 0, wrong = 0;
-  for (const v of verdicts.values()) v === "right" ? (right += 1) : (wrong += 1);
+  for (const v of verdicts.values()) {
+    if (v === "right") right += 1;
+    else wrong += 1;
+  }
   const reviewed = right + wrong;
   return { reviewed, right, wrong, rate: reviewed >= MIN_REVIEWED ? right / reviewed : null };
 }
