@@ -1120,7 +1120,7 @@
     {
       id: "microsoft",
       name: "Microsoft / Outlook",
-      domains: ["microsoft.com", "microsoftonline.com", "live.com", "outlook.com", "office.com"],
+      domains: ["microsoft.com", "microsoftonline.com", "live.com", "outlook.com", "office.com", "office365.com", "cloud.microsoft"],
       loginHosts: ["login.microsoftonline.com", "login.live.com"],
       brandTokens: ["microsoft", "outlook", "microsoftonline", "office365"],
       distinctive: true,
@@ -1172,14 +1172,17 @@
       id: "bookboost",
       name: "Bookboost",
       domains: ["bookboost.io"],
-      // NOT VERIFIED: the login address was not found in any source. Left empty on
-      // purpose — the options page shows the gap. Fill in from the owner's own
-      // bookmark, and mark the source as such.
-      loginHosts: [],
+      // Observed live 2026-12-15 (EVIDENCE.md, Rule 4): the "Log in" link on
+      // www.bookboost.io goes to app.bookboost.io/login ("Sign in - Bookboost");
+      // the email step and the password step both stay on app.bookboost.io.
+      // auth.bookboost.io is NOT listed: its DNS points at an Auth0 tenant, which
+      // suggests single sign-on, but no sign-in page was seen there.
+      loginHosts: ["app.bookboost.io"],
       brandTokens: ["bookboost"],
       distinctive: true,
-      verification: "THIRD_PARTY",
-      source: "https://www.bookboost.io (marketing site only). Login host unknown \u2014 D-04."
+      verification: "OFFICIAL_DOC",
+      // the vendor's own site links to it
+      source: 'https://www.bookboost.io "Log in" link \u2192 https://app.bookboost.io/login, sign-in flow observed 2026-12-15 (EVIDENCE.md).'
     },
     {
       id: "slack",
@@ -1204,12 +1207,18 @@
     {
       id: "frendz",
       name: "Frendz Hostels (own brand)",
-      domains: ["frendzhostels.com"],
+      // EMPTY ON PURPOSE (audit 2026-12-15). The owner gave frendzhostels.com,
+      // but whois answers "No match": the name is not registered, and it has no
+      // DNS. Trusting it would mark a site anyone can register as "genuine
+      // Frendz Hostels" and stop it from ever being blocked. The brand words
+      // below still catch imitations. Put the hostel's real domain here once
+      // the owner confirms it.
+      domains: [],
       loginHosts: [],
       brandTokens: ["frendz", "frendzhostels", "frendzhostel"],
       distinctive: true,
       verification: "OWNER",
-      source: "Owner, 2026-12-15: frendzhostels.com."
+      source: "Owner, 2026-12-15: frendzhostels.com \u2014 not registered (whois, 2026-12-15); removed until confirmed."
     }
   ];
   var LURE_WORDS = [
@@ -1444,8 +1453,14 @@
     return d[a.length][b.length];
   }
   function decodeLabel(label) {
-    return label.startsWith("xn--") ? toUnicode(label) : label;
+    if (!label.startsWith("xn--")) return label;
+    try {
+      return toUnicode(label);
+    } catch {
+      return label;
+    }
   }
+  var squeeze = (s2) => s2.replace(/(.)\1+/g, "$1");
   function typoBudget(len) {
     if (len < 7) return 0;
     return len >= 11 ? 2 : 1;
@@ -1480,6 +1495,9 @@
           const ts = skeleton(t);
           const budget = typoBudget(ts.length);
           if (budget > 0 && regSkel !== ts && editDistance(regSkel, ts) <= budget) {
+            return { verdict: "block", kind: "typo", platform: pl.id, host: host2, registrable };
+          }
+          if (budget === 0 && ts.length >= 5 && regSkel !== ts && squeeze(regSkel) === squeeze(ts)) {
             return { verdict: "block", kind: "typo", platform: pl.id, host: host2, registrable };
           }
         }
@@ -1582,7 +1600,9 @@
 
   // src/lib/scam.ts
   var RULES = [
-    ["ask-code", /\b(send|share|forward|tell|give|read)\b[^.!?\n]{0,30}\b(the\s+|your\s+|that\s+|this\s+)?(\d[- ]?digit\s+)?(code|otp|pin|verification code|login code|security code)\b/i],
+    // A bare "code" or "pin" is only a login code when nothing says otherwise:
+    // guests ask for the door, wifi, gate and locker codes every day (audit F1).
+    ["ask-code", /\b(send|share|forward|tell|give|read)\b[^.!?\n]{0,30}\b(the\s+|your\s+|that\s+|this\s+)?(\d[- ]?digit\s+)?(?<!\b(door|wi-?fi|gate|lock|locker|room|parking|booking|confirmation|discount|promo|voucher|coupon|reservation|access|key|safe|zip|postal|dress|qr|bar|alarm|lockbox|entry|entrance|building)\s+)(code|otp|pin|verification code|login code|security code)\b/i],
     ["ask-code", /\bcode\b[^.!?\n]{0,30}\b(by mistake|accidentally|wrong number)\b/i],
     ["ask-credentials", /\b(confirm|verify|re-?enter|update|validate|provide)\b[^.!?\n]{0,30}\b(password|login details|credentials|account details|log ?in information)\b/i],
     ["ask-card", /\b(confirm|verify|re-?enter|update|validate|provide|send)\b[^.!?\n]{0,40}\b(card|credit card|debit card|card details|cvv|cvc|payment details|billing information)\b/i],
@@ -1655,7 +1675,7 @@
     { platform: "google", hosts: ["mail.google.com"], selectors: ["div.a3s", "[data-message-id]"] },
     {
       platform: "microsoft",
-      hosts: ["outlook.live.com", "outlook.office.com", "outlook.office365.com"],
+      hosts: ["outlook.live.com", "outlook.office.com", "outlook.office365.com", "outlook.cloud.microsoft"],
       selectors: ["[aria-label='Message body']", "div[role='document']"]
     },
     { platform: "whatsapp", hosts: ["web.whatsapp.com"], selectors: ["div.message-in", "[data-pre-plain-text]"] },
@@ -1707,12 +1727,17 @@
     flag: s(`<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>`),
     lock: s(`<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>`)
   };
+  var svgSeq = 0;
+  function uniqueIds(svg) {
+    const n = ++svgSeq;
+    return svg.replace(/id="([^"]+)"/g, `id="$1-${n}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-${n})`);
+  }
   function statusShield(level) {
     const c = { ok: ["#34c77b", "#15803d"], info: ["#71717a", "#3f3f46"], warn: ["#fb923c", "#c2410c"], bad: ["#f87171", "#dc2626"] }[level];
     const mark = level === "info" ? `<circle cx="32" cy="22" r="3.2" fill="#fff"/><path d="M32 30v14" stroke="#fff" stroke-width="5" stroke-linecap="round"/>` : level === "ok" ? `<path d="m22 33 7 7 13-14" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>` : level === "warn" ? `<path d="M32 21v13" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="42" r="3" fill="#fff"/>` : `<path d="m25 25 14 14M39 25 25 39" stroke="#fff" stroke-width="5" stroke-linecap="round"/>`;
-    return `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="sg-${level}" x1="0" y1="0" x2="0" y2="1">
+    return uniqueIds(`<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="sg-${level}" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="${c[0]}"/><stop offset="1" stop-color="${c[1]}"/></linearGradient></defs>
-<path d="M32 4 9 12.5v16C9 42.5 18.8 55 32 59.5 45.2 55 55 42.5 55 28.5v-16L32 4Z" fill="url(#sg-${level})"/>${mark}</svg>`;
+<path d="M32 4 9 12.5v16C9 42.5 18.8 55 32 59.5 45.2 55 55 42.5 55 28.5v-16L32 4Z" fill="url(#sg-${level})"/>${mark}</svg>`);
   }
 
   // src/extension/banner.ts
@@ -1731,6 +1756,7 @@ strong{display:block;font-size:14px;margin-bottom:2px}
     root.getElementById("t").textContent = scam ? "Eloguard: this message looks like a scam" : "Eloguard: be careful with this message";
     root.getElementById("s").textContent = `It ${summary}. Never send a code, a password or card details in a chat. ` + (scam ? "Do not click its links or pay. Show it to the manager." : "Check it in the official app before acting.");
     before.parentElement?.insertBefore(host2, before);
+    return host2;
   }
 
   // src/lib/blocklist.ts
@@ -1746,21 +1772,24 @@ strong{display:block;font-size:14px;margin-bottom:2px}
       return null;
     }
   }
+  var escapeRe = (s2) => s2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   function mentionedIn(text, list) {
     const t = text.toLowerCase();
     for (const e of list) {
-      const re = new RegExp(`(^|[^a-z0-9-])([a-z0-9-]+\\.)*${e.replace(/\./g, "\\.")}($|[^a-z0-9-])`);
+      const re = new RegExp(`(^|[^a-z0-9-])([a-z0-9-]+\\.)*${escapeRe(e)}($|[^a-z0-9-])`);
       if (re.test(t)) return e;
     }
     return null;
   }
 
   // src/lib/clickfix.ts
-  var RUN_DIALOG = /(win(dows)?\s*(key|logo)?\s*(\+|and)\s*r\b|⊞\s*\+\s*r|press\s+(the\s+)?windows\s+(key|button)|open\s+(the\s+)?run\s+(dialog|box|window)|command\s+\+\s+space|open\s+terminal)/i;
+  var RUN_DIALOG = /(win(dows)?\s*(key|logo)?\s*(\+|and)\s*r\b|⊞\s*\+\s*r|press\s+(the\s+)?windows\s+(key|button)|open\s+(the\s+)?run\s+(dialog|box|window))/i;
+  var TERMINAL = /(command|cmd|⌘)\s*\+\s*space|open\s+(the\s+)?terminal|\bterminal\b|powershell|command\s+prompt/i;
+  var EXECUTE = /\b(press|hit|then)\s+(enter|return)\b|paste\s+(the\s+|this\s+)?(following\s+)?(command|code|script|line)/i;
   var PASTE = /(ctrl|control|cmd|command|⌘)\s*(\+|and)\s*v\b|\bpaste\b/i;
   var HUMAN = /(verify|prove|confirm)\s+(you\s+are|you're|that\s+you\s+are)\s+(a\s+)?human|i'?m not a robot|captcha|verification steps/i;
   function classifyInstructions(visibleText) {
-    if (RUN_DIALOG.test(visibleText) && PASTE.test(visibleText)) {
+    if (PASTE.test(visibleText) && (RUN_DIALOG.test(visibleText) || TERMINAL.test(visibleText) && EXECUTE.test(visibleText))) {
       return { action: "block", reason: "Page tells you to open Run or a terminal and paste." };
     }
     if (HUMAN.test(visibleText) && PASTE.test(visibleText) && /\b(enter|return)\b/i.test(visibleText)) {
@@ -1907,7 +1936,19 @@ button:focus-visible,textarea:focus-visible{outline:3px solid rgba(202,138,4,.55
     root.getElementById("t").textContent = o.title;
     root.getElementById("b").textContent = o.body;
     root.getElementById("leave").textContent = o.leaveLabel ?? "Leave this page";
-    const close = () => hostEl.remove();
+    const PIN = "all:initial !important;display:block !important;position:fixed !important;inset:0 !important;z-index:2147483647 !important;visibility:visible !important;opacity:1 !important;pointer-events:auto !important";
+    hostEl.setAttribute("style", PIN);
+    let open = true;
+    const guard = new MutationObserver(() => {
+      if (!open) return;
+      if (hostEl.getAttribute("style") !== PIN) hostEl.setAttribute("style", PIN);
+      if (!hostEl.isConnected) (document.documentElement || document.body)?.appendChild(hostEl);
+    });
+    const close = () => {
+      open = false;
+      guard.disconnect();
+      hostEl.remove();
+    };
     root.getElementById("leave").addEventListener("click", () => {
       o.onLeave();
       close();
@@ -1923,15 +1964,19 @@ button:focus-visible,textarea:focus-visible{outline:3px solid rgba(202,138,4,.55
       close();
     });
     (document.documentElement || document.body).appendChild(hostEl);
+    guard.observe(document, { childList: true, subtree: true });
+    guard.observe(hostEl, { attributes: true, attributeFilter: ["style", "hidden", "class"] });
     root.getElementById("leave").focus();
   }
 
   // src/extension/content.ts
   var host = location.hostname;
   var domain = parse(host).domain ?? host;
-  var send = (m) => chrome.runtime.sendMessage(m);
+  var send = (m) => chrome.runtime.sendMessage(m).catch(() => void 0);
+  var channel = new MessageChannel();
+  window.postMessage({ source: "frendz-guard", type: "guard-port" }, "*", [channel.port2]);
   var blocklist = [];
-  void chrome.runtime.sendMessage({ type: "getBlocklist" }).then((b) => {
+  void send({ type: "getBlocklist" }).then((b) => {
     blocklist = b ?? [];
     const hit = blockedBy(host, blocklist);
     if (hit) {
@@ -1947,7 +1992,9 @@ button:focus-visible,textarea:focus-visible{outline:3px solid rgba(202,138,4,.55
     }
   });
   var secrets = [];
-  void chrome.runtime.sendMessage({ type: "getSecrets" }).then((s2) => secrets = s2 ?? []);
+  var secretsReady = send({ type: "getSecrets" }).then((s2) => {
+    secrets = s2 ?? [];
+  });
   var pageBlocked = false;
   var overridden = /* @__PURE__ */ new Set();
   function block(rule, severity, platform, title, body) {
@@ -1968,6 +2015,7 @@ button:focus-visible,textarea:focus-visible{outline:3px solid rgba(202,138,4,.55
   }
   var verified = /* @__PURE__ */ new WeakMap();
   async function checkField(el) {
+    await secretsReady;
     const value = el.value;
     if (!value || !secrets.some((s2) => s2.length === value.length)) {
       verified.set(el, value);
@@ -2002,7 +2050,7 @@ button:focus-visible,textarea:focus-visible{outline:3px solid rgba(202,138,4,.55
     e.stopImmediatePropagation();
     void Promise.all(fields.map(checkField)).then((ok) => {
       if (ok.every(Boolean)) form.requestSubmit();
-    });
+    }).catch(() => void 0);
   }, true);
   function scan() {
     if (pageBlocked || !document.body) return;
@@ -2064,12 +2112,17 @@ button:focus-visible,textarea:focus-visible{outline:3px solid rgba(202,138,4,.55
   }
   var inbox = inboxFor(host);
   var scored = /* @__PURE__ */ new WeakSet();
+  var bannerOf = /* @__PURE__ */ new WeakMap();
   var reportedOnPage = 0;
   function scanMessages() {
     if (!inbox || !document.body) return;
     const els = document.querySelectorAll([...inbox.selectors, ...GENERIC].join(","));
     for (const el of els) {
-      if (scored.has(el)) continue;
+      if (scored.has(el)) {
+        const b = bannerOf.get(el);
+        if (b && !b.isConnected && el.parentElement) el.parentElement.insertBefore(b, el);
+        continue;
+      }
       const text = el.innerText ?? "";
       if (!isMessageSized(text)) continue;
       if ([...el.querySelectorAll(inbox.selectors.join(","))].some((c) => c !== el)) continue;
@@ -2090,7 +2143,7 @@ button:focus-visible,textarea:focus-visible{outline:3px solid rgba(202,138,4,.55
         r.summary = "asks for a WhatsApp or login code" + (r.summary ? ", " + r.summary : "");
       }
       if (r.verdict === "none") continue;
-      showBanner(el, r.verdict, r.summary);
+      bannerOf.set(el, showBanner(el, r.verdict, r.summary));
       if (r.verdict === "scam" && reportedOnPage++ < 5) {
         void send({ type: "record", alert: {
           rule: "scam-message",
@@ -2159,8 +2212,8 @@ button:focus-visible,textarea:focus-visible{outline:3px solid rgba(202,138,4,.55
   }
   var behaviour = { fullscreen: false, alertLoop: false, unloadTrap: false };
   var notifRecorded = false;
-  window.addEventListener("message", (e) => {
-    if (e.source !== window || e.data?.source !== "frendz-guard") return;
+  channel.port1.start();
+  channel.port1.addEventListener("message", (e) => {
     const d = e.data;
     switch (d.type) {
       case "clipboard-replaced":
@@ -2177,7 +2230,7 @@ button:focus-visible,textarea:focus-visible{outline:3px solid rgba(202,138,4,.55
         if (d.unloadTrap) behaviour.unloadTrap = true;
         return schedule();
       case "policy-ask":
-        void chrome.runtime.sendMessage({ type: "notifyAllowed", host }).then((allow) => window.postMessage({ source: "frendz-guard", type: "policy-reply", id: d.id, allow }, "*"));
+        void send({ type: "notifyAllowed", host }).then((allow) => channel.port1.postMessage({ type: "policy-reply", id: d.id, allow: allow === true }));
         return;
       case "notification-denied":
         if (notifRecorded) return;

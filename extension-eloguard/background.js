@@ -1241,7 +1241,7 @@
     {
       id: "microsoft",
       name: "Microsoft / Outlook",
-      domains: ["microsoft.com", "microsoftonline.com", "live.com", "outlook.com", "office.com"],
+      domains: ["microsoft.com", "microsoftonline.com", "live.com", "outlook.com", "office.com", "office365.com", "cloud.microsoft"],
       loginHosts: ["login.microsoftonline.com", "login.live.com"],
       brandTokens: ["microsoft", "outlook", "microsoftonline", "office365"],
       distinctive: true,
@@ -1293,14 +1293,17 @@
       id: "bookboost",
       name: "Bookboost",
       domains: ["bookboost.io"],
-      // NOT VERIFIED: the login address was not found in any source. Left empty on
-      // purpose — the options page shows the gap. Fill in from the owner's own
-      // bookmark, and mark the source as such.
-      loginHosts: [],
+      // Observed live 2026-12-15 (EVIDENCE.md, Rule 4): the "Log in" link on
+      // www.bookboost.io goes to app.bookboost.io/login ("Sign in - Bookboost");
+      // the email step and the password step both stay on app.bookboost.io.
+      // auth.bookboost.io is NOT listed: its DNS points at an Auth0 tenant, which
+      // suggests single sign-on, but no sign-in page was seen there.
+      loginHosts: ["app.bookboost.io"],
       brandTokens: ["bookboost"],
       distinctive: true,
-      verification: "THIRD_PARTY",
-      source: "https://www.bookboost.io (marketing site only). Login host unknown \u2014 D-04."
+      verification: "OFFICIAL_DOC",
+      // the vendor's own site links to it
+      source: 'https://www.bookboost.io "Log in" link \u2192 https://app.bookboost.io/login, sign-in flow observed 2026-12-15 (EVIDENCE.md).'
     },
     {
       id: "slack",
@@ -1325,12 +1328,18 @@
     {
       id: "frendz",
       name: "Frendz Hostels (own brand)",
-      domains: ["frendzhostels.com"],
+      // EMPTY ON PURPOSE (audit 2026-12-15). The owner gave frendzhostels.com,
+      // but whois answers "No match": the name is not registered, and it has no
+      // DNS. Trusting it would mark a site anyone can register as "genuine
+      // Frendz Hostels" and stop it from ever being blocked. The brand words
+      // below still catch imitations. Put the hostel's real domain here once
+      // the owner confirms it.
+      domains: [],
       loginHosts: [],
       brandTokens: ["frendz", "frendzhostels", "frendzhostel"],
       distinctive: true,
       verification: "OWNER",
-      source: "Owner, 2026-12-15: frendzhostels.com."
+      source: "Owner, 2026-12-15: frendzhostels.com \u2014 not registered (whois, 2026-12-15); removed until confirmed."
     }
   ];
   var LURE_WORDS = [
@@ -1444,8 +1453,14 @@
     return d[a.length][b.length];
   }
   function decodeLabel(label) {
-    return label.startsWith("xn--") ? toUnicode(label) : label;
+    if (!label.startsWith("xn--")) return label;
+    try {
+      return toUnicode(label);
+    } catch {
+      return label;
+    }
   }
+  var squeeze = (s) => s.replace(/(.)\1+/g, "$1");
   function typoBudget(len) {
     if (len < 7) return 0;
     return len >= 11 ? 2 : 1;
@@ -1480,6 +1495,9 @@
           const ts = skeleton(t);
           const budget = typoBudget(ts.length);
           if (budget > 0 && regSkel !== ts && editDistance(regSkel, ts) <= budget) {
+            return { verdict: "block", kind: "typo", platform: pl.id, host, registrable };
+          }
+          if (budget === 0 && ts.length >= 5 && regSkel !== ts && squeeze(regSkel) === squeeze(ts)) {
             return { verdict: "block", kind: "typo", platform: pl.id, host, registrable };
           }
         }
@@ -1528,12 +1546,16 @@
     const q = u.searchParams;
     const scopes = (q.get("scope") ?? q.get("user_scope") ?? "").split(/[\s,+]+/).filter(Boolean);
     let returnsTo = "";
+    let returnsHost = "";
     try {
       const r = q.get("redirect_uri");
-      if (r) returnsTo = parse(new URL(r).hostname).domain ?? "";
+      if (r) {
+        returnsHost = new URL(r).hostname.toLowerCase();
+        returnsTo = parse(returnsHost).domain ?? "";
+      }
     } catch {
     }
-    const mk = (provider, id) => id ? { provider, clientId: id, scopes, returnsTo } : null;
+    const mk = (provider, id) => id ? { provider, clientId: id, scopes, returnsTo, returnsHost } : null;
     if (h === "accounts.google.com" && /^\/(o\/oauth2\/(v2\/)?auth|signin\/oauth)/.test(p)) return mk("google", q.get("client_id"));
     if (h === "login.microsoftonline.com" && /\/oauth2\/(v2\.0\/)?authorize$/.test(p)) return mk("microsoft", q.get("client_id"));
     if ((h === "slack.com" || h.endsWith(".slack.com")) && /^\/oauth\/(v2\/)?authorize/.test(p)) return mk("slack", q.get("client_id"));
@@ -1546,6 +1568,7 @@
     Object.keys(PROVIDER_PLATFORM).map((k) => [k, PLATFORMS.find((p) => p.id === PROVIDER_PLATFORM[k])?.domains ?? []])
   );
   var ALL_GENUINE = new Set(PLATFORMS.flatMap((p) => p.domains));
+  var USER_CONTENT = /(^|\.)(script\.google\.com|script\.googleusercontent\.com|googleusercontent\.com|sites\.google\.com|docs\.google\.com|drive\.google\.com|forms\.google\.com|apps\.facebook\.com|sharepoint\.com)$/;
   var HIGH_RISK_SCOPE = [
     /gmail|mail\.(read|send|readwrite)|https:\/\/mail\.google\.com/i,
     /\bdrive\b(?!\.file)|\/auth\/drive$/i,
@@ -1558,8 +1581,9 @@
     if (approved.some((a) => a.provider === c.provider && a.clientId === c.clientId)) return { action: "allow" };
     const risky = c.scopes.filter((s) => HIGH_RISK_SCOPE.some((re) => re.test(s)));
     const own = PLATFORM_DOMAINS[c.provider] ?? [];
-    if (c.returnsTo && own.includes(c.returnsTo)) return { action: "allow" };
-    if (c.returnsTo && ALL_GENUINE.has(c.returnsTo) && !risky.length) return { action: "allow" };
+    const userContent = !!c.returnsHost && USER_CONTENT.test(c.returnsHost);
+    if (c.returnsTo && own.includes(c.returnsTo) && !userContent) return { action: "allow" };
+    if (c.returnsTo && ALL_GENUINE.has(c.returnsTo) && !risky.length && !userContent) return { action: "allow" };
     if (risky.length) {
       return { action: "block", severity: "critical", reason: `Unknown app asking for: ${risky.join(", ")}` };
     }
@@ -1608,7 +1632,7 @@
     "xll",
     "svg"
   ]);
-  var WARN_EXT = /* @__PURE__ */ new Set(["zip", "rar", "7z", "gz", "tar", "cab", "docm", "xlsm", "pptm", "dotm", "xlam", "html", "htm", "shtml", "one", "pdf.zip"]);
+  var WARN_EXT = /* @__PURE__ */ new Set(["zip", "rar", "7z", "gz", "tar", "cab", "docm", "xlsm", "pptm", "dotm", "xlam", "html", "htm", "shtml", "one"]);
   function extensionsOf(filename) {
     const base2 = filename.split(/[\\/]/).pop().toLowerCase().trim().replace(/[\s.]+$/, "");
     const parts = base2.split(".");
@@ -1622,7 +1646,7 @@
       host = new URL(sourceUrl).hostname.toLowerCase();
     } catch {
     }
-    const approved = !!host && approvedHosts.some((h) => host === h || host.endsWith("." + h));
+    const approved = !!host && approvedHosts.map((h) => h.toLowerCase()).some((h) => host === h || host.endsWith("." + h));
     if (exts.length >= 2 && BLOCK_EXT.has(last) && /^(pdf|jpe?g|png|docx?|xlsx?|txt|mp4|heic)$/.test(exts.at(-2))) {
       return { action: "block", reason: `Disguised file: looks like .${exts.at(-2)} but is .${last}` };
     }
@@ -1641,7 +1665,7 @@
   // src/lib/scareware.ts
   function decideNotificationPermission(host, allowedHosts) {
     const h = host.toLowerCase();
-    if (allowedHosts.some((a) => h === a || h.endsWith("." + a))) return "allow";
+    if (allowedHosts.map((a) => a.toLowerCase()).some((a) => h === a || h.endsWith("." + a))) return "allow";
     const where = assessHost(h);
     return where.verdict === "legit" ? "allow" : "deny";
   }
@@ -1723,8 +1747,15 @@
   async function rebuildBlocklist() {
     const [{ localBlocked = [] }, m, p] = await Promise.all([chrome.storage.local.get("localBlocked"), managed(), getPolicy()]);
     blocklist = compile(p.blockedDomains, csv(m.blockedDomains), localBlocked);
+    void chrome.storage.local.set({ managedBlockedSeen: csv(m.blockedDomains) });
     return blocklist;
   }
+  var quickBlocklist = Promise.all([chrome.storage.local.get(["localBlocked", "managedBlockedSeen"]), getPolicy()]).then(
+    ([{ localBlocked = [], managedBlockedSeen = [] }, p]) => {
+      if (!blocklist.length) blocklist = compile(p.blockedDomains, managedBlockedSeen, localBlocked);
+    },
+    () => void 0
+  );
   var blocklistReady = rebuildBlocklist();
   chrome.storage.onChanged.addListener((c, area) => {
     if (area === "managed" || c.localBlocked || c.policy) void rebuildBlocklist();
@@ -1736,9 +1767,11 @@
     });
     return [...(await getPolicy()).oauthClients, ...fromPolicy];
   }
-  async function allowedOnce(host) {
+  var ALLOW_MINUTES = 10;
+  async function allowedOnce(host, rule) {
     const { allowOnce = [] } = await chrome.storage.session.get("allowOnce");
-    return allowOnce.includes(host);
+    const now = Date.now();
+    return allowOnce.some((a) => typeof a === "object" && a.host === host && a.rule === rule && a.until > now);
   }
   function setPending(tabId, a) {
     return serial(async () => {
@@ -1772,6 +1805,18 @@
     blocking.delete(d.tabId);
     void abandon(d.tabId).then(() => judge(d));
   });
+  var warnedTo = /* @__PURE__ */ new Map();
+  async function showWarning(tabId, blockedUrl2, warning) {
+    blocking.set(tabId, blockedUrl2);
+    warnedTo.set(tabId, warning);
+    await chrome.tabs.update(tabId, { url: warning });
+  }
+  chrome.webNavigation.onErrorOccurred.addListener((d) => {
+    if (d.frameId !== 0 || d.error === "net::ERR_ABORTED" || blocking.get(d.tabId) !== d.url) return;
+    const w = warnedTo.get(d.tabId);
+    if (w) void chrome.tabs.update(d.tabId, { url: w }).catch(() => void 0);
+  });
+  chrome.tabs.onRemoved.addListener((tabId) => warnedTo.delete(tabId));
   var nameOf = (id) => PLATFORMS.find((p) => p.id === id)?.name ?? id;
   function warningUrl(p) {
     return chrome.runtime.getURL("warning.html") + "?" + new URLSearchParams(p).toString();
@@ -1782,7 +1827,11 @@
   async function recordNow(a) {
     const alert = { ...a, id: crypto.randomUUID(), occurredAt: (/* @__PURE__ */ new Date()).toISOString(), synced: false };
     const { alerts = [] } = await chrome.storage.local.get("alerts");
-    const next = [alert, ...alerts].slice(0, MAX_LOCAL_ALERTS);
+    let next = [alert, ...alerts];
+    while (next.length > MAX_LOCAL_ALERTS) {
+      const i = next.map((x) => x.synced).lastIndexOf(true);
+      next.splice(i >= 0 ? i : next.length - 1, 1);
+    }
     await chrome.storage.local.set({ alerts: next });
   }
   function sync() {
@@ -1821,11 +1870,12 @@
       body: JSON.stringify({ p_token: m.deviceToken })
     }).catch(() => null);
     if (!res?.ok) return;
-    const p = await res.json();
+    const p = await res.json().catch(() => null);
+    if (!p || typeof p !== "object") return;
     await chrome.storage.local.set({
       policy: {
-        oauthClients: p.oauth_clients,
-        downloadHosts: p.download_hosts,
+        oauthClients: p.oauth_clients ?? [],
+        downloadHosts: p.download_hosts ?? [],
         blockedDomains: p.blocked_domains ?? [],
         fetchedAt: (/* @__PURE__ */ new Date()).toISOString()
       }
@@ -1843,20 +1893,17 @@
   async function judge(d) {
     if (d.frameId !== 0 || d.url.startsWith(chrome.runtime.getURL(""))) return;
     if (handled.get(d.tabId) === d.url) return;
-    await blocklistReady;
+    await quickBlocklist;
     const hit = blockedUrl(d.url, blocklist);
     if (hit) {
-      blocking.set(d.tabId, d.url);
-      await chrome.tabs.update(d.tabId, {
-        url: warningUrl({
-          rule: "known-phishing",
-          severity: "critical",
-          host: hit,
-          platform: "none",
-          reason: "This site is on the Frendz Hostels list of confirmed phishing sites. It has been used to attack the hostel.",
-          target: d.url
-        })
-      });
+      await showWarning(d.tabId, d.url, warningUrl({
+        rule: "known-phishing",
+        severity: "critical",
+        host: hit,
+        platform: "none",
+        reason: "This site is on the Frendz Hostels list of confirmed phishing sites. It has been used to attack the hostel.",
+        target: d.url
+      }));
       await setPending(d.tabId, { rule: "known-phishing", severity: "critical", platform: "none", domain: hit });
       return;
     }
@@ -1866,38 +1913,32 @@
     } catch {
       return;
     }
-    if (!host || await allowedOnce(host)) return;
+    if (!host) return;
     const look = assessUrl(d.url);
-    if (look?.verdict === "block") {
-      blocking.set(d.tabId, d.url);
-      await chrome.tabs.update(d.tabId, {
-        url: warningUrl({
-          rule: "lookalike",
-          severity: "critical",
-          host: look.registrable,
-          platform: look.platform ?? "none",
-          reason: `This address imitates ${nameOf(look.platform ?? "")}. It is not the real site.`,
-          target: d.url
-        })
-      });
+    if (look?.verdict === "block" && !await allowedOnce(host, "lookalike")) {
+      await showWarning(d.tabId, d.url, warningUrl({
+        rule: "lookalike",
+        severity: "critical",
+        host: look.registrable,
+        platform: look.platform ?? "none",
+        reason: `This address imitates ${nameOf(look.platform ?? "")}. It is not the real site.`,
+        target: d.url
+      }));
       await setPending(d.tabId, { rule: "lookalike", severity: "critical", platform: look.platform ?? "none", domain: look.registrable });
       return;
     }
     const consent = detectConsent(d.url);
-    if (consent) {
+    if (consent && !await allowedOnce(host, "oauth-consent")) {
       const v = decideConsent(consent, await approvedClients());
       if (v.action !== "allow") {
-        blocking.set(d.tabId, d.url);
-        await chrome.tabs.update(d.tabId, {
-          url: warningUrl({
-            rule: "oauth-consent",
-            severity: v.severity,
-            host: parse(host).domain ?? host,
-            platform: consent.provider,
-            reason: v.reason,
-            target: d.url
-          })
-        });
+        await showWarning(d.tabId, d.url, warningUrl({
+          rule: "oauth-consent",
+          severity: v.severity,
+          host: parse(host).domain ?? host,
+          platform: consent.provider,
+          reason: v.reason,
+          target: d.url
+        }));
         await setPending(d.tabId, { rule: "oauth-consent", severity: v.severity, platform: consent.provider, domain: parse(host).domain ?? host });
         return;
       }
@@ -1905,6 +1946,12 @@
     handled.set(d.tabId, d.url);
   }
   chrome.webNavigation.onBeforeNavigate.addListener((d) => void judge(d));
+  void chrome.tabs.query({}).then((tabs) => {
+    for (const t of tabs) {
+      const url = t.pendingUrl || t.url || "";
+      if (t.id !== void 0 && /^https?:/.test(url)) void judge({ tabId: t.id, frameId: 0, url });
+    }
+  }, () => void 0);
   chrome.tabs.onRemoved.addListener((tabId) => {
     handled.delete(tabId);
     blocking.delete(tabId);
@@ -1934,7 +1981,7 @@
     })();
     if (v.action === "block") {
       chrome.notifications.create({ type: "basic", iconUrl: "icons/icon-128.png", title: "Download stopped", message: `${v.reason}. Ask the manager if you really need this file.` });
-      void record({ rule: "download", severity: "high", platform: "none", domain, resolution: "left_page", note: v.reason ?? "" });
+      void record({ rule: "download", severity: "high", platform: "none", domain, resolution: "left_page", note: `Stopped automatically: ${v.reason ?? ""}` });
       return "block";
     }
     if (v.action === "warn") {
@@ -1948,23 +1995,36 @@
     if (it?.state === "complete" && it.exists) await chrome.downloads.removeFile(id).catch(() => void 0);
     await chrome.downloads.erase({ id }).catch(() => void 0);
   }
+  var listsLoaded = false;
+  var listsReady = Promise.all([blocklistReady, policyLoaded]).then(() => {
+    listsLoaded = true;
+  }, () => {
+    listsLoaded = true;
+  });
   chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
-    if (!judgedDownloads.has(item.id) && judgeDownload(item) === "block") {
-      void destroy(item.id);
+    const decide = () => {
+      if (!judgedDownloads.has(item.id) && judgeDownload(item) === "block") {
+        void destroy(item.id);
+        return;
+      }
+      suggest();
+    };
+    if (listsLoaded) {
+      decide();
       return false;
     }
-    suggest();
-    return false;
+    void listsReady.then(decide);
+    return true;
   });
   chrome.downloads.onChanged.addListener((delta) => {
     if (!delta.filename?.current || judgedDownloads.has(delta.id)) return;
-    void chrome.downloads.search({ id: delta.id }).then(([item]) => {
+    void Promise.all([chrome.downloads.search({ id: delta.id }), listsReady]).then(([[item]]) => {
       if (item && !judgedDownloads.has(item.id) && judgeDownload(item) === "block") void destroy(item.id);
     });
   });
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     (async () => {
-      switch (msg.type) {
+      switch (msg?.type) {
         case "getSecrets": {
           const { secrets = [] } = await chrome.storage.local.get("secrets");
           return reply(secrets);
@@ -1986,13 +2046,26 @@
           await record(msg.alert);
           return reply(true);
         case "allowOnce": {
+          const tabId = sender.tab?.id;
+          if (tabId === void 0 || !sender.url?.startsWith(chrome.runtime.getURL("warning.html"))) return reply(false);
+          const shown = await takePending(tabId);
+          let host = "";
+          try {
+            host = new URL(msg.target).hostname;
+          } catch {
+          }
+          if (!shown || shown.severity === "critical" || shown.rule !== msg.alert.rule || !host) {
+            if (shown) await setPending(tabId, shown);
+            return reply(false);
+          }
           await serial(async () => {
             const { allowOnce = [] } = await chrome.storage.session.get("allowOnce");
-            await chrome.storage.session.set({ allowOnce: [...allowOnce, msg.host] });
+            const now = Date.now();
+            const live = allowOnce.filter((a) => typeof a === "object" && a.until > now);
+            await chrome.storage.session.set({ allowOnce: [...live, { rule: shown.rule, host, until: now + ALLOW_MINUTES * 6e4 }] });
           });
-          if (sender.tab?.id !== void 0) await takePending(sender.tab.id);
-          if (sender.tab?.id) await chrome.tabs.update(sender.tab.id, { url: msg.target });
-          await record(msg.alert);
+          await chrome.tabs.update(tabId, { url: msg.target });
+          await record({ ...msg.alert, rule: shown.rule, severity: shown.severity, platform: shown.platform, domain: shown.domain });
           return reply(true);
         }
         case "report": {
@@ -2003,13 +2076,34 @@
           });
           return reply(true);
         }
+        case "edit": {
+          if (!sender.url?.startsWith(chrome.runtime.getURL("options.html"))) return reply(false);
+          await serial(async () => {
+            const got = await chrome.storage.local.get(msg.key);
+            let list = got[msg.key] ?? [];
+            const keyOf = (x) => msg.key === "reports" ? x.id : msg.key === "secrets" ? x.platform : String(x);
+            if (msg.remove !== void 0) list = list.filter((x) => keyOf(x) !== msg.remove);
+            if (msg.add !== void 0) list = [...list.filter((x) => keyOf(x) !== keyOf(msg.add)), msg.add];
+            await chrome.storage.local.set({ [msg.key]: list });
+          });
+          if (msg.key === "localBlocked") await rebuildBlocklist();
+          return reply(true);
+        }
         case "leave":
           if (sender.tab?.id !== void 0) await takePending(sender.tab.id);
           await record(msg.alert);
           if (sender.tab?.id) await chrome.tabs.update(sender.tab.id, { url: "chrome://newtab" });
           return reply(true);
+        default:
+          return reply(void 0);
       }
-    })();
+    })().catch((e) => {
+      console.error("Eloguard message failed", e);
+      try {
+        reply(void 0);
+      } catch {
+      }
+    });
     return true;
   });
 })();

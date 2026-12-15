@@ -367,6 +367,14 @@ Screenshots, `/Users/elostate/Desktop/REPOS/FRENDZ-GUARD-BUILD-PLAN/screens/` (R
 - warning-page.png · 105,397 — light warning page, bookinq-partners.com.
 - `ELOGUARD-EXTENSION/icons/icon-128.png` — black shield, yellow rim and check, transparent, no text → public logo.
 
+## Eloguard build refresh — 2026-12-15 (peer: security audit, 11 fixes)
+
+- `ELOGUARD-EXTENSION/` vs `extension-eloguard/` — `diff -rq` after copy: identical apart from the source folder's `.DS_Store`
+  (not copied). Six files changed: background.js, content.js, main-world.js, options.js, popup.js, warning.js (453+ / 179−).
+  manifest.json unchanged: version "0.1.0", same pinned `key`, so the extension ID is unchanged.
+- `FRENDZ-GUARD-BUILD-PLAN/README.md` · 2,557 bytes · opened 2026-12-15 — line 13 "312 unit tests (audit 2026-12-15)",
+  line 14 "52/52 real-browser smoke checks (6 runs); 21/21 genuine sites with no false alarm" → the /eloguard "Tested." line.
+
 [OBSERVED] Every public claim on /eloguard is one of the peer's verified facts or text visible in a public screenshot.
 
 Not opened: `ELOGUARD-INSTALL-GUIDE.pdf` (on-disk PDF rule; the install steps follow the standard Load unpacked flow and the

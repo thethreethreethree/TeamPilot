@@ -1241,7 +1241,7 @@
     {
       id: "microsoft",
       name: "Microsoft / Outlook",
-      domains: ["microsoft.com", "microsoftonline.com", "live.com", "outlook.com", "office.com"],
+      domains: ["microsoft.com", "microsoftonline.com", "live.com", "outlook.com", "office.com", "office365.com", "cloud.microsoft"],
       loginHosts: ["login.microsoftonline.com", "login.live.com"],
       brandTokens: ["microsoft", "outlook", "microsoftonline", "office365"],
       distinctive: true,
@@ -1293,14 +1293,17 @@
       id: "bookboost",
       name: "Bookboost",
       domains: ["bookboost.io"],
-      // NOT VERIFIED: the login address was not found in any source. Left empty on
-      // purpose — the options page shows the gap. Fill in from the owner's own
-      // bookmark, and mark the source as such.
-      loginHosts: [],
+      // Observed live 2026-12-15 (EVIDENCE.md, Rule 4): the "Log in" link on
+      // www.bookboost.io goes to app.bookboost.io/login ("Sign in - Bookboost");
+      // the email step and the password step both stay on app.bookboost.io.
+      // auth.bookboost.io is NOT listed: its DNS points at an Auth0 tenant, which
+      // suggests single sign-on, but no sign-in page was seen there.
+      loginHosts: ["app.bookboost.io"],
       brandTokens: ["bookboost"],
       distinctive: true,
-      verification: "THIRD_PARTY",
-      source: "https://www.bookboost.io (marketing site only). Login host unknown \u2014 D-04."
+      verification: "OFFICIAL_DOC",
+      // the vendor's own site links to it
+      source: 'https://www.bookboost.io "Log in" link \u2192 https://app.bookboost.io/login, sign-in flow observed 2026-12-15 (EVIDENCE.md).'
     },
     {
       id: "slack",
@@ -1325,12 +1328,18 @@
     {
       id: "frendz",
       name: "Frendz Hostels (own brand)",
-      domains: ["frendzhostels.com"],
+      // EMPTY ON PURPOSE (audit 2026-12-15). The owner gave frendzhostels.com,
+      // but whois answers "No match": the name is not registered, and it has no
+      // DNS. Trusting it would mark a site anyone can register as "genuine
+      // Frendz Hostels" and stop it from ever being blocked. The brand words
+      // below still catch imitations. Put the hostel's real domain here once
+      // the owner confirms it.
+      domains: [],
       loginHosts: [],
       brandTokens: ["frendz", "frendzhostels", "frendzhostel"],
       distinctive: true,
       verification: "OWNER",
-      source: "Owner, 2026-12-15: frendzhostels.com."
+      source: "Owner, 2026-12-15: frendzhostels.com \u2014 not registered (whois, 2026-12-15); removed until confirmed."
     }
   ];
   var LURE_WORDS = [
@@ -1444,8 +1453,14 @@
     return d[a.length][b.length];
   }
   function decodeLabel(label) {
-    return label.startsWith("xn--") ? toUnicode(label) : label;
+    if (!label.startsWith("xn--")) return label;
+    try {
+      return toUnicode(label);
+    } catch {
+      return label;
+    }
   }
+  var squeeze = (s2) => s2.replace(/(.)\1+/g, "$1");
   function typoBudget(len) {
     if (len < 7) return 0;
     return len >= 11 ? 2 : 1;
@@ -1480,6 +1495,9 @@
           const ts = skeleton(t);
           const budget = typoBudget(ts.length);
           if (budget > 0 && regSkel !== ts && editDistance(regSkel, ts) <= budget) {
+            return { verdict: "block", kind: "typo", platform: pl.id, host, registrable };
+          }
+          if (budget === 0 && ts.length >= 5 && regSkel !== ts && squeeze(regSkel) === squeeze(ts)) {
             return { verdict: "block", kind: "typo", platform: pl.id, host, registrable };
           }
         }
@@ -1574,7 +1592,7 @@
       };
     }
     const reg = parse(host).domain ?? host;
-    const pl = PLATFORMS.find((p) => p.id !== "frendz" && p.domains.includes(reg));
+    const pl = PLATFORMS.find((p) => p.domains.includes(reg));
     if (pl) {
       const login = isLegitLoginHost(host, pl.id);
       return {
@@ -1625,12 +1643,17 @@
 <linearGradient id="eg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27272a"/><stop offset="1" stop-color="#09090b"/></linearGradient></defs>
 <path d="M24 3 7 9.5v12C7 32 14.2 41.3 24 44.5 33.8 41.3 41 32 41 21.5v-12L24 3Z" fill="url(#eg)" stroke="#facc15" stroke-width="2" stroke-linejoin="round"/>
 <path d="m16.5 24 5.2 5.2 10-10.4" fill="none" stroke="#facc15" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  var svgSeq = 0;
+  function uniqueIds(svg) {
+    const n = ++svgSeq;
+    return svg.replace(/id="([^"]+)"/g, `id="$1-${n}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-${n})`);
+  }
   function statusShield(level) {
     const c = { ok: ["#34c77b", "#15803d"], info: ["#71717a", "#3f3f46"], warn: ["#fb923c", "#c2410c"], bad: ["#f87171", "#dc2626"] }[level];
     const mark = level === "info" ? `<circle cx="32" cy="22" r="3.2" fill="#fff"/><path d="M32 30v14" stroke="#fff" stroke-width="5" stroke-linecap="round"/>` : level === "ok" ? `<path d="m22 33 7 7 13-14" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>` : level === "warn" ? `<path d="M32 21v13" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="42" r="3" fill="#fff"/>` : `<path d="m25 25 14 14M39 25 25 39" stroke="#fff" stroke-width="5" stroke-linecap="round"/>`;
-    return `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="sg-${level}" x1="0" y1="0" x2="0" y2="1">
+    return uniqueIds(`<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="sg-${level}" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="${c[0]}"/><stop offset="1" stop-color="${c[1]}"/></linearGradient></defs>
-<path d="M32 4 9 12.5v16C9 42.5 18.8 55 32 59.5 45.2 55 55 42.5 55 28.5v-16L32 4Z" fill="url(#sg-${level})"/>${mark}</svg>`;
+<path d="M32 4 9 12.5v16C9 42.5 18.8 55 32 59.5 45.2 55 55 42.5 55 28.5v-16L32 4Z" fill="url(#sg-${level})"/>${mark}</svg>`);
   }
 
   // src/extension/ui/catalog.ts
@@ -1687,7 +1710,7 @@
       icon: ICON.bell,
       title: "Notification spam",
       rules: ["notification-spam"],
-      desc: "Sites cannot ask to send pop-up notifications."
+      desc: "Sites cannot ask to send pop-up notifications, except work sites and any the manager allows."
     }
   ];
   var esc = (s2) => s2.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -1712,8 +1735,18 @@
     $("hero-host").textContent = "";
     $("hero-detail").textContent = "";
     $("report").disabled = true;
-    void Promise.all([tabP, blocklistP]).then(([tab, list]) => renderHero(tab, list ?? []));
+    void Promise.all([tabP, blocklistP]).then(
+      ([tab, list]) => Array.isArray(list) ? renderHero(tab, list) : renderUnchecked(),
+      () => renderUnchecked()
+    );
     await renderStats();
+  }
+  function renderUnchecked() {
+    $("hero").className = "hero neutral";
+    $("hero-shield").innerHTML = statusShield("info");
+    $("hero-title").textContent = "Could not check this site";
+    $("hero-host").textContent = "";
+    $("hero-detail").textContent = "Eloguard is restarting. Close this window and open it again in a few seconds.";
   }
   function renderHero(tab, blocklist) {
     let url = tab?.url ?? "";
@@ -1756,9 +1789,14 @@
   $("report").addEventListener("click", async () => {
     if (!currentHost) return;
     const domain = parse(currentHost).domain ?? currentHost;
-    await chrome.runtime.sendMessage({ type: "report", report: { domain, kind: "phishing" } });
-    $("report-msg").textContent = `Reported ${domain}. The manager will see it in the Eloguard dashboard.`;
     $("report").disabled = true;
+    try {
+      await chrome.runtime.sendMessage({ type: "report", report: { domain, kind: "phishing" } });
+      $("report-msg").textContent = `Reported ${domain}. The manager will see it in the Eloguard dashboard.`;
+    } catch {
+      $("report").disabled = false;
+      $("report-msg").textContent = "Could not send the report. Try again in a moment.";
+    }
   });
   void render();
 })();

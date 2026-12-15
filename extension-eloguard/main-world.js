@@ -22,36 +22,81 @@
 
   // src/extension/main-world.ts
   var TAG = "frendz-guard";
-  var post = (type, extra = {}) => window.postMessage({ source: TAG, type, ...extra }, "*");
+  var origAdd = EventTarget.prototype.addEventListener;
+  var origRemove = EventTarget.prototype.removeEventListener;
+  var port = null;
+  var outbox = [];
+  var waiting = [];
+  var onHandshake = (e) => {
+    if (port || e.source !== window || e.data?.source !== TAG || e.data.type !== "guard-port" || e.ports.length !== 1) return;
+    port = e.ports[0];
+    origRemove.call(window, "message", onHandshake);
+    port.start();
+    for (const m of outbox.splice(0)) port.postMessage(m);
+    for (const w of waiting.splice(0)) w(port);
+  };
+  origAdd.call(window, "message", onHandshake);
+  var post = (type, extra = {}) => {
+    const m = { type, ...extra };
+    if (port) port.postMessage(m);
+    else outbox.push(m);
+  };
   var tellClip = (reasons) => post("clipboard-replaced", { reasons });
-  var clip = navigator.clipboard;
-  if (clip?.writeText) {
-    const orig = clip.writeText.bind(clip);
-    clip.writeText = (text) => {
-      const v = classifyClipboard(text);
+  var CP = typeof Clipboard !== "undefined" ? Clipboard.prototype : null;
+  if (CP?.writeText) {
+    const orig = CP.writeText;
+    CP.writeText = function(text) {
+      const v = classifyClipboard(String(text));
       if (v.action === "replace") {
         tellClip(v.reasons);
-        return orig(CLIPBOARD_REPLACEMENT);
+        return orig.call(this, CLIPBOARD_REPLACEMENT);
       }
-      return orig(text);
+      return orig.call(this, text);
     };
   }
-  if (clip?.write) {
-    const orig = clip.write.bind(clip);
-    clip.write = async (items) => {
+  if (CP?.write) {
+    const orig = CP.write;
+    CP.write = async function(items) {
       for (const item of items) {
         if (item.types.includes("text/plain")) {
           const text = await (await item.getType("text/plain")).text();
           const v = classifyClipboard(text);
           if (v.action === "replace") {
             tellClip(v.reasons);
-            return orig([new ClipboardItem({ "text/plain": new Blob([CLIPBOARD_REPLACEMENT], { type: "text/plain" }) })]);
+            return orig.call(this, [new ClipboardItem({ "text/plain": new Blob([CLIPBOARD_REPLACEMENT], { type: "text/plain" }) })]);
           }
         }
       }
-      return orig(items);
+      return orig.call(this, items);
     };
   }
+  var origExec = Document.prototype.execCommand;
+  Document.prototype.execCommand = function(cmd, ...rest) {
+    if (/^(copy|cut)$/i.test(String(cmd))) {
+      const a = this.activeElement;
+      const sel = a instanceof HTMLTextAreaElement || a instanceof HTMLInputElement ? (a.value ?? "").slice(a.selectionStart ?? 0, a.selectionEnd ?? 0) : String(this.getSelection?.() ?? "");
+      const v = classifyClipboard(sel);
+      if (v.action === "replace") {
+        tellClip(v.reasons);
+        const swap = (e) => {
+          const ce = e;
+          if (ce.clipboardData) {
+            origSetData.call(ce.clipboardData, "text/plain", CLIPBOARD_REPLACEMENT);
+            ce.preventDefault();
+          }
+        };
+        origAdd.call(this, "copy", swap, { capture: true, once: true });
+        origAdd.call(this, "cut", swap, { capture: true, once: true });
+        try {
+          return origExec.call(this, cmd, ...rest);
+        } finally {
+          origRemove.call(this, "copy", swap, { capture: true });
+          origRemove.call(this, "cut", swap, { capture: true });
+        }
+      }
+    }
+    return origExec.call(this, cmd, ...rest);
+  };
   var origSetData = DataTransfer.prototype.setData;
   DataTransfer.prototype.setData = function(format, data) {
     if (/^text(\/plain)?$/i.test(format)) {
@@ -63,21 +108,26 @@
     }
     return origSetData.call(this, format, data);
   };
-  var seq = 0;
   function askPolicy(question) {
-    const id = `${Date.now()}-${++seq}`;
+    const id = crypto.randomUUID();
     return new Promise((resolve) => {
-      const onReply = (e) => {
-        if (e.source !== window || e.data?.source !== TAG || e.data.type !== "policy-reply" || e.data.id !== id) return;
-        window.removeEventListener("message", onReply);
-        resolve(e.data.allow === true);
+      let done = false;
+      const finish = (allow, p) => {
+        if (done) return;
+        done = true;
+        p?.removeEventListener("message", onReply);
+        resolve(allow);
       };
-      window.addEventListener("message", onReply);
-      post("policy-ask", { id, question });
-      setTimeout(() => {
-        window.removeEventListener("message", onReply);
-        resolve(false);
-      }, 1500);
+      const onReply = (e) => {
+        if (e.data?.type === "policy-reply" && e.data.id === id) finish(e.data.allow === true, e.target);
+      };
+      const ask = (p) => {
+        p.addEventListener("message", onReply);
+        p.postMessage({ type: "policy-ask", id, question });
+      };
+      if (port) ask(port);
+      else waiting.push(ask);
+      setTimeout(() => finish(false, port ?? void 0), 1500);
     });
   }
   if (typeof Notification !== "undefined" && Notification.requestPermission) {
@@ -124,7 +174,6 @@
       return orig(...a);
     };
   }
-  var origAdd = EventTarget.prototype.addEventListener;
   EventTarget.prototype.addEventListener = function(type, ...rest) {
     if (type === "beforeunload" && this === window) post("behaviour", { unloadTrap: true });
     return origAdd.call(this, type, ...rest);

@@ -35,12 +35,17 @@
 <linearGradient id="eg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27272a"/><stop offset="1" stop-color="#09090b"/></linearGradient></defs>
 <path d="M24 3 7 9.5v12C7 32 14.2 41.3 24 44.5 33.8 41.3 41 32 41 21.5v-12L24 3Z" fill="url(#eg)" stroke="#facc15" stroke-width="2" stroke-linejoin="round"/>
 <path d="m16.5 24 5.2 5.2 10-10.4" fill="none" stroke="#facc15" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  var svgSeq = 0;
+  function uniqueIds(svg) {
+    const n = ++svgSeq;
+    return svg.replace(/id="([^"]+)"/g, `id="$1-${n}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-${n})`);
+  }
   function statusShield(level) {
     const c = { ok: ["#34c77b", "#15803d"], info: ["#71717a", "#3f3f46"], warn: ["#fb923c", "#c2410c"], bad: ["#f87171", "#dc2626"] }[level];
     const mark = level === "info" ? `<circle cx="32" cy="22" r="3.2" fill="#fff"/><path d="M32 30v14" stroke="#fff" stroke-width="5" stroke-linecap="round"/>` : level === "ok" ? `<path d="m22 33 7 7 13-14" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>` : level === "warn" ? `<path d="M32 21v13" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="42" r="3" fill="#fff"/>` : `<path d="m25 25 14 14M39 25 25 39" stroke="#fff" stroke-width="5" stroke-linecap="round"/>`;
-    return `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="sg-${level}" x1="0" y1="0" x2="0" y2="1">
+    return uniqueIds(`<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="sg-${level}" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="${c[0]}"/><stop offset="1" stop-color="${c[1]}"/></linearGradient></defs>
-<path d="M32 4 9 12.5v16C9 42.5 18.8 55 32 59.5 45.2 55 55 42.5 55 28.5v-16L32 4Z" fill="url(#sg-${level})"/>${mark}</svg>`;
+<path d="M32 4 9 12.5v16C9 42.5 18.8 55 32 59.5 45.2 55 55 42.5 55 28.5v-16L32 4Z" fill="url(#sg-${level})"/>${mark}</svg>`);
   }
 
   // src/extension/warning.ts
@@ -72,10 +77,16 @@
     $("kind").className = "pill warn";
     document.body.classList.add("warn");
   }
+  document.title = `${critical ? "Blocked" : "Warning"} \xB7 Eloguard`;
   $("domain").textContent = domain;
   $("reason").textContent = q.get("reason") ?? "";
   if (severity === "critical") $("override").remove();
-  $("leave").addEventListener("click", () => chrome.runtime.sendMessage({ type: "leave", alert: { rule, severity, platform, domain, resolution: "left_page", note: "" } }));
+  $("leave").addEventListener("click", () => {
+    $("leave").disabled = true;
+    chrome.runtime.sendMessage({ type: "leave", alert: { rule, severity, platform, domain, resolution: "left_page", note: "" } }).catch(() => {
+      location.replace("about:blank");
+    });
+  });
   $("show")?.addEventListener("click", () => {
     $("why").hidden = false;
     $("note").focus();
@@ -86,6 +97,9 @@
       $("hint").textContent = `Write at least ${MIN_REASON} characters. Your manager will see this.`;
       return;
     }
+    const go = $("go");
+    if (go.disabled) return;
+    go.disabled = true;
     void chrome.runtime.sendMessage({
       type: "allowOnce",
       host: (() => {
@@ -97,11 +111,23 @@
       })(),
       target,
       alert: { rule, severity, platform, domain, resolution: "overridden", note }
+    }).then((ok) => {
+      if (ok !== true) {
+        $("hint").textContent = "This page cannot be opened from here. Ask the manager.";
+      }
+    }, () => {
+      go.disabled = false;
+      $("hint").textContent = "Eloguard is restarting. Try again in a moment.";
     });
   });
   $("mistake").addEventListener("click", async () => {
-    await chrome.runtime.sendMessage({ type: "report", report: { domain, kind: "mistake" } });
     $("mistake").disabled = true;
-    $("mistake-msg").textContent = "Reported. The manager will review it.";
+    try {
+      await chrome.runtime.sendMessage({ type: "report", report: { domain, kind: "mistake" } });
+      $("mistake-msg").textContent = "Reported. The manager will review it.";
+    } catch {
+      $("mistake").disabled = false;
+      $("mistake-msg").textContent = "Could not send. Try again in a moment.";
+    }
   });
 })();

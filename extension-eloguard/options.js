@@ -15,7 +15,7 @@
     {
       id: "microsoft",
       name: "Microsoft / Outlook",
-      domains: ["microsoft.com", "microsoftonline.com", "live.com", "outlook.com", "office.com"],
+      domains: ["microsoft.com", "microsoftonline.com", "live.com", "outlook.com", "office.com", "office365.com", "cloud.microsoft"],
       loginHosts: ["login.microsoftonline.com", "login.live.com"],
       brandTokens: ["microsoft", "outlook", "microsoftonline", "office365"],
       distinctive: true,
@@ -67,14 +67,17 @@
       id: "bookboost",
       name: "Bookboost",
       domains: ["bookboost.io"],
-      // NOT VERIFIED: the login address was not found in any source. Left empty on
-      // purpose — the options page shows the gap. Fill in from the owner's own
-      // bookmark, and mark the source as such.
-      loginHosts: [],
+      // Observed live 2026-12-15 (EVIDENCE.md, Rule 4): the "Log in" link on
+      // www.bookboost.io goes to app.bookboost.io/login ("Sign in - Bookboost");
+      // the email step and the password step both stay on app.bookboost.io.
+      // auth.bookboost.io is NOT listed: its DNS points at an Auth0 tenant, which
+      // suggests single sign-on, but no sign-in page was seen there.
+      loginHosts: ["app.bookboost.io"],
       brandTokens: ["bookboost"],
       distinctive: true,
-      verification: "THIRD_PARTY",
-      source: "https://www.bookboost.io (marketing site only). Login host unknown \u2014 D-04."
+      verification: "OFFICIAL_DOC",
+      // the vendor's own site links to it
+      source: 'https://www.bookboost.io "Log in" link \u2192 https://app.bookboost.io/login, sign-in flow observed 2026-12-15 (EVIDENCE.md).'
     },
     {
       id: "slack",
@@ -99,12 +102,18 @@
     {
       id: "frendz",
       name: "Frendz Hostels (own brand)",
-      domains: ["frendzhostels.com"],
+      // EMPTY ON PURPOSE (audit 2026-12-15). The owner gave frendzhostels.com,
+      // but whois answers "No match": the name is not registered, and it has no
+      // DNS. Trusting it would mark a site anyone can register as "genuine
+      // Frendz Hostels" and stop it from ever being blocked. The brand words
+      // below still catch imitations. Put the hostel's real domain here once
+      // the owner confirms it.
+      domains: [],
       loginHosts: [],
       brandTokens: ["frendz", "frendzhostels", "frendzhostel"],
       distinctive: true,
       verification: "OWNER",
-      source: "Owner, 2026-12-15: frendzhostels.com."
+      source: "Owner, 2026-12-15: frendzhostels.com \u2014 not registered (whois, 2026-12-15); removed until confirmed."
     }
   ];
   function unverifiedPlatforms() {
@@ -1223,7 +1232,7 @@
   var stringFromCharCode = String.fromCharCode;
 
   // src/lib/credential.ts
-  var PBKDF2_ITERATIONS = 6e4;
+  var PBKDF2_ITERATIONS = 6e5;
   var MIN_PROTECTED_LENGTH = 8;
   var b64 = (u) => btoa(String.fromCharCode(...u));
   async function derive(password, salt, iterations) {
@@ -1333,12 +1342,17 @@
 <linearGradient id="eg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27272a"/><stop offset="1" stop-color="#09090b"/></linearGradient></defs>
 <path d="M24 3 7 9.5v12C7 32 14.2 41.3 24 44.5 33.8 41.3 41 32 41 21.5v-12L24 3Z" fill="url(#eg)" stroke="#facc15" stroke-width="2" stroke-linejoin="round"/>
 <path d="m16.5 24 5.2 5.2 10-10.4" fill="none" stroke="#facc15" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  var svgSeq = 0;
+  function uniqueIds(svg) {
+    const n = ++svgSeq;
+    return svg.replace(/id="([^"]+)"/g, `id="$1-${n}"`).replace(/url\(#([^)]+)\)/g, `url(#$1-${n})`);
+  }
   function statusShield(level) {
     const c = { ok: ["#34c77b", "#15803d"], info: ["#71717a", "#3f3f46"], warn: ["#fb923c", "#c2410c"], bad: ["#f87171", "#dc2626"] }[level];
     const mark = level === "info" ? `<circle cx="32" cy="22" r="3.2" fill="#fff"/><path d="M32 30v14" stroke="#fff" stroke-width="5" stroke-linecap="round"/>` : level === "ok" ? `<path d="m22 33 7 7 13-14" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>` : level === "warn" ? `<path d="M32 21v13" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="42" r="3" fill="#fff"/>` : `<path d="m25 25 14 14M39 25 25 39" stroke="#fff" stroke-width="5" stroke-linecap="round"/>`;
-    return `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="sg-${level}" x1="0" y1="0" x2="0" y2="1">
+    return uniqueIds(`<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="sg-${level}" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="${c[0]}"/><stop offset="1" stop-color="${c[1]}"/></linearGradient></defs>
-<path d="M32 4 9 12.5v16C9 42.5 18.8 55 32 59.5 45.2 55 55 42.5 55 28.5v-16L32 4Z" fill="url(#sg-${level})"/>${mark}</svg>`;
+<path d="M32 4 9 12.5v16C9 42.5 18.8 55 32 59.5 45.2 55 55 42.5 55 28.5v-16L32 4Z" fill="url(#sg-${level})"/>${mark}</svg>`);
   }
 
   // src/extension/ui/catalog.ts
@@ -1395,7 +1409,7 @@
       icon: ICON.bell,
       title: "Notification spam",
       rules: ["notification-spam"],
-      desc: "Sites cannot ask to send pop-up notifications."
+      desc: "Sites cannot ask to send pop-up notifications, except work sites and any the manager allows."
     }
   ];
   var RULE_LABEL = {
@@ -1451,8 +1465,8 @@
     { id: "extensions", label: "Extensions", icon: ICON.puzzle, sub: "Other extensions in this browser, checked for risky access." },
     { id: "about", label: "About", icon: ICON.shield, sub: "Version, mode and setup details." }
   ];
-  $("logo").innerHTML = LOGO;
-  $("logo2").innerHTML = LOGO;
+  $("logo").innerHTML = uniqueIds(LOGO);
+  $("logo2").innerHTML = uniqueIds(LOGO);
   $("ov-shield").innerHTML = statusShield("ok");
   $("nav").innerHTML = VIEWS.map((v) => `<a href="#${v.id}" data-v="${v.id}">${v.icon}<span>${v.label}</span><span class="count" id="cnt-${v.id}" hidden></span></a>`).join("");
   function show() {
@@ -1635,11 +1649,19 @@
     const site = m.homepage_url ?? "";
     $("ab-kv").innerHTML = (site ? `<dt>Website</dt><dd><a href="${esc(site)}" target="_blank" rel="noopener">${esc(site.replace(/^https?:\/\//, "").replace(/\/$/, ""))}</a></dd>` : "") + kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
     const gaps = unverifiedPlatforms();
-    $("ab-gaps").innerHTML = gaps.length ? gaps.map((p) => `<li><b>${esc(p.name)}</b>: until its login address is confirmed, a protected ${esc(p.name)} password is accepted anywhere on ${esc(p.domains.join(", "))}.</li>`).join("") : "<li>All login addresses confirmed.</li>";
+    $("ab-gaps").innerHTML = gaps.length ? gaps.map((p) => `<li><b>${esc(p.name)}</b>: until its login address is confirmed, a protected ${esc(p.name)} password is accepted anywhere on ${esc(p.domains.join(", "))}.</li>`).join("") : "<li>Every platform has a login address on file.</li>";
+    const secondHand = PLATFORMS.filter((p) => p.verification === "THIRD_PARTY");
+    if (secondHand.length) {
+      $("ab-gaps").innerHTML += `<li>Taken from third-party sources, to check against each platform's own help pages: ${esc(secondHand.map((p) => p.name).join(", "))}.</li>`;
+    }
   }
   var state;
+  var renderSeq = 0;
   async function render() {
-    state = await load();
+    const mine = ++renderSeq;
+    const next = await load();
+    if (mine !== renderSeq) return;
+    state = next;
     renderOverview(state);
     renderAccounts(state);
     renderProtection(state);
@@ -1651,13 +1673,12 @@
   async function block(raw) {
     const r = normalizeEntry(raw);
     if (!r.ok) throw new Error(r.reason);
-    const { localBlocked = [] } = await chrome.storage.local.get("localBlocked");
-    const list = localBlocked;
-    if (!list.includes(r.host)) list.push(r.host);
-    await chrome.storage.local.set({ localBlocked: list });
+    await edit({ type: "edit", key: "localBlocked", add: r.host });
     return r.host;
   }
-  var settle = () => new Promise((r) => setTimeout(r, 150));
+  async function edit(m) {
+    if (await chrome.runtime.sendMessage(m) !== true) throw new Error("Eloguard is restarting. Try again in a moment");
+  }
   document.addEventListener("click", async (e) => {
     const t = e.target.closest("button");
     if (!t) return;
@@ -1674,18 +1695,13 @@
       return;
     }
     if (d.remove) {
-      const { secrets = [] } = await chrome.storage.local.get("secrets");
-      await chrome.storage.local.set({ secrets: secrets.filter((x) => x.platform !== d.remove) });
+      await edit({ type: "edit", key: "secrets", remove: d.remove }).catch(() => void 0);
     } else if (d.unblock) {
-      const { localBlocked = [] } = await chrome.storage.local.get("localBlocked");
-      await chrome.storage.local.set({ localBlocked: localBlocked.filter((h) => h !== d.unblock) });
-      await settle();
+      await edit({ type: "edit", key: "localBlocked", remove: d.unblock }).catch(() => void 0);
     } else if (d.blockrep) {
       await block(d.blockrep).catch(() => void 0);
-      await settle();
     } else if (d.dismiss) {
-      const { reports = [] } = await chrome.storage.local.get("reports");
-      await chrome.storage.local.set({ reports: reports.filter((r) => r.id !== d.dismiss) });
+      await edit({ type: "edit", key: "reports", remove: d.dismiss }).catch(() => void 0);
     } else if (d.disable) {
       await chrome.management.setEnabled(d.disable, false).catch(() => void 0);
     } else if (d.uninstall) {
@@ -1704,7 +1720,6 @@
         input.value = "";
         msg2.className = "msg good";
         msg2.textContent = `Blocked ${host} and everything under it.`;
-        await settle();
         await render();
       } catch (err) {
         msg2.className = "msg err";
@@ -1724,8 +1739,7 @@
     }
     try {
       const entry = await enrol(id, pw);
-      const { secrets = [] } = await chrome.storage.local.get("secrets");
-      await chrome.storage.local.set({ secrets: secrets.filter((x) => x.platform !== id).concat(entry) });
+      await edit({ type: "edit", key: "secrets", add: entry });
       openForm.delete(id);
       await render();
     } catch (err) {
