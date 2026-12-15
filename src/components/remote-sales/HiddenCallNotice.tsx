@@ -13,6 +13,9 @@ type R = { hidden: boolean; private?: boolean; phrases: string[]; canSee: boolea
 export function HiddenCallNotice({ sessionId }: { sessionId: string }) {
   const [r, setR] = useState<R | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // One unhide at a time (review 2026-12-15): a second click landed after the first had worked, got "isn't active", and
+  // the notice said it had failed.
+  const [busy, setBusy] = useState(false);
   const url = `/api/coach/remote/${encodeURIComponent(sessionId)}/hidden`;
   const load = useCallback(async () => {
     try {
@@ -53,12 +56,16 @@ export function HiddenCallNotice({ sessionId }: { sessionId: string }) {
             <button
               key={h.id}
               type="button"
+              disabled={busy}
               onClick={async () => {
-                const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hideId: h.id }) });
-                setMsg(res.ok ? `Unhidden for “${h.phrase}”.` : "Couldn't unhide it.");
+                setBusy(true);
+                const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hideId: h.id }) }).catch(() => null);
+                const j = res ? ((await res.json().catch(() => ({}))) as { error?: string }) : {};
+                setMsg(res?.ok ? `Unhidden for “${h.phrase}”.` : j.error ?? "Couldn't unhide it. Check your connection and try again.");
                 await load();
+                setBusy(false);
               }}
-              className="rounded-lg border border-default px-2 py-1 text-primary hover:border-brand"
+              className="rounded-lg border border-default px-2 py-1 text-primary hover:border-brand disabled:opacity-50"
             >
               Unhide (“{h.phrase}”)
             </button>

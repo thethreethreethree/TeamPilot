@@ -25,6 +25,19 @@ describe("CallCategoryPicker", () => {
     fireEvent.change(await screen.findByLabelText("Call category", { selector: "select" }), { target: { value: "c2" } });
     await waitFor(() => expect(posts).toEqual([{ categoryId: "c2" }]));
   });
+  it("the picker is locked while a pick saves, so two picks cannot land out of order", async () => {
+    let release: () => void = () => {};
+    vi.stubGlobal("fetch", vi.fn((u: string, init?: { method?: string }) => {
+      if (init?.method === "POST") return new Promise((res) => { release = () => res({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) }); });
+      return ok(u.includes("call-categories") ? LIST : { available: true, category: null, canPick: true });
+    }));
+    render(<CallCategoryPicker sessionId="s1" />);
+    const select = (await screen.findByLabelText("Call category", { selector: "select" })) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "c2" } });
+    await waitFor(() => expect(select.disabled).toBe(true));
+    release();
+    await waitFor(() => expect(select.disabled).toBe(false));
+  });
   it("a manager sees the category; with no list and no pick it renders nothing", async () => {
     vi.stubGlobal("fetch", vi.fn((u: string) => ok(u.includes("call-categories") ? LIST : { available: true, category: { id: "c1", name: "Discovery" }, canPick: false })));
     render(<CallCategoryPicker sessionId="s1" />);

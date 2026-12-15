@@ -16,6 +16,9 @@ export function CallCategoryPicker({ sessionId }: { sessionId: string }) {
   const [canPick, setCanPick] = useState(false);
   const [failed, setFailed] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // One save at a time (review 2026-12-15): two quick picks could land out of order and show a category other than the
+  // one saved.
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -40,8 +43,10 @@ export function CallCategoryPicker({ sessionId }: { sessionId: string }) {
   if (list.length === 0 && !current) return null;
   const pick = async (categoryId: string | null) => {
     setMsg(null);
+    setSaving(true);
     const r = await fetch(`/api/coach/remote/${sessionId}/category`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ categoryId }) }).catch(() => null);
     const j = r ? ((await r.json().catch(() => ({}))) as { error?: string }) : {};
+    setSaving(false);
     if (!r?.ok) return setMsg(j.error ?? "Couldn't save the category.");
     setCurrent(categoryId ? { id: categoryId, name: list.find((c) => c.id === categoryId)?.name ?? null } : null);
     setMsg("Saved.");
@@ -51,7 +56,7 @@ export function CallCategoryPicker({ sessionId }: { sessionId: string }) {
       <Tag className="h-3.5 w-3.5 text-brand" aria-hidden />
       <span className="text-muted">Category</span>
       {canPick ? (
-        <select value={current?.id ?? ""} onChange={(e) => void pick(e.currentTarget.value || null)} aria-label="Call category" className="rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary">
+        <select disabled={saving} value={current?.id ?? ""} onChange={(e) => void pick(e.currentTarget.value || null)} aria-label="Call category" className="rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary">
           <option value="">{current ? "No category" : "Pick one…"}</option>
           {list.map((c) => (
             <option key={c.id} value={c.id}>{c.name}</option>
