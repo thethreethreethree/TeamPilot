@@ -15,6 +15,12 @@ describe("suggestTodos", () => {
     expect(s[1]!.title).toBe("Book the next meeting with Acme");
     expect(s[0]!.why).toMatch(/no reply/);
   });
+  it("the call's day is the rep's own: a 07:30 Manila call is keyed and timed from that day", () => {
+    const early = deal({ lastCallAt: "2026-12-10T23:30:00Z" }); // 07:30 on 11 Dec in Manila (offset -480)
+    expect(suggestTodos([early], "2026-12-12", -480).map((x) => x.key)).toEqual(["follow_up:p1:2026-12-11", "book_meeting:p1:2026-12-11"]);
+    expect(suggestTodos([early], "2026-12-14", -480).map((x) => x.kind)).toEqual(["follow_up", "book_meeting"]);
+    expect(suggestTodos([early], "2026-12-14").map((x) => x.kind)).toEqual(["book_meeting"]); // the UTC day it replaces
+  });
   it("each expires after its window, counted from the call's day", () => {
     expect(kinds(deal(), "2026-12-13")).toEqual(["follow_up", "book_meeting"]);
     expect(kinds(deal(), "2026-12-14")).toEqual(["book_meeting"]);

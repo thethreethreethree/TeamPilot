@@ -14,6 +14,7 @@
  *   sold → won · no_sale → lost · follow_up/undecided → open · no_contact → not an opportunity (no reach).
  */
 
+import { dayInZone } from "@/lib/datetime/dayOf";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 
 export const MIN_SESSIONS = 5;
@@ -124,10 +125,11 @@ export function quotaAttainment(dealsWonThisMonth: number, monthlyTarget: number
 // ---- Layer 2: Activity -------------------------------------------------------------------------------
 
 /** Sessions per day = count(sessions) ÷ distinct active days. Gate: ≥ MIN_SESSIONS sessions. */
-export function sessionsPerDay(sessions: KpiSessionRow[]): MetricResult {
+export function sessionsPerDay(sessions: KpiSessionRow[], tz?: string | null): MetricResult {
   const ids = sessions.map((s) => s.sessionId);
   if (sessions.length < MIN_SESSIONS) return gated(sessions.length, ids);
-  const days = new Set(sessions.map((s) => s.startedAt.slice(0, 10)));
+  // Days in the company's timezone: in UTC a Manila rep's 07:00-17:00 spans two days, halving sessions per day.
+  const days = new Set(sessions.map((s) => dayInZone(s.startedAt, tz)));
   const d = days.size || 1;
   return { value: round2(sessions.length / d), sampleSize: sessions.length, gated: false, sourceSessionIds: ids };
 }

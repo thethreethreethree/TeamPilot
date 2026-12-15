@@ -145,6 +145,14 @@ describe("Layer 2 math", () => {
     expect(r.value).toBe(2.5); // 5 sessions ÷ 2 days
   });
 
+  it("sessionsPerDay counts the company's days: one Manila working day is not two UTC days", () => {
+    // 07:00 and 15:00 Manila on 1 July = 23:00 UTC on 30 June and 07:00 UTC on 1 July.
+    const at = (iso: string, i: number): KpiSessionRow => ({ ...S("sold", 100, "2026-07-01", 30, i), startedAt: iso });
+    const rows = [at("2026-06-30T23:00:00.000Z", 1), at("2026-06-30T23:30:00.000Z", 2), at("2026-07-01T05:00:00.000Z", 3), at("2026-07-01T07:00:00.000Z", 4), at("2026-07-01T08:00:00.000Z", 5)];
+    expect(sessionsPerDay(rows, "Asia/Manila").value).toBe(5);
+    expect(sessionsPerDay(rows).value).toBe(2.5); // the UTC reading it replaces
+  });
+
   it("avgSessionDurationMin over ended sessions only", () => {
     const rows = [
       S("sold", 100, "2026-07-01",20, 1),

@@ -1,3 +1,4 @@
+import { dayAtOffset } from "@/lib/datetime/dayOf";
 /**
  * Gong gap C-ENG-09 (founder picker 2026-12-12, Engage composer batch): suggested to-dos that expire — Gong's "No next
  * meeting" and "Follow up" cards in the to-do list, each one click to accept.
@@ -27,11 +28,12 @@ const addDays = (day: string, n: number) => {
 const short = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 /** The suggestions live on `today` (the rep's calendar day), soonest to expire first. */
-export function suggestTodos(deals: Deal[], today: string): Suggestion[] {
+export function suggestTodos(deals: Deal[], today: string, offsetMin = 0): Suggestion[] {
   const out: Suggestion[] = [];
   for (const d of deals) {
     if (d.status !== "open" || !d.lastCallAt) continue;
-    const callDay = d.lastCallAt.slice(0, 10);
+    // The rep's day of the call (their browser offset), the same calendar as `today`.
+    const callDay = dayAtOffset(d.lastCallAt, offsetMin);
     if (callDay > today) continue;
     const who = d.name ?? "this deal";
     const booked = !!d.nextCallDate && d.nextCallDate >= today;

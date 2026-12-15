@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { companyTimeZone } from "@/lib/coach/remote/revenue/daily";
 import { inPeriod, parsePeriod } from "@/lib/coach/kpi/period";
 import { createClient } from "@/lib/supabase/server";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
@@ -139,13 +140,15 @@ export async function GET(req: Request) {
   // sessions started in that window; everything else below keeps its own window. Default all time, as before.
   const periodDays = parsePeriod(new URL(req.url).searchParams.get("days"));
   const periodRows = inPeriod(rows, periodDays);
+  // The company's day boundary for sessions per day (a working day east of UTC spans two UTC days).
+  const tz = await companyTimeZone(sb, ctx.companyId);
   const metrics: Record<string, MetricResult> = {
     conversionRate: conversionRate(periodRows),
     closeRate: closeRate(periodRows),
     winLossRatio: winLossRatio(periodRows),
     revenue: revenue(periodRows),
     avgDealSize: avgDealSize(periodRows),
-    sessionsPerDay: sessionsPerDay(periodRows),
+    sessionsPerDay: sessionsPerDay(periodRows, tz),
     avgSessionDurationMin: avgSessionDurationMin(periodRows),
   };
 
@@ -199,7 +202,7 @@ export async function GET(req: Request) {
     conversionRate: selfDelta(periodRows, conversionRate),
     closeRate: selfDelta(periodRows, closeRate),
     avgDealSize: selfDelta(periodRows, avgDealSize),
-    sessionsPerDay: selfDelta(periodRows, sessionsPerDay),
+    sessionsPerDay: selfDelta(periodRows, (r) => sessionsPerDay(r, tz)),
     avgSessionDurationMin: selfDelta(periodRows, avgSessionDurationMin),
   };
 

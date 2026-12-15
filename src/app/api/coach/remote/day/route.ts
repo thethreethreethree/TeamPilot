@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
 
   // C-ENG-09: suggested to-dos that expire, read by rule from the same deals (no AI call). Null when the pipeline read
   // failed — the screen already says so; never "no suggestions".
-  const suggestions = prospects ? suggestTodos(prospects, day.data) : null;
+  const suggestions = prospects ? suggestTodos(prospects, day.data, offset) : null;
 
   // Phase 20a: the rep's own flow steps due by the end of their day (listEngage replays each enrolment; read through
   // the rep's own client, so only their enrolments). Paused and ended enrolments have no due step.
