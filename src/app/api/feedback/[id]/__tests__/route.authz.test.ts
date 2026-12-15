@@ -69,3 +69,27 @@ describe("PATCH /api/feedback/[id] — company-admin-only authz", () => {
     }
   });
 });
+
+describe("PATCH /api/feedback/[id] — no matching row (audit 2026-12-15)", () => {
+  function sbUpdate(result: { data: unknown; error: { code?: string; message: string } | null }) {
+    return {
+      auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
+      from: () => ({
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { role: "CEO", company_id: "co1" } }) }) }),
+        update: () => ({ eq: () => ({ eq: () => ({ select: () => ({ single: async () => result }) }) }) }),
+      }),
+    };
+  }
+  it("an id that is not this company's feedback is a 404, not a 500", async () => {
+    asMock(readBody).mockResolvedValue({ status: "triaged" });
+    asMock(createClient).mockResolvedValue(sbUpdate({ data: null, error: { code: "PGRST116", message: "0 rows" } }));
+    const r = await PATCH(req(), ctx());
+    expect(r.status).toBe(404);
+    expect(await r.json()).toEqual({ error: "Feedback not found." });
+  });
+  it("a real database failure is still a 500", async () => {
+    asMock(readBody).mockResolvedValue({ status: "triaged" });
+    asMock(createClient).mockResolvedValue(sbUpdate({ data: null, error: { code: "57014", message: "timeout" } }));
+    expect((await PATCH(req(), ctx())).status).toBe(500);
+  });
+});

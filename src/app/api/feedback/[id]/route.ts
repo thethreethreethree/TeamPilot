@@ -102,6 +102,11 @@ export async function PATCH(
     .select("id, status")
     .single();
 
+  // No row matched: the id is not feedback of this company (deleted, mistyped, or another company's). That is a
+  // 404, not a server failure (audit 2026-12-15).
+  if (error?.code === "PGRST116" || (!error && !data)) {
+    return NextResponse.json({ error: "Feedback not found." }, { status: 404 });
+  }
   if (error || !data) {
     console.error("[feedback.update] update failed:", error); // CWE-209: log detail, return generic
     return NextResponse.json(
