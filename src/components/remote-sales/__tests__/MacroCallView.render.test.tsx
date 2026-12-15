@@ -81,6 +81,32 @@ describe("MacroCallView", () => {
     expect(await screen.findByText("Great opener")).toBeTruthy();
   });
 
+  it("Coaching: this call's five skills sit above what you did well, read from its graded items (Action Mode edits 2026-12-15)", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes("/pipeline-link")) return json({ remote: true, live: false, isOwner: true, label: null, prospect: null, options: [] });
+      if (url.includes("/brief")) return json(brief);
+      if (url.includes("pitch-score"))
+        return json({ pitch: { id: "p1", base: 80, bonus: 0, total: 80, elements: [
+          { elementId: "deliv.talkListen", grade: "full", points: 4, maxPoints: 4 },
+          { elementId: "deliv.pace", grade: "partial", points: 1, maxPoints: 2 },
+          { elementId: "deliv.tone", grade: "na", points: 0, maxPoints: 2 },
+        ] } });
+      if (url.includes("/review?")) return json({ review: { strengths: [{ point: "Clear answers", example: null }], growthAreas: [], closing: null } });
+      return json({}, false);
+    });
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
+    await screen.findByText("Needs it live before March");
+    fireEvent.click(screen.getByRole("tab", { name: "Coaching" }));
+    const skills = await screen.findByRole("region", { name: "This call's skills" });
+    expect(screen.getByRole("meter", { name: "Talk / listen out of 100" }).getAttribute("aria-valuenow")).toBe("100");
+    expect(screen.getByRole("meter", { name: "Rate of speech out of 100" }).getAttribute("aria-valuenow")).toBe("50");
+    // "Doesn't apply" is no number, never 0.
+    expect(screen.getByRole("meter", { name: "Tone out of 100" }).getAttribute("aria-valuenow")).toBeNull();
+    const well = await screen.findByText("Clear answers");
+    // Above "What you did well".
+    expect(skills.compareDocumentPosition(well) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("Next Meeting: the checklist saves only what the rep kept, as they edited it", async () => {
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
     await screen.findByText("Needs it live before March");

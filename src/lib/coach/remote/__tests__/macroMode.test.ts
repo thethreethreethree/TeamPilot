@@ -173,3 +173,24 @@ describe("the rep's calendar day (Today, 2026-11-23)", () => {
     for (const bad of ["9999", "-900", "2.5", "abc", null, ""]) expect(clampOffset(bad)).toBe(0);
   });
 });
+
+describe("follow-up drafts carry no dashes (Action Mode edits 2026-12-15)", () => {
+  it("an em dash, en dash or spaced hyphen becomes a comma; a numeric range reads 'to'; hyphenated words stay", async () => {
+    const { withoutDashes } = await import("../macroMode");
+    expect(withoutDashes("Good talking today — send me the model.")).toBe("Good talking today, send me the model.");
+    expect(withoutDashes("I'll check it – then follow up")).toBe("I'll check it, then follow up");
+    expect(withoutDashes("Call me 9–5 or $80—$100")).toBe("Call me 9 to 5 or $80 to $100");
+    expect(withoutDashes("A pick-and-choose follow-up - easy")).toBe("A pick-and-choose follow-up, easy");
+    expect(withoutDashes("Thanks —.")).toBe("Thanks.");
+  });
+  it("parseFollowUp strips them from the body and the subject", async () => {
+    const { parseFollowUp } = await import("../macroMode");
+    const d = parseFollowUp(JSON.stringify({ subject: "Next steps — quote", body: "Good talking today, Sam — I'll send the quote." }), "email");
+    expect(d).toEqual({ subject: "Next steps, quote", body: "Good talking today, Sam, I'll send the quote." });
+  });
+  it("the prompt asks for a friendly, confident tone and no dashes", async () => {
+    const { FOLLOWUP_SYSTEM } = await import("../macroMode");
+    expect(FOLLOWUP_SYSTEM).toMatch(/friendly, to the point and confident/);
+    expect(FOLLOWUP_SYSTEM).toMatch(/Never use dashes/);
+  });
+});

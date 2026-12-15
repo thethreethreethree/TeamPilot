@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Activity, Loader2 } from "lucide-react";
+import { Activity, ChevronDown, Loader2 } from "lucide-react";
 import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import type { FeedItem } from "@/lib/coach/remote/activityFeed";
 
@@ -20,8 +20,11 @@ export function TeamActivity() {
   const [res, setRes] = useState<{ items: FeedItem[]; capped: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
   const [names, setNames] = useState<Map<string, string>>(new Map());
+  // Action Mode edits (2026-12-15): folded away by default; the feed is read the first time it is opened.
+  const [opened, setOpened] = useState(false);
 
   useEffect(() => {
+    if (!opened) return;
     let live = true;
     setRes(null);
     setFailed(false);
@@ -35,9 +38,9 @@ export function TeamActivity() {
     return () => {
       live = false;
     };
-  }, [scope]);
+  }, [scope, opened]);
   useEffect(() => {
-    if (scope !== "team") return;
+    if (!opened || scope !== "team") return;
     let live = true;
     fetch("/api/team", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
@@ -46,7 +49,7 @@ export function TeamActivity() {
     return () => {
       live = false;
     };
-  }, [scope]);
+  }, [scope, opened]);
 
   const who = (repId: string | null) => (scope === "team" && repId ? `${names.get(repId) ?? "A rep"} · ` : "");
   const line = (x: FeedItem) => {
@@ -67,9 +70,13 @@ export function TeamActivity() {
   };
 
   return (
-    <section aria-label="Activity" className="space-y-2 rounded-xl border border-default bg-surface p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-xs font-semibold text-primary"><Activity className="h-3.5 w-3.5 text-brand" aria-hidden /> Activity, last 7 days</p>
+    <details aria-label="Activity" className="group space-y-2 rounded-xl border border-default bg-surface p-3" onToggle={(e) => e.currentTarget.open && setOpened(true)}>
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-primary"><Activity className="h-3.5 w-3.5 text-brand" aria-hidden /> Activity, last 7 days</span>
+        <ChevronDown className="h-4 w-4 text-muted transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <div className="mt-2 space-y-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {isManager && (
           <div role="group" aria-label="Whose activity" className="inline-flex overflow-hidden rounded-lg border border-default">
             {(["mine", "team"] as const).map((s) => (
@@ -99,6 +106,7 @@ export function TeamActivity() {
           {res.capped && <p className="text-[11px] text-muted">Showing the latest {res.items.length}.</p>}
         </>
       )}
-    </section>
+      </div>
+    </details>
   );
 }

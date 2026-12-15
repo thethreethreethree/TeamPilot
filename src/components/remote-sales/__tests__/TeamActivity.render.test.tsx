@@ -8,6 +8,13 @@ vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () =>
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 import { TeamActivity } from "../TeamActivity";
 
+/** Action Mode edits (2026-12-15): the feed is folded away by default and read the first time it is opened. */
+const openFeed = () => {
+  const box = screen.getByRole("group", { name: "Activity" }) as HTMLDetailsElement;
+  box.open = true;
+  fireEvent(box, new Event("toggle"));
+};
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -20,9 +27,19 @@ const ITEMS = [
 ];
 
 describe("TeamActivity", () => {
+  it("starts folded and reads nothing until it is opened", async () => {
+    const f = vi.fn(async () => new Response(JSON.stringify({ items: ITEMS, capped: false })));
+    vi.stubGlobal("fetch", f);
+    render(<TeamActivity />);
+    expect((screen.getByRole("group", { name: "Activity" }) as HTMLDetailsElement).open).toBe(false);
+    expect(f).not.toHaveBeenCalled();
+    openFeed();
+    expect(await screen.findByRole("list", { name: "Activity feed" })).toBeTruthy();
+  });
   it("lists each kind with its link; In progress marks a call not ended", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ items: ITEMS, capped: false }))));
     render(<TeamActivity />);
+    openFeed();
     const feed = await screen.findByRole("list", { name: "Activity feed" });
     const links = within(feed).getAllByRole("link");
     expect(links.map((l) => l.textContent)).toEqual(["Meeting booked · Acme", "Won · Acme", "Call · IntroIn progress"]);
@@ -39,6 +56,7 @@ describe("TeamActivity", () => {
       return new Response(JSON.stringify({ items: ITEMS, capped: true }));
     }));
     render(<TeamActivity />);
+    openFeed();
     await screen.findByRole("list", { name: "Activity feed" });
     fireEvent.click(screen.getByRole("button", { name: "Team" }));
     expect(await screen.findByText(/Pat Rep · Won · Acme/)).toBeTruthy();
@@ -48,10 +66,12 @@ describe("TeamActivity", () => {
   it("a failed read says so; an empty week says so", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
     render(<TeamActivity />);
+    openFeed();
     expect(await screen.findByText(/Couldn.t load the activity/)).toBeTruthy();
     cleanup();
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ items: [], capped: false }))));
     render(<TeamActivity />);
+    openFeed();
     expect(await screen.findByText(/No calls, deal changes or flow steps/)).toBeTruthy();
   });
 });

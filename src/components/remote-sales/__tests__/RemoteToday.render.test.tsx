@@ -78,9 +78,17 @@ describe("founder edits 2026-12-01 (M2): Start session at the bottom of Today", 
     respond({ ...DAY(PLAN), yesterday: { calls: 2, scored: 1, averageScore: 64, outcomes: { sold: 1 } }, yesterdayMetrics: null, nextMeeting: null });
     const { RemoteToday } = await import("../RemoteToday");
     render(<RemoteToday />);
-    const metrics = await screen.findByRole("region", { name: "Yesterday's Metrics" });
+    const metrics = await screen.findByRole("group", { name: "Yesterday's Metrics" });
     expect(metrics.textContent).toMatch(/2 calls, averaging 64 across 1 scored\. Outcomes: 1 sold\./i);
     expect(screen.queryByRole("heading", { name: "Yesterday" })).toBeNull();
+  });
+  it("Yesterday's Metrics is kept but folded away until opened (Action Mode edits 2026-12-15)", async () => {
+    respond({ ...DAY(PLAN), yesterday: { calls: 0, scored: 0, averageScore: null, outcomes: {} }, yesterdayMetrics: null, nextMeeting: null });
+    const { RemoteToday } = await import("../RemoteToday");
+    render(<RemoteToday />);
+    const metrics = (await screen.findByRole("group", { name: "Yesterday's Metrics" })) as HTMLDetailsElement;
+    expect(metrics.tagName).toBe("DETAILS");
+    expect(metrics.open).toBe(false);
   });
 });
 

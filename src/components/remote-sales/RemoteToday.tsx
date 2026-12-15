@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, CalendarClock, ListChecks, Loader2, Mail, Phone, Target } from "lucide-react";
+import { AlertCircle, CalendarClock, ChevronDown, ListChecks, Loader2, Mail, Phone, Target } from "lucide-react";
 import { outcomeLabel } from "@/lib/coach/v5/outcomeLabels";
 import { RepRoutine } from "./RepRoutine";
 import { SuggestedTodos } from "./SuggestedTodos";
@@ -284,8 +284,12 @@ export function yesterdayLine(y: DayRes["yesterday"]): string {
 function YesterdaysMetrics({ yesterday, metrics, next }: { yesterday: DayRes["yesterday"]; metrics: DayRes["yesterdayMetrics"]; next: DayRes["nextMeeting"] }) {
   const older = metrics === undefined && next === undefined; // an older server: the summary line only
   return (
-    <section aria-label="Yesterday's Metrics" className="rounded-xl border border-default bg-surface p-4">
-      <h3 className="text-sm font-semibold text-primary">Yesterday&apos;s Metrics</h3>
+    // Action Mode edits (2026-12-15): "too much on the eyes" — kept, but folded away until the rep opens it.
+    <details aria-label="Yesterday's Metrics" className="group rounded-xl border border-default bg-surface p-4">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+        <h3 className="text-sm font-semibold text-primary">Yesterday&apos;s Metrics</h3>
+        <ChevronDown className="h-4 w-4 text-muted transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
       <p className="mt-1 text-xs text-secondary">{yesterdayLine(yesterday)}</p>
       {!older && (
       <>
@@ -354,6 +358,6 @@ function YesterdaysMetrics({ yesterday, metrics, next }: { yesterday: DayRes["ye
 
       </>
       )}
-    </section>
+    </details>
   );
 }

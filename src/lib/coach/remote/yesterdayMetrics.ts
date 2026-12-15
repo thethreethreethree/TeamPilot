@@ -63,3 +63,20 @@ export function meetingFocus(nextMeeting: unknown): { agenda: string[]; bringUp:
       .slice(0, 3);
   return { agenda: texts(nm.agenda), bringUp: texts(nm.bring_up) };
 }
+
+/**
+ * The same five skills for ONE call (Action Mode edits 2026-12-15: "Move Talk/listen, rate of speech, tone, questions …
+ * to the recordings section, on top of what you did well"). Read from the call's own graded elements: points over the
+ * element's maximum, as a whole number out of 100. "Doesn't apply" or not graded → no number (never 0). Pure.
+ */
+export function callSkillScores(
+  elements: Array<{ elementId: string; grade: string; points: number | null; maxPoints: number | null }>,
+): Array<{ key: SkillKey; label: string; score: number | null }> {
+  const byId = new Map(elements.map((e) => [e.elementId, e]));
+  return YESTERDAY_SKILLS.map((k) => {
+    const e = byId.get(k.elementId);
+    if (!e || e.grade === "na" || !e.maxPoints) return { key: k.key, label: k.label, score: null };
+    const pts = Math.max(0, Math.min(e.maxPoints, Number(e.points ?? 0)));
+    return { key: k.key, label: k.label, score: Math.round((pts / e.maxPoints) * 100) };
+  });
+}

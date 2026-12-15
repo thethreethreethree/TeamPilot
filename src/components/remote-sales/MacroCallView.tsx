@@ -4,7 +4,8 @@ import { CallContacts } from "./CallContacts";
 import { CallPipelineLink } from "./CallPipelineLink";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CalendarClock, Check, ClipboardCopy, Loader2, Mail, MessageSquareText, Sparkles } from "lucide-react";
+import { CalendarClock, Check, CheckCircle2, ClipboardCopy, Loader2, Mail, MessageSquareText, Sparkles } from "lucide-react";
+import { callSkillScores } from "@/lib/coach/remote/yesterdayMetrics";
 import { RemoteCallComments } from "@/components/remote-sales/RemoteCallComments";
 import { downloadIcs } from "@/lib/coach/remote/ics";
 import { errorText } from "@/lib/http/errorText";
@@ -331,7 +332,8 @@ type Review = { strengths: Array<{ point: string; example: string }>; growthArea
 function Coaching({ sessionId, isOwner }: { sessionId: string; isOwner: boolean }) {
   // "failed" is its own state (2026-11-23). A failed review read used to show "Prepare my coaching" — a paid AI review
   // for a call that may already have one — and a failed score read said the score "appears once the call is scored".
-  const [score, setScore] = useState<{ base: number; bonus: number; total: number } | null | undefined | "failed">(undefined);
+  type Pitch = { base: number; bonus: number; total: number; elements?: Array<{ elementId: string; grade: string; points: number | null; maxPoints: number | null }> };
+  const [score, setScore] = useState<Pitch | null | undefined | "failed">(undefined);
   const [review, setReview] = useState<Review | null | undefined | "failed">(undefined);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -339,7 +341,7 @@ function Coaching({ sessionId, isOwner }: { sessionId: string; isOwner: boolean 
     let live = true;
     fetch(`/api/coach/sales-session/pitch-score?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d: { pitch?: { base: number; bonus: number; total: number } | null }) => live && setScore(d.pitch ?? null))
+      .then((d: { pitch?: Pitch | null }) => live && setScore(d.pitch ?? null))
       .catch(() => live && setScore("failed"));
     fetch(`/api/coach/sales-session/review?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
@@ -387,11 +389,12 @@ function Coaching({ sessionId, isOwner }: { sessionId: string; isOwner: boolean 
               {score.bonus > 0 && <span className="ml-2 text-sm font-medium text-brand">+{Math.round(score.bonus * 10) / 10} bonus</span>}
             </p>
             <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-base" role="img" aria-label={`Score ${base} out of 100`}>
-              <div className="h-full rounded-full bg-brand" style={{ width: `${base}%` }} />
+              <div className={`h-full rounded-full ${base >= 75 ? "bg-emerald-500" : "bg-brand"}`} style={{ width: `${base}%` }} />
             </div>
           </div>
         )}
       </div>
+      {score !== undefined && score !== "failed" && <CallSkills pitch={score} />}
       {review === undefined ? (
         <p className="text-xs text-muted">Loading…</p>
       ) : review === "failed" ? (
@@ -414,8 +417,12 @@ function Coaching({ sessionId, isOwner }: { sessionId: string; isOwner: boolean 
             {review.strengths.length ? (
               <ul className="space-y-2">
                 {review.strengths.map((s, i) => (
-                  <li key={i} className="rounded-lg border border-default bg-base/40 p-3">
-                    <p className="text-sm font-medium text-primary">{s.point}</p>
+                  // Action Mode edits (2026-12-15): "add more color green, it's too dull" — the strengths are the green.
+                  <li key={i} className="rounded-lg border border-emerald-500/40 border-l-4 border-l-emerald-500 bg-emerald-500/10 p-3">
+                    <p className="flex gap-1.5 text-sm font-medium text-primary">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                      <span>{s.point}</span>
+                    </p>
                     {s.example && <p className="mt-0.5 text-xs italic text-secondary">“{s.example}”</p>}
                   </li>
                 ))}
@@ -451,6 +458,39 @@ function Coaching({ sessionId, isOwner }: { sessionId: string; isOwner: boolean 
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * This call's Talk / listen, Rate of speech, Tone, Questions and Objection handling, each out of 100 (Action Mode edits
+ * 2026-12-15: moved here from Today's Yesterday's Metrics, "on top of what you did well"). Counted from the call's own
+ * graded rubric items, never written by a model. Green at 75 and up, amber from 50, red below.
+ */
+function CallSkills({ pitch }: { pitch: { elements?: Array<{ elementId: string; grade: string; points: number | null; maxPoints: number | null }> } | null }) {
+  const skills = callSkillScores(pitch?.elements ?? []);
+  const any = skills.some((k) => k.score !== null);
+  return (
+    <section aria-label="This call's skills">
+      <H>This call&apos;s skills</H>
+      {!any && <p className="mb-2 text-xs text-secondary">{pitch ? "This call's scorecard didn't grade these." : "These fill in once the call is scored."}</p>}
+      <ul className="space-y-2.5">
+        {skills.map((k) => (
+          <li key={k.key}>
+            <div className="flex items-baseline justify-between text-xs">
+              <span className="text-primary">{k.label}</span>
+              <span className={`tabular-nums font-semibold ${k.score !== null && k.score >= 75 ? "text-emerald-700 dark:text-emerald-300" : "text-primary"}`}>
+                {k.score === null ? <span className="font-normal text-muted">—</span> : <>{k.score}<span className="font-normal text-muted">/100</span></>}
+              </span>
+            </div>
+            <div className="mt-1 h-2 overflow-hidden rounded-full bg-base" role="meter" aria-label={`${k.label} out of 100`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={k.score ?? undefined}>
+              {k.score !== null && (
+                <div className={`h-full rounded-full ${k.score >= 75 ? "bg-emerald-500" : k.score >= 50 ? "bg-ember-400" : "bg-rose-500"}`} style={{ width: `${Math.max(2, k.score)}%` }} />
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -17,11 +17,31 @@ import { newLinks } from "@/lib/text/links";
 export const FOLLOWUP_SYSTEM = `You write a follow-up message from a sales rep to the prospect they just spoke with, as JSON only.
 
 Return exactly: {"subject": ..., "body": ...}
+Tone: friendly, to the point and confident, like a rep who enjoyed the conversation. Not stiff or all business.
+- Open warmly, using the prospect's first name if the transcript gives it (e.g. "Good talking with you today, Sam.").
+- Then the facts: what you need from them and what you will do, in plain, confident sentences ("I'll review…",
+  "Send me…"). No hedging, no filler, no sales jargon.
+- Close warmly and personally (e.g. "Great speaking with you!" or "Looking forward to it!").
 - channel "email": a short subject line and a body of 60-160 words: thank them, restate what was agreed (the next
   steps given), and propose the next contact. Sign off with the rep's first name only if it is given.
-- channel "text": subject null and a body under 300 characters, friendly and direct.
+- channel "text": subject null and a body under 300 characters.
+Never use dashes of any kind between words or clauses (no em dash, no en dash, no " - "): they read as written by AI.
+Use commas or a new sentence instead. Hyphenated words like "follow-up" are fine.
 Use only facts from the transcript and the next steps given. Never promise a price, discount or date that was not said.
-Plain words, no placeholders like [Name] — if a name is unknown, write around it.`;
+Plain words, no placeholders like [Name]. If a name is unknown, write around it.`;
+
+/**
+ * Action Mode edits (2026-12-15): "take away the dashes, it looks AI with the dashes." The prompt asks; this enforces,
+ * so a dash the model writes anyway never reaches the rep. A dash between numbers is a range ("9–5" → "9 to 5"); any
+ * other em dash, en dash or spaced hyphen becomes a comma. Hyphenated words ("follow-up") are untouched. Pure.
+ */
+export function withoutDashes(text: string): string {
+  return text
+    .replace(/(\d)\s*[–—]\s*(?=[$£€]?\d)/g, "$1 to ")
+    .replace(/\s*[—–]\s*|\s+-\s+/g, ", ")
+    .replace(/,\s*([.!?,])/g, "$1")
+    .replace(/^,\s*/gm, "");
+}
 
 export type FollowUpDraft = { subject: string | null; body: string };
 
@@ -41,10 +61,10 @@ export function parseFollowUp(raw: string, channel: "email" | "text", source?: s
   if (/\[(name|company|date|price|first name|your name)\]/i.test(body)) return null;
   // A link nobody gave it (a guessed booking page or website) is the same guess, sent under the rep's name. Checked on
   // the text as it will be stored — after the cut — so a link cut short is caught too (review 2026-12-13).
-  const kept = body.slice(0, channel === "text" ? 480 : 4000);
+  const kept = withoutDashes(body).slice(0, channel === "text" ? 480 : 4000);
   if (source !== undefined && newLinks(kept, source).length) return null;
   if (channel === "text") return { subject: null, body: kept };
-  const subject = typeof o.subject === "string" && o.subject.trim() ? o.subject.trim().slice(0, 140) : null;
+  const subject = typeof o.subject === "string" && o.subject.trim() ? withoutDashes(o.subject.trim()).slice(0, 140) : null;
   return { subject, body: kept };
 }
 
