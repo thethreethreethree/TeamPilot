@@ -3,6 +3,7 @@ import { z } from "zod";
 import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveCareTenantByEmbedToken } from "@/lib/care/config";
+import { WIDGET_HOST_HEADER, widgetCallerOrigin } from "@/lib/care/widgetCaller";
 import { getCareConversationByToken, touchVisitorPresence } from "@/lib/data/care";
 
 /**
@@ -40,8 +41,12 @@ export async function POST(req: NextRequest) {
   const body = await readBody(req, Body);
   if (body instanceof NextResponse) return body;
 
-  const origin =
-    req.headers.get("origin") ?? req.headers.get("referer") ?? null;
+  const origin = widgetCallerOrigin({
+    origin: req.headers.get("origin"),
+    referer: req.headers.get("referer"),
+    host: req.headers.get(WIDGET_HOST_HEADER),
+    ownOrigin: req.nextUrl.origin,
+  });
 
   // Same tenant resolution + allowed-origin enforcement as bootstrap: a
   // presence heartbeat must not be a weaker door than the widget it rides on.

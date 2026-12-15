@@ -13,6 +13,7 @@ import {
   resolveCareTenant,
   resolveCareTenantByEmbedToken,
 } from "@/lib/care/config";
+import { WIDGET_HOST_HEADER, widgetCallerOrigin } from "@/lib/care/widgetCaller";
 
 /**
  * POST /api/care/conversations
@@ -60,9 +61,16 @@ export async function POST(req: NextRequest) {
   // load event, reject if anything doesn't line up. Otherwise
   // fall back to the default (ELOSTATE itself).
   if (body.embedToken) {
+    // The embedded widget calls from our own page; the site judged is the one embedding it (widgetCaller.ts).
+    const widgetOrigin = widgetCallerOrigin({
+      origin,
+      referer: req.headers.get("referer"),
+      host: req.headers.get(WIDGET_HOST_HEADER),
+      ownOrigin: req.nextUrl.origin,
+    });
     const resolution = await resolveCareTenantByEmbedToken({
       embedToken: body.embedToken,
-      origin,
+      origin: widgetOrigin,
       userAgent,
     });
     if (!resolution.ok) {
@@ -89,7 +97,7 @@ export async function POST(req: NextRequest) {
       );
     }
     tenantId = resolution.companyId;
-    configOrigin = origin;
+    configOrigin = widgetOrigin;
   } else {
     tenantId = resolveCareTenant({ origin: origin ?? undefined });
   }

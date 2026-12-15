@@ -59,4 +59,18 @@ describe("GET /api/care/widget/bootstrap", () => {
     expect(body.widget).toEqual({ agentName: "Ava" });
     expect(JSON.stringify(body)).not.toContain("SECRET"); // embed_token never leaves this unauthenticated route
   });
+
+  it("our own widget GET is judged by the site embedding it, not by its iframe address (review 2026-12-15)", async () => {
+    resolver.mockResolvedValue({ ok: true, config: { agentName: "Ava" } });
+    const headers: Record<string, string> = {
+      referer: "https://elostate.com/widget/care/" + "a".repeat(32),
+      "x-care-host": "https://acme.example",
+    };
+    const widgetReq = {
+      nextUrl: { origin: "https://elostate.com", searchParams: new URLSearchParams(`token=${"a".repeat(32)}`) },
+      headers: { get: (k: string) => headers[k] ?? null },
+    } as unknown as Parameters<typeof GET>[0];
+    expect((await GET(widgetReq)).status).toBe(200);
+    expect(resolver).toHaveBeenCalledWith(expect.objectContaining({ origin: "https://acme.example" }));
+  });
 });

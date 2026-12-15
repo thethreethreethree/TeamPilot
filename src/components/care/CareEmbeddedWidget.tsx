@@ -8,6 +8,13 @@ import { useVoiceMode } from "./voice/useVoiceMode";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { HandoffCard, type HandoffCardPayload } from "./HandoffCard";
 import { DEFAULT_BUSINESS_TYPE, type BusinessType } from "@/lib/care/handoverTopics";
+import { WIDGET_HOST_HEADER, embeddingSiteOrigin } from "@/lib/care/widgetCaller";
+
+/** The site this widget is embedded on, for the server allowed-list check (widgetCaller.ts). */
+function hostHeader(): Record<string, string> {
+  const h = embeddingSiteOrigin();
+  return h ? { [WIDGET_HOST_HEADER]: h } : {};
+}
 
 /**
  * Embedded C.A.R.E widget — runs inside the iframe served at
@@ -192,6 +199,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...hostHeader(),
           ...(session?.sessionToken ? { "x-care-session": session.sessionToken } : {}),
         },
         body: JSON.stringify({
@@ -235,7 +243,8 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
   const loadConfig = useCallback(async () => {
     try {
       const res = await fetch(
-        `/api/care/widget/bootstrap?token=${encodeURIComponent(embedToken)}`
+        `/api/care/widget/bootstrap?token=${encodeURIComponent(embedToken)}`,
+        { headers: hostHeader() }
       );
       if (res.ok) {
         const data = await res.json();
@@ -377,7 +386,7 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
     try {
       const res = await fetch("/api/care/conversations", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...hostHeader() },
         body: JSON.stringify({ embedToken }),
       });
       if (!res.ok) {

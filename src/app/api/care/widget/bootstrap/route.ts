@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveCareTenantByEmbedToken, toWidgetSafeConfig } from "@/lib/care/config";
+import { WIDGET_HOST_HEADER, widgetCallerOrigin } from "@/lib/care/widgetCaller";
 
 /**
  * GET /api/care/widget/bootstrap?token=...
@@ -20,7 +21,12 @@ export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "care-widget-bootstrap", windowMs: 60_000, max: 30 });
   if (limited) return limited;
   const token = (req.nextUrl.searchParams.get("token") ?? "").trim();
-  const origin = req.headers.get("origin") ?? req.headers.get("referer") ?? null;
+  const origin = widgetCallerOrigin({
+    origin: req.headers.get("origin"),
+    referer: req.headers.get("referer"),
+    host: req.headers.get(WIDGET_HOST_HEADER),
+    ownOrigin: req.nextUrl.origin,
+  });
   const userAgent = req.headers.get("user-agent");
 
   if (!token) {
