@@ -64,8 +64,23 @@ describe("GET coverage (F10.11)", () => {
     for (const t of ["coaching_sessions", "keyword_trackers", "tracker_hits"]) expect(st.eqs).toContainEqual([t, "company_id", "co1"]);
     expect(st.ins).toContainEqual(["coaching_sessions", "context", ["phone", "video"]]);
   });
+  it("a hit on an older transcript version does not count once the call was corrected (2026-12-15)", async () => {
+    st.rows.tracker_hits = [
+      { tracker_id: "t1", session_id: "c1", transcript_version: 1 }, // c1 corrected to version 2, the words gone
+      { tracker_id: "t1", session_id: "c2", transcript_version: 2 },
+      { tracker_id: "t1", session_id: "c3", transcript_version: 1 }, // c3 has stats only for version 1: still current
+    ];
+    st.rows.session_interaction_stats = [
+      { session_id: "c1", transcript_version: 1 },
+      { session_id: "c1", transcript_version: 2 },
+      { session_id: "c2", transcript_version: 2 },
+      { session_id: "c3", transcript_version: 1 },
+    ];
+    const body = await (await get()).json();
+    expect(body.trackers[0]).toMatchObject({ calls: 2, of: 4 });
+  });
   it("a failed read of any part is a 500, never a smaller share", async () => {
-    for (const t of ["coaching_sessions", "keyword_trackers", "tracker_hits", "events"]) {
+    for (const t of ["coaching_sessions", "keyword_trackers", "tracker_hits", "session_interaction_stats", "events"]) {
       st.fail = t;
       expect((await get()).status, t).toBe(500);
     }

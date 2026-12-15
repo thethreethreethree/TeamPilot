@@ -3312,6 +3312,7 @@ const PAGING_UNIQUE_ALLOWLIST = new Map([
   ["src/app/api/coach/remote/shared/[id]/route.ts::coaching_transcript_segments_current::seq", "Phase 15b: one call (eq session_id); the current view has one line per seq."],
   ["src/app/api/coach/remote/trackers/preview/route.ts::coaching_transcript_segments_current::session_id,seq", "(session_id, seq) is unique in the current view."],
   ["src/lib/coach/remote/adoptionRead.ts::session_interaction_stats::session_id,transcript_version", "unique (session_id, transcript_version) (0277)."],
+  ["src/app/api/coach/remote/coverage/route.ts::session_interaction_stats::session_id,transcript_version", "unique (session_id, transcript_version) (0277); the current-version read, as adoptionRead."],
   ["src/app/api/finance/profitability/route.ts::fin_overhead_allocation::project_id,month", "the view is one row per (company, project, month); RLS pins the company."],
   ["src/app/api/finance/profitability/route.ts::fin_overhead_unallocated::month", "the view is one row per (company, month); RLS pins the company."],
   ["src/app/api/finance/statements/cash-flow/route.ts::fin_cash_flow_summary::period_id,section", "the view is one row per (company, period, section); RLS pins the company."],

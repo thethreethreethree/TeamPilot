@@ -80,10 +80,15 @@ export async function GET(req: NextRequest) {
   const intel: Array<{ subject: string | null; payload: unknown; created_at: string }> = [];
   for (let i = 0; i < callIds.length; i += CHUNK) {
     const ids = callIds.slice(i, i + CHUNK);
-    const [h, e] = await Promise.all([
-      fetchAllPagedResult<{ tracker_id: string; session_id: string }>(
-        (from, to) => db.from("tracker_hits").select("tracker_id, session_id").eq("company_id", mgr.companyId).in("session_id", ids).order("id", { ascending: true }).range(from, to),
+    const [h, st, e] = await Promise.all([
+      fetchAllPagedResult<{ tracker_id: string; session_id: string; transcript_version: number | null }>(
+        (from, to) => db.from("tracker_hits").select("tracker_id, session_id, transcript_version").eq("company_id", mgr.companyId).in("session_id", ids).order("id", { ascending: true }).range(from, to),
         { label: "coverage hits", maxRows: 100_000 },
+      ),
+      // Each call's current transcript version (2026-12-15), batched as adoptionRead reads it: the newest stats version.
+      fetchAllPagedResult<{ session_id: string; transcript_version: number }>(
+        (from, to) => db.from("session_interaction_stats").select("session_id, transcript_version").in("session_id", ids).order("session_id").order("transcript_version").range(from, to),
+        { label: "coverage versions", maxRows: 100_000 },
       ),
       fetchAllPagedResult<{ subject: string | null; payload: unknown; created_at: string }>(
         (from, to) =>
@@ -99,8 +104,16 @@ export async function GET(req: NextRequest) {
       ),
     ]);
     if (h.error) return fail("tracker hits", h.error.message);
+    if (st.error) return fail("transcript versions", st.error.message);
     if (e.error) return fail("topics", e.error.message);
-    for (const r of h.data ?? []) hits.push({ trackerId: String(r.tracker_id), sessionId: String(r.session_id) });
+    // Only hits on the call's current transcript (2026-12-15): a trimmed or corrected call keeps its old version's hits,
+    // which counted a tracker the call's words no longer say. Current = the newest of its stats and hit versions, so a
+    // call whose stats did not land for its newest version still counts that version's hits.
+    const vOf = (v: unknown) => Math.max(1, Number(v) || 1);
+    const current = new Map<string, number>();
+    for (const r of st.data ?? []) current.set(String(r.session_id), Math.max(current.get(String(r.session_id)) ?? 0, vOf(r.transcript_version)));
+    for (const r of h.data ?? []) current.set(String(r.session_id), Math.max(current.get(String(r.session_id)) ?? 0, vOf(r.transcript_version)));
+    for (const r of h.data ?? []) if (vOf(r.transcript_version) === current.get(String(r.session_id))) hits.push({ trackerId: String(r.tracker_id), sessionId: String(r.session_id) });
     intel.push(...(e.data ?? []));
   }
   // Newest first across chunks, so each call's first event is its latest read.

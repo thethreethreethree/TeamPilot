@@ -7,6 +7,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { currentTranscriptVersions } from "@/lib/coach/remote/currentBriefs";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
 import { themeSpotterCoach } from "@/lib/claude";
@@ -196,18 +197,22 @@ export async function POST(req: NextRequest) {
   let ids = ((calls ?? []) as Array<{ id: string }>).map((c) => String(c.id));
   // F14.2: only the calls where the chosen tracker fired.
   if (body.trackerId && ids.length) {
-    const fired = new Set<string>();
+    const fired = new Map<string, number[]>(); // call → the transcript versions its hits are on
     for (let i = 0; i < ids.length; i += 150) {
       // Paged to the end (review 2026-12-02: a 1000-row cap silently dropped calls for a tracker that fires often).
       const chunk = ids.slice(i, i + 150);
-      const { data: hits, error: hErr } = await fetchAllPagedResult<{ id: number; session_id: string }>(
-        (f, t) => db.from("tracker_hits").select("id, session_id").eq("tracker_id", body.trackerId!).in("session_id", chunk).order("id").range(f, t),
+      const { data: hits, error: hErr } = await fetchAllPagedResult<{ id: number; session_id: string; transcript_version: number | null }>(
+        (f, t) => db.from("tracker_hits").select("id, session_id, transcript_version").eq("tracker_id", body.trackerId!).in("session_id", chunk).order("id").range(f, t),
         { label: "theme tracker hits" },
       );
       if (hErr) return fail("tracker hits", hErr.message);
-      for (const h of (hits ?? []) as Array<{ session_id: string }>) fired.add(String(h.session_id));
+      for (const h of hits ?? []) fired.set(String(h.session_id), [...(fired.get(String(h.session_id)) ?? []), Math.max(1, Number(h.transcript_version) || 1)]);
     }
-    ids = ids.filter((id) => fired.has(id));
+    // Only calls whose CURRENT transcript has the tracker (2026-12-15): a trimmed or corrected call keeps its old
+    // version's hits. The version is the one rule's (currentTranscriptVersions); a failed read fails the analysis.
+    const current = fired.size ? await currentTranscriptVersions(db, [...fired.keys()]) : new Map<string, number>();
+    if (!current) return fail("transcript versions", "currentTranscriptVersions");
+    ids = ids.filter((id) => (fired.get(id) ?? []).includes(current.get(id) ?? -1));
   }
 
   // The customers' lines, call by call, newest first, until MAX_CALLS calls have something said.

@@ -22,12 +22,16 @@ const st = vi.hoisted(() => ({
   quoteLines: [] as Array<{ session_id: string; seq: number; text: string }>,
   pcalls: { data: [] as unknown[] | null, error: null as null | { message: string } },
   prospects: [] as Array<{ id: string; account_id: string | null; status?: string }>,
+  hits: [] as Array<{ id: number; session_id: string; transcript_version: number }>,
+  versions: {} as Record<string, number>, // each call's current transcript version (2026-12-15)
 }));
 const caller = {
   from: (table: string) => {
     const f: Record<string, unknown> = {};
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "in", "neq", "not", "gte", "order", "limit", "range"]) b[m] = () => b;
+    let sel = "";
+    for (const m of ["in", "neq", "not", "gte", "order", "limit", "range"]) b[m] = () => b;
+    b.select = (cols: string) => ((sel = cols), b);
     b.eq = (k: string, v: unknown) => ((f[k] = v), b);
     b.maybeSingle = async () => ({ data: table === "theme_analyses" ? st.analysis : table === "theme_analysis_results" ? st.result : null, error: null });
     b.then = (res: (v: unknown) => unknown) => {
@@ -35,6 +39,8 @@ const caller = {
       if (table === "coaching_sessions") return res({ data: (st.analysis ? st.openable : st.calls).map((id) => ({ id, client_label: "Acme" })), error: null });
       if (table === "remote_prospect_calls") return res(st.pcalls);
       if (table === "remote_prospects_current") return res({ data: st.prospects, error: null });
+      if (table === "tracker_hits") return res({ data: st.hits, error: null });
+      if (table === "coaching_transcript_segments_current" && sel === "version") return res({ data: [{ version: st.versions[String(f.session_id)] ?? 1 }], error: null });
       if (table === "coaching_transcript_segments_current")
         return res({ data: st.analysis ? st.quoteLines.filter((l) => l.session_id === f.session_id) : st.lines[String(f.session_id)] ?? [], error: null });
       return res({ data: [], error: null });
@@ -73,6 +79,8 @@ beforeEach(() => {
   st.result = null;
   st.openable = [];
   st.quoteLines = [];
+  st.hits = [];
+  st.versions = {};
   st.lines = { s1: [{ seq: 4, text: "it is too expensive for us" }], s2: [{ seq: 2, text: "ok" }, { seq: 3, text: "my partner needs to approve this first" }] };
   mock(requireSalesCoachManager).mockResolvedValue({ userId: "m1", companyId: "co1" });
 });
@@ -87,6 +95,15 @@ describe("POST /api/coach/remote/themes", () => {
     const result = st.inserts.find((i) => i.table === "theme_analysis_results")!;
     // "ok" (2 words) wasn't shown, so {call:2, seq:2} is dropped; no words are stored, only references.
     expect(result.row).toMatchObject({ analysis_id: "an-1", company_id: "co1", status: "done", themes: [{ title: "Price", summary: "Costly.", quotes: [{ call: 1, seq: 4 }], subthemes: [] }] });
+  });
+  it("a tracker filter keeps only calls whose current transcript has the tracker (2026-12-15)", async () => {
+    mock(themeSpotterCoach).mockResolvedValue({ suppressed: false, text: JSON.stringify({ themes: [] }) });
+    // s1 was corrected to version 2 and its hit is on version 1; s2's hit is on its current version.
+    st.hits = [{ id: 1, session_id: "s1", transcript_version: 1 }, { id: 2, session_id: "s2", transcript_version: 2 }];
+    st.versions = { s1: 2, s2: 2 };
+    const res = await POST(req({ question: "Why?", days: 30, trackerId: "a1b2c3d4-0000-4000-8000-000000000001" }));
+    expect(res.status).toBe(202);
+    expect(st.inserts[0]!.row).toMatchObject({ call_ids: ["s2"] });
   });
   it("an unreadable answer is recorded as unusable, never as no themes", async () => {
     mock(themeSpotterCoach).mockResolvedValue({ suppressed: false, text: "not json" });
