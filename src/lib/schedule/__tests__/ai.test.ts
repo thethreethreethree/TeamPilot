@@ -81,6 +81,12 @@ describe("parseMappingOutput + proposeImportMapping (propose-then-confirm)", () 
     expect(r.notes).toMatch(/unsure/i);
   });
 
+  it("a time or day that doesn't exist is left for the person, not shown mapped and refused at commit", () => {
+    const r = parseMappingOutput('{"headerDates":["2026-02-31","2026-08-17"],"codeMap":{"N":{"start":"22:00","end":"25:00"},"M":{"start":"07:60","end":"15:00"}}}');
+    expect(r.headerDates).toEqual(["", "2026-08-17"]);
+    expect(r.codeMap).toEqual({});
+  });
+
   it("a malformed reply → empty proposal (human maps by hand)", () => {
     const r = parseMappingOutput("not json");
     expect(r.headerDates).toEqual([]);

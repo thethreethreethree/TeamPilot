@@ -17,6 +17,7 @@ import type { LlmCallArgs, LlmResult } from "@/lib/llm/types";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { stripAiDashes } from "@/lib/coach/extension/salesSuggestFormat";
 import { validateScheduleEvent } from "./eventSchema";
+import { isRealDate } from "./constraints";
 import type { ResolutionCandidate } from "./resolution";
 import type { ShiftCodeMap, ShiftTimes } from "./gridParser";
 
@@ -151,10 +152,15 @@ export interface ProposedMapping {
 
 /** Deterministic: turn the LLM's raw text into a ProposedMapping. Malformed → empty proposal (fail loud —
  *  the human then maps by hand). Exported for tests. */
+// The commit route's own rule (eventSchema hhmm): a suggested "25:00" is left for the person to map, rather than
+// shown as mapped and then refused when they commit.
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 export function parseMappingOutput(raw: string): ProposedMapping {
   try {
     const o = JSON.parse(raw) as Record<string, unknown>;
-    const headerDates = Array.isArray(o.headerDates) ? o.headerDates.map((d) => (typeof d === "string" ? d : "")) : [];
+    // Positional (one per column): a day that doesn't exist is left unmapped (""), as a non-string always was.
+    const headerDates = Array.isArray(o.headerDates) ? o.headerDates.map((d) => (typeof d === "string" && isRealDate(d) ? d : "")) : [];
     const codeMap: ShiftCodeMap = {};
     if (o.codeMap && typeof o.codeMap === "object" && !Array.isArray(o.codeMap)) {
       for (const [code, v] of Object.entries(o.codeMap as Record<string, unknown>)) {
@@ -162,7 +168,7 @@ export function parseMappingOutput(raw: string): ProposedMapping {
         else if (v && typeof v === "object") {
           const start = (v as Record<string, unknown>).start;
           const end = (v as Record<string, unknown>).end;
-          if (typeof start === "string" && typeof end === "string" && /^\d{2}:\d{2}$/.test(start) && /^\d{2}:\d{2}$/.test(end)) {
+          if (typeof start === "string" && typeof end === "string" && HHMM.test(start) && HHMM.test(end)) {
             codeMap[code] = { start, end } as ShiftTimes;
           }
         }
