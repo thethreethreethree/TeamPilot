@@ -42,6 +42,8 @@ function fakeAdmin(o: { people?: unknown[]; peopleErr?: boolean; insertError?: (
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       q.select = () => q;
+      q.order = () => q;
+      q.range = () => q;
       for (const m of ["eq", "in"]) q[m] = (k: string, v: unknown) => (filters.push([table, k, v]), q);
       q.then = (res: (v: unknown) => unknown) => (reads++, res(o.peopleErr ? { data: null, error: { message: "boom" } } : { data: o.people ?? [], error: null }));
       q.insert = async (row: Record<string, unknown>) => (inserts.push(row), { error: o.insertError?.(row) ?? null });

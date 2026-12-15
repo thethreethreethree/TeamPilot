@@ -49,7 +49,9 @@ function setClient(t: Tables) {
             ? []
             : table === "coaching_transcript_segments_current"
               ? (t.segments ?? [])
-              : (t.ended ?? []),
+              : table === "profiles"
+                ? (t.agentNames ?? [])
+                : (t.ended ?? []),
         error: null,
       });
       // awaited directly: the head count + ended-sessions read on coaching_sessions, and the agent-name

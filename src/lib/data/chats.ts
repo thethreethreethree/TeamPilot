@@ -1,5 +1,5 @@
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedInResult } from "@/lib/supabase/paginate";
 import { loadUserContext } from "./userContext";
 
 /**
@@ -693,10 +693,13 @@ async function resolveAuthorNames(
     new Set(authorIds.filter((x): x is string => typeof x === "string"))
   );
   if (ids.length === 0) return new Map();
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("id, full_name, avatar_color, avatar_initials")
-    .in("id", ids);
+  // 100 ids a request (2026-12-16): a topic of 400+ people put every author in one `.in()`, past the gateway URL
+  // limit, and every name fell back to blank.
+  const { data, error } = await fetchAllPagedInResult<{ id: string; full_name: string | null; avatar_color: string | null; avatar_initials: string | null }>(
+    ids,
+    (k, f, t) => supabase.from("profiles").select("id, full_name, avatar_color, avatar_initials").in("id", k).order("id").range(f, t),
+    { label: "chat author names" },
+  );
   // Enrichment read (author display names): a hard throw here would nuke the whole message list on a name-lookup
   // blip, so LOG the error (non-silent) and fall back to blank names — the messages themselves still render.
   if (error) {

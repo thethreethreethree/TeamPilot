@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ProspectRow } from "../prospects";
+import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
 
 /**
  * Renewal alerts (0479; Gong gap C-ACCT-08). THE RULE, stated so it can be checked:
@@ -39,7 +40,7 @@ export async function sendRenewalAlerts(admin: SupabaseClient, companyId: string
   const due = renewalsDue(deals, day);
   if (!due.length) return 0;
   const owners = [...new Set(due.flatMap(renewalOwners))];
-  const { data: people, error } = await admin.from("profiles").select("id, status").eq("company_id", companyId).in("id", owners);
+  const { data: people, error } = await fetchAllPagedInResult<{ id: string; status: string | null }>(owners, (k, f, t) => admin.from("profiles").select("id, status").eq("company_id", companyId).in("id", k).order("id").range(f, t), { label: "revenue alert people" });
   if (error) {
     console.error(`[renewals] people read failed company=${companyId}: ${error.message}`);
     return null;

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dayInZone } from "@/lib/datetime/dayOf";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedResult, fetchAllPagedInResult } from "@/lib/supabase/paginate";
 import { dealRisk, lastContactAt, type RiskLimits } from "../dealRisk";
 import type { ProspectRow } from "../prospects";
 import { renewalOwners } from "./renewals";
@@ -70,7 +70,7 @@ export async function sendBackAlerts(admin: SupabaseClient, companyId: string, d
   const back = dealsBack(open, newestPerDeal(rows ?? []), day, limits, tz);
   if (!back.length) return 0;
   const owners = [...new Set(back.flatMap((b) => renewalOwners(b.deal)))];
-  const { data: people, error: pErr } = await admin.from("profiles").select("id, status").eq("company_id", companyId).in("id", owners);
+  const { data: people, error: pErr } = await fetchAllPagedInResult<{ id: string; status: string | null }>(owners, (k, f, t) => admin.from("profiles").select("id, status").eq("company_id", companyId).in("id", k).order("id").range(f, t), { label: "revenue alert people" });
   if (pErr) {
     console.error(`[deal-back] people read failed company=${companyId}: ${pErr.message}`);
     return null;

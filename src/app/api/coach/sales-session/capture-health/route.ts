@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
-import { fetchAllPaged, IN_CHUNK } from "@/lib/supabase/paginate";
+import { fetchAllPaged, IN_CHUNK, fetchAllPagedInResult } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/coach/sales-session/capture-health — manager-only "cost of the capture incident" count.
@@ -192,7 +192,8 @@ export async function GET() {
       .map((b) => b.agentId);
     const nameById = new Map<string, string>();
     if (affectedIds.length > 0) {
-      const { data: profs } = await sb.from("profiles").select("id, full_name").in("id", affectedIds);
+      const { data: profs, error: profsErr } = await fetchAllPagedInResult<{ id: string; full_name: string | null }>(affectedIds, (k, f, t) => sb.from("profiles").select("id, full_name").in("id", k).order("id").range(f, t), { label: "capture-health names" });
+      if (profsErr) console.error(`[capture-health] names read failed: ${profsErr.message}`);
       for (const p of profs ?? []) {
         const n = (p.full_name as string | null)?.trim();
         if (n) nameById.set(p.id as string, n);

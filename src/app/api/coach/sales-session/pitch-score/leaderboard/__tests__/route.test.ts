@@ -94,10 +94,12 @@ beforeEach(() => {
   const chain: Record<string, unknown> = {};
   chain.select = () => chain;
   chain.eq = (col: string, val: unknown) => { profileFilters[col] = val; return chain; };
-  chain.in = async (col: string, val: unknown) => {
+  chain.in = (col: string, val: unknown) => {
     profileFilters[col] = val;
-    return { data: profileRows, error: null };
+    return chain;
   };
+  chain.order = () => chain;
+  chain.range = async () => ({ data: profileRows, error: null });
   asMock(createAdminClient).mockReturnValue({ from: () => chain });
 });
 
@@ -223,7 +225,9 @@ describe("a manager gets the board", () => {
     const chain: Record<string, unknown> = {};
     chain.select = () => chain;
     chain.eq = () => chain;
-    chain.in = async () => ({ data: null, error: { message: "permission denied for profiles" } });
+    chain.in = () => chain;
+    chain.order = () => chain;
+    chain.range = async () => ({ data: null, error: { message: "permission denied for profiles" } });
     asMock(createAdminClient).mockReturnValue({ from: () => chain });
 
     const res = await GET(req());
@@ -342,7 +346,9 @@ describe("this week and this month are the company's calendar periods", () => {
     const chain: Record<string, unknown> = {};
     chain.select = () => chain;
     chain.eq = () => chain;
-    chain.in = async () => ({ data: profileRows, error: null });
+    chain.in = () => chain;
+    chain.order = () => chain;
+    chain.range = async () => ({ data: profileRows, error: null });
     chain.maybeSingle = async () => ({ data: { timezone }, error: null });
     asMock(createAdminClient).mockReturnValue({ from: () => chain });
   };

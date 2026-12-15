@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
 
 /**
  * A contact on a deal changed (0487; Gong gaps C-DEAL-54 "contact role-change reminder", C-DEAL-27 "champion left the
@@ -59,12 +60,20 @@ export async function sendContactChangeAlerts(
     if (error) throw new Error(`links: ${error.message}`);
     const ls = ((links ?? []) as Array<{ prospect_id: string; role: string }>).map((l) => ({ prospectId: String(l.prospect_id), role: String(l.role) }));
     if (!ls.length) return 0;
-    const { data: ds, error: dErr } = await admin.from("remote_prospects_current").select("id, status, rep_id, account_id").eq("company_id", e.companyId).in("id", ls.map((l) => l.prospectId));
+    const { data: ds, error: dErr } = await fetchAllPagedInResult<{ id: string; status: string; rep_id: string; account_id: string | null }>(
+      ls.map((l) => l.prospectId),
+      (k, f, t) => admin.from("remote_prospects_current").select("id, status, rep_id, account_id").eq("company_id", e.companyId).in("id", k).order("id").range(f, t),
+      { label: "contact change deals" },
+    );
     if (dErr) throw new Error(`deals: ${dErr.message}`);
     const deals = ((ds ?? []) as Array<{ id: string; status: string; rep_id: string; account_id: string | null }>).map((d) => ({ id: String(d.id), status: d.status, repId: String(d.rep_id), accountId: d.account_id ? String(d.account_id) : null }));
     const tell = whoToTell(e.change, ls, deals, e.leftAccount, e.actor);
     if (!tell.length) return 0;
-    const { data: people, error: pErr } = await admin.from("profiles").select("id, status").eq("company_id", e.companyId).in("id", [...new Set(tell.map((t) => t.recipient))]);
+    const { data: people, error: pErr } = await fetchAllPagedInResult<{ id: string; status: string | null }>(
+      [...new Set(tell.map((t) => t.recipient))],
+      (k, f, t) => admin.from("profiles").select("id, status").eq("company_id", e.companyId).in("id", k).order("id").range(f, t),
+      { label: "contact change people" },
+    );
     if (pErr) throw new Error(`people: ${pErr.message}`);
     const active = new Set(((people ?? []) as Array<{ id: string; status: string | null }>).filter((p) => p.status !== "removed").map((p) => String(p.id)));
     let told = 0;

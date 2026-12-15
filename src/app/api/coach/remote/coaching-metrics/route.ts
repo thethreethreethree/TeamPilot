@@ -5,7 +5,7 @@ import { recordAudit } from "@/lib/audit/recordAudit";
 import { toCsv } from "@/lib/export/toCsv";
 import { hiddenInCompanyFrom } from "@/lib/coach/remote/hidePhrases";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedResult, fetchAllPagedInResult } from "@/lib/supabase/paginate";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
@@ -186,11 +186,13 @@ export async function GET(req: NextRequest) {
   if (repIds.length) {
     type Req = { session_id: string; requester_id: string; recipient_id: string | null; created_at: string };
     const [{ data: profs, error: nErr }, { data: reqs, error: rErr }] = await Promise.all([
-      admin.from("profiles").select("id, full_name").eq("company_id", mgr.companyId).in("id", repIds),
+      // 100 rep ids a request (2026-12-16): a team of 400+ reps passed the gateway URL limit in one `.in()`.
+      fetchAllPagedInResult<{ id: string; full_name: string | null }>(repIds, (k, f, t) => admin.from("profiles").select("id, full_name").eq("company_id", mgr.companyId).in("id", k).order("id").range(f, t), { label: "coaching-metrics names" }),
       // Paged, ordered by the unique id: up to 180 days of requests can pass 1000 (2026-11-26).
-      fetchAllPagedResult<Req>(
-        (from, to) =>
-          admin.from("feedback_requests").select("session_id, requester_id, recipient_id, created_at").eq("company_id", mgr.companyId).in("requester_id", repIds).gte("created_at", requestsSince).order("id", { ascending: true }).range(from, to),
+      fetchAllPagedInResult<Req>(
+        repIds,
+        (k, from, to) =>
+          admin.from("feedback_requests").select("session_id, requester_id, recipient_id, created_at").eq("company_id", mgr.companyId).in("requester_id", k).gte("created_at", requestsSince).order("id", { ascending: true }).range(from, to),
         { label: "coaching-metrics requests", maxRows: 50_000 },
       ),
     ]);
@@ -309,7 +311,7 @@ export async function GET(req: NextRequest) {
     // A manager whose only coaching this month was answering a request still gets a row (review 2026-11-25).
     const people = [...new Set([...Object.keys(feedbackGiven), ...Object.keys(callsListened), ...Object.keys(responseHours)])];
     const { data: profs, error: pErr } = people.length
-      ? await admin.from("profiles").select("id, full_name").eq("company_id", mgr.companyId).in("id", people)
+      ? await fetchAllPagedInResult<{ id: string; full_name: string | null }>(people, (k, f, t) => admin.from("profiles").select("id, full_name").eq("company_id", mgr.companyId).in("id", k).order("id").range(f, t), { label: "coaching-metrics export names" })
       : { data: [], error: null };
     if (pErr) {
       console.error(`[coaching-metrics] names read failed company=${mgr.companyId}: ${pErr.message}`);

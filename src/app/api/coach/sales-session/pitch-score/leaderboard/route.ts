@@ -12,6 +12,7 @@ import type { CallModule } from "@/lib/coach/sessionContext";
 import { companyVisibility, repSeesOwn, visiblePitchIds } from "@/lib/coach/pitchScore/scoreVisibility";
 import { periodStartInZone } from "@/lib/datetime/dayOf";
 import { companyTimeZone } from "@/lib/coach/remote/revenue/daily";
+import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/coach/sales-session/pitch-score/leaderboard?period=week|month|all
@@ -172,11 +173,12 @@ export async function GET(req: NextRequest) {
   // scores they can already see, and nothing else.
   const names = new Map<string, string>();
   if (rows.length > 0) {
-    const { data: profiles, error: nameError } = await admin
-      .from("profiles")
-      .select("id, full_name")
-      .eq("company_id", companyId)
-      .in("id", rows.map((r) => r.repId));
+    // 100 ids a request (2026-12-16): a board of 400+ reps passed the gateway URL limit in one `.in()`.
+    const { data: profiles, error: nameError } = await fetchAllPagedInResult<{ id: string; full_name: string | null }>(
+      rows.map((r) => r.repId),
+      (k, f, t) => admin.from("profiles").select("id, full_name").eq("company_id", companyId).in("id", k).order("id").range(f, t),
+      { label: "leaderboard names" },
+    );
     if (nameError) {
       // Not fatal. A board with ids instead of names is degraded; a 500 because a name lookup
       // failed would withhold the scores themselves, which is the worse trade.

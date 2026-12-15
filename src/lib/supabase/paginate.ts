@@ -160,3 +160,24 @@ export async function readIn<T>(
   if (opts.sort) all.sort(opts.sort);
   return { data: all.slice(0, opts.cap), error: null };
 }
+
+/**
+ * fetchAllPagedIn with fetchAllPagedResult's shape: `{ data, error }` instead of a throw, so a call site that already
+ * branches on a read's `error` keeps that exact branch when its single `.in()` becomes chunked (audit 2026-12-16:
+ * names and owner reads built from a growing id list, one `.in()` past the ~390-id URL limit).
+ */
+export async function fetchAllPagedInResult<T>(
+  ids: readonly string[],
+  makePage: (
+    chunk: string[],
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  opts: { pageSize?: number; label?: string; maxRows?: number; chunkSize?: number; concurrency?: number } = {},
+): Promise<{ data: T[] | null; error: Error | null }> {
+  try {
+    return { data: await fetchAllPagedIn<T>(ids, makePage, opts), error: null };
+  } catch (error) {
+    return { data: null, error: error instanceof Error ? error : new Error(String(error)) };
+  }
+}

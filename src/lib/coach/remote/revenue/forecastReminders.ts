@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedResult, fetchAllPagedInResult } from "@/lib/supabase/paginate";
 import { periodOf, shiftPeriod } from "./forecast";
 
 /**
@@ -51,7 +51,7 @@ export async function sendForecastReminders(admin: SupabaseClient, companyId: st
   }
   const want = reminderRecipients(subs ?? [], due);
   if (!want.length) return 0;
-  const { data: people, error: pErr } = await admin.from("profiles").select("id, status").eq("company_id", companyId).in("id", want);
+  const { data: people, error: pErr } = await fetchAllPagedInResult<{ id: string; status: string | null }>(want, (k, f, t) => admin.from("profiles").select("id, status").eq("company_id", companyId).in("id", k).order("id").range(f, t), { label: "revenue alert people" });
   if (pErr) {
     console.error(`[forecast-reminders] people read failed company=${companyId}: ${pErr.message}`);
     return null;

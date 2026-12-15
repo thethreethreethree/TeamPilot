@@ -9,6 +9,7 @@ import { readAdoptionInputs } from "@/lib/coach/remote/adoptionRead";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/coach/remote/trackers/:id/adoption?days=30|90 — how often the team says a tracked message (2026-11-23,
@@ -57,7 +58,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const goal = gErr ? null : currentGoal((goalRows ?? []) as Array<{ id: number; direction: string | null; target_pct: number | null }>);
 
   const repIds = result.reps.map((r) => r.repId);
-  const { data: people } = repIds.length ? await db.from("profiles").select("id, full_name").in("id", repIds) : { data: [] };
+  // 100 ids a request (2026-12-16); a failed read is logged, and the reps keep the fallback name.
+  const { data: people, error: peopleErr } = await fetchAllPagedInResult<{ id: string; full_name: string | null }>(repIds, (k, f, t) => db.from("profiles").select("id, full_name").in("id", k).order("id").range(f, t), { label: "tracker adoption names" });
+  if (peopleErr) console.error(`[tracker-adoption] names read failed tracker=${id}: ${peopleErr.message}`);
   const nameOf = new Map(((people ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [p.id, p.full_name]));
   return NextResponse.json({
     tracker: { id: tracker.id, name: tracker.name, createdAt: tracker.created_at },

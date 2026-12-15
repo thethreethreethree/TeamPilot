@@ -7,7 +7,7 @@ import { STRONG_SESSION_THRESHOLD, bandFor, BAND_LABEL, type PointsBand } from "
 import { isAdminRole } from "@/lib/roles";
 import { competitionRanks } from "./competitionRank";
 import { contextsOf } from "@/lib/coach/sessionContext";
-import { fetchAllPaged, fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn, fetchAllPagedResult, fetchAllPagedInResult } from "@/lib/supabase/paginate";
 
 /**
  * Weekly manager digest (founder 2026-09-04) — a once-a-week email to each manager summarizing their team's last
@@ -211,7 +211,9 @@ export async function runWeeklyManagerDigest(deps?: {
     result.companies += 1;
     // Names for the agents in this week's rows.
     const agentIds = [...new Set(rows.map((r) => r.agent_id))];
-    const { data: profs } = await admin.from("profiles").select("id, full_name").in("id", agentIds);
+    // 100 ids a request (2026-12-16); a failed read is logged and the digest keeps its fallback names.
+    const { data: profs, error: profsErr } = await fetchAllPagedInResult<{ id: string; full_name: string | null }>(agentIds, (k, f, t) => admin.from("profiles").select("id, full_name").in("id", k).order("id").range(f, t), { label: "weekly digest names" });
+    if (profsErr) console.error(`[weeklyDigest] names read failed company=${companyId}: ${profsErr.message}`);
     const nameById = new Map((profs ?? []).map((p) => [String((p as { id: string }).id), (p as { full_name: string | null }).full_name]));
     // This week's sold sessions (deals) for the company.
     // Paged for the same reason; a failed page throws, because a failed read would email managers a week with no deals.

@@ -45,7 +45,7 @@ describe("sendContactChangeAlerts (0487)", () => {
     const db = {
       from: (t: string) => {
         const q: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "in", "limit"]) q[m] = () => q;
+        for (const m of ["select", "eq", "in", "limit", "order", "range"]) q[m] = () => q;
         q.then = (r: (v: unknown) => unknown) => r(over.fail === t ? { data: null, error: { message: "x" } } : { data: rows[t] ?? [], error: null });
         q.insert = async (row: unknown) => (inserts.push(row), over.dup ? { error: { code: "23505", message: "dup" } } : { error: null });
         return q;

@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { costReport, type LedgerRow } from "@/lib/coach/remote/costReport";
 import type { Price, Unit } from "@/lib/coach/remote/cost";
 import { isRealDay } from "@/lib/datetime/isoDay";
+import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/admin/ai-cost?day=YYYY-MM-DD — what one UTC day of AI cost (RSS Phase 0 step 6, Gong F28.7).
@@ -84,7 +85,8 @@ export async function GET(req: NextRequest) {
   const ids = [...new Set(rows.map((r) => r.companyId).filter((x): x is string => !!x))];
   let companyNames: Record<string, string> = {};
   if (ids.length) {
-    const { data: cos } = await sb.from("companies").select("id, name").in("id", ids);
+    const { data: cos, error: cosErr } = await fetchAllPagedInResult<{ id: string; name: string | null }>(ids, (k, f, t) => sb.from("companies").select("id, name").in("id", k).order("id").range(f, t), { label: "ai-cost company names" });
+    if (cosErr) console.error(`[ai-cost] company names read failed: ${cosErr.message}`);
     companyNames = Object.fromEntries(((cos ?? []) as Array<{ id: string; name: string | null }>).map((c) => [c.id, c.name ?? c.id]));
   }
 

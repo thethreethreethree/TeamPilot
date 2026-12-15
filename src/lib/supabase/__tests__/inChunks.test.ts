@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { countIn, readIn } from "../paginate";
+import { countIn, readIn, fetchAllPagedInResult } from "../paginate";
 
 const ids = Array.from({ length: 250 }, (_, i) => `id${String(i).padStart(3, "0")}`);
 
@@ -29,5 +29,24 @@ describe("readIn", () => {
   it("a failed group is an error", async () => {
     const r = await readIn(ids, async () => ({ data: null, error: { message: "boom" } }), { cap: 10 });
     expect(r).toEqual({ data: [], error: { message: "boom" } });
+  });
+});
+
+describe("fetchAllPagedInResult (2026-12-16)", () => {
+  it("reads 450 ids 100 a request and returns every row", async () => {
+    const ids = Array.from({ length: 450 }, (_, i) => `id${i}`);
+    const sizes: number[] = [];
+    const r = await fetchAllPagedInResult(ids, async (chunk, from) => {
+      sizes.push(chunk.length);
+      return { data: from > 0 ? [] : chunk.map((id) => ({ id })), error: null };
+    });
+    expect(r.error).toBeNull();
+    expect(r.data).toHaveLength(450);
+    expect(sizes.every((n) => n <= 100)).toBe(true);
+  });
+  it("a failed chunk is an error result, never a partial list", async () => {
+    const r = await fetchAllPagedInResult(["a", "b"], async () => ({ data: null, error: { message: "down" } }));
+    expect(r.data).toBeNull();
+    expect(r.error?.message).toMatch(/down/);
   });
 });

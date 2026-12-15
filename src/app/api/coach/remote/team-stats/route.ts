@@ -7,7 +7,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedResult, fetchAllPagedInResult } from "@/lib/supabase/paginate";
 import { teamCallStats, weeklyCallStats, type StatRow } from "@/lib/coach/remote/teamStats";
 import { topPerformerIds } from "@/lib/coach/remote/teamNorms";
 import { getScheduleSettings } from "@/lib/schedule/settings";
@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
   const repIds = [...new Set(rows.map((r) => r.repId))];
   const names = new Map<string, string>();
   if (repIds.length) {
-    const { data: profs, error: pErr } = await db.from("profiles").select("id, full_name").in("id", repIds);
+    const { data: profs, error: pErr } = await fetchAllPagedInResult<{ id: string; full_name: string | null }>(repIds, (k, f, t) => db.from("profiles").select("id, full_name").in("id", k).order("id").range(f, t), { label: "team-stats names" });
     if (pErr) {
       console.error(`[team-stats] names read failed company=${mgr.companyId}: ${pErr.message}`);
       return NextResponse.json({ error: "Couldn't load team call stats." }, { status: 500 });

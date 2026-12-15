@@ -3,6 +3,7 @@ import type { ProspectRow } from "../prospects";
 import { contractMissingAt } from "./dealContract";
 import { renewalOwners } from "./renewals";
 import { withStageIds } from "./stageIds";
+import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
 
 /**
  * The missing-contract alert (0485; Gong gap C-DEAL-26). Which deals: contractMissingAt — the one rule, consumed (the
@@ -31,7 +32,7 @@ export async function sendContractAlerts(admin: SupabaseClient, companyId: strin
   const due = contractAlertsDue(deals, withStageIds(list?.stages));
   if (!due.length) return 0;
   const owners = [...new Set(due.flatMap((x) => renewalOwners(x.deal)))];
-  const { data: people, error: pErr } = await admin.from("profiles").select("id, status").eq("company_id", companyId).in("id", owners);
+  const { data: people, error: pErr } = await fetchAllPagedInResult<{ id: string; status: string | null }>(owners, (k, f, t) => admin.from("profiles").select("id, status").eq("company_id", companyId).in("id", k).order("id").range(f, t), { label: "revenue alert people" });
   if (pErr) {
     console.error(`[contract-alerts] people read failed company=${companyId}: ${pErr.message}`);
     return null;

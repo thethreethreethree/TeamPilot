@@ -8,6 +8,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { readPatterns, teamWidePatterns, repChips } from "@/lib/coach/patterns/readPatterns";
 import { teamCards, rankRepsByAttention } from "@/lib/coach/patterns/repProgress";
 import { companyTimeZone } from "@/lib/coach/remote/revenue/daily";
+import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
 
 /**
  * GET /api/coach/sales-session/patterns?repId=<uuid>
@@ -105,11 +106,12 @@ export async function GET(req: NextRequest) {
 
   const names = new Map<string, string>();
   if (manager && lookupIds.length > 0) {
-    const { data: profiles, error: nameError } = await createAdminClient()
-      .from("profiles")
-      .select("id, full_name")
-      .eq("company_id", manager.companyId)
-      .in("id", lookupIds);
+    const admin = createAdminClient();
+    const { data: profiles, error: nameError } = await fetchAllPagedInResult<{ id: string; full_name: string | null }>(
+      lookupIds,
+      (k, f, t) => admin.from("profiles").select("id, full_name").eq("company_id", manager.companyId).in("id", k).order("id").range(f, t),
+      { label: "patterns names" },
+    );
     if (nameError) {
       console.error(`[coach-patterns] name lookup failed: ${nameError.message}`);
     }

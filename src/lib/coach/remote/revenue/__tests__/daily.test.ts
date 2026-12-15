@@ -24,8 +24,8 @@ const deal = (id: string, o: Record<string, unknown> = {}) => ({ id, repId: "r1"
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "order", "eq", "is", "in", "like", "limit", "gte", "lt"]) q[m] = () => q;
-    q.range = (f: number) => (table === "agents" && FAIL.agents) ? Promise.resolve({ data: null, error: { message: "agents down" } }) : Promise.resolve({ data: f > 0 ? [] : table === "companies" ? st.companies : table === "agents" ? st.agents : table === "agent_fires" ? st.claims : table === "deal_warning_snapshots" ? st.stored : [], error: null });
+    for (const m of ["select", "order", "eq", "is", "in", "like", "limit", "gte", "lt", "range"]) q[m] = () => q;
+    q.range = (f: number) => (table === "agents" && FAIL.agents) ? Promise.resolve({ data: null, error: { message: "agents down" } }) : Promise.resolve({ data: f > 0 ? [] : table === "companies" ? st.companies : table === "agents" ? st.agents : table === "agent_fires" ? st.claims : table === "deal_warning_snapshots" ? st.stored : table === "profiles" ? st.people : [], error: null });
     // the "already recorded today?" count
     q.maybeSingle = async () => ({ data: table === "deal_stage_lists" ? st.stageList : null, error: null });
     q.then = (r: (v: unknown) => unknown) => r({ data: table === "profiles" ? st.people : null, count: table === "deal_warning_snapshots" ? st.doneCount : 0, error: null });

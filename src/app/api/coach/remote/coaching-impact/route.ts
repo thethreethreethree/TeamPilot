@@ -7,7 +7,7 @@ import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { listProspects } from "@/lib/coach/remote/prospects";
-import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn, fetchAllPagedResult, fetchAllPagedInResult } from "@/lib/supabase/paginate";
 import { coachedMonths, coachingImpact, type Closed } from "@/lib/coach/remote/coachingImpact";
 
 /**
@@ -78,7 +78,7 @@ export async function GET(req: NextRequest) {
   const ids = impact.reps.map((r) => r.repId);
   let names = new Map<string, string | null>();
   if (ids.length) {
-    const { data, error } = await db.from("profiles").select("id, full_name").in("id", ids);
+    const { data, error } = await fetchAllPagedInResult<{ id: string; full_name: string | null }>(ids, (k, f, t) => db.from("profiles").select("id, full_name").in("id", k).order("id").range(f, t), { label: "coaching-impact names" });
     if (error) return fail("names", error.message);
     names = new Map(((data ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [String(p.id), p.full_name]));
   }

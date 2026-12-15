@@ -10,9 +10,9 @@ const st = vi.hoisted(() => ({ subs: [] as unknown[], people: [] as unknown[], c
 const admin = {
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "order", "in"]) q[m] = () => q;
+    for (const m of ["select", "order", "in", "range"]) q[m] = () => q;
     q.eq = (c: string, v: unknown) => (st.eqs.push([table, c, v]), q);
-    q.range = async (f: number) => ({ data: f > 0 ? [] : st.subs, error: null });
+    q.range = async (f: number) => ({ data: f > 0 ? [] : table === "profiles" ? st.people : st.subs, error: null });
     q.then = (r: (v: unknown) => unknown) => r({ data: table === "profiles" ? st.people : [], error: null });
     q.insert = async (row: Record<string, unknown>) => {
       if (table === "forecast_reminders") {
