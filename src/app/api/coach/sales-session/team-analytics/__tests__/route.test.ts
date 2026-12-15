@@ -36,6 +36,8 @@ const mockAdmin = () =>
       };
       chain.order = () => chain;
       chain.limit = () => chain;
+      chain.range = () => chain; // the people read is paged to the end (2026-12-15)
+      chain.not = () => chain;
       chain.eq = (col: string, val: unknown) => {
         eqCalls.push({ col, val });
         return chain;
@@ -87,6 +89,14 @@ describe("GET /team-analytics — reporting-tree scope (review 2026-12-14)", () 
     expect(inCalls).toContainEqual({ col: "agent_id", val: ["r1"] });
     expect(inCalls).toContainEqual({ col: "coaching_sessions.agent_id", val: ["r1"] });
     expect(inCalls.some((c) => c.col === "coaching_sessions.context")).toBe(true);
+  });
+  it("a company of 450 reps is read 100 ids a request, never one long filter (2026-12-15)", async () => {
+    setCaller("boss", MANAGER);
+    profileRows = Array.from({ length: 450 }, (_, i) => ({ id: `r${i}`, status: "active" }));
+    expect((await GET(req)).status).toBe(200);
+    const idLists = inCalls.filter((c) => c.col === "agent_id" || c.col === "actor" || c.col === "coaching_sessions.agent_id");
+    expect(idLists.length).toBeGreaterThan(0);
+    expect(Math.max(...idLists.map((c) => (c.val as string[]).length))).toBeLessThanOrEqual(100);
   });
   it("503 when the tree cannot be checked — never whole-company numbers", async () => {
     setCaller("boss", MANAGER);

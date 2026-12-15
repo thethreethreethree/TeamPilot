@@ -8,12 +8,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const answers = vi.hoisted(() => ({ profiles: null as unknown, events: null as unknown }));
 
 vi.mock("server-only", () => ({}));
+// No model call from a test: the brief's coach call answers "suppressed" here.
+vi.mock("@/lib/claude", () => ({ debriefCoachV5: vi.fn(async () => ({ suppressed: true, reason: "test" })) }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const answer = table === "profiles" ? answers.profiles : answers.events;
       const chain: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in", "gte", "order", "limit"]) chain[m] = () => chain;
+      for (const m of ["select", "eq", "in", "gte", "order", "limit", "range", "not"]) chain[m] = () => chain;
       chain.then = (res: (v: unknown) => unknown) => res(answer);
       return chain;
     },
@@ -42,5 +44,40 @@ describe("generateTeamTrainingBrief on a failed read", () => {
   it("throws when the coaching events cannot be read", async () => {
     answers.events = boom;
     await expect(generateTeamTrainingBrief("co1", 7)).rejects.toThrow(/coaching events read failed/);
+  });
+});
+
+/**
+ * 2026-12-15: the brief's reads go by company, not by a list of every person (a large company's list passed the URL
+ * limit), and door activity covers the brief's own period instead of every day ever recorded.
+ */
+describe("generateTeamTrainingBrief reads by company and period", () => {
+  it("filters events and door activity by company, door activity from the period start, with no id list", async () => {
+    const calls: Array<{ table: string; m: string; args: unknown[] }> = [];
+    const mod = await import("@/lib/supabase/admin");
+    const real = mod.createAdminClient;
+    (mod as { createAdminClient: unknown }).createAdminClient = () => ({
+      from: (table: string) => {
+        const answer = table === "profiles" ? answers.profiles : answers.events;
+        const chain: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "in", "gte", "order", "limit", "range", "not"])
+          chain[m] = (...args: unknown[]) => (calls.push({ table, m, args }), chain);
+        chain.then = (res: (v: unknown) => unknown) => res(answer);
+        return chain;
+      },
+    });
+    try {
+      const payload = { growth_areas: [{ opportunity: "Ask for the close" }], strengths: [{ point: "Warm opener" }] };
+      answers.events = { data: Array.from({ length: 12 }, () => ({ payload, created_at: new Date().toISOString(), actor: "rep-1" })), error: null };
+      await generateTeamTrainingBrief("co1", 7).catch(() => null);
+    } finally {
+      (mod as { createAdminClient: unknown }).createAdminClient = real;
+    }
+    expect(calls.filter((c) => c.m === "in" && (c.args[0] === "actor" || c.args[0] === "rep_id"))).toEqual([]);
+    expect(calls).toContainEqual({ table: "events", m: "eq", args: ["company_id", "co1"] });
+    expect(calls).toContainEqual({ table: "rep_kpi_daily", m: "eq", args: ["company_id", "co1"] });
+    const doorFrom = calls.find((c) => c.table === "rep_kpi_daily" && c.m === "gte");
+    expect(doorFrom?.args[0]).toBe("local_date");
+    expect(Date.now() - Date.parse(String(doorFrom?.args[1]))).toBeLessThan(9 * 86_400_000);
   });
 });

@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { debriefCoachV5 } from "@/lib/claude";
 import { aggregateDissectContent } from "@/lib/coach/v5/coachAssessmentAggregate";
 import {
@@ -50,7 +50,11 @@ export async function generateTeamTrainingBrief(
   const admin = createAdminClient();
   const periodLabel = labelForDays(periodDays);
 
-  const { data: profs, error: profsError } = await admin.from("profiles").select("id, full_name").eq("company_id", companyId);
+  // Paged to the end (audit 2026-12-15): one read stopped at the API's 1,000 rows.
+  const { data: profs, error: profsError } = await fetchAllPagedResult<{ id: string; full_name: string | null }>(
+    (from, to) => admin.from("profiles").select("id, full_name").eq("company_id", companyId).order("id", { ascending: true }).range(from, to),
+    { label: "team brief people" },
+  );
   // A failed read is not "not enough coaching yet" (2026-11-23): that answer tells a manager to wait for data that is
   // already there. Thrown; the route says "couldn't build … try again", and the cron logs it.
   if (profsError) throw new Error(`team brief: profiles read failed: ${profsError.message}`);
@@ -62,11 +66,14 @@ export async function generateTeamTrainingBrief(
   const nameById = new Map(agents.map((a) => [a.id, a.full_name ?? "Unnamed"]));
 
   const cutoff = new Date(Date.now() - periodDays * 86_400_000).toISOString();
+  // By company, not by a list of every person (audit 2026-12-15): that list in one `.in()` passed the ~390-id URL limit
+  // for a large company and the brief could not be built. Events carry company_id; an event with no actor has no rep.
   const { data: dissects, error: dissectsError } = await admin
     .from("events")
     .select("payload, created_at, actor")
+    .eq("company_id", companyId)
     .eq("kind", "coach.dissect_generated")
-    .in("actor", agentIds)
+    .not("actor", "is", null)
     .gte("created_at", cutoff)
     .order("created_at", { ascending: false })
     .limit(DISSECT_WINDOW);
@@ -91,7 +98,9 @@ export async function generateTeamTrainingBrief(
   try {
     const kpiRows = await fetchAllPaged<{ doors_knocked: number; sold: number; no_answer: number }>(
       (from, to) =>
-        admin.from("rep_kpi_daily").select("doors_knocked, sold, no_answer").in("rep_id", agentIds).order("rep_id", { ascending: true }).order("local_date", { ascending: true }).range(from, to),
+        // The brief's own period, by company (audit 2026-12-15): it summed every day ever recorded, over a list of every
+        // person, beside coaching numbers for the period alone.
+        admin.from("rep_kpi_daily").select("doors_knocked, sold, no_answer").eq("company_id", companyId).gte("local_date", cutoff.slice(0, 10)).order("rep_id", { ascending: true }).order("local_date", { ascending: true }).range(from, to),
       { label: "team-brief-door-kpi" },
     );
     let knocked = 0, sold = 0, noAnswer = 0;

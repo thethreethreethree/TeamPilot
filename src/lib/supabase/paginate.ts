@@ -114,3 +114,49 @@ export async function fetchAllPagedIn<T>(
   );
   return out.flat();
 }
+
+type ReadErr = { message: string } | null;
+
+function chunksOf(ids: readonly string[], size = IN_CHUNK): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
+  return out;
+}
+
+/**
+ * An exact count over a long id list: one `count: "exact", head: true` query per IN_CHUNK ids, summed. A whole
+ * company's people in one `.in()` passes the ~390-id URL limit (audit 2026-12-15); counts add up across disjoint
+ * chunks because each counted row belongs to one id. The first error is returned and the count is then not to be read.
+ */
+export async function countIn(
+  ids: readonly string[],
+  make: (chunk: string[]) => PromiseLike<{ count: number | null; error: ReadErr }>,
+): Promise<{ count: number; error: ReadErr }> {
+  let count = 0;
+  for (const chunk of chunksOf(ids)) {
+    const r = await make(chunk);
+    if (r.error) return { count: 0, error: r.error };
+    count += r.count ?? 0;
+  }
+  return { count, error: null };
+}
+
+/**
+ * A bounded read over a long id list: each IN_CHUNK group is read with the caller's own order and `.limit(cap)`, the
+ * rows are merged, put back in that order (`sort`) and cut to `cap`. With the same order and cap on every chunk, the
+ * result is the rows one query would have returned: the first `cap` of all of them. The first error is returned.
+ */
+export async function readIn<T>(
+  ids: readonly string[],
+  make: (chunk: string[]) => PromiseLike<{ data: T[] | null; error: ReadErr }>,
+  opts: { cap: number; sort?: (a: T, b: T) => number },
+): Promise<{ data: T[]; error: ReadErr }> {
+  const all: T[] = [];
+  for (const chunk of chunksOf(ids)) {
+    const r = await make(chunk);
+    if (r.error) return { data: [], error: r.error };
+    all.push(...(r.data ?? []));
+  }
+  if (opts.sort) all.sort(opts.sort);
+  return { data: all.slice(0, opts.cap), error: null };
+}

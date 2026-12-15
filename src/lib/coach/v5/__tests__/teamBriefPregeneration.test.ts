@@ -27,7 +27,12 @@ vi.mock("@/lib/supabase/admin", () => {
   chain.then = (resolve: (v: unknown) => unknown) => resolve({ data: [], error: null });
   return { createAdminClient: () => chain };
 });
-vi.mock("@/lib/supabase/paginate", () => ({ fetchAllPaged: vi.fn(), fetchAllPagedIn: vi.fn() }));
+// The team's people are read paged (2026-12-15): the page is still built, so its company filter is recorded.
+vi.mock("@/lib/supabase/paginate", () => ({
+  fetchAllPaged: vi.fn(),
+  fetchAllPagedIn: vi.fn(),
+  fetchAllPagedResult: vi.fn(async (make: (from: number, to: number) => unknown) => (await make(0, 999), { data: [], error: null })),
+}));
 
 import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { runTeamBriefPregeneration } from "../teamTrainingBrief";

@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isSalesCoachManager } from "@/lib/coach/v5/skillAccess";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { contextsOf } from "@/lib/coach/sessionContext";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedResult, countIn, readIn } from "@/lib/supabase/paginate";
 import { nonSalesSubjects, subjectsNotIn } from "@/lib/coach/v5/nonSalesSubjects";
 
 /**
@@ -88,10 +88,11 @@ export async function GET(req: Request) {
   // REPORTING-TREE SCOPE (review 2026-12-14): every number below is over the reps this manager may see — the database's
   // rule (rss_tree_filter, 0273), as team-activity already applies. Before, a sub-team manager saw whole-company totals.
   // Removed members are out of the team too.
-  const profRes = await admin
-    .from("profiles")
-    .select("id, status")
-    .eq("company_id", ctx.companyId);
+  // Paged to the end (audit 2026-12-15): one read stopped at the API's 1,000 rows, dropping the rest of a large company.
+  const profRes = await fetchAllPagedResult<{ id: string; status: string | null }>(
+    (from, to) => admin.from("profiles").select("id, status").eq("company_id", ctx.companyId).order("id", { ascending: true }).range(from, to),
+    { label: "team analytics people" },
+  );
   if (profRes.error) degraded = true;
   const companyAgents = (profRes.data ?? [])
     .filter((p) => (p.status as string | null) !== "removed")
@@ -106,27 +107,33 @@ export async function GET(req: Request) {
   const scopeIds = none ? ["00000000-0000-0000-0000-000000000000"] : agentIds;
 
   // Exact headline totals (sessions has company_id → count-head is exact).
-  const totalRes = await admin
-    .from("coaching_sessions")
-    .select("id", { count: "exact", head: true })
-    .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
-    .eq("company_id", ctx.companyId)
-    .in("agent_id", scopeIds);
+  // Every read over the team's ids goes IN_CHUNK ids a request (countIn / readIn, audit 2026-12-15): a whole company in one
+  // `.in()` passed the ~390-id URL limit and the view answered degraded for a large company.
+  const totalRes = await countIn(scopeIds, (c) =>
+    admin
+      .from("coaching_sessions")
+      .select("id", { count: "exact", head: true })
+      .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
+      .eq("company_id", ctx.companyId)
+      .in("agent_id", c),
+  );
   if (totalRes.error) degraded = true;
-  const sessionsTotal = totalRes.count ?? 0;
+  const sessionsTotal = totalRes.count;
 
   const weekAgoIso = new Date(
     Date.now() - 7 * 24 * 60 * 60 * 1000
   ).toISOString();
-  const weekRes = await admin
-    .from("coaching_sessions")
-    .select("id", { count: "exact", head: true })
-    .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
-    .eq("company_id", ctx.companyId)
-    .in("agent_id", scopeIds)
-    .gte("started_at", weekAgoIso);
+  const weekRes = await countIn(scopeIds, (c) =>
+    admin
+      .from("coaching_sessions")
+      .select("id", { count: "exact", head: true })
+      .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
+      .eq("company_id", ctx.companyId)
+      .in("agent_id", c)
+      .gte("started_at", weekAgoIso),
+  );
   if (weekRes.error) degraded = true;
-  const sessionsThisWeek = weekRes.count ?? 0;
+  const sessionsThisWeek = weekRes.count;
 
   let reviewsGenerated = 0;
   if (!none) {
@@ -134,29 +141,40 @@ export async function GET(req: Request) {
     const excluded = await nonSalesSubjects(admin, { companyId: ctx.companyId });
     if (excluded === null) degraded = true;
     else {
-      const revRes = await admin
-        .from("events")
-        .select("id", { count: "exact", head: true })
-        .eq("kind", "coach.sales_review_generated")
-        .in("actor", agentIds)
-        .not("subject", "in", subjectsNotIn(excluded));
+      const revRes = await countIn(agentIds, (c) =>
+        admin
+          .from("events")
+          .select("id", { count: "exact", head: true })
+          .eq("kind", "coach.sales_review_generated")
+          .in("actor", c)
+          .not("subject", "in", subjectsNotIn(excluded)),
+      );
       if (revRes.error) degraded = true;
-      reviewsGenerated = revRes.count ?? 0;
+      reviewsGenerated = revRes.count;
     }
   }
 
   // Bounded session-detail window (active coaches, trend).
-  const sessRes = await admin
-    .from("coaching_sessions")
-    .select("id, status, started_at, agent_id")
-    .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
-    .eq("company_id", ctx.companyId)
-    .in("agent_id", scopeIds)
-    .order("started_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(SESSION_WINDOW);
+  // Newest first, then id, on every chunk and again after the merge: the window is the newest SESSION_WINDOW overall.
+  const sessRes = await readIn(
+    scopeIds,
+    (c) =>
+      admin
+        .from("coaching_sessions")
+        .select("id, status, started_at, agent_id")
+        .in("context", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
+        .eq("company_id", ctx.companyId)
+        .in("agent_id", c)
+        .order("started_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(SESSION_WINDOW),
+    {
+      cap: SESSION_WINDOW,
+      sort: (a, b) => String(b.started_at).localeCompare(String(a.started_at)) || String(b.id).localeCompare(String(a.id)),
+    },
+  );
   if (sessRes.error) degraded = true;
-  const windowSessions = sessRes.data ?? [];
+  const windowSessions = sessRes.data;
   const capped = windowSessions.length === SESSION_WINDOW;
   // Headcount of coaches who've run ≥1 session in the window — a count,
   // not a ranking.
@@ -164,14 +182,16 @@ export async function GET(req: Request) {
 
   // Cue total — exact, over the SAME sessions the totals count: in-person calls of in-scope reps (review 2026-12-14:
   // it counted every cue in the company, Remote Sales and meetings included, beside an in-person session total).
-  const cuesRes = await admin
-    .from("coaching_cues")
-    .select("id, coaching_sessions!inner(id)", { count: "exact", head: true })
-    .eq("company_id", ctx.companyId)
-    .in("coaching_sessions.context", [...contextsOf("sales_coach")])
-    .in("coaching_sessions.agent_id", scopeIds);
+  const cuesRes = await countIn(scopeIds, (c) =>
+    admin
+      .from("coaching_cues")
+      .select("id, coaching_sessions!inner(id)", { count: "exact", head: true })
+      .eq("company_id", ctx.companyId)
+      .in("coaching_sessions.context", [...contextsOf("sales_coach")])
+      .in("coaching_sessions.agent_id", c),
+  );
   if (cuesRes.error) degraded = true;
-  const cuesTotal = cuesRes.count ?? 0;
+  const cuesTotal = cuesRes.count;
   const cuesExact = true;
 
   if (degraded) {

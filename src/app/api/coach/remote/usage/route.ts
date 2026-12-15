@@ -1,4 +1,4 @@
-import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { readIn, fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { NON_SALES_IN } from "@/lib/coach/v5/nonSalesSubjects";
 import { NextRequest, NextResponse } from "next/server";
 import { outcomeConnected } from "@/lib/coach/v5/outcomeLabels";
@@ -54,15 +54,17 @@ export async function GET(req: NextRequest) {
   if (!ids.length) return NextResponse.json({ ...buildUsage([], [], Date.now()), windowDays: 30 });
   const since = new Date(Date.now() - 30 * DAY).toISOString();
 
+  // Each read over the team's ids goes IN_CHUNK ids a request (readIn, audit 2026-12-15): the whole company's people in
+  // one `.in()` passed the ~390-id URL limit and the view answered "Couldn't load team usage" for a large company.
   const [sessions, chats, attempts, pevents, logged, engaged] = await Promise.all([
-    admin.from("coaching_sessions").select("agent_id, started_at, ended_at, audio_duration_seconds, context, outcome").eq("company_id", mgr.companyId).in("agent_id", ids).not("session_kind", "in", NON_SALES_IN).gte("started_at", since).limit(CAP),
-    admin.from("ask_coach_chats").select("id, owner_id").eq("company_id", mgr.companyId).in("owner_id", ids).limit(CAP),
-    admin.from("training_attempts").select("rep_id, created_at").eq("company_id", mgr.companyId).in("rep_id", ids).gte("created_at", since).limit(CAP),
-    admin.from("remote_prospect_events").select("actor_id, created_at").eq("company_id", mgr.companyId).in("actor_id", ids).gte("created_at", since).limit(CAP),
+    readIn(ids, (c) => admin.from("coaching_sessions").select("agent_id, started_at, ended_at, audio_duration_seconds, context, outcome").eq("company_id", mgr.companyId).in("agent_id", c).not("session_kind", "in", NON_SALES_IN).gte("started_at", since).limit(CAP), { cap: CAP }),
+    readIn(ids, (c) => admin.from("ask_coach_chats").select("id, owner_id").eq("company_id", mgr.companyId).in("owner_id", c).limit(CAP), { cap: CAP }),
+    readIn(ids, (c) => admin.from("training_attempts").select("rep_id, created_at").eq("company_id", mgr.companyId).in("rep_id", c).gte("created_at", since).limit(CAP), { cap: CAP }),
+    readIn(ids, (c) => admin.from("remote_prospect_events").select("actor_id, created_at").eq("company_id", mgr.companyId).in("actor_id", c).gte("created_at", since).limit(CAP), { cap: CAP }),
     // C-CI-77: emails sent and meetings held, logged on a deal (by hand or another tool through the API), by who logged them.
-    admin.from("deal_activities").select("actor_id, kind, occurred_at").eq("company_id", mgr.companyId).in("actor_id", ids).in("kind", ["email_sent", "meeting_held"]).gte("occurred_at", since).limit(CAP),
+    readIn(ids, (c) => admin.from("deal_activities").select("actor_id, kind, occurred_at").eq("company_id", mgr.companyId).in("actor_id", c).in("kind", ["email_sent", "meeting_held"]).gte("occurred_at", since).limit(CAP), { cap: CAP }),
     // C-CI-77: Engage — steps completed (an email step is an email) and meetings booked from a flow.
-    admin.from("engage_activities").select("actor_id, enrolment_id, step_index, action, created_at").eq("company_id", mgr.companyId).in("actor_id", ids).in("action", ["complete_step", "meeting_booked"]).gte("created_at", since).limit(CAP),
+    readIn(ids, (c) => admin.from("engage_activities").select("actor_id, enrolment_id, step_index, action, created_at").eq("company_id", mgr.companyId).in("actor_id", c).in("action", ["complete_step", "meeting_booked"]).gte("created_at", since).limit(CAP), { cap: CAP }),
   ]);
   if (sessions.error) return fail("sessions", sessions.error.message);
   if (chats.error) return fail("chats", chats.error.message);
