@@ -11,12 +11,13 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient, supabaseEnabled } from "@/lib/supabase/client";
 import { inviteRoleGroups } from "@/lib/roles";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { authErrorText } from "@/lib/auth/authErrorText";
+import { clearPendingInvite, readPendingInvite } from "@/lib/team/pendingInvite";
 
 const industries = [
   "Technology", "Finance", "Healthcare", "E-commerce", "SaaS", "Manufacturing",
@@ -59,6 +60,14 @@ export default function OnboardingPage() {
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState("");
 
+  // Signed up from an invite link and confirmed the email: open on joining that team, code filled in (audit 2026-12-15).
+  useEffect(() => {
+    const pending = readPendingInvite();
+    if (!pending) return;
+    setJoinMode(true);
+    setJoinCode(pending);
+  }, []);
+
   const handleJoin = async () => {
     const code = joinCode.trim();
     if (!code || joiningRef.current) return;
@@ -74,6 +83,7 @@ export default function OnboardingPage() {
       // A gateway error page is not JSON; its parse error is not a sentence for a new customer.
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(data.error ?? "Couldn't join with that code.");
+      clearPendingInvite();
       router.push("/dashboard");
     } catch (err) {
       setJoinError(authErrorText(err, "Couldn't join with that code."));

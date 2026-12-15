@@ -83,3 +83,24 @@ describe("Company setup errors read as sentences", () => {
     expect(await launch()).toBe("Company name is required");
   });
 });
+
+describe("onboarding after signing up from an invite link (audit 2026-12-15)", () => {
+  it("opens on joining that team with the code filled in, and joining clears it", async () => {
+    window.localStorage.setItem("elostate.pendingInvite.v1", JSON.stringify({ code: "TEAM42", at: Date.now() }));
+    fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    render(<OnboardingPage />);
+    const box = (await screen.findByPlaceholderText("Invite code")) as HTMLInputElement;
+    expect(box.value).toBe("TEAM42");
+    fireEvent.click(screen.getByRole("button", { name: "Join" }));
+    await vi.waitFor(() => expect(st.push).toHaveBeenCalledWith("/dashboard"));
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)).code).toBe("TEAM42");
+    expect(window.localStorage.getItem("elostate.pendingInvite.v1")).toBeNull();
+  });
+
+  it("with nothing pending it opens on creating a company, as before", () => {
+    window.localStorage.clear();
+    render(<OnboardingPage />);
+    expect(screen.queryByPlaceholderText("Invite code")).toBeNull();
+    expect(screen.getByText(/Join with an invite code/)).toBeTruthy();
+  });
+});

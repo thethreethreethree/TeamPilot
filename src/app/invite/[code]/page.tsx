@@ -11,6 +11,7 @@ import { fetchLanding } from "@/lib/nav/landing";
 import { signInViaServer } from "@/lib/auth/signInViaServer";
 import { INVITE_STATUS_MESSAGE } from "@/lib/team/inviteStatus";
 import { authErrorText } from "@/lib/auth/authErrorText";
+import { clearPendingInvite, rememberPendingInvite } from "@/lib/team/pendingInvite";
 
 /**
  * /invite/[code] — accept-invitation surface.
@@ -87,6 +88,8 @@ export default function InviteAcceptPage() {
         });
         if (error) throw error;
         if (!data.session) {
+          // Kept in this browser so onboarding offers to join this team after the email is confirmed (audit 2026-12-15).
+          rememberPendingInvite(code);
           throw new Error(
             "Check your email to confirm your account, then come back to accept the invitation."
           );
@@ -115,6 +118,7 @@ export default function InviteAcceptPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Accept failed.");
+      clearPendingInvite();
       setPhase("done");
       // Land the new team member in the company's module (not the hub), same rule as login.
       const landing = await fetchLanding();
