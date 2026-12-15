@@ -584,7 +584,7 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
   // 4. Scores and names for one page of calls, then the filters read from them.
   const matchPage = async (rows: S[]) => {
     const ids = rows.map((r) => String(r.id));
-    const [{ data: scores, error: scoreErr }, { data: people }, statsRead] = await Promise.all([
+    const [{ data: scores, error: scoreErr }, { data: people, error: peopleErr }, statsRead] = await Promise.all([
       db.from("pitch_scores").select("session_id, total, rubric_version").in("session_id", ids),
       db.from("profiles").select("id, full_name").in("id", [...new Set(rows.map((r) => String(r.agent_id)))]),
       wantStats
@@ -595,6 +595,12 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
     if (scoreErr && (f.rubric || f.scoreMin !== undefined || f.scoreMax !== undefined)) {
       console.error(`[callSearch] score read failed: ${scoreErr.message}`);
       return { ok: false as const, status: 500 as const, error: "The scorecard filter failed." };
+    }
+    // Without a score filter a failed score read showed every call as unscored, and a failed name read showed every call
+    // with no rep: both are a failed read dressed as data (audit 2026-12-15). Said instead.
+    if (scoreErr || peopleErr) {
+      console.error(`[callSearch] ${scoreErr ? "score" : "name"} read failed: ${(scoreErr ?? peopleErr)!.message}`);
+      return { ok: false as const, status: 500 as const, error: "The search failed." };
     }
     if (statsRead.error) {
       console.error(`[callSearch] stats read failed: ${statsRead.error.message}`);

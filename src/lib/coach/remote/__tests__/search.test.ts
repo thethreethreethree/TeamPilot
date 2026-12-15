@@ -51,7 +51,7 @@ describe("callSearchCsv", () => {
 });
 
 /** A fake caller client: records calls, returns canned rows per table. */
-function fakeDb(tables: Record<string, unknown[]>) {
+function fakeDb(tables: Record<string, unknown[]>, failing: string[] = []) {
   const calls: Array<[string, string, unknown[]]> = [];
   const db = {
     from: (t: string) => {
@@ -62,7 +62,8 @@ function fakeDb(tables: Record<string, unknown[]>) {
           return b;
         };
       }
-      b.then = (res: (v: unknown) => unknown) => res({ data: tables[t] ?? [], error: null });
+      b.then = (res: (v: unknown) => unknown) =>
+        res(failing.includes(t) ? { data: null, error: { message: "boom" } } : { data: tables[t] ?? [], error: null });
       return b;
     },
   };
@@ -90,6 +91,18 @@ describe("runCallSearch", () => {
     expect(r.rows[0]!.hits[0]).toMatchObject({ atMs: 60_000, text: "send the contract" });
     expect(calls).toContainEqual(["coaching_transcript_segments_current", "textSearch", ["text", "contract", { config: "simple", type: "websearch" }]]);
     expect(calls).toContainEqual(["coaching_sessions", "not", ["session_kind", "in", "(meeting,huddle)"]]);
+  });
+  it("a failed score or name read fails the search, never showing calls as unscored or without a rep (audit 2026-12-15)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const tables = {
+      coaching_sessions: [{ id: "s1", agent_id: "r1", context: "phone", client_label: "Acme", started_at: "2026-11-20T10:00:00Z", outcome: null }],
+      pitch_scores: [{ session_id: "s1", total: 80 }],
+      profiles: [{ id: "r1", full_name: "Rae" }],
+    };
+    expect(await runCallSearch(fakeDb(tables, ["pitch_scores"]).db, {})).toEqual({ ok: false, status: 500, error: "The search failed." });
+    expect(await runCallSearch(fakeDb(tables, ["profiles"]).db, {})).toEqual({ ok: false, status: 500, error: "The search failed." });
+    const ok = await runCallSearch(fakeDb(tables).db, {});
+    expect(ok.ok).toBe(true);
   });
   it("no transcript match → no calls, without reading sessions", async () => {
     const { db, calls } = fakeDb({});
