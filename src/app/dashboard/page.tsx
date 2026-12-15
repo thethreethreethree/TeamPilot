@@ -5,6 +5,7 @@ import AwaitingEvidence from "@/components/ui/AwaitingEvidence";
 import { SkeletonRow } from "@/components/ui/Skeleton";
 import { useCompanyName } from "@/lib/hooks/useCompany";
 import { fetchTasks, type FetchTasksMode, type Task } from "@/lib/data/tasks";
+import { briefingContext } from "@/lib/briefing/context";
 import { isTaskClosed } from "@/lib/tasks/statusLabels";
 import { fetchSignals, type SignalsMode } from "@/lib/data/signals";
 import { fetchProblems, type ProblemRecord } from "@/lib/data/problems";
@@ -124,13 +125,15 @@ export default function CommandDashboard() {
       const res = await fetch("/api/ai/briefing/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tasks,
-          signalCount,
-          problemCount: problems.length,
-          resolutionCount: resolutions.length,
-          companyName,
-        }),
+        // Shaped and bounded (briefingContext): open work first, key fields only, under the route's prompt cap.
+        body: JSON.stringify(
+          briefingContext(tasks, {
+            signalCount,
+            problemCount: problems.length,
+            resolutionCount: resolutions.length,
+            companyName,
+          })
+        ),
       });
       if (!res.ok || !res.body) {
         throw new Error(`HTTP ${res.status}`);

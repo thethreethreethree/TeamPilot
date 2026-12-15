@@ -25,6 +25,7 @@ import { coerceJsonText } from "@/lib/llm/coerceJson";
 // overtake" briefing; a single source of truth is the right shape.
 import { DAILY_QUESTIONS_SYSTEM_PROMPT as SYSTEM_PROMPT } from "@/lib/claude";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { BRIEFING_MAX_PROMPT_CHARS } from "@/lib/briefing/context";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 
 function sse(event: string, data: unknown): string {
@@ -41,6 +42,14 @@ export async function POST(req: NextRequest) {
 
   const body = await readJsonObject(req).catch(() => ({}));
   const context = JSON.stringify(body, null, 2);
+  // The whole body becomes the prompt, so bound it as the non-streaming route does (audit 2026-12-15: this one had
+  // no cap). The dashboard shapes it with briefingContext, which stays under this.
+  if (context.length > BRIEFING_MAX_PROMPT_CHARS) {
+    return new Response(JSON.stringify({ error: "Too much context for one briefing." }), {
+      status: 413,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
   const companyId = await getCurrentCompanyId();
 
   // Per TT.md A21 audit (2026-06-18) HIGH finding — until this fix, when

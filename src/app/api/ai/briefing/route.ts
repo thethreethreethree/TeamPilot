@@ -6,10 +6,12 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { LlmError } from "@/lib/llm/errors";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { BRIEFING_MAX_PROMPT_CHARS } from "@/lib/briefing/context";
 
 // LLM route: allow a longer LLM/stream budget than Vercel's short default (class-swept
 // 2026-07-09 — 50e4ba1 declared maxDuration on finalize/summarize only; this closes the class).
-const MAX_PROMPT_CHARS = 100_000;
+// One cap for both briefing routes (the stream route had none): see briefingContext.
+const MAX_PROMPT_CHARS = BRIEFING_MAX_PROMPT_CHARS;
 
 export const maxDuration = 60;
 
