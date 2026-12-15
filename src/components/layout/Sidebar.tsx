@@ -14,7 +14,6 @@ import {
   MessageSquare,
   MessageSquarePlus,
   BookOpen,
-  GraduationCap,
   ClipboardList,
   Brain,
   Settings,
@@ -311,19 +310,10 @@ const productionNav: Array<{
         "Measure a meeting by what it produced, never by whether the AI's cues were obeyed — consequence over agreement.",
     },
   },
-  {
-    label: "Bootcamp",
-    href: "/dashboard/bootcamp",
-    icon: GraduationCap,
-    hint: {
-      whatItIs:
-        "Learning and training materials for specific features and fields of the System. Each Bootcamp area is a focused training track — the first is Master Sales Mind. A place the team comes to build capability deliberately, not by osmosis.",
-      why: "Capability that's only ever transferred ad hoc (a Slack message here, a call there) doesn't compound. A dedicated training surface makes learning a first-class, returnable place — so the team gets better at specific fields on purpose, and new members have somewhere to start.",
-      how: "Open Bootcamp, pick a training area, and work through its materials. Start with Master Sales Mind. New areas get added as the team's training needs grow.",
-      principle:
-        "Capability built deliberately compounds; capability left to osmosis evaporates with turnover.",
-    },
-  },
+  // Bootcamp is out of the menu until it has materials (audit 2026-12-15): its one area, Master Sales Mind, is empty,
+  // so a client opening it from "Production" found a shell. The page stays at /dashboard/bootcamp; add this back with
+  // its first lessons.
+
   {
     label: "Eloguard",
     href: "/dashboard/eloguard",

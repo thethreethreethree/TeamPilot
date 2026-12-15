@@ -41,7 +41,7 @@ export default function MasterSalesMindPage() {
           title="What this training area is"
           whatItIs="The sales-field training track: the mindset, methods, and language of effective selling within the System."
           why="Sales capability is high-leverage and very transferable when it's taught deliberately. Master Sales Mind is the returnable place that capability lives, instead of being scattered across calls and chats."
-          how="Work through the materials below. (They're being prepared — the structure is being confirmed with the founder before content is added.)"
+          how="Work through the materials below once they are added."
           principle="A field worth selling in is a field worth training in, on purpose."
         >
           <div className="flex items-start gap-3 rounded-xl border border-default bg-white/[0.01] p-4">
@@ -53,11 +53,7 @@ export default function MasterSalesMindPage() {
                 Master Sales Mind
               </h3>
               <p className="text-xs text-secondary leading-relaxed">
-                This training area is set up and reachable. Its materials
-                are being prepared — the content structure (static
-                materials, structured lessons, or a data-driven course) is
-                being confirmed before anything is added, so it's built
-                right the first time.
+                This training area has no materials yet.
               </p>
               <div className="inline-flex items-center gap-1.5 text-[11px] text-muted mt-2.5 rounded-md border border-default px-2 py-1">
                 <Hourglass className="w-3 h-3" aria-hidden />
