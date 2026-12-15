@@ -52,6 +52,9 @@ export default function RecoverPage() {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  // A mistake in the form (too short, a mismatch, a password the server refuses) stays ON the form (2026-12-15): the
+  // error phase hides it, and the one-time link is already spent, so sending a typo there forced a new email.
+  const [formError, setFormError] = useState("");
   // Track once-only token consumption so React 18 strict-mode double-mount
   // doesn't try to re-establish the session and double-trip the rate limit.
   const consumed = useRef(false);
@@ -109,7 +112,7 @@ export default function RecoverPage() {
         }));
       }
       if (establishError) {
-        setPhase({ kind: "error", message: establishError.message });
+        setPhase({ kind: "error", message: authErrorText(establishError) });
         return;
       }
       // Clean the credential out of the URL so a back/forward nav or a shared URL doesn't expose the session.
@@ -124,18 +127,20 @@ export default function RecoverPage() {
     e.preventDefault();
     if (phase.kind !== "ready") return;
     if (password.length < 8) {
-      setPhase({ kind: "error", message: "Password must be at least 8 characters." });
+      setFormError("Password must be at least 8 characters.");
       return;
     }
     if (password !== confirm) {
-      setPhase({ kind: "error", message: "Passwords don't match." });
+      setFormError("Passwords don't match.");
       return;
     }
+    setFormError("");
     setPhase({ kind: "submitting" });
     const supabase = createClient();
     const { error } = await supabase.auth.updateUser({ password });
     if (error) {
-      setPhase({ kind: "error", message: authErrorText(error) });
+      setFormError(authErrorText(error));
+      setPhase({ kind: "ready" });
       return;
     }
     setPhase({ kind: "done" });
@@ -244,6 +249,11 @@ export default function RecoverPage() {
                 how="Fill both fields with matching passwords, then save. You'll see a confirmation before being routed onward."
                 principle="Act only when the inputs are complete and consistent — never on a half-formed state."
               >
+              {formError && (
+                <p role="alert" className="text-xs text-red-400 mb-3">
+                  {formError}
+                </p>
+              )}
               <button
                 type="submit"
                 disabled={phase.kind === "submitting" || !password || !confirm}
@@ -278,12 +288,20 @@ export default function RecoverPage() {
               <p className="text-sm text-secondary leading-relaxed mb-5">
                 {phase.message}
               </p>
-              <Link
-                href="/login"
-                className="inline-flex items-center gap-2 text-sm text-brand hover:text-primary"
-              >
-                ← Back to sign in
-              </Link>
+              <div className="flex flex-wrap items-center gap-4">
+                <Link
+                  href="/auth/forgot"
+                  className="inline-flex items-center gap-2 text-sm font-semibold text-brand hover:text-primary"
+                >
+                  Send a new recovery link
+                </Link>
+                <Link
+                  href="/login"
+                  className="inline-flex items-center gap-2 text-sm text-muted hover:text-primary"
+                >
+                  ← Back to sign in
+                </Link>
+              </div>
             </>
           )}
         </div>
