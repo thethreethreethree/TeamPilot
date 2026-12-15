@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 
 /**
  * The event subjects of the meetings and huddles in scope, so an aggregate read of sales reviews can leave them out.
@@ -18,10 +19,39 @@ export async function nonSalesSubjects(
   admin: SupabaseClient,
   scope: { companyId: string } | { agentId: string },
 ): Promise<string[] | null> {
-  const base = admin.from("coaching_sessions").select("id").in("session_kind", [...NON_SALES_KINDS]);
-  const { data, error } = await ("companyId" in scope ? base.eq("company_id", scope.companyId) : base.eq("agent_id", scope.agentId));
-  if (error) return null;
-  return (data ?? []).map((r) => `sales_session:${(r as { id: string }).id}`);
+  // Only meetings that HAVE a sales review are returned (audit 2026-12-15). The list goes into a `not in` filter in the
+  // request URL, and the full list of meetings broke it twice over as a company used Meeting Coach: one read stops at
+  // 1000 rows, and ~290 subjects already pass the gateway's URL limit (measured 2026-12-10, paginate.ts IN_CHUNK), so
+  // the coach assessment and the rep's training page would have gone to "degraded". Reviews on meetings stopped with
+  // the sales-only guard, so this list stays as small as the reviews written before it (2 in production).
+  try {
+    const sessions = await fetchAllPaged<{ id: string }>(
+      (from, to) => {
+        const base = admin.from("coaching_sessions").select("id").in("session_kind", [...NON_SALES_KINDS]);
+        return ("companyId" in scope ? base.eq("company_id", scope.companyId) : base.eq("agent_id", scope.agentId))
+          .order("id", { ascending: true })
+          .range(from, to);
+      },
+      { label: "non-sales sessions" },
+    );
+    const subjects = sessions.map((r) => `sales_session:${r.id}`);
+    if (!subjects.length) return [];
+    const reviewed = await fetchAllPagedIn<{ subject: string }>(
+      subjects,
+      (chunk, from, to) =>
+        admin
+          .from("events")
+          .select("subject")
+          .eq("kind", "coach.dissect_generated")
+          .in("subject", chunk)
+          .order("id", { ascending: true })
+          .range(from, to),
+      { label: "reviews on non-sales sessions" },
+    );
+    return [...new Set(reviewed.map((r) => r.subject))];
+  } catch {
+    return null;
+  }
 }
 
 /**

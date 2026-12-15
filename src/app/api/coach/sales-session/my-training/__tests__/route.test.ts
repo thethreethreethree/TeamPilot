@@ -23,17 +23,25 @@ const setCaller = (userId: string | null) =>
 
 /** Admin mock that answers by table and records the `.not` filter on the events read. */
 let notCalls: unknown[][];
-const mockAdmin = (sessions: { data: unknown; error: unknown }) =>
+// `reviews` answers the lookup of which meetings carry a sales review (an events read filtered by subject).
+const mockAdmin = (sessions: { data: unknown; error: unknown }, reviews: { subject: string }[] = []) =>
   (createAdminClient as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
     from: (table: string) => {
       const chain: Record<string, unknown> = {};
-      for (const m of ["select", "in", "eq", "order", "limit"]) chain[m] = () => chain;
+      let bySubject = false;
+      for (const m of ["select", "eq", "order", "limit", "range"]) chain[m] = () => chain;
+      chain.in = (col: string) => {
+        if (col === "subject") bySubject = true;
+        return chain;
+      };
       chain.not = (...args: unknown[]) => {
         notCalls.push(args);
         return chain;
       };
       chain.then = (resolve: (v: unknown) => unknown) =>
-        resolve(table === "coaching_sessions" ? sessions : { data: [], error: null });
+        resolve(
+          table === "coaching_sessions" ? sessions : bySubject ? { data: reviews, error: null } : { data: [], error: null }
+        );
       return chain;
     },
   });
@@ -52,10 +60,11 @@ describe("GET /my-training", () => {
 
   it("leaves out the reviews written on the rep's meetings and huddles", async () => {
     setCaller("rep1");
-    mockAdmin({ data: [{ id: "m1" }, { id: "h1" }], error: null });
+    // Two meetings, one of them reviewed before the sales-only guard: only that one is left out (audit 2026-12-15).
+    mockAdmin({ data: [{ id: "m1" }, { id: "h1" }], error: null }, [{ subject: "sales_session:m1" }]);
     const res = await GET(req());
     expect(res.status).toBe(200);
-    expect(notCalls).toContainEqual(["subject", "in", '("sales_session:m1","sales_session:h1")']);
+    expect(notCalls).toContainEqual(["subject", "in", '("sales_session:m1")']);
   });
 
   it("degrades when the meetings lookup fails, rather than counting their reviews", async () => {
