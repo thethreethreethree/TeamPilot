@@ -8,7 +8,7 @@ import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
  * The company's onboarding steps (0541; C-CS-08), managers only: one step per line, 1 to 12, each up to 60 characters.
  * Saving appends a new list (§3.1); ticks already made on a step that stays keep counting. Collapsed until opened.
  */
-export function OnboardingStepsEditor() {
+export function OnboardingStepsEditor({ onSaved }: { onSaved?: () => void } = {}) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -28,6 +28,8 @@ export function OnboardingStepsEditor() {
       setMsg(null);
       const r = await sendJson("/api/coach/remote/onboarding-steps", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ steps }) });
       setMsg(r.ok ? "Saved. Every customer's checklist now uses these steps." : (r.j?.error ?? "Couldn't save the steps."));
+      // The list's progress counts come from the steps, so it re-reads after a save.
+      if (r.ok) onSaved?.();
     });
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="rounded-xl border border-default bg-surface p-3 text-xs">

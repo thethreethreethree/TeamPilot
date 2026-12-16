@@ -67,6 +67,8 @@ export function RemoteAccounts() {
   const [capped, setCapped] = useState(false);
   const [healthFailed, setHealthFailed] = useState(false);
   const [onboardingFailed, setOnboardingFailed] = useState(false);
+  // Bumped to re-read the list (new onboarding steps change every customer's n/total).
+  const [reload, setReload] = useState(0);
   const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
   const [f, setF] = useState<Filters>({});
   // C-ACCT-14: the list as the server orders it, or work-first (accountPriority's stated points).
@@ -125,7 +127,7 @@ export function RemoteAccounts() {
       live = false;
       clearTimeout(t);
     };
-  }, [scope, q]);
+  }, [scope, q, reload]);
 
   return (
     <section aria-label="Accounts" className="space-y-3">
@@ -252,7 +254,7 @@ export function RemoteAccounts() {
         {/* C-DASH-16: calls, emails and meetings by account tier, for the same Mine/Team scope. */}
         <ActivityByTier scope={scope} />
         {/* C-CS-08: the company's onboarding steps — managers set them. */}
-        {isManager && <OnboardingStepsEditor />}
+        {isManager && <OnboardingStepsEditor onSaved={() => setReload((n) => n + 1)} />}
         {/* Near matches are a suggestion for a person, never merged automatically (revenue plan: "Acme" and "Acme Inc"
             can be two companies). Moving a deal to the other account is done from the deal. */}
         {nearMatches(rows ?? []).length > 0 && (

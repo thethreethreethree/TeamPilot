@@ -22,20 +22,24 @@ describe("OnboardingStepsEditor", () => {
       if (init?.method === "POST") return posted.push(JSON.parse(String(init.body))), new Response(JSON.stringify({ ok: true }));
       return new Response(JSON.stringify({ steps: ["Kickoff call", "Live"] }));
     }));
-    render(<OnboardingStepsEditor />);
+    const onSaved = vi.fn();
+    render(<OnboardingStepsEditor onSaved={onSaved} />);
     const ta = await open();
     expect(ta.value).toBe("Kickoff call\nLive");
     fireEvent.change(ta, { target: { value: "Kickoff call\n  Training \n\nLive" } });
     fireEvent.click(screen.getByText("Save steps"));
     await waitFor(() => expect(posted).toEqual([{ steps: ["Kickoff call", "Training", "Live"] }]));
     expect(await screen.findByText(/Saved\./)).toBeTruthy();
+    expect(onSaved).toHaveBeenCalledTimes(1);
   });
   it("shows the server's refusal", async () => {
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => (init?.method === "POST" ? new Response(JSON.stringify({ error: "Only managers can set the onboarding steps." }), { status: 403 }) : new Response(JSON.stringify({ steps: ["Live"] })))));
-    render(<OnboardingStepsEditor />);
+    const onSaved = vi.fn();
+    render(<OnboardingStepsEditor onSaved={onSaved} />);
     await open();
     fireEvent.click(screen.getByText("Save steps"));
     expect(await screen.findByText("Only managers can set the onboarding steps.")).toBeTruthy();
+    expect(onSaved).not.toHaveBeenCalled();
   });
   it("won't save more than 12 steps", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ steps: ["Live"] }))));
