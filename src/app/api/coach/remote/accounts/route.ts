@@ -8,6 +8,8 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { AccountReadError, listAccounts } from "@/lib/coach/remote/revenue/accounts";
 import { accountHealthFor } from "@/lib/coach/remote/revenue/accountHealthList";
+import { onboardingProgress, onboardingStatus, type OnboardingStatus } from "@/lib/coach/remote/revenue/onboarding";
+import { loadOnboardingSteps, onboardingMarks } from "@/lib/coach/remote/revenue/onboardingRead";
 
 /**
  * /api/coach/remote/accounts — the accounts list (revenue Phase 1, 0370; Gong F21.1).
@@ -41,7 +43,24 @@ export async function GET(req: NextRequest) {
       healthFailed = true;
       console.error(`[accounts] health read failed company=${ctx.companyId}: ${e instanceof Error ? e.message : String(e)}`);
     }
-    return NextResponse.json({ ...r, accounts: r.accounts.map((a) => ({ ...a, health: health.get(a.id) ?? null })), healthFailed });
+    // 0541 (C-CS-08): each customer's onboarding, onboarding.ts's verdict. Extra like health: a failed read says so
+    // (onboardingFailed) and the list still loads — never every customer shown as not started.
+    const onboarding = new Map<string, { status: OnboardingStatus; done: number; total: number }>();
+    let onboardingFailed = false;
+    const customers = r.accounts.filter((a) => a.wonDeals > 0);
+    if (customers.length) {
+      try {
+        const [steps, marks] = await Promise.all([loadOnboardingSteps(db), onboardingMarks(db, customers.map((a) => a.id))]);
+        for (const a of customers) {
+          const progress = onboardingProgress(steps, marks.get(a.id) ?? []);
+          onboarding.set(a.id, { status: onboardingStatus({ wonDeals: a.wonDeals, wonAt: a.wonAt, progress }), done: progress.done, total: progress.total });
+        }
+      } catch (e) {
+        onboardingFailed = true;
+        console.error(`[accounts] onboarding read failed company=${ctx.companyId}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    return NextResponse.json({ ...r, accounts: r.accounts.map((a) => ({ ...a, health: health.get(a.id) ?? null, onboarding: onboarding.get(a.id) ?? null })), healthFailed, onboardingFailed });
   } catch (e) {
     if (!(e instanceof AccountReadError)) throw e;
     console.error(`[accounts] list failed company=${ctx.companyId}: ${e.message}`);

@@ -1924,6 +1924,52 @@ async function run() {
     })
   );
 
+  // C-CS-08: a manager sets the onboarding steps; a rep can't; a step is marked on an account its marker can see; append-only.
+  results.push(
+    await claim(c, "0541: managers set onboarding steps; steps are marked only on a visible account, as yourself; append-only", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000009${n}`;
+      const [C, C2, MGR, REP, PEER, X, A] = ["c1", "c2", "a1", "a2", "a3", "a4", "b1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0541 Co'),('${C2}','Claim 0541 Other')`);
+      await c.query(`insert into auth.users (id) values ('${MGR}'),('${REP}'),('${PEER}'),('${X}')`);
+      await c.query(`insert into profiles (id, company_id, role, sales_coach_role, status) values
+        ('${MGR}','${C}','Member','admin','active'), ('${REP}','${C}','Member','staff','active'),
+        ('${PEER}','${C}','Member','staff','active'), ('${X}','${C2}','Member','admin','active')`);
+      await c.query(`insert into accounts (id, company_id, created_by) values ('${A}','${C}','${REP}')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      const as = (u) => c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated", aal: "aal2" })]);
+      const refused = async (sql) => {
+        await c.query("savepoint o");
+        try { await c.query(sql); await c.query("release savepoint o"); return false; } catch { await c.query("rollback to savepoint o"); return true; }
+      };
+      const list = (who, steps) => `insert into onboarding_step_lists (company_id, steps, actor_id) values ('${C}','${JSON.stringify(steps)}','${who}')`;
+      const mark = (who, step, done) => `insert into account_onboarding_events (company_id, account_id, step, done, actor_id) values ('${C}','${A}','${step}',${done},'${who}')`;
+      await as(MGR);
+      must(!(await refused(list(MGR, ["Kickoff", "Set up", "Live"]))), "a manager couldn't set the onboarding steps");
+      must(await refused(list(MGR, ["Kickoff", " kickoff "])), "a step named twice was stored");
+      must(await refused(list(MGR, [])), "an empty step list was stored");
+      await as(REP);
+      must(await refused(list(REP, ["Mine"])), "a rep set the onboarding steps");
+      must(!(await refused(mark(REP, "Kickoff", true))), "the account's rep couldn't mark a step");
+      must(!(await refused(mark(REP, "kickoff ", false))), "the account's rep couldn't unmark a step");
+      must(await refused(mark(MGR, "Set up", true)), "a step was marked as someone else");
+      await c.query(`update account_onboarding_events set done = true where account_id = '${A}'`);
+      const cur = (await c.query(`select step, done from account_onboarding_current where account_id = '${A}'`)).rows;
+      must(cur.length === 1 && cur[0].done === false, `the latest mark should decide and rows stay unchanged: ${JSON.stringify(cur)}`);
+      await as(PEER);
+      must(await refused(mark(PEER, "Live", true)), "a rep marked a step on an account they can't see");
+      const peerSees = (await c.query(`select count(*)::int n from account_onboarding_events where account_id = '${A}'`)).rows[0].n;
+      must(peerSees === 0, "a rep read the onboarding of an account they can't see");
+      await as(X);
+      const other = (await c.query(`select count(*)::int n from onboarding_step_lists where company_id = '${C}'`)).rows[0].n;
+      must(other === 0, "another company read these onboarding steps");
+      await c.query(`reset role`);
+    })
+  );
+
   // C-CI-56: a manager titles a topic for the company; a rep can't; titles are append-only and the label lower-cased.
   results.push(
     await claim(c, "0484: managers give topics the company's titles; reps can't; append-only", async () => {

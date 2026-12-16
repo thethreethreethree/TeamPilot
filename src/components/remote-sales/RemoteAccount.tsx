@@ -8,6 +8,7 @@ import { AskCalls } from "./AskCalls";
 import { AccountBrief } from "./DealBrief";
 import { AccountWhitespace } from "./AccountWhitespace";
 import { SubjectNotes } from "./SubjectNotes";
+import { AccountOnboarding } from "./AccountOnboarding";
 import { activityWord } from "@/lib/coach/remote/dealActivities";
 import { sendJson } from "@/lib/http/fetchJson";
 
@@ -139,6 +140,8 @@ export function RemoteAccount({ id }: { id: string }) {
       <section aria-label="Account brief" className="rounded-xl border border-default bg-surface p-4">
         <AccountBrief accountId={id} />
       </section>
+      {/* C-CS-08: a won customer's onboarding checklist (0541); hidden before the first win. */}
+      <AccountOnboarding accountId={id} />
       {/* RSS Phase 16a (F12.1): search this account's calls with every other filter. */}
       <Link href={`/dashboard/remote-sales/search?account=${id}`} className="self-start text-xs text-brand underline-offset-2 hover:underline">
         Search this account&apos;s calls

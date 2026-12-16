@@ -19,7 +19,7 @@ import { ACCOUNTS_CAP, askAccounts, buildAccountsContext, resolveAccountCitation
 const mock = (f: unknown) => f as ReturnType<typeof vi.fn>;
 const acc = (id: string, over: Partial<AccountRow> = {}): AccountRow => ({
   id, name: `Acct ${id}`, createdAt: "2026-11-01T00:00:00Z", openDeals: 1, openAmount: 5000, wonDeals: 2, lostDeals: 1,
-  lastCallAt: "2026-12-01T10:00:00Z", lastReplyAt: null, contacts: 1, reps: ["r1"], activity: { level: "low", score: 3, calls90: 1 }, disengaging: null, wonAmount: 0, renewalDueOn: null, churned: false, ...over,
+  lastCallAt: "2026-12-01T10:00:00Z", lastReplyAt: null, contacts: 1, reps: ["r1"], activity: { level: "low", score: 3, calls90: 1 }, disengaging: null, wonAt: null, wonAmount: 0, renewalDueOn: null, churned: false, ...over,
 });
 function db(deals: { data?: unknown[]; error?: unknown }) {
   const q: Record<string, unknown> = {};

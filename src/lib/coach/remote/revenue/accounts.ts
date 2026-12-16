@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { wonAtOf } from "./onboarding";
 import { isTaskClosed } from "@/lib/tasks/statusLabels";
 import { lastContactAt } from "../dealRisk";
 import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
@@ -30,6 +31,8 @@ export type AccountRow = {
   activity: { level: Level; score: number; calls90: number };
   /** C-ACCT-10: was engaged and has gone quiet (activity.disengaging's stated rule), or null. */
   disengaging: Disengaging | null;
+  /** 0541 (C-CS-08): the latest close date of a won deal — onboarding's stall clock (onboarding.wonAtOf). */
+  wonAt: string | null;
 } & AccountSegments;
 
 /**
@@ -165,6 +168,7 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
         return { level: activityLevel(score), score, calls90: calls.filter((c) => Date.parse(todayIso) - Date.parse(c) < 90 * 86_400_000).length };
       })(),
       disengaging: disengaging({ twoWayCallsIso: callsOf.get(a.id) ?? [], lastReplyAt: lastReply, openDeals: open.length, wonDeals: mine.filter((d) => d.status === "won").length }, todayIso),
+      wonAt: wonAtOf(mine),
       ...accountSegments(mine, typeOf),
     };
   });

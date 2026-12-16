@@ -31,6 +31,9 @@ const AccountFilters = z.object({
   renewalDays: z.number().int().min(1).max(365).optional(),
   churned: z.boolean().optional(),
   minWon: z.number().min(1).max(1_000_000_000).optional(),
+  // C-CS-08: customers in onboarding, and those with no step done in 14 days (0541).
+  onboarding: z.boolean().optional(),
+  stalled: z.boolean().optional(),
 }).strict();
 const Body = z.union([
   z.object({ name: z.string().trim().min(1).max(40), filters: AccountFilters }),

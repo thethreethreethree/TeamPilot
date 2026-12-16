@@ -53,3 +53,18 @@ describe("ready-for-a-deal filter (C-ENG-29)", () => {
     expect(applyAccountFilters(r, { target: true }, NOW).map((x) => x.id)).toEqual(["a", "d"]);
   });
 });
+
+describe("accounts onboarding filters (C-CS-08)", () => {
+  const base = { openDeals: 0, wonDeals: 1, lastCallAt: null };
+  const r = [
+    { ...base, id: "on", onboarding: { status: "onboarding" } },
+    { ...base, id: "st", onboarding: { status: "stalled" } },
+    { ...base, id: "done", onboarding: { status: "complete" } },
+    { ...base, id: "none", onboarding: null },
+  ];
+  it("In onboarding keeps the in-progress and the stalled; Stalled keeps only the stalled", () => {
+    expect(applyAccountFilters(r, { onboarding: true }).map((a) => a.id)).toEqual(["on", "st"]);
+    expect(applyAccountFilters(r, { stalled: true }).map((a) => a.id)).toEqual(["st"]);
+    expect(applyAccountFilters(r, {}).map((a) => a.id)).toEqual(["on", "st", "done", "none"]);
+  });
+});

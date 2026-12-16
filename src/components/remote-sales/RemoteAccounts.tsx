@@ -14,6 +14,7 @@ import { nearMatches } from "@/lib/coach/remote/revenue/accountMatch";
 import { lastContactAt } from "@/lib/coach/remote/dealRisk";
 import { AskAccounts } from "./AskAccounts";
 import { AccountCoverage } from "./AccountCoverage";
+import { OnboardingStepsEditor } from "./OnboardingStepsEditor";
 import { sendJson } from "@/lib/http/fetchJson";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 
@@ -26,10 +27,10 @@ import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
  * own; the search box is never kept with a tab (0388).
  */
 type HealthFilter = "at_risk" | "watch" | "healthy" | "unknown" | "none";
-type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; health?: HealthFilter; openOnly?: boolean; quietDays?: number; expansion?: boolean; churn?: boolean; target?: boolean; disengaging?: boolean; renewalDays?: number; churned?: boolean; minWon?: number };
+type Filters = { scope?: "mine" | "team"; activity?: "high" | "medium" | "low" | "inactive"; health?: HealthFilter; openOnly?: boolean; quietDays?: number; expansion?: boolean; churn?: boolean; target?: boolean; disengaging?: boolean; renewalDays?: number; churned?: boolean; minWon?: number; onboarding?: boolean; stalled?: boolean };
 const DAY_MS = 86_400_000;
 /** The rows a tab's filters keep (pure; the list's own fields). */
-export function applyAccountFilters<T extends { openDeals: number; wonDeals?: number; lastCallAt: string | null; lastReplyAt?: string | null; activity?: { level: string; calls90?: number }; health?: { verdict: string; expansion?: number | null } | null; disengaging?: { quietDays: number; callsBefore: number } | null; renewalDueOn?: string | null; churned?: boolean; wonAmount?: number }>(rows: T[], f: Filters, now = Date.now()): T[] {
+export function applyAccountFilters<T extends { openDeals: number; wonDeals?: number; lastCallAt: string | null; lastReplyAt?: string | null; activity?: { level: string; calls90?: number }; health?: { verdict: string; expansion?: number | null } | null; disengaging?: { quietDays: number; callsBefore: number } | null; renewalDueOn?: string | null; churned?: boolean; wonAmount?: number; onboarding?: { status: string } | null }>(rows: T[], f: Filters, now = Date.now()): T[] {
   // "No call or reply in N days" (E36): the deals' quiet rule (dealRisk lastContactAt) — a logged customer reply or
   // meeting counts as contact; never contacted counts as quiet.
   return rows.filter((a) => {
@@ -39,10 +40,13 @@ export function applyAccountFilters<T extends { openDeals: number; wonDeals?: nu
       // C-ACCT-02 segments (accountSegments' stated rule): an open renewal due within N days, overdue included.
       && (!f.renewalDays || (!!a.renewalDueOn && Date.parse(`${a.renewalDueOn}T12:00:00Z`) - now <= f.renewalDays * DAY_MS))
       && (!f.churned || !!a.churned)
-      && (!f.minWon || (a.wonAmount ?? 0) >= f.minWon);
+      && (!f.minWon || (a.wonAmount ?? 0) >= f.minWon)
+      // C-CS-08: onboarding (onboarding.ts onboardingStatus) — in progress includes stalled; stalled is its own.
+      && (!f.onboarding || a.onboarding?.status === "onboarding" || a.onboarding?.status === "stalled")
+      && (!f.stalled || a.onboarding?.status === "stalled");
   });
 }
-type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number }; disengaging?: { quietDays: number; callsBefore: number } | null; wonAmount?: number; renewalDueOn?: string | null; churned?: boolean; health?: { verdict: "at_risk" | "watch" | "healthy" | "unknown"; at: string; expansion?: number | null } | null };
+type Row = { id: string; name: string; openDeals: number; openAmount: number; wonDeals: number; lostDeals: number; lastCallAt: string | null; lastReplyAt?: string | null; contacts: number; activity?: { level: "high" | "medium" | "low" | "inactive"; score: number; calls90: number }; disengaging?: { quietDays: number; callsBefore: number } | null; wonAmount?: number; renewalDueOn?: string | null; churned?: boolean; health?: { verdict: "at_risk" | "watch" | "healthy" | "unknown"; at: string; expansion?: number | null } | null; onboarding?: { status: "onboarding" | "stalled" | "complete" | "none"; done: number; total: number } | null };
 const LEVEL_WORD = { high: "High", medium: "Medium", low: "Low", inactive: "Inactive" } as const;
 const HEALTH_WORD = { at_risk: "At risk", watch: "Watch", healthy: "Healthy", unknown: "Not enough to tell" } as const;
 const HEALTH_CLS = {
@@ -62,6 +66,7 @@ export function RemoteAccounts() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [capped, setCapped] = useState(false);
   const [healthFailed, setHealthFailed] = useState(false);
+  const [onboardingFailed, setOnboardingFailed] = useState(false);
   const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
   const [f, setF] = useState<Filters>({});
   // C-ACCT-14: the list as the server orders it, or work-first (accountPriority's stated points).
@@ -93,7 +98,7 @@ export function RemoteAccounts() {
     await loadViews();
   };
   const applyView = (v: Filters) => {
-    setF({ activity: v.activity, health: v.health, openOnly: v.openOnly, quietDays: v.quietDays, expansion: v.expansion, churn: v.churn, target: v.target, disengaging: v.disengaging, renewalDays: v.renewalDays, churned: v.churned, minWon: v.minWon });
+    setF({ activity: v.activity, health: v.health, openOnly: v.openOnly, quietDays: v.quietDays, expansion: v.expansion, churn: v.churn, target: v.target, disengaging: v.disengaging, renewalDays: v.renewalDays, churned: v.churned, minWon: v.minWon, onboarding: v.onboarding, stalled: v.stalled });
     if (v.scope && (v.scope === "mine" || isManager)) setScope(v.scope);
   };
 
@@ -105,12 +110,13 @@ export function RemoteAccounts() {
         .then(async (r) => {
           if (!live) return;
           if (!r.ok) return setState("failed");
-          const j = (await r.json()) as { accounts: Row[]; capped: boolean; healthFailed?: boolean };
+          const j = (await r.json()) as { accounts: Row[]; capped: boolean; healthFailed?: boolean; onboardingFailed?: boolean };
           // The search changed while this answer was being read: the newer search's answer is the one shown.
           if (!live) return;
           setRows(j.accounts);
           setCapped(j.capped);
           setHealthFailed(!!j.healthFailed);
+          setOnboardingFailed(!!j.onboardingFailed);
           setState("ok");
         })
         .catch(() => live && setState("failed"));
@@ -196,6 +202,9 @@ export function RemoteAccounts() {
           <option value="100000">Won $100,000 or more</option>
         </select>
         <label className="inline-flex items-center gap-1 text-secondary" title="No open deal, and its most recently added renewal deal was lost"><input type="checkbox" checked={!!f.churned} onChange={(e) => setF({ ...f, churned: e.currentTarget.checked || undefined })} /> Churned</label>
+        {/* C-CS-08: won customers still working through the onboarding steps; stalled = no step done in 14 days. */}
+        <label className="inline-flex items-center gap-1 text-secondary" title="Customers (a won deal) with onboarding steps still open"><input type="checkbox" checked={!!f.onboarding} onChange={(e) => setF({ ...f, onboarding: e.currentTarget.checked || undefined })} /> In onboarding</label>
+        <label className="inline-flex items-center gap-1 text-secondary" title="Customers in onboarding with no step done in the last 14 days (counted from the win when none is done yet)"><input type="checkbox" checked={!!f.stalled} onChange={(e) => setF({ ...f, stalled: e.currentTarget.checked || undefined })} /> Onboarding stalled</label>
         <label className="inline-flex items-center gap-1 text-secondary"><input type="checkbox" checked={!!f.openOnly} onChange={(e) => setF({ ...f, openOnly: e.currentTarget.checked || undefined })} /> Open deals only</label>
         <input value={viewName} onChange={(e) => setViewName(e.currentTarget.value)} maxLength={40} placeholder="Name this tab" aria-label="Tab name" className="w-32 rounded-lg border border-default bg-base px-2 py-1 text-primary" />
         <button type="button" disabled={!viewName.trim() || savingView} onClick={() => void saveView({ name: viewName.trim(), filters: { ...f, scope } })} title="Saves the filters and Mine/Team; the search box isn't kept (a search is often a customer's name)" className="rounded-lg border border-default px-2 py-1 text-primary disabled:opacity-50">Save tab</button>
@@ -217,7 +226,11 @@ export function RemoteAccounts() {
         <p className="text-xs text-secondary">Couldn&apos;t load accounts. Refresh to try again.</p>
       ) : rows && rows.length > 0 && applyAccountFilters(rows, f).length === 0 ? (
         // With health unread, a health filter keeps nothing: that is "couldn't tell", not "none match" (review 2026-12-15).
-        healthFailed && (f.health || f.expansion || f.churn) ? (
+        onboardingFailed && (f.onboarding || f.stalled) ? (
+          <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-amber-700 dark:text-amber-300">
+            Couldn&apos;t read onboarding just now, so the onboarding filters can&apos;t be applied. Refresh to try again.
+          </p>
+        ) : healthFailed && (f.health || f.expansion || f.churn) ? (
           <p role="alert" className="rounded-xl border border-default bg-surface p-4 text-xs text-amber-700 dark:text-amber-300">
             Couldn&apos;t read account health just now, so the health filters can&apos;t be applied. Refresh to try again.
           </p>
@@ -238,6 +251,8 @@ export function RemoteAccounts() {
         <ChurnReasons />
         {/* C-DASH-16: calls, emails and meetings by account tier, for the same Mine/Team scope. */}
         <ActivityByTier scope={scope} />
+        {/* C-CS-08: the company's onboarding steps — managers set them. */}
+        {isManager && <OnboardingStepsEditor />}
         {/* Near matches are a suggestion for a person, never merged automatically (revenue plan: "Acme" and "Acme Inc"
             can be two companies). Moving a deal to the other account is done from the deal. */}
         {nearMatches(rows ?? []).length > 0 && (
@@ -336,6 +351,12 @@ export function RemoteAccounts() {
                     {isTarget(a) && (
                       <span title={targetReasons(a).join(" · ")} className="ml-1 rounded-full bg-brand/20 px-1.5 py-0.5 text-[10px] font-semibold text-primary">Ready for a deal</span>
                     )}
+                    {/* C-CS-08: onboarding progress for a won customer (onboarding.ts). */}
+                    {a.onboarding && a.onboarding.status !== "none" && a.onboarding.status !== "complete" && (
+                      <span title={a.onboarding.status === "stalled" ? "No onboarding step done in the last 14 days — open the account to see the checklist" : "Onboarding steps done — open the account to see the checklist"} className={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${a.onboarding.status === "stalled" ? "bg-red-600 text-white" : "border border-default text-primary"}`}>
+                        {a.onboarding.status === "stalled" ? "Onboarding stalled" : "Onboarding"} {a.onboarding.done}/{a.onboarding.total}
+                      </span>
+                    )}
                     {a.health ? null : (
                       <span className="text-[10px] text-muted" title="No account brief that assessed health yet — open the account to write one">—</span>
                     )}
@@ -345,6 +366,7 @@ export function RemoteAccounts() {
             </tbody>
           </table>
           {healthFailed && <p role="alert" className="border-t border-default px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t read account health just now — the Health column is blank. Refresh to try again.</p>}
+          {onboardingFailed && <p role="alert" className="border-t border-default px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">Couldn&apos;t read onboarding just now — onboarding progress is hidden. Refresh to try again.</p>}
           {capped && <p className="border-t border-default px-3 py-2 text-[11px] text-muted">Showing the most recent 1,000. Search to find older accounts.</p>}
         </div>
         </>
