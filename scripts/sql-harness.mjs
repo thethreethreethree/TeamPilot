@@ -1459,6 +1459,8 @@ async function run() {
       // 0542: with no finance role every capability answers false, never NULL (a NULL slipped past `if not ...`).
       const caps = (await c.query(`select fin_can_enter() e, fin_can_approve() a, fin_can_manage_periods() m, fin_can_configure() f`)).rows[0];
       must(caps.e === false && caps.a === false && caps.m === false && caps.f === false, `a member's finance capabilities should be false: ${JSON.stringify(caps)}`);
+      // 0543: a member can't hand out approval authority they don't hold (fin_delegate_approval's own guard).
+      { const d = await err(`select fin_delegate_approval('${CHECKER}', '2026-06-01', '2026-06-30')`); must(/cannot delegate approval authority/.test(d ?? ""), `a member delegated approval authority: ${d}`); }
       { const m = await err(approve(BILL)); must(/Not authorized/.test(m ?? ""), `a member approved a bill: ${m}`); }
       await as(MAKER);
       must(/Segregation of duties/.test((await err(approve(BILL))) ?? ""), "the bill's creator approved it");
