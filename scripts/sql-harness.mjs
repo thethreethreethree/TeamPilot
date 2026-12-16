@@ -1424,6 +1424,69 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a bill is approved by someone else and never over-paid (0123/0127/0130/0147) ───────────────────────
+  results.push(
+    await claim(c, "AP (0542): a bill's creator can't approve it and a member can't approve or pay; a part payment keeps it approved, the last one marks it paid, an over-payment and another company's bill are refused", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-00000000a0${n.replace('u','e').replace('p','f').replace('v','d')}`;
+      const [C, C2, MAKER, CHECKER, MEMBER, OTHER, P, VEN, BILL, XVEN, XBILL, A2000, A1000, A6000] =
+        ["c1", "c2", "u1", "u2", "u3", "u4", "p1", "v1", "b1", "v2", "b2", "a1", "a2", "a3"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim AP'),('${C2}','Claim AP Other')`);
+      await c.query(`insert into auth.users (id) values ('${MAKER}'),('${CHECKER}'),('${MEMBER}'),('${OTHER}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${MAKER}','${C}','CEO','active'),('${CHECKER}','${C}','CEO','active'),
+        ('${MEMBER}','${C}','Member','active'),('${OTHER}','${C2}','CEO','active')`);
+      await c.query(`insert into fin_settings (company_id, base_currency) values ('${C}','USD'),('${C2}','USD')`);
+      await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values ('${P}','${C}','2026','2026-01-01','2026-12-31','open')`);
+      await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values
+        ('${A2000}','${C}','2000','Accounts Payable','liability','credit'),('${A1000}','${C}','1000','Cash','asset','debit'),
+        ('${A6000}','${C}','6000','Software','expense','debit')`);
+      await c.query(`insert into fin_vendors (id, company_id, name) values ('${VEN}','${C}','Vendor'),('${XVEN}','${C2}','Vendor')`);
+      await c.query(`insert into fin_bills (id, company_id, vendor_id, bill_number, bill_date, currency, created_by) values
+        ('${BILL}','${C}','${VEN}','B-1','2026-06-01','USD','${MAKER}'),('${XBILL}','${C2}','${XVEN}','B-1','2026-06-01','USD','${OTHER}')`);
+      await c.query(`insert into fin_bill_lines (company_id, bill_id, line_no, account_id, amount) values ('${C}','${BILL}',1,'${A6000}',100)`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`set local role authenticated`);
+      const as = (u) => c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated", aal: "aal2" })]);
+      const err = async (sql) => {
+        await c.query("savepoint ap");
+        try { await c.query(sql); await c.query("release savepoint ap"); return null; } catch (e) { await c.query("rollback to savepoint ap"); return String(e?.message ?? e); }
+      };
+      const approve = (b) => `select fin_approve_bill('${b}')`;
+      const pay = (b, amt) => `select fin_pay_bill('${b}', ${amt}, '2026-06-10')`;
+      const status = async () => { await c.query(`reset role`); const s = (await c.query(`select status from fin_bills where id = '${BILL}'`)).rows[0].status; await c.query(`set local role authenticated`); return s; };
+
+      await as(MEMBER);
+      // 0542: with no finance role every capability answers false, never NULL (a NULL slipped past `if not ...`).
+      const caps = (await c.query(`select fin_can_enter() e, fin_can_approve() a, fin_can_manage_periods() m, fin_can_configure() f`)).rows[0];
+      must(caps.e === false && caps.a === false && caps.m === false && caps.f === false, `a member's finance capabilities should be false: ${JSON.stringify(caps)}`);
+      { const m = await err(approve(BILL)); must(/Not authorized/.test(m ?? ""), `a member approved a bill: ${m}`); }
+      await as(MAKER);
+      must(/Segregation of duties/.test((await err(approve(BILL))) ?? ""), "the bill's creator approved it");
+      await as(CHECKER);
+      must(/Bill not found/.test((await err(approve(XBILL))) ?? ""), "another company's bill was approved");
+      must((await err(pay(BILL, 10))) !== null, "a draft bill was paid");
+      const e1 = await err(approve(BILL));
+      must(e1 === null, `a second approver couldn't approve the bill: ${e1}`);
+      must((await status()) === "approved", "the approved bill isn't approved");
+      must(/Only a draft/.test((await err(approve(BILL))) ?? ""), "an approved bill was approved again");
+      await as(MEMBER);
+      must(/Not authorized/.test((await err(pay(BILL, 10))) ?? ""), "a member paid a bill");
+      await as(CHECKER);
+      must((await err(pay(BILL, 0))) !== null, "a zero payment was taken");
+      const p1 = await err(pay(BILL, 60));
+      must(p1 === null, `a part payment failed: ${p1}`);
+      must((await status()) === "approved", "a part-paid bill left approved");
+      must(/exceeds the outstanding balance/.test((await err(pay(BILL, 41))) ?? ""), "an over-payment was taken");
+      const p2 = await err(pay(BILL, 40));
+      must(p2 === null, `the last payment failed: ${p2}`);
+      must((await status()) === "paid", "a fully paid bill isn't marked paid");
+      must((await err(pay(BILL, 1))) !== null, "a paid bill took another payment");
+      await c.query(`reset role`);
+      const paid = Number((await c.query(`select coalesce(sum(amount),0) n from fin_payments where bill_id = '${BILL}'`)).rows[0].n);
+      must(paid === 100, `payments should total the bill (100), got ${paid}`);
+    })
+  );
+
   // ── CLAIM — depreciation covers the whole period it is posted into (0531) ─────────────────────────────────────
   results.push(
     await claim(c, "0531: an asset bought mid-year depreciates for the months it was held in a year-long period, dated inside the period", async () => {
