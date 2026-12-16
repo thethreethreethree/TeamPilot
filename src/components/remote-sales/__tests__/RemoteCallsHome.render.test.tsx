@@ -4,9 +4,9 @@ import { render, screen, cleanup } from "@testing-library/react";
 
 vi.mock("@/components/sales-coach/StartSessionPanel", () => ({ StartSessionPanel: () => null }));
 vi.mock("@/components/remote-sales/RemoteMacroToggle", () => ({ RemoteMacroToggle: () => null }));
-const nav = vi.hoisted(() => ({ replace: vi.fn(), macro: false as boolean | null, leads: true as boolean | null }));
+const nav = vi.hoisted(() => ({ replace: vi.fn(), macro: false as boolean | null, leads: true as boolean | null, view: null as string | null }));
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useRemoteLeadState: () => nav.leads }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: nav.replace, push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: nav.replace, push: vi.fn() }), useSearchParams: () => new URLSearchParams(nav.view ? `view=${nav.view}` : "") }));
 vi.mock("@/lib/hooks/useRemoteMacroMode", () => ({ useRemoteMacroMode: () => ({ enabled: nav.macro }) }));
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 
@@ -25,6 +25,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   nav.macro = false;
   nav.leads = true;
+  nav.view = null;
   window.localStorage.clear();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -92,11 +93,21 @@ describe("Recordings: this week is the calendar week", () => {
 });
 
 describe("Calls: only starting a call", () => {
-  it("a rep in Coaching opens on their Profile; a manager or admin keeps Calls (2026-12-13 revision)", async () => {
+  it("Coaching opens on Profile for a rep, a manager and an admin (founder 2026-12-16)", async () => {
+    for (const leads of [false, true]) {
+      nav.leads = leads;
+      nav.replace.mockClear();
+      render(<RemoteCallsHome />);
+      expect(nav.replace).toHaveBeenCalledWith("/dashboard/remote-sales/profile");
+      expect(screen.queryByLabelText("Start a remote call")).toBeNull();
+      cleanup();
+    }
+  });
+  it("a rep asking for Calls still goes to Profile (Calls under More is a lead's)", async () => {
     nav.leads = false;
+    nav.view = "calls";
     render(<RemoteCallsHome />);
     expect(nav.replace).toHaveBeenCalledWith("/dashboard/remote-sales/profile");
-    expect(screen.queryByLabelText("Start a remote call")).toBeNull();
   });
   it("while the role is still loading, nothing flashes and no one is moved", async () => {
     nav.leads = null;
@@ -104,7 +115,8 @@ describe("Calls: only starting a call", () => {
     expect(nav.replace).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Start a remote call")).toBeNull();
   });
-  it("Macro Mode off (a manager): start a call, no list here", async () => {
+  it("Calls under More (a manager): start a call, no list here", async () => {
+    nav.view = "calls";
     render(<RemoteCallsHome />);
     expect(await screen.findByLabelText("Start a remote call")).toBeTruthy();
     expect(screen.queryByLabelText("Remote calls")).toBeNull();

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 
 /**
  * Which tabs Remote Sales shows (MACRO-MODE-SPEC). A rep in Macro Mode gets the simplified system only; a manager's
@@ -9,7 +9,8 @@ import { render, screen, cleanup } from "@testing-library/react";
  */
 let macro: boolean | null = false;
 let manager = false;
-vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/remote-sales" }));
+let path = "/dashboard/remote-sales";
+vi.mock("next/navigation", () => ({ usePathname: () => path }));
 vi.mock("@/lib/hooks/useRemoteMacroMode", () => ({ useRemoteMacroMode: () => ({ enabled: macro }) }));
 let shownFeatures: string[] = [];
 vi.mock("@/lib/hooks/useRepFeatures", () => ({ useRepFeatures: () => shownFeatures }));
@@ -39,25 +40,50 @@ describe("RemoteSalesShell tabs", () => {
     expect(tabs()).toEqual(["Today", "Pipeline", "Recordings", "Competition"]); // founder edits 2026-11-30 (E5) and 2026-12-01 (M2: no Calls tab)
   });
 
-  it("a manager in Coaching (Macro Mode off, or still loading) keeps the full module", () => {
+  it("Coaching is the six tabs for a manager too, with the rest of the module under More, collapsed by default (founder 2026-12-16)", () => {
     manager = true;
-    for (const m of [false, null]) {
-      macro = m;
+    macro = false;
+    shownFeatures = [];
+    render(<RemoteSalesShell>x</RemoteSalesShell>);
+    expect(tabs()).toEqual(["Profile", "Recordings", "Library", "Objections", "Role-play", "Leaderboard"]);
+    const more = screen.getByRole("button", { name: /more/i });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(more);
+    // Nothing deleted: every other section of a manager's module, each once, Calls asking for itself.
+    expect(tabs()).toEqual(["Profile", "Recordings", "Library", "Objections", "Role-play", "Leaderboard", "Calls", "Pipeline", "Accounts", "Assistant", "Engage", "Competition", "Coaching", "Search", "Documents", "Trackers", "Market"]);
+    expect(screen.getByRole("link", { name: "Calls" }).getAttribute("href")).toBe("/dashboard/remote-sales?view=calls");
+    fireEvent.click(more);
+    expect(tabs()).toHaveLength(6);
+  });
+
+  it("on a page under More, More stays collapsed and names where you are", () => {
+    manager = true;
+    macro = false;
+    path = "/dashboard/remote-sales/pipeline";
+    render(<RemoteSalesShell>x</RemoteSalesShell>);
+    expect(tabs()).toHaveLength(6);
+    expect(screen.getByRole("button", { name: /more · pipeline/i }).getAttribute("aria-expanded")).toBe("false");
+    path = "/dashboard/remote-sales";
+  });
+
+  it("while the saved mode is loading there are no tabs, so the bar never switches modes (the 2026-12-16 'reverts' report)", () => {
+    for (const m of [true, false]) {
+      manager = m;
+      macro = null;
       render(<RemoteSalesShell>x</RemoteSalesShell>);
-      expect(tabs()).toEqual(["Calls", "Recordings", "Pipeline", "Accounts", "Assistant", "Engage", "Scoreboard", "Competition", "Coaching", "Search", "Library", "Documents", "Trackers", "Market", "Training"]);
+      expect(screen.queryAllByRole("link")).toHaveLength(0);
+      expect(screen.queryByRole("button", { name: /more/i })).toBeNull();
       cleanup();
     }
   });
 
-  it("a rep in Coaching sees the six Coaching tabs; everything else is hidden, not deleted (2026-12-13 revision)", () => {
+  it("a rep in Coaching sees the six Coaching tabs and no More; everything else is hidden, not deleted (2026-12-13 revision)", () => {
     manager = false;
     shownFeatures = [];
-    for (const m of [false, null]) {
-      macro = m;
-      render(<RemoteSalesShell>x</RemoteSalesShell>);
-      expect(tabs()).toEqual(["Profile", "Recordings", "Library", "Objections", "Role-play", "Leaderboard"]);
-      cleanup();
-    }
+    macro = false;
+    render(<RemoteSalesShell>x</RemoteSalesShell>);
+    expect(tabs()).toEqual(["Profile", "Recordings", "Library", "Objections", "Role-play", "Leaderboard"]);
+    expect(screen.queryByRole("button", { name: /more/i })).toBeNull();
   });
 
   it("a feature the company shows again joins a rep's Coaching tabs, and never their Action tabs", () => {

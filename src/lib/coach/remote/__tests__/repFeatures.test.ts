@@ -3,25 +3,40 @@ import { REP_COACHING_TABS, REP_FEATURE_KEYS, parseRepFeatures, tabsFor, type Ta
 import { readFileSync } from "node:fs";
 
 /** Coaching vs Action (2026-12-13 revision): who sees which tabs, and the keys mirror 0497's check (drift guard). */
+const B = "/dashboard/remote-sales";
 const full: Tab[] = [
-  { href: "/a", label: "Calls", who: "all" },
-  { href: "/b", label: "Coaching", who: "manager" },
-  { href: "/c", label: "Protection", who: "admin" },
+  { href: B, label: "Calls", who: "all" },
+  { href: `${B}/recordings`, label: "Recordings", who: "all" },
+  { href: `${B}/pipeline`, label: "Pipeline", who: "all" },
+  { href: `${B}/scoreboard`, label: "Scoreboard", who: "all" },
+  { href: `${B}/coaching`, label: "Coaching", who: "manager" },
+  { href: `${B}/protection`, label: "Protection", who: "admin" },
 ];
-const actionTabs: Tab[] = [{ href: "/t", label: "Today", who: "all" }];
+const actionTabs: Tab[] = [{ href: `${B}/today`, label: "Today", who: "all" }];
+const SIX = ["Profile", "Recordings", "Library", "Objections", "Role-play", "Leaderboard"];
+const labels = (ts: Tab[]) => ts.map((t) => t.label);
 
 describe("tabsFor", () => {
-  it("Action is the same for everyone", () => {
-    expect(tabsFor({ action: true, leads: false, isAdmin: false, shown: ["accounts"], full, actionTabs })).toEqual(actionTabs);
-    expect(tabsFor({ action: true, leads: true, isAdmin: true, shown: [], full, actionTabs })).toEqual(actionTabs);
+  it("Action is the same for everyone, with nothing under More", () => {
+    expect(tabsFor({ action: true, leads: false, isAdmin: false, shown: ["accounts"], full, actionTabs })).toEqual({ tabs: actionTabs, more: [] });
+    expect(tabsFor({ action: true, leads: true, isAdmin: true, shown: [], full, actionTabs })).toEqual({ tabs: actionTabs, more: [] });
   });
-  it("Coaching: a manager keeps the full module by role; an admin also gets admin tabs", () => {
-    expect(tabsFor({ action: false, leads: true, isAdmin: false, shown: [], full, actionTabs }).map((t) => t.label)).toEqual(["Calls", "Coaching"]);
-    expect(tabsFor({ action: false, leads: true, isAdmin: true, shown: [], full, actionTabs }).map((t) => t.label)).toEqual(["Calls", "Coaching", "Protection"]);
+  it("Coaching is the same six tabs for a rep, a manager and an admin (founder 2026-12-16)", () => {
+    for (const [leads, isAdmin] of [[false, false], [true, false], [true, true]] as const) {
+      expect(labels(tabsFor({ action: false, leads, isAdmin, shown: [], full, actionTabs }).tabs)).toEqual(SIX);
+    }
+    expect(tabsFor({ action: false, leads: false, isAdmin: false, shown: [], full, actionTabs }).tabs).toEqual(REP_COACHING_TABS);
   });
-  it("Coaching: a rep gets the Coaching tabs, then what the company shows", () => {
-    expect(tabsFor({ action: false, leads: false, isAdmin: false, shown: [], full, actionTabs })).toEqual(REP_COACHING_TABS);
-    expect(tabsFor({ action: false, leads: false, isAdmin: false, shown: ["engage"], full, actionTabs }).map((t) => t.label)).toEqual(["Profile", "Recordings", "Library", "Objections", "Role-play", "Leaderboard", "Engage"]);
+  it("a manager's other sections are kept under More by role, none deleted, none twice; Calls asks for itself", () => {
+    const m = tabsFor({ action: false, leads: true, isAdmin: false, shown: [], full, actionTabs }).more;
+    expect(labels(m)).toEqual(["Calls", "Pipeline", "Coaching"]);
+    expect(m[0]!.href).toBe(`${B}?view=calls`);
+    expect(labels(tabsFor({ action: false, leads: true, isAdmin: true, shown: [], full, actionTabs }).more)).toEqual(["Calls", "Pipeline", "Coaching", "Protection"]);
+  });
+  it("a rep's More is empty; what the company shows is added to the bar", () => {
+    const r = tabsFor({ action: false, leads: false, isAdmin: false, shown: ["engage"], full, actionTabs });
+    expect(labels(r.tabs)).toEqual([...SIX, "Engage"]);
+    expect(r.more).toEqual([]);
   });
 });
 

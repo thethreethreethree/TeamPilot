@@ -2,7 +2,7 @@
 
 import { HomeAsk } from "./HomeAsk";
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
 import { useRemoteLeadState } from "@/lib/hooks/useCurrentUserRole";
 import { markTodaySeen } from "@/lib/coach/remote/todayShown";
@@ -21,19 +21,23 @@ export function RemoteCallsHome() {
   const router = useRouter();
   const { enabled: macro } = useRemoteMacroMode();
   const leads = useRemoteLeadState();
-  // Coaching vs Action (2026-12-13 revision): a rep in Coaching opens on their Profile ("first page should be this
-  // Profile section"); managers and admins keep Calls. Decided only once both answers are in.
-  const repCoaching = macro === false && leads === false;
+  // Calls under "More" (a manager's or admin's, 2026-12-16) asks for this page itself; the module's address alone
+  // opens the mode's first page.
+  const askedForCalls = useSearchParams()?.get("view") === "calls";
+  // Coaching vs Action: Coaching opens on Profile ("first page should be this Profile section") for every role since
+  // 2026-12-16 — the six Coaching tabs are everyone's bar; a manager or admin reaches Calls from More. Decided only once
+  // both answers are in.
+  const toProfile = macro === false && (leads === false || (leads === true && !askedForCalls));
   useEffect(() => {
     if (macro === true) {
       markTodaySeen();
       router.replace("/dashboard/remote-sales/today");
-    } else if (repCoaching) {
+    } else if (toProfile) {
       router.replace("/dashboard/remote-sales/profile");
     }
-  }, [macro, repCoaching, router]);
+  }, [macro, toProfile, router]);
   // While the mode or role is being read, and on the way to Today or Profile, show nothing — never a flash of Calls.
-  if (macro !== false || leads !== true) return null;
+  if (macro !== false || leads !== true || !askedForCalls) return null;
 
   return (
     <div className="space-y-6">

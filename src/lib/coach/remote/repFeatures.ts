@@ -5,7 +5,11 @@
  *   · Coaching — getting better: Profile, Recordings, Library, Objections, Role-play, Leaderboard (Macro Mode off, for a rep).
  *
  * Everything else is HIDDEN from reps, never deleted: a company admin shows a feature again after the onboarding call
- * (company_rep_features, 0497). Managers and admins are not changed by this — they keep the full module in Coaching.
+ * (company_rep_features, 0497). Founder correction 2026-12-16: Coaching shows ONLY these six tabs, for managers and
+ * admins too ("it should only be Profile, Recordings, Library, Objections, Roleplay, Leaderboard"); a lead's other
+ * features are not deleted but kept behind a "More" switch, collapsed by default ("do not delete the other features
+ * but simply make it collapsable" · "collapsed by default"). Before, a lead's bar showed the six while the role loaded
+ * and then every tab ("when I refresh it, it shows those updated tabs. But then reverts back to the old version").
  * The keys below mirror 0497's check term for term; a key added here must be added there.
  */
 export const REP_FEATURE_KEYS = ["accounts", "engage", "assistant", "search", "documents"] as const;
@@ -48,12 +52,22 @@ export const REP_FEATURE_TAB: Record<RepFeature, Tab> = {
   documents: { href: `${BASE}/documents`, label: "Documents", who: "all" },
 };
 
+/** The module's own address opens the mode's first page; Calls under More asks for the start-a-call page itself. */
+export const CALLS_VIEW = `${BASE}?view=calls`;
+
 /**
- * The tabs a person sees. Action → the Action tabs for everyone. Coaching → a manager or admin keeps the full module
- * (unchanged); a rep gets the Coaching tabs plus whatever their company shows. Pure.
+ * The tabs a person sees, and the ones kept behind "More". Action → the Action tabs, nothing more (unchanged).
+ * Coaching → the Coaching tabs plus whatever the company shows, for every role, so the bar never changes when the role
+ * arrives; a manager or admin also gets the rest of the module under More (their role's tabs, minus any already shown).
+ * A rep's More is empty: their hidden features stay a company's switch (0497). Pure.
  */
-export function tabsFor(a: { action: boolean; leads: boolean; isAdmin: boolean; shown: RepFeature[]; full: Tab[]; actionTabs: Tab[] }): Tab[] {
-  if (a.action) return a.actionTabs;
-  if (a.leads) return a.full.filter((t) => t.who === "all" || (t.who === "manager" ? a.leads : a.isAdmin));
-  return [...REP_COACHING_TABS, ...a.shown.map((k) => REP_FEATURE_TAB[k])];
+export function tabsFor(a: { action: boolean; leads: boolean; isAdmin: boolean; shown: RepFeature[]; full: Tab[]; actionTabs: Tab[] }): { tabs: Tab[]; more: Tab[] } {
+  if (a.action) return { tabs: a.actionTabs, more: [] };
+  const tabs = [...REP_COACHING_TABS, ...a.shown.map((k) => REP_FEATURE_TAB[k])];
+  if (!a.leads) return { tabs, more: [] };
+  const have = new Set(tabs.map((t) => t.href));
+  const more = a.full
+    .filter((t) => (t.who === "all" || (t.who === "manager" ? a.leads : a.isAdmin)) && !have.has(t.href))
+    .map((t) => (t.href === BASE ? { ...t, href: CALLS_VIEW } : t));
+  return { tabs, more };
 }
