@@ -1424,6 +1424,53 @@ async function run() {
     })
   );
 
+  // ── CLAIM — approval limits are set by a controller and bind the approver (0116/0157) ──────────────────────────
+  results.push(
+    await claim(c, "Finance roles (0157): only a controller grants roles or sets limits; an approver can't lift their own ceiling or approve a bill above it until a controller raises it", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-00000000b0${n}`;
+      const [C, CTRL, APPR, MAKER, MEMBER, P, VEN, BILL, A2000, A6000] = ["c1", "e1", "e2", "e3", "e4", "f1", "d1", "b1", "a1", "a3"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim roles')`);
+      await c.query(`insert into auth.users (id) values ('${CTRL}'),('${APPR}'),('${MAKER}'),('${MEMBER}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${CTRL}','${C}','Member','active'),('${APPR}','${C}','Member','active'),
+        ('${MAKER}','${C}','Member','active'),('${MEMBER}','${C}','Member','active')`);
+      await c.query(`insert into fin_roles (company_id, user_id, role, approval_limit) values ('${C}','${CTRL}','controller',null),
+        ('${C}','${APPR}','approver',50),('${C}','${MAKER}','accountant',null)`);
+      await c.query(`insert into fin_settings (company_id, base_currency) values ('${C}','USD')`);
+      await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values ('${P}','${C}','2026','2026-01-01','2026-12-31','open')`);
+      await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values
+        ('${A2000}','${C}','2000','Accounts Payable','liability','credit'),('${A6000}','${C}','6000','Software','expense','debit')`);
+      await c.query(`insert into fin_vendors (id, company_id, name) values ('${VEN}','${C}','Vendor')`);
+      await c.query(`insert into fin_bills (id, company_id, vendor_id, bill_number, bill_date, currency, created_by) values ('${BILL}','${C}','${VEN}','B-1','2026-06-01','USD','${MAKER}')`);
+      await c.query(`insert into fin_bill_lines (company_id, bill_id, line_no, account_id, amount) values ('${C}','${BILL}',1,'${A6000}',100)`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant select, insert, update, delete on fin_roles to authenticated`);
+      await c.query(`set local role authenticated`);
+      const as = (u) => c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [u, JSON.stringify({ sub: u, role: "authenticated", aal: "aal2" })]);
+      const run = async (sql) => {
+        await c.query("savepoint fr");
+        try { const r = await c.query(sql); await c.query("release savepoint fr"); return { n: r.rowCount, e: null }; } catch (e) { await c.query("rollback to savepoint fr"); return { n: 0, e: String(e?.message ?? e) }; }
+      };
+      const setLimit = (who, v) => `update fin_roles set approval_limit = ${v} where company_id = '${C}' and user_id = '${who}'`;
+
+      await as(APPR);
+      must((await run(setLimit(APPR, "null"))).n === 0, "an approver lifted their own ceiling");
+      must((await run(setLimit(APPR, 1000))).n === 0, "an approver raised their own ceiling");
+      const over = await run(`select fin_approve_bill('${BILL}')`);
+      must(/Approval limit exceeded/.test(over.e ?? ""), `an approver approved a bill above their limit: ${over.e}`);
+      await as(MEMBER);
+      must((await run(`insert into fin_roles (company_id, user_id, role) values ('${C}','${MEMBER}','cfo')`)).e !== null, "a member granted themselves a finance role");
+      await as(MAKER);
+      must((await run(setLimit(APPR, 1000))).n === 0, "an accountant set an approval limit");
+      await as(CTRL);
+      must((await run(setLimit(APPR, 200))).n === 1, "a controller couldn't set an approver's limit");
+      await as(APPR);
+      const ok = await run(`select fin_approve_bill('${BILL}')`);
+      must(ok.e === null, `an approver couldn't approve a bill within their raised limit: ${ok.e}`);
+      await c.query(`reset role`);
+    })
+  );
+
   // ── CLAIM — a bill is approved by someone else and never over-paid (0123/0127/0130/0147) ───────────────────────
   results.push(
     await claim(c, "AP (0542): a bill's creator can't approve it and a member can't approve or pay; a part payment keeps it approved, the last one marks it paid, an over-payment and another company's bill are refused", async () => {
