@@ -2,7 +2,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 
-import { RemoteMacroToggle } from "../RemoteMacroToggle";
+const route = vi.hoisted(() => ({ path: "/dashboard/remote-sales/recordings", push: vi.fn() }));
+vi.mock("next/navigation", () => ({ usePathname: () => route.path, useRouter: () => ({ push: route.push, replace: vi.fn() }) }));
+import { RemoteMacroToggle, pageAfterSwitch } from "../RemoteMacroToggle";
 
 /**
  * Remote Sales → the Coaching / Action switch (0303's column; renamed by the 2026-12-13 revision: Action = Macro Mode
@@ -96,3 +98,23 @@ describe("Coaching / Action switch", () => {
   });
 });
 
+
+describe("switching opens the new mode's first page (audit 2026-12-16)", () => {
+  it("Coaching opens Profile and Action opens Today; Recordings and a call page stay put", () => {
+    expect(pageAfterSwitch("/dashboard/remote-sales/today", false)).toBe("/dashboard/remote-sales/profile");
+    expect(pageAfterSwitch("/dashboard/remote-sales/pipeline", false)).toBe("/dashboard/remote-sales/profile");
+    expect(pageAfterSwitch("/dashboard/remote-sales/library", true)).toBe("/dashboard/remote-sales/today");
+    expect(pageAfterSwitch("/dashboard/remote-sales/today", true)).toBeNull();
+    expect(pageAfterSwitch("/dashboard/remote-sales/recordings", true)).toBeNull();
+    expect(pageAfterSwitch("/dashboard/remote-sales/calls/abc", false)).toBeNull();
+  });
+  it("a tap on the other mode goes there", async () => {
+    route.path = "/dashboard/remote-sales/today";
+    fetchMock.mockImplementation(async (_u: string, init?: RequestInit) => new Response(JSON.stringify({ enabled: init?.method === "POST" ? false : true })));
+    render(<RemoteMacroToggle compact />);
+    await waitFor(() => expect(coaching().hasAttribute("disabled")).toBe(false));
+    fireEvent.click(coaching());
+    expect(route.push).toHaveBeenCalledWith("/dashboard/remote-sales/profile");
+    route.path = "/dashboard/remote-sales/recordings";
+  });
+});

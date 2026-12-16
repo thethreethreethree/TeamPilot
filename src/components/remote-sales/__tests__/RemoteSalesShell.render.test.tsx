@@ -10,7 +10,7 @@ import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 let macro: boolean | null = false;
 let manager = false;
 let path = "/dashboard/remote-sales";
-vi.mock("next/navigation", () => ({ usePathname: () => path }));
+vi.mock("next/navigation", () => ({ usePathname: () => path, useRouter: () => ({ push: () => {}, replace: () => {} }) }));
 vi.mock("@/lib/hooks/useRemoteMacroMode", () => ({ useRemoteMacroMode: () => ({ enabled: macro }) }));
 let shownFeatures: string[] = [];
 vi.mock("@/lib/hooks/useRepFeatures", () => ({ useRepFeatures: () => shownFeatures }));
