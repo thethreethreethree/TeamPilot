@@ -5,6 +5,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { abandonEmptyDraft } from "@/lib/finance/abandonDraft";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
@@ -106,10 +107,7 @@ export async function POST(req: NextRequest) {
   const { error: lineErr } = await sb.from("fin_bill_lines").insert(lineRows);
   if (lineErr) {
     console.error("[ap/bills] line insert failed:", lineErr.message);
-    return NextResponse.json(
-      { error: "Bill created but lines failed — edit the draft to add lines.", id: bill.id },
-      { status: 400 }
-    );
+    return abandonEmptyDraft(sb, { table: "fin_bills", id: String(bill.id), noun: "bill", label: "ap/bills", lineError: lineErr });
   }
   return NextResponse.json({ id: bill.id });
 }

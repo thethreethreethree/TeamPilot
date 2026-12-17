@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { abandonEmptyDraft } from "@/lib/finance/abandonDraft";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
@@ -88,7 +89,7 @@ export async function POST(req: NextRequest) {
   const { error: lineErr } = await sb.from("fin_credit_note_lines").insert(lines);
   if (lineErr) {
     console.error("[ar/credit-notes] lines insert failed:", lineErr.message);
-    return NextResponse.json({ error: "Credit note created but lines failed — edit the draft.", id: cn.id }, { status: 400 });
+    return abandonEmptyDraft(sb, { table: "fin_credit_notes", id: String(cn.id), noun: "credit note", label: "ar/credit-notes", lineError: lineErr });
   }
   return NextResponse.json({ id: cn.id });
 }

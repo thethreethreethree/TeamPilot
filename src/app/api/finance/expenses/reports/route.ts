@@ -96,7 +96,9 @@ export async function POST(req: NextRequest) {
   const { error: iErr } = await sb.from("fin_expense_items").insert(items);
   if (iErr) {
     console.error("[expenses/reports] items insert failed:", iErr.message);
-    return NextResponse.json({ error: "Report created but items failed — edit the draft.", id: report.id }, { status: 400 });
+    // No delete policy on expense reports (0125) and no route adds items to a draft, so the empty report stays; say
+    // so plainly instead of pointing at an edit that does not exist. Titles are not unique, so creating it again works.
+    return NextResponse.json({ error: "The report was saved without its items, which can't be added afterwards. Create it again.", id: report.id }, { status: 400 });
   }
   return NextResponse.json({ id: report.id });
 }

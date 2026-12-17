@@ -14,7 +14,7 @@ import { NextResponse } from "next/server";
  *  - a duplicate (23505): 409; a missing reference (23503): 400; a bad value (22xxx, 23502, 23514): 400;
  *  - anything else: logged with the route's label, and a plain retry message, 500.
  */
-type DbError = { code?: string | null; message: string; hint?: string | null };
+export type DbError = { code?: string | null; message: string; hint?: string | null };
 
 const plain = (text: string, status: number) => NextResponse.json({ error: text }, { status });
 

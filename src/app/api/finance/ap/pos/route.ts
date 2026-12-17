@@ -5,6 +5,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { abandonEmptyDraft } from "@/lib/finance/abandonDraft";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /** GET/POST /api/finance/ap/pos — list / create a DRAFT purchase order + lines (RLS-gated). */
@@ -86,7 +87,7 @@ export async function POST(req: NextRequest) {
   const { error: lineErr } = await sb.from("fin_po_lines").insert(lines);
   if (lineErr) {
     console.error("[ap/pos] lines insert failed:", lineErr.message);
-    return NextResponse.json({ error: "PO created but lines failed — edit the draft.", id: po.id }, { status: 400 });
+    return abandonEmptyDraft(sb, { table: "fin_purchase_orders", id: String(po.id), noun: "purchase order", label: "ap/pos", lineError: lineErr });
   }
   return NextResponse.json({ id: po.id });
 }

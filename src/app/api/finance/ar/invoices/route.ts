@@ -5,6 +5,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
+import { abandonEmptyDraft } from "@/lib/finance/abandonDraft";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /** GET/POST /api/finance/ar/invoices — list / create a DRAFT invoice + lines (RLS: view / enter). */
@@ -105,7 +106,7 @@ export async function POST(req: NextRequest) {
   const { error: lineErr } = await sb.from("fin_invoice_lines").insert(lines);
   if (lineErr) {
     console.error("[ar/invoices] lines insert failed:", lineErr.message);
-    return NextResponse.json({ error: "Invoice created but lines failed — edit the draft.", id: inv.id }, { status: 400 });
+    return abandonEmptyDraft(sb, { table: "fin_invoices", id: String(inv.id), noun: "invoice", label: "ar/invoices", lineError: lineErr });
   }
   return NextResponse.json({ id: inv.id });
 }
