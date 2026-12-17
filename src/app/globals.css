@@ -134,6 +134,20 @@
   --danger: var(--error);
 }
 
+/* Light mode: pale status text (200/300/400) was written for the dark surface and reads at ~1.5-2.8:1 on white (FAILS
+ * WCAG AA) — 372 uses across Settings, schedules, files, C.A.R.E and Sales Coach (review 2026-12-17). Remapped here at the
+ * root, as --brand-text was on 2026-07-24, to each hue's 700/800 tone (>= 4.5:1 on white). Light mode only; dark:/hover:
+ * classes are other class names and are untouched. Held by src/app/__tests__/lightContrast.test.ts. */
+[data-theme="light"] .text-amber-200, [data-theme="light"] .text-amber-300, [data-theme="light"] .text-amber-400 { color: #92400e; }
+[data-theme="light"] .text-red-200, [data-theme="light"] .text-red-300, [data-theme="light"] .text-red-400 { color: #b91c1c; }
+[data-theme="light"] .text-emerald-200, [data-theme="light"] .text-emerald-300, [data-theme="light"] .text-emerald-400 { color: #047857; }
+[data-theme="light"] .text-green-200, [data-theme="light"] .text-green-300, [data-theme="light"] .text-green-400 { color: #15803d; }
+[data-theme="light"] .text-yellow-200, [data-theme="light"] .text-yellow-300, [data-theme="light"] .text-yellow-400 { color: #854d0e; }
+[data-theme="light"] .text-rose-200, [data-theme="light"] .text-rose-300, [data-theme="light"] .text-rose-400 { color: #be123c; }
+[data-theme="light"] .text-sky-200, [data-theme="light"] .text-sky-300, [data-theme="light"] .text-sky-400 { color: #0369a1; }
+[data-theme="light"] .text-blue-200, [data-theme="light"] .text-blue-300, [data-theme="light"] .text-blue-400 { color: #1d4ed8; }
+[data-theme="light"] .text-orange-200, [data-theme="light"] .text-orange-300, [data-theme="light"] .text-orange-400 { color: #c2410c; }
+
 * {
   box-sizing: border-box;
   padding: 0;
