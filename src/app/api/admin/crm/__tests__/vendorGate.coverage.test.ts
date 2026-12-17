@@ -47,3 +47,66 @@ describe("every admin/crm route is gated by requireVendorAdmin (past-critical 00
     ).toEqual([]);
   });
 });
+
+/**
+ * Per handler (review 2026-12-17): the file-level check above passes a route whose GET gates and whose POST does not.
+ * Every exported HTTP handler in admin/crm and admin/ai-cost must call requireVendorAdmin, directly or through a local
+ * helper that does, before anything else can run. ai-cost is in scope because it is the same vendor-only back office.
+ */
+const AI_COST_DIR = join(here, "..", "..", "ai-cost");
+
+function handlers(src: string): Array<{ method: string; body: string }> {
+  const out: Array<{ method: string; body: string }> = [];
+  const re = /export\s+async\s+function\s+(GET|POST|PUT|PATCH|DELETE)\s*\(/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(src))) {
+    let i = src.indexOf("{", src.indexOf(")", m.index));
+    // skip the parameter type annotation braces: find the body brace after the closing paren of the signature
+    const sigEnd = src.indexOf(") {", m.index);
+    if (sigEnd !== -1) i = sigEnd + 2;
+    let depth = 0;
+    let j = i;
+    for (; j < src.length; j++) {
+      if (src[j] === "{") depth++;
+      else if (src[j] === "}" && --depth === 0) break;
+    }
+    out.push({ method: m[1]!, body: src.slice(i, j) });
+  }
+  return out;
+}
+
+function gateHelpers(src: string): string[] {
+  // A helper's text runs from its declaration to the next top-level declaration — robust to return types with braces.
+  const starts: Array<{ name: string; at: number }> = [];
+  const re = /^(?:async\s+)?function\s+(\w+)|^const\s+(\w+)\s*=\s*async\b/gm;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(src))) starts.push({ name: (m[1] ?? m[2])!, at: m.index });
+  const tops = [...src.matchAll(/^(?:export\s|async\s+function\s|function\s|const\s)/gm)].map((x) => x.index!);
+  return starts
+    .filter(({ at }) => {
+      const end = tops.find((t) => t > at) ?? src.length;
+      return /requireVendorAdmin\(/.test(src.slice(at, end));
+    })
+    .map(({ name }) => name);
+}
+
+describe("every vendor back-office HTTP handler calls the vendor gate", () => {
+  const files = [...routeFiles(CRM_DIR), ...routeFiles(AI_COST_DIR)];
+
+  it("finds handlers to check (the scan works)", () => {
+    expect(files.flatMap((f) => handlers(readFileSync(f, "utf8"))).length).toBeGreaterThan(5);
+  });
+
+  it("no handler skips requireVendorAdmin", () => {
+    const missing: string[] = [];
+    for (const f of files) {
+      const src = readFileSync(f, "utf8");
+      const helpers = gateHelpers(src);
+      for (const h of handlers(src)) {
+        const gated = /requireVendorAdmin\(/.test(h.body) || helpers.some((n) => new RegExp(`\\b${n}\\(`).test(h.body));
+        if (!gated) missing.push(`${relative(join(here, "..", ".."), f).replace(/\\/g, "/")} ${h.method}`);
+      }
+    }
+    expect(missing, `vendor handler without requireVendorAdmin:\n  ${missing.join("\n  ")}`).toEqual([]);
+  });
+});
