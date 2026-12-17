@@ -31,7 +31,7 @@ export async function GET() {
 
 const CreateSchema = z
   .object({
-    name: z.string().min(1).max(200),
+    name: z.string().trim().min(1).max(200),
     email: z.string().email().max(200).optional(),
     taxId: z.string().max(60).optional(),
     termsDays: z.number().int().min(0).max(365).optional(),

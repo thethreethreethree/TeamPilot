@@ -24,7 +24,7 @@ export async function GET() {
 const CreateSchema = z
   .object({
     code: z.string().min(1).max(40),
-    name: z.string().min(1).max(120),
+    name: z.string().trim().min(1).max(120),
     jurisdiction: z.string().max(80).optional(),
     ratePct: z.number().min(0).max(100),
     kind: z.enum(["sales", "vat", "gst"]).optional(),

@@ -55,7 +55,7 @@ const ActionSchema = z.discriminatedUnion("action", [
   z
     .object({
       action: z.literal("save"),
-      name: z.string().min(1).max(80),
+      name: z.string().trim().min(1).max(80),
       measure: z.enum(MEASURES),
       groupBy: z.enum(GROUPS),
       accountType: z.enum(["asset", "liability", "equity", "revenue", "expense"]).optional(),

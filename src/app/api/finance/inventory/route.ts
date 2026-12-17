@@ -69,8 +69,8 @@ export async function GET() {
 const ActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("create"),
-    sku: z.string().min(1).max(60),
-    name: z.string().min(1).max(160),
+    sku: z.string().trim().min(1).max(60), // trimmed BEFORE the length check: "  " was stored as an empty SKU
+    name: z.string().trim().min(1).max(160),
   }).strict(),
   z.object({
     action: z.literal("receive"),
@@ -92,7 +92,7 @@ const ActionSchema = z.discriminatedUnion("action", [
     // A reason is REQUIRED by the schema, not merely encouraged. A write-off with no reason is the shape
     // every inventory fraud takes — it is the only thing standing between "damaged in transit" and "walked
     // out of the door".
-    reason: z.string().min(3).max(200),
+    reason: z.string().trim().min(3).max(200),
     periodId: z.string().uuid(),
   }).strict(),
 ]);

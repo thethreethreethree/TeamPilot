@@ -28,7 +28,7 @@ export async function GET() {
 
 const CreateSchema = z
   .object({
-    name: z.string().min(1).max(120),
+    name: z.string().trim().min(1).max(120),
     institution: z.string().max(120).optional(),
     mask: z.string().max(20).optional(),
     currency: z.string().length(3).optional(),

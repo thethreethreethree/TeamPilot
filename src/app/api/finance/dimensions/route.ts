@@ -52,13 +52,13 @@ const Body = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("cost_center"),
     code: z.string().min(1).max(40),
-    name: z.string().min(1).max(120),
+    name: z.string().trim().min(1).max(120),
     parentId: z.string().uuid().optional(),
   }),
   z.object({
     kind: z.literal("project"),
     code: z.string().min(1).max(40),
-    name: z.string().min(1).max(120),
+    name: z.string().trim().min(1).max(120),
     customerId: z.string().uuid().optional(),
     startDate: IsoDaySchema.optional(),
     budget: z.number().nonnegative().optional(),

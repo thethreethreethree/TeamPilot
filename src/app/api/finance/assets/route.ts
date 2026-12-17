@@ -48,7 +48,7 @@ const ActionSchema = z.discriminatedUnion("action", [
   z
     .object({
       action: z.literal("register"),
-      name: z.string().min(1).max(120),
+      name: z.string().trim().min(1).max(120),
       assetAccountId: z.string().uuid(),
       acquiredDate: IsoDaySchema,
       cost: z.number().positive().finite(),

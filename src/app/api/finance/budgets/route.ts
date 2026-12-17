@@ -36,7 +36,7 @@ export async function GET() {
 
 const CreateSchema = z
   .object({
-    name: z.string().min(1).max(120),
+    name: z.string().trim().min(1).max(120),
     fiscalYear: z.number().int().min(2000).max(2100),
     granularity: z.enum(["annual", "quarterly", "monthly"]).optional(),
   })

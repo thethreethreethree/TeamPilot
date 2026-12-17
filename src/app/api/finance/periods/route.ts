@@ -31,7 +31,7 @@ export async function GET() {
 
 const CreateSchema = z
   .object({
-    name: z.string().min(1).max(60),
+    name: z.string().trim().min(1).max(60),
     startDate: IsoDaySchema,
     endDate: IsoDaySchema,
   })
