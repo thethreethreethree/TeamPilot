@@ -3,9 +3,10 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
 
 /**
- * Coaching vs Action (founder revision 2026-12-13; picker decision the same day): a rep in Coaching opening a finished
- * call sees the player, transcript, Pitch Score and the comments they received; Make private is in a More menu; the
- * other tools are hidden, and "Show all tools" opens them. A manager, or a rep whose role is still loading, is unchanged.
+ * Coaching mode's call page, to the founder's "Coaching mode edits" (2026-12-18): kept in view — the player, the feedback
+ * request, the summary, Share with a colleague, the transcript, the Pitch Score and, at the bottom, the comments. Every
+ * crossed-out tool is not deleted: it sits in "More tools for this call", collapsed on every visit. The same for every
+ * role (Coaching is everyone's since 2026-12-16).
  */
 const macro = vi.hoisted(() => ({ on: false }));
 const lead = vi.hoisted(() => ({ state: false as boolean | null }));
@@ -65,43 +66,43 @@ afterEach(() => {
   lead.state = false;
 });
 
-const HIDDEN = ["FOLLOW-THROUGH", "FEEDBACK-REQUEST", "NOTES", "PIPELINE-LINK", "LIVE-COACHING", "ACCESS-GRANTS", "SHARE-COLLEAGUE", "TRACKER-CHIPS"];
+const HIDDEN = ["FOLLOW-THROUGH", "NOTES", "PIPELINE-LINK", "LIVE-COACHING", "ACCESS-GRANTS", "PRIVATE-TOGGLE", "TRACKER-CHIPS"];
+const KEPT = ["PLAYER", "FEEDBACK-REQUEST", "SHARE-COLLEAGUE", "TRANSCRIPT", "PITCH-SCORE", "COMMENTS"];
+const before = (a: string, b: string) =>
+  !!(screen.getByText(a).compareDocumentPosition(screen.getByText(b)) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-describe("Coaching: a rep's finished call", () => {
-  it("keeps the player, transcript, Pitch Score and comments; Make private is under More; the rest is hidden", async () => {
-    stub("ended");
-    const { SessionDetailView } = await import("../SessionDetailView");
-    render(<SessionDetailView module="remote_sales" />);
-    expect(await screen.findByText("PLAYER")).toBeTruthy();
-    for (const k of ["TRANSCRIPT", "PITCH-SCORE", "COMMENTS"]) expect(screen.getByText(k)).toBeTruthy();
-    for (const h of HIDDEN) expect(screen.queryByText(h)).toBeNull();
-    expect(screen.getByText("PRIVATE-TOGGLE").closest("details")).toBeTruthy();
+describe("Coaching: a finished call", () => {
+  it("keeps the marked sections in view, comments at the bottom, and the crossed-out tools collapsed — for a rep and a manager", async () => {
+    for (const who of ["rep1", "mgr1"]) {
+      viewer.id = who;
+      stub("ended");
+      const { SessionDetailView } = await import("../SessionDetailView");
+      render(<SessionDetailView module="remote_sales" />);
+      expect(await screen.findByText("PLAYER")).toBeTruthy();
+      for (const k of KEPT) expect(screen.getByText(k)).toBeTruthy();
+      for (const h of HIDDEN) expect(screen.queryByText(h)).toBeNull();
+      expect(before("PITCH-SCORE", "COMMENTS")).toBe(true);
+      expect(before("TRANSCRIPT", "COMMENTS")).toBe(true);
+      expect(screen.getByRole("button", { name: "More tools for this call" }).getAttribute("aria-expanded")).toBe("false");
+      cleanup();
+    }
+    viewer.id = "rep1";
   });
-  it("Show all tools opens everything for this visit", async () => {
+  it("opening More tools shows every hidden tool once, below the comments", async () => {
     stub("ended");
     const { SessionDetailView } = await import("../SessionDetailView");
     render(<SessionDetailView module="remote_sales" />);
     const { fireEvent } = await import("@testing-library/react");
-    fireEvent.click(await screen.findByText("Show all tools for this call"));
-    for (const h of ["FOLLOW-THROUGH", "NOTES", "PIPELINE-LINK", "LIVE-COACHING", "ACCESS-GRANTS"]) expect(screen.getByText(h)).toBeTruthy();
-    expect(screen.getByText("PRIVATE-TOGGLE").closest("details")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "More tools for this call" }));
+    for (const h of HIDDEN) expect(screen.getAllByText(h)).toHaveLength(1);
+    expect(before("COMMENTS", "FOLLOW-THROUGH")).toBe(true);
+    expect(screen.getAllByText("COMMENTS")).toHaveLength(1);
   });
-  it("a manager, or a rep whose role is still loading, sees the full page", async () => {
-    for (const s of [true, null]) {
-      lead.state = s;
-      stub("ended");
-      const { SessionDetailView } = await import("../SessionDetailView");
-      render(<SessionDetailView module="remote_sales" />);
-      expect(await screen.findByText("FOLLOW-THROUGH")).toBeTruthy();
-      expect(screen.queryByText("Show all tools for this call")).toBeNull();
-      cleanup();
-    }
-  });
-  it("a live call is never slimmed", async () => {
+  it("a live call is never collapsed", async () => {
     stub("active");
     const { SessionDetailView } = await import("../SessionDetailView");
     render(<SessionDetailView module="remote_sales" />);
     expect(await screen.findByText("LIVE-COACHING")).toBeTruthy();
-    expect(screen.queryByText("Show all tools for this call")).toBeNull();
+    expect(screen.queryByRole("button", { name: "More tools for this call" })).toBeNull();
   });
 });

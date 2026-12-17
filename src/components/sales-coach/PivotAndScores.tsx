@@ -13,6 +13,7 @@ import {
   Tag,
 } from "lucide-react";
 import { ExpertOnly } from "@/components/experience/ExpertOnly";
+import { Collapsible } from "@/components/ui/Collapsible";
 
 /**
  * PivotAndScores — the two additions the founder asked to append to the summary
@@ -93,11 +94,17 @@ export function PivotAndScores({
   pivot,
   moments = [],
   intel = null,
+  collapseScores = false,
 }: {
   sessionId: string;
   pivot: PivotMoment | null;
   moments?: SalesMoment[];
   intel?: SalesIntel | null;
+  /**
+   * Coaching mode's call page (founder edits 2026-12-18: "take the yellow out since it is already in a different
+   * section" — the Pitch Score's Delivery rows carry the same reads). Kept, collapsed.
+   */
+  collapseScores?: boolean;
 }) {
   return (
     <div className="mt-4 space-y-4">
@@ -111,7 +118,13 @@ export function PivotAndScores({
       {intel && (intel.competitors.length > 0 || intel.topics.length > 0) && (
         <IntelSection intel={intel} />
       )}
-      <ScoresSection sessionId={sessionId} />
+      {collapseScores ? (
+        <Collapsible label="Your scores">
+          <ScoresSection sessionId={sessionId} />
+        </Collapsible>
+      ) : (
+        <ScoresSection sessionId={sessionId} />
+      )}
     </div>
   );
 }

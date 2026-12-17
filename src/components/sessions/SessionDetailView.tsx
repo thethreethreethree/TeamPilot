@@ -64,7 +64,7 @@ import { ShareWithCustomer } from "@/components/remote-sales/ShareWithCustomer";
 import { CallCategoryPicker } from "@/components/remote-sales/CallCategoryPicker";
 import { ConsentStatus } from "@/components/remote-sales/RecordingConsent";
 import { useRemoteMacroMode } from "@/lib/hooks/useRemoteMacroMode";
-import { useRemoteLeadState } from "@/lib/hooks/useCurrentUserRole";
+import { Collapsible } from "@/components/ui/Collapsible";
 import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { errorText } from "@/lib/http/errorText";
@@ -152,11 +152,10 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   // rep's live call keeps the transcript and chips (review 2026-12-01).
   const viewerId = useCurrentUserId();
   const [fullView, setFullView] = useState(false);
-  // Coaching vs Action (founder revision 2026-12-13, picker decision the same day): a REP in Coaching opening a finished
-  // phone/video call sees the player, transcript, Pitch Score and the comments they received; "Make private" sits in a
-  // small More menu; every other tool is hidden, never deleted — "Show all tools" opens them for this visit. Managers
-  // and admins are unchanged; the decision waits for the lead check (null while loading → not slim, nothing hidden).
-  const leads = useRemoteLeadState();
+  // Coaching vs Action (founder revision 2026-12-13): a finished phone/video call in Coaching shows what the founder kept
+  // in the "Coaching mode edits" (2026-12-18) — player, feedback request, summary, share with a colleague, transcript,
+  // Pitch Score, comments; every other tool sits in "More tools for this call", collapsed (see coachingView below).
+  // Was reps-only with managers unchanged; since 2026-12-16 Coaching is the same for every role.
   const [pivot, setPivot] = useState<PivotMoment | null>(null);
   const [moments, setMoments] = useState<SalesMoment[]>([]);
   const [intel, setIntel] = useState<SalesIntel | null>(null);
@@ -598,7 +597,11 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
 
   // The live call trimmed for the rep running it (founder edits E2); see macroOn above.
   const macroLiveRep = macroOn && session?.status === "active" && !!viewerId && viewerId === session?.agentId;
-  const slim = module === "remote_sales" && remoteMacro === false && leads === false && !fullView && !!session && isRemoteContext(session.context) && session.status !== "active";
+  // Coaching mode's call page — every role since 2026-12-16 (the six Coaching tabs are everyone's bar), shaped by the
+  // founder's "Coaching mode edits" (2026-12-18): the crossed-out tools are not deleted but sit in one collapsed
+  // "More tools for this call" section at the bottom, closed on every visit; comments move to the bottom.
+  const coachingView = module === "remote_sales" && remoteMacro === false && !!session && isRemoteContext(session.context) && session.status !== "active";
+  const slim = coachingView && !fullView;
 
   return (
     <>
@@ -633,28 +636,28 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         {/* RSS Phase 1: where a phone/video session is in processing (renders nothing for door or meetings). */}
         {session && isRemoteContext(session.context) && <StageChips sessionId={id} onChange={watcher ? refreshOnStage : undefined} />}
         {/* Call category (0367, F10.10): the rep picks one at close; others see it. */}
-        {!slim && session && isRemoteContext(session.context) && session.status !== "active" && <CallCategoryPicker sessionId={id} />}
-        {!slim && session && isRemoteContext(session.context) && session.status !== "active" && <ConsentStatus sessionId={id} />}
+        {!coachingView && session && isRemoteContext(session.context) && session.status !== "active" && <CallCategoryPicker sessionId={id} />}
+        {session && isRemoteContext(session.context) && session.status !== "active" && <ConsentStatus sessionId={id} />}
         {/* RSS Phase 2: player, talk-time lanes and the stat strip for a finished phone/video call. */}
         {session && isRemoteContext(session.context) && session.status !== "active" && (
-          <RemoteCallPanel key={id} sessionId={id} registerSeek={registerSeek} />
+          <RemoteCallPanel key={id} sessionId={id} registerSeek={registerSeek} coaching={coachingView} />
         )}
         {/* RSS Phase 4: the rep asks their manager for feedback on this call (renders only for the call's own rep). */}
-        {!slim && session && isRemoteContext(session.context) && session.status !== "active" && <FeedbackRequest sessionId={id} />}
+        {session && isRemoteContext(session.context) && session.status !== "active" && <FeedbackRequest sessionId={id} />}
         {/* RSS Phase 14a (0415; Gong F16.3): a manager marks feedback given in person; the rep sees it was. */}
         {session && isRemoteContext(session.context) && session.status !== "active" && <FeedbackMark sessionId={id} />}
         {/* RSS Phase 6: callbacks said on the call → Tasks, and the AI's read of the outcome after the rep's own. */}
-        {!slim && session && isRemoteContext(session.context) && session.status !== "active" && (
+        {!coachingView && session && isRemoteContext(session.context) && session.status !== "active" && (
           <FollowThroughPanel sessionId={id} onSeek={seekTo} />
         )}
         {/* Brief templates (0364, F13.2): the company's own questions, answered from this call with the lines cited. */}
-        {!slim && session && isRemoteContext(session.context) && session.status !== "active" && <CustomBriefs sessionId={id} onSeek={seekTo} />}
-        {!slim && session && isRemoteContext(session.context) && session.status !== "active" && isSalesCall(session.sessionKind) && <TopicSections sessionId={id} onSeek={seekTo} />}
+        {!coachingView && session && isRemoteContext(session.context) && session.status !== "active" && <CustomBriefs sessionId={id} onSeek={seekTo} />}
+        {!coachingView && session && isRemoteContext(session.context) && session.status !== "active" && isSalesCall(session.sessionKind) && <TopicSections sessionId={id} onSeek={seekTo} />}
         {/* RSS Phase 10 (0399): share with the customer — switched off until D11; the call's rep and admins only. */}
-        {!slim && session && isRemoteContext(session.context) && session.status !== "active" && isSalesCall(session.sessionKind) && <ShareWithCustomer sessionId={id} />}
+        {!coachingView && session && isRemoteContext(session.context) && session.status !== "active" && isSalesCall(session.sessionKind) && <ShareWithCustomer sessionId={id} />}
         {/* Manager comments on the call (F9.8). Coach Assessment → Recordings lists in-person calls only since 0301, so
             without this a remote call's feedback request had nowhere to be answered. */}
-        {session && isRemoteContext(session.context) && session.status !== "active" && (
+        {!coachingView && session && isRemoteContext(session.context) && session.status !== "active" && (
           <RemoteCallComments sessionId={id} onSeek={seekTo} />
         )}
 
@@ -663,7 +666,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
             when ANY artifact has signal — summary, timeline, or pivot — each is
             generated independently and best-effort, so a failed summary must NOT
             hide the timeline (the hero) or pivot (audit finding 1, §A14/§1.5). */}
-        {!slim && (summary || moments.length > 0 || pivot || intel || partFailed.summary) && (
+        {(summary || moments.length > 0 || pivot || intel || partFailed.summary) && (
           <LearningHint
             as="block"
             category="Sales Coach · Review"
@@ -696,24 +699,25 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                 pivot={pivot}
                 moments={moments}
                 intel={intel}
+                collapseScores={coachingView}
               />
             </section>
           </LearningHint>
         )}
 
         {/* Which prospect this call belongs to — in the full view too (2026-11-23); before, only Macro Mode had it. */}
-        {!slim && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && !macroLiveRep && <CallPipelineLink sessionId={id} />}
-        {!slim && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && !macroLiveRep && <CallContacts sessionId={id} />}
+        {!coachingView && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && !macroLiveRep && <CallPipelineLink sessionId={id} />}
+        {!coachingView && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && !macroLiveRep && <CallContacts sessionId={id} />}
         {/* F17.3: a manager turns this call into a practice scenario (drafted by AI, edited, saved linked to the call). */}
-        {!slim && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && session.status !== "active" && <ScenarioFromCallLink sessionId={id} />}
+        {!coachingView && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && session.status !== "active" && <ScenarioFromCallLink sessionId={id} />}
         {/* F3.8 (0336): company admins give one teammate access to this call; renders nothing for anyone else. */}
-        {!slim && !loading && module === "remote_sales" && !macroOn && session && isRemoteContext(session.context) && <CallAccessGrants sessionId={id} />}
+        {!coachingView && !loading && module === "remote_sales" && !macroOn && session && isRemoteContext(session.context) && <CallAccessGrants sessionId={id} />}
         {/* RSS Phase 15c (0418; Gong F9.19): the call's rep makes it private (only they and admins see it). */}
-        {!slim && !loading && module === "remote_sales" && !macroOn && session && isRemoteContext(session.context) && <PrivateCallToggle sessionId={id} />}
+        {!coachingView && !loading && module === "remote_sales" && !macroOn && session && isRemoteContext(session.context) && <PrivateCallToggle sessionId={id} />}
         {/* RSS Phase 15b (Gong F9.10): anyone who can open the call shares it with a colleague, with a note. */}
-        {!slim && !loading && module === "remote_sales" && !macroOn && session && isRemoteContext(session.context) && <ShareWithColleague sessionId={id} repId={session.agentId ?? null} />}
+        {!loading && module === "remote_sales" && !macroOn && session && isRemoteContext(session.context) && <ShareWithColleague sessionId={id} repId={session.agentId ?? null} />}
         {/* The rep's notes on the call (0316) — during a live call too, stamped with the moment. */}
-        {!slim && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && <CallNotes sessionId={id} onSeek={seekTo} />}
+        {!coachingView && !loading && module === "remote_sales" && session && isRemoteContext(session.context) && <CallNotes sessionId={id} onSeek={seekTo} />}
 
         {/* Full transcript (partner meeting 9/2) — collapsible; RLS-gated to the owner or a same-company admin. */}
         {!loading && !macroLiveRep && (
@@ -729,28 +733,37 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
             no complete recording to grade, and a huddle is not a pitch. */}
         {!loading && session && session.status !== "active" && (
           <PitchScorePanel
+            collapseUnscored={coachingView}
             sessionId={id}
             scorable={isSalesCall(session.sessionKind)}
             channel={session.context}
           />
         )}
         {/* RSS Phase 3: keyword tracker hits (phone/video); a chip with a time plays from it via the call panel. */}
-        {!slim && session && isRemoteContext(session.context) && !macroLiveRep && (
+        {!coachingView && session && isRemoteContext(session.context) && !macroLiveRep && (
           <TrackerHitChips sessionId={id} onSeek={seekTo} />
         )}
-        {slim && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {/* Kept within reach in Coaching: a personal call recorded by mistake can still be made private. */}
-            <details className="text-xs">
-              <summary className="cursor-pointer select-none text-secondary hover:text-primary">⋯ More</summary>
-              <div className="mt-2">
-                <PrivateCallToggle sessionId={id} />
-              </div>
-            </details>
-            <button type="button" onClick={() => setFullView(true)} className="text-xs text-secondary underline underline-offset-2 hover:text-primary">
-              Show all tools for this call
-            </button>
-          </div>
+        {coachingView && session && (
+          <>
+            {/* "Move comments to the bottom" (founder edits 2026-12-18). */}
+            <RemoteCallComments sessionId={id} onSeek={seekTo} />
+            {/* Every crossed-out tool, kept: closed on every visit; opening it also shows the call's actions, Ask the
+                coach, outcome, review and live coaching below (the same tools the full page has). */}
+            <Collapsible label="More tools for this call" open={fullView} onOpenChange={setFullView}>
+              <CallCategoryPicker sessionId={id} />
+              <FollowThroughPanel sessionId={id} onSeek={seekTo} />
+              <CustomBriefs sessionId={id} onSeek={seekTo} />
+              {isSalesCall(session.sessionKind) && <TopicSections sessionId={id} onSeek={seekTo} />}
+              {isSalesCall(session.sessionKind) && <ShareWithCustomer sessionId={id} />}
+              {!loading && <CallPipelineLink sessionId={id} />}
+              {!loading && <CallContacts sessionId={id} />}
+              {!loading && <ScenarioFromCallLink sessionId={id} />}
+              {!loading && <CallAccessGrants sessionId={id} />}
+              {!loading && <PrivateCallToggle sessionId={id} />}
+              {!loading && <CallNotes sessionId={id} onSeek={seekTo} />}
+              <TrackerHitChips sessionId={id} onSeek={seekTo} />
+            </Collapsible>
+          </>
         )}
 
         {loading ? (

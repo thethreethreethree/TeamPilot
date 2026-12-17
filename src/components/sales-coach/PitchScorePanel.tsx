@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useDialog } from "@/components/ui/useDialog";
+import { Collapsible } from "@/components/ui/Collapsible";
 import { Loader2, Gauge, AlertTriangle, Info } from "lucide-react";
 import { PitchDetail } from "./PitchDetail";
 import { LowScoreResources } from "./ElementResources";
@@ -46,9 +47,11 @@ export function PitchScorePanel({
   scorable = true,
   onSeek,
   channel,
+  collapseUnscored = false,
 }: {
   sessionId: string;
   scorable?: boolean;
+  collapseUnscored?: boolean;
   /** The session's channel. A phone/video score carries the D6 caveat (RSS Phase 3): no remote rubric yet. */
   channel?: SalesContext;
   onSeek?: (seconds: number) => void;
@@ -112,7 +115,7 @@ export function PitchScorePanel({
 
   if (!scorable) return null;
 
-  return (
+  const body = (
     <section className="rounded-2xl border border-default bg-base p-4 sm:p-5">
       <header className="flex items-center justify-between gap-3 mb-4">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-primary">
@@ -230,6 +233,9 @@ export function PitchScorePanel({
       )}
     </section>
   );
+  // Coaching mode's call page (founder edits 2026-12-18): the not-yet-scored card is crossed out — a scored call keeps
+  // the whole Pitch Score ("make sure to keep this score section"); an unscored one is kept, collapsed.
+  return collapseUnscored && state.kind === "unscored" ? <Collapsible label="Pitch Score — not scored yet">{body}</Collapsible> : body;
 }
 
 /**

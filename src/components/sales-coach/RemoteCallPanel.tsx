@@ -1,7 +1,8 @@
 "use client";
 
 import { leadWords, type Lead } from "@/lib/coach/remote/conversationLead";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Collapsible } from "@/components/ui/Collapsible";
 import Link from "next/link";
 import { BookmarkPlus, Download, EyeOff, Pause, Play, RotateCcw, RotateCw, Scissors, Undo2 } from "lucide-react";
 import { skipTo } from "@/lib/coach/remote/trim";
@@ -88,6 +89,7 @@ export function RemoteCallPanel({
   sessionId,
   registerSeek,
   simple = false,
+  coaching = false,
 }: {
   sessionId: string;
   registerSeek?: (seek: ((seconds: number) => void) | null) => void;
@@ -96,6 +98,8 @@ export function RemoteCallPanel({
    * speed and the talk lanes. Downloads, clips, trimming and the stat tiles are in the full call page.
    */
   simple?: boolean;
+  /** Coaching mode's call page (founder edits 2026-12-18): the clip/folder/note row and the stat tiles start collapsed. */
+  coaching?: boolean;
 }) {
   const [wire, setWire] = useState<Wire | null>(null);
   // Bumped to read the stats again: after the silenced copy is made, and after a trim changes which copy applies.
@@ -558,7 +562,8 @@ export function RemoteCallPanel({
               {downloadNote && <span role="alert" className="text-secondary">{downloadNote}</span>}
             </div>
           )}
-          {!simple && <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+          {!simple && (() => {
+            const extras = (<>
             {clipStart === null ? (
               <button type="button" onClick={() => { setClipStart(at); setClipEnd(null); setSaveNote(null); }}
                 className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-muted hover:text-primary">
@@ -652,6 +657,8 @@ export function RemoteCallPanel({
               className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-muted hover:text-primary disabled:opacity-50">
               <BookmarkPlus className="h-3.5 w-3.5" aria-hidden /> Listen later
             </button>
+            </>);
+            const saves = (
             <div className="ml-auto flex gap-1">
               {(["mine", ...(isManager ? (["company"] as const) : [])] as const).map((scope) => (
                 <button key={scope} type="button" disabled={saving || (clipStart !== null && (clipEnd === null || !clipTitle.trim()))}
@@ -696,7 +703,21 @@ export function RemoteCallPanel({
                 </button>
               ))}
             </div>
-          </div>}
+            );
+            const row = "mt-2 flex flex-wrap items-center gap-2 text-[11px]";
+            // Coaching (founder's Coaching mode edits, 2026-12-18): the clip, folder, note and "Listen later" controls are
+            // crossed out — kept, collapsed; "Save call to Mine / Company" stays in view.
+            return coaching ? (
+              <>
+                <div className={row}>{saves}</div>
+                <Collapsible label="Clip, folder and note" className="mt-2">
+                  <div className={row}>{extras}</div>
+                </Collapsible>
+              </>
+            ) : (
+              <div className={row}>{extras}{saves}</div>
+            );
+          })()}
           {saveNote && (
             <p className="mt-1 text-[11px] text-secondary" role="status">
               {saveNote}{" "}
@@ -786,6 +807,8 @@ export function RemoteCallPanel({
       </div>
 
       {!simple && <>
+      {/* Coaching (2026-12-18): the stat tiles are crossed out in the founder's edits — kept, collapsed. */}
+      <MaybeCollapsed collapsed={coaching} label="Call stats">
       <div className="grid grid-cols-3 gap-2">
         {tile("Talk ratio (time)", pct(stats.talkRatioTime), a ? pct(a.talkRatioTime) : null, undefined, normLine("talkRatioTime", pct))}
         {tile("Longest monologue", mmss(stats.longestRepMonologueMs), a?.longestRepMonologueMs != null ? mmss(a.longestRepMonologueMs) : null, undefined, normLine("longestRepMonologueMs", mmss))}
@@ -796,6 +819,7 @@ export function RemoteCallPanel({
         {/* C-CI-64: the rep's median speaking tempo; a typical clear pace is about 110 to 150 words a minute. */}
         {tile("Talking speed (wpm)", stats.repWpm == null ? "—" : String(Math.round(stats.repWpm)), a?.repWpm != null ? String(Math.round(a.repWpm)) : null, stats.repWpm == null ? "Fewer than three of your lines had a pace that could be measured." : "Your median speaking pace when you talk, in words per minute.", normLine("repWpm", (x) => String(Math.round(x))))}
       </div>
+      </MaybeCollapsed>
       {wire.lead && (
         <p className="rounded-lg border border-default bg-base p-2 text-xs text-secondary" title="Read from who asked more of the questions, who spoke more of the time, and who held the longest turn — two of the three decide.">
           <span className="font-medium text-primary">Who led: </span>{leadWords(wire.lead)}
@@ -862,6 +886,10 @@ export function RemoteCallPanel({
 }
 
 /** A timed list of questions, each playable from where it was asked (F9.6; C-CI-26 for the customer's). */
+function MaybeCollapsed({ collapsed, label, children }: { collapsed: boolean; label: string; children: ReactNode }) {
+  return collapsed ? <Collapsible label={label}>{children}</Collapsible> : <>{children}</>;
+}
+
 function QuestionList({ title, items, playable, seek }: { title: string; items: Array<{ atMs: number; text: string }>; playable: boolean; seek: (s: number) => void }) {
   return (
     <details className="rounded-lg border border-default bg-base p-2 text-xs">
