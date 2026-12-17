@@ -30,6 +30,7 @@ import { ThemePanel } from "@/components/settings/ThemePanel";
 import { NotificationMutesPanel } from "@/components/settings/NotificationMutesPanel";
 import { formatInTimeZone } from "@/lib/datetime/format";
 import { errorText } from "@/lib/http/errorText";
+import { CONTROL_WINDOW_SCOPE } from "@/lib/brain/controlWindowCopy";
 
 interface Settings {
   company: {
@@ -434,6 +435,7 @@ export default function SettingsPage() {
                 AI guidance is suppressed for the first 30 days so the team&apos;s
                 baseline can be captured honestly. Manage from <a className="text-brand underline" href="/dashboard/brain">Company Brain</a>.
               </p>
+              <p className="text-xs text-muted mb-4">{CONTROL_WINDOW_SCOPE}</p>
               <p className="text-xs text-primary">
                 Status:{" "}
                 <span

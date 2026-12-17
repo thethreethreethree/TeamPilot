@@ -22,6 +22,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { formatInTimeZone } from "@/lib/datetime/format";
 import { errorText } from "@/lib/http/errorText";
+import { CONTROL_WINDOW_SCOPE } from "@/lib/brain/controlWindowCopy";
 
 interface BrainState {
   brain: {
@@ -407,7 +408,8 @@ function GateCard({
           AI guidance suppressed (§3.4 control window)
         </p>
       </div>
-      <p className="text-xs text-secondary mb-3">{gate.reason}</p>
+      <p className="text-xs text-secondary mb-1">{gate.reason}</p>
+      <p className="text-xs text-muted mb-3">{CONTROL_WINDOW_SCOPE}</p>
       <LearningHint
         category="Brain · §3.4 / §7.5"
         title="Unlock early (with reason)"
