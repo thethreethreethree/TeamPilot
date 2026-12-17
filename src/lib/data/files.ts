@@ -463,7 +463,19 @@ export async function classifyFile(args: {
   if (args.description !== undefined)
     filePatch.description = args.description.trim() || null;
   if (args.accessRole) filePatch.access_role = args.accessRole;
-  if (Object.keys(filePatch).length > 0) {
+  // Review 2026-12-17: with no file field to set, nothing below proved the caller may change this file. An empty
+  // join-row delete is no error, so a non-uploader non-admin sending only empty lists got the unchanged file back as
+  // success. Re-saving the current title runs the database's own update rule (files_update) as the check.
+  if (Object.keys(filePatch).length === 0) {
+    const { data: current, error: readErr } = await sb
+      .from("files")
+      .select("title")
+      .eq("id", args.fileId)
+      .maybeSingle();
+    if (readErr || !current) return null;
+    filePatch.title = current.title as string;
+  }
+  {
     const { data: updated, error: e } = await sb
       .from("files")
       .update(filePatch)
