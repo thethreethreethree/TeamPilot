@@ -24,6 +24,7 @@ export default function AiCostPage() {
   const [day, setDay] = useState(yesterday());
   const [wire, setWire] = useState<Wire | null>(null);
   const [prices, setPrices] = useState<PriceRow[]>([]);
+  const [pricesFailed, setPricesFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const beginLoad = useLatestOnly();
@@ -38,7 +39,10 @@ export default function AiCostPage() {
         setWire(null);
         setError(j.error ?? "Couldn't load AI cost.");
       } else setWire(j as Wire);
-      if (p.ok) setPrices(((await p.json()).prices ?? []) as PriceRow[]);
+      if (p.ok) {
+        setPrices(((await p.json()).prices ?? []) as PriceRow[]);
+        setPricesFailed(false);
+      } else setPricesFailed(true);
     } catch {
       if (isLatest()) setError("Couldn't load AI cost.");
     }
@@ -91,7 +95,7 @@ export default function AiCostPage() {
           <Table title="Cost per company" groups={wire.report.companies} label={(g) => name(g.key)} />
           <Table title="Cost per feature" groups={wire.report.engines} label={(g) => String(g.key)} />
 
-          <PriceForm missing={wire.report.missingPrices} prices={prices} onSaved={load} />
+          <PriceForm missing={wire.report.missingPrices} prices={prices} pricesFailed={pricesFailed} onSaved={load} />
         </>
       )}
     </div>
@@ -146,10 +150,12 @@ function Table({ title, groups, label }: { title: string; groups: CostGroup[]; l
 function PriceForm({
   missing,
   prices,
+  pricesFailed,
   onSaved,
 }: {
   missing: CostReport["missingPrices"];
   prices: PriceRow[];
+  pricesFailed: boolean;
   onSaved: () => Promise<void>;
 }) {
   const [provider, setProvider] = useState("");
@@ -245,6 +251,11 @@ function PriceForm({
         </p>
       )}
 
+      {pricesFailed && (
+        <p className="mt-3 text-xs text-red-300" role="alert">
+          Couldn&apos;t load the prices already entered. Reload the page to see them.
+        </p>
+      )}
       {prices.length > 0 && (
         <ul className="mt-3 divide-y divide-default text-xs">
           {prices.map((p) => (

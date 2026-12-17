@@ -348,6 +348,8 @@ export function ConversationsApp({
   const [team, setTeam] = useState<
     Array<{ id: string; fullName: string | null; role: string | null; isSupportAgent: boolean }>
   >([]);
+  // The roster's first read failed and nothing is loaded: Assign would vanish with no reason, so say so.
+  const [teamFailed, setTeamFailed] = useState(false);
   // Standard/Expert experience mode — follows the existing ExperienceModeProvider
   // structure (founder 2026-07-25, CARE-Standard-Simplification spec). Standard = the
   // simplified 5-core-actions surface; Expert = today's full surface, unchanged (§6
@@ -675,11 +677,13 @@ export function ConversationsApp({
   const loadTeam = useCallback(async () => {
     try {
       const res = await fetch("/api/care/agent/team");
-      if (!res.ok) return;
+      if (!res.ok) return setTeamFailed(true);
       const data = await res.json();
       setTeam(data.agents ?? []);
+      setTeamFailed(false);
     } catch {
-      /* non-fatal — assign dropdown just won't have options */
+      // A refresh that fails keeps the roster already loaded; only an empty roster shows the notice.
+      setTeamFailed(true);
     }
   }, []);
   useEffect(() => {
@@ -1829,6 +1833,7 @@ export function ConversationsApp({
             <BulkActionBar
               count={bulkSelectedIds.size}
               team={team}
+              teamFailed={teamFailed}
               currentUserId={currentUserId}
               viewKey={view}
               acting={bulkActing}
@@ -1935,6 +1940,7 @@ export function ConversationsApp({
                 conversation={selected}
                 acting={acting}
                 team={team}
+                teamFailed={teamFailed}
                 currentUserId={currentUserId}
                 isAdmin={isAdminRole(currentUserRole)}
                 onClaim={claim}
@@ -2443,6 +2449,7 @@ function DetailHeader({
   conversation,
   acting,
   team,
+  teamFailed,
   currentUserId,
   isAdmin: _isAdmin,
   onClaim,
@@ -2462,6 +2469,7 @@ function DetailHeader({
     role: string | null;
     isSupportAgent: boolean;
   }>;
+  teamFailed: boolean;
   currentUserId: string | null;
   isAdmin: boolean;
   onClaim: () => void;
@@ -2706,7 +2714,7 @@ function DetailHeader({
               the route side enforces who can reassign whose
               conversation (admins anyone's, agents only their
               own). */}
-          {team.length > 0 && (
+          {team.length > 0 ? (
             <AssignDropdown
               team={team}
               currentAssignedId={conversation.assignedAgentId}
@@ -2714,7 +2722,9 @@ function DetailHeader({
               acting={acting}
               onAssign={onAssign}
             />
-          )}
+          ) : teamFailed ? (
+            <span role="alert" className="text-xs text-red-700 dark:text-red-300">Couldn&apos;t load your team, so assigning is unavailable. Reload to try again.</span>
+          ) : null}
           {/* Supervisor guidance toggle — flag-ON (need help) or
               flag-OFF (resolved). Visible:
                 - On any non-closed conversation (the normal flag
@@ -3620,9 +3630,10 @@ function Composer({
  * actions, so the agent doesn't switch mental models when
  * scaling from one to many.
  */
-function BulkActionBar({
+export function BulkActionBar({
   count,
   team,
+  teamFailed,
   currentUserId,
   viewKey,
   acting,
@@ -3638,6 +3649,7 @@ function BulkActionBar({
     role: string | null;
     isSupportAgent: boolean;
   }>;
+  teamFailed: boolean;
   currentUserId: string | null;
   viewKey: ViewKey;
   acting: boolean;
@@ -3670,7 +3682,7 @@ function BulkActionBar({
         {count} selected
       </span>
       <span className="text-muted text-xs">·</span>
-      {team.length > 0 && (
+      {team.length > 0 ? (
         <AssignDropdown
           team={team}
           currentAssignedId={null}
@@ -3678,7 +3690,9 @@ function BulkActionBar({
           acting={acting}
           onAssign={onAssign}
         />
-      )}
+      ) : teamFailed ? (
+        <span role="alert" className="text-xs text-red-700 dark:text-red-300">Couldn&apos;t load your team, so assigning is unavailable. Reload to try again.</span>
+      ) : null}
       {isTerminalView ? (
         <LearningHint
           category="C.A.R.E · Bulk reopen"
