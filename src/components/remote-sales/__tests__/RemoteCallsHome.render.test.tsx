@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
 
 vi.mock("@/components/sales-coach/StartSessionPanel", () => ({ StartSessionPanel: () => null }));
+vi.mock("@/components/sales-coach/CoachAssessmentBoard", () => ({ CoachAssessmentBoard: ({ module }: { module?: string }) => <p>BOARD {module}</p> }));
 vi.mock("@/components/remote-sales/RemoteMacroToggle", () => ({ RemoteMacroToggle: () => null }));
 const nav = vi.hoisted(() => ({ replace: vi.fn(), macro: false as boolean | null, leads: true as boolean | null, view: null as string | null }));
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useRemoteLeadState: () => nav.leads }));
@@ -115,9 +116,15 @@ describe("Calls: only starting a call", () => {
     expect(nav.replace).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Start a remote call")).toBeNull();
   });
-  it("Calls under More (a manager): start a call, no list here", async () => {
+  it("Calls under More (a manager): the reps' metrics board first, start a call kept but collapsed (founder 2026-12-18)", async () => {
     nav.view = "calls";
     render(<RemoteCallsHome />);
+    expect(await screen.findByText("BOARD remote_sales")).toBeTruthy();
+    const toggle = screen.getByRole("button", { name: "Start a call" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByLabelText("Start a remote call")).toBeNull();
+    const { fireEvent } = await import("@testing-library/react");
+    fireEvent.click(toggle);
     expect(await screen.findByLabelText("Start a remote call")).toBeTruthy();
     expect(screen.queryByLabelText("Remote calls")).toBeNull();
     expect(nav.replace).not.toHaveBeenCalled();

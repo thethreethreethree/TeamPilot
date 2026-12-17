@@ -44,6 +44,9 @@ export async function GET(req: NextRequest) {
   const period = (["day", "week", "month", "all"] as const).includes(raw as never)
     ? (raw as "day" | "week" | "month" | "all")
     : "week";
+  // Remote Sales → Calls in Coaching (founder's Coaching mode edits, 2026-12-18: "the manager dashboard metrics for
+  // reps"): the same board over phone and video calls only. Anything else is the in-person board, as before.
+  const remote = req.nextUrl.searchParams.get("module") === "remote_sales";
 
   const from = periodStart(period, new Date());
   /*
@@ -110,6 +113,7 @@ export async function GET(req: NextRequest) {
       companyId: manager.companyId,
       ...(from ? { from } : {}),
       ...(doorsFrom ? { doorsFrom } : {}),
+      ...(remote ? { module: "remote_sales" as const } : {}),
       themes,
       focusByName,
       nameByRep,
@@ -151,7 +155,7 @@ export async function GET(req: NextRequest) {
   // from the one decision, so the board says so instead of reading them as no pitches. Null = couldn't count.
   let hiddenBySetting: number | null = null;
   {
-    const { data: n, error: hErr } = await admin.rpc("rss_pitches_hidden_by_setting", { p_viewer: manager.userId, p_company: manager.companyId, p_from: from ?? null, p_remote: false });
+    const { data: n, error: hErr } = await admin.rpc("rss_pitches_hidden_by_setting", { p_viewer: manager.userId, p_company: manager.companyId, p_from: from ?? null, p_remote: remote });
     if (hErr) console.error(`[coach-assessment-dashboard] hidden count failed company=${manager.companyId}: ${hErr.message}`);
     else hiddenBySetting = Number(n) || 0;
   }

@@ -48,8 +48,9 @@ const pitch = (over: Partial<Pitch> & { id: string }): Pitch => ({
 });
 
 /** Doubles the two reads: `pitch_scores` (via readPitchPeriod) and the `rep_kpi_daily` view. */
-function db(opts: { pitches?: Pitch[]; daily?: Array<Record<string, unknown>>; failPitches?: boolean; failDaily?: boolean; gteSeen?: Array<[string, string, unknown]> }) {
+function db(opts: { pitches?: Pitch[]; daily?: Array<Record<string, unknown>>; failPitches?: boolean; failDaily?: boolean; gteSeen?: Array<[string, string, unknown]>; inSeen?: Array<[string, string, unknown]>; tables?: string[] }) {
   const make = (table: string) => {
+    opts.tables?.push(table);
     let bounds: [number, number] | null = null;
     const chain: Record<string, unknown> = {
       range: (a: number, b: number) => {
@@ -65,7 +66,10 @@ function db(opts: { pitches?: Pitch[]; daily?: Array<Record<string, unknown>>; f
       lte: () => chain,
       order: () => chain,
       limit: () => chain,
-      in: () => chain,
+      in: (col: string, val: unknown) => {
+        opts.inSeen?.push([table, col, val]);
+        return chain;
+      },
     };
     (chain as { then: unknown }).then = (res: (v: unknown) => void) => {
       if (table === "rep_kpi_daily") {
@@ -341,5 +345,33 @@ describe("the door window", () => {
       db({ pitches: [], daily: [], gteSeen }),
     );
     expect(gteSeen.filter(([t]) => t === "rep_kpi_daily")).toEqual([["rep_kpi_daily", "local_date", "2026-12-09"]]);
+  });
+});
+
+// Founder's Coaching mode edits (2026-12-18): the board on Remote Sales → Calls counts phone and video calls only.
+describe("module remote_sales", () => {
+  it("reads phone and video pitches only and no door logs, so a door-only rep is not on the board", async () => {
+    const inSeen: Array<[string, string, unknown]> = [];
+    const tables: string[] = [];
+    const r = await readTeamAssessment(
+      { companyId: "co", module: "remote_sales" },
+      db({ pitches: [pitch({ id: "a", repId: "rep-1" })], daily: [daily("rep-2", 55, 3)], inSeen, tables })
+    );
+    expect(tables).not.toContain("rep_kpi_daily");
+    const channels = inSeen.find(([, col]) => col === "channel")?.[2] as string[];
+    expect([...channels].sort()).toEqual(["phone", "video"]);
+    expect(r!.reps.map((x) => x.repId)).toEqual(["rep-1"]);
+    expect(r!.team.kpis.doorsKnocked).toBe(0);
+  });
+  it("without a module it stays the in-person board, door logs included", async () => {
+    const inSeen: Array<[string, string, unknown]> = [];
+    const tables: string[] = [];
+    const r = await readTeamAssessment(
+      { companyId: "co" },
+      db({ pitches: [pitch({ id: "a", repId: "rep-1" })], daily: [daily("rep-2", 55, 3)], inSeen, tables })
+    );
+    expect(tables).toContain("rep_kpi_daily");
+    expect(inSeen.find(([, col]) => col === "channel")?.[2]).toEqual(["in_person"]);
+    expect(r!.reps.map((x) => x.repId).sort()).toEqual(["rep-1", "rep-2"]);
   });
 });

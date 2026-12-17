@@ -137,7 +137,13 @@ function Card({
   );
 }
 
-export function CoachAssessmentBoard() {
+/**
+ * `module="remote_sales"` (founder's Coaching mode edits, 2026-12-18): the same board on Remote Sales → Calls, over phone
+ * and video calls only, with the door figures (doors, presentations, door → presentation) left out — they come from door
+ * logs and mean nothing for a phone team.
+ */
+export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sales_coach" | "remote_sales" } = {}) {
+  const remote = module === "remote_sales";
   const [period, setPeriod] = useState<Wire["period"]>("week");
   const [state, setState] = useState<State>({ kind: "loading" });
   const [coaching, setCoaching] = useState<Map<string, Coaching>>(new Map());
@@ -169,7 +175,7 @@ export function CoachAssessmentBoard() {
     try {
       const res = await fetch(
         // The viewer's local date, so Day/Week count the same doors as the rep's own screen (route note, 2026-12-10).
-        `/api/coach/sales-session/coach-assessment/dashboard?period=${period}&today=${new Date().toLocaleDateString("en-CA")}`
+        `/api/coach/sales-session/coach-assessment/dashboard?period=${period}&today=${new Date().toLocaleDateString("en-CA")}${remote ? "&module=remote_sales" : ""}`
       );
       if (!isLatest()) return;
       if (res.status === 403) {
@@ -187,7 +193,7 @@ export function CoachAssessmentBoard() {
     } catch {
       if (isLatest()) setState({ kind: "failed" });
     }
-  }, [period, beginLoad]);
+  }, [period, beginLoad, remote]);
 
   useEffect(() => {
     void load();
@@ -353,8 +359,8 @@ export function CoachAssessmentBoard() {
               </p>
             )}
 
-            {/* 2 — Team activity */}
-            <section className="rounded-lg border border-default bg-surface p-4">
+            {/* 2 — Team activity (door logs; not on the Remote Sales board) */}
+            {!remote && <section className="rounded-lg border border-default bg-surface p-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-sm font-semibold text-primary">Team activity</h2>
                 <p className="text-[11px] text-muted">
@@ -377,7 +383,7 @@ export function CoachAssessmentBoard() {
                   sub={`of ${wire.team.kpis.presentations} presentations`}
                 />
               </div>
-            </section>
+            </section>}
 
             {/* 3 — Team rubric averages */}
             <section className="rounded-lg border border-default bg-surface p-4">
@@ -537,10 +543,12 @@ export function CoachAssessmentBoard() {
                       <th className="px-3 py-2 text-left font-medium">Rep</th>
                       <th className="px-3 py-2 text-right font-medium">Avg Pitch Score</th>
                       <th className="px-3 py-2 text-right font-medium">Total pts</th>
+                      {!remote && <>
                       <th className="px-3 py-2 text-right font-medium">Doors</th>
                       <th className="px-3 py-2 text-right font-medium">Pres.</th>
                       <th className="px-3 py-2 text-right font-medium">Sold</th>
                       <th className="px-3 py-2 text-right font-medium">Close %</th>
+                      </>}
                       <th className="px-3 py-2 text-left font-medium">Lowest section</th>
                       <th className="px-3 py-2 text-left font-medium">Coaching grade</th>
                       <th className="px-3 py-2 text-left font-medium">This week&apos;s focus</th>
@@ -577,12 +585,14 @@ export function CoachAssessmentBoard() {
                           <td className="px-3 py-2.5 text-right font-semibold text-primary tabular-nums">
                             {r.totalPoints.toLocaleString()}
                           </td>
+                          {!remote && <>
                           <td className="px-3 py-2.5 text-right text-secondary tabular-nums">{r.doors}</td>
                           <td className="px-3 py-2.5 text-right text-secondary tabular-nums">{r.presentations}</td>
                           <td className="px-3 py-2.5 text-right text-secondary tabular-nums">{r.sold}</td>
                           <td className="px-3 py-2.5 text-right text-secondary tabular-nums">
                             {r.closeRate === null ? "—" : `${r.closeRate}%`}
                           </td>
+                          </>}
                           <td className="px-3 py-2.5 text-secondary">{r.lowestSectionLabel ?? "—"}</td>
                           {/* A COLUMN, never the sort. The guide forbids ranking the grade. */}
                           <td className="px-3 py-2.5">
@@ -605,7 +615,7 @@ export function CoachAssessmentBoard() {
               </div>
               {wire.reps.length === 0 && (
                 <p className="px-4 py-8 text-center text-xs text-muted">
-                  No rep has scored a pitch or logged a door in this period.
+                  {remote ? "No rep has a scored phone or video call in this period." : "No rep has scored a pitch or logged a door in this period."}
                 </p>
               )}
             </section>
@@ -663,13 +673,13 @@ export function CoachAssessmentBoard() {
 
                 {repTab === "assessment" && (
                   <>
-                <div className="mt-4 grid grid-cols-2 lg:grid-cols-5 gap-3">
+                {!remote && <div className="mt-4 grid grid-cols-2 lg:grid-cols-5 gap-3">
                   <Card label="Doors knocked" value={String(repDetail.kpis.doorsKnocked)} />
                   <Card label="Presentations" value={String(repDetail.kpis.presentations)} />
                   <Card label="Sold" value={String(repDetail.kpis.sold)} />
                   <Card label="Door → presentation" value={pct(repDetail.kpis.doorToPresentationRate)} />
                   <Card label="Close rate" value={pct(repDetail.kpis.closeRate)} />
-                </div>
+                </div>}
 
                 {/* A rep with no counted pitch has no averages (2026-12-10). They were drawn as zeros, so a rep who
                     only logged doors looked far below the team on every section, in red. Said instead, and dashed. */}

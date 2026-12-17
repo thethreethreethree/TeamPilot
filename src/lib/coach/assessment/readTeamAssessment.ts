@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import { readPitchPeriod } from "../pitchScore/readPitchPeriod";
+import type { CallModule } from "../sessionContext";
 import {
   aggregatePitches,
   computeActivityKpis,
@@ -110,6 +111,11 @@ export async function readTeamAssessment(
      */
     doorsFrom?: string;
     to?: string;
+    /**
+     * Which calls count (2026-12-18). Remote Sales → phone and video pitches only, and no door logs: a door is not a
+     * phone call, and a door-only rep is not on the Remote Sales board. Absent → Sales Coach, as before.
+     */
+    module?: CallModule;
     /** The brief's themes, already loaded by the caller — this module does not generate them. */
     themes?: readonly BriefTheme[];
     /** One line per rep from the brief, keyed by rep NAME as the brief writes it. */
@@ -129,6 +135,7 @@ export async function readTeamAssessment(
       companyId: args.companyId,
       ...(args.from ? { from: args.from } : {}),
       ...(args.to ? { to: args.to } : {}),
+      ...(args.module ? { module: args.module } : {}),
       limit: args.limit ?? 900,
     },
     supabase
@@ -139,7 +146,7 @@ export async function readTeamAssessment(
   // database's 1,000-row cap (supabase/config.toml max_rows) with no error, so "All time" for 15 reps over 70 days
   // silently undercounted Doors, Sold and Close %. Ordered, so the pages neither skip nor repeat a row.
   const dailyData: DailyKpiRow[] = [];
-  for (let offset = 0; ; offset += DAILY_PAGE) {
+  for (let offset = 0; args.module !== "remote_sales"; offset += DAILY_PAGE) {
     let dailyQ = supabase
       .from("rep_kpi_daily")
       .select("rep_id, doors_knocked, sold, no_answer, local_date")
