@@ -539,7 +539,7 @@ export default function CareWidgetSettingsPage() {
               title="Brand logo / icon"
               whatItIs="The image shown in the widget header and greeting card — your logo or icon."
               why="A recognizable mark reassures the customer they're talking to you, not a stranger. Note this field saves immediately on upload, separately from the page's Save button, so a logo change goes live the moment it succeeds."
-              how="Upload a PNG, JPG, SVG, WebP, or ICO up to 2 MB. Use Remove to clear it. A square, transparent-background mark reads best."
+              how="Upload a PNG, JPG, WebP, or ICO up to 2 MB. Use Remove to clear it. A square, transparent-background mark reads best."
               principle="A familiar mark is trust the customer feels before they read a word."
             >
               <div>
@@ -587,7 +587,7 @@ export default function CareWidgetSettingsPage() {
               ) : null}
               <input aria-label="Upload a widget logo"
                 type="file"
-                accept="image/png,image/jpeg,image/svg+xml,image/webp,image/x-icon,image/vnd.microsoft.icon"
+                accept="image/png,image/jpeg,image/webp,image/x-icon,image/vnd.microsoft.icon"
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   if (!f) return;
@@ -624,7 +624,7 @@ export default function CareWidgetSettingsPage() {
                 className="block w-full text-xs text-muted"
               />
                 <p className="text-[11px] text-muted mt-1">
-                  2 MB max. PNG, JPG, SVG, WebP, or ICO. Shows in the widget header
+                  2 MB max. PNG, JPG, WebP, or ICO. Shows in the widget header
                   + greeting card. The current value is the public URL; uploading a
                   new file replaces it.
                 </p>

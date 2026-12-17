@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { bytesMatchImageType } from "@/lib/storage/imageBytes";
 
 /**
  * POST /api/care/agent/tenant/logo
@@ -15,7 +16,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * Constraints (enforced in addition to bucket-level
  * allowed_mime_types from migration 0064):
  *   - 2 MB max
- *   - image/png, image/jpeg, image/svg+xml, image/webp,
+ *   - image/png, image/jpeg, image/webp (no SVG — see bytesMatchImageType),
  *     image/x-icon, image/vnd.microsoft.icon
  *   - Path: {companyId}/widget-logo.{ext}
  *
@@ -28,11 +29,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
  */
 
 const MAX_BYTES = 2 * 1024 * 1024; // 2 MB
+
+// Review 2026-12-17: SVG refused and bytes checked against the declared type — see src/lib/storage/imageBytes.ts.
 const ALLOWED_MIME = new Set([
   "image/png",
   "image/jpeg",
   "image/jpg",
-  "image/svg+xml",
   "image/webp",
   "image/x-icon",
   "image/vnd.microsoft.icon",
@@ -45,8 +47,6 @@ function extensionFor(mime: string): string {
     case "image/jpeg":
     case "image/jpg":
       return "jpg";
-    case "image/svg+xml":
-      return "svg";
     case "image/webp":
       return "webp";
     case "image/x-icon":
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
   if (!ALLOWED_MIME.has(mime)) {
     return NextResponse.json(
       {
-        error: `Unsupported image type: ${mime}. Allowed: PNG, JPG, SVG, WebP, ICO.`,
+        error: `Unsupported image type: ${mime || "unknown"}. Allowed: PNG, JPG, WebP, ICO.`,
       },
       { status: 400 }
     );
@@ -108,6 +108,9 @@ export async function POST(req: NextRequest) {
   const objectPath = `${auth.companyId}/widget-logo.${ext}`;
   const admin = createAdminClient();
   const bytes = await file.arrayBuffer();
+  if (!bytesMatchImageType(mime, new Uint8Array(bytes))) {
+    return NextResponse.json({ error: "That file isn't a real PNG, JPG, WebP or ICO image." }, { status: 400 });
+  }
   // upsert so re-uploading replaces the previous logo in place.
   const { error: uploadError } = await admin.storage
     .from("widget-logos")
