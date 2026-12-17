@@ -3553,18 +3553,46 @@ async function run() {
     })
   );
 
+  // ── CLAIM — 0545: a finance user writes vendors and customers as themselves, edits a colleague's, never re-attributes ──
+  results.push(
+    await claim(c, "0545: a finance user creates vendors and customers as themselves or no one, still edits a colleague's, and can't change who created one", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000545${n}`;
+      const [C, ME, PEER, VEN] = ["c1", "a1", "a2", "d1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0545 Co')`);
+      await c.query(`insert into auth.users (id) values ('${ME}'),('${PEER}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${ME}','${C}','Member','active'),('${PEER}','${C}','Member','active')`);
+      await c.query(`insert into fin_roles (company_id, user_id, role) values ('${C}','${ME}','accountant'),('${C}','${PEER}','accountant')`);
+      await c.query(`insert into fin_vendors (id, company_id, name, created_by) values ('${VEN}','${C}','Peer vendor','${PEER}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [ME, JSON.stringify({ sub: ME, role: "authenticated", aal: "aal2" })]);
+      const vendor = (name, by) => `insert into fin_vendors (company_id, name, created_by) values ('${C}','${name}',${by})`;
+      const customer = (name, by) => `insert into fin_customers (company_id, name, created_by) values ('${C}','${name}',${by})`;
+      // Each refusal is paired with the same statement accepted as the caller, so a refusal is the author rule.
+      must(await refused(vendor("Forged vendor", `'${PEER}'`)), "a vendor was created in a colleague's name");
+      must(await refused(customer("Forged customer", `'${PEER}'`)), "a customer was created in a colleague's name");
+      must(!(await refused(vendor("My vendor", `'${ME}'`))), "a finance user couldn't create a vendor as themselves");
+      must(!(await refused(customer("My customer", `'${ME}'`))), "a finance user couldn't create a customer as themselves");
+      must(!(await refused(vendor("No author vendor", "null"))), "a vendor with no author, as the seed writes, was refused");
+      // Editing stays open to the team (the trap 0545 avoids): the colleague's vendor is renamed by me.
+      const renamed = await c.query(`update fin_vendors set name = 'Peer vendor renamed' where id = '${VEN}' returning id`);
+      must(renamed.rowCount === 1, "a finance user couldn't edit a vendor a colleague created");
+      must(await refused(`update fin_vendors set created_by = '${ME}' where id = '${VEN}'`), "an edit re-attributed a colleague's vendor");
+      await c.query(`reset role`);
+    })
+  );
+
   // The standing half of 0544: a NEW insert policy on a table with an author-type column must bind it to the caller, or
   // be listed here with its reason. Without this, the next table repeats the gap and every check stays green.
   results.push(
     await claim(c, "every insert policy on a table with an author column binds it to the caller, or is listed with its reason", async () => {
       const LISTED = {
-        "fin_accounts.created_by": "finance configurers only, inside their company; open item (review 2026-12-17)",
-        "fin_customers.created_by": "finance enterers only, inside their company; open item (review 2026-12-17)",
-        "fin_exchange_rates.created_by": "finance configurers only, inside their company; open item (review 2026-12-17)",
-        "fin_periods.created_by": "period managers only, inside their company; open item (review 2026-12-17)",
-        "fin_recurring_bills.created_by": "finance enterers only, inside their company; open item (review 2026-12-17)",
-        "fin_settings.created_by": "finance configurers only, inside their company; open item (review 2026-12-17)",
-        "fin_vendors.created_by": "finance enterers only, inside their company; open item (review 2026-12-17)",
         "fin_roles.user_id": "names the person given the role, not its author",
         "task_participants.user_id": "names the person added to the task, not its author",
         "smoke_test_versions.created_by": "written only by internal maintenance scripts, never the product",
