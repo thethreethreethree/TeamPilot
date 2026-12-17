@@ -115,6 +115,25 @@ export async function PATCH(
   // same fields, but a client built to skip the check should still be
   // refused. Re-derive against the patched values, falling back to
   // existing row values for anything the patch didn't touch.
+  // §3.3: the person's read is captured BEFORE the System's suggestion. Once a System response exists, the situation,
+  // diagnosis and proposal are what the person thought on their own, so a change to them (or a step back to rewrite
+  // them) is refused here as well as in the page, which already locks those fields; only a direct request could do it
+  // (review 2026-12-17). A save that repeats the same text is not a change and passes (an autosave racing the response).
+  if (row.system_response) {
+    const changed =
+      (body.situation !== undefined && body.situation !== (row.situation ?? "")) ||
+      (body.userDiagnosis !== undefined && body.userDiagnosis !== (row.user_diagnosis ?? "")) ||
+      (body.userProposal !== undefined && body.userProposal !== (row.user_proposal ?? ""));
+    const ORDER = ["situation", "elicit", "respond", "decide"] as const;
+    const back = body.phase !== undefined && ORDER.indexOf(body.phase) < ORDER.indexOf(row.phase as (typeof ORDER)[number]);
+    if (changed || back) {
+      return NextResponse.json(
+        { error: "Your read is locked once the System has responded: it records what you thought before its suggestion." },
+        { status: 409 }
+      );
+    }
+  }
+
   const next = {
     situation: body.situation ?? row.situation ?? "",
     user_diagnosis: body.userDiagnosis ?? row.user_diagnosis ?? "",
