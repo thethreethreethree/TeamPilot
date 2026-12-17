@@ -466,7 +466,7 @@ export async function POST(req: NextRequest) {
     // Emit asset.file.classified if the lane transitioned to
     // 'classified'. Reading after classifyFile to get post-trigger
     // lane state.
-    if (classified?.classificationLane === "classified") {
+    if (classified && classified !== "denied" && classified.classificationLane === "classified") {
       await emitAssetEvent({
         companyId: auth.companyId,
         actor: auth.userId,

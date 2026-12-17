@@ -44,9 +44,9 @@ beforeEach(() => {
 });
 
 describe("classifyFile authority with no file field", () => {
-  it("returns null for a caller the update rule refuses, before touching any join row", async () => {
+  it("answers denied for a caller the update rule refuses, before touching any join row", async () => {
     mayUpdate = false;
-    expect(await classifyFile(empty)).toBeNull();
+    expect(await classifyFile(empty)).toBe("denied");
     expect(calls.filter((c) => c.endsWith(".delete") || c.endsWith(".insert"))).toEqual([]);
   });
 

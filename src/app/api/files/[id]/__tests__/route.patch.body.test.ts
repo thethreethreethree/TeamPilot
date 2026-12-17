@@ -34,4 +34,12 @@ describe("PATCH /api/files/[id] body", () => {
     expect((await patch({ description: "x".repeat(20_001) })).status).toBe(400);
     expect((await patch({ departmentIds: Array.from({ length: 51 }, () => DEPT) })).status).toBe(400);
   });
+  it("a refused edit is a 403 that says who may change the file, and a failure stays a 500", async () => {
+    classifyFile.mockResolvedValue("denied");
+    const res = await patch({ title: "Q4 plan" });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/uploaded it or an admin/);
+    classifyFile.mockResolvedValue(null);
+    expect((await patch({ title: "Q4 plan" })).status).toBe(500);
+  });
 });

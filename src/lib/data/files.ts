@@ -446,7 +446,7 @@ export async function classifyFile(args: {
   title?: string;
   description?: string;
   accessRole?: AccessRole;
-}): Promise<FileRecord | null> {
+}): Promise<FileRecord | null | "denied"> {
   const sb = await createClient();
   // 1. Update files table for title/description/access_role.
   //
@@ -472,7 +472,8 @@ export async function classifyFile(args: {
       .select("title")
       .eq("id", args.fileId)
       .maybeSingle();
-    if (readErr || !current) return null;
+    if (readErr) return null;
+    if (!current) return "denied";
     filePatch.title = current.title as string;
   }
   {
@@ -482,13 +483,12 @@ export async function classifyFile(args: {
       .eq("id", args.fileId)
       .select("id")
       .maybeSingle();
-    if (e || !updated) {
+    // No error and no row is the update rule refusing (or a file the caller cannot see): say so, so the person is
+    // told they may not change it rather than "Update failed" (review 2026-12-17).
+    if (!e && !updated) return "denied";
+    if (e) {
       // eslint-disable-next-line no-console
-      console.error(
-        `[files.classify] file patch failed or affected no row (RLS?): ${
-          e?.message ?? "no row"
-        }`
-      );
+      console.error(`[files.classify] file patch failed: ${e.message}`);
       return null;
     }
   }

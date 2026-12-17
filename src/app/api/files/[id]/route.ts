@@ -107,6 +107,12 @@ export async function PATCH(
     description: body.description,
     accessRole: body.accessRole,
   });
+  if (file === "denied") {
+    return NextResponse.json(
+      { error: "You can't change this file. Only the person who uploaded it or an admin can." },
+      { status: 403 }
+    );
+  }
   if (!file) {
     return NextResponse.json({ error: "Update failed." }, { status: 500 });
   }
