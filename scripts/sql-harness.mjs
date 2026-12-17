@@ -3514,6 +3514,45 @@ async function run() {
     })
   );
 
+  // Review 2026-12-17 (0544): four insert policies checked the company and not the author, so a member could write a
+  // task message (copied into events.actor), a schedule request, a topic or a decision dialogue in a colleague's name.
+  results.push(
+    await claim(c, "0544: a member writes task messages, schedule events, topics and decision dialogues as themselves or no one, never as a colleague", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000544${n}`;
+      const [C, ME, PEER, T] = ["c1", "a1", "a2", "b1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0544 Co')`);
+      await c.query(`insert into auth.users (id) values ('${ME}'),('${PEER}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${ME}','${C}','Member','active'),('${PEER}','${C}','Member','active')`);
+      await c.query(`insert into tasks (id, company_id, title) values ('${T}','${C}','Claim 0544 task')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { await c.query(sql); await c.query("release savepoint k"); return false; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [ME, JSON.stringify({ sub: ME, role: "authenticated" })]);
+      const msg = (author) => `insert into task_messages (task_id, company_id, author_id, kind, body) values ('${T}','${C}',${author},'message','hi')`;
+      const ev = (actor) => `insert into schedule_event (company_id, type, actor_id, payload) values ('${C}','TIMEOFF_REQUESTED',${actor},'{}')`;
+      const topic = (by) => `insert into chat_topics (company_id, title, created_by) values ('${C}','Claim 0544 topic',${by})`;
+      const dlg = (by) => `insert into decision_dialogues (company_id, situation, user_diagnosis, user_proposal, created_by) values ('${C}','s','d','p',${by})`;
+      // Each refusal below is paired with the same statement accepted as the caller, so a refusal is the author rule.
+      for (const [label, make] of [["a task message", msg], ["a schedule event", ev], ["a topic", topic], ["a decision dialogue", dlg]]) {
+        must(await refused(make(`'${PEER}'`)), `${label} was written in a colleague's name`);
+      }
+      must(!(await refused(msg(`'${ME}'`))), "a member couldn't post a task message as themselves");
+      must(!(await refused(ev(`'${ME}'`))), "a member couldn't request time off as themselves");
+      must(!(await refused(topic(`'${ME}'`))), "a member couldn't raise a topic as themselves");
+      must(!(await refused(dlg("null"))), "a decision dialogue with no author, as the app writes it, was refused");
+      must(!(await refused(dlg(`'${ME}'`))), "a member couldn't record a decision dialogue as themselves");
+      await c.query(`reset role`);
+      const actors = (await c.query(`select actor from events where subject = 'task:${T}'`)).rows.map((r) => r.actor);
+      must(actors.length === 1 && actors[0] === ME, `the task's event log names ${JSON.stringify(actors)}`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
