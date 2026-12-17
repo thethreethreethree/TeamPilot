@@ -17,18 +17,31 @@ export function PrivateCallToggle({ sessionId }: { sessionId: string }) {
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // A failed read hid the whole section, so nobody could tell whether the call was private (review 2026-12-17).
+  const [readFailed, setReadFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
     fetch(url, { cache: "no-store" })
       .then(async (r) => (r.ok ? ((await r.json()) as Wire) : null))
-      .then((w) => live && w && setWire(w))
-      .catch(() => {});
+      .then((w) => {
+        if (!live) return;
+        if (w) setWire(w);
+        else setReadFailed(true);
+      })
+      .catch(() => live && setReadFailed(true));
     return () => {
       live = false;
     };
   }, [url]);
 
+  if (!wire && readFailed) {
+    return (
+      <p role="status" className="text-[11px] text-muted">
+        Couldn&apos;t check whether this call is private. Reload the page to try again.
+      </p>
+    );
+  }
   if (!wire || !wire.available) return null;
   if (!wire.canSet && !wire.private) return null;
 

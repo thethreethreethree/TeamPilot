@@ -114,6 +114,8 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
   const [visibility, setVisibility] = useState<"everyone" | "named" | "only_me">("everyone");
   const [mentions, setMentions] = useState<string[]>([]);
   const [people, setPeople] = useState<Person[] | null>(null);
+  // A failed teammate read hid the mention list with no word, so "Only the people I mention" named nobody (review 2026-12-17).
+  const [peopleFailed, setPeopleFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
 
@@ -122,10 +124,11 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
     fetch("/api/team")
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { members?: Array<{ id: string; full_name?: string | null }> } | null) => {
-        if (!live || !d?.members) return;
+        if (!live) return;
+        if (!d?.members) return setPeopleFailed(true);
         setPeople(d.members.filter((m) => m.id !== viewerId).map((m) => ({ id: m.id, name: m.full_name ?? "Unnamed teammate" })));
       })
-      .catch(() => {});
+      .catch(() => live && setPeopleFailed(true));
     return () => {
       live = false;
     };
@@ -204,6 +207,11 @@ function Composer({ pitchId, sessionId, repId, viewerId, onSaved }: { pitchId: s
           <option value="only_me">Only me</option>
         </select>
       </div>
+      {visibility !== "only_me" && peopleFailed && (
+        <p role="status" className="mt-2 text-xs text-muted">
+          Couldn&apos;t load your teammates, so no one can be mentioned right now. Reload to try again.
+        </p>
+      )}
       {visibility !== "only_me" && people && people.length > 0 && (
         <fieldset className="mt-2">
           <legend className="mb-1 text-xs text-muted">Mention (they&apos;re notified)</legend>

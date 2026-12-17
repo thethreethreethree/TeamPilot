@@ -96,6 +96,15 @@ describe("RemoteCallComments", () => {
     expect(screen.queryByText("@Max")).toBeNull(); // you don't mention yourself
   });
 
+  it("when teammates can't be loaded the box says no one can be mentioned, instead of an empty list", async () => {
+    route({ id: "p1", repId: "rep1" });
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: unknown) => (url === "/api/team" ? json({}, false) : base(url, init)));
+    render(<RemoteCallComments sessionId="s1" />);
+    expect(await screen.findByText(/Couldn.t load your teammates/)).toBeTruthy();
+    expect(screen.queryByText("@Rae (rep)")).toBeNull();
+  });
+
   it("a rep with nothing sent to them sees nothing at all", async () => {
     manager = false;
     route({ id: "p1", repId: "rep1" }, []);
