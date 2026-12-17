@@ -11,6 +11,7 @@ import { accountsFrom } from "@/lib/finance/accountsFrom";
 import FinanceLoadFailed from "@/components/finance/FinanceLoadFailed";
 import { getJson } from "@/lib/finance/getJson";
 import { sendJson } from "@/lib/http/fetchJson";
+import { useConfirmDialog } from "@/components/ui/usePromptDialog";
 
 type TaxCode = { id: string; code: string; name: string; jurisdiction: string | null; rate_pct: number; kind: string; direction: string; is_active: boolean };
 type TaxReport = { rows: { jurisdiction: string; output_tax: number; input_tax: number; net_tax: number }[]; total_output: number; total_input: number; total_net: number };
@@ -96,8 +97,25 @@ export default function TaxPage() {
   };
 
   const [closeYear, setCloseYear] = useState(String(year));
+  // The app's own dialog, not window.confirm (review 2026-12-17). It names the window being closed: fin_close_year
+  // closes the CALENDAR year (January 1 to December 31) — there is no fiscal-year start setting — so a company on a
+  // July-June year must not read "fiscal year 2026" as its own year (close-year route, known limitation).
+  const [confirm, confirmDialog] = useConfirmDialog();
   const doClose = async (action: "close" | "reopen") => {
-    if (!confirm(action === "close" ? `Close fiscal year ${closeYear}? This posts closing entries to Retained Earnings and locks the year.` : `Reopen ${closeYear}? This reverses the closing entry and unlocks the year.`)) return;
+    const ok = await confirm(
+      action === "close"
+        ? {
+            title: `Close ${closeYear} (January 1 to December 31, ${closeYear})?`,
+            description: "This posts the closing entries to Retained Earnings and locks every period in that calendar year.",
+            confirmLabel: "Close year",
+          }
+        : {
+            title: `Reopen ${closeYear}?`,
+            description: "This reverses the closing entry and unlocks the year's periods.",
+            confirmLabel: "Reopen",
+          },
+    );
+    if (!ok) return;
     setBusy(true);
     const res = await sendJson("/api/finance/close-year", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -205,11 +223,13 @@ export default function TaxPage() {
         <section className="glass-card p-5">
           <h2 className="text-sm font-semibold text-primary mb-1">Year-end close</h2>
           <p className="text-[11px] text-muted mb-3">Closing a year posts the standard closing entries (zero revenue/expense into Retained Earnings) and locks its periods. Reversible via Reopen. Controller/CFO only.</p>
+          <p className="text-[11px] text-muted mb-3">Years here run January 1 to December 31. If your fiscal year starts in another month, don&apos;t close it here yet: the close would cover the wrong months.</p>
           <div className="flex items-center gap-2">
             <input aria-label="Year to close" value={closeYear} onChange={(e) => setCloseYear(e.target.value)} inputMode="numeric" className="w-24 bg-surface rounded-lg px-2 py-2 text-sm text-primary border border-default" />
             <button onClick={() => doClose("close")} disabled={busy} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-amber-500/15 text-amber-300 text-sm disabled:opacity-60"><Lock className="w-4 h-4" /> Close year</button>
             <button onClick={() => doClose("reopen")} disabled={busy} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-surface-raised text-secondary text-sm disabled:opacity-60">Reopen</button>
           </div>
+          {confirmDialog}
         </section>
       </div>
     </div>
