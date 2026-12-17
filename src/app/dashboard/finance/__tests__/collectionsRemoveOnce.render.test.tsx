@@ -1,0 +1,40 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+
+/** Collections ladder (review 2026-12-17): a double click on Remove sends one delete, not two. */
+vi.mock("@/components/layout/TopBar", () => ({ default: () => null }));
+vi.mock("@/components/finance/FinanceNav", () => ({ default: () => null }));
+const error = vi.fn();
+vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: vi.fn(), error, info: vi.fn(), warn: vi.fn() }) }));
+
+import CollectionsPage from "../collections/page";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("Collections — remove a ladder step", () => {
+  it("a double click sends one delete and shows no false failure", async () => {
+    let release: () => void = () => {};
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        calls.push(String(u));
+        await new Promise<void>((r) => { release = r; });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ worklist: [], policies: [{ id: "p1", stage: 1, days_overdue: 7, action: "email", label: "Reminder" }] }), { status: 200 });
+    }));
+    render(<CollectionsPage />);
+    const btn = await screen.findByRole("button", { name: "Remove" });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    await waitFor(() => expect(calls.length).toBe(1));
+    release();
+    await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false));
+    expect(calls.length).toBe(1);
+    expect(error).not.toHaveBeenCalled();
+  });
+});

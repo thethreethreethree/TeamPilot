@@ -93,6 +93,7 @@ export default function TeamChatTopicPage() {
   const toast = useToast();
 
   const [topic, setTopic] = useState<ChatTopic | null>(null);
+  const [lockBusy, setLockBusy] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [participants, setParticipants] = useState<ChatParticipant[]>([]);
   const [loading, setLoading] = useState(true);
@@ -932,7 +933,12 @@ export default function TeamChatTopicPage() {
               !isClosed && (
                 <button
                   type="button"
+                  // One lock change at a time (review 2026-12-17): fast clicks sent opposite requests that could land out
+                  // of order, leaving the chat's real lock different from the button.
+                  disabled={lockBusy}
                   onClick={async () => {
+                    if (lockBusy) return;
+                    setLockBusy(true);
                     const next = !topic.locked;
                     setTopic({ ...topic, locked: next });
                     try {
@@ -962,6 +968,8 @@ export default function TeamChatTopicPage() {
                         "Couldn't change the lock",
                         errorText(e, "Please try again.")
                       );
+                    } finally {
+                      setLockBusy(false);
                     }
                   }}
                   title={

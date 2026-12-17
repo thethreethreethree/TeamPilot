@@ -164,12 +164,15 @@ export default function CollectionsPage() {
                   </span>
                 </span>
                 <button
-                  onClick={async () => {
+                  type="button"
+                  // One removal at a time (review 2026-12-17): a second click on a step already gone said it failed.
+                  onClick={() => void latch.run(async () => {
                     const res = await sendJson(`/api/finance/ar/dunning?id=${p.id}`, { method: "DELETE" });
-                    if (!res.ok) return toast.error("Could not remove that step.");
-                    void load().catch(() => setLoadFailed(true));
-                  }}
-                  className="text-xs text-muted hover:text-red-600"
+                    if (!res.ok) return void toast.error("Could not remove that step.");
+                    await load().catch(() => setLoadFailed(true));
+                  })}
+                  disabled={latch.busy}
+                  className="text-xs text-muted hover:text-red-600 disabled:opacity-50"
                 >
                   Remove
                 </button>
