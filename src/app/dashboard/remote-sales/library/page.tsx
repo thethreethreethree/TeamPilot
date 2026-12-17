@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Archive, Download, Loader2, Play, Pause, Trash2 } from "lucide-react";
 import TopBar from "@/components/layout/TopBar";
 import { AskCalls } from "@/components/remote-sales/AskCalls";
+import { FindAMoment } from "@/components/remote-sales/FindAMoment";
 import { LibraryComments } from "@/components/remote-sales/LibraryComments";
 import { LibraryTranscript } from "@/components/remote-sales/LibraryTranscript";
 import { downloadFolderUsage, usageReady } from "@/lib/coach/remote/libraryUsageReport";
@@ -290,6 +291,9 @@ export default function LibraryPage() {
             )}
           </div>
         )}
+        {/* Founder's Coaching mode edits (2026-12-18): every recording is in the library — two questions and a Search
+            button find the part of any call. The saved folders (Mine / Company) stay below, as before. */}
+        <FindAMoment />
         <div className="flex items-center gap-2" role="tablist" aria-label="Library">
           {(["mine", "company"] as const).map((s) => (
             <button key={s} role="tab" aria-selected={scope === s} type="button" onClick={() => setScope(s)}
@@ -319,7 +323,7 @@ export default function LibraryPage() {
         {wire && wire.available && wire.items.length === 0 && (
           <p className="text-xs text-muted">
             {scope === "mine"
-              ? "Nothing saved yet. On a phone or video call's page, use “Save call” or cut a clip."
+              ? "Nothing saved to a folder yet. Every recorded call is already searchable above; to keep one here, use “Save call” on its page."
               : "Nothing in the company library you can hear yet. Managers add calls; reps approve them before the team hears them."}
           </p>
         )}

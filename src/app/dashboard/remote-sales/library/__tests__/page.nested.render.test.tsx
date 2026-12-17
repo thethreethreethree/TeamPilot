@@ -31,7 +31,7 @@ describe("Library — nested folders", () => {
     })));
     render(<LibraryPage />);
     await screen.findByText("Call i1");
-    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent).filter((t) => t !== "Find a moment"); // the search panel above the folders (2026-12-18)
     expect(headings).toEqual(["Objections", "Objections / Pricing", "Zebra"]);
     expect(screen.queryByText(/Folders with no calls of their own/)).toBeNull(); // "Old / Inner" is hidden with "Old", not an empty folder
     expect(screen.getByText(/Archived folders \(1\)/)).toBeTruthy();
