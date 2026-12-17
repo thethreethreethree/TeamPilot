@@ -3,7 +3,8 @@ import { execSync } from "node:child_process";
 import { NextRequest } from "next/server";
 
 /**
- * Every API write handler, called signed out with no secret (review 2026-12-17): it must refuse and touch nothing.
+ * Every API handler, called signed out with no secret (review 2026-12-17): it must refuse and touch nothing. Reads
+ * are included: a signed-out GET that returns data is a leak.
  * The client below records any table, function or storage call. A refusal is any of 400 (the body is checked
  * first), 401, 403, 404, 405, 410 (retired), or 503 (a cron whose secret is not set). The static scan in
  * routeHandlersAuthenticate.test.ts asks whether a check exists; this asks whether it runs before any data call.
@@ -33,6 +34,9 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 const EXPECTED: Record<string, { status: number; touches?: boolean; why: string }> = {
   "care/conversations POST": { status: 500, touches: true, why: "the public chat widget starts a conversation with no sign-in; the mock insert returns nothing" },
   "care/inbound/email POST": { status: 500, why: "no webhook secret set: fails loudly and accepts nothing" },
+  "me/identity GET": { status: 200, why: "answers userId null, so the page knows it is signed out" },
+  "me/landing GET": { status: 200, why: "answers the default landing path, nothing about anyone" },
+  "team/accept GET": { status: 200, why: "with no invite code it answers without reading anything" },
 };
 
 const files = execSync("git ls-files 'src/app/api/**/route.ts'", { encoding: "utf8" }).trim().split("\n");
@@ -44,7 +48,7 @@ beforeEach(() => {
   touched.length = 0;
 });
 
-describe("every API write handler refuses a signed-out caller before touching data", () => {
+describe("every API handler refuses a signed-out caller before touching data", () => {
   it("finds the routes", () => {
     expect(files.length).toBeGreaterThan(400);
   });
@@ -52,12 +56,12 @@ describe("every API write handler refuses a signed-out caller before touching da
   it.each(files)("%s", async (f) => {
     const mod = (await import(/* @vite-ignore */ "@/" + f.replace(/^src\//, "").replace(/\.ts$/, ""))) as Record<string, unknown>;
     const route = f.replace(/^src\/app\/api\//, "").replace(/\/route\.ts$/, "");
-    for (const m of ["POST", "PUT", "PATCH", "DELETE"]) {
+    for (const m of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
       const h = mod[m] as ((r: NextRequest, c: unknown) => Promise<Response>) | undefined;
       if (!h) continue;
       const key = `${route} ${m}`;
       touched.length = 0;
-      const req = new NextRequest(`http://localhost/api/${route}?id=${ID}`, { method: m, headers: { "content-type": "application/json" }, body: JSON.stringify({}) });
+      const req = new NextRequest(`http://localhost/api/${route}?id=${ID}`, m === "GET" ? { method: m } : { method: m, headers: { "content-type": "application/json" }, body: JSON.stringify({}) });
       const params = Promise.resolve({ id: ID, itemId: ID, contactId: ID, sessionId: ID, token: ID, slug: ID });
       const res = await h(req, { params });
       const allowed = EXPECTED[key];
