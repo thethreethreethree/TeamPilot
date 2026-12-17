@@ -975,7 +975,13 @@ function SubscriptionTab({
   };
 
   const generateStub = async () => {
-    const cents = Math.max(0, Math.floor(parseFloat(stubAmount) * 100));
+    const amount = parseFloat(stubAmount);
+    // An empty or non-numeric amount was sent as null (NaN) and refused, under "Please try again" — which never works.
+    if (!Number.isFinite(amount) || amount < 0) {
+      toast.error("Couldn't generate the invoice", "Enter an amount of 0 or more.");
+      return;
+    }
+    const cents = Math.floor(amount * 100);
     const start = new Date();
     start.setUTCHours(0, 0, 0, 0);
     const end = new Date(start);
@@ -992,7 +998,8 @@ function SubscriptionTab({
     });
     setSaving(false);
     if (!res.ok) {
-      toast.error("Couldn't generate the invoice", "Please try again.");
+      const why = typeof (res.j as { error?: unknown }).error === "string" ? String((res.j as { error: string }).error) : "Please try again.";
+      toast.error("Couldn't generate the invoice", why);
       return;
     }
     setStubAmount("0");

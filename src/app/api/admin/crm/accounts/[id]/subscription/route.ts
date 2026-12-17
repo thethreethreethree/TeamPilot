@@ -131,7 +131,13 @@ const InvoiceSchema = z
     periodStart: z.string().datetime({ offset: true }),
     periodEnd: z.string().datetime({ offset: true }),
   })
-  .strict();
+  .strict()
+  // Nothing in crm_invoices (0049) stops a period that ends before it starts; the stub would be stored and
+  // numbered by its start month. Refused here (review 2026-12-17).
+  .refine((b) => Date.parse(b.periodEnd) > Date.parse(b.periodStart), {
+    message: "The period must end after it starts.",
+    path: ["periodEnd"],
+  });
 
 export async function POST(
   req: NextRequest,
