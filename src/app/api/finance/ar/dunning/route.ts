@@ -111,6 +111,9 @@ export async function PUT(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   if (!supabaseEnabled) return NextResponse.json({ error: "Live mode required." }, { status: 400 });
   const sb = await createClient();
+  // Signed out is said as such (review 2026-12-17); RLS would refuse it anyway, but as "nothing changed".
+  const { data: auth } = await sb.auth.getUser();
+  if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "Missing id." }, { status: 400 });
   if (!isUuid(id)) return NextResponse.json({ error: "Not found." }, { status: 404 });
