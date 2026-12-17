@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Modal from "@/components/ui/Modal";
 import { Loader2, Tag, X } from "lucide-react";
 import { LearningHint } from "@/components/learning/LearningHint";
@@ -79,17 +79,34 @@ export function ClassificationModal({
 }) {
   const isDraft = !!onSubmitDraft;
   const [grants, setGrants] = useState<string[]>([]);
+  // One access change per person at a time (review 2026-12-17): a double click sent grant then revoke, and if they
+  // landed out of order the server granted access the checkbox said was off. A ref, so a second click in the same
+  // frame is refused before any state has re-rendered.
+  const grantPending = useRef(new Set<string>());
+  const [pendingGrants, setPendingGrants] = useState<string[]>([]);
+  // Who already has access must be known before anyone is toggled (review 2026-12-17): a failed read left the list
+  // empty, so a click on someone who had access sent a second grant and the panel showed them without it. A file whose
+  // role was not specific_people has no grants to read.
+  const [grantsRead, setGrantsRead] = useState<"loading" | "ready" | "failed">("loading");
 
   useEffect(() => {
     if (!open || !fileId) return;
-    if (initial.accessRole !== "specific_people") return;
+    if (initial.accessRole !== "specific_people") {
+      setGrantsRead("ready");
+      return;
+    }
+    setGrantsRead("loading");
     void (async () => {
-      const res = await fetch(`/api/files/${fileId}/access`);
-      if (res.ok) {
+      try {
+        const res = await fetch(`/api/files/${fileId}/access`);
+        if (!res.ok) throw new Error(String(res.status));
         const data = await res.json();
         setGrants(
           (data.grants ?? []).map((g: { profile_id: string }) => g.profile_id)
         );
+        setGrantsRead("ready");
+      } catch {
+        setGrantsRead("failed");
       }
     })();
   }, [open, fileId, initial.accessRole]);
@@ -99,6 +116,10 @@ export function ClassificationModal({
     // The specific_people UI is replaced by a note in draft mode, so
     // this is unreachable there; guard anyway.
     if (!fileId) return;
+    if (grantsRead !== "ready") return;
+    if (grantPending.current.has(profileId)) return;
+    grantPending.current.add(profileId);
+    setPendingGrants([...grantPending.current]);
     const wasGranted = grants.includes(profileId);
     // Optimistic flip for responsiveness.
     setGrants((g) =>
@@ -129,6 +150,9 @@ export function ClassificationModal({
       );
       const why = e instanceof Error && e.message ? ` ${e.message}` : "";
       setError(`Couldn't update who can access this file — the change was reverted.${why}`);
+    } finally {
+      grantPending.current.delete(profileId);
+      setPendingGrants([...grantPending.current]);
     }
   };
   const [title, setTitle] = useState(initial.title ?? "");
@@ -617,7 +641,12 @@ export function ClassificationModal({
               <p className="text-[10px] uppercase tracking-widest text-muted font-bold mb-1.5">
                 Who specifically?
               </p>
-              {!teamMembers || teamMembers.length === 0 ? (
+              {grantsRead === "failed" ? (
+                <p role="alert" className="text-[11px] text-red-700 dark:text-red-300">
+                  Couldn&apos;t load who already has access, so access can&apos;t be changed right now. Close this and
+                  open it again to retry.
+                </p>
+              ) : !teamMembers || teamMembers.length === 0 ? (
                 <p className="text-[11px] text-muted italic">
                   No teammates available.
                 </p>
@@ -627,8 +656,10 @@ export function ClassificationModal({
                     <button
                       key={p.id}
                       type="button"
-                      onClick={() => toggleGrant(p.id)}
-                      className={`text-xs px-2.5 py-1 rounded-md border transition-colors ${
+                      onClick={() => void toggleGrant(p.id)}
+                      disabled={grantsRead !== "ready" || pendingGrants.includes(p.id)}
+                      aria-pressed={grants.includes(p.id)}
+                      className={`text-xs px-2.5 py-1 rounded-md border transition-colors disabled:opacity-60 ${
                         grants.includes(p.id)
                           ? "bg-ember-400/15 border-ember-400/50 text-brand"
                           : "border-default text-secondary hover:border-strong"
