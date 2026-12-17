@@ -315,7 +315,7 @@ export default function OpeningBalancesPage() {
                     <td className="px-3 py-2 text-right tabular-nums">{b.summary?.line_count ?? 0}</td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       {Math.abs(Number(imb)) < 0.005 ? (
-                        <span className="text-neutral-400">—</span>
+                        <span className="text-muted">—</span>
                       ) : (
                         <span className="text-amber-700">{formatMoney(Math.abs(Number(imb)))}</span>
                       )}

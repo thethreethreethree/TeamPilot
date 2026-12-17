@@ -767,7 +767,7 @@ export default function SalesCoachRoleplayPage() {
                   type="button"
                   onClick={() => void endReview()}
                   disabled={!canReview || reviewing || sending}
-                  className="text-[11px] text-ink-400 hover:text-ember-400 disabled:opacity-40 shrink-0 whitespace-nowrap px-1"
+                  className="text-[11px] text-muted hover:text-ember-400 disabled:opacity-40 shrink-0 whitespace-nowrap px-1"
                   title="End the roleplay and get a review"
                 >
                   {reviewing ? "Reviewing…" : "End & review"}
@@ -782,7 +782,7 @@ export default function SalesCoachRoleplayPage() {
                       if (voiceOn) playing.current?.pause();
                     }}
                     title={voiceOn ? "Voice on: speak your lines, hear the prospect" : "Practice out loud"}
-                    className={`shrink-0 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] ${voiceOn ? "bg-ember-400/20 text-ember-400" : "text-ink-400 hover:text-ember-400"}`}
+                    className={`shrink-0 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] ${voiceOn ? "bg-ember-400/20 text-ember-400" : "text-muted hover:text-ember-400"}`}
                   >
                     <Volume2 className="w-3.5 h-3.5" aria-hidden /> Voice
                   </button>

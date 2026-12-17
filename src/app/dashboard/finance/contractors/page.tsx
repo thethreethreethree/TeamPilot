@@ -232,7 +232,7 @@ export default function ContractorsPage() {
               {rows.map((r) => (
                 <tr
                   key={r.vendor_id}
-                  className={`border-t border-neutral-100 ${r.meets_threshold ? "" : "text-neutral-400"}`}
+                  className={`border-t border-neutral-100 ${r.meets_threshold ? "" : "text-muted"}`}
                 >
                   <td className="px-3 py-2 font-medium">{r.vendor_name}</td>
                   <td className="px-3 py-2 font-mono text-xs">

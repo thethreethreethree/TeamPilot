@@ -161,7 +161,7 @@ export default function CollectionsPage() {
                     if (!res.ok) return toast.error("Could not remove that step.");
                     void load().catch(() => setLoadFailed(true));
                   }}
-                  className="text-xs text-neutral-400 hover:text-red-600"
+                  className="text-xs text-muted hover:text-red-600"
                 >
                   Remove
                 </button>

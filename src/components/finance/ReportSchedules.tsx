@@ -196,7 +196,7 @@ export default function ReportSchedules({ reports }: { reports: SavedReport[] })
                     onClick={() => void latch.run(() => post({ action: "delete", id: s.id }, "Schedule removed"))}
                     disabled={latch.busy}
                     aria-label={`Remove ${reportName(s.report_id)} to ${nameOf(s.recipient_id)}`}
-                    className="text-neutral-400 hover:text-red-600 disabled:opacity-40">
+                    className="text-muted hover:text-red-600 disabled:opacity-40">
                     <Trash2 size={13} />
                   </button>
                 </td>
