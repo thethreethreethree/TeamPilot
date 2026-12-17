@@ -76,6 +76,37 @@ export async function requestCallAudio(): Promise<
   return { ok: true, stream };
 }
 
+/**
+ * How the prospect is heard on a remote call (review 2026-12-17). A call in this browser (Meet, Zoom or Teams on the
+ * web, a web dialer) shares its tab. A call on a cellphone has no tab: put on speaker next to this computer, the mic
+ * hears both people and the voices are told apart as in person. "me" records the rep only (an earpiece call the rep
+ * chooses not to capture).
+ */
+export type ProspectSource = "tab" | "speaker" | "me";
+
+export const PROSPECT_SOURCES: ReadonlyArray<{ value: ProspectSource; label: string; hint: string }> = [
+  {
+    value: "tab",
+    label: "From the call's tab.",
+    hint: "For a call in this browser (Meet, Zoom or Teams on the web, a web dialer). When you press Start, pick the call's tab and tick Share tab audio.",
+  },
+  {
+    value: "speaker",
+    label: "My phone is on speaker next to this computer.",
+    hint: "For a call on your cellphone or any device without a tab to share. This computer's mic records both of you, and the coach tells your voices apart.",
+  },
+  { value: "me", label: "Just me.", hint: "Only your side is recorded and transcribed." },
+];
+
+/** The source actually used: a tab can't be shared where the browser can't share one, so that falls to the speaker. */
+export function effectiveProspectSource(chosen: ProspectSource, canShareTab: boolean): ProspectSource {
+  return chosen === "tab" && !canShareTab ? "speaker" : chosen;
+}
+
+/** Shown while a speakerphone call is live. */
+export const SPEAKER_NOTE =
+  "Recording both sides from this computer's mic. Keep the phone on speaker close to it, and keep your earpiece in for the coach. If the coach mixes you up, tap \"I'm speaking\" when you start talking and tap it again when you stop.";
+
 /** What the rep is told about the prospect's side. Null when there is nothing to say (in-person / off). */
 export function callAudioNote(state: CallAudioState): { tone: "ok" | "warn"; text: string } | null {
   switch (state) {
@@ -88,7 +119,7 @@ export function callAudioNote(state: CallAudioState): { tone: "ok" | "warn"; tex
     case "unsupported":
       return {
         tone: "warn",
-        text: "This browser can't share the call's audio, so only your side is being recorded. Use desktop Chrome or Edge to capture the prospect too, or upload the call's recording afterwards.",
+        text: "This browser can't share a call's tab. To record the prospect, put the call on speaker next to this computer, use desktop Chrome or Edge, or upload the call's recording afterwards.",
       };
     case "declined":
       return {

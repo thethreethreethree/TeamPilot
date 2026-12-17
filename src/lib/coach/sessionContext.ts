@@ -47,6 +47,15 @@ export function micHearsRepOnly(v: SalesContext | null | undefined): boolean {
   return v === "video" || v === "phone";
 }
 
+/**
+ * Whether THIS call's mic hears the rep alone (review 2026-12-17). A phone or video call does — the prospect is on the
+ * far end — unless the rep put the call on speaker next to the computer (a cellphone call has no tab to share), when
+ * the mic hears both and the voices must be told apart as in person rather than every line forced to the rep.
+ */
+export function micIsRepOnly(v: SalesContext | null | undefined, onSpeakerHere: boolean): boolean {
+  return micHearsRepOnly(v) && !onSpeakerHere;
+}
+
 /** How a prompt describes the channel to the model. */
 export function contextPromptLine(v: SalesContext | null | undefined): string {
   return v === "in_person" ? "in-person, door-to-door" : v === "phone" ? "phone call" : "online video call";

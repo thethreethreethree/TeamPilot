@@ -11,7 +11,7 @@ import { LoadingButton } from "@/components/sales-coach/ui/LoadingButton";
 import { LearningHint } from "@/components/learning/LearningHint";
 import { useExperienceMode } from "@/components/experience/ExperienceModeProvider";
 import { persistRecording } from "@/lib/coach/v5/persistRecording";
-import { callAudioNote, callAudioSupported } from "@/lib/coach/v5/callAudio";
+import { callAudioNote, callAudioSupported, effectiveProspectSource, PROSPECT_SOURCES, SPEAKER_NOTE, type ProspectSource } from "@/lib/coach/v5/callAudio";
 import { micHearsRepOnly } from "@/lib/coach/sessionContext";
 import { canStartLive, ConsentCheck, confirmRecordingConsent } from "@/components/remote-sales/RecordingConsent";
 import { errorText } from "@/lib/http/errorText";
@@ -87,7 +87,9 @@ export function LiveCoachingPanel({
   // Remote call (phone/video): the mic hears the rep only, so the prospect is captured from the call's own audio —
   // the rep shares the call's tab when Start is pressed (callAudio.ts). On by default; the rep can opt out.
   const remoteCall = micHearsRepOnly(context);
-  const [captureProspect, setCaptureProspect] = useState(true);
+  // How the prospect is heard (review 2026-12-17): from the call's tab (a call in this browser), from a speaker next to
+  // this computer (a cellphone on speaker — no tab to share), or not at all. Tab first where the browser can share one.
+  const [prospectFrom, setProspectFrom] = useState<ProspectSource>("tab");
   // Founder 2026-11-22 ("Rep confirms at Start"): on a phone/video call the rep confirms the prospect knows the call is
   // recorded before recording starts; the confirmation is stored with the call.
   const [consentOk, setConsentOk] = useState(false);
@@ -98,7 +100,8 @@ export function LiveCoachingPanel({
     // start() FIRST and un-awaited: the browser opens the call-tab share picker only inside this click's user
     // activation, so a network round-trip before it could make the share fail. The confirmation (already ticked — Start
     // is disabled until it is) is saved alongside; if saving fails the rep is told, and the call is not stopped.
-    return start({ callAudio: remoteCall && captureProspect && canShareCallAudio });
+    const from = effectiveProspectSource(prospectFrom, canShareCallAudio);
+    return start({ callAudio: remoteCall && from === "tab", micHearsBoth: remoteCall && from === "speaker" });
   };
   // The confirmation is stored when recording ACTUALLY begins (audioCapturing turns true), once per visit — not on a
   // Start whose mic or share was refused, and not again on every retry (independent review 2026-11-22).
@@ -674,24 +677,28 @@ export function LiveCoachingPanel({
       {/* The prospect's side (founder 2026-11-22). Shown before Start on a remote call: what will happen and the one
           thing the rep must do in the share picker. Unsupported browsers are told so, never silently mic-only. */}
       {!live && remoteCall && (
-        canShareCallAudio ? (
-          <label className="flex items-start gap-2 mt-2 text-[11px] text-secondary cursor-pointer">
-            <input
-              type="checkbox"
-              checked={captureProspect}
-              onChange={(e) => setCaptureProspect(e.target.checked)}
-              className="accent-ember-400 mt-0.5"
-            />
-            <span>
-              Record and transcribe the <strong className="text-primary">prospect</strong>{" "}too. When you press Start, pick
-              the call&apos;s tab (Meet, Zoom, Teams, your dialer) and tick <strong className="text-primary">Share tab audio</strong>.
-            </span>
-          </label>
-        ) : (
-          <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">
-            {callAudioNote("unsupported")?.text}
-          </p>
-        )
+        <fieldset className="mt-2 text-[11px] text-secondary">
+          <legend className="mb-1">How should the coach hear the <strong className="text-primary">prospect</strong>?</legend>
+          {PROSPECT_SOURCES.filter((o) => o.value !== "tab" || canShareCallAudio).map((o) => (
+            <label key={o.value} className="flex items-start gap-2 mt-1 cursor-pointer">
+              <input
+                type="radio"
+                name="prospect-source"
+                value={o.value}
+                checked={effectiveProspectSource(prospectFrom, canShareCallAudio) === o.value}
+                onChange={() => setProspectFrom(o.value)}
+                className="accent-ember-400 mt-0.5"
+              />
+              <span>
+                <strong className="text-primary">{o.label}</strong> {o.hint}
+              </span>
+            </label>
+          ))}
+          {!canShareCallAudio && <p className="mt-1 text-amber-700 dark:text-amber-300">{callAudioNote("unsupported")?.text}</p>}
+        </fieldset>
+      )}
+      {live && remoteCall && effectiveProspectSource(prospectFrom, canShareCallAudio) === "speaker" && (
+        <p className="mt-2 text-[11px] text-secondary">{SPEAKER_NOTE}</p>
       )}
       {prospectNote && (live || callAudio !== "off") && (
         <p

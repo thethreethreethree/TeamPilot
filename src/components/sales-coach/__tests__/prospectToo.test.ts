@@ -7,12 +7,15 @@ import { join } from "node:path";
  * the next one. Both sentences now write the space out ({" "}), so no whitespace handling can drop it.
  */
 describe("the prospect sentence keeps its space", () => {
-  it.each([
-    ["src/components/sales-coach/StartSessionPanel.tsx"],
-    ["src/components/sales-coach/LiveCoachingPanel.tsx"],
-  ])("%s", (file) => {
-    const src = readFileSync(join(process.cwd(), file), "utf8");
+  it("src/components/sales-coach/StartSessionPanel.tsx", () => {
+    const src = readFileSync(join(process.cwd(), "src/components/sales-coach/StartSessionPanel.tsx"), "utf8");
     expect(src).toContain('prospect</strong>{" "}too');
     expect(src).not.toMatch(/prospect<\/strong>too/);
+  });
+  // The live panel's sentence became a question (review 2026-12-17: how the prospect is heard); its bold word sits
+  // after a space and before the question mark, so no word can run into it.
+  it("src/components/sales-coach/LiveCoachingPanel.tsx", () => {
+    const src = readFileSync(join(process.cwd(), "src/components/sales-coach/LiveCoachingPanel.tsx"), "utf8");
+    expect(src).toContain('hear the <strong className="text-primary">prospect</strong>?');
   });
 });

@@ -38,7 +38,7 @@ import {
   type ConfidenceRead,
 } from "@/lib/coach/v5/liveConfidence";
 import { cueFailureMessage } from "./cueFailureMessage";
-import { micHearsRepOnly } from "@/lib/coach/sessionContext";
+import { micIsRepOnly } from "@/lib/coach/sessionContext";
 
 import { measuredEndedAt } from "@/lib/coach/v5/liveTiming";
 import {
@@ -333,6 +333,11 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
   const mixDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const callTranscriberRef = useRef<CallAudioTranscriber | null>(null);
   const callAudioLiveRef = useRef(false);
+  // Speakerphone (review 2026-12-17): on a phone or video call whose audio comes out of a speaker next to this computer
+  // — a cellphone on speaker, typically, which has no tab to share — the mic hears BOTH people. Then the mic is not
+  // rep-only: the voices are told apart as in person (content, voice, the "I'm speaking" lock) instead of every line
+  // being forced to the rep. Set per fresh Start; a reconnect keeps it.
+  const micHearsBothRef = useRef(false);
   const [currentCue, setCurrentCue] = useState<string | null>(null);
   // After Pitch Summary cue loop (0080): the rep can confirm they USED the
   // current cue (source='rep_marked'), which the summary prefers over any
@@ -928,7 +933,7 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
     // append-only, best-effort. A failure just leaves the recording-upload
     // fallback available.
     // Phone/video: the words still in progress at Stop become final lines (stopPartialTurns, pre-Zoom review).
-    const tail = finalizedRef.current ? [] : stopPartialTurns({ repOnlyMic: micHearsRepOnly(contextRef.current), repPartial: partialRef.current, prospectPartial: prospectPartialRef.current });
+    const tail = finalizedRef.current ? [] : stopPartialTurns({ repOnlyMic: micIsRepOnly(contextRef.current, micHearsBothRef.current), repPartial: partialRef.current, prospectPartial: prospectPartialRef.current });
     if (tail.length) {
       turnsRef.current = [...turnsRef.current, ...tail];
       setTurns(turnsRef.current);
@@ -1092,8 +1097,10 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
     if (stableTimerRef.current) { clearTimeout(stableTimerRef.current); stableTimerRef.current = null; }
   }, []);
 
-  const start = useCallback(async (opts?: { callAudio?: boolean }) => {
+  const start = useCallback(async (opts?: { callAudio?: boolean; micHearsBoth?: boolean }) => {
     setError(null);
+    // The call's own audio and a speakerphone are alternatives: with the tab shared, the mic stays the rep's side.
+    if (!reconnectingRef.current) micHearsBothRef.current = !!opts?.micHearsBoth && !opts?.callAudio;
     if (!reconnectingRef.current) callLiveAtRef.current = 0; // a fresh call starts its six-hour clock again
     // Fresh readout per call — clear the prior session's traces + summary.
     cueTracesRef.current = [];
@@ -1761,8 +1768,9 @@ export function useLiveCoaching(sessionId: string, context?: SalesContext) {
           // the audit's Layer-A flag). Prospect-side cues can't fire mic-only;
           // the rep-delivery cues (stress, on-demand, stall) do — matching the
           // "the coach hears your side" disclosure on the surface.
-          // A phone call is like video here: the mic hears the rep only (sessionContext.micHearsRepOnly).
-          const isVideo = micHearsRepOnly(contextRef.current);
+          // A phone call is like video here: the mic hears the rep only (sessionContext.micHearsRepOnly) — unless the
+          // call is on speaker next to this computer, when the mic hears both and the split runs as in person.
+          const isVideo = micIsRepOnly(contextRef.current, micHearsBothRef.current);
           const composed = composeProvisional({
             locked,
             content: contentGuess,
