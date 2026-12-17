@@ -158,6 +158,13 @@ export default function BankingPage() {
     setBusy(false);
     if (res.ok) {
       toast.success(`Imported ${j.imported} of ${j.submitted} rows`, j.imported < j.submitted ? "Duplicates skipped." : undefined);
+      const unchecked = Number(j.unchecked) || 0;
+      if (unchecked > 0) {
+        toast.warn(
+          `${unchecked} row${unchecked === 1 ? "" : "s"} had no transaction id`,
+          "They can't be checked for repeats, so importing this file again would add them twice.",
+        );
+      }
       void load();
       void loadTxns(bankId);
     } else toast.error("Import failed", j?.error ?? "");

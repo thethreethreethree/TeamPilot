@@ -98,6 +98,8 @@ export default function CardsPage() {
       const bits = [`${j.imported} imported`];
       if (j.duplicates) bits.push(`${j.duplicates} already on file`);
       if (j.skipped) bits.push(`${j.skipped} unreadable`);
+      // No transaction id = no repeat check: a second import of the same file would add these again.
+      if (j.unchecked) bits.push(`${j.unchecked} with no transaction id (a second import would repeat them)`);
       toast.success("Statement imported", bits.join(" · "));
       void load().catch(() => setLoadFailed(true));
     } finally {

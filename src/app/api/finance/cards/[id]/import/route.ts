@@ -91,5 +91,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     // to prevent.
     duplicates: rows.length - imported,
     skipped,
+    // Rows with no transaction id cannot be checked for repeats: importing the same file again stores them again.
+    unchecked: payload.filter((p) => p.external_id === null).length,
   });
 }

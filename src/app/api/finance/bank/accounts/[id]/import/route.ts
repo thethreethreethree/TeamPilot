@@ -58,5 +58,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     console.error("[bank/import] failed:", error.message);
     return NextResponse.json({ error: "Import failed (check the bank account and your finance-enter permission)." }, { status: 400 });
   }
-  return NextResponse.json({ imported: data?.length ?? 0, submitted: rows.length });
+  // A row with no external_id cannot be checked for a repeat (null never conflicts), so importing the same file twice
+  // stores it twice. Kept (dropping a real line is worse) but COUNTED, so the page can say so (review 2026-12-17).
+  const unchecked = rows.filter((r) => r.external_id === null).length;
+  return NextResponse.json({ imported: data?.length ?? 0, submitted: rows.length, unchecked });
 }
