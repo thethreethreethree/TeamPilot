@@ -667,7 +667,7 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
 
                 {repTab === "recordings" && (
                   <div className="mt-4">
-                    <RecordingsTab repId={rep.repId} isManager onCount={setRecCount} />
+                    <RecordingsTab repId={rep.repId} isManager onCount={setRecCount} module={module} />
                   </div>
                 )}
 

@@ -104,9 +104,12 @@ export default function RecordingsTab({
   repId,
   isManager,
   onCount,
+  module,
 }: {
   repId: string;
   isManager: boolean;
+  /** "remote_sales" on Remote Sales' rep metrics board: the rep's phone and video calls (2026-12-18). */
+  module?: "sales_coach" | "remote_sales";
   /** Reports the rep's total scored-pitch count once, so the tab label can show it. */
   onCount?: (total: number) => void;
 }) {
@@ -129,7 +132,7 @@ export default function RecordingsTab({
     let live = true;
     setList(null);
     setListFailed(false);
-    fetch(`/api/coach/sales-session/pitch-recordings?repId=${encodeURIComponent(repId)}`)
+    fetch(`/api/coach/sales-session/pitch-recordings?repId=${encodeURIComponent(repId)}${module === "remote_sales" ? "&module=remote_sales" : ""}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((d: { rows: PitchRecordingRow[]; capped: boolean; total?: number }) => {
         if (!live) return;
@@ -152,7 +155,7 @@ export default function RecordingsTab({
     return () => {
       live = false;
     };
-  }, [repId, onCount]);
+  }, [repId, onCount, module]);
 
   if (listFailed) {
     return (

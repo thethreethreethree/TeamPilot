@@ -129,9 +129,10 @@ describe("the by-id recording read is not scoped to a channel", () => {
     const detail = src.slice(src.indexOf("export async function readPitchRecordingDetail"));
     const firstQuery = detail.slice(0, detail.indexOf(".maybeSingle()"));
     expect(firstQuery).not.toMatch(/\.in\(\s*"channel"/);
-    // …while the list keeps it, so Sales Coach still counts in-person calls only (0301).
+    // …while the list keeps it, so Sales Coach still counts in-person calls only (0301); Remote Sales' rep board passes
+    // its module (2026-12-18), defaulting to Sales Coach (readRecordings.module.test.ts pins both channel sets).
     const list = src.slice(0, src.indexOf("export async function readPitchRecordingDetail"));
-    expect(list).toMatch(/\.in\(\s*"channel",\s*\[\.\.\.contextsOf\("sales_coach"\)\]/);
+    expect(list).toMatch(/\.in\(\s*"channel",\s*\[\.\.\.contextsOf\(args\.module \?\? "sales_coach"\)\]/);
   });
 });
 

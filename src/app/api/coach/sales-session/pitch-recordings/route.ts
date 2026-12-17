@@ -83,7 +83,9 @@ export async function GET(req: NextRequest) {
 
   const repId = req.nextUrl.searchParams.get("repId") ?? ctx.userId;
   { const q = req.nextUrl.searchParams.get("repId"); if (q && !isUuid(q)) return NextResponse.json({ error: "Not found." }, { status: 404 }); }
-  const list = await readPitchRecordings({ repId }, supabase);
+  // Remote Sales' rep metrics board (2026-12-18) asks for phone and video calls; anything else stays in-person.
+  const callModule = req.nextUrl.searchParams.get("module") === "remote_sales" ? ("remote_sales" as const) : undefined;
+  const list = await readPitchRecordings({ repId, ...(callModule ? { module: callModule } : {}) }, supabase);
   if (list === null) {
     // Never an empty list standing in for a failed read. "No recordings yet" and "we could not
     // load them" send a manager to two different places, and only one of them is the rep.

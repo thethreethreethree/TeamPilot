@@ -93,7 +93,12 @@ const LIST_LIMIT = 100;
  * expects three brown markers; counting all misses would promise markers that are not there.
  */
 export async function readPitchRecordings(
-  args: { repId: string; limit?: number },
+  args: {
+    repId: string;
+    limit?: number;
+    /** Which calls (2026-12-18): Remote Sales' rep metrics board lists phone and video calls. Default Sales Coach. */
+    module?: "sales_coach" | "remote_sales";
+  },
   db?: SupabaseClient
 ): Promise<{ rows: PitchRecordingRow[]; capped: boolean; total: number } | null> {
   const supabase = db ?? (await createServerClient());
@@ -114,7 +119,7 @@ export async function readPitchRecordings(
       "id, rep_id, session_id, recorded_at, duration_s, audio_url, outcome, base, bonus, violations, total, qualifying, not_qualifying_reason",
       { count: "exact" }
     )
-    .in("channel", [...contextsOf("sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
+    .in("channel", [...contextsOf(args.module ?? "sales_coach")]) // Sales Coach: in-person only (0301, founder 2026-11-22)
     .eq("rep_id", args.repId)
     .order("recorded_at", { ascending: false })
     .limit(limit);
