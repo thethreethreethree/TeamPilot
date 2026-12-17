@@ -57,6 +57,7 @@ export default function AssetsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [periods, setPeriods] = useState<Period[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
   const [name, setName] = useState("");
@@ -83,6 +84,7 @@ export default function AssetsPage() {
     setAssets(a.assets ?? []);
     setAccounts(accountsFrom(ac));
     setPeriods(pe.periods.filter((p: Period) => p.status === "open"));
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -233,7 +235,7 @@ export default function AssetsPage() {
               </tr>
             </thead>
             <tbody>
-              {assets.length === 0 && (
+              {loaded && assets.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-3 py-10 text-center text-neutral-500">
                     <Boxes className="mx-auto mb-2 text-neutral-400" size={20} />

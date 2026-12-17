@@ -48,6 +48,7 @@ export default function CostPerOutcomePage() {
   const [cov, setCov] = useState<Coverage | null>(null);
   const [problems, setProblems] = useState<Prob[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/finance/cost-per-outcome");
@@ -60,6 +61,7 @@ export default function CostPerOutcomePage() {
     setS(j.summary ?? null);
     setCov(j.coverage ?? null);
     setProblems(j.problems ?? []);
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -82,6 +84,12 @@ export default function CostPerOutcomePage() {
             Could not load cost per outcome: {loadError}.
           </div>
         )}
+        {/* Data shows only after a load succeeded: before it, or after a failed one, an empty list would claim there is
+            nothing (review 2026-12-17). */}
+        {!loaded ? (
+          !loadError && <p className="text-sm text-neutral-500" role="status">Loading cost per outcome…</p>
+        ) : (
+        <>
 
         {/* How much the headline is worth — stated BEFORE the headline, not after it in small print. */}
         {cov && (
@@ -106,7 +114,7 @@ export default function CostPerOutcomePage() {
                 ) : (
                   <>
                     Untagged spending ({formatMoney(cov.untagged_cost)}) is <strong>excluded</strong> — never
-                    spread across problems to make the maths come out.
+                    spread across problems to make the math come out.
                   </>
                 )}
               </>
@@ -187,6 +195,8 @@ export default function CostPerOutcomePage() {
             </tbody>
           </table>
         </section>
+        </>
+        )}
       </main>
     </>
   );

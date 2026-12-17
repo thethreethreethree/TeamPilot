@@ -13,6 +13,7 @@ type Period = { id: string; name: string; start_date: string; end_date: string; 
 export default function PeriodsPage() {
   const toast = useToast();
   const [periods, setPeriods] = useState<Period[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   // A failed load is "couldn't load", not "No periods yet — initialize finance" (2026-11-23).
   const [loadFailed, setLoadFailed] = useState(false);
@@ -22,6 +23,7 @@ export default function PeriodsPage() {
       const r = await getJson("/api/finance/periods");
       setPeriods(r.periods ?? []);
       setLoadFailed(false);
+      setLoaded(true);
     } catch {
       setLoadFailed(true);
       toast.error("Couldn't load periods", "Check your connection and refresh.");
@@ -101,6 +103,8 @@ export default function PeriodsPage() {
           <h2 className="text-sm font-semibold text-primary mb-3">Periods</h2>
           {loadFailed ? (
             <p role="alert" className="text-xs text-muted">Couldn&apos;t load periods. Refresh to try again.</p>
+          ) : !loaded ? (
+            <p className="text-xs text-muted" role="status">Loading periods…</p>
           ) : periods.length === 0 ? (
             <p className="text-xs text-muted">No periods yet — initialize finance to seed the current year.</p>
           ) : (

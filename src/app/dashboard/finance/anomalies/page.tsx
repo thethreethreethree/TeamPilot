@@ -45,6 +45,7 @@ export default function AnomaliesPage() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [rows, setRows] = useState<Anomaly[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/finance/anomalies");
@@ -55,6 +56,7 @@ export default function AnomaliesPage() {
     }
     setLoadError(null);
     setRows(j.anomalies ?? []);
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -90,6 +92,12 @@ export default function AnomaliesPage() {
           </p>
         </div>
 
+        {/* Data shows only after a load succeeded: before it, or after a failed one, an empty list or a $0.00 total would
+            claim there is nothing (review 2026-12-17). */}
+        {!loaded ? (
+          !loadError && <p className="text-sm text-neutral-500" role="status">Loading anomalies…</p>
+        ) : (
+        <>
         {!loadError && rows.length === 0 && (
           <div className="rounded-lg border border-neutral-200 p-6 text-center">
             <CheckCircle2 className="mx-auto mb-2 text-neutral-400" size={20} />
@@ -120,6 +128,8 @@ export default function AnomaliesPage() {
             </li>
           ))}
         </ul>
+        </>
+        )}
       </main>
     </>
   );

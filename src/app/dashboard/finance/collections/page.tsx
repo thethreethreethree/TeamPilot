@@ -60,6 +60,7 @@ export default function CollectionsPage() {
   const [pDays, setPDays] = useState("7");
   const [pLabel, setPLabel] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -74,6 +75,7 @@ export default function CollectionsPage() {
     setRows(j.worklist ?? []);
     setPolicies(j.policies ?? []);
     setPoliciesFailed(!!j.policiesFailed);
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -119,6 +121,12 @@ export default function CollectionsPage() {
           </div>
         )}
 
+        {/* Data shows only after a load succeeded: before it, or after a failed one, an empty list or a $0.00 total would
+            claim there is nothing (review 2026-12-17). */}
+        {!loaded ? (
+          !loadError && <p className="text-sm text-neutral-500" role="status">Loading collections…</p>
+        ) : (
+        <>
         {/* THE HONEST EMPTY STATE. An empty collections list with no ladder does not mean "nobody is late"
             — it means NOTHING IS BEING CHASED, and the page says which. A page that stayed silent here
             would look healthy while the company quietly stopped collecting its own money. */}
@@ -307,6 +315,8 @@ export default function CollectionsPage() {
           call; you do that, then record it here. A system that logged &quot;notice sent&quot; without sending one
           would be producing false evidence.
         </p>
+        </>
+        )}
       </main>
     </>
   );

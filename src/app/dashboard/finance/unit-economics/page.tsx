@@ -54,6 +54,7 @@ export default function UnitEconomicsPage() {
   const [months, setMonths] = useState<Month[]>([]);
   const [projects, setProjects] = useState<Proj[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/finance/unit-economics");
@@ -65,6 +66,7 @@ export default function UnitEconomicsPage() {
     setLoadError(null);
     setMonths(j.months ?? []);
     setProjects(j.projects ?? []);
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -86,6 +88,12 @@ export default function UnitEconomicsPage() {
             Could not load unit economics: {loadError}.
           </div>
         )}
+        {/* Data shows only after a load succeeded: before it, or after a failed one, an empty list would claim there is
+            nothing (review 2026-12-17). */}
+        {!loaded ? (
+          !loadError && <p className="text-sm text-neutral-500" role="status">Loading unit economics…</p>
+        ) : (
+        <>
 
         {/* THE HEADLINE. Either a target, or the reason there isn't one — never a blank. */}
         {latest && (
@@ -108,10 +116,10 @@ export default function UnitEconomicsPage() {
                   You keep{" "}
                   <strong>
                     {latest.contribution_ratio != null
-                      ? `${(Number(latest.contribution_ratio) * 100).toFixed(0)}p`
+                      ? formatMoney(Number(latest.contribution_ratio))
                       : "—"}
                   </strong>{" "}
-                  of every pound of revenue after the cost of delivering it, and carry{" "}
+                  of every {formatMoney(1)} of revenue after the cost of delivering it, and carry{" "}
                   {formatMoney(latest.fixed_cost)} of fixed cost a month. Revenue above this line is profit;
                   below it is loss.
                 </p>
@@ -203,6 +211,8 @@ export default function UnitEconomicsPage() {
             </tbody>
           </table>
         </section>
+        </>
+        )}
       </main>
     </>
   );
