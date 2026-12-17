@@ -7,6 +7,7 @@ import { LlmError } from "@/lib/llm/errors";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 import { BRIEFING_MAX_PROMPT_CHARS } from "@/lib/briefing/context";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 // LLM route: allow a longer LLM/stream budget than Vercel's short default (class-swept
 // 2026-07-09 — 50e4ba1 declared maxDuration on finalize/summarize only; this closes the class).
@@ -52,8 +53,13 @@ export async function POST(req: NextRequest) {
         { status: 200 }
       );
     }
-    const parsed = JSON.parse(r.text);
-    return NextResponse.json({ ...parsed, provider: r.provider, model: r.model });
+    const parsed = parseJsonReply(r.text);
+    // Only an object can be spread into the reply; an array or a bare value is not a briefing.
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      console.error("[ai/briefing] model reply was not an object");
+      return NextResponse.json({ error: "The briefing came back in the wrong shape. Please try again." }, { status: 502 });
+    }
+    return NextResponse.json({ ...(parsed as Record<string, unknown>), provider: r.provider, model: r.model });
   } catch (err) {
     if (err instanceof LlmError) {
       return NextResponse.json(

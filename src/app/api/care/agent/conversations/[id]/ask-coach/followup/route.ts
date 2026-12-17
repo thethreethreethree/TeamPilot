@@ -14,6 +14,7 @@ import {
 import { LlmError } from "@/lib/llm/errors";
 import type { CoachFollowUpResponse } from "@/lib/coach/v5/types";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 /**
  * POST /api/care/agent/conversations/[id]/ask-coach/followup
@@ -178,7 +179,7 @@ export async function POST(
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(r.text);
+      parsed = parseJsonReply(r.text);
     } catch {
       return NextResponse.json(
         {

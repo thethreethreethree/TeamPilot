@@ -12,6 +12,7 @@ import { loadCoachMemory, renderMemoryForPrompt } from "@/lib/coach/v5/memory";
 import { validateCoachAnalysis } from "@/lib/coach/v5/validateAnalysis";
 import { LlmError } from "@/lib/llm/errors";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 /**
  * POST /api/care/agent/conversations/[id]/ask-coach
@@ -155,7 +156,7 @@ export async function POST(
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(r.text);
+      parsed = parseJsonReply(r.text);
     } catch {
       return NextResponse.json(
         {

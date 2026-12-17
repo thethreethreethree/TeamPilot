@@ -7,6 +7,7 @@ import { buildSpawnSystemPrompt, buildSpawnUserMessage } from "@/lib/taskSpawn/p
 import { validateTaskDraft } from "@/lib/taskSpawn/validate";
 import { LlmError } from "@/lib/llm/errors";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 /**
  * POST /api/care/extension/spawn — Spawn task ("turn this into a C.A.R.E task"), for the browser extension.
@@ -102,7 +103,7 @@ export async function POST(req: NextRequest) {
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(r.text);
+      parsed = parseJsonReply(r.text);
     } catch {
       return NextResponse.json(
         { error: "The spawn engine returned a malformed response. Please try again.", code: "malformed_response" },

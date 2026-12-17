@@ -14,6 +14,7 @@ import type {
   CoachClassification,
 } from "@/lib/coach/v5/types";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 /**
  * POST /api/coach/v5/analyze
@@ -265,7 +266,7 @@ export async function POST(req: NextRequest) {
     // Parse the LLM's JSON response.
     let parsed: unknown;
     try {
-      parsed = JSON.parse(r.text);
+      parsed = parseJsonReply(r.text);
     } catch (parseErr) {
       if (process.env.NODE_ENV !== "production") {
         console.warn("[coach/v5/analyze] LLM returned non-JSON", {

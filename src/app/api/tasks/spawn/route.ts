@@ -12,6 +12,7 @@ import {
 } from "@/lib/taskSpawn/prompt";
 import { validateTaskDraft } from "@/lib/taskSpawn/validate";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 /**
  * POST /api/tasks/spawn
@@ -145,8 +146,10 @@ export async function POST(req: NextRequest) {
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(r.text);
+      parsed = parseJsonReply(r.text);
     } catch (parseErr) {
+      // Logged in production too (no model text — it can carry company content): a billed call that failed must be seen.
+      console.error(`[tasks/spawn] model reply was not JSON (length ${r.text.length})`);
       if (process.env.NODE_ENV !== "production") {
         console.warn("[tasks/spawn] LLM returned non-JSON", {
           sample: r.text.slice(0, 300),
@@ -164,6 +167,7 @@ export async function POST(req: NextRequest) {
 
     const validated = validateTaskDraft(parsed);
     if (!validated) {
+      console.error("[tasks/spawn] model reply failed the task shape");
       if (process.env.NODE_ENV !== "production") {
         console.warn("[tasks/spawn] response failed validation", parsed);
       }

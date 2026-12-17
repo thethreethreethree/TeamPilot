@@ -13,6 +13,7 @@ import {
 } from "@/lib/coach/v5/graderPrompt";
 import type { EncouragementGrade, GradeResponse } from "@/lib/coach/v5/types";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 /**
  * POST /api/coach/v5/grade-sent
@@ -150,7 +151,7 @@ export async function POST(req: NextRequest) {
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(r.text);
+      parsed = parseJsonReply(r.text);
     } catch {
       return NextResponse.json({
         response: { grade: "withheld" as EncouragementGrade },

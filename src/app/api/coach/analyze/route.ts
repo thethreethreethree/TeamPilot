@@ -7,6 +7,7 @@ import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { LlmError } from "@/lib/llm/errors";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 /**
  * POST /api/coach/analyze
@@ -105,7 +106,7 @@ export async function POST(req: NextRequest) {
     // failure rate is observable in dev.
     let parsed: { hits?: CoachLlmHit[] };
     try {
-      parsed = JSON.parse(r.text) as { hits?: CoachLlmHit[] };
+      parsed = parseJsonReply(r.text) as { hits?: CoachLlmHit[] };
     } catch (parseErr) {
       if (process.env.NODE_ENV !== "production") {
         console.warn(

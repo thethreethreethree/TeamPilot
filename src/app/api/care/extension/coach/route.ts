@@ -10,6 +10,7 @@ import { loadCoachMemory, renderMemoryForPrompt } from "@/lib/coach/v5/memory";
 import { validateCoachAnalysis } from "@/lib/coach/v5/validateAnalysis";
 import { LlmError } from "@/lib/llm/errors";
 import { llmPublicMessage } from "@/lib/llm/publicMessage";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 /**
  * POST /api/care/extension/coach — Ask Coach ("grade a draft vs the books"), for the browser extension.
@@ -95,7 +96,7 @@ export async function POST(req: NextRequest) {
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(r.text);
+      parsed = parseJsonReply(r.text);
     } catch {
       return NextResponse.json(
         { error: "Coach returned a malformed response. Please try again.", code: "malformed_response" },
