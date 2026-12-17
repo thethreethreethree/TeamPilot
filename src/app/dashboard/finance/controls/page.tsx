@@ -96,6 +96,8 @@ export default function FinanceControlsPage() {
   // rate at all — a foreign-currency invoice would convert at whatever the fallback is, silently, and every
   // base-currency figure derived from it would be wrong by the size of the FX move. The books would balance.
   const [fx, setFx] = useState<Fx[]>([]);
+  // Exchange rates couldn't be read: never shown as "no rate set" (audit 2026-12-16).
+  const [fxFailed, setFxFailed] = useState(false);
   const [fxFrom, setFxFrom] = useState("");
   const [fxTo, setFxTo] = useState("");
   const [fxRate, setFxRate] = useState("");
@@ -131,6 +133,7 @@ export default function FinanceControlsPage() {
     setMileage(rt.mileage ?? []);
     setPerDiem(rt.perDiem ?? []);
     setFx(rt.fx ?? []);
+    setFxFailed(Boolean(rt.fxFailed));
     // §A14 live-error vs live-empty: if delegations errored (table missing / 0168 unapplied) we HIDE the
     // section rather than show "nobody has delegated" — the latter falsely implies the feature is live+empty.
     setDgUnavailable(Boolean(dg.error));
@@ -684,7 +687,12 @@ export default function FinanceControlsPage() {
                 transaction was worth on the day it actually happened. */}
             <div className="sm:col-span-2">
               <div className="text-xs font-medium text-neutral-700">Exchange rates</div>
-              {fx.length === 0 && (
+              {fxFailed && (
+                <p role="alert" className="mt-1 text-xs text-amber-800">
+                  Couldn&apos;t load your exchange rates just now. Refresh to try again before adding one.
+                </p>
+              )}
+              {!fxFailed && fx.length === 0 && (
                 <p className="mt-1 text-xs text-amber-800">
                   No exchange rate is set. If you invoice or are billed in another currency,{" "}
                   <strong>we cannot convert it</strong> — and we will not guess a rate, because a guessed

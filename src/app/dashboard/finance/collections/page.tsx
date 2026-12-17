@@ -54,6 +54,8 @@ export default function CollectionsPage() {
   // list that looks perfectly healthy. That is the worst way for a feature to fail, so the page has to be
   // able to say "nothing is being chased because you haven't told us how to chase."
   const [policies, setPolicies] = useState<Policy[]>([]);
+  // The ladder couldn't be read: never shown as "no ladder" (audit 2026-12-16).
+  const [policiesFailed, setPoliciesFailed] = useState(false);
   const [pStage, setPStage] = useState("1");
   const [pDays, setPDays] = useState("7");
   const [pLabel, setPLabel] = useState("");
@@ -71,6 +73,7 @@ export default function CollectionsPage() {
     setLoadError(null);
     setRows(j.worklist ?? []);
     setPolicies(j.policies ?? []);
+    setPoliciesFailed(!!j.policiesFailed);
   }, []);
 
   useEffect(() => {
@@ -119,7 +122,13 @@ export default function CollectionsPage() {
         {/* THE HONEST EMPTY STATE. An empty collections list with no ladder does not mean "nobody is late"
             — it means NOTHING IS BEING CHASED, and the page says which. A page that stayed silent here
             would look healthy while the company quietly stopped collecting its own money. */}
-        {!loadError && policies.length === 0 && (
+        {!loadError && policiesFailed && (
+          <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+            Couldn&apos;t load your escalation ladder just now, so the stages below may be missing. Refresh to try again
+            before adding a step.
+          </div>
+        )}
+        {!loadError && !policiesFailed && policies.length === 0 && (
           <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
             <div className="font-semibold">Nothing is being chased.</div>
             <p className="mt-1">

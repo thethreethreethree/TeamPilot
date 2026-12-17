@@ -59,7 +59,10 @@ export async function GET() {
     return NextResponse.json({ error: "Could not load rates." }, { status: 500 });
   }
 
-  return NextResponse.json({ mileage: mileage.data ?? [], perDiem: perDiem.data ?? [], fx: fx.error ? [] : (fx.data ?? []) });
+  // The same rule for exchange rates (audit 2026-12-16): an unread list was sent as [] and the page said "No exchange
+  // rate is set", inviting a duplicate. Not a 500 (mileage and per diem still show); said as fxFailed and logged.
+  if (fx.error) console.error(`[finance/rates] exchange rates read failed: ${fx.error.message}`);
+  return NextResponse.json({ mileage: mileage.data ?? [], perDiem: perDiem.data ?? [], fx: fx.error ? [] : (fx.data ?? []), fxFailed: !!fx.error });
 }
 
 const MileageSchema = z

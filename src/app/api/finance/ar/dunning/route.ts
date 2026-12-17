@@ -54,7 +54,10 @@ export async function GET() {
   // An empty collections list is a claim that nobody owes us anything late. If the read actually failed,
   // that claim is false and dangerously reassuring — so it is surfaced as an error, never as [].
   if (wl.error) return NextResponse.json({ error: "Could not load the collections worklist." }, { status: 500 });
-  return NextResponse.json({ worklist: wl.data ?? [], policies: pol.error ? [] : (pol.data ?? []) });
+  // An unread ladder is not an empty one (audit 2026-12-16): sent as [] it made the page say "You haven't set an
+  // escalation ladder" to a company that had one, inviting a duplicate. It is said as policiesFailed.
+  if (pol.error) console.error(`[finance/ar/dunning] ladder read failed: ${pol.error.message}`);
+  return NextResponse.json({ worklist: wl.data ?? [], policies: pol.error ? [] : (pol.data ?? []), policiesFailed: !!pol.error });
 }
 
 const RecordSchema = z
