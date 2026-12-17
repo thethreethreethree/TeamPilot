@@ -9,6 +9,7 @@
  * the same read every time and a new call or a corrected transcript makes it stale. Pure, so it is tested.
  */
 import type { CallLines, Cite } from "./playbook";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 export type Point = { text: string; cites: Cite[] };
 export type DealBriefBody = { standing: string; happened: Point[]; risks: Point[]; next: Point[] };
@@ -54,7 +55,7 @@ export function points(raw: unknown, calls: CallLines[], max: number): Point[] {
 export function parseDealBrief(raw: string, calls: CallLines[]): DealBriefBody | null {
   let j: Record<string, unknown>;
   try {
-    j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
+    j = parseJsonReply(raw) as Record<string, unknown>;
   } catch {
     return null;
   }

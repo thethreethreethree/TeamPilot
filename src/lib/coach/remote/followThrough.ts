@@ -7,6 +7,7 @@ import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 /**
  * RSS Phase 6 — the follow-through read of a phone/video sales call (Gong F25.11 AI outcome, F26.4 callbacks;
@@ -62,7 +63,7 @@ export function parseFollowThrough(raw: string, lines: Line[], callDate: Date): 
   const empty: FollowThroughRead = { suggestedOutcome: null, why: null, outcomeSeq: null, callbacks: [] };
   let j: unknown;
   try {
-    j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    j = parseJsonReply(raw);
   } catch {
     return empty;
   }

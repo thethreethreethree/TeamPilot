@@ -5,6 +5,7 @@
  * model can point at lines; it can't invent one (§3.4).
  */
 import { TrackerError } from "./trackers";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 export const MAX_SMART_TRACKERS = 10;
 export const MAX_EXAMPLES = 10;
@@ -47,7 +48,7 @@ export function smartPrompt(trackers: SmartTracker[], lines: Line[]): string {
 export function parseSmartHits(raw: string, trackers: SmartTracker[], lines: Line[]): SmartHit[] | null {
   let j: unknown;
   try {
-    j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    j = parseJsonReply(raw);
   } catch {
     return null;
   }

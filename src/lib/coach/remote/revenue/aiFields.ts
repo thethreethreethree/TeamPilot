@@ -10,6 +10,7 @@
  */
 import { realDate } from "../macroMode";
 import { callsBlock, nextState, type CallLines, type Cite, type NoteAction, type NoteState } from "./playbook";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 export const FIELD_TYPES = ["text", "yes_no", "number", "date", "choice"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
@@ -176,7 +177,7 @@ export function fieldsPrompt(fields: AiField[], calls: CallLines[], numbered: (l
 export function parseFields(raw: string, fields: AiField[], calls: CallLines[]): Array<AiAnswer | null> | null {
   let items: unknown[];
   try {
-    const j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")) as { fields?: unknown };
+    const j = parseJsonReply(raw) as { fields?: unknown };
     if (!Array.isArray(j?.fields) || j.fields.length === 0) return null;
     items = j.fields;
   } catch {

@@ -11,6 +11,7 @@
 import { ActionZ, CALL_OUTCOME_KEYS, TriggerZ } from "./agentSchema";
 import { CATEGORY_REASONS, DEAL_CATEGORIES } from "../revenue/dealCategory";
 import type { Action, TriggerWithWhen } from "./agents";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 export const DESCRIPTION_MIN = 10;
 export const DESCRIPTION_MAX = 1000;
@@ -69,7 +70,7 @@ const ref = (v: unknown, p: string, xs: Array<{ id: string }>): string | null =>
 export function parseAgentDraft(text: string, refs: DraftRefs): { name: string; trigger: TriggerWithWhen; actions: Action[]; dropped: number; repsMissing: number } | null {
   let j: unknown;
   try {
-    j = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
+    j = parseJsonReply(text);
   } catch {
     return null;
   }

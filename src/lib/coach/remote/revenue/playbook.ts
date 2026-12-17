@@ -1,3 +1,4 @@
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 /**
  * Deal playbooks and the AI Deal Reviewer (revenue Phase 3b, 0373; Gong F20.6 methodology playbooks, F20.7 AI Deal
  * Reviewer). A company runs one playbook (MEDDICC, BANT, SPICED or its own); each element is a letter on every deal.
@@ -151,7 +152,7 @@ export function reviewPrompt(elements: Element[], calls: CallLines[], numbered: 
 export function parseReview(raw: string, elements: Element[], calls: CallLines[]): AiRead[] | null {
   let items: unknown[];
   try {
-    const j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")) as { elements?: unknown };
+    const j = parseJsonReply(raw) as { elements?: unknown };
     if (!Array.isArray(j?.elements) || j.elements.length === 0) return null;
     items = j.elements;
   } catch {

@@ -1,4 +1,5 @@
 import "server-only";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 /**
  * AI-written practice scenarios (founder 2026-08-27, pending item). When a rep practises a specific focus, instead of a
@@ -139,7 +140,7 @@ export function stripPersonalDetails(s: string): string {
 export function parseCallScenarioDraft(text: string): CallScenarioDraft | null {
   let j: unknown;
   try {
-    j = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    j = parseJsonReply(text);
   } catch {
     return null;
   }

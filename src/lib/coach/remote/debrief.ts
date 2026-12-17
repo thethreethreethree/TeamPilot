@@ -7,6 +7,7 @@
  * cites must appear in the transcript, so a made-up line never reaches the rep. Pure.
  */
 import { withoutDashes } from "@/lib/coach/remote/macroMode";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 export const DEBRIEF_WRITTEN = "coach.meeting_debrief_written";
 export const DEBRIEF_FEEDBACK = "coach.meeting_debrief_feedback";
@@ -44,7 +45,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").tri
 export function parseDebriefFeedback(raw: string, transcript: string): DebriefFeedback | null {
   let j: unknown;
   try {
-    j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    j = parseJsonReply(raw);
   } catch {
     return null;
   }

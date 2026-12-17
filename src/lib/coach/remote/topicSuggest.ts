@@ -1,3 +1,4 @@
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 /**
  * Topic-group suggestions for Market (2026-11-23, 0319; founder picker: "AI suggests, manager OKs").
  *
@@ -38,7 +39,7 @@ export function suggestionPrompt(c: Candidate[]): string {
 export function parseSuggestions(raw: string, given: Candidate[]): Suggestion[] | null {
   let j: unknown;
   try {
-    j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    j = parseJsonReply(raw);
   } catch {
     return null;
   }

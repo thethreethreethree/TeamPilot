@@ -9,6 +9,7 @@
  * if it came from the manager's material. Pure, so it is tested.
  */
 import { BODY_MAX, TITLE_MAX, SUMMARY_MAX, parseQuiz, type Quiz } from "./courses";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 export const SOURCE_MIN = 200;
 export const SOURCE_MAX = 20_000;
@@ -67,7 +68,7 @@ function cites(v: unknown, n: number): number[] | null {
 export function parseCourseDraft(text: string, paraCount: number): CourseDraft | null {
   let j: unknown;
   try {
-    j = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
+    j = parseJsonReply(text);
   } catch {
     return null;
   }

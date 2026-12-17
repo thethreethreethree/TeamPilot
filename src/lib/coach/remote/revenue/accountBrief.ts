@@ -19,6 +19,7 @@
  */
 import { basisKey, parseDealBrief, points, type DealBriefBody, type Point } from "./dealBrief";
 import type { CallLines } from "./playbook";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 export { basisSessions } from "./dealBrief";
 
@@ -66,7 +67,7 @@ export function parseAccountBrief(raw: string, calls: CallLines[]): AccountBrief
   if (!base) return null;
   let j: Record<string, unknown> = {};
   try {
-    j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")) as Record<string, unknown>;
+    j = parseJsonReply(raw) as Record<string, unknown>;
   } catch {
     return base;
   }

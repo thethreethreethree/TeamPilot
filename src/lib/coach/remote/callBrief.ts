@@ -7,6 +7,7 @@ import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { loadLines, numberedTranscript, type Line } from "@/lib/coach/remote/followThrough";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 /**
  * Remote Sales Macro Mode (docs/rss/MACRO-MODE-SPEC.md, 0303) — the call brief behind the Highlights and Next
@@ -52,7 +53,7 @@ export function parseCallBrief(raw: string, lines: Line[], callDate: Date): Call
   const empty: CallBrief = { keyPoints: [], nextSteps: [], nextMeeting: { agenda: [], bringUp: [], checklist: [] } };
   let j: unknown;
   try {
-    j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    j = parseJsonReply(raw);
   } catch {
     return empty;
   }

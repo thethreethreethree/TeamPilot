@@ -11,6 +11,7 @@
  * Pure, so it is tested.
  */
 import type { Line } from "./followThrough";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 
 export const MAX_SECTIONS = 8;
 export const QUESTION_MAX = 200;
@@ -69,7 +70,7 @@ export function parseAnswers(raw: string, sections: Section[], lines: Line[]): A
   const seqs = new Set(lines.map((l) => l.seq));
   let items: unknown[] = [];
   try {
-    const j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")) as { answers?: unknown };
+    const j = parseJsonReply(raw) as { answers?: unknown };
     if (!Array.isArray(j?.answers) || j.answers.length === 0) return null;
     items = j.answers;
   } catch {

@@ -2,6 +2,7 @@ import { contractEvent } from "./revenue/dealContract";
 import { dealTypeEvent } from "./revenue/dealType";
 import { categoryValue } from "./revenue/dealCategory";
 import { newLinks } from "@/lib/text/links";
+import { parseJsonReply } from "@/lib/llm/parseJsonReply";
 /**
  * Remote Sales Macro Mode (docs/rss/MACRO-MODE-SPEC.md, 0303) — the pure parts of the follow-up draft and the daily
  * brain dump, kept apart from the routes so their guards are tested without a model or a database.
@@ -49,7 +50,7 @@ export type FollowUpDraft = { subject: string | null; body: string };
 export function parseFollowUp(raw: string, channel: "email" | "text", source?: string): FollowUpDraft | null {
   let j: unknown;
   try {
-    j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    j = parseJsonReply(raw);
   } catch {
     return null;
   }
@@ -91,7 +92,7 @@ const words = (s: string) =>
 export function parseDayPlan(raw: string, dump: string): DayPlan | null {
   let j: unknown;
   try {
-    j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    j = parseJsonReply(raw);
   } catch {
     return null;
   }
