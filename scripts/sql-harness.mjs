@@ -3553,6 +3553,43 @@ async function run() {
     })
   );
 
+  // The standing half of 0544: a NEW insert policy on a table with an author-type column must bind it to the caller, or
+  // be listed here with its reason. Without this, the next table repeats the gap and every check stays green.
+  results.push(
+    await claim(c, "every insert policy on a table with an author column binds it to the caller, or is listed with its reason", async () => {
+      const LISTED = {
+        "fin_accounts.created_by": "finance configurers only, inside their company; open item (review 2026-12-17)",
+        "fin_customers.created_by": "finance enterers only, inside their company; open item (review 2026-12-17)",
+        "fin_exchange_rates.created_by": "finance configurers only, inside their company; open item (review 2026-12-17)",
+        "fin_periods.created_by": "period managers only, inside their company; open item (review 2026-12-17)",
+        "fin_recurring_bills.created_by": "finance enterers only, inside their company; open item (review 2026-12-17)",
+        "fin_settings.created_by": "finance configurers only, inside their company; open item (review 2026-12-17)",
+        "fin_vendors.created_by": "finance enterers only, inside their company; open item (review 2026-12-17)",
+        "fin_roles.user_id": "names the person given the role, not its author",
+        "task_participants.user_id": "names the person added to the task, not its author",
+        "smoke_test_versions.created_by": "written only by internal maintenance scripts, never the product",
+      };
+      const COLS = ["author_id", "actor_id", "created_by", "user_id", "sender_id", "posted_by", "captured_by", "entered_by", "uploader_id"];
+      const rows = (await c.query(
+        `select p.tablename, col.column_name
+           from pg_policies p
+           join information_schema.columns col on col.table_schema = 'public' and col.table_name = p.tablename and col.column_name = any($1)
+          where p.schemaname = 'public' and p.permissive = 'PERMISSIVE' and p.cmd in ('INSERT', 'ALL')
+            and coalesce(p.with_check, p.qual, '') !~ 'auth\\.uid\\(\\)'
+            and not exists (
+              select 1 from pg_policies r
+               where r.schemaname = 'public' and r.tablename = p.tablename and r.permissive = 'RESTRICTIVE'
+                 and r.cmd in ('INSERT', 'ALL') and coalesce(r.with_check, r.qual, '') ~ ('\\m' || col.column_name || '\\M.*auth\\.uid\\(\\)'))
+          group by 1, 2 order by 1, 2`,
+        [COLS],
+      )).rows.map((r) => `${r.tablename}.${r.column_name}`);
+      const unlisted = rows.filter((k) => !LISTED[k]);
+      must(unlisted.length === 0, `an insert policy leaves the author unchecked: ${unlisted.join(", ")}`);
+      const stale = Object.keys(LISTED).filter((k) => !rows.includes(k));
+      must(stale.length === 0, `listed but now bound or gone (remove from the list): ${stale.join(", ")}`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
