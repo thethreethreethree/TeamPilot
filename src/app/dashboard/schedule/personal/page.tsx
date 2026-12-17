@@ -31,6 +31,7 @@ function PersonalInner() {
   const params = useSearchParams();
   const [employeeId, setEmployeeId] = useState(params.get("employeeId") ?? "");
   const [roster, setRoster] = useState<Employee[]>([]);
+  const [rosterFailed, setRosterFailed] = useState(false);
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +41,8 @@ function PersonalInner() {
       try {
         const r = await fetch("/api/schedule/employees");
         if (r.ok) setRoster(((await r.json()).employees ?? []).filter((e: Employee) => e.status === "active"));
-      } catch { /* picker stays empty; a passed employeeId still loads */ }
+        else setRosterFailed(true);
+      } catch { setRosterFailed(true); /* a passed employeeId still loads */ }
     })();
   }, []);
 
@@ -88,6 +90,9 @@ function PersonalInner() {
             </button>
           )}
         </div>
+        {rosterFailed && (
+          <p role="alert" className="text-sm text-red-300 -mt-3 mb-4">Couldn&apos;t load your staff list, so the picker is empty. Reload the page to try again.</p>
+        )}
       </div>
 
       {error && <p role="alert" className="text-sm text-red-300 print:hidden">{error}</p>}
