@@ -3588,6 +3588,42 @@ async function run() {
     })
   );
 
+  // ── CLAIM — 0546: only an admin triages feedback or edits the checklist; a report's words and author never change ──
+  results.push(
+    await claim(c, "0546: a teammate can't edit a colleague's feedback or the checklist; an admin triages but can't rewrite a report", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000546${n}`;
+      const [C, ADM, MEM, PEER, FB, ST] = ["c1", "a1", "a2", "a3", "f1", "b1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0546 Co')`);
+      await c.query(`insert into auth.users (id) values ('${ADM}'),('${MEM}'),('${PEER}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${ADM}','${C}','admin','active'),('${MEM}','${C}','Member','active'),('${PEER}','${C}','Member','active')`);
+      await c.query(`insert into feedback (id, company_id, author_id, kind, title, body) values ('${FB}','${C}','${PEER}','bug','Peer report','What the peer wrote')`);
+      await c.query(`insert into smoke_test_versions (id, company_id, label) values ('${ST}','${C}','Checklist')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { const r = await c.query(sql); await c.query("release savepoint k"); return r.rowCount === 0; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const as = (who) => c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [who, JSON.stringify({ sub: who, role: "authenticated", aal: "aal2" })]);
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      await as(MEM);
+      must(await refused(`update feedback set body = 'rewritten' where id = '${FB}'`), "a teammate rewrote a colleague's feedback");
+      must(await refused(`update feedback set author_id = '${MEM}' where id = '${FB}'`), "a teammate took over a colleague's feedback");
+      must(await refused(`update feedback set status = 'resolved' where id = '${FB}'`), "a teammate triaged feedback");
+      must(await refused(`update smoke_test_versions set label = 'Mine now' where id = '${ST}'`), "a teammate rewrote the checklist");
+      await as(ADM);
+      // Each refusal above is paired with an accepted admin edit, so the refusal is the admin rule, not a broken table.
+      const triaged = await c.query(`update feedback set status = 'triaged', triaged_by = '${ADM}', triaged_at = now() where id = '${FB}' returning id`);
+      must(triaged.rowCount === 1, "an admin couldn't triage feedback");
+      const relabeled = await c.query(`update smoke_test_versions set label = 'Checklist v2' where id = '${ST}' returning id`);
+      must(relabeled.rowCount === 1, "an admin couldn't edit the checklist");
+      must(await refused(`update feedback set body = 'admin rewrite' where id = '${FB}'`), "an admin rewrote what a reporter wrote");
+      must(await refused(`update feedback set author_id = '${ADM}' where id = '${FB}'`), "an admin re-attributed a report");
+      await c.query(`reset role`);
+    })
+  );
+
   // The standing half of 0544: a NEW insert policy on a table with an author-type column must bind it to the caller, or
   // be listed here with its reason. Without this, the next table repeats the gap and every check stays green.
   results.push(
