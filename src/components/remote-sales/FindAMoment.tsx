@@ -173,7 +173,7 @@ export function FindAMoment() {
       {result.kind === "failed" && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{result.message}</p>}
       {result.kind === "done" && result.topic === null && (
         <p className="text-xs text-secondary">
-          Elo finds moments by the skills on the scorecard — try closing, objections, opening, discovery, the speed test,
+          Elo finds moments by the skills on the scorecard — try closing, objections, opening, discovery, follow ups, decision makers, the speed test,
           pace or tone. To find exact words said on a call, use{" "}
           <Link href="/dashboard/remote-sales/search" className="text-brand hover:underline">Search calls</Link>.
         </p>
