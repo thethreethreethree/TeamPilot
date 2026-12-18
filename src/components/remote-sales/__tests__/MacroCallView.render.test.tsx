@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, within, cleanup, fireEvent, waitFor } from "@testing-library/react";
 
 /**
  * Macro Mode's call view (MACRO-MODE-SPEC: "3 tabs … nothing else"). The ways it could fail a rep while rendering:
@@ -76,6 +76,8 @@ describe("MacroCallView", () => {
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
     await screen.findByText("Needs it live before March");
     fireEvent.click(screen.getByRole("tab", { name: "Coaching" }));
+    // Action Mode edits 2026-12-19: the score is kept, collapsed by default.
+    fireEvent.click(await screen.findByRole("button", { name: "Score and this call's skills" }));
     expect(await screen.findByText("/ 100")).toBeTruthy();
     expect(screen.getByLabelText("Score 82 out of 100")).toBeTruthy();
     expect(await screen.findByText("Great opener")).toBeTruthy();
@@ -97,6 +99,7 @@ describe("MacroCallView", () => {
     render(<MacroCallView sessionId="s1" onFullView={() => {}} />);
     await screen.findByText("Needs it live before March");
     fireEvent.click(screen.getByRole("tab", { name: "Coaching" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Score and this call's skills" }));
     const skills = await screen.findByRole("region", { name: "This call's skills" });
     expect(screen.getByRole("meter", { name: "Talk / listen out of 100" }).getAttribute("aria-valuenow")).toBe("100");
     expect(screen.getByRole("meter", { name: "Rate of speech out of 100" }).getAttribute("aria-valuenow")).toBe("50");
@@ -105,6 +108,37 @@ describe("MacroCallView", () => {
     const well = await screen.findByText("Clear answers");
     // Above "What you did well".
     expect(skills.compareDocumentPosition(well) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("Coaching: the rubric sections replace the score, Delivery open; the score and skills wait collapsed (Action Mode edits 2026-12-19)", async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes("/pipeline-link")) return json({ remote: true, live: false, isOwner: true, label: null, prospect: null, options: [] });
+      if (url.includes("/brief")) return json(brief);
+      if (url.includes("pitch-score"))
+        return json({ pitch: { id: "p1", base: 31, bonus: 0, total: 31, deliveryScaled: false,
+          sectionPoints: [{ id: "introduction", label: "Introduction", points: 0, maxPoints: 12 }, { id: "delivery", label: "Delivery", points: 31, maxPoints: 35 }],
+          elements: [
+            { elementId: "intro.reasonForCall", label: "Reason for the call", section: "introduction", grade: "missed", points: 0, maxPoints: 3, timestampS: null, evidence: "No reason stated." },
+            { elementId: "deliv.objectionHandling", label: "Objection handling", section: "delivery", grade: "partial", points: 4, maxPoints: 8, timestampS: 440, evidence: "Acknowledged the price." },
+          ] } });
+      if (url.includes("/review?")) return json({ review: null });
+      return json({}, false);
+    });
+    const onSeek = vi.fn();
+    render(<MacroCallView sessionId="s1" onFullView={() => {}} onSeek={onSeek} />);
+    await screen.findByText("Needs it live before March");
+    fireEvent.click(screen.getByRole("tab", { name: "Coaching" }));
+    const sections = await screen.findByRole("region", { name: "Base by section" });
+    expect(within(sections).getByRole("button", { name: /Delivery/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(within(sections).getByRole("button", { name: /Introduction/ }).getAttribute("aria-expanded")).toBe("false");
+    expect(within(sections).getByText("Objection handling")).toBeTruthy();
+    expect(within(sections).queryByText("Reason for the call")).toBeNull();
+    fireEvent.click(within(sections).getByRole("button", { name: "Play from 7:20" }));
+    expect(onSeek).toHaveBeenCalledWith(440);
+    // The score and skill bars are kept, closed.
+    expect(screen.getByRole("button", { name: "Score and this call's skills" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByLabelText("Score 31 out of 100")).toBeNull();
+    expect(screen.queryByRole("region", { name: "This call's skills" })).toBeNull();
   });
 
   it("Next Meeting: the checklist saves only what the rep kept, as they edited it", async () => {

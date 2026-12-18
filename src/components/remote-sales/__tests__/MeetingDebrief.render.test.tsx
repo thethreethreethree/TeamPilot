@@ -22,6 +22,7 @@ describe("MeetingDebrief", () => {
       return json({ debrief: null, feedback: null, isOwner: true });
     }));
     render(<MeetingDebrief sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Expand Meeting Debrief" }));
     const box = await screen.findByLabelText("Your debrief");
     fireEvent.change(box, { target: { value: "They liked the price lock a lot." } });
     // Shift + Enter is a new line, not a send.
@@ -40,6 +41,7 @@ describe("MeetingDebrief", () => {
       init?.method === "POST" ? json({ debrief: "Went well, they want a quote.", feedback: null, error: "Your debrief is saved, but the feedback didn't come through. Try again." }, 502) : json({ debrief: null, feedback: null, isOwner: true }),
     ));
     render(<MeetingDebrief sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Expand Meeting Debrief" }));
     const box = await screen.findByLabelText("Your debrief");
     fireEvent.change(box, { target: { value: "Went well, they want a quote." } });
     fireEvent.click(screen.getByRole("button", { name: "Get feedback" }));
@@ -50,6 +52,7 @@ describe("MeetingDebrief", () => {
   it("a manager reads the rep's debrief and cannot write one", async () => {
     vi.stubGlobal("fetch", vi.fn(() => json({ debrief: "Rough call.", feedback: FEEDBACK, isOwner: false })));
     render(<MeetingDebrief sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Expand Meeting Debrief" }));
     expect(await screen.findByText("The rep's debrief")).toBeTruthy();
     expect(screen.queryByLabelText("Your debrief")).toBeNull();
     expect(screen.queryByRole("button", { name: /Write a new debrief/ })).toBeNull();
@@ -63,6 +66,21 @@ describe("MeetingDebrief", () => {
     cleanup();
     vi.stubGlobal("fetch", vi.fn(() => json({ error: "boom" }, 500)));
     render(<MeetingDebrief sessionId="s1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Expand Meeting Debrief" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn.t load the debrief/);
+  });
+
+  it("starts minimized with its title and an expand button at the top right; minimizes again", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => json({ debrief: "It went well.", feedback: FEEDBACK, isOwner: true })));
+    render(<MeetingDebrief sessionId="s1" />);
+    expect(screen.getByText("Meeting Debrief")).toBeTruthy();
+    const btn = screen.getByRole("button", { name: "Expand Meeting Debrief" });
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText("The price lock landed.")).toBeNull();
+    fireEvent.click(btn);
+    expect(await screen.findByText("The price lock landed.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Minimize Meeting Debrief" }));
+    expect(screen.queryByText("The price lock landed.")).toBeNull();
   });
 });

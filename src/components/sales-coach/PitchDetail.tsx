@@ -107,23 +107,6 @@ export function PitchDetail({
   /** Provided only when the dispute route is reachable for this viewer. */
   onDispute?: (item: { itemId?: string; timestampS?: number }) => void;
 }) {
-  const [openSection, setOpenSection] = useState<SectionId | null>(null);
-
-  const bySection = useMemo(() => {
-    const map = new Map<SectionId, PitchElementRow[]>();
-    for (const e of pitch.elements) {
-      if (!e.section) continue;
-      const list = map.get(e.section) ?? [];
-      list.push(e);
-      map.set(e.section, list);
-    }
-    return map;
-  }, [pitch.elements]);
-
-  // An element whose id the current rubric no longer knows. Kept and shown, because its points
-  // are inside `base` and hiding the row leaves points on screen that nothing accounts for.
-  const retired = pitch.elements.filter((e) => !e.section);
-
   const bonuses = pitch.events.filter((e) => e.type === "bonus");
   const violations = pitch.events.filter((e) => e.type === "violation");
   const rejected = pitch.events.filter((e) => e.type === "rejected_bonus");
@@ -238,92 +221,7 @@ export function PitchDetail({
         </section>
       )}
 
-      {/* ── Base by section ───────────────────────────────────────────────────────────── */}
-      <section>
-        <h3 className="text-[10px] uppercase tracking-widest text-muted mb-2">Base by section</h3>
-
-        {pitch.sectionPoints.length === 0 ? (
-          // Scored before 0254, so no stored section verdict. Saying so beats summing the element
-          // rows, which would disagree with the score above on any objection-free pitch.
-          <p className="rounded-xl border border-default bg-surface p-4 text-[11px] text-muted">
-            This pitch was scored before section totals were recorded. The element grades below are
-            complete; only the per-section breakdown is unavailable. Re-score it to fill this in.
-          </p>
-        ) : (
-          <div className="rounded-xl border border-default bg-surface divide-y divide-default overflow-hidden">
-            {pitch.sectionPoints.map((section) => {
-              const elements = bySection.get(section.id) ?? [];
-              const isOpen = openSection === section.id;
-              return (
-                <div key={section.id}>
-                  <button
-                    type="button"
-                    onClick={() => setOpenSection(isOpen ? null : section.id)}
-                    aria-expanded={isOpen}
-                    disabled={elements.length === 0}
-                    className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left disabled:opacity-60"
-                  >
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      {elements.length > 0 &&
-                        (isOpen ? (
-                          <ChevronDown className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden />
-                        ) : (
-                          <ChevronRight className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden />
-                        ))}
-                      <span className="text-sm font-medium text-primary truncate">{section.label}</span>
-                    </span>
-                    <span className="shrink-0 text-sm tabular-nums">
-                      <span className="font-semibold text-primary">{section.points}</span>
-                      <span className="text-muted"> / {section.maxPoints}</span>
-                    </span>
-                  </button>
-
-                  {isOpen && elements.length > 0 && (
-                    <ul className="border-t border-default bg-base/40">
-                      {elements.map((el) => (
-                        <li key={el.elementId} className="flex items-start gap-3 px-4 py-3 border-b border-default last:border-0">
-                          <span
-                            className={`shrink-0 mt-0.5 rounded px-1.5 py-0.5 text-[9px] font-bold border ${GRADE_STYLE[el.grade].cls}`}
-                          >
-                            {GRADE_STYLE[el.grade].label}
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-[13px] font-medium text-primary">{el.label}</span>
-                            {el.evidence && (
-                              <span className="block text-[11px] text-secondary leading-snug">{el.evidence}</span>
-                            )}
-                          </span>
-                          <PlayChip timestampS={el.timestampS} onSeek={onSeek} />
-                          <span className="shrink-0 w-10 text-right text-[13px] font-semibold tabular-nums text-primary">
-                            {el.points}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {pitch.deliveryScaled && (
-          // Without this line, a rep adds the Delivery element rows, gets a smaller number than
-          // the section shows, and concludes the score is wrong. It is not — it is scaled, and
-          // the reason is in their favour.
-          <p className="mt-2 text-[11px] text-muted leading-snug">
-            No objection came up, so Objection handling was not scored and the other Delivery
-            skills were scaled up. A smooth pitch is not penalised.
-          </p>
-        )}
-
-        {retired.length > 0 && (
-          <p className="mt-2 text-[11px] text-muted">
-            {retired.length} element{retired.length === 1 ? "" : "s"} from an older rubric version
-            still count toward this pitch&apos;s base.
-          </p>
-        )}
-      </section>
+      <BaseBySection pitch={pitch} {...(onSeek ? { onSeek } : {})} />
 
       {/* ── Bonuses ───────────────────────────────────────────────────────────────────── */}
       {bonuses.length > 0 && (
@@ -496,5 +394,125 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: "up
       <p className={`text-base font-semibold tabular-nums ${toneCls}`}>{value}</p>
       <p className="text-[10px] text-muted">{label}</p>
     </div>
+  );
+}
+
+/**
+ * The base score by rubric section, each section opening to its items: grade, the evidence, when it happened, points.
+ * Shared by the score panel (PitchDetail) and the Action Mode Coaching tab (Action Mode edits 2026-12-19: "take [the
+ * score bars] out and replace with" this, "have delivery opened up"). `defaultOpen` is the section open on arrival.
+ */
+export function BaseBySection({
+  pitch,
+  onSeek,
+  defaultOpen = null,
+}: {
+  pitch: Pick<StoredPitch, "elements" | "sectionPoints" | "deliveryScaled">;
+  onSeek?: (seconds: number) => void;
+  defaultOpen?: SectionId | null;
+}) {
+  const [openSection, setOpenSection] = useState<SectionId | null>(defaultOpen);
+
+  const bySection = useMemo(() => {
+    const map = new Map<SectionId, PitchElementRow[]>();
+    for (const e of pitch.elements) {
+      if (!e.section) continue;
+      const list = map.get(e.section) ?? [];
+      list.push(e);
+      map.set(e.section, list);
+    }
+    return map;
+  }, [pitch.elements]);
+
+  // An element whose id the current rubric no longer knows. Kept and shown, because its points
+  // are inside `base` and hiding the row leaves points on screen that nothing accounts for.
+  const retired = pitch.elements.filter((e) => !e.section);
+
+  return (
+    <section aria-label="Base by section">
+      <h3 className="text-[10px] uppercase tracking-widest text-muted mb-2">Base by section</h3>
+
+      {pitch.sectionPoints.length === 0 ? (
+        // Scored before 0254, so no stored section verdict. Saying so beats summing the element
+        // rows, which would disagree with the score above on any objection-free pitch.
+        <p className="rounded-xl border border-default bg-surface p-4 text-[11px] text-muted">
+          This pitch was scored before section totals were recorded. The element grades below are
+          complete; only the per-section breakdown is unavailable. Re-score it to fill this in.
+        </p>
+      ) : (
+        <div className="rounded-xl border border-default bg-surface divide-y divide-default overflow-hidden">
+          {pitch.sectionPoints.map((section) => {
+            const elements = bySection.get(section.id) ?? [];
+            const isOpen = openSection === section.id;
+            return (
+              <div key={section.id}>
+                <button
+                  type="button"
+                  onClick={() => setOpenSection(isOpen ? null : section.id)}
+                  aria-expanded={isOpen}
+                  disabled={elements.length === 0}
+                  className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left disabled:opacity-60"
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    {elements.length > 0 &&
+                      (isOpen ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden />
+                      ))}
+                    <span className="text-sm font-medium text-primary truncate">{section.label}</span>
+                  </span>
+                  <span className="shrink-0 text-sm tabular-nums">
+                    <span className="font-semibold text-primary">{section.points}</span>
+                    <span className="text-muted"> / {section.maxPoints}</span>
+                  </span>
+                </button>
+
+                {isOpen && elements.length > 0 && (
+                  <ul className="border-t border-default bg-base/40">
+                    {elements.map((el) => (
+                      <li key={el.elementId} className="flex items-start gap-3 px-4 py-3 border-b border-default last:border-0">
+                        <span
+                          className={`shrink-0 mt-0.5 rounded px-1.5 py-0.5 text-[9px] font-bold border ${GRADE_STYLE[el.grade].cls}`}
+                        >
+                          {GRADE_STYLE[el.grade].label}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13px] font-medium text-primary">{el.label}</span>
+                          {el.evidence && (
+                            <span className="block text-[11px] text-secondary leading-snug">{el.evidence}</span>
+                          )}
+                        </span>
+                        <PlayChip timestampS={el.timestampS} onSeek={onSeek} />
+                        <span className="shrink-0 w-10 text-right text-[13px] font-semibold tabular-nums text-primary">
+                          {el.points}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {pitch.deliveryScaled && (
+        // Without this line, a rep adds the Delivery element rows, gets a smaller number than
+        // the section shows, and concludes the score is wrong. It is not — it is scaled, and
+        // the reason is in their favour.
+        <p className="mt-2 text-[11px] text-muted leading-snug">
+          No objection came up, so Objection handling was not scored and the other Delivery
+          skills were scaled up. A smooth pitch is not penalised.
+        </p>
+      )}
+
+      {retired.length > 0 && (
+        <p className="mt-2 text-[11px] text-muted">
+          {retired.length} element{retired.length === 1 ? "" : "s"} from an older rubric version
+          still count toward this pitch&apos;s base.
+        </p>
+      )}
+    </section>
   );
 }

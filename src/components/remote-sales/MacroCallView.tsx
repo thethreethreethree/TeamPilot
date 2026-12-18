@@ -9,6 +9,9 @@ import { callSkillScores } from "@/lib/coach/remote/yesterdayMetrics";
 import { RemoteCallComments } from "@/components/remote-sales/RemoteCallComments";
 import { downloadIcs } from "@/lib/coach/remote/ics";
 import { errorText } from "@/lib/http/errorText";
+import { Collapsible } from "@/components/ui/Collapsible";
+import { BaseBySection } from "@/components/sales-coach/PitchDetail";
+import type { StoredPitch } from "@/lib/coach/pitchScore/readPitchScore";
 
 /**
  * Remote Sales Macro Mode — one call, three tabs (docs/rss/MACRO-MODE-SPEC.md: "KEEP IT SIMPLE … 3 tabs").
@@ -110,7 +113,7 @@ export function MacroCallView({ sessionId, onFullView, onSeek }: { sessionId: st
           <Highlights sessionId={sessionId} b={b} briefing={briefing} onPrepare={() => void prepare()} onChanged={() => void load()} />
         ) : tab === "coaching" ? (
           <>
-            <Coaching sessionId={sessionId} isOwner={b.isOwner === true} />
+            <Coaching sessionId={sessionId} isOwner={b.isOwner === true} onSeek={onSeek} />
             {/* The coaching loop lives here too: a rep reads what their manager sent; a manager answers a feedback
                 request from the inbox without leaving Macro Mode (the inbox links to this page). */}
             <RemoteCallComments sessionId={sessionId} onSeek={onSeek} />
@@ -329,10 +332,11 @@ type Review = { strengths: Array<{ point: string; example: string }>; growthArea
 
 /** isOwner (pre-Zoom review 2026-12-01): a manager reading a rep's call sees neutral wording and no "Prepare my coaching"
  *  — a paid AI run the rep starts for their own call. */
-function Coaching({ sessionId, isOwner }: { sessionId: string; isOwner: boolean }) {
+function Coaching({ sessionId, isOwner, onSeek }: { sessionId: string; isOwner: boolean; onSeek?: (s: number) => void }) {
   // "failed" is its own state (2026-11-23). A failed review read used to show "Prepare my coaching" — a paid AI review
   // for a call that may already have one — and a failed score read said the score "appears once the call is scored".
-  type Pitch = { base: number; bonus: number; total: number; elements?: Array<{ elementId: string; grade: string; points: number | null; maxPoints: number | null }> };
+  // The score route's stored pitch (the same read the score panel uses); sectionPoints and the element rows feed Base by section.
+  type Pitch = Pick<StoredPitch, "base" | "bonus" | "total" | "elements" | "sectionPoints" | "deliveryScaled">;
   const [score, setScore] = useState<Pitch | null | undefined | "failed">(undefined);
   const [review, setReview] = useState<Review | null | undefined | "failed">(undefined);
   const [busy, setBusy] = useState(false);
@@ -373,28 +377,35 @@ function Coaching({ sessionId, isOwner }: { sessionId: string; isOwner: boolean 
   const base = score && score !== "failed" ? Math.max(0, Math.min(100, Math.round(score.base))) : 0;
   return (
     <div className="space-y-4">
-      <div>
-        <H>Score</H>
-        {score === undefined ? (
-          <p className="text-xs text-muted">Loading…</p>
-        ) : score === "failed" ? (
-          <p className="text-xs text-muted">Couldn&apos;t load the score. Refresh to try again.</p>
-        ) : score === null ? (
-          <p className="text-xs text-secondary">{isOwner ? "Your score appears once the call is scored." : "The score appears once the call is scored."}</p>
-        ) : (
-          <div>
-            <p className="text-3xl font-semibold tabular-nums text-primary">
-              {base}
-              <span className="text-base font-normal text-muted"> / 100</span>
-              {score.bonus > 0 && <span className="ml-2 text-sm font-medium text-brand">+{Math.round(score.bonus * 10) / 10} bonus</span>}
-            </p>
-            <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-base" role="img" aria-label={`Score ${base} out of 100`}>
-              <div className={`h-full rounded-full ${base >= 75 ? "bg-emerald-500" : "bg-brand"}`} style={{ width: `${base}%` }} />
+      {/* Action Mode edits (2026-12-19): the score and the skill bars are replaced by the rubric sections, Delivery open
+          ("take red out and replace with", "have delivery opened up"). Kept, collapsed by default, never deleted. */}
+      {score === undefined ? (
+        <p className="text-xs text-muted">Loading…</p>
+      ) : score === "failed" ? (
+        <p className="text-xs text-muted">Couldn&apos;t load the score. Refresh to try again.</p>
+      ) : score === null ? (
+        <p className="text-xs text-secondary">{isOwner ? "Your score appears once the call is scored." : "The score appears once the call is scored."}</p>
+      ) : (
+        <BaseBySection pitch={{ elements: score.elements ?? [], sectionPoints: score.sectionPoints ?? [], deliveryScaled: score.deliveryScaled }} {...(onSeek ? { onSeek } : {})} defaultOpen="delivery" />
+      )}
+      {score && score !== "failed" && (
+        <Collapsible label="Score and this call's skills">
+          <div className="mt-2 space-y-4">
+            <div>
+              <H>Score</H>
+              <p className="text-3xl font-semibold tabular-nums text-primary">
+                {base}
+                <span className="text-base font-normal text-muted"> / 100</span>
+                {score.bonus > 0 && <span className="ml-2 text-sm font-medium text-brand">+{Math.round(score.bonus * 10) / 10} bonus</span>}
+              </p>
+              <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-base" role="img" aria-label={`Score ${base} out of 100`}>
+                <div className={`h-full rounded-full ${base >= 75 ? "bg-emerald-500" : "bg-brand"}`} style={{ width: `${base}%` }} />
+              </div>
             </div>
+            <CallSkills pitch={score} />
           </div>
-        )}
-      </div>
-      {score !== undefined && score !== "failed" && <CallSkills pitch={score} />}
+        </Collapsible>
+      )}
       {review === undefined ? (
         <p className="text-xs text-muted">Loading…</p>
       ) : review === "failed" ? (

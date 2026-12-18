@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, Loader2, NotebookPen, Plus, Target } from "lucide-react";
+import { CheckCircle2, Loader2, Maximize2, Minus, NotebookPen, Plus, Target } from "lucide-react";
 import type { DebriefFeedback } from "@/lib/coach/remote/debrief";
 import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
 
@@ -10,6 +10,9 @@ import { useBusyLatch } from "@/lib/hooks/useSubmitLatch";
  * went, presses Enter, and the coach answers from the transcript and what they wrote. The rep's words go first (§3.3).
  * A manager reads the rep's debrief and the feedback; only the rep writes it. Not shown where the route refuses the
  * call (not a phone or video sales call, or not this viewer's to read).
+ *
+ * Action Mode edits (2026-12-19): a minimize button at the card's top right, minimized on every visit ("as always make
+ * it collapse by default"). Minimized, the card is its title and the button; nothing inside is lost.
  */
 type Res = { debrief: string | null; feedback: DebriefFeedback | null; isOwner: boolean; error?: string };
 
@@ -18,6 +21,7 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
   const [text, setText] = useState("");
   const [editing, setEditing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [minimized, setMinimized] = useState(true);
   const latch = useBusyLatch();
 
   useEffect(() => {
@@ -68,10 +72,22 @@ export function MeetingDebrief({ sessionId }: { sessionId: string }) {
 
   return (
     <section aria-label="Meeting Debrief" className="mt-4 rounded-xl border border-emerald-500/30 bg-surface p-4">
-      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-primary">
-        <NotebookPen className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden /> Meeting Debrief
-      </h3>
-      {state === null ? (
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-primary">
+          <NotebookPen className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden /> Meeting Debrief
+        </h3>
+        <button
+          type="button"
+          onClick={() => setMinimized((m) => !m)}
+          aria-expanded={!minimized}
+          aria-label={minimized ? "Expand Meeting Debrief" : "Minimize Meeting Debrief"}
+          title={minimized ? "Expand" : "Minimize"}
+          className="rounded-md p-1 text-muted hover:bg-base hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        >
+          {minimized ? <Maximize2 className="h-3.5 w-3.5" aria-hidden /> : <Minus className="h-4 w-4" aria-hidden />}
+        </button>
+      </div>
+      {minimized ? null : state === null ? (
         <p className="mt-2 flex items-center gap-2 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Loading…</p>
       ) : state === "failed" ? (
         <p role="alert" className="mt-2 text-xs text-secondary">Couldn&apos;t load the debrief. Refresh to try again.</p>
