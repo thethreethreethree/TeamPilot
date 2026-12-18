@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
-import { PracticeCriteriaCard } from "../PracticeCriteriaCard";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { AttemptItems, PracticeCriteriaCard } from "../PracticeCriteriaCard";
 
 afterEach(cleanup);
 
@@ -27,5 +27,31 @@ describe("PracticeCriteriaCard (C-ENAB-17)", () => {
     expect(container.textContent).toBe("");
     render(<PracticeCriteriaCard criteria={[{ id: "a", label: "Opening", grade: "not_graded", evidence: "" }]} />);
     expect(screen.getByText(/weren't graded this time/)).toBeTruthy();
+  });
+});
+
+describe("AttemptItems — the manager's table (0549)", () => {
+  it("shows the latest graded attempt collapsed to one line; opening it lists each item", () => {
+    const { container } = render(
+      <AttemptItems
+        attempts={[
+          { criteria: [{ id: "a", label: "Opening", grade: "missed" }] },
+          { criteria: [{ id: "a", label: "Opening", grade: "hit" }, { id: "b", label: "Close", grade: "missed" }, { id: "c", label: "Tone", grade: "not_graded" }] },
+          {},
+        ]}
+      />,
+    );
+    const details = container.querySelector("details")!;
+    expect(details.open).toBe(false);
+    expect(screen.getByText("Items: 1 of 2 hit")).toBeTruthy();
+    fireEvent.click(screen.getByText("Items: 1 of 2 hit"));
+    const list = screen.getByRole("list", { name: "Item grades on the latest attempt" });
+    expect(list.textContent).toContain("Close");
+    expect(list.textContent).toContain("Missed");
+    expect(list.textContent).toContain("Not graded");
+  });
+  it("nothing when no attempt kept grades", () => {
+    const { container } = render(<AttemptItems attempts={[{}, { criteria: [] }]} />);
+    expect(container.textContent).toBe("");
   });
 });

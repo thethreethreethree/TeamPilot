@@ -60,3 +60,27 @@ export function parseCriteria(raw: unknown, criteria: Criterion[]): CriterionGra
   }
   return criteria.map((c) => ({ id: c.id, label: c.label, ...(got.get(c.id) ?? { grade: "not_graded" as const, evidence: "" }) }));
 }
+
+/** What an attempt keeps of its item grades (0549): the grade only, never the rep's quoted words (the row is append-only). */
+export type StoredCriterion = { id: string; label: string; grade: CriterionGrade["grade"] };
+
+/** The grades to store with an attempt, or null when the practice had no items. */
+export function criteriaToStore(grades: CriterionGrade[] | undefined): StoredCriterion[] | null {
+  if (!grades || grades.length === 0) return null;
+  return grades.slice(0, MAX_CRITERIA).map((g) => ({ id: g.id, label: g.label, grade: g.grade }));
+}
+
+/** A stored criteria value read back: anything malformed is dropped, never shown as a grade it is not. */
+export function readStoredCriteria(raw: unknown): StoredCriterion[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: StoredCriterion[] = [];
+  for (const x of raw) {
+    if (!x || typeof x !== "object") continue;
+    const o = x as Record<string, unknown>;
+    const g = o.grade;
+    if (typeof o.id !== "string" || typeof o.label !== "string") continue;
+    if (g !== "hit" && g !== "partial" && g !== "missed" && g !== "not_graded") continue;
+    out.push({ id: o.id, label: o.label, grade: g });
+  }
+  return out.length ? out : null;
+}

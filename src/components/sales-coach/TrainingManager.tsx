@@ -1,5 +1,6 @@
 "use client";
 
+import { AttemptItems } from "@/components/sales-coach/PracticeCriteriaCard";
 import { certificationsOf, certifiedByRep } from "@/lib/coach/remote/certifications";
 import { dayOf, dueEndOfDay } from "@/lib/coach/remote/dueDay";
 import { useCallback, useEffect, useState } from "react";
@@ -24,7 +25,7 @@ type Scenario = {
 type Assignment = {
   id: string; repId?: string; repName: string | null; dueAt: string; state: string; best: number | null; selfStarted?: boolean;
   scenario: { id?: string; title: string; pass_score: number | null; difficulty?: string } | null;
-  attempts?: Array<{ score: number; passed: boolean | null; createdAt: string }>;
+  attempts?: Array<{ score: number; passed: boolean | null; createdAt: string; criteria?: Array<{ id: string; label: string; grade: "hit" | "partial" | "missed" | "not_graded" }> }>;
 };
 type Member = { id: string; full_name: string | null };
 
@@ -369,7 +370,7 @@ export function TrainingManager() {
                         className="rounded border border-default bg-base px-1 text-xs text-primary" />
                     </td>
                     <td className={`py-1.5 pr-3 ${a.state === "overdue" ? "font-semibold text-primary" : "text-secondary"}`}>{STATE[a.state] ?? a.state}</td>
-                    <td className="py-1.5 tabular-nums text-muted">{a.best !== null ? `${a.best}/100` : "—"}</td>
+                    <td className="py-1.5 tabular-nums text-muted">{a.best !== null ? `${a.best}/100` : "—"}<AttemptItems attempts={a.attempts} /></td>
                   </tr>
                 ))}
               </tbody>

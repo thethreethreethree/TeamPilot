@@ -10,7 +10,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const DIFFICULTIES = ["easy", "intermediate", "advanced"] as const;
 export const SCENARIO_CHANNELS = ["in_person", "video", "phone"] as const;
 
-export type Attempt = { score: number; applied: boolean; passed: boolean | null; createdAt: string };
+/** criteria (0549): the attempt's grade on each rubric item its scenario trains; absent when none were kept. */
+export type Attempt = { score: number; applied: boolean; passed: boolean | null; createdAt: string; criteria?: Array<{ id: string; label: string; grade: "hit" | "partial" | "missed" | "not_graded" }> };
 export type AssignmentState = "due" | "overdue" | "attempted" | "passed" | "not_passed_yet";
 
 export function currentDue(original: string, changes: Array<{ due_at: string }>): string {

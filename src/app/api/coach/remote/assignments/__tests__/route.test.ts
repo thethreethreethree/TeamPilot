@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /** GET /api/coach/remote/assignments — a manager's team view, narrowed to one manager's team with &of= (2026-12-06). */
-const st = vi.hoisted(() => ({ rows: [] as unknown[], inSizes: [] as Array<[string, number]>, failTable: "", one: null as unknown }));
+const st = vi.hoisted(() => ({
+  rows: [] as unknown[], inSizes: [] as Array<[string, number]>, failTable: "", one: null as unknown,
+  attempts: [] as unknown[], noCriteria: false, criteriaFail: false,
+}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "mgr1", companyId: "co1" })) }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => ({ userId: "mgr1", companyId: "co1" })) }));
@@ -18,12 +21,24 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (t: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "order", "range"]) b[m] = () => b;
+      let cols = "";
+      for (const m of ["eq", "order", "range", "limit"]) b[m] = () => b;
+      b.select = (c: string) => {
+        cols = c;
+        return b;
+      };
       b.in = (_c: string, v: unknown[]) => {
         st.inSizes.push([t, v.length]);
         return b;
       };
-      b.then = (res: (v: unknown) => unknown) => res(st.failTable === t ? { data: null, error: { message: "boom" } } : { data: [], error: null });
+      b.then = (res: (v: unknown) => unknown) => {
+        if (st.failTable === t) return res({ data: null, error: { message: "boom" } });
+        // 0549 not yet applied: any read naming the criteria column fails the way PostgREST says it.
+        if (t === "training_attempts" && st.criteriaFail && cols.includes("criteria")) return res({ data: null, error: { message: "boom" } });
+        if (t === "training_attempts" && st.noCriteria && cols.includes("criteria"))
+          return res({ data: null, error: { code: "42703", message: "column training_attempts.criteria does not exist" } });
+        return res({ data: t === "training_attempts" ? st.attempts : [], error: null });
+      };
       b.maybeSingle = async () => ({ data: st.one, error: null });
       b.insert = async () => ({ error: null });
       return b;
@@ -44,6 +59,9 @@ beforeEach(() => {
   st.rows = [row("a1", "repA"), row("a2", "repB")];
   st.inSizes = [];
   st.failTable = "";
+  st.attempts = [];
+  st.noCriteria = false;
+  st.criteriaFail = false;
 });
 
 describe("assignments — one manager's team (&of=)", () => {
@@ -80,6 +98,41 @@ describe("assignments — the detail reads (2026-12-10)", () => {
     vi.mocked(teamFromRequest).mockResolvedValue({ ok: true, members: null });
     vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce(null);
     expect((await get("team=1")).status).toBe(503);
+  });
+});
+
+describe("assignments — each attempt's item grades (0549)", () => {
+  const attempt = (criteria: unknown) => ({ id: 1, assignment_id: "a1", score: 60, applied: true, passed: false, created_at: "2026-12-18T10:00:00Z", criteria });
+  it("returns the grades an attempt kept, dropping anything malformed", async () => {
+    vi.mocked(teamFromRequest).mockResolvedValue({ ok: true, members: null });
+    st.attempts = [attempt([{ id: "deliv.tone", label: "Tone", grade: "hit" }, { id: "x", label: "Bad", grade: "great" }])];
+    const j = await (await get("team=1")).json();
+    const a1 = j.assignments.find((a: { id: string }) => a.id === "a1");
+    expect(a1.attempts[0].criteria).toEqual([{ id: "deliv.tone", label: "Tone", grade: "hit" }]);
+  });
+  it("an attempt with no grades carries none", async () => {
+    vi.mocked(teamFromRequest).mockResolvedValue({ ok: true, members: null });
+    st.attempts = [attempt(null)];
+    const j = await (await get("team=1")).json();
+    expect(j.assignments.find((a: { id: string }) => a.id === "a1").attempts[0]).not.toHaveProperty("criteria");
+  });
+  it("an attempts read that fails for another reason is a 500, never read again without the grades", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(teamFromRequest).mockResolvedValue({ ok: true, members: null });
+    st.criteriaFail = true;
+    st.attempts = [attempt(null)];
+    expect((await get("team=1")).status).toBe(500);
+  });
+  it("before 0549 is applied the attempts are still read, without grades", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(teamFromRequest).mockResolvedValue({ ok: true, members: null });
+    st.noCriteria = true;
+    st.attempts = [attempt(undefined)];
+    const res = await get("team=1");
+    expect(res.status).toBe(200);
+    const a1 = (await res.json()).assignments.find((a: { id: string }) => a.id === "a1");
+    expect(a1.attempts).toHaveLength(1);
+    expect(a1.state).not.toBe("due");
   });
 });
 

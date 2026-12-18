@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse, after } from "next/server";
-import { criteriaPromptBlock, parseCriteria, scenarioCriteria, type Criterion, type CriterionGrade } from "@/lib/coach/practice/rubricCriteria";
+import { criteriaPromptBlock, criteriaToStore, parseCriteria, scenarioCriteria, type Criterion, type CriterionGrade } from "@/lib/coach/practice/rubricCriteria";
+import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
@@ -375,14 +376,22 @@ async function handleRoleplay(req: NextRequest) {
     if (assignment) {
       const passed = passedFor(sc.score, assignment.scenario.pass_score);
       after(async () => {
-        const { error } = await createAdminClient().from("training_attempts").insert({
+        const admin = createAdminClient();
+        const row = {
           company_id: companyId,
           assignment_id: assignment.id,
           rep_id: repId,
           score: Math.max(0, Math.min(100, Math.round(sc.score))),
           applied: sc.applied,
           passed,
-        });
+        };
+        // 0549: the attempt keeps its item grades (grade only). Until 0549 is applied the column is missing, and the
+        // attempt is still recorded without them rather than lost.
+        const items = criteriaToStore(sc.criteria);
+        let { error } = await admin.from("training_attempts").insert(items ? { ...row, company_id: companyId, criteria: items } : { ...row, company_id: companyId });
+        if (error && items && isMissingColumnError(error, "criteria")) {
+          ({ error } = await admin.from("training_attempts").insert({ ...row, company_id: companyId }));
+        }
         if (error) console.error(`[roleplay] training attempt not recorded assignment=${assignment.id}: ${error.message}`);
         else
           await notifyTrainingAttempted({

@@ -36,3 +36,28 @@ export function PracticeCriteriaCard({ criteria }: { criteria: PracticeCriterion
     </section>
   );
 }
+
+/**
+ * 0549: in the manager's Assigned practice table, the item grades the rep's latest graded attempt kept. Collapsed by
+ * default to one line ("Items: 2 of 3 hit"); opening it lists each item. Nothing when no attempt kept any grades.
+ */
+export function AttemptItems({ attempts }: { attempts?: Array<{ criteria?: Array<Omit<PracticeCriterion, "evidence">> }> }) {
+  const last = [...(attempts ?? [])].reverse().find((a) => a.criteria && a.criteria.length > 0)?.criteria;
+  if (!last) return null;
+  const graded = last.filter((c) => c.grade !== "not_graded");
+  const hits = last.filter((c) => c.grade === "hit").length;
+  return (
+    <details className="mt-0.5">
+      <summary className="cursor-pointer text-[11px] text-secondary">
+        {graded.length ? `Items: ${hits} of ${graded.length} hit` : "Items: not graded"}
+      </summary>
+      <ul aria-label="Item grades on the latest attempt" className="mt-1 space-y-0.5">
+        {last.map((c) => (
+          <li key={c.id} className="text-[11px]">
+            <span className="text-primary">{c.label}</span> <span className={`font-semibold ${GRADE[c.grade].cls}`}>{GRADE[c.grade].text}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}

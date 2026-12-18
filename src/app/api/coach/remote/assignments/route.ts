@@ -8,6 +8,8 @@ import { treeAllowsRepChecked, treeFilterRepsChecked } from "@/lib/api/treeAcces
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { assignmentStatus, currentDue, type Attempt } from "@/lib/coach/remote/training";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { readStoredCriteria } from "@/lib/coach/practice/rubricCriteria";
+import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
 
 /**
  * /api/coach/remote/assignments — practice given to reps with due dates (RSS Phase 7, Gong F17.10; migration 0282).
@@ -70,6 +72,25 @@ export async function GET(req: NextRequest) {
   // Up to SHOWN assignments: every read goes IN_CHUNK ids a request, paged to the end (2026-12-10: 500 ids in one
   // request is past the ~390-id URL limit measured on production). A failed read was ignored, so due-date changes and
   // attempts vanished — assignments looked unattempted or overdue; now it is a 500.
+  // 0549: each attempt's item grades. Until 0549 is applied the column is missing; the paged read loses the error's
+  // code, so a failed read is probed once and, only for that missing column, read again without it.
+  const attemptsRead = async (): Promise<Array<Record<string, unknown>>> => {
+    try {
+      return await fetchAllPagedIn<Record<string, unknown>>(
+        ids.map(String),
+        (chunk, from, to) => admin.from("training_attempts").select("id, assignment_id, score, applied, passed, created_at, criteria").eq("company_id", ctx.companyId).in("assignment_id", chunk).order("id", { ascending: true }).range(from, to),
+        { label: "assignment attempts" },
+      );
+    } catch (e) {
+      const probe = await admin.from("training_attempts").select("criteria").eq("company_id", ctx.companyId).limit(1);
+      if (!isMissingColumnError(probe.error, "criteria")) throw e;
+      return fetchAllPagedIn<Record<string, unknown>>(
+        ids.map(String),
+        (chunk, from, to) => admin.from("training_attempts").select("id, assignment_id, score, applied, passed, created_at").eq("company_id", ctx.companyId).in("assignment_id", chunk).order("id", { ascending: true }).range(from, to),
+        { label: "assignment attempts" },
+      );
+    }
+  };
   let scen: Array<Record<string, unknown>>, changes: Array<Record<string, unknown>>, attempts: Array<Record<string, unknown>>, people: Array<Record<string, unknown>>;
   try {
     [scen, changes, attempts, people] = await Promise.all([
@@ -83,11 +104,7 @@ export async function GET(req: NextRequest) {
         (chunk, from, to) => admin.from("training_due_changes").select("id, assignment_id, due_at").eq("company_id", ctx.companyId).in("assignment_id", chunk).order("id", { ascending: true }).range(from, to),
         { label: "assignment due changes" },
       ),
-      fetchAllPagedIn<Record<string, unknown>>(
-        ids.map(String),
-        (chunk, from, to) => admin.from("training_attempts").select("id, assignment_id, score, applied, passed, created_at").eq("company_id", ctx.companyId).in("assignment_id", chunk).order("id", { ascending: true }).range(from, to),
-        { label: "assignment attempts" },
-      ),
+      attemptsRead(),
       fetchAllPagedIn<Record<string, unknown>>(
         [...new Set(rows.flatMap((r) => [String(r.rep_id), String(r.assigned_by)]))],
         (chunk, from, to) => admin.from("profiles").select("id, full_name").eq("company_id", ctx.companyId).in("id", chunk).order("id").range(from, to),
@@ -105,8 +122,9 @@ export async function GET(req: NextRequest) {
   const changesBy = new Map<string, Array<{ due_at: string }>>();
   for (const c of (changes ?? []) as Array<{ assignment_id: string; due_at: string }>) changesBy.set(c.assignment_id, [...(changesBy.get(c.assignment_id) ?? []), c]);
   const attemptsBy = new Map<string, Attempt[]>();
-  for (const t of (attempts ?? []) as Array<{ assignment_id: string; score: number; applied: boolean; passed: boolean | null; created_at: string }>) {
-    attemptsBy.set(t.assignment_id, [...(attemptsBy.get(t.assignment_id) ?? []), { score: t.score, applied: t.applied, passed: t.passed, createdAt: t.created_at }]);
+  for (const t of (attempts ?? []) as Array<{ assignment_id: string; score: number; applied: boolean; passed: boolean | null; created_at: string; criteria?: unknown }>) {
+    const items = readStoredCriteria(t.criteria);
+    attemptsBy.set(t.assignment_id, [...(attemptsBy.get(t.assignment_id) ?? []), { score: t.score, applied: t.applied, passed: t.passed, createdAt: t.created_at, ...(items ? { criteria: items } : {}) }]);
   }
   const assignments = rows.map((r) => {
     const scenario = scenById.get(String(r.scenario_id)) ?? null;

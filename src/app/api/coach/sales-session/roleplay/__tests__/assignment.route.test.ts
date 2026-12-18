@@ -11,19 +11,30 @@ vi.mock("@/lib/data/salesCoach", () => ({ getCurrentSalesCorpus: vi.fn(async () 
 vi.mock("@/lib/claude", () => ({ dissectCoachV5: vi.fn() }));
 vi.mock("@/lib/coach/v5/practiceAnalytics", () => ({ recordPracticeScore: vi.fn() }));
 vi.mock("@/lib/coach/gamification/notify", () => ({ notifyTrainingAttempted: vi.fn() }));
-const h = vi.hoisted(() => ({ tags: [] as Array<{ element_id: string }>, tagsFail: false }));
+const h = vi.hoisted(() => ({
+  tags: [] as Array<{ element_id: string }>,
+  tagsFail: false,
+  inserts: [] as Array<Record<string, unknown>>,
+  insertErrors: [] as Array<{ code?: string; message: string } | null>,
+  afters: [] as Array<() => unknown>,
+}));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: () => {
       const q: Record<string, unknown> = {};
       q.select = () => q;
       q.eq = () => q;
+      q.insert = (row: Record<string, unknown>) => {
+        h.inserts.push(row);
+        return Promise.resolve({ error: h.insertErrors.shift() ?? null });
+      };
       q.then = (r: (v: unknown) => unknown) => r(h.tagsFail ? { data: null, error: { message: "boom" } } : { data: h.tags, error: null });
       return q;
     },
   }),
 }));
-vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: () => {} }));
+// after() callbacks are collected; a test that checks what is recorded runs them itself.
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => void h.afters.push(fn) }));
 vi.mock("@/lib/coach/remote/training", async (orig) => ({
   ...(await orig<typeof import("@/lib/coach/remote/training")>()),
   assignmentForRep: vi.fn(),
@@ -49,6 +60,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.tags = [];
   h.tagsFail = false;
+  h.inserts = [];
+  h.insertErrors = [];
+  h.afters = [];
   mock(createClient).mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: { id: "rep1" } } }) },
     from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { company_id: "co1" } }) }) }) }),
@@ -120,5 +134,55 @@ describe("assigned practice review — the scenario's rubric items (C-ENAB-17)",
     h.tagsFail = true;
     expect((await POST(req(review))).status).toBe(500);
     expect(dissectCoachV5).not.toHaveBeenCalled();
+  });
+});
+
+describe("assigned practice — the attempt keeps its item grades (0549)", () => {
+  const graded = () => {
+    mock(assignmentForRep).mockResolvedValue({ id: "a1", assignedBy: "mgr1", scenario: { id: "sc1", title: "Price pushback", focus: "Handle price", pass_score: 70 } });
+    h.tags = [{ element_id: "intro.reasonForCall" }];
+    mock(dissectCoachV5).mockResolvedValue({
+      text: JSON.stringify({ summary: "Ok.", whatWorked: [], toImprove: [], correctLine: null, applied: true, score: 60, nextRep: "x",
+        criteria: [{ id: "intro.reasonForCall", grade: "hit", evidence: "Fiber just went live on your street" }] }),
+    });
+  };
+  const runAfters = async () => { for (const f of h.afters) await f(); };
+
+  it("records the grade on each item, never the rep's quoted words", async () => {
+    graded();
+    expect((await POST(req(review))).status).toBe(200);
+    await runAfters();
+    const attempt = h.inserts.find((r) => "assignment_id" in r)!;
+    expect(attempt.criteria).toEqual([{ id: "intro.reasonForCall", label: "Reason for the call", grade: "hit" }]);
+    expect(JSON.stringify(attempt)).not.toContain("Fiber just went live");
+  });
+
+  it("until 0549 is applied the attempt is still recorded, without the grades", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    graded();
+    h.insertErrors = [{ code: "PGRST204", message: "Could not find the 'criteria' column of 'training_attempts' in the schema cache" }];
+    await POST(req(review));
+    await runAfters();
+    const attempts = h.inserts.filter((r) => "assignment_id" in r);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).not.toHaveProperty("criteria");
+    expect(attempts[1]).toMatchObject({ assignment_id: "a1", score: 60 });
+  });
+
+  it("any other insert error is not retried", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    graded();
+    h.insertErrors = [{ code: "23514", message: "violates check constraint" }];
+    await POST(req(review));
+    await runAfters();
+    expect(h.inserts.filter((r) => "assignment_id" in r)).toHaveLength(1);
+  });
+
+  it("a scenario with no items records no criteria", async () => {
+    mock(assignmentForRep).mockResolvedValue({ id: "a1", assignedBy: "mgr1", scenario: { id: "sc1", title: "Price pushback", focus: "Handle price", pass_score: 70 } });
+    mock(dissectCoachV5).mockResolvedValue({ text: JSON.stringify({ summary: "Ok.", whatWorked: [], toImprove: [], correctLine: null, applied: true, score: 60, nextRep: "x" }) });
+    await POST(req(review));
+    await runAfters();
+    expect(h.inserts.find((r) => "assignment_id" in r)).not.toHaveProperty("criteria");
   });
 });
