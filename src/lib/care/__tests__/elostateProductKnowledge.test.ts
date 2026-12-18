@@ -36,6 +36,8 @@ describe("ELOSTATE_PRODUCT_KNOWLEDGE — the answers Jeff must never fail", () =
       "Adaptive Knowledge",
       "Coach Assessment",
       "Sales Coach",
+      "Remote Sales",
+      "Call from EloState",
       "Financial System",
       "Experience Mode",
       // Founder's two explicit 2026-07 requests — the extension and the conversation
