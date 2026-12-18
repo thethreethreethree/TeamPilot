@@ -28,6 +28,7 @@ const st = vi.hoisted(() => ({
   copies: [] as string[],
   after: [] as Array<() => unknown>,
   repFilter: [] as unknown[],
+  momentPitchReads: [] as unknown[],
 }));
 const PEOPLE = [{ id: "me", full_name: "Me Rep" }, { id: "aaron", full_name: "Aaron Lee" }];
 const ELEMENTS = [
@@ -59,10 +60,14 @@ vi.mock("@/lib/supabase/admin", () => ({
       for (const m of ["select", "order", "limit", "not", "range"]) b[m] = () => b;
       b.eq = (k: string, v: unknown) => (filters.push(["eq", k, v]), b);
       b.in = (k: string, v: unknown) => (filters.push(["in", k, v]), b);
+      // pitch_scores is read with its call embedded (coaching_sessions!inner), filtered on the call's context.
+      const val = (row: Record<string, unknown>, k: string) =>
+        k === "coaching_sessions.context" ? SESSIONS.find((x) => x.id === row.session_id)?.context : row[k];
       const pass = (row: Record<string, unknown>) =>
-        filters.every(([op, k, v]) => (k === "company_id" || k === "status" ? true : op === "eq" ? row[k] === v : (v as unknown[]).includes(row[k])));
+        filters.every(([op, k, v]) => (k === "company_id" || k === "status" ? true : op === "eq" ? val(row, k) === v : (v as unknown[]).includes(val(row, k))));
       b.then = (res: (v: unknown) => unknown) => {
         if (t === "pitch_scores") st.repFilter.push(...filters.filter(([, k]) => k === "rep_id").map(([, , v]) => v));
+        if (t === "pitch_score_elements" || t === "pitch_score_events") st.momentPitchReads.push(...filters.filter(([, k]) => k === "pitch_id").flatMap(([, , v]) => v as unknown[]));
         const rows = t === "profiles" ? PEOPLE : t === "pitch_score_elements" ? ELEMENTS : t === "pitch_score_events" ? BONUS_EVENTS : t === "pitch_scores" ? PITCHES : t === "coaching_sessions" ? SESSIONS : [];
         return res({ data: rows.filter(pass), error: null });
       };
@@ -84,6 +89,7 @@ beforeEach(() => {
   st.copies = [];
   st.after = [];
   st.repFilter = [];
+  st.momentPitchReads = [];
 });
 
 describe("Find a moment", () => {
@@ -129,6 +135,13 @@ describe("Find a moment", () => {
     const { json } = await ask({ question: "closing", rep: "aaron" });
     expect(st.repFilter).toEqual(["aaron"]);
     expect(json.moments.map((m) => m.sessionId)).toEqual(["s-aaron"]);
+  });
+  it("reads moments only on the chosen calls: door pitches and other reps can't fill the window", async () => {
+    await ask({ question: "closing" });
+    expect(new Set(st.momentPitchReads)).toEqual(new Set(["p-aaron", "p-me", "p-live"]));
+    st.momentPitchReads = [];
+    await ask({ question: "closing", rep: "me" });
+    expect(st.momentPitchReads).toEqual(["p-me"]);
   });
   it("no scorecard skill in the question: no moments and no topic, said by the page", async () => {
     expect((await ask({ question: "the weather" })).json).toEqual({ topic: null, moments: [] });

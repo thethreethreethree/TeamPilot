@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
@@ -25,7 +25,9 @@ import { elementLabel, isBonusId, momentWindow, rankMoments, topicFor } from "@/
  * grade. The call's rep and the managers over them get the full recording, starting at the moment, and can open the
  * call. A call hidden from the viewer (hide-by-phrase 0337, private 0418) never matches.
  */
-const MAX_ELEMENTS = 600;
+// The newest scored phone and video calls a search looks through. Bounded by CALLS, read first, so door-to-door pitches
+// and other reps' calls can't fill the window and turn "Aaron's closing" into "no moment yet" (audit 2026-12-18).
+const MAX_PITCHES = 300;
 const MAX_RESULTS = 12;
 const PER_CALL = 1;
 
@@ -76,51 +78,70 @@ export async function POST(req: NextRequest) {
   // No scorecard skill in the question: said plainly, with the words that do work and where exact words are found.
   if (!topic) return NextResponse.json({ topic: null, moments: [] });
 
-  // Scored elements live in pitch_score_elements; bonuses (a follow-up set, an icebreaker) in pitch_score_events, where a
-  // detected bonus is a "hit". Bounded: a topic is at most every item of both scorecards (under 70 ids).
+  // The calls first: the newest scored phone and video calls (one person's, when asked), whatever else the company records.
+  let pq = admin
+    .from("pitch_scores")
+    .select("id, session_id, rep_id, coaching_sessions!inner(context)")
+    .eq("company_id", ctx.companyId)
+    .not("session_id", "is", null)
+    .in("coaching_sessions.context", ["phone", "video"]);
+  if (rep) pq = pq.eq("rep_id", rep);
+  const { data: pitchData, error: pitchErr } = await pq.order("recorded_at", { ascending: false }).limit(MAX_PITCHES);
+  if (pitchErr) return NextResponse.json({ error: "Couldn't search right now. Try again." }, { status: 500 });
+  const pitches: PitchRow[] = ((pitchData ?? []) as PitchRow[]).map((p) => ({ id: String(p.id), session_id: String(p.session_id), rep_id: p.rep_id ?? null }));
+  const pitchIds = pitches.map((p) => p.id);
+
+  // Then the moments on those calls. Scored elements live in pitch_score_elements; bonuses (a follow-up set, an
+  // icebreaker) in pitch_score_events, where a detected bonus is a "hit". A topic is at most every item of both
+  // scorecards (under 70 ids).
   const elementIds = topic.elementIds.filter((id) => !isBonusId(id));
   const bonusIds = topic.elementIds.filter(isBonusId);
+  const none = Promise.resolve({ data: [] as never[], error: null });
   const [elRes, bonusRes] = await Promise.all([
-    elementIds.length
-      ? admin
-          .from("pitch_score_elements")
-          .select("pitch_id, element_id, grade, points, timestamp_s, evidence, created_at")
-          .eq("company_id", ctx.companyId)
-          .in("element_id", elementIds)
-          .in("grade", ["hit", "partial"])
-          .not("timestamp_s", "is", null)
-          .order("created_at", { ascending: false })
-          .limit(MAX_ELEMENTS)
-      : Promise.resolve({ data: [], error: null }),
-    bonusIds.length
-      ? admin
-          .from("pitch_score_events")
-          .select("pitch_id, item_id, points, timestamp_s, evidence, created_at")
-          .eq("company_id", ctx.companyId)
-          .eq("type", "bonus")
-          .in("item_id", bonusIds)
-          .not("timestamp_s", "is", null)
-          .order("created_at", { ascending: false })
-          .limit(MAX_ELEMENTS)
-      : Promise.resolve({ data: [], error: null }),
+    elementIds.length && pitchIds.length
+      ? fetchAllPagedInResult<ElementRow & { id: number }>(
+          pitchIds,
+          (chunk, from, to) =>
+            admin
+              .from("pitch_score_elements")
+              .select("id, pitch_id, element_id, grade, points, timestamp_s, evidence, created_at")
+              .eq("company_id", ctx.companyId)
+              .in("pitch_id", chunk)
+              .in("element_id", elementIds)
+              .in("grade", ["hit", "partial"])
+              .not("timestamp_s", "is", null)
+              .order("id")
+              .range(from, to),
+          { label: "library moment elements", chunkSize: 150 },
+        )
+      : none,
+    bonusIds.length && pitchIds.length
+      ? fetchAllPagedInResult<Omit<ElementRow, "element_id" | "grade"> & { id: number; item_id: string }>(
+          pitchIds,
+          (chunk, from, to) =>
+            admin
+              .from("pitch_score_events")
+              .select("id, pitch_id, item_id, points, timestamp_s, evidence, created_at")
+              .eq("company_id", ctx.companyId)
+              .eq("type", "bonus")
+              .in("pitch_id", chunk)
+              .in("item_id", bonusIds)
+              .not("timestamp_s", "is", null)
+              .order("id")
+              .range(from, to),
+          { label: "library moment bonuses", chunkSize: 150 },
+        )
+      : none,
   ]);
   if (elRes.error || bonusRes.error) return NextResponse.json({ error: "Couldn't search right now. Try again." }, { status: 500 });
   const elements: ElementRow[] = [
-    ...((elRes.data ?? []) as ElementRow[]),
-    ...((bonusRes.data ?? []) as Array<Omit<ElementRow, "element_id" | "grade"> & { item_id: string }>).map(({ item_id, ...b }) => ({ ...b, element_id: item_id, grade: "hit" })),
+    ...(elRes.data ?? []),
+    ...(bonusRes.data ?? []).map(({ item_id, ...b }) => ({ ...b, element_id: item_id, grade: "hit" })),
   ];
-  const pitchIds = [...new Set(elements.map((e) => String(e.pitch_id)))];
-  const pitches: PitchRow[] = [];
-  for (let i = 0; i < pitchIds.length; i += 150) {
-    const chunk = pitchIds.slice(i, i + 150);
-    let q = admin.from("pitch_scores").select("id, session_id, rep_id").eq("company_id", ctx.companyId).in("id", chunk);
-    if (rep) q = q.eq("rep_id", rep);
-    const { data, error } = await q;
-    if (error) return NextResponse.json({ error: "Couldn't search right now. Try again." }, { status: 500 });
-    pitches.push(...((data ?? []) as PitchRow[]));
-  }
   const pitchById = new Map(pitches.map((p) => [String(p.id), p]));
-  const sessionIds = [...new Set(pitches.map((p) => String(p.session_id)))];
+  // Only the calls that have a moment: their details, hidden check and audio are read, not all 300.
+  const withMoment = new Set(elements.map((e) => String(e.pitch_id)));
+  const sessionIds = [...new Set(pitches.filter((p) => withMoment.has(p.id)).map((p) => p.session_id))];
   const sessions: SessionRow[] = [];
   for (let i = 0; i < sessionIds.length; i += 150) {
     const chunk = sessionIds.slice(i, i + 150);
