@@ -14,6 +14,9 @@ describe("Collapsible", () => {
     fireEvent.click(b);
     expect(b.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("INSIDE")).toBeTruthy();
+    // The button names the section it opens, for screen readers.
+    const panel = document.getElementById(b.getAttribute("aria-controls") ?? "");
+    expect(panel?.textContent).toBe("INSIDE");
     fireEvent.click(b);
     expect(screen.queryByText("INSIDE")).toBeNull();
   });

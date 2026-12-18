@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 
 /**
@@ -22,6 +22,7 @@ export function Collapsible({
   className?: string;
 }) {
   const [own, setOwn] = useState(false);
+  const panelId = useId();
   const open = openProp ?? own;
   const toggle = () => {
     if (onOpenChange) onOpenChange(!open);
@@ -32,13 +33,18 @@ export function Collapsible({
       <button
         type="button"
         aria-expanded={open}
+        aria-controls={panelId}
         onClick={toggle}
-        className="inline-flex items-center gap-1 text-xs text-secondary hover:text-primary"
+        className="inline-flex items-center gap-1 rounded text-xs text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
       >
-        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "" : "-rotate-90"}`} aria-hidden />
+        <ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} aria-hidden />
         {label}
       </button>
-      {open && <div className="mt-2 space-y-3">{children}</div>}
+      {open && (
+        <div id={panelId} className="mt-2 space-y-3">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
