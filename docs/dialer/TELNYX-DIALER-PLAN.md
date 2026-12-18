@@ -85,5 +85,8 @@ is written here. The software must not claim a call was announced unless it was.
 3. The Call button and the in-call screen (web). Built 2026-12-18: `DialPanel` under Calls > Start a call, shown only
    when `GET /api/telephony/telnyx/call` says the dialer is on for the company. It loads `@telnyx/webrtc` 2.29.0 only on
    Call, answers its own ring, opens the call's page when the call ends, and ends a call that never connected (the
-   webhook ends the ones that did). The phone app is next.
+   webhook ends the ones that did).
 4. First real call with the founder's account: checks items 1–3 above.
+5. The phone app, after step 4. It needs Telnyx's React Native voice package, which adds native code and so a new App
+   Store build that cannot be tried without a device. Building it before a real web call has proved the flow would put
+   untested native code into the phone build waiting to ship.
