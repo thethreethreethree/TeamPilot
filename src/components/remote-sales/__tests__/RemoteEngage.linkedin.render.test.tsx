@@ -8,6 +8,8 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
  */
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false }));
 import { RemoteEngage, linkedInSearch } from "../RemoteEngage";
+// The Call panel on call steps reads the app router, which every real page has.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
 
 const item = (contactName: string | null) => ({
   enrolmentId: "e1", flowName: "Outreach", prospectId: "p1", dealName: "Acme renewal", contactName, contactTitle: null, contactEmail: null, contactPhone: null,

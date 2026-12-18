@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Phone, PhoneOff } from "lucide-react";
 import { DeckButton } from "@/components/sales-coach/ui/deck";
@@ -37,13 +38,47 @@ async function postJson(url: string, body: unknown): Promise<Record<string, unkn
   return j;
 }
 
-export function DialPanel() {
+/**
+ * Whether the dialer is on, asked once per page load: an Engage list shows a Call button on every call step, and each
+ * must not ask the server again. A failed answer is not kept, so Check again really asks again.
+ */
+let statusOnce: Promise<boolean> | null = null;
+function dialerStatus(): Promise<boolean> {
+  statusOnce ??= fetchJson<{ enabled?: boolean }>("/api/telephony/telnyx/call").then(
+    (j) => j.enabled === true,
+    (e) => {
+      statusOnce = null;
+      throw e;
+    },
+  );
+  return statusOnce;
+}
+/** Tests only: forget the page's answer. */
+export function resetDialerStatus() {
+  statusOnce = null;
+}
+
+type Props = {
+  /**
+   * Embedded in a workflow (an Engage call step): the number and label come from the contact, the button is small, a
+   * call that starts is added to the deal, and when it ends the rep stays where they are to log it, with a link to the
+   * call. Without it, the Calls page form, which opens the call's page when it ends.
+   */
+  embedded?: { to: string; label: string; dealId: string };
+  /** Embedded only: told when a call ends, so the step can offer logging it. */
+  onEnded?: (r: { sessionId: string; connected: boolean }) => void;
+};
+
+export function DialPanel({ embedded, onEnded }: Props = {}) {
   const router = useRouter();
   // "failed" is said, never shown as off: a rep whose company has the dialer must not lose the button to a blip.
   const [enabled, setEnabled] = useState<boolean | "failed">(false);
   const [checks, setChecks] = useState(0);
-  const [to, setTo] = useState("");
-  const [label, setLabel] = useState("");
+  const [to, setTo] = useState(embedded?.to ?? "");
+  const [label, setLabel] = useState(embedded?.label ?? "");
+  /** Embedded: the call just finished, to link to; and a note if it couldn't be added to the deal. */
+  const [ended, setEnded] = useState<{ sessionId: string; connected: boolean } | null>(null);
+  const [linkNote, setLinkNote] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -62,8 +97,8 @@ export function DialPanel() {
 
   useEffect(() => {
     let live = true;
-    fetchJson<{ enabled?: boolean }>("/api/telephony/telnyx/call")
-      .then((j) => live && setEnabled(j.enabled === true))
+    dialerStatus()
+      .then((on) => live && setEnabled(on))
       .catch(() => live && setEnabled("failed"));
     return () => {
       live = false;
@@ -119,6 +154,14 @@ export function DialPanel() {
     endUnconnected(id, connected);
     if (!mountedRef.current) return;
     setPhase("idle");
+    if (embedded) {
+      // The rep is mid-workflow (logging the step): stay, and link to the call instead of leaving.
+      if (id) {
+        setEnded({ sessionId: id, connected });
+        onEnded?.({ sessionId: id, connected });
+      }
+      return;
+    }
     // A call that connected has its recording on the way; the page waits for it rather than offering an upload.
     if (id) router.push(`/dashboard/remote-sales/calls/${id}${connected ? "?dialed=1" : ""}`);
   };
@@ -135,6 +178,8 @@ export function DialPanel() {
     const gen = ++genRef.current;
     const current = () => genRef.current === gen && mountedRef.current;
     setError(null);
+    setEnded(null);
+    setLinkNote(null);
     connectedRef.current = false;
     sessionRef.current = null;
     setPhase("starting");
@@ -144,6 +189,19 @@ export function DialPanel() {
       // Abandoned while the call was being made (the page was left): end the call that was just opened, and stop.
       if (!current()) return endUnconnected(id, false);
       sessionRef.current = id;
+      // Embedded: the call joins the deal now, so it shows there and the deal's call agents run once it is transcribed.
+      // The link route's own rules decide (only the deal's rep); a refusal is said, and the call goes on.
+      if (embedded) {
+        void sendJson(`/api/coach/remote/prospects/${embedded.dealId}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "link", sessionId: id }),
+        }).then((r) => {
+          if (!r.ok && genRef.current === gen && mountedRef.current) {
+            setLinkNote(`${typeof r.j?.error === "string" ? r.j.error : "Couldn't add the call to the deal."} Link it from the deal.`);
+          }
+        });
+      }
       const ticket = String(started.ticket);
       const { TelnyxRTC } = await import("@telnyx/webrtc");
       if (!current()) return endUnconnected(id, false);
@@ -207,7 +265,7 @@ export function DialPanel() {
 
   if (enabled === "failed") {
     return (
-      <p role="alert" className="mb-4 text-[11px] text-amber-300">
+      <p role="alert" className={`${embedded ? "w-full" : "mb-4"} text-[11px] text-amber-300`}>
         Couldn&apos;t check whether calling from EloState is on.{" "}
         <button type="button" className="underline" onClick={() => setChecks((n) => n + 1)}>
           Check again
@@ -217,6 +275,44 @@ export function DialPanel() {
   }
   if (!enabled) return null;
   const busy = phase !== "idle";
+  const status = (
+    <p role="status" className="text-xs text-primary">
+      {phase === "starting" && "Starting the call…"}
+      {phase === "connecting" && "Connecting… your browser rings first, then the customer's phone."}
+      {/* "active" is the rep's own leg; the customer is dialed after it, and the browser is not told when they pick up. */}
+      {phase === "live" && `Connected. Calling ${label.trim() || to} now; you'll hear them when they answer.`}
+      {phase === "ending" && "Hanging up…"}
+    </p>
+  );
+
+  if (embedded) {
+    return (
+      <span className="inline-flex w-full flex-wrap items-center gap-2">
+        <audio ref={audioRef} autoPlay aria-hidden className="hidden" />
+        {phase === "idle" ? (
+          <button type="button" onClick={() => void call()} className="inline-flex items-center gap-1 rounded-lg bg-brand px-2 py-1 font-semibold text-black">
+            <Phone className="h-3.5 w-3.5" aria-hidden /> Call from EloState
+          </button>
+        ) : (
+          <>
+            {status}
+            {phase !== "ending" && phase !== "starting" && (
+              <button type="button" onClick={hangUp} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary">
+                <PhoneOff className="h-3.5 w-3.5" aria-hidden /> Hang up
+              </button>
+            )}
+          </>
+        )}
+        {ended && phase === "idle" && (
+          <Link href={`/dashboard/remote-sales/calls/${ended.sessionId}${ended.connected ? "?dialed=1" : ""}`} className="text-[11px] text-brand underline underline-offset-2">
+            {ended.connected ? "Call recorded: open it" : "Open the call"}
+          </Link>
+        )}
+        {linkNote && <span role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{linkNote}</span>}
+        {error && <span role="alert" className="w-full text-[11px] text-amber-700 dark:text-amber-300">{error}</span>}
+      </span>
+    );
+  }
 
   return (
     <section aria-label="Call from EloState" className="mb-4 rounded-xl border border-default bg-surface p-3">
@@ -252,13 +348,7 @@ export function DialPanel() {
       )}
       {busy && (
         <div className="space-y-2">
-          <p role="status" className="text-xs text-primary">
-            {phase === "starting" && "Starting the call…"}
-            {phase === "connecting" && "Connecting… your browser rings first, then the customer's phone."}
-            {/* "active" is the rep's own leg; the customer is dialed after it, and the browser is not told when they pick up. */}
-            {phase === "live" && `Connected. Calling ${label.trim() || to} now; you'll hear them when they answer.`}
-            {phase === "ending" && "Hanging up…"}
-          </p>
+          {status}
           {phase !== "ending" && phase !== "starting" && (
             <DeckButton onClick={hangUp} icon={<PhoneOff className="h-4 w-4" aria-hidden />} className="w-full">
               Hang up

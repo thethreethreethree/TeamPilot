@@ -33,7 +33,7 @@ vi.mock("@telnyx/webrtc", () => ({
     }
   },
 }));
-import { DialPanel } from "../DialPanel";
+import { DialPanel, resetDialerStatus } from "../DialPanel";
 
 type Sent = { url: string; method: string; body: unknown };
 let sent: Sent[] = [];
@@ -51,6 +51,7 @@ function stubFetch(enabled: boolean, ring: Response = new Response("{}")) {
   );
 }
 beforeEach(() => {
+  resetDialerStatus();
   sent = [];
   rtc.handlers = {};
   rtc.connected = 0;
@@ -162,5 +163,50 @@ describe("DialPanel", () => {
     await waitFor(() => expect(sent.find((s) => s.method === "PATCH")).toEqual({ url: "/api/coach/sales-session/s9", method: "PATCH", body: { status: "ended" } }));
     expect(rtc.connected).toBe(0);
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("on an Engage step: asks once for many steps, adds the call to the deal, and stays to log it with a link", async () => {
+    stubFetch(true);
+    const ended = vi.fn();
+    render(
+      <>
+        <DialPanel embedded={{ to: "+15550002222", label: "Pat", dealId: "d1" }} onEnded={ended} />
+        <DialPanel embedded={{ to: "+15550003333", label: "Sam", dealId: "d2" }} />
+      </>,
+    );
+    const buttons = await screen.findAllByRole("button", { name: "Call from EloState" });
+    expect(buttons.length).toBe(2);
+    expect(sent.filter((s) => s.method === "GET").length).toBe(1);
+    fireEvent.click(buttons[0]!);
+    await waitFor(() => expect(rtc.connected).toBe(1));
+    expect(sent.find((s) => s.url === "/api/telephony/telnyx/call" && s.method === "POST")!.body).toEqual({ to: "+15550002222", clientLabel: "Pat" });
+    expect(sent.find((s) => s.url === "/api/coach/remote/prospects/d1")).toEqual({ url: "/api/coach/remote/prospects/d1", method: "POST", body: { action: "link", sessionId: "s1" } });
+    act(() => rtc.handlers["telnyx.ready"]!({}));
+    const call = { id: "leg1", state: "ringing", answer: vi.fn(), hangup: vi.fn() };
+    act(() => rtc.handlers["telnyx.notification"]!({ type: "callUpdate", call }));
+    act(() => rtc.handlers["telnyx.notification"]!({ type: "callUpdate", call: { ...call, state: "active" } }));
+    act(() => rtc.handlers["telnyx.notification"]!({ type: "callUpdate", call: { ...call, state: "hangup" } }));
+    const link = await screen.findByRole("link", { name: "Call recorded: open it" });
+    expect(link.getAttribute("href")).toBe("/dashboard/remote-sales/calls/s1?dialed=1");
+    expect(push).not.toHaveBeenCalled();
+    expect(ended).toHaveBeenCalledWith({ sessionId: "s1", connected: true });
+  });
+
+  it("on an Engage step: a call the deal refuses is said, and the call still goes on", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (u: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET";
+        sent.push({ url: String(u), method, body: init?.body ? JSON.parse(String(init.body)) : null });
+        if (method === "GET") return new Response(JSON.stringify({ enabled: true }));
+        if (String(u).includes("/prospects/")) return new Response(JSON.stringify({ error: "Only a call this prospect's rep took can be linked to it." }), { status: 403 });
+        if (String(u) === "/api/telephony/telnyx/call") return new Response(JSON.stringify({ sessionId: "s1", loginToken: "JWT", ticket: "T" }));
+        return new Response("{}");
+      }),
+    );
+    render(<DialPanel embedded={{ to: "+15550002222", label: "Pat", dealId: "d1" }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Call from EloState" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Only a call this prospect's rep took can be linked to it\. Link it from the deal\./);
+    expect(rtc.connected).toBe(1);
   });
 });

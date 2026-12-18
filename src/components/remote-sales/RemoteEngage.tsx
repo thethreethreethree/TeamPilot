@@ -1,5 +1,6 @@
 "use client";
 
+import { DialPanel } from "@/components/remote-sales/DialPanel";
 import { BestTimes } from "./BestTimes";
 import { WinningEmails } from "./WinningEmails";
 import type { BestTimes as BestTimesData } from "@/lib/coach/remote/engage/bestTime";
@@ -396,6 +397,11 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
           {s.kind === "call" && (
             <>
               {item.contactPhone ? <a href={`tel:${item.contactPhone.replace(/[^0-9+]/g, "")}`} className="inline-flex items-center gap-1 rounded-lg border border-default px-2 py-1 text-primary"><Phone className="h-3.5 w-3.5" aria-hidden /> {item.contactPhone}</a> : <span className="text-[11px] text-muted">No phone number on this contact — add one on the deal.</span>}
+              {/* Dial from EloState (D13): when it is on for the company, the call is placed, recorded and coached here and
+                  added to this deal; the rep stays on the step to log how it went. Shows nothing when it is off. */}
+              {item.contactPhone && (
+                <DialPanel embedded={{ to: item.contactPhone, label: item.contactName ?? item.dealName ?? item.contactPhone, dealId: item.prospectId }} />
+              )}
               <select value={outcome} onChange={(e) => setOutcome(e.currentTarget.value)} aria-label="How the call went" className={field}>
                 <option value="">How did it go?</option>
                 {outcomes.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}

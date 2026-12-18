@@ -6,6 +6,8 @@ import { render, screen, cleanup, fireEvent, within } from "@testing-library/rea
  *  for the person and closes; an email step offers none. */
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false }));
 import { RemoteEngage } from "../RemoteEngage";
+// The Call panel on call steps reads the app router, which every real page has.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
 
 const item = (id: string, kind: "call" | "email") => ({
   enrolmentId: id, flowName: "Outreach", prospectId: `p-${id}`, dealName: "Acme renewal", contactName: "Dana Reyes", contactTitle: "VP of Operations", contactEmail: null, contactPhone: "+1 555 0100",

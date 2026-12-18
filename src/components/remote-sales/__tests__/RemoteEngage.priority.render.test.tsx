@@ -6,6 +6,8 @@ import { render, screen, cleanup, fireEvent, within } from "@testing-library/rea
  *  time" puts it back. */
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => false }));
 import { RemoteEngage } from "../RemoteEngage";
+// The Call panel on call steps reads the app router, which every real page has.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
 
 const ago = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
 const item = (id: string, deal: string, o: Record<string, unknown>) => ({

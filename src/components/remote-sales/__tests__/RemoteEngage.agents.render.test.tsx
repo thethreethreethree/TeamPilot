@@ -8,6 +8,8 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
  */
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => true }));
 import { RemoteEngage } from "../RemoteEngage";
+// The Call panel on call steps reads the app router, which every real page has.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
 
 afterEach(() => {
   cleanup();
