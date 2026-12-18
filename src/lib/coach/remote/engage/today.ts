@@ -54,6 +54,9 @@ export type TodayItem = {
   /** C-ENG-11: the deal's amount and the customer's last logged reply, for "most important first" (priority.ts). */
   dealAmount: number | null;
   dealLastReplyAt: string | null;
+  /** C-ENG-10: the deal's account, for "By account" on Today. A name that can't be read (not visible) is null, the id kept. */
+  accountId: string | null;
+  accountName: string | null;
 };
 
 export async function listEngage(
@@ -238,6 +241,8 @@ export async function listEngage(
       offDealAt: r.state === "finished" || r.state === "removed" ? null : offDeal.get(`${e.prospect_id}:${e.contact_id}`) ?? null,
       dealAmount: deal?.amount ?? null,
       dealLastReplyAt: deal?.lastReply ?? null,
+      accountId: deal?.account ?? null,
+      accountName: (deal?.account && accountName.get(deal.account)) || null,
       copy: (() => {
         const c = copies(e);
         if (!c) return null;

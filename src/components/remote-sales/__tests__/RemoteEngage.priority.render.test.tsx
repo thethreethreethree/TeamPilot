@@ -62,3 +62,23 @@ describe("Engage — by deal (C-ENG-10)", () => {
     expect(within(groups[1]!).getByText(/2 steps/)).toBeTruthy();
   });
 });
+
+describe("Engage — by account (C-ENG-10)", () => {
+  it("puts an account's steps together across its deals under the account, which opens it; deals with no account last", async () => {
+    const items = [
+      item("e1", "Acme renewal", { dueAt: ago(1), prospectId: "p1", accountId: "acc-a", accountName: "Acme Inc" }),
+      item("e2", "Loose deal", { dueAt: ago(5), prospectId: "p2", accountId: null, accountName: null }),
+      item("e3", "Acme upsell", { dueAt: ago(2), prospectId: "p3", accountId: "acc-a", accountName: "Acme Inc" }),
+      item("e4", "Bolt", { dueAt: ago(0.5), prospectId: "p4", accountId: "acc-b", accountName: "Bolt Ltd" }),
+    ];
+    vi.stubGlobal("fetch", vi.fn(async (u: string) => new Response(JSON.stringify(String(u).includes("/enrolments") ? { items, outcomes: [], viewerId: "me" } : String(u).includes("/api/team") ? { members: [] } : { flows: [], templates: [] }))));
+    render(<RemoteEngage />);
+    expect(await screen.findByText("Step for Bolt")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "By account" }));
+    const groups = screen.getAllByRole("region").filter((g) => g.getAttribute("aria-label") !== "Engage");
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Acme Inc", "Bolt Ltd", "No account"]);
+    expect(within(groups[0]!).getAllByText(/^Step for /).map((n) => n.textContent)).toEqual(["Step for Acme upsell", "Step for Acme renewal"]);
+    expect(within(groups[0]!).getByRole("link", { name: "Acme Inc" }).getAttribute("href")).toBe("/dashboard/remote-sales/accounts/acc-a");
+    expect(within(groups[2]!).getByText(/Deals with no account/)).toBeTruthy();
+  });
+});

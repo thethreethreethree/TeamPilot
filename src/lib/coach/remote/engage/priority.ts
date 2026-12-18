@@ -61,3 +61,23 @@ export function groupByDeal<T extends { prospectId: string; dealName: string | n
   for (const g of groups) g.steps.sort((a, b) => key(a).localeCompare(key(b)));
   return groups.sort((a, b) => key(a.steps[0]!).localeCompare(key(b.steps[0]!)) || (a.dealName ?? "").localeCompare(b.dealName ?? ""));
 }
+
+/**
+ * C-ENG-10 (Gong "Your to-dos: Accounts"): the due steps grouped by their deal's account, the account due soonest first,
+ * each account's steps by due time. Steps on a deal with no account come last, together. Pure.
+ */
+export function groupByAccount<T extends { accountId?: string | null; accountName?: string | null; dueAt: string | null }>(steps: T[]): Array<{ accountId: string | null; accountName: string | null; steps: T[] }> {
+  const byAccount = new Map<string, { accountId: string | null; accountName: string | null; steps: T[] }>();
+  for (const s of steps) {
+    const k = s.accountId ?? "";
+    const g = byAccount.get(k) ?? { accountId: s.accountId ?? null, accountName: s.accountName ?? null, steps: [] };
+    g.steps.push(s);
+    byAccount.set(k, g);
+  }
+  const key = (s: T) => s.dueAt ?? "9";
+  const groups = [...byAccount.values()];
+  for (const g of groups) g.steps.sort((a, b) => key(a).localeCompare(key(b)));
+  return groups.sort(
+    (a, b) => Number(a.accountId === null) - Number(b.accountId === null) || key(a.steps[0]!).localeCompare(key(b.steps[0]!)) || (a.accountName ?? "").localeCompare(b.accountName ?? ""),
+  );
+}

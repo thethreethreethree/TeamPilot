@@ -4,7 +4,7 @@ import { DialPanel } from "@/components/remote-sales/DialPanel";
 import { BestTimes } from "./BestTimes";
 import { WinningEmails } from "./WinningEmails";
 import type { BestTimes as BestTimesData } from "@/lib/coach/remote/engage/bestTime";
-import { groupByDeal, priorityReasons, rankSteps, REPLY_DAYS } from "@/lib/coach/remote/engage/priority";
+import { groupByAccount, groupByDeal, priorityReasons, rankSteps, REPLY_DAYS } from "@/lib/coach/remote/engage/priority";
 import { TONES, TONE_WORDS, type Tone } from "@/lib/coach/remote/engage/rephrase";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -45,6 +45,9 @@ type Item = {
   /** C-ENG-11: for "most important first" (priority.ts); absent from an older server. */
   dealAmount?: number | null;
   dealLastReplyAt?: string | null;
+  /** C-ENG-10: the deal's account; absent from an older server (those steps group as no account). */
+  accountId?: string | null;
+  accountName?: string | null;
   /** C-ENG-17: the values the step was filled with (today.ts), for templates picked on screen. */
   vars?: { name: string | null; company: string | null; deal: string | null; myName: string | null; myManager: string | null; myBookingLink?: string | null };
   /** 0465 (C-ENG-23): the person asked not to be contacted (optOut.ts's verdict); null = couldn't be checked. */
@@ -125,7 +128,7 @@ function Today() {
     setData(null);
     void load();
   }, [load]);
-  const [order, setOrder] = useState<"due" | "important" | "deal">("due");
+  const [order, setOrder] = useState<"due" | "important" | "deal" | "account">("due");
   const live = useMemo(() => (data?.items ?? []).filter((i) => i.state === "active" || i.state === "paused").sort((a, b) => (a.dueAt ?? "9").localeCompare(b.dueAt ?? "9")), [data]);
   const dueByTime = live.filter((i) => i.state === "active" && i.dueAt && Date.parse(i.dueAt) <= Date.now() + 86_400_000);
   // C-ENG-11: the due list by due time (as before) or most important first (rules on screen; priority.ts).
@@ -152,8 +155,8 @@ function Today() {
             <p className="text-xs font-semibold text-primary">Due now and today ({due.length})</p>
             {due.length > 1 && (
               <div role="group" aria-label="Order" className="inline-flex overflow-hidden rounded-lg border border-default text-[11px]">
-                {(["due", "important", "deal"] as const).map((o) => (
-                  <button key={o} type="button" aria-pressed={order === o} onClick={() => setOrder(o)} className={`px-2 py-0.5 ${order === o ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{o === "due" ? "By due time" : o === "important" ? "Most important first" : "By deal"}</button>
+                {(["due", "important", "deal", "account"] as const).map((o) => (
+                  <button key={o} type="button" aria-pressed={order === o} onClick={() => setOrder(o)} className={`px-2 py-0.5 ${order === o ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{o === "due" ? "By due time" : o === "important" ? "Most important first" : o === "deal" ? "By deal" : "By account"}</button>
                 ))}
               </div>
             )}
@@ -168,6 +171,23 @@ function Today() {
                 <section key={g.prospectId} aria-label={g.dealName ?? "A deal"} className="space-y-2">
                   <p className="text-[11px] font-semibold text-secondary">
                     <Link href={`/dashboard/remote-sales/pipeline?p=${g.prospectId}`} className="text-primary underline-offset-2 hover:underline">{g.dealName ?? "A deal"}</Link> · {g.steps.length} {g.steps.length === 1 ? "step" : "steps"}
+                  </p>
+                  <ul className="space-y-2">{g.steps.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} templates={lib} />)}</ul>
+                </section>
+              ))}
+            </div>
+          ) : order === "account" ? (
+            // C-ENG-10: one account's steps together, across its deals, the account due soonest first; the header opens it.
+            <div className="space-y-3">
+              {groupByAccount(due).map((g) => (
+                <section key={g.accountId ?? "none"} aria-label={g.accountId ? g.accountName ?? "An account" : "No account"} className="space-y-2">
+                  <p className="text-[11px] font-semibold text-secondary">
+                    {g.accountId ? (
+                      <Link href={`/dashboard/remote-sales/accounts/${g.accountId}`} className="text-primary underline-offset-2 hover:underline">{g.accountName ?? "An account"}</Link>
+                    ) : (
+                      "Deals with no account"
+                    )}{" "}
+                    · {g.steps.length} {g.steps.length === 1 ? "step" : "steps"}
                   </p>
                   <ul className="space-y-2">{g.steps.map((i) => <StepCard key={i.enrolmentId} item={i} outcomes={data.outcomes} onDone={load} templates={lib} />)}</ul>
                 </section>
