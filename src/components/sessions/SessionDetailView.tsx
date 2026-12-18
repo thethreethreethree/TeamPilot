@@ -68,6 +68,7 @@ import { Collapsible } from "@/components/ui/Collapsible";
 import { useCurrentUserId } from "@/lib/hooks/useCurrentUserId";
 import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { errorText } from "@/lib/http/errorText";
+import { fetchJson } from "@/lib/http/fetchJson";
 
 /**
  * /dashboard/sales-coach/[id] — session review surface.
@@ -126,6 +127,9 @@ type Review = {
  */
 export type SessionModule = "sales_coach" | "remote_sales";
 const homeOf = (m: SessionModule, id: string) => (m === "remote_sales" ? `/dashboard/remote-sales/calls/${id}` : `/dashboard/sales-coach/${id}`);
+
+/** How long a call dialed from EloState waits for its recording before the page offers an upload. */
+const DIALED_WAIT_MS = 5 * 60_000;
 
 export function SessionDetailView({ module }: { module: SessionModule }) {
   const params = useParams<{ id: string }>();
@@ -235,6 +239,34 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Dial from EloState (D13): the Call panel opens this page with ?dialed=1 as the call ends, a few seconds before
+  // Telnyx delivers the recording. Until its transcript lands, the page says so and checks the call every 10 seconds,
+  // instead of offering an upload that would add a second transcript to the same call. After 5 minutes it stops
+  // waiting and offers the upload, saying why.
+  const [dialed, setDialed] = useState(false);
+  const [dialWaitOver, setDialWaitOver] = useState(false);
+  useEffect(() => {
+    setDialed(new URLSearchParams(window.location.search).get("dialed") === "1");
+  }, [id]);
+  const waitingForDialed = dialed && !dialWaitOver && transcript.length === 0;
+  useEffect(() => {
+    if (!waitingForDialed) return;
+    const started = Date.now();
+    const t = setInterval(() => {
+      if (Date.now() - started > DIALED_WAIT_MS) {
+        setDialWaitOver(true);
+        return;
+      }
+      fetchJson<{ transcript?: unknown[] }>(`/api/coach/sales-session/${id}`)
+        .then((d) => {
+          if ((d.transcript?.length ?? 0) > 0) void load();
+        })
+        // A failed check is not "no recording": keep waiting, and the timeout still offers the upload.
+        .catch(() => undefined);
+    }, 10_000);
+    return () => clearInterval(t);
+  }, [waitingForDialed, id, load]);
 
   // A manager (anyone but the call's rep) watching a call as it ends and processes: when its stage moves (live →
   // processing → scored), reload the call and remount the page's parts, each of which loads once (pre-Zoom review
@@ -1329,7 +1361,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
 
             {/* S1b — live coaching during the call. context drives attribution:
                 video is mic-only (agent), in-person splits both voices. */}
-            <LiveCoachingPanel
+            {/* A call dialed from EloState is already recorded by the phone line; no second recording over it. */}
+            {!waitingForDialed && <LiveCoachingPanel
               key={id}
               sessionId={id}
               context={session?.context}
@@ -1341,7 +1374,7 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
               // Gate the "not recording" banner to active sessions so it can't
               // misfire on an already-ended one (founder 2026-07-26 fix).
               active={session?.status === "active"}
-            />
+            />}
 
             </>
             )}
@@ -1359,7 +1392,18 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
                 the append-only double-write class). Widening the upload to both modes widened that exposure,
                 so it's closed here. The recovery re-transcribe is already within this guard (it only makes
                 sense when the transcript is empty), so hasSavedRecording collapses to just the saved pointer. */}
-            {transcript.length === 0 && (
+            {waitingForDialed && (
+              <p role="status" className="rounded-xl border border-default bg-surface p-3 text-xs text-secondary">
+                The call&apos;s recording is on its way from the phone line. It appears here within a minute or two, then
+                it is transcribed and scored.
+              </p>
+            )}
+            {dialed && dialWaitOver && transcript.length === 0 && (
+              <p role="alert" className="text-[11px] text-amber-300">
+                The recording hasn&apos;t arrived from the phone line. If you have it, upload it below.
+              </p>
+            )}
+            {transcript.length === 0 && !waitingForDialed && (
               <SessionRecordingUpload
                 sessionId={id}
                 onLabeled={openNaming}

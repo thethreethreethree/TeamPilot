@@ -102,7 +102,7 @@ describe("DialPanel", () => {
     act(() => rtc.handlers["telnyx.notification"]!({ type: "callUpdate", call: { ...call, state: "active" } }));
     expect(await screen.findByText(/On the call with/)).toBeTruthy();
     act(() => rtc.handlers["telnyx.notification"]!({ type: "callUpdate", call: { ...call, state: "hangup" } }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard/remote-sales/calls/s1"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard/remote-sales/calls/s1?dialed=1"));
     // It connected, so the webhook ends it when the recording lands; the panel does not.
     expect(sent.some((s) => s.method === "PATCH")).toBe(false);
     expect(rtc.disconnected).toBe(1);

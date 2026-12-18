@@ -105,7 +105,8 @@ export function DialPanel() {
     endUnconnected();
     const id = sessionRef.current;
     setPhase("idle");
-    if (id) router.push(`/dashboard/remote-sales/calls/${id}`);
+    // A call that connected has its recording on the way; the page waits for it rather than offering an upload.
+    if (id) router.push(`/dashboard/remote-sales/calls/${id}${connectedRef.current ? "?dialed=1" : ""}`);
   };
 
   const fail = (message: string) => {
