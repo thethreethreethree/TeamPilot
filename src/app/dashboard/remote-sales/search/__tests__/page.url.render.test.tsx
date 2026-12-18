@@ -51,6 +51,25 @@ describe("Search — filters from the URL", () => {
     q = new URLSearchParams(urls.find((u) => u.startsWith("/api/coach/remote/search?"))!.split("?")[1]);
     expect(q.get("topicShare")).toBeNull();
   });
+  it("C-CI-40: doesn't mention a tracker is sent with its tracker, offered beside it, and dropped without one", async () => {
+    const T = "22222222-2222-4222-8222-222222222222";
+    window.history.replaceState(null, "", `/dashboard/remote-sales/search?tracker=${T}&trackerMode=without`);
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn((u: string) => (urls.push(u), json({ rows: [], searches: [], trackers: [{ id: T, name: "Price" }], members: [], available: true }))));
+    const { unmount, findByText } = render(<SearchCallsPage />);
+    await waitFor(() => expect(urls.some((u) => u.startsWith("/api/coach/remote/search?"))).toBe(true));
+    let q = new URLSearchParams(urls.find((u) => u.startsWith("/api/coach/remote/search?"))!.split("?")[1]);
+    expect(q.get("tracker")).toBe(T);
+    expect(q.get("trackerMode")).toBe("without");
+    expect(await findByText("Calls since the tracker was added that have a transcript.")).toBeTruthy();
+    unmount();
+    urls.length = 0;
+    window.history.replaceState(null, "", "/dashboard/remote-sales/search?trackerMode=without");
+    render(<SearchCallsPage />);
+    await waitFor(() => expect(urls.some((u) => u.startsWith("/api/coach/remote/search?"))).toBe(true));
+    q = new URLSearchParams(urls.find((u) => u.startsWith("/api/coach/remote/search?"))!.split("?")[1]);
+    expect(q.get("trackerMode")).toBeNull();
+  });
   it("C-CI-40: said by goes with words only; a rep's matched line (stored 'agent') reads Rep, not Unclear", async () => {
     window.history.replaceState(null, "", "/dashboard/remote-sales/search?q=price&saidBy=rep");
     const urls: string[] = [];

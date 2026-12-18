@@ -28,6 +28,8 @@ type Row = { sessionId: string; repName: string | null; channel: string; callLab
 type Saved = { id: string; name: string; query: string; following?: boolean; newCount?: number | null; newCapped?: boolean; mine?: boolean; shared?: boolean; sharedBy?: string | null };
 type Filters = {
   q: string; saidBy: string; channel: string; rep: string; outcome: string; from: string; to: string; scoreMin: string; scoreMax: string; tracker: string;
+  // C-CI-40: "" (mentions) or "without" — calls that don't mention the tracker.
+  trackerMode: string;
   // 2026-11-22 (Phase 5): a rubric item and the grade the call got on it, the rep's talk share, disputed calls.
   element: string; grade: string; talkMin: string; talkMax: string; disputed: string;
   // F11.12: a topic or competitor the call's AI read found.
@@ -46,7 +48,7 @@ type Filters = {
 };
 
 const EMPTY: Filters = {
-  q: "", saidBy: "all", channel: "all", rep: "", outcome: "all", from: "", to: "", scoreMin: "", scoreMax: "", tracker: "",
+  q: "", saidBy: "all", channel: "all", rep: "", outcome: "all", from: "", to: "", scoreMin: "", scoreMax: "", tracker: "", trackerMode: "",
   element: "", grade: "missed", talkMin: "", talkMax: "", disputed: "", topic: "", topicShare: "", category: "", tag: "",
   minMinutes: "", maxMinutes: "", deal: "", account: "", dealStatus: "", comments: "", monologueMinS: "", interactivityMin: "", interactivityMax: "", patienceMinS: "", rubric: "",
 };
@@ -60,6 +62,7 @@ const toQuery = (f: Filters) => {
   for (const [k, v] of Object.entries(f)) if (v && v !== "all") p.set(k, v);
   if (!f.topic.trim()) p.delete("topicShare"); // a share applies to a topic only (the server refuses one alone)
   if (!f.q.trim()) p.delete("saidBy"); // said by applies to words only (the server refuses it alone)
+  if (!f.tracker) p.delete("trackerMode"); // "doesn't mention" applies to a tracker only (the server refuses it alone)
   return p.toString();
 };
 const fromQuery = (q: string): Filters => {
@@ -291,14 +294,26 @@ export default function SearchCallsPage() {
               </label>
             )}
             {trackers.length > 0 && (
-              <label className="block text-[11px] text-muted">
-                Mentions tracker
-                <select value={f.tracker} onChange={set("tracker")} className={input}>
-                  <option value="">Any</option>
-                  {trackers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                  {listFailed.trackers && <option disabled>Couldn&apos;t load trackers — refresh</option>}
-                </select>
-              </label>
+              <div className="grid grid-cols-[1fr_auto] gap-2">
+                <label className="block text-[11px] text-muted">
+                  Tracker
+                  <select value={f.tracker} onChange={set("tracker")} className={input}>
+                    <option value="">Any</option>
+                    {trackers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    {listFailed.trackers && <option disabled>Couldn&apos;t load trackers — refresh</option>}
+                  </select>
+                </label>
+                <label className="block text-[11px] text-muted">
+                  Said
+                  <select value={f.trackerMode} onChange={set("trackerMode")} disabled={!f.tracker} className={input}>
+                    <option value="">Mentions</option>
+                    <option value="without">Doesn&apos;t mention</option>
+                  </select>
+                </label>
+                {f.tracker && f.trackerMode === "without" && (
+                  <p className="col-span-2 text-[11px] text-muted">Calls since the tracker was added that have a transcript.</p>
+                )}
+              </div>
             )}
             <div className="grid grid-cols-[1fr_auto] gap-2">
               <label className="block text-[11px] text-muted">

@@ -10,6 +10,8 @@ import { cleanTag, commentsWithTag } from "./commentTags";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
 import { fetchAllPagedIn } from "@/lib/supabase/paginate";
+import { getScheduleSettings } from "@/lib/schedule/settings";
+import { trackerAppliesTo } from "./trackers";
 
 /**
  * RSS Phase 5 — find calls (Gong F12.1, F12.2; docs/rss/docs/06-UI-SPEC.md "Find").
@@ -38,6 +40,9 @@ export type CallSearchFilters = {
   scoreMin?: number;
   scoreMax?: number;
   trackerId?: string;
+  /** With `trackerId`: calls that do NOT mention the tracker (Gong "does not contain"). Only calls the tracker was
+   *  checked on can count: started since it was added, inside its dates and call types, with a transcript. */
+  trackerAbsent?: boolean;
   /** Rubric element (any rubric — elementInAnyRubric) and the grade the call got on it — "who missed the price close". */
   elementId?: string;
   grade?: "hit" | "partial" | "missed";
@@ -133,6 +138,12 @@ export function parseCallSearch(params: URLSearchParams): { filters: CallSearchF
   if (tracker) {
     if (!uuid.test(tracker)) return { error: "Unknown tracker." };
     f.trackerId = tracker;
+  }
+  const trackerMode = params.get("trackerMode");
+  if (trackerMode && trackerMode !== "mentions") {
+    if (trackerMode !== "without") return { error: "A tracker filter is mentions or without." };
+    if (!f.trackerId) return { error: "Pick a tracker for \"doesn't mention\" to apply to." };
+    f.trackerAbsent = true;
   }
   const category = params.get("category");
   if (category) {
@@ -314,7 +325,35 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
   }
 
   // 2. Tracker → which calls mention it.
-  if (f.trackerId) {
+  // "Doesn't mention" (C-CI-40) is the other way round: no hit is not "didn't say it" unless the tracker was checked on
+  // the call. A tracker is checked when a call's transcript lands, while it is live, inside its dates, call types and deal
+  // stages. So only calls since it was added count; one that is off, a draft or limited to deal stages is refused
+  // (when it went off, and the stage at each call, are not on record here). Its hits are read per page, below.
+  let absent: { trackerId: string; since: string; applies: (startedAt: string, channel: string) => boolean } | null = null;
+  if (f.trackerId && f.trackerAbsent) {
+    const { data: t, error } = await db
+      .from("keyword_trackers")
+      .select("id, company_id, active, draft, created_at, starts_on, ends_on, channels, stages")
+      .eq("id", f.trackerId)
+      .maybeSingle();
+    if (error) {
+      if (MISSING.has(String(error.code))) return { ok: false, status: 503, error: "Tracker filters are not available on this account yet." };
+      console.error(`[callSearch] absent tracker read failed: ${error.message}`);
+      return { ok: false, status: 500, error: "The tracker filter failed." };
+    }
+    if (!t) return { ok: false, status: 400, error: "Unknown tracker." };
+    const row = t as { company_id: string; active: boolean; draft: boolean | null; created_at: string; starts_on: string | null; ends_on: string | null; channels: string[] | null; stages: string[] | null };
+    if (!row.active) return { ok: false, status: 400, error: "That tracker is off, so calls since then were never checked for it." };
+    if (row.draft) return { ok: false, status: 400, error: "That tracker is a draft, so no call has been checked for it yet." };
+    if (row.stages && row.stages.length) return { ok: false, status: 400, error: "That tracker counts only at some deal stages, so \"doesn't mention\" can't be read for it." };
+    const timeZone = row.starts_on || row.ends_on ? (await getScheduleSettings(db, String(row.company_id))).timezone : "UTC";
+    absent = {
+      trackerId: f.trackerId,
+      since: row.created_at,
+      applies: (startedAt, channel) => trackerAppliesTo({ starts_on: row.starts_on, ends_on: row.ends_on, channels: row.channels, timeZone }, startedAt, channel),
+    };
+  }
+  if (f.trackerId && !f.trackerAbsent) {
     const { data, error } = await db.from("tracker_hits").select("session_id, transcript_version").eq("tracker_id", f.trackerId).limit(READ_CAP);
     if (error) {
       if (MISSING.has(String(error.code))) return { ok: false, status: 503, error: "Tracker filters are not available on this account yet." };
@@ -550,7 +589,7 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
   const wantTalk = f.talkMin !== undefined || f.talkMax !== undefined;
   // Phase 16a: the other conversation stats, from the same row as the talk share.
   const wantStats = wantTalk || f.monologueMinS !== undefined || f.interactivityMin !== undefined || f.interactivityMax !== undefined || f.patienceMinS !== undefined;
-  const afterRead = wantStats || !!f.rubric || f.scoreMin !== undefined || f.scoreMax !== undefined || f.minMinutes !== undefined || f.maxMinutes !== undefined;
+  const afterRead = wantStats || !!absent || !!f.rubric || f.scoreMin !== undefined || f.scoreMax !== undefined || f.minMinutes !== undefined || f.maxMinutes !== undefined;
   const PAGE = MAX_ROWS + 1;
   const pages = afterRead ? SCAN_PAGES : 1;
   if (restrictTo && restrictTo.size > READ_CAP) narrower = true;
@@ -563,6 +602,7 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
     if (f.from) query = query.gte("started_at", f.from);
     if (f.to) query = query.lte("started_at", f.to);
     if (f.endedAfter) query = query.gte("ended_at", f.endedAfter);
+    if (absent) query = query.gte("started_at", absent.since);
     return query;
   };
   const SESSION_COLS = "id, agent_id, context, client_label, started_at, audio_started_at, outcome, audio_duration_seconds, ended_at";
@@ -673,6 +713,38 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
         // Hit times become offsets into the call, so the session page can play from them.
         hits: (hitsBySession.get(String(r.id)) ?? []).map((h) => ({ ...h, atMs: h.atMs === null ? null : Math.max(0, h.atMs - started) })),
       });
+    }
+    if (absent && out.length) {
+      // Doesn't mention: the call has a transcript, the tracker applies to it, and no hit on its CURRENT transcript
+      // (the same version rule as "mentions"). A failed read is a failed filter, never "mentions nothing".
+      const inScope = out.filter((r) => absent!.applies(r.startedAt, r.channel));
+      const ids = inScope.map((r) => r.sessionId);
+      // Paged: a call can hold many hits, and one capped read could drop the hit that says it was mentioned.
+      type H = { session_id: string; transcript_version: number | null };
+      const tid = absent.trackerId;
+      let current: Map<string, number> | null = new Map();
+      let hits: H[] = [];
+      try {
+        if (ids.length)
+          [current, hits] = await Promise.all([
+            currentTranscriptVersions(db, ids),
+            fetchAllPagedIn<H>(ids, (chunk, from, to) => db.from("tracker_hits").select("session_id, transcript_version").eq("tracker_id", tid).in("session_id", chunk).order("id").range(from, to), { label: "search absent tracker" }),
+          ]);
+      } catch (e) {
+        current = null;
+        console.error(`[callSearch] absent tracker hits failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      if (!current) {
+        console.error("[callSearch] absent tracker check failed");
+        return { ok: false as const, status: 500 as const, error: "The tracker filter failed." };
+      }
+      const cur = current;
+      const said = new Set(
+        hits
+          .filter((h) => cur.get(String(h.session_id)) === Math.max(1, Number(h.transcript_version) || 1))
+          .map((h) => String(h.session_id)),
+      );
+      return { ok: true as const, out: inScope.filter((r) => cur.has(r.sessionId) && !said.has(r.sessionId)) };
     }
     return { ok: true as const, out };
   };
