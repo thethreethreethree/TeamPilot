@@ -2849,13 +2849,44 @@ async function run() {
       must(await ok({ kind: "field_changed", field: "amount" }, [{ kind: "brief" }]), "an amount trigger was refused");
       must(await ok({ kind: "field_changed", field: "close_date", when: { min_amount: 1 } }, [{ kind: "brief" }]), "a close-date trigger with a condition was refused");
       must(await ok({ kind: "field_changed", field: "custom", field_id: "budget-ab12cd" }, [{ kind: "notify", to: "rep" }]), "a company field trigger was refused");
-      must(!(await ok({ kind: "field_changed", field: "custom" }, [{ kind: "brief" }])), "a company field with no id was accepted");
-      must(!(await ok({ kind: "field_changed", field: "amount", field_id: "budget-ab12cd" }, [{ kind: "brief" }])), "an id on the amount trigger was accepted");
-      must(!(await ok({ kind: "field_changed", field: "custom", field_id: "Budget" }, [{ kind: "brief" }])), "an id outside the field-id pattern was accepted");
-      must(!(await ok({ kind: "field_changed", field: "custom", field_id: 5 }, [{ kind: "brief" }])), "a number id was accepted");
-      must(!(await ok({ kind: "field_changed", field: "custom", field_id: "budget", extra: 1 }, [{ kind: "brief" }])), "an extra key was accepted");
-      must(!(await ok({ kind: "field_changed", field: "stage" }, [{ kind: "brief" }])), "an unknown field was accepted");
+      must((await ok({ kind: "field_changed", field: "custom" }, [{ kind: "brief" }])) === false, "a company field with no id was accepted");
+      must((await ok({ kind: "field_changed", field: "amount", field_id: "budget-ab12cd" }, [{ kind: "brief" }])) === false, "an id on the amount trigger was accepted");
+      must((await ok({ kind: "field_changed", field: "custom", field_id: "Budget" }, [{ kind: "brief" }])) === false, "an id outside the field-id pattern was accepted");
+      must((await ok({ kind: "field_changed", field: "custom", field_id: 5 }, [{ kind: "brief" }])) === false, "a number id was accepted");
+      must((await ok({ kind: "field_changed", field: "custom", field_id: "budget", extra: 1 }, [{ kind: "brief" }])) === false, "an extra key was accepted");
+      must((await ok({ kind: "field_changed", field: "stage" }, [{ kind: "brief" }])) === false, "an unknown field was accepted");
       must(await ok({ kind: "comment_tagged", tag: "ticket" }, [{ kind: "on_demand", agent_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }]), "a 0505 and 0507 shape was refused");
+    })
+  );
+
+  // ── CLAIM — the agents check answers false, never null (0551) ─────────────────────────────────────────────────
+  results.push(
+    await claim(c, "0551: a shape the agents check refuses is false, not null (a CHECK lets null through)", async () => {
+      const v = async (t, a) => (await c.query(`select rss_valid_agent($1::jsonb, $2::jsonb) v`, [JSON.stringify(t), JSON.stringify(a)])).rows[0].v;
+      for (const [t, why] of [
+        [{ kind: "field_changed", field: "custom" }, "a company field with no id"],
+        [{ kind: "comment_tagged" }, "a comment-tag trigger with no tag"],
+        [{ kind: "call_outcome" }, "a call-outcome trigger with no outcomes"],
+        [{ kind: "deal_stage" }, "a stage trigger with no stage"],
+        [{}, "a trigger with no kind"],
+      ]) {
+        const got = await v(t, [{ kind: "brief" }]);
+        must(got === false, `${why} gave ${got}, not false`);
+      }
+      must((await v({ kind: "deal_created" }, [{ kind: "brief" }])) === true, "a valid agent was refused");
+      // The constraint itself refuses the row: a null would have let it in.
+      const who = (await c.query(`select id, company_id from profiles where company_id is not null limit 1`)).rows[0];
+      if (who) {
+        await c.query("savepoint s0551");
+        let refused = false;
+        try {
+          await c.query(`insert into agents (company_id, owner_id, name, trigger, actions) values ($1, $2, 'x', '{"kind":"comment_tagged"}'::jsonb, '[{"kind":"brief"}]'::jsonb)`, [who.company_id, who.id]);
+        } catch (e) {
+          refused = /agents_valid/.test(String(e.message));
+        }
+        await c.query("rollback to savepoint s0551");
+        must(refused, "the agents table stored a trigger with no tag");
+      }
     })
   );
 
