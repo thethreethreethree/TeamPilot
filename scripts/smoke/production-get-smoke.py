@@ -23,6 +23,8 @@ PUBLIC = {
     "/api/health": "deploy health and capabilities, no tenant data",
     "/api/me/identity": "answers userId: null for a stranger; that is its job",
     "/api/me/landing": "which page to land on; no data",
+    "/api/team/accept": "an invite link's state before sign-up (4d4f08e2c); random 32-character codes, rate-limited, "
+    "the email only for a usable link; with no code it answers not_found",
 }
 UUID = "00000000-0000-0000-0000-000000000000"
 BASE = os.environ.get("SMOKE_BASE", "https://elostate.com")
