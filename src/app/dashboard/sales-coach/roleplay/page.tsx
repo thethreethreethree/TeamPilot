@@ -81,7 +81,7 @@ export default function SalesCoachRoleplayPage() {
   const [assignment, setAssignment] = useState<{ id: string; title: string; passScore: number | null } | null>(null);
   // Gong F17.4 (2026-11-22): a manager tries a scenario before assigning it (?scenario=<id>). Seeded like an
   // assignment, but nothing is recorded against anyone — there is no assignment id, so no attempt is stored.
-  const [testRun, setTestRun] = useState<{ title: string; passScore: number | null } | null>(null);
+  const [testRun, setTestRun] = useState<{ id: string; title: string; passScore: number | null } | null>(null);
   // RSS Phase 14c (Gong F17.12): practising a deal's next call (?deal=<id>) — built from the deal when asked, nothing
   // recorded (no assignment id, so no attempt is stored).
   const [dealRun, setDealRun] = useState<{ title: string; hasBrief: boolean } | null>(null);
@@ -270,7 +270,7 @@ export default function SalesCoachRoleplayPage() {
           const sc = j?.scenarios?.find((s) => s.id === id);
           if (!sc) return setError("That scenario isn't available to test.");
           scenarioAttemptedRef.current = sc.focus;
-          setTestRun({ title: sc.title, passScore: sc.pass_score });
+          setTestRun({ id: sc.id, title: sc.title, passScore: sc.pass_score });
           setContext(sc.channel);
           setPersona(sc.persona);
           setCustom(sc.situation);
@@ -420,7 +420,7 @@ export default function SalesCoachRoleplayPage() {
         focus: practiceFocus ?? undefined,
         difficulty,
         assignmentId: assignment?.id,
-        ...(testRun ? { testRun: true } : {}),
+        ...(testRun ? { testRun: true, scenarioId: testRun.id } : {}),
         ...(dealRun ? { dealRun: true } : {}),
         messages: msgs,
       }),

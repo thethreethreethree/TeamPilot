@@ -56,6 +56,11 @@ const Body = z.object({
   /** F17.4: a manager's test run of a scenario before assigning it — scored for them to see, recorded nowhere. */
   testRun: z.boolean().optional(),
   /**
+   * C-ENAB-17 follow-on: the scenario a manager's test run tries, so it is graded item by item like the rep's attempt
+   * will be. Read only for a manager's test run, and only within their company (scenarioCriteria filters by it).
+   */
+  scenarioId: z.string().uuid().optional(),
+  /**
    * RSS Phase 14c (Gong F17.12): a practice of a deal's next call. Its focus is built from the deal's brief, so it is
    * never stored as the skill's name: the score is kept under a fixed label (DEAL_RUN_FOCUS), with no deal words.
    */
@@ -327,10 +332,13 @@ async function handleRoleplay(req: NextRequest) {
   if (assignment) body.focus = assignment.scenario.focus;
   // C-ENAB-17: an assigned scenario is also graded item by item on the rubric items it was tagged with (0326). A failed
   // read is a failed review (500), never a review that quietly skips the items.
+  // A test run (F17.4) is honoured for MANAGERS only; decided once and used for both the grading and the recording.
+  const isTestRun = !!body.testRun && !!(await requireSalesCoachManager(req));
+  const criteriaScenarioId = assignment ? assignment.scenario.id : isTestRun && body.scenarioId ? body.scenarioId : null;
   let criteria: Criterion[] = [];
-  if (assignment) {
+  if (criteriaScenarioId) {
     try {
-      criteria = await scenarioCriteria(createAdminClient(), companyId, assignment.scenario.id);
+      criteria = await scenarioCriteria(createAdminClient(), companyId, criteriaScenarioId);
     } catch (e) {
       console.error(`[roleplay] ${e instanceof Error ? e.message : String(e)}`);
       return NextResponse.json({ error: "Couldn't load this practice's rubric items. Try again." }, { status: 500 });
@@ -356,7 +364,6 @@ async function handleRoleplay(req: NextRequest) {
     const sc = scored.scorecard;
     // A test run (F17.4) is the manager trying a scenario out: it must not enter their own practice history. Honoured
     // for MANAGERS only — otherwise any rep could send testRun and keep a weak score out of the growth view.
-    const isTestRun = !!body.testRun && !!(await requireSalesCoachManager(req));
     if (!isTestRun) {
       // A deal practice (14c review): recorded like any practice — a rep can't keep a weak score out of their history —
       // but under a fixed label, so text from the deal's brief never enters the append-only events log.
