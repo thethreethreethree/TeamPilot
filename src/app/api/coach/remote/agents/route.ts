@@ -72,6 +72,13 @@ export async function POST(req: NextRequest) {
       if (tErr) throw new Error(`[coach/remote/agents] read failed: ${tErr.message}`);
       if (!t) return NextResponse.json({ error: "Pick one of your company's trackers." }, { status: 400 });
     }
+    // 0550 (C-AI-19): a company field the agent watches must be on the company's list now (the caller's RLS scopes it).
+    if (body.trigger.kind === "field_changed" && body.trigger.field === "custom") {
+      const { data: set, error: sErr } = await db.from("deal_ai_fields_current").select("fields").eq("company_id", ctx.companyId).maybeSingle();
+      if (sErr) return NextResponse.json({ error: "Couldn't check your company's fields." }, { status: 500 });
+      const ids = parseFieldIds((set as { fields?: unknown } | null)?.fields);
+      if (!ids.includes(String(body.trigger.field_id))) return NextResponse.json({ error: "Pick one of your company's fields." }, { status: 400 });
+    }
     // 0432: a flow the manager can use — the caller's RLS (0377 engage_flows_select) plus canUseFlow, the run-time rule.
     for (const act of body.actions) {
       if (act.kind !== "add_to_flow") continue;
@@ -129,4 +136,10 @@ export async function POST(req: NextRequest) {
   if (!a) return NextResponse.json({ error: "Agent not found." }, { status: 404 });
   const r = await runAgent(createAdminClient(), { ...(a as { id: string; company_id: string; owner_id: string; name: string }), trigger: a.trigger as Trigger, actions: a.actions as Action[] }, body.prospectId, true);
   return NextResponse.json(r);
+}
+
+/** The ids of a company's field list (deal_ai_field_sets.fields), ignoring anything malformed. */
+function parseFieldIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((f) => (f && typeof f === "object" && typeof (f as { id?: unknown }).id === "string" ? [(f as { id: string }).id] : []));
 }

@@ -31,6 +31,11 @@ describe("agent schema depth", () => {
     expect(TriggerZ.safeParse({ kind: "field_changed", field: "amount" }).success).toBe(true);
     expect(TriggerZ.safeParse({ kind: "field_changed", field: "stage" }).success).toBe(false);
     expect(TriggerZ.safeParse({ kind: "field_changed" }).success).toBe(false);
+    // 0550: a company field by its id, the id only with "custom" and always with it.
+    expect(TriggerZ.safeParse({ kind: "field_changed", field: "custom", field_id: "budget-ab12cd" }).success).toBe(true);
+    expect(TriggerZ.safeParse({ kind: "field_changed", field: "custom" }).success).toBe(false);
+    expect(TriggerZ.safeParse({ kind: "field_changed", field: "amount", field_id: "budget-ab12cd" }).success).toBe(false);
+    expect(TriggerZ.safeParse({ kind: "field_changed", field: "custom", field_id: "Budget!" }).success).toBe(false);
   });
   it("set_category: the fixed lists only", () => {
     expect(ActionZ.safeParse({ kind: "set_category", category: "commit", reason: "budget_approved" }).success).toBe(true);

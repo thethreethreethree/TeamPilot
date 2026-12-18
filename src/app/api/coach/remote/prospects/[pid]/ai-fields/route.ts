@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -9,7 +9,8 @@ import { readBody } from "@/lib/api/validate";
 import { loadDealCalls } from "@/lib/coach/remote/revenue/dealCalls";
 import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { allowed, REVIEW_CALLS, REVIEW_LINES } from "@/lib/coach/remote/revenue/playbook";
-import { coerceValue, replayFields, withoutHiddenAnswers, type AiField } from "@/lib/coach/remote/revenue/aiFields";
+import { coerceValue, replayFields, sameValue, withoutHiddenAnswers, type AiField } from "@/lib/coach/remote/revenue/aiFields";
+import { runAgentsForFieldChanged } from "@/lib/coach/remote/engage/agents";
 import { fillAiFields, readFieldEvents } from "@/lib/coach/remote/revenue/aiFieldsRun";
 
 export const maxDuration = 90;
@@ -109,6 +110,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ pid
       if (error.code === "42501") return NextResponse.json({ error: body.action === "validate" ? "Only the deal's rep or their manager can validate a value." : "That field has changed. Refresh and try again." }, { status: 403 });
       console.error(`[deal-ai-fields] value failed deal=${pid}: ${error.message}`);
       return NextResponse.json({ error: "Couldn't save that value." }, { status: 500 });
+    }
+    // 0550 (C-AI-19): a person's value that really changed the field runs the agents watching it, after the reply. Only a
+    // person's write or clear: the AI's fill never fires it, so an agent that fills fields can't wake itself.
+    if ((body.action === "write" || body.action === "clear") && !sameValue(v.value, value)) {
+      after(() => runAgentsForFieldChanged(createAdminClient(), { companyId: String(r.deal!.company_id), prospectId: pid, field: "custom", fieldId: f.id }));
     }
     return NextResponse.json({ ok: true });
   }

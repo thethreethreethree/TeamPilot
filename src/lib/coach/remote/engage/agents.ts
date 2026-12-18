@@ -38,8 +38,9 @@ export type Trigger =
   | { kind: "comment_tagged"; tag: string }
   // 0469 (C-AI-19): a contact joins a deal, optionally only with one role (once per agent, deal and contact).
   | { kind: "contact_added"; role?: ContactRole }
-  // 0469 (C-AI-19): the deal's amount or close date changes (each change).
-  | { kind: "field_changed"; field: "amount" | "close_date" }
+  // 0469 (C-AI-19): the deal's amount or close date changes (each change). 0550: or one of the company's own deal fields
+  // (0470), by its stable id — field "custom" with field_id.
+  | { kind: "field_changed"; field: "amount" | "close_date" | "custom"; field_id?: string }
   // 0472 (C-ENG-04): a call ends with one of these outcomes (an Engage dial's or a recorded call's).
   | { kind: "call_outcome"; outcomes: string[] };
 /**
@@ -447,7 +448,16 @@ export function fieldChanged(field: "amount" | "close_date", was: unknown, now: 
  * 0469 (C-AI-19): the deal's amount or close date just changed (the route compares before and after; saving the same
  * value isn't a change). Every change fires; each run is recorded. Never throws: the change has already been saved.
  */
-export async function runAgentsForFieldChanged(admin: SupabaseClient, e: { companyId: string; prospectId: string; field: "amount" | "close_date" }): Promise<void> {
+/** Which field changed: the deal's amount or close date, or one of the company's own fields by its id (0550). */
+export type FieldChange = { field: "amount" | "close_date" } | { field: "custom"; fieldId: string };
+
+/** Whether a field_changed trigger is for this change: the same field, and for a company field the same id. */
+export function fieldTriggerMatches(t: Trigger, c: FieldChange): boolean {
+  if (t.kind !== "field_changed" || t.field !== c.field) return false;
+  return c.field !== "custom" || (typeof t.field_id === "string" && t.field_id === c.fieldId);
+}
+
+export async function runAgentsForFieldChanged(admin: SupabaseClient, e: { companyId: string; prospectId: string } & FieldChange): Promise<void> {
   try {
     const { data: agents, error } = await enabledAgents(admin, e.companyId, "id, company_id, owner_id, name, trigger, actions, needs_approval");
     if (error) {
@@ -455,7 +465,7 @@ export async function runAgentsForFieldChanged(admin: SupabaseClient, e: { compa
       return;
     }
     for (const a of (agents ?? []) as AgentRow[]) {
-      if (a.trigger.kind !== "field_changed" || a.trigger.field !== e.field) continue;
+      if (!fieldTriggerMatches(a.trigger, e)) continue;
       await runAgent(admin, a, e.prospectId, false);
     }
   } catch (err) {

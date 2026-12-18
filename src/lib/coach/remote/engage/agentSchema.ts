@@ -58,8 +58,10 @@ export const TriggerZ = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("comment_tagged"), tag: z.string().trim().toLowerCase().transform((t) => t.replace(/^#/, "")).pipe(z.string().regex(AGENT_TAG)), ...when }),
   // 0469 (C-AI-19): a contact joins a deal, optionally only with one role.
   z.object({ kind: z.literal("contact_added"), role: z.enum(["decision_maker", "champion", "user"]).optional(), ...when }),
-  // 0469 (C-AI-19): the deal's amount or close date changes.
-  z.object({ kind: z.literal("field_changed"), field: z.enum(["amount", "close_date"]), ...when }),
+  // 0469 (C-AI-19): the deal's amount or close date changes. 0550: or a company field by its id (field "custom"); the
+  // id only with "custom", always with it (the SQL rule, rss_valid_agent, is the same pairing).
+  z.object({ kind: z.literal("field_changed"), field: z.enum(["amount", "close_date", "custom"]), field_id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/).optional(), ...when })
+    .refine((t) => (t.field === "custom") === (t.field_id !== undefined), { message: "Pick one of your company's fields." }),
   // 0472 (C-ENG-04): a call ends with one of these outcomes — an Engage dial's or a recorded call's.
   z.object({
     kind: z.literal("call_outcome"),

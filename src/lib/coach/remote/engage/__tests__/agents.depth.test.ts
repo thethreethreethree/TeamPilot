@@ -22,7 +22,7 @@ vi.mock("../../webhooks", () => ({ webhooksConfigured: () => true }));
 vi.mock("../../revenue/dealCalls", () => ({ loadDealCalls: vi.fn() }));
 vi.mock("../../revenue/dealBriefRun", () => ({ writeDealBrief: vi.fn() }));
 vi.mock("../../hidePhrases", () => ({ hiddenFrom: vi.fn(async () => new Set()) }));
-import { contactTriggerMatches, fieldChanged, runAgent, runAgentsForContactAdded, unmetCondition } from "../agents";
+import { contactTriggerMatches, fieldChanged, fieldTriggerMatches, runAgent, runAgentsForContactAdded, unmetCondition } from "../agents";
 
 const admin = {
   from: (table: string) => {
@@ -154,5 +154,17 @@ describe("contact and field triggers", () => {
     expect(st.inserts.filter((i) => i.table === "remote_prospect_events")).toHaveLength(1);
     await runAgentsForContactAdded(admin, { companyId: "co1", prospectId: "d1", contactId: "c2", role: "user" });
     expect(st.inserts.filter((i) => i.table === "agent_fires")).toHaveLength(2);
+  });
+});
+
+describe("0550: a company field trigger", () => {
+  it("fieldTriggerMatches: the same field, and for a company field the same id", () => {
+    expect(fieldTriggerMatches({ kind: "field_changed", field: "amount" }, { field: "amount" })).toBe(true);
+    expect(fieldTriggerMatches({ kind: "field_changed", field: "amount" }, { field: "close_date" })).toBe(false);
+    expect(fieldTriggerMatches({ kind: "field_changed", field: "custom", field_id: "budget" }, { field: "custom", fieldId: "budget" })).toBe(true);
+    expect(fieldTriggerMatches({ kind: "field_changed", field: "custom", field_id: "budget" }, { field: "custom", fieldId: "timeline" })).toBe(false);
+    expect(fieldTriggerMatches({ kind: "field_changed", field: "custom" }, { field: "custom", fieldId: "budget" })).toBe(false);
+    expect(fieldTriggerMatches({ kind: "field_changed", field: "amount" }, { field: "custom", fieldId: "amount" })).toBe(false);
+    expect(fieldTriggerMatches({ kind: "deal_created" }, { field: "amount" })).toBe(false);
   });
 });

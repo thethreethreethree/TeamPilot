@@ -866,7 +866,7 @@ type AgentAction = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } |
 type ContactRole = "decision_maker" | "champion" | "user";
 const ROLE_WORD: Record<ContactRole, string> = { decision_maker: "decision maker", champion: "champion", user: "user" };
 type AgentWhen = { min_amount?: number; reps?: string[]; stages?: string[] };
-type AgentTrigger = { kind?: string; status?: string; label?: string; tracker_id?: string; days?: number; role?: ContactRole; field?: "amount" | "close_date"; outcomes?: string[]; tag?: string; when?: AgentWhen };
+type AgentTrigger = { kind?: string; status?: string; label?: string; tracker_id?: string; days?: number; role?: ContactRole; field?: "amount" | "close_date" | "custom"; field_id?: string; outcomes?: string[]; tag?: string; when?: AgentWhen };
 /** 0469: an agent's conditions in words, after its trigger sentence ("" when it has none). */
 const whenWords = (w: AgentWhen | undefined, nameOf: (id: string) => string) => {
   if (!w) return "";
@@ -885,6 +885,21 @@ const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal br
  * An agent acts only on deals its owner can see. Each run is listed with what every action did; a test run on a chosen
  * deal says what would happen and changes nothing.
  */
+/** 0550 (C-AI-19): the company's own deal fields (0470), by id and name, for "a deal field changes". */
+function useCompanyFields() {
+  const [fields, setFields] = useState<Array<{ id: string; name: string }>>([]);
+  useEffect(() => {
+    fetch("/api/coach/remote/ai-fields", { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const j = (await r.json()) as { fields?: Array<{ id?: unknown; name?: unknown }> | null };
+        setFields((j.fields ?? []).flatMap((f) => (typeof f.id === "string" && typeof f.name === "string" ? [{ id: f.id, name: f.name }] : [])));
+      })
+      .catch(() => setFields([])); // names only: the amount and close date stay pickable, and a saved agent says "a field"
+  }, []);
+  return fields;
+}
+
 function useTrackers() {
   const [trackers, setTrackers] = useState<Array<{ id: string; name: string }>>([]);
   useEffect(() => {
@@ -941,6 +956,9 @@ function useUsableFlows() {
 function Agents() {
   const trackers = useTrackers();
   const trackerName = (id?: string) => trackers.find((t) => t.id === id)?.name ?? null;
+  const companyFields = useCompanyFields();
+  const fieldWord = (t: AgentTrigger) =>
+    t.field === "amount" ? "amount" : t.field === "close_date" ? "close date" : `“${companyFields.find((f) => f.id === t.field_id)?.name ?? "a field no longer on your list"}” field`;
   const members = useTeamMembers();
   const memberName = (id: string) => members?.find((m) => m.id === id)?.name ?? "a teammate";
   const [data, setData] = useState<{ agents: AgentRow[]; runs: RunRow[]; decisions?: Decision[]; viewerId?: string } | null>(null);
@@ -1048,7 +1066,7 @@ function Agents() {
                 </span>
               </div>
               <p className="mt-1 text-secondary">
-                {a.trigger.kind === "comment_tagged" ? <>When a manager&apos;s comment on a deal&apos;s call uses #{a.trigger.tag} (once per comment): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "deal_created" ? <>When a new deal is added (once per deal): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "call_outcome" ? <>When a deal&apos;s call ends with {(a.trigger.outcomes ?? []).map((o) => `“${callOutcomeWord(o)}”`).join(" or ")} (once per call and outcome): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "contact_added" ? <>When a contact joins a deal{a.trigger.role ? ` as its ${ROLE_WORD[a.trigger.role]}` : ""} (once per deal and contact): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "field_changed" ? <>When a deal&apos;s {a.trigger.field === "amount" ? "amount" : "close date"} changes: {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "call_linked" ? <>When a call is added to a deal: {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "next_call_tomorrow" ? <>The day before an open deal&apos;s booked call, or that morning if it was booked after the night&apos;s check (once per deal and date): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "deal_gone_quiet" ? <>When an open deal goes quiet — no call or reply within your company&apos;s gone-quiet limit ({QUIET_DAYS} days unless changed under the board&apos;s Warning limits), counted from the day it was added if it has had none (checked each night, once per quiet spell): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "close_date_near" ? <>When an open deal&apos;s close date is {a.trigger.days} day{a.trigger.days === 1 ? "" : "s"} away (checked each night): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "tracker_heard" ? <>When a tracker{trackerName(a.trigger.tracker_id) ? ` (“${trackerName(a.trigger.tracker_id)}”)` : ""} is first heard on a deal&apos;s call: {a.actions.map(ACTION_WORD).join(", then ")}.</> : <>
+                {a.trigger.kind === "comment_tagged" ? <>When a manager&apos;s comment on a deal&apos;s call uses #{a.trigger.tag} (once per comment): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "deal_created" ? <>When a new deal is added (once per deal): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "call_outcome" ? <>When a deal&apos;s call ends with {(a.trigger.outcomes ?? []).map((o) => `“${callOutcomeWord(o)}”`).join(" or ")} (once per call and outcome): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "contact_added" ? <>When a contact joins a deal{a.trigger.role ? ` as its ${ROLE_WORD[a.trigger.role]}` : ""} (once per deal and contact): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "field_changed" ? <>When a deal&apos;s {fieldWord(a.trigger)} changes: {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "call_linked" ? <>When a call is added to a deal: {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "next_call_tomorrow" ? <>The day before an open deal&apos;s booked call, or that morning if it was booked after the night&apos;s check (once per deal and date): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "deal_gone_quiet" ? <>When an open deal goes quiet — no call or reply within your company&apos;s gone-quiet limit ({QUIET_DAYS} days unless changed under the board&apos;s Warning limits), counted from the day it was added if it has had none (checked each night, once per quiet spell): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "close_date_near" ? <>When an open deal&apos;s close date is {a.trigger.days} day{a.trigger.days === 1 ? "" : "s"} away (checked each night): {a.actions.map(ACTION_WORD).join(", then ")}.</> : a.trigger.kind === "tracker_heard" ? <>When a tracker{trackerName(a.trigger.tracker_id) ? ` (“${trackerName(a.trigger.tracker_id)}”)` : ""} is first heard on a deal&apos;s call: {a.actions.map(ACTION_WORD).join(", then ")}.</> : <>
                 When a deal {a.trigger.label ? `reaches “${a.trigger_stage_label_now ?? a.trigger.label}”` : ""}{a.trigger.label && a.trigger.status ? " and " : ""}{a.trigger.status ? (a.trigger.status === "won" ? "is won" : a.trigger.status === "lost" ? "is lost" : "is open") : ""}: {a.actions.map(ACTION_WORD).join(", then ")}.</>}
                 {whenWords(a.trigger.when, memberName)}
               </p>
@@ -1202,7 +1220,9 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   const [tag, setTag] = useState<string>(t?.kind === "comment_tagged" ? t.tag : "");
   const tagClean = tag.trim().replace(/^#/, "").toLowerCase();
   const tagOk = AGENT_TAG.test(tagClean);
-  const [fieldName, setFieldName] = useState<"amount" | "close_date">(t?.kind === "field_changed" ? t.field : "amount");
+  // 0550: "amount", "close_date", or "custom:<id>" for one of the company's own fields.
+  const companyFields = useCompanyFields();
+  const [fieldName, setFieldName] = useState<string>(t?.kind === "field_changed" ? (t.field === "custom" ? `custom:${t.field_id ?? ""}` : (t.field ?? "amount")) : "amount");
   // 0472 (C-ENG-04): the outcomes a "call ends with an outcome" agent runs on.
   const [outcomes, setOutcomes] = useState<string[]>(t?.kind === "call_outcome" ? (t.outcomes ?? []) : []);
   // 0469 (C-AI-18): conditions on any trigger — a minimum amount, and/or only some reps' deals.
@@ -1251,7 +1271,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   const whenBody = min !== undefined || repIds.length || onlyStages.length ? { when: { ...(min !== undefined ? { min_amount: min } : {}), ...(repIds.length ? { reps: repIds } : {}), ...(onlyStages.length ? { stages: onlyStages } : {}) } } : {};
   const save = async () => {
     setErr(null);
-    const r = await sendJson("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), trigger: { ...(when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? { kind: "field_changed", field: fieldName } : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) }), ...whenBody }, actions, ...(needsApproval ? { needs_approval: true } : {}) }) });
+    const r = await sendJson("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), trigger: { ...(when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? (fieldName.startsWith("custom:") ? { kind: "field_changed", field: "custom", field_id: fieldName.slice(7) } : { kind: "field_changed", field: fieldName }) : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) }), ...whenBody }, actions, ...(needsApproval ? { needs_approval: true } : {}) }) });
     const j = r.j as { error?: string };
     if (!r.ok) return setErr(j.error ?? "Couldn't save the agent.");
     onSaved();
@@ -1261,7 +1281,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
       <input value={name} onChange={(e) => setName(e.currentTarget.value)} maxLength={80} placeholder="Agent name, e.g. Proposal prep" aria-label="Agent name" className={`${field} w-full`} />
       <div role="group" aria-label="When it runs" className="inline-flex overflow-hidden rounded-lg border border-default">
         {(["new", "stage", "tracker", "close", "quiet", "prep", "call", "contact", "field", "outcome", "tag"] as const).map((w) => (
-          <button key={w} type="button" aria-pressed={when === w} onClick={() => setWhen(w)} className={`px-2.5 py-1 ${when === w ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{w === "tag" ? "A comment on a deal's call uses a #tag" : w === "new" ? "A new deal is added" : w === "stage" ? "A deal reaches a stage" : w === "tracker" ? "A tracker is heard on a deal's call" : w === "close" ? "A close date is near" : w === "quiet" ? "A deal goes quiet" : w === "prep" ? "A deal's next call is tomorrow" : w === "call" ? "A call is added to a deal" : w === "contact" ? "A contact joins a deal" : w === "field" ? "A deal's amount or close date changes" : "A call ends with an outcome"}</button>
+          <button key={w} type="button" aria-pressed={when === w} onClick={() => setWhen(w)} className={`px-2.5 py-1 ${when === w ? "bg-brand/15 font-semibold text-primary" : "text-secondary hover:text-primary"}`}>{w === "tag" ? "A comment on a deal's call uses a #tag" : w === "new" ? "A new deal is added" : w === "stage" ? "A deal reaches a stage" : w === "tracker" ? "A tracker is heard on a deal's call" : w === "close" ? "A close date is near" : w === "quiet" ? "A deal goes quiet" : w === "prep" ? "A deal's next call is tomorrow" : w === "call" ? "A call is added to a deal" : w === "contact" ? "A contact joins a deal" : w === "field" ? "A deal field changes" : "A call ends with an outcome"}</button>
         ))}
       </div>
       {when === "tag" ? (
@@ -1300,11 +1320,12 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
       ) : when === "field" ? (
         <div className="flex flex-wrap items-center gap-2 text-secondary">
           When a deal&apos;s
-          <select value={fieldName} onChange={(e) => setFieldName(e.currentTarget.value as "amount" | "close_date")} aria-label="Which field" className={field}>
+          <select value={fieldName} onChange={(e) => setFieldName(e.currentTarget.value)} aria-label="Which field" className={field}>
             <option value="amount">amount</option>
             <option value="close_date">close date</option>
+            {companyFields.map((cf) => <option key={cf.id} value={`custom:${cf.id}`}>{cf.name}</option>)}
           </select>
-          changes (saving the same value again doesn&apos;t count)
+          changes (saving the same value again doesn&apos;t count{fieldName.startsWith("custom:") ? "; a person's value does, the AI's fill doesn't" : ""})
         </div>
       ) : when === "call" ? (
         <p className="text-secondary">When a call is linked to a deal (from the call, “Add to pipeline”). Once per deal and call; a call hidden from you never runs it.</p>

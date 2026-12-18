@@ -2842,6 +2842,23 @@ async function run() {
     })
   );
 
+  // ── CLAIM — the "a deal field changes" trigger on a company field (0550) ────────────────────────────────────────
+  results.push(
+    await claim(c, "0550: a field trigger names amount or close date alone, or a company field by its id with field custom; earlier shapes stay valid", async () => {
+      const ok = async (t, a) => (await c.query(`select rss_valid_agent($1::jsonb, $2::jsonb) v`, [JSON.stringify(t), JSON.stringify(a)])).rows[0].v;
+      must(await ok({ kind: "field_changed", field: "amount" }, [{ kind: "brief" }]), "an amount trigger was refused");
+      must(await ok({ kind: "field_changed", field: "close_date", when: { min_amount: 1 } }, [{ kind: "brief" }]), "a close-date trigger with a condition was refused");
+      must(await ok({ kind: "field_changed", field: "custom", field_id: "budget-ab12cd" }, [{ kind: "notify", to: "rep" }]), "a company field trigger was refused");
+      must(!(await ok({ kind: "field_changed", field: "custom" }, [{ kind: "brief" }])), "a company field with no id was accepted");
+      must(!(await ok({ kind: "field_changed", field: "amount", field_id: "budget-ab12cd" }, [{ kind: "brief" }])), "an id on the amount trigger was accepted");
+      must(!(await ok({ kind: "field_changed", field: "custom", field_id: "Budget" }, [{ kind: "brief" }])), "an id outside the field-id pattern was accepted");
+      must(!(await ok({ kind: "field_changed", field: "custom", field_id: 5 }, [{ kind: "brief" }])), "a number id was accepted");
+      must(!(await ok({ kind: "field_changed", field: "custom", field_id: "budget", extra: 1 }, [{ kind: "brief" }])), "an extra key was accepted");
+      must(!(await ok({ kind: "field_changed", field: "stage" }, [{ kind: "brief" }])), "an unknown field was accepted");
+      must(await ok({ kind: "comment_tagged", tag: "ticket" }, [{ kind: "on_demand", agent_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }]), "a 0505 and 0507 shape was refused");
+    })
+  );
+
   // ── CLAIM — a deal-stage condition on any agent trigger (0506) ──────────────────────────────────────────────
   results.push(
     await claim(c, "0506: an agent condition may name 1 to 20 stages of 1 to 60 characters; earlier conditions stay valid", async () => {

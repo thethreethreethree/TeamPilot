@@ -27,6 +27,7 @@ const stub = (agents: unknown[], posts: Array<Record<string, unknown>>) =>
     const u = String(url);
     if (u.includes("/deal-stages")) return new Response(JSON.stringify({ stages: [{ name: "Demo", kind: "open" }, { name: "Proposal", kind: "open" }, { name: "Won", kind: "won" }] }));
     if (u.includes("/api/team")) return new Response(JSON.stringify({ members: [{ id: REP, full_name: "Dana Rep" }] }));
+    if (u.includes("/ai-fields")) return new Response(JSON.stringify({ available: true, fields: [{ id: "budget-ab12cd", name: "Budget", question: "q", type: "yes_no" }] }));
     if (u.includes("/on-demand-agents")) return new Response(JSON.stringify({ agents: [] }));
     if (u.includes("/agents")) return new Response(JSON.stringify({ agents, runs: [] }));
     if (u.includes("/trackers")) return new Response(JSON.stringify({ trackers: [] }));
@@ -77,9 +78,23 @@ describe("Engage → Agents depth", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
     fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
     fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "Amount moved" } });
-    fireEvent.click(screen.getByRole("button", { name: "A deal's amount or close date changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "A deal field changes" }));
     fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
     await waitFor(() => expect(posts.at(-1)).toEqual({ name: "Amount moved", trigger: { kind: "field_changed", field: "amount" }, actions: [{ kind: "brief" }, { kind: "notify", to: "rep" }] }));
+  });
+  it("0550: a company field can be picked, is saved by its id, and an agent on it reads back by the field's name", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    stub([{ id: "a9", name: "Budget moved", trigger: { kind: "field_changed", field: "custom", field_id: "budget-ab12cd" }, actions: [{ kind: "notify", to: "rep" }], enabled: true }], posts);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/When a deal.s “Budget” field changes/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
+    fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "Budget moved" } });
+    fireEvent.click(screen.getByRole("button", { name: "A deal field changes" }));
+    await screen.findByRole("option", { name: "Budget" });
+    fireEvent.change(screen.getByLabelText("Which field"), { target: { value: "custom:budget-ab12cd" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
+    await waitFor(() => expect(posts.at(-1)).toMatchObject({ trigger: { kind: "field_changed", field: "custom", field_id: "budget-ab12cd" } }));
   });
   it("C-DEAL-57: a tracker agent only at Proposal saves the stage condition and reads it back in words", async () => {
     const posts: Array<Record<string, unknown>> = [];

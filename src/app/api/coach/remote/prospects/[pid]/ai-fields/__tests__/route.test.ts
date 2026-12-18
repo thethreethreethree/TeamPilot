@@ -42,6 +42,10 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
     rpc: async () => ({ data: false, error: null }),
   }),
 }));
+vi.mock("@/lib/coach/remote/engage/agents", () => ({ runAgentsForFieldChanged: vi.fn(async () => {}) }));
+// after() runs its callback straight away here, so the agents it starts are observable.
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => void fn() }));
+import { runAgentsForFieldChanged } from "@/lib/coach/remote/engage/agents";
 import { GET, POST } from "../route";
 
 const PID = "11111111-1111-4111-8111-111111111111";
@@ -60,6 +64,7 @@ beforeEach(() => {
   st.dc = { linked: true, calls: [{ sessionId: "s1", startedAt: "x", lines: [] }] };
   st.fill = { found: 1, of: 2, calls: 1 };
   st.fillArgs = null;
+  vi.mocked(runAgentsForFieldChanged).mockClear();
 });
 
 describe("deal AI fields", () => {
@@ -112,5 +117,34 @@ describe("deal AI fields", () => {
     st.set = null;
     expect(await (await GET(req("GET"), ctx)).json()).toEqual({ available: true, fields: null, values: [] });
     expect((await post({ action: "write", fieldId: "budget", value: true })).status).toBe(409);
+  });
+});
+
+describe("0550 (C-AI-19): a person's change runs the agents watching the field", () => {
+  it("a new value runs them for that field, once", async () => {
+    expect((await post({ action: "write", fieldId: "size", value: "Large" })).status).toBe(200);
+    expect(runAgentsForFieldChanged).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(runAgentsForFieldChanged).mock.calls[0]![1]).toEqual({ companyId: "co1", prospectId: PID, field: "custom", fieldId: "size" });
+  });
+  it("saving the same value again runs nothing", async () => {
+    st.events = [ev("size", "choice", "write", { choice: "Large" })];
+    expect((await post({ action: "write", fieldId: "size", value: "Large" })).status).toBe(200);
+    expect(runAgentsForFieldChanged).not.toHaveBeenCalled();
+  });
+  it("clearing a set value runs them; validating doesn't", async () => {
+    st.events = [ev("size", "choice", "write", { choice: "Large" })];
+    expect((await post({ action: "validate", fieldId: "size" })).status).toBe(200);
+    expect(runAgentsForFieldChanged).not.toHaveBeenCalled();
+    expect((await post({ action: "clear", fieldId: "size" })).status).toBe(200);
+    expect(runAgentsForFieldChanged).toHaveBeenCalledTimes(1);
+  });
+  it("the AI's fill runs nothing, so an agent that fills fields can't wake itself", async () => {
+    expect((await post({ action: "fill" })).status).toBe(200);
+    expect(runAgentsForFieldChanged).not.toHaveBeenCalled();
+  });
+  it("a refused write runs nothing", async () => {
+    st.insertError = { code: "42501", message: "denied" };
+    expect((await post({ action: "write", fieldId: "size", value: "Large" })).status).toBe(403);
+    expect(runAgentsForFieldChanged).not.toHaveBeenCalled();
   });
 });
