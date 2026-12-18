@@ -14,7 +14,10 @@ import {
   summarizeTeamPractice,
   type ManagerPracticeSummary,
 } from "@/lib/coach/v5/practiceAnalytics";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
+import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
+import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
 
 /**
  * GET /api/coach/sales-session/coach-assessment
@@ -63,6 +66,7 @@ async function resolve(req: NextRequest) {
   return {
     ok: true as const,
     companyId: (profile?.company_id as string | null) ?? null,
+    userId: auth.user.id,
     isManager,
     /** The caller's own client (Bearer from the app, cookie on the web), for reads that RLS scopes. */
     sb,
@@ -83,6 +87,62 @@ function uniqTrim(values: unknown[], max: number): string[] {
   return out;
 }
 
+type DissectRow = { payload: unknown; created_at: string };
+
+/**
+ * One rep's dissects on their phone and video calls only, for the board on Remote Sales → Calls (founder's Coaching
+ * mode edits, 2026-12-18). The door board reads every sales review by actor; this one names the calls first, so a rep
+ * who also knocks doors doesn't bring door coaching onto a phone and video board, and a call hidden from the manager
+ * brings none. Null on any failed read (§3.4).
+ */
+async function remoteDissects(
+  admin: ReturnType<typeof createAdminClient>,
+  companyId: string,
+  agentId: string,
+  viewerId: string,
+  newest: number,
+): Promise<{ count: number; rows: DissectRow[] } | null> {
+  const { data: calls, error: callsErr } = await fetchAllPagedResult<{ id: string }>(
+    (from, to) =>
+      admin
+        .from("coaching_sessions")
+        .select("id")
+        .eq("company_id", companyId)
+        .eq("agent_id", agentId)
+        .in("context", [...REMOTE_CONTEXTS])
+        .not("session_kind", "in", `(${NON_SALES_KINDS.join(",")})`)
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "rep remote calls" },
+  );
+  if (callsErr) return null;
+  // A call hidden from this manager (a company phrase, 0337, or the rep's private mark, 0418) brings no notes here.
+  let hidden: Set<string>;
+  try {
+    hidden = await hiddenFrom(admin, (calls ?? []).map((c) => c.id), viewerId);
+  } catch {
+    return null;
+  }
+  const subjects = (calls ?? []).filter((c) => !hidden.has(c.id)).map((c) => `sales_session:${c.id}`);
+  if (!subjects.length) return { count: 0, rows: [] };
+  const { data, error } = await fetchAllPagedInResult<DissectRow>(
+    subjects,
+    (chunk, from, to) =>
+      admin
+        .from("events")
+        .select("payload, created_at")
+        .eq("kind", "coach.dissect_generated")
+        .eq("actor", agentId)
+        .in("subject", chunk)
+        .order("id", { ascending: true })
+        .range(from, to),
+    { label: "rep remote dissects" },
+  );
+  if (error) return null;
+  const rows = [...(data ?? [])].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  return { count: rows.length, rows: rows.slice(0, newest) };
+}
+
 export async function GET(req: NextRequest) {
   const ctx = await resolve(req);
   if (!ctx.ok) {
@@ -99,6 +159,9 @@ export async function GET(req: NextRequest) {
   }
 
   const admin = createAdminClient();
+  // ?module=remote_sales: the board on Remote Sales → Calls. Its notes come from phone and video calls only, with no
+  // door pitches and no door activity (the board hides those for remote).
+  const remote = req.nextUrl?.searchParams.get("module") === "remote_sales";
 
   // Company agents, ordered top-to-bottom by ORG hierarchy (founder directive 2026-08-29). This still honors §A18
   // — org rank is NOT a performance grade, so the order says nothing about how well an agent coaches; it only
@@ -208,6 +271,16 @@ export async function GET(req: NextRequest) {
             .limit(PRACTICE_N),
         ]);
         if (countRes.error || contentRes.error || pitchCountRes.error || pitchContentRes.error) return { error: true };
+        if (remote) {
+          const own = await remoteDissects(admin, ctx.companyId as string, a.id, ctx.userId, DISSECT_CONTENT_N);
+          if (!own) return { error: true };
+          const content = aggregateCoachingContent(own.rows, []);
+          const practice = practiceRes.error
+            ? null
+            : summarizePracticeForManager((practiceRes.data ?? []) as { payload: unknown; created_at: unknown }[]);
+          const agg: Agg = { ...content, count: own.count, pitchCount: 0, doorKpi: null, practice };
+          return { id: a.id, agg };
+        }
         // Merge coaching-session dissects + door-pitch analyses into the SAME Doing Well / Coaching Focus, newest-first.
         const content = aggregateCoachingContent(contentRes.data ?? [], pitchContentRes.data ?? []);
         const practice = practiceRes.error

@@ -205,7 +205,7 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
     let live = true;
     void (async () => {
       try {
-        const res = await fetch("/api/coach/sales-session/coach-assessment");
+        const res = await fetch(`/api/coach/sales-session/coach-assessment${remote ? "?module=remote_sales" : ""}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const body = (await res.json()) as { team?: Coaching[] };
         if (!live) return;
@@ -219,7 +219,7 @@ export function CoachAssessmentBoard({ module = "sales_coach" }: { module?: "sal
     return () => {
       live = false;
     };
-  }, []);
+  }, [remote]);
 
   /**
    * "Generate missing" — carried over verbatim, because the guide's item 4 says to KEEP it.
