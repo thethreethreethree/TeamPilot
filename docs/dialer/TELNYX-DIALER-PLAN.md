@@ -43,6 +43,10 @@ work as they do now. The rep does not upload anything and does not tap "which vo
 3. That a Call Control dial to the browser's SIP address rings it, and that answering in the browser fires `call.answered`.
 4. A repeat delivery of `call.answered` would ask Telnyx to connect twice; the second is expected to be refused by Telnyx
    because the leg is already connected. Watch for it on the first calls.
+5. The recording starts when the rep's browser answers, before the customer picks up, so it includes the ringing. A call
+   the customer never answers still leaves a short recording on the call. Watch what transcription makes of it; if it
+   scores a ringback as a call, start the recording on the customer's answer instead.
+6. Whether the browser login keeps working past its token's lifetime once signed in (logins are made for 2 hours).
 
 ## How a call flows
 
@@ -70,6 +74,8 @@ dial.
 | Create a credential connection for the browser logins (its id is `TELNYX_CREDENTIAL_CONNECTION_ID`) | Voice → SIP Connections |
 | Create an API key | API Keys |
 | Copy the webhook public key | API Keys → Public Key |
+| Give the credential connection **no outbound voice profile**. The browser only receives the ring; with outbound on, a rep holding the login could dial any number straight from the browser, outside EloState's checks and with no recording | Voice → SIP Connections → the connection |
+| On the Call Control application's outbound voice profile, allow only the countries you sell into and set a daily spend limit. EloState accepts any valid number with its country code and does not limit countries itself | Voice → Outbound Voice Profiles |
 | Set `TELNYX_API_KEY`, `TELNYX_CALL_CONTROL_APP_ID`, `TELNYX_CREDENTIAL_CONNECTION_ID`, `TELNYX_PUBLIC_KEY`, `TELNYX_FROM_NUMBER` and `TELNYX_COMPANY_IDS` (the companies allowed to call) in Vercel, then Redeploy | Vercel dashboard |
 
 ## Recording notice

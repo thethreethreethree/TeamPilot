@@ -25,7 +25,7 @@ type Rtc = {
   disconnect: () => Promise<void>;
   remoteElement: unknown;
 };
-type RtcCall = { state: string; direction?: string; answer: (p?: Record<string, unknown>) => unknown; hangup: () => unknown };
+type RtcCall = { id: string; state: string; direction?: string; answer: (p?: Record<string, unknown>) => unknown; hangup: () => unknown };
 
 /** How long the browser waits for its own ring after signing in before it gives up and says so. */
 const RING_WAIT_MS = 40_000;
@@ -51,8 +51,14 @@ export function DialPanel() {
   const callRef = useRef<RtcCall | null>(null);
   const sessionRef = useRef<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const doneRef = useRef(false);
   const connectedRef = useRef(false);
+  /**
+   * Which press of Call is current. Every handler and every step after an await checks it, so events from a client that
+   * was torn down, or a press that was abandoned (the page left mid-start), can never act on the current call.
+   * Leaving the page bumps it too.
+   */
+  const genRef = useRef(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
     let live = true;
@@ -64,81 +70,104 @@ export function DialPanel() {
     };
   }, [checks]);
 
-  // Leaving the page mid-call hangs up and signs out, rather than leaving a live line behind.
-  useEffect(
-    () => () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      void Promise.resolve(callRef.current?.hangup()).catch(() => undefined);
-      void rtcRef.current?.disconnect().catch(() => undefined);
-    },
-    [],
-  );
-
   /**
    * A call that never connected has no recording coming, so nothing else would end it: it ends here instead of sitting
-   * "active". A call that did connect is ended by the webhook when its recording is saved.
+   * "active". A call that did connect is ended by the webhook when its recording is saved. If this fails, the stale-call
+   * job ends it later; the rep is already told why the call stopped.
    */
-  const endUnconnected = () => {
-    const id = sessionRef.current;
-    if (!id || connectedRef.current) return;
+  const endUnconnected = (id: string | null, connected: boolean) => {
+    if (!id || connected) return;
     void sendJson(`/api/coach/sales-session/${id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ status: "ended" }),
+    }).then((r) => {
+      if (!r.ok) console.error(`[DialPanel] couldn't end unconnected call ${id}: ${r.status}`);
     });
   };
 
-  const teardown = () => {
+  /** Stops the current press: no timer, no client, no call, and its events are ignored from here on. */
+  const stop = () => {
+    genRef.current++;
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = null;
     const rtc = rtcRef.current;
+    const c = callRef.current;
     rtcRef.current = null;
     callRef.current = null;
+    void Promise.resolve(c?.hangup()).catch(() => undefined);
     void rtc?.disconnect().catch(() => undefined);
+    const id = sessionRef.current;
+    const connected = connectedRef.current;
+    return { id, connected };
   };
 
-  /** The call is over: open its page, where the recording and the review arrive. Once only. */
+  // Leaving the page mid-call hangs up and signs out, rather than leaving a live line behind; a press still starting
+  // sees the bumped generation after its next await and ends itself.
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+      const { id, connected } = stop();
+      endUnconnected(id, connected);
+    },
+    [],
+  );
+
+  /** The call is over: open its page, where the recording and the review arrive. */
   const finish = () => {
-    if (doneRef.current) return;
-    doneRef.current = true;
-    teardown();
-    endUnconnected();
-    const id = sessionRef.current;
+    const { id, connected } = stop();
+    endUnconnected(id, connected);
+    if (!mountedRef.current) return;
     setPhase("idle");
     // A call that connected has its recording on the way; the page waits for it rather than offering an upload.
-    if (id) router.push(`/dashboard/remote-sales/calls/${id}${connectedRef.current ? "?dialed=1" : ""}`);
+    if (id) router.push(`/dashboard/remote-sales/calls/${id}${connected ? "?dialed=1" : ""}`);
   };
 
   const fail = (message: string) => {
-    if (doneRef.current) return;
-    doneRef.current = true;
-    teardown();
-    endUnconnected();
+    const { id, connected } = stop();
+    endUnconnected(id, connected);
+    if (!mountedRef.current) return;
     setPhase("idle");
     setError(message);
   };
 
   const call = async () => {
+    const gen = ++genRef.current;
+    const current = () => genRef.current === gen && mountedRef.current;
     setError(null);
-    doneRef.current = false;
     connectedRef.current = false;
     sessionRef.current = null;
     setPhase("starting");
     try {
       const started = await postJson("/api/telephony/telnyx/call", { to, clientLabel: label.trim() || undefined });
-      sessionRef.current = String(started.sessionId);
+      const id = String(started.sessionId);
+      // Abandoned while the call was being made (the page was left): end the call that was just opened, and stop.
+      if (!current()) return endUnconnected(id, false);
+      sessionRef.current = id;
       const ticket = String(started.ticket);
       const { TelnyxRTC } = await import("@telnyx/webrtc");
+      if (!current()) return endUnconnected(id, false);
       const rtc = new TelnyxRTC({ login_token: String(started.loginToken) }) as unknown as Rtc;
       rtcRef.current = rtc;
       if (audioRef.current) rtc.remoteElement = audioRef.current;
       setPhase("connecting");
+      let rang = false;
       rtc.on("telnyx.ready", () => {
-        void postJson("/api/telephony/telnyx/call/ring", { ticket }).catch((e) => fail(errorText(e, "The call couldn't ring.")));
-        timerRef.current = setTimeout(() => fail("The call didn't reach this browser. Press Call again."), RING_WAIT_MS);
+        // Ready fires again after a reconnect: ring once per press, never a second leg.
+        if (genRef.current !== gen || rang) return;
+        rang = true;
+        void postJson("/api/telephony/telnyx/call/ring", { ticket }).catch((e) => {
+          if (genRef.current === gen) fail(errorText(e, "The call couldn't ring."));
+        });
+        timerRef.current = setTimeout(() => {
+          if (genRef.current === gen && !callRef.current) fail("The call didn't reach this browser. Press Call again.");
+        }, RING_WAIT_MS);
       });
-      rtc.on("telnyx.error", () => fail("Couldn't connect the call. Check your connection and press Call again."));
+      rtc.on("telnyx.error", () => {
+        if (genRef.current === gen) fail("Couldn't connect the call. Check your connection and press Call again.");
+      });
       rtc.on("telnyx.notification", (n) => {
+        if (genRef.current !== gen) return;
         const note = n as { type?: string; call?: RtcCall };
         const c = note.call;
         if (note.type !== "callUpdate" || !c) return;
@@ -148,11 +177,17 @@ export function DialPanel() {
           if (timerRef.current) clearTimeout(timerRef.current);
           timerRef.current = null;
           try {
-            void Promise.resolve(c.answer({ audio: true, video: false })).catch(() => fail("Allow the microphone, then press Call again."));
+            void Promise.resolve(c.answer({ audio: true, video: false })).catch(() => {
+              if (genRef.current === gen) fail("Allow the microphone, then press Call again.");
+            });
           } catch {
             fail("Allow the microphone, then press Call again.");
           }
-        } else if (c.state === "active") {
+          return;
+        }
+        // Only the call this press answered moves the panel; any other leg is ignored.
+        if (!callRef.current || c.id !== callRef.current.id) return;
+        if (c.state === "active") {
           connectedRef.current = true;
           setPhase("live");
         } else if (c.state === "hangup" || c.state === "destroy") {
@@ -161,15 +196,13 @@ export function DialPanel() {
       });
       await rtc.connect();
     } catch (e) {
-      fail(errorText(e, "Couldn't start the call. Try again."));
+      if (genRef.current === gen) fail(errorText(e, "Couldn't start the call. Try again."));
     }
   };
 
   const hangUp = () => {
     setPhase("ending");
-    const c = callRef.current;
-    if (!c) return finish();
-    void Promise.resolve(c.hangup()).catch(() => undefined).finally(finish);
+    finish();
   };
 
   if (enabled === "failed") {
@@ -222,7 +255,8 @@ export function DialPanel() {
           <p role="status" className="text-xs text-primary">
             {phase === "starting" && "Starting the call…"}
             {phase === "connecting" && "Connecting… your browser rings first, then the customer's phone."}
-            {phase === "live" && `On the call with ${label.trim() || to}.`}
+            {/* "active" is the rep's own leg; the customer is dialed after it, and the browser is not told when they pick up. */}
+            {phase === "live" && `Connected. Calling ${label.trim() || to} now; you'll hear them when they answer.`}
             {phase === "ending" && "Hanging up…"}
           </p>
           {phase !== "ending" && phase !== "starting" && (

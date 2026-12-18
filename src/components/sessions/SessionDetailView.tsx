@@ -246,6 +246,8 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
   // waiting and offers the upload, saying why.
   const [dialed, setDialed] = useState(false);
   const [dialWaitOver, setDialWaitOver] = useState(false);
+  // The recording can land before its transcript (a long call is read by the recovery job, not the webhook).
+  const [dialedAudioSaved, setDialedAudioSaved] = useState(false);
   useEffect(() => {
     setDialed(new URLSearchParams(window.location.search).get("dialed") === "1");
   }, [id]);
@@ -258,9 +260,10 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         setDialWaitOver(true);
         return;
       }
-      fetchJson<{ transcript?: unknown[] }>(`/api/coach/sales-session/${id}`)
+      fetchJson<{ transcript?: unknown[]; session?: { audioAssetUrl?: string | null } }>(`/api/coach/sales-session/${id}`)
         .then((d) => {
           if ((d.transcript?.length ?? 0) > 0) void load();
+          else if (d.session?.audioAssetUrl) setDialedAudioSaved(true);
         })
         // A failed check is not "no recording": keep waiting, and the timeout still offers the upload.
         .catch(() => undefined);
@@ -1400,7 +1403,9 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
             )}
             {dialed && dialWaitOver && transcript.length === 0 && (
               <p role="alert" className="text-[11px] text-amber-300">
-                The recording hasn&apos;t arrived from the phone line. If you have it, upload it below.
+                {dialedAudioSaved || session?.audioAssetUrl
+                  ? "The recording is saved; its transcript is taking longer than usual. It appears here when it is read, or you can read it again below."
+                  : "The recording hasn't arrived from the phone line. If you have it, upload it below."}
               </p>
             )}
             {transcript.length === 0 && !waitingForDialed && (

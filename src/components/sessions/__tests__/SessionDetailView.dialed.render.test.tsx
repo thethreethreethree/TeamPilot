@@ -108,4 +108,26 @@ describe("a call dialed from EloState, before its recording lands", () => {
     expect(await screen.findByText(/hasn.t arrived from the phone line/)).toBeTruthy();
     expect(screen.getByText("UPLOAD BOX")).toBeTruthy();
   });
+
+  it("when the recording is saved but its transcript is slow, the timeout says so rather than that nothing arrived", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    window.history.replaceState(null, "", "/dashboard/remote-sales/calls/s1?dialed=1");
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (url === "/api/coach/sales-session/s1") {
+        sessionReads++;
+        // Saved after the page opened: the first read has no audio, later checks do.
+        return res(200, { session: { ...SESSION, audioAssetUrl: sessionReads > 1 ? "assets-v1/c/2026/12/a.mp3" : null }, transcript: [] });
+      }
+      return res(200, {});
+    }));
+    const { SessionDetailView } = await import("../SessionDetailView");
+    render(<SessionDetailView module="remote_sales" />);
+    expect(await screen.findByText(/on its way from the phone line/)).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5 * 60_000 + 10_000);
+    });
+    for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole("alert").textContent).toMatch(/recording is saved; its transcript is taking longer/);
+    expect(screen.queryByText(/hasn.t arrived/)).toBeNull();
+  });
 });

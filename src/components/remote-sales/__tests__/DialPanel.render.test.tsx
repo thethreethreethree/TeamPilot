@@ -96,16 +96,16 @@ describe("DialPanel", () => {
     await waitFor(() => expect(sent.some((s) => s.url === "/api/telephony/telnyx/call/ring")).toBe(true));
     expect(sent.find((s) => s.url.endsWith("/ring"))!.body).toEqual({ ticket: "T" });
     const answer = vi.fn();
-    const call = { state: "ringing", answer, hangup: vi.fn() };
+    const call = { id: "leg1", state: "ringing", answer, hangup: vi.fn() };
     act(() => rtc.handlers["telnyx.notification"]!({ type: "callUpdate", call }));
     expect(answer).toHaveBeenCalledWith({ audio: true, video: false });
     act(() => rtc.handlers["telnyx.notification"]!({ type: "callUpdate", call: { ...call, state: "active" } }));
-    expect(await screen.findByText(/On the call with/)).toBeTruthy();
+    expect(await screen.findByText(/Connected\. Calling/)).toBeTruthy();
     act(() => rtc.handlers["telnyx.notification"]!({ type: "callUpdate", call: { ...call, state: "hangup" } }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard/remote-sales/calls/s1?dialed=1"));
     // It connected, so the webhook ends it when the recording lands; the panel does not.
     expect(sent.some((s) => s.method === "PATCH")).toBe(false);
-    expect(rtc.disconnected).toBe(1);
+    expect(rtc.disconnected).toBeGreaterThanOrEqual(1);
   });
 
   it("a ring the server refuses is said, and the unconnected call is ended, not left active", async () => {
@@ -124,5 +124,43 @@ describe("DialPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Hang up" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard/remote-sales/calls/s1"));
     expect(sent.filter((s) => s.method === "PATCH").length).toBe(1);
+  });
+
+  it("a second ready after a reconnect never rings again, and another leg's hang-up leaves the call alone", async () => {
+    stubFetch(true);
+    await startCall();
+    act(() => rtc.handlers["telnyx.ready"]!({}));
+    act(() => rtc.handlers["telnyx.ready"]!({}));
+    await waitFor(() => expect(sent.filter((s) => s.url.endsWith("/ring")).length).toBe(1));
+    const call = { id: "leg1", state: "ringing", answer: vi.fn(), hangup: vi.fn() };
+    act(() => rtc.handlers["telnyx.notification"]!({ type: "callUpdate", call }));
+    act(() => rtc.handlers["telnyx.notification"]!({ type: "callUpdate", call: { ...call, state: "active" } }));
+    act(() => rtc.handlers["telnyx.notification"]!({ type: "callUpdate", call: { id: "leg2", state: "hangup", answer: vi.fn(), hangup: vi.fn() } }));
+    expect(screen.getByText(/Connected\. Calling/)).toBeTruthy();
+    expect(push).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent.filter((s) => s.url.endsWith("/ring")).length).toBe(1);
+  });
+
+  it("leaving the page while the call is starting ends that call and never signs in or navigates", async () => {
+    let release: (r: Response) => void = () => undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((u: string, init?: RequestInit) => {
+        const method = init?.method ?? "GET";
+        sent.push({ url: String(u), method, body: init?.body ? JSON.parse(String(init.body)) : null });
+        if (method === "GET") return Promise.resolve(new Response(JSON.stringify({ enabled: true })));
+        if (String(u) === "/api/telephony/telnyx/call") return new Promise<Response>((r) => (release = r));
+        return Promise.resolve(new Response("{}"));
+      }),
+    );
+    const { unmount } = render(<DialPanel />);
+    fireEvent.change(await screen.findByLabelText("Customer's number"), { target: { value: "+15550002222" } });
+    fireEvent.click(screen.getByRole("button", { name: "Call" }));
+    unmount();
+    await act(async () => release(new Response(JSON.stringify({ sessionId: "s9", loginToken: "JWT", ticket: "T" }))));
+    await waitFor(() => expect(sent.find((s) => s.method === "PATCH")).toEqual({ url: "/api/coach/sales-session/s9", method: "PATCH", body: { status: "ended" } }));
+    expect(rtc.connected).toBe(0);
+    expect(push).not.toHaveBeenCalled();
   });
 });

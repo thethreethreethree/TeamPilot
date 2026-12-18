@@ -128,7 +128,12 @@ export async function POST(req: NextRequest) {
   if (!(stamped ?? []).length) return ok({ ok: true, duplicate: true });
 
   const agentId = String(session.agent_id ?? "");
-  if (session.status === "active") await setSessionStatus({ sessionId: rec.sessionId, status: "ended", actorId: agentId || null });
+  if (session.status === "active") {
+    const ended = await setSessionStatus({ sessionId: rec.sessionId, status: "ended", actorId: agentId || null });
+    // The recording is saved either way, so Telnyx is still told yes; the stale-call job ends the call later. Said here
+    // so a call left "active" has a reason in the log.
+    if (!ended) console.error(`[telnyx/webhook] recording saved but call ${rec.sessionId} could not be marked ended`);
+  }
   // The words, read from the saved audio by the path that already serves every recording that arrives without a
   // transcript. If it fails here, the recover-transcripts cron picks the call up.
   after(async () => {
