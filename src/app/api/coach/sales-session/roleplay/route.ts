@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { criteriaPromptBlock, parseCriteria, scenarioCriteria, type Criterion, type CriterionGrade } from "@/lib/coach/practice/rubricCriteria";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
@@ -191,7 +192,7 @@ export function parseReview(text: string): RoleplayReview | null {
 // Focus-anchored scored practice review (founder 2026-08-26). Same coach-review grounding as reviewSystem, but the
 // rep was drilling ONE named skill — so the coach judges specifically whether they applied it and scores THAT, not a
 // generic grade. Web (2026 AI-roleplay category): score the specific coachable behaviour, not talk-listen ratio.
-function practiceReviewSystem(body: z.infer<typeof Body>, corpus?: string): string {
+function practiceReviewSystem(body: z.infer<typeof Body>, corpus?: string, criteria: Criterion[] = []): string {
   const grounding = corpus
     ? `\n\nGround your assessment in this company's own methodology where relevant:\n${corpus.slice(0, 4000)}`
     : "";
@@ -212,7 +213,7 @@ Return ONLY JSON with this exact shape:
   "nextRep": "<one short line: the single thing to try on the next attempt>"
 }
 
-whatWorked and toImprove each hold 1-3 short items. correctLine may be null if there was no clear moment. HONESTY: if the rep never got to the skill, set "applied": false and score it low — do NOT inflate. If the roleplay was too short to assess fairly, say so in summary, set "applied": false, "score": 0, and return empty arrays with a null correctLine — never manufacture feedback or a score.`;
+whatWorked and toImprove each hold 1-3 short items. correctLine may be null if there was no clear moment. HONESTY: if the rep never got to the skill, set "applied": false and score it low — do NOT inflate. If the roleplay was too short to assess fairly, say so in summary, set "applied": false, "score": 0, and return empty arrays with a null correctLine — never manufacture feedback or a score.${criteriaPromptBlock(criteria)}`;
 }
 
 type PracticeScorecard = {
@@ -220,6 +221,8 @@ type PracticeScorecard = {
   applied: boolean;
   score: number; // 0-100, clamped
   nextRep: string;
+  /** C-ENAB-17: one grade per rubric item the scenario trains; absent when it has none. */
+  criteria?: CriterionGrade[];
 };
 
 // Parses the focus-anchored scored review. Reuses parseReview for the qualitative half (so the honesty seams stay
@@ -228,6 +231,7 @@ type PracticeScorecard = {
 export function parsePracticeReview(
   text: string,
   focus: string,
+  criteria: Criterion[] = [],
 ): { review: RoleplayReview; scorecard: PracticeScorecard } | null {
   const review = parseReview(text);
   if (!review) return null;
@@ -246,6 +250,7 @@ export function parsePracticeReview(
       applied: o.applied === true,
       score,
       nextRep: typeof o.nextRep === "string" ? o.nextRep.trim() : "",
+      ...(criteria.length ? { criteria: parseCriteria(o.criteria, criteria) } : {}),
     },
   };
 }
@@ -320,14 +325,25 @@ async function handleRoleplay(req: NextRequest) {
     return NextResponse.json({ error: "That practice isn't assigned to you." }, { status: 404 });
   }
   if (assignment) body.focus = assignment.scenario.focus;
+  // C-ENAB-17: an assigned scenario is also graded item by item on the rubric items it was tagged with (0326). A failed
+  // read is a failed review (500), never a review that quietly skips the items.
+  let criteria: Criterion[] = [];
+  if (assignment) {
+    try {
+      criteria = await scenarioCriteria(createAdminClient(), companyId, assignment.scenario.id);
+    } catch (e) {
+      console.error(`[roleplay] ${e instanceof Error ? e.message : String(e)}`);
+      return NextResponse.json({ error: "Couldn't load this practice's rubric items. Try again." }, { status: 500 });
+    }
+  }
   if (body.focus) {
     const r = await dissectCoachV5({
       engine: "roleplay",
       companyId,
-      systemPrompt: practiceReviewSystem(body, corpus?.content) + CONVERSATION_IS_DATA,
+      systemPrompt: practiceReviewSystem(body, corpus?.content, criteria) + CONVERSATION_IS_DATA,
       userMessage: `Full roleplay transcript:\n${transcript}\n\nReview how the REP applied the skill "${body.focus}".`,
     });
-    const scored = parsePracticeReview(r.text, body.focus);
+    const scored = parsePracticeReview(r.text, body.focus, criteria);
     if (!scored) {
       return NextResponse.json(
         { error: "Couldn't score this attempt — try again." },

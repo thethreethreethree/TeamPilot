@@ -11,7 +11,18 @@ vi.mock("@/lib/data/salesCoach", () => ({ getCurrentSalesCorpus: vi.fn(async () 
 vi.mock("@/lib/claude", () => ({ dissectCoachV5: vi.fn() }));
 vi.mock("@/lib/coach/v5/practiceAnalytics", () => ({ recordPracticeScore: vi.fn() }));
 vi.mock("@/lib/coach/gamification/notify", () => ({ notifyTrainingAttempted: vi.fn() }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+const h = vi.hoisted(() => ({ tags: [] as Array<{ element_id: string }>, tagsFail: false }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => {
+      const q: Record<string, unknown> = {};
+      q.select = () => q;
+      q.eq = () => q;
+      q.then = (r: (v: unknown) => unknown) => r(h.tagsFail ? { data: null, error: { message: "boom" } } : { data: h.tags, error: null });
+      return q;
+    },
+  }),
+}));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: () => {} }));
 vi.mock("@/lib/coach/remote/training", async (orig) => ({
   ...(await orig<typeof import("@/lib/coach/remote/training")>()),
@@ -36,6 +47,8 @@ const review = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.tags = [];
+  h.tagsFail = false;
   mock(createClient).mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: { id: "rep1" } } }) },
     from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { company_id: "co1" } }) }) }) }),
@@ -53,7 +66,7 @@ describe("assigned practice review", () => {
     mock(assignmentForRep).mockResolvedValue({
       id: "a1",
       assignedBy: "mgr1",
-      scenario: { title: "Price pushback", focus: "Handle a price objection with value", pass_score: 70 },
+      scenario: { id: "sc1", title: "Price pushback", focus: "Handle a price objection with value", pass_score: 70 },
     });
     mock(dissectCoachV5).mockResolvedValue({
       text: JSON.stringify({ summary: "Good.", whatWorked: ["asked"], toImprove: [], correctLine: null, applied: true, score: 75, nextRep: "Again." }),
@@ -66,5 +79,46 @@ describe("assigned practice review", () => {
     expect(sent.systemPrompt).not.toContain("something the client chose");
     expect(sent.systemPrompt).toContain("a phone call");
     expect(body.attempt).toEqual({ passed: true, passScore: 70 });
+  });
+});
+
+describe("assigned practice review — the scenario's rubric items (C-ENAB-17)", () => {
+  const assigned = () =>
+    mock(assignmentForRep).mockResolvedValue({ id: "a1", assignedBy: "mgr1", scenario: { id: "sc1", title: "Price pushback", focus: "Handle price", pass_score: 70 } });
+
+  it("asks for a grade per tagged item and returns them in the scenario's order; an item left out is not graded", async () => {
+    assigned();
+    h.tags = [{ element_id: "intro.reasonForCall" }, { element_id: "disc.usage" }, { element_id: "retired.item" }];
+    mock(dissectCoachV5).mockResolvedValue({
+      text: JSON.stringify({
+        summary: "Ok.", whatWorked: [], toImprove: [], correctLine: null, applied: true, score: 60, nextRep: "x",
+        criteria: [{ id: "intro.reasonForCall", grade: "hit", evidence: "Fiber just went live on your street" }, { id: "made.up", grade: "hit", evidence: "x" }],
+      }),
+    });
+    const body = await (await POST(req(review))).json();
+    const sent = mock(dissectCoachV5).mock.calls[0]![0] as { systemPrompt: string };
+    expect(sent.systemPrompt).toContain('id "intro.reasonForCall": Reason for the call');
+    expect(sent.systemPrompt).toContain('id "disc.usage"');
+    expect(sent.systemPrompt).not.toContain("retired.item");
+    expect(body.scorecard.criteria).toEqual([
+      { id: "intro.reasonForCall", label: "Reason for the call", grade: "hit", evidence: "Fiber just went live on your street" },
+      { id: "disc.usage", label: "Internet usage", grade: "not_graded", evidence: "" },
+    ]);
+  });
+
+  it("a scenario with no tagged items reviews as before, with no rubric items", async () => {
+    assigned();
+    mock(dissectCoachV5).mockResolvedValue({ text: JSON.stringify({ summary: "Ok.", whatWorked: [], toImprove: [], correctLine: null, applied: true, score: 60, nextRep: "x" }) });
+    const body = await (await POST(req(review))).json();
+    expect(body.scorecard).not.toHaveProperty("criteria");
+    expect((mock(dissectCoachV5).mock.calls[0]![0] as { systemPrompt: string }).systemPrompt).not.toContain("ALSO grade");
+  });
+
+  it("a failed rubric-item read is a 500 before any AI spend, never a review without the items", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    assigned();
+    h.tagsFail = true;
+    expect((await POST(req(review))).status).toBe(500);
+    expect(dissectCoachV5).not.toHaveBeenCalled();
   });
 });

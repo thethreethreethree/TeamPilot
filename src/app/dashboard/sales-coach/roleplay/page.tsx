@@ -1,5 +1,6 @@
 "use client";
 
+import { PracticeCriteriaCard, type PracticeCriterion } from "@/components/sales-coach/PracticeCriteriaCard";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import TopBar from "@/components/layout/TopBar";
@@ -51,7 +52,7 @@ type Review = {
 };
 // Focus-seeded practice scorecard (founder 2026-08-26). Present only when the roleplay was launched from a Training
 // focus (?focus=...) — a plain roleplay never scores.
-type Scorecard = { focus: string; applied: boolean; score: number; nextRep: string };
+type Scorecard = { focus: string; applied: boolean; score: number; nextRep: string; criteria?: PracticeCriterion[] };
 type Phase = "setup" | "chat" | "review";
 
 /** C-ENAB-19: the three levels (the stored scenario values; "intermediate" is shown as Normal). */
@@ -878,6 +879,7 @@ export default function SalesCoachRoleplayPage() {
                 </div>
               </DeckCard>
             )}
+            {scorecard?.criteria && <PracticeCriteriaCard criteria={scorecard.criteria} />}
 
             {review.summary ? (
               <DeckCard className="p-4">
