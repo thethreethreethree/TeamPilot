@@ -15,6 +15,10 @@ vi.mock("@/lib/coach/remote/hidePhrases", () => ({
     hidden.viewer = viewer;
     return hidden.ids;
   }),
+  hiddenInCompanyFrom: vi.fn(async (_a: unknown, _co: string, viewer: string) => {
+    hidden.viewer = viewer;
+    return hidden.ids;
+  }),
 }));
 vi.mock("@/lib/data/doorlog", () => ({ getAllTimeKpi: vi.fn(async () => ({ doorsKnocked: 9, presentations: 3, sold: 1 })) }));
 
@@ -71,7 +75,13 @@ const mockAdmin = () =>
         filters.push((r) => !(col in r) || vals.includes(r[col]));
         return chain;
       };
-      chain.not = () => chain;
+      chain.not = (col: string, op: string, list: string) => {
+        if (op === "in") {
+          const vals = list.replace(/^\(|\)$/g, "").split(",").map((v) => v.replace(/^"|"$/g, ""));
+          filters.push((r) => !(col in r) || !vals.includes(String(r[col])));
+        }
+        return chain;
+      };
       chain.is = () => chain;
       chain.order = () => chain;
       chain.limit = () => chain;
@@ -120,6 +130,15 @@ describe("coach-assessment notes by module", () => {
     expect(hidden.viewer).toBe("mgr");
     expect(body.team[0].strengths).toEqual([]);
     expect(body.team[0].dissectCount).toBe(0);
+  });
+
+  it("on the door board too, a call hidden from the manager brings no notes", async () => {
+    hidden.ids = new Set([DOOR]);
+    const body = await (await call("")).json();
+    expect(hidden.viewer).toBe("mgr");
+    expect(body.team[0].strengths).not.toContain("Door opener");
+    expect(body.team[0].strengths).toContain("Phone opener");
+    expect(body.team[0].dissectCount).toBe(1);
   });
 
   it("the door board still reads every review and the door pitch", async () => {

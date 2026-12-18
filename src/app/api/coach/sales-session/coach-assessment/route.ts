@@ -14,9 +14,9 @@ import {
   summarizeTeamPractice,
   type ManagerPracticeSummary,
 } from "@/lib/coach/v5/practiceAnalytics";
-import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn, fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
-import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
+import { hiddenFrom, hiddenInCompanyFrom } from "@/lib/coach/remote/hidePhrases";
 import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
 
 /**
@@ -199,7 +199,29 @@ export async function GET(req: NextRequest) {
   // (R1-aggregate-reads, nonSalesSubjects.ts). A failed lookup degrades the page, like any other failed read here.
   const excludedSubjects = await nonSalesSubjects(admin, { companyId: ctx.companyId });
   if (excludedSubjects === null) return NextResponse.json({ degraded: true });
-  const notSalesList = subjectsNotIn(excludedSubjects);
+  // A call hidden from this manager (a company phrase, 0337, or the rep's private mark, 0418) brings no notes. Only
+  // the hidden calls that HAVE a review join the list, so it stays as small as nonSalesSubjects keeps its own.
+  let hiddenReviewed: string[];
+  try {
+    const hiddenCalls = [...(await hiddenInCompanyFrom(admin, ctx.companyId, ctx.userId))].map((id) => `sales_session:${id}`);
+    hiddenReviewed = hiddenCalls.length
+      ? [
+          ...new Set(
+            (
+              await fetchAllPagedIn<{ subject: string }>(
+                hiddenCalls,
+                (chunk, from, to) =>
+                  admin.from("events").select("subject").eq("kind", "coach.dissect_generated").in("subject", chunk).order("id", { ascending: true }).range(from, to),
+                { label: "reviews on hidden calls" },
+              )
+            ).map((r) => r.subject),
+          ),
+        ]
+      : [];
+  } catch {
+    return NextResponse.json({ degraded: true });
+  }
+  const notSalesList = subjectsNotIn([...excludedSubjects, ...hiddenReviewed]);
   type DoorKpi = { doorsKnocked: number; presentations: number; sold: number };
   type Agg = {
     strengths: string[];
