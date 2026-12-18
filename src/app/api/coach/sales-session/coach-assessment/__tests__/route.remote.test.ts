@@ -15,9 +15,9 @@ vi.mock("@/lib/coach/remote/hidePhrases", () => ({
     hidden.viewer = viewer;
     return hidden.ids;
   }),
-  hiddenInCompanyFrom: vi.fn(async (_a: unknown, _co: string, viewer: string) => {
+  reviewedHiddenSubjects: vi.fn(async (_a: unknown, _co: string, viewer: string) => {
     hidden.viewer = viewer;
-    return hidden.ids;
+    return [...hidden.ids].map((id) => `sales_session:${id}`);
   }),
 }));
 vi.mock("@/lib/data/doorlog", () => ({ getAllTimeKpi: vi.fn(async () => ({ doorsKnocked: 9, presentations: 3, sold: 1 })) }));

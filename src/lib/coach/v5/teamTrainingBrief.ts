@@ -3,6 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPaged, fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { debriefCoachV5 } from "@/lib/claude";
 import { aggregateDissectContent } from "@/lib/coach/v5/coachAssessmentAggregate";
+import { nonSalesSubjects, subjectsNotIn } from "@/lib/coach/v5/nonSalesSubjects";
+import { NO_VIEWER, reviewedHiddenSubjects } from "@/lib/coach/remote/hidePhrases";
 import {
   buildTeamBriefSystemPrompt,
   buildTeamBriefUserMessage,
@@ -66,6 +68,14 @@ export async function generateTeamTrainingBrief(
   const nameById = new Map(agents.map((a) => [a.id, a.full_name ?? "Unnamed"]));
 
   const cutoff = new Date(Date.now() - periodDays * 86_400_000).toISOString();
+  // Sales calls only, and never a hidden one (2026-12-18). The brief is shared by every manager of the company, so it
+  // leaves out every call with a phrase hide or a private mark (NO_VIEWER), and the meeting and huddle reviews the
+  // other aggregate reads already leave out (nonSalesSubjects). A failed lookup throws, like every read here.
+  const nonSales = await nonSalesSubjects(admin, { companyId });
+  if (nonSales === null) throw new Error("team brief: non-sales lookup failed");
+  const hiddenReviewed = await reviewedHiddenSubjects(admin, companyId, NO_VIEWER).catch((err: unknown) => {
+    throw new Error(`team brief: hidden-call lookup failed: ${err instanceof Error ? err.message : "unknown"}`);
+  });
   // By company, not by a list of every person (audit 2026-12-15): that list in one `.in()` passed the ~390-id URL limit
   // for a large company and the brief could not be built. Events carry company_id; an event with no actor has no rep.
   const { data: dissects, error: dissectsError } = await admin
@@ -74,6 +84,7 @@ export async function generateTeamTrainingBrief(
     .eq("company_id", companyId)
     .eq("kind", "coach.dissect_generated")
     .not("actor", "is", null)
+    .not("subject", "in", subjectsNotIn([...nonSales, ...hiddenReviewed]))
     .gte("created_at", cutoff)
     .order("created_at", { ascending: false })
     .limit(DISSECT_WINDOW);

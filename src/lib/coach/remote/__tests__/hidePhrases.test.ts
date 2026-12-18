@@ -138,4 +138,23 @@ describe("review 2026-11-26: reads are paged", () => {
     expect(rpcs).toEqual([["rss_hidden_calls_for", { p_company: "co1", p_viewer: "mgr" }]]);
     expect(ordered).toEqual(["session_id"]); // 0347: a stable order for OFFSET paging
   });
+  it("reviewedHiddenSubjects keeps only hidden calls that have a review, and throws on a failed read", async () => {
+    const { reviewedHiddenSubjects } = await import("../hidePhrases");
+    const make = (eventsError: boolean) => ({
+      rpc: () => ({ order: () => ({ range: async (f: number) => ({ data: f > 0 ? [] : [{ session_id: "s1" }, { session_id: "s2" }], error: null }) }) }),
+      from: () => {
+        const asked: string[] = [];
+        const q: Record<string, unknown> = {};
+        q.select = () => q;
+        q.eq = () => q;
+        q.in = (_c: string, ids: string[]) => (asked.push(...ids), q);
+        q.order = () => q;
+        q.range = async (f: number) =>
+          eventsError ? { data: null, error: { message: "boom" } } : { data: f > 0 ? [] : asked.filter((x) => x.endsWith("s2")).map((subject) => ({ subject })), error: null };
+        return q;
+      },
+    });
+    expect(await reviewedHiddenSubjects(make(false) as never, "co1", "mgr")).toEqual(["sales_session:s2"]);
+    await expect(reviewedHiddenSubjects(make(true) as never, "co1", "mgr")).rejects.toThrow(/reviews on hidden calls read failed/);
+  });
 });

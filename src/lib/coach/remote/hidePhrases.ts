@@ -166,3 +166,27 @@ export async function hiddenInCompanyFrom(admin: SupabaseClient, companyId: stri
   );
   return new Set(rows.map((r) => String(r.session_id)));
 }
+
+/**
+ * No one: a viewer who is neither a rep, a manager nor an admin of the company. Calls hidden from no-one are every call
+ * with an active phrase hide or a private mark, the strict set for a read shared by several people (the company's team
+ * training brief), where no single viewer's rights apply.
+ */
+export const NO_VIEWER = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * The review subjects (`sales_session:<id>`) of the company's calls hidden from `viewerId` that HAVE a sales review,
+ * for a `not in` filter on an aggregate read of reviews (coach assessment notes, the team training brief). Only the
+ * reviewed ones are returned, so the list stays as small as nonSalesSubjects keeps its own. Throws on a failed read.
+ */
+export async function reviewedHiddenSubjects(admin: SupabaseClient, companyId: string, viewerId: string): Promise<string[]> {
+  const hidden = [...(await hiddenInCompanyFrom(admin, companyId, viewerId))].map((id) => `sales_session:${id}`);
+  const out = new Set<string>();
+  for (const chunk of chunks(hidden)) {
+    const rows = await allRows<{ subject: string }>("reviews on hidden calls", (f, t) =>
+      admin.from("events").select("subject, id").eq("kind", "coach.dissect_generated").in("subject", chunk).order("id", { ascending: true }).range(f, t),
+    );
+    for (const r of rows) out.add(String(r.subject));
+  }
+  return [...out];
+}

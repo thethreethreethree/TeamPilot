@@ -10,6 +10,19 @@ const answers = vi.hoisted(() => ({ profiles: null as unknown, events: null as u
 vi.mock("server-only", () => ({}));
 // No model call from a test: the brief's coach call answers "suppressed" here.
 vi.mock("@/lib/claude", () => ({ debriefCoachV5: vi.fn(async () => ({ suppressed: true, reason: "test" })) }));
+// The exclusion lists have their own tests; here they answer a meeting review and a hidden call's review.
+const excluded = vi.hoisted(() => ({ viewer: "" }));
+vi.mock("@/lib/coach/v5/nonSalesSubjects", async (orig) => ({
+  ...(await orig<typeof import("@/lib/coach/v5/nonSalesSubjects")>()),
+  nonSalesSubjects: vi.fn(async () => ["sales_session:meeting-1"]),
+}));
+vi.mock("@/lib/coach/remote/hidePhrases", () => ({
+  NO_VIEWER: "no-viewer",
+  reviewedHiddenSubjects: vi.fn(async (_a: unknown, _c: string, viewer: string) => {
+    excluded.viewer = viewer;
+    return ["sales_session:hidden-1"];
+  }),
+}));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
@@ -75,6 +88,9 @@ describe("generateTeamTrainingBrief reads by company and period", () => {
     }
     expect(calls.filter((c) => c.m === "in" && (c.args[0] === "actor" || c.args[0] === "rep_id"))).toEqual([]);
     expect(calls).toContainEqual({ table: "events", m: "eq", args: ["company_id", "co1"] });
+    // 2026-12-18: the pooled reviews leave out meetings and every hidden or private call, judged for no one.
+    expect(excluded.viewer).toBe("no-viewer");
+    expect(calls).toContainEqual({ table: "events", m: "not", args: ["subject", "in", '("sales_session:meeting-1","sales_session:hidden-1")'] });
     expect(calls).toContainEqual({ table: "rep_kpi_daily", m: "eq", args: ["company_id", "co1"] });
     const doorFrom = calls.find((c) => c.table === "rep_kpi_daily" && c.m === "gte");
     expect(doorFrom?.args[0]).toBe("local_date");

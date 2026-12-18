@@ -14,9 +14,9 @@ import {
   summarizeTeamPractice,
   type ManagerPracticeSummary,
 } from "@/lib/coach/v5/practiceAnalytics";
-import { fetchAllPagedIn, fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
-import { hiddenFrom, hiddenInCompanyFrom } from "@/lib/coach/remote/hidePhrases";
+import { hiddenFrom, reviewedHiddenSubjects } from "@/lib/coach/remote/hidePhrases";
 import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
 
 /**
@@ -203,21 +203,7 @@ export async function GET(req: NextRequest) {
   // the hidden calls that HAVE a review join the list, so it stays as small as nonSalesSubjects keeps its own.
   let hiddenReviewed: string[];
   try {
-    const hiddenCalls = [...(await hiddenInCompanyFrom(admin, ctx.companyId, ctx.userId))].map((id) => `sales_session:${id}`);
-    hiddenReviewed = hiddenCalls.length
-      ? [
-          ...new Set(
-            (
-              await fetchAllPagedIn<{ subject: string }>(
-                hiddenCalls,
-                (chunk, from, to) =>
-                  admin.from("events").select("subject").eq("kind", "coach.dissect_generated").in("subject", chunk).order("id", { ascending: true }).range(from, to),
-                { label: "reviews on hidden calls" },
-              )
-            ).map((r) => r.subject),
-          ),
-        ]
-      : [];
+    hiddenReviewed = await reviewedHiddenSubjects(admin, ctx.companyId, ctx.userId);
   } catch {
     return NextResponse.json({ degraded: true });
   }
