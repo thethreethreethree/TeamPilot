@@ -77,6 +77,7 @@ dial.
 | Give the credential connection **no outbound voice profile**. The browser only receives the ring; with outbound on, a rep holding the login could dial any number straight from the browser, outside EloState's checks and with no recording | Voice → SIP Connections → the connection |
 | On the Call Control application's outbound voice profile, allow only the countries you sell into and set a daily spend limit. EloState accepts any valid number with its country code and does not limit countries itself | Voice → Outbound Voice Profiles |
 | Set `TELNYX_API_KEY`, `TELNYX_CALL_CONTROL_APP_ID`, `TELNYX_CREDENTIAL_CONNECTION_ID`, `TELNYX_PUBLIC_KEY`, `TELNYX_FROM_NUMBER` and `TELNYX_COMPANY_IDS` (the companies allowed to call) in Vercel, then Redeploy | Vercel dashboard |
+| Confirm it took: https://elostate.com/api/health shows `"telephony": true` under capabilities (a yes or no only; it never names a value) | Browser |
 
 ## Recording notice
 

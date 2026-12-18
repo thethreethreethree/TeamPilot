@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { webhooksConfigured } from "@/lib/coach/remote/webhooks";
+import { telnyxConfig } from "@/lib/telephony/telnyx";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { CONSTITUTION } from "@/lib/constitution";
 import { emailConfigured } from "@/lib/care/email/configured";
@@ -113,6 +114,9 @@ export async function GET() {
       email: emailConfigured(),
       // Whether webhooks (and "Send to CRM") can be signed and sent — RSS_WEBHOOK_SIGNING_SECRET (2026-11-25, §1.5.3).
       webhooks: webhooksConfigured(),
+      // Whether Dial from EloState has every TELNYX_* value (D13, §1.5.3). Only yes or no: never which value is missing,
+      // and never which companies may dial.
+      telephony: telnyxConfig().ok,
       // The two settings door-pitch scoring cannot run without, and which this endpoint did not report (2026-12-10).
       // Mirrors each guard term for term (§2.2): elevenlabs.ts getApiKey() refuses an unset or blank key after trim;
       // every cron route (e.g. pitch-processing-cron) answers 503 when CRON_SECRET is unset — and without the crons a

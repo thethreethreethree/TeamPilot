@@ -111,3 +111,27 @@ describe("health reports transcription and scheduled jobs", () => {
     expect(await caps()).toMatchObject({ transcription: false, scheduledJobs: false });
   });
 });
+
+describe("Dial from EloState on health (D13, §1.5.3)", () => {
+  const NAMES = ["TELNYX_API_KEY", "TELNYX_CALL_CONTROL_APP_ID", "TELNYX_CREDENTIAL_CONNECTION_ID", "TELNYX_PUBLIC_KEY", "TELNYX_FROM_NUMBER", "TELNYX_COMPANY_IDS"];
+  const saved: Record<string, string | undefined> = {};
+  afterEach(() => {
+    for (const n of NAMES) {
+      if (saved[n] === undefined) delete process.env[n];
+      else process.env[n] = saved[n];
+    }
+  });
+  const read = async () => ((await (await GET()).json()) as { capabilities: { telephony: unknown } }).capabilities.telephony;
+  it("a plain yes only when every value is set, and no value or company is ever shown", async () => {
+    for (const n of NAMES) {
+      saved[n] = process.env[n];
+      delete process.env[n];
+    }
+    expect(await read()).toBe(false);
+    for (const n of NAMES) process.env[n] = n === "TELNYX_FROM_NUMBER" ? "+15550001111" : n === "TELNYX_COMPANY_IDS" ? "co-secret-id" : "v";
+    expect(await read()).toBe(true);
+    const body = JSON.stringify(await (await GET()).json());
+    expect(body).not.toContain("co-secret-id");
+    expect(body).not.toContain("+15550001111");
+  });
+});
