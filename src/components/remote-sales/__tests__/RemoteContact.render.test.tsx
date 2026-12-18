@@ -2,6 +2,20 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { RemoteContact } from "../RemoteContact";
+import { resetDialerStatus } from "../DialPanel";
+
+// The Call panel reads the app router, which every real page has.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("@telnyx/webrtc", () => ({
+  TelnyxRTC: class {
+    remoteElement: unknown = null;
+    on() {
+      return this;
+    }
+    async connect() {}
+    async disconnect() {}
+  },
+}));
 
 /** The contact page (C-ACCT-13): details, deals, timeline with links, notes; edits go as events; missing/failed said. */
 afterEach(() => {
@@ -103,5 +117,41 @@ describe("RemoteContact", () => {
     render(<RemoteContact id="k1" />);
     await screen.findByText("Timeline");
     expect(screen.queryByText("Ask about Dana")).toBeNull();
+  });
+
+  it("Call from EloState shows only when the contact may be contacted, and joins the one open deal", async () => {
+    const posts: Array<{ url: string; body: unknown }> = [];
+    const show = async (optedOut: boolean | null, deals = DATA.deals) => {
+      cleanup();
+      resetDialerStatus();
+      posts.length = 0;
+      vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          posts.push({ url: String(u), body: JSON.parse(String(init.body)) });
+          if (String(u) === "/api/telephony/telnyx/call") return new Response(JSON.stringify({ sessionId: "s9", loginToken: "JWT", ticket: "T" }));
+          return new Response("{}");
+        }
+        if (String(u).startsWith("/api/coach/remote/notes")) return new Response(JSON.stringify({ notes: [] }));
+        if (String(u) === "/api/telephony/telnyx/call") return new Response(JSON.stringify({ enabled: true }));
+        return new Response(JSON.stringify({ ...DATA, deals, contact: { ...DATA.contact, phone: "+15550002222" }, doNotContact: { flag: null, optedOut } }));
+      }));
+      render(<RemoteContact id="k1" />);
+      expect(await screen.findByText("+15550002222")).toBeTruthy();
+      await new Promise((r) => setTimeout(r, 20));
+      return screen.queryByRole("button", { name: "Call from EloState" });
+    };
+    expect(await show(false)).toBeTruthy();
+    expect(await show(true)).toBeNull();
+    // A do-not-contact check that failed is not a yes.
+    expect(await show(null)).toBeNull();
+    fireEvent.click((await show(false))!);
+    await waitFor(() => expect(posts.map((p) => p.url)).toContain("/api/coach/remote/prospects/d1"));
+    expect(posts.find((p) => p.url.includes("/prospects/"))!.body).toEqual({ action: "link", sessionId: "s9" });
+    // Two open deals: which one the call is about isn't known, so it joins none.
+    const two = [...DATA.deals, { ...DATA.deals[0]!, id: "d3", name: "Siding" }];
+    fireEvent.click((await show(false, two))!);
+    await waitFor(() => expect(posts.map((p) => p.url)).toContain("/api/telephony/telnyx/call"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(posts.some((p) => p.url.includes("/prospects/"))).toBe(false);
   });
 });

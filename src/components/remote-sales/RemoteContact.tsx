@@ -1,5 +1,6 @@
 "use client";
 
+import { DialPanel } from "@/components/remote-sales/DialPanel";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Building2, Loader2, Pencil, Phone, TrendingUp, User } from "lucide-react";
@@ -136,6 +137,12 @@ export function RemoteContact({ id }: { id: string }) {
           {fieldRow("email", c.email)}
           {fieldRow("phone", c.phone)}
         </div>
+        {/* Dial from EloState (D13): only once the do-not-contact check came back clear (an opted-out contact, or a check
+            that failed, gets no button). The call joins the deal only when there is exactly one open deal to put it on. */}
+        {c.phone && d.doNotContact?.optedOut === false && (() => {
+          const open = d.deals.filter((x) => x.status === "open");
+          return <DialPanel embedded={{ to: c.phone, label: c.name, dealId: open.length === 1 ? open[0]!.id : null }} />;
+        })()}
         {/* 0465 (C-ENG-23): the verdict is shown as it is; the toggle is only the contact's own flag. */}
         {(() => {
           const dnc = d.doNotContact;

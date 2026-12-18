@@ -60,11 +60,11 @@ export function resetDialerStatus() {
 
 type Props = {
   /**
-   * Embedded in a workflow (an Engage call step): the number and label come from the contact, the button is small, a
-   * call that starts is added to the deal, and when it ends the rep stays where they are to log it, with a link to the
+   * Embedded in a workflow (an Engage call step, a contact page): the number and label come from the contact, the button
+   * is small, a call that starts is added to the deal when one is given, and when it ends the rep stays where they are to log it, with a link to the
    * call. Without it, the Calls page form, which opens the call's page when it ends.
    */
-  embedded?: { to: string; label: string; dealId: string };
+  embedded?: { to: string; label: string; dealId?: string | null };
   /** Embedded only: told when a call ends, so the step can offer logging it. */
   onEnded?: (r: { sessionId: string; connected: boolean }) => void;
 };
@@ -191,7 +191,7 @@ export function DialPanel({ embedded, onEnded }: Props = {}) {
       sessionRef.current = id;
       // Embedded: the call joins the deal now, so it shows there and the deal's call agents run once it is transcribed.
       // The link route's own rules decide (only the deal's rep); a refusal is said, and the call goes on.
-      if (embedded) {
+      if (embedded?.dealId) {
         void sendJson(`/api/coach/remote/prospects/${embedded.dealId}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
