@@ -18,19 +18,26 @@ let tables: Record<string, unknown[]>;
 let filters: Array<{ table: string; col: string; val: unknown }>;
 let inserted: Array<{ table: string; row: Record<string, unknown> }>;
 let failTable: string | null;
+let noAtMs: boolean;
 
 function fakeAdmin() {
   return {
     from(table: string) {
-      const res = () => (failTable === table ? { data: null, error: { message: "boom" } } : { data: tables[table] ?? [], error: null });
+      let cols = "";
+      const MISSING = { data: null, error: { code: "42703", message: "column library_item_comments.at_ms does not exist" } };
+      const res = () =>
+        failTable === table ? { data: null, error: { message: "boom" } } : noAtMs && table === "library_item_comments" && cols.includes("at_ms") ? MISSING : { data: tables[table] ?? [], error: null };
       const chain: Record<string, unknown> = {};
-      chain.select = () => chain;
+      chain.select = (c: string) => ((cols = c ?? ""), chain);
+      chain.limit = async () => res();
+      chain.maybeSingle = async () => { const r = res(); return { data: (r.data as unknown[] | null)?.[0] ?? null, error: r.error }; };
       chain.order = () => chain;
       chain.in = () => chain;
       chain.eq = (col: string, val: unknown) => { filters.push({ table, col, val }); return chain; };
       chain.range = async () => res();
       chain.insert = (row: Record<string, unknown>) => {
         inserted.push({ table, row });
+        if (noAtMs && "at_ms" in row) return { select: () => ({ single: async () => MISSING }) };
         return { select: () => ({ single: async () => (failTable === table ? { data: null, error: { message: "boom" } } : { data: { id: "c9", created_at: "2026-12-13T10:00:00Z" }, error: null }) }) };
       };
       return chain;
@@ -50,6 +57,7 @@ beforeEach(() => {
   filters = [];
   inserted = [];
   failTable = null;
+  noAtMs = false;
   tables = {
     library_item_comments: [
       { id: "c1", author_id: "lead", body: "Great pause before the price", created_at: "2026-12-12T09:00:00Z" },
@@ -122,5 +130,49 @@ describe("adding a comment", () => {
     failTable = "library_item_comments";
     expect((await post({ body: "hi" })).status).toBe(500);
     expect(asMock(recordAudit)).not.toHaveBeenCalled();
+  });
+});
+
+describe("a comment at a moment of the call (0548, C-ENAB-41)", () => {
+  it("is read back with its moment; one without a moment reads null", async () => {
+    tables.library_item_comments = [{ id: "c1", author_id: "lead", body: "Listen here", created_at: "2026-12-12T09:00:00Z", at_ms: 83000 }, { id: "c2", author_id: "peer", body: "Whole call", created_at: "2026-12-12T10:00:00Z" }];
+    const w = await (await get()).json();
+    expect(w.comments.map((c: { atMs: number | null }) => c.atMs)).toEqual([83000, null]);
+  });
+  it("before 0548 the list still reads, without moments; any other read failure stays a 500", async () => {
+    noAtMs = true;
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect((await res.json()).comments).toHaveLength(2);
+  });
+  it("is saved with its moment on a whole call", async () => {
+    const res = await post({ body: "Nice pause", atMs: 83000 });
+    expect(res.status).toBe(201);
+    expect(inserted[0]!.row).toMatchObject({ at_ms: 83000, body: "Nice pause" });
+    expect((await res.json()).comment.atMs).toBe(83000);
+  });
+  it("refuses a moment that is not a whole number of ms from 0 to 6 hours", async () => {
+    for (const atMs of [-1, 1.5, "83", 6 * 3600 * 1000 + 1]) {
+      const res = await post({ body: "x", atMs });
+      expect(res.status).toBe(400);
+    }
+    expect(inserted).toHaveLength(0);
+  });
+  it("a clip's comment must sit inside the clip", async () => {
+    asMock(libraryItemAccess).mockResolvedValue({ ok: true, item: { id: ITEM, folder_id: "f1", session_id: "s1", snippet_id: "sn1", rep_id: "john" } });
+    tables.snippets = [{ start_ms: 60000, end_ms: 90000 }];
+    expect((await post({ body: "x", atMs: 59999 })).status).toBe(400);
+    expect((await post({ body: "x", atMs: 90001 })).status).toBe(400);
+    expect(inserted).toHaveLength(0);
+    expect((await post({ body: "x", atMs: 75000 })).status).toBe(201);
+    expect(inserted[0]!.row.at_ms).toBe(75000);
+  });
+  it("before 0548 a comment with a moment is refused with a sentence; one without still posts", async () => {
+    noAtMs = true;
+    const res = await post({ body: "x", atMs: 1000 });
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toMatch(/without the time/);
+    expect((await post({ body: "plain" })).status).toBe(201);
+    expect(inserted.at(-1)!.row).not.toHaveProperty("at_ms");
   });
 });

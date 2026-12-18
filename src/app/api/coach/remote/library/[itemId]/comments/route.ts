@@ -7,6 +7,7 @@ import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { libraryItemAccess } from "@/lib/coach/remote/libraryItemAccess";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
 
 /**
  * GET / POST /api/coach/remote/library/[itemId]/comments — teammates comment on a call in the Library (gap C-ENAB-41,
@@ -20,9 +21,14 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  * A comment is said once (0500: append-only; only erasure deletes it, with the call — §3.1.1). Written with the service
  * role as the caller, every statement pinned to the caller's company. The audit records that a comment was made and its
  * length, never its words.
+ *
+ * A comment may point at a moment of the call (0548 at_ms, C-ENAB-41 time-stamped comments): milliseconds on the call's
+ * clock, the clock a clip's start and end use. A clip's comment must fall inside the clip. Before 0548 is applied the
+ * list reads without moments, and a comment with a moment is refused with a sentence (a plain one still posts).
  */
 const MAX_COMMENT = 1000;
-type Row = { id: string; author_id: string; body: string; created_at: string };
+const MAX_AT_MS = 6 * 3600 * 1000; // 0548's bound
+type Row = { id: string; author_id: string; body: string; created_at: string; at_ms?: number | null };
 
 async function gate(req: NextRequest, itemId: string, label: string) {
   const ctx = await resolveApiAuth(req);
@@ -47,10 +53,20 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ item
   if (!g.ok) return g.res;
   const { ctx, admin } = g;
 
-  const rows = await fetchAllPagedResult<Row>(
-    (f, t) => admin.from("library_item_comments").select("id, author_id, body, created_at").eq("company_id", ctx.companyId).eq("item_id", itemId).order("created_at", { ascending: true }).order("id", { ascending: true }).range(f, t),
+  let rows = await fetchAllPagedResult<Row>(
+    (f, t) => admin.from("library_item_comments").select("id, author_id, body, created_at, at_ms").eq("company_id", ctx.companyId).eq("item_id", itemId).order("created_at", { ascending: true }).order("id", { ascending: true }).range(f, t),
     { label: "library comments" },
   );
+  if (rows.error) {
+    // The paged reader keeps only the message, so the column is asked about directly: before 0548 the list reads
+    // without moments; any other failure stays a failure.
+    const probe = await admin.from("library_item_comments").select("at_ms").eq("company_id", ctx.companyId).limit(1);
+    if (isMissingColumnError(probe.error, "at_ms"))
+      rows = await fetchAllPagedResult<Row>(
+        (f, t) => admin.from("library_item_comments").select("id, author_id, body, created_at").eq("company_id", ctx.companyId).eq("item_id", itemId).order("created_at", { ascending: true }).order("id", { ascending: true }).range(f, t),
+        { label: "library comments" },
+      );
+  }
   if (rows.error || !rows.data) {
     console.error(`[library-comments] read failed company=${ctx.companyId} item=${itemId}: ${rows.error?.message ?? "no rows"}`);
     return NextResponse.json({ error: "Couldn't load the comments." }, { status: 500 });
@@ -74,6 +90,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ item
       id: String(r.id),
       body: String(r.body),
       createdAt: String(r.created_at),
+      atMs: typeof r.at_ms === "number" ? r.at_ms : null,
       author: names.get(String(r.author_id)) || "A teammate",
       mine: String(r.author_id) === ctx.userId,
     })),
@@ -89,15 +106,35 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ite
   try { body = await readJsonObject(req); } catch { body = null; }
   const text = typeof (body as { body?: unknown } | null)?.body === "string" ? ((body as { body: string }).body).trim() : "";
   if (text.length < 1 || text.length > MAX_COMMENT) return NextResponse.json({ error: `A comment is 1 to ${MAX_COMMENT} characters.` }, { status: 400 });
+  const rawAt = (body as { atMs?: unknown } | null)?.atMs;
+  if (rawAt !== undefined && rawAt !== null && !(Number.isInteger(rawAt) && (rawAt as number) >= 0 && (rawAt as number) <= MAX_AT_MS))
+    return NextResponse.json({ error: "The moment must be a time in the call." }, { status: 400 });
+  const atMs = typeof rawAt === "number" ? rawAt : null;
 
   const g = await gate(req, itemId, "add");
   if (!g.ok) return g.res;
-  const { ctx, admin } = g;
-  const { data, error } = await admin.from("library_item_comments").insert({ company_id: ctx.companyId, item_id: itemId, author_id: ctx.userId, body: text }).select("id, created_at").single();
+  const { ctx, admin, item } = g;
+  if (atMs !== null && item.snippet_id) {
+    // A clip's comment points inside the clip: the moment a teammate heard, never a part of the call they can't play.
+    const { data: clip, error: clipErr } = await admin.from("snippets").select("start_ms, end_ms").eq("company_id", ctx.companyId).eq("id", item.snippet_id).maybeSingle();
+    if (clipErr) {
+      console.error(`[library-comments] clip read failed company=${ctx.companyId} item=${itemId}: ${clipErr.message}`);
+      return NextResponse.json({ error: "Couldn't save the comment." }, { status: 500 });
+    }
+    const c = clip as { start_ms: number; end_ms: number } | null;
+    if (!c || atMs < Number(c.start_ms) || atMs > Number(c.end_ms)) return NextResponse.json({ error: "That moment isn't in this clip." }, { status: 400 });
+  }
+  const { data, error } = await admin
+    .from("library_item_comments")
+    .insert({ company_id: ctx.companyId, item_id: itemId, author_id: ctx.userId, body: text, ...(atMs !== null ? { at_ms: atMs } : {}) })
+    .select("id, created_at")
+    .single();
+  if (error && atMs !== null && isMissingColumnError(error, "at_ms"))
+    return NextResponse.json({ error: "Comments at a moment aren't switched on yet. Post it without the time." }, { status: 503 });
   if (error || !data) {
     console.error(`[library-comments] insert failed company=${ctx.companyId} item=${itemId}: ${error?.message ?? "no row"}`);
     return NextResponse.json({ error: "Couldn't save the comment." }, { status: 500 });
   }
-  await recordAudit(admin, { companyId: ctx.companyId, actorId: ctx.userId, action: "library.comment", objectType: "library_item", objectId: itemId, meta: { length: text.length } });
-  return NextResponse.json({ comment: { id: String(data.id), body: text, createdAt: String(data.created_at), author: "You", mine: true } }, { status: 201 });
+  await recordAudit(admin, { companyId: ctx.companyId, actorId: ctx.userId, action: "library.comment", objectType: "library_item", objectId: itemId, meta: { length: text.length, atMoment: atMs !== null } });
+  return NextResponse.json({ comment: { id: String(data.id), body: text, createdAt: String(data.created_at), atMs, author: "You", mine: true } }, { status: 201 });
 }

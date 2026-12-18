@@ -395,7 +395,7 @@ export default function LibraryPage() {
                     </p>
                     {i.note && <p className="mt-1 text-secondary">{i.note}</p>}
                     <LibraryTranscript itemId={i.id} repName={i.repName} defaultOpen={focus?.item === i.id} />
-                    <LibraryComments itemId={i.id} />
+                    <LibraryComments itemId={i.id} clip={i.clip ? { startMs: i.clip.startMs, endMs: i.clip.endMs } : null} clipOnly={!!i.clipOnly} />
                     {typeof i.heardBy === "number" && (
                       <p className="mt-1 text-muted">{i.heardBy === 0 ? "No one on the team has played it yet" : `Played by ${i.heardBy} ${i.heardBy === 1 ? "teammate" : "teammates"}`}</p>
                     )}

@@ -3358,6 +3358,7 @@ const PAGING_UNIQUE_ALLOWLIST = new Map([
 // Functions that wrap the hide authority, with the file that must keep calling it (checked on every run).
 const HIDE_WRAPPERS = [["briefVerdicts", "src/lib/coach/remote/revenue/briefAccess.ts"]];
 const HIDE_ROUTE_ALLOWLIST = new Map([
+  ["src/app/api/coach/remote/library/[itemId]/comments/route.ts", "2026-12-18 C-ENAB-41: every read and write sits behind libraryItemAccess, which refuses a call hidden from this viewer (hiddenFrom) as 404; the only call read is the item's own clip start and end (company-pinned), to keep a pinned comment inside the clip. No other call is read."],
   ["src/app/api/telephony/telnyx/webhook/route.ts", "2026-12-18 Dial from EloState: a signed Telnyx event, no person. It reads one call by the id it put in client_state, to stamp that call's own recording, and returns only ok / ignored / duplicate / saved. No call data reaches anyone."],
   ["src/app/api/coach/sales-session/pitch-score/dispute/route.ts", "2026-12-15: the pitch is read through the CALLER's client first (pitch_scores' rss_not_hidden policy hides a hidden call's pitch → 404); the service role then only asks rss_score_visible_at whether this caller is the rep or a manager over them — a boolean, no call data."],
   ["src/app/api/coach/sales-session/review/route.ts", "2026-12-14: the call is opened through the CALLER's client first (getSession: RLS hides a hidden call → 404); the service role then WRITES one review event for that call and reads nothing."],

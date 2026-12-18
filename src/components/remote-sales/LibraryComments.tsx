@@ -7,14 +7,41 @@ import { useEffect, useState } from "react";
  * revision 2026-12-13: "learn from other reps"). Read and written through /api/coach/remote/library/[itemId]/comments,
  * which allows exactly who may play the item. A comment is said once — there is no edit or delete — so the box says so.
  */
-type Comment = { id: string; body: string; createdAt: string; author: string; mine: boolean };
+type Comment = { id: string; body: string; createdAt: string; author: string; mine: boolean; atMs?: number | null };
 const MAX = 1000;
 const when = (iso: string) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 };
 
-export function LibraryComments({ itemId }: { itemId: string }) {
+/** m:ss of a moment in the call. */
+const mmss = (ms: number) => {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/**
+ * C-ENAB-41 (0548): a comment can point at a moment of the call. The moment is on the call's clock (a clip's start and
+ * end are too); a clip-only recording starts at the clip, so its player time is offset by the clip's start. The item's
+ * player is the <audio> in its own list row.
+ */
+type Clip = { startMs: number; endMs: number } | null;
+const playerOf = (itemId: string) => document.querySelector<HTMLAudioElement>(`#library-item-${CSS.escape(itemId)} audio`);
+export function callMsNow(audio: HTMLAudioElement | null, clip: Clip, clipOnly: boolean): number | null {
+  if (!audio || !(audio.currentTime > 0)) return null;
+  const ms = Math.round(audio.currentTime * 1000) + (clipOnly && clip ? clip.startMs : 0);
+  return clip ? Math.min(clip.endMs, Math.max(clip.startMs, ms)) : ms;
+}
+
+export function LibraryComments({ itemId, clip = null, clipOnly = false }: { itemId: string; clip?: Clip; clipOnly?: boolean }) {
+  const [atMs, setAtMs] = useState<number | null>(null);
+  const [noMoment, setNoMoment] = useState(false);
+  const playFrom = (ms: number) => {
+    const a = playerOf(itemId);
+    if (!a) return;
+    a.currentTime = Math.max(0, (ms - (clipOnly && clip ? clip.startMs : 0)) / 1000);
+    void a.play().catch(() => {});
+  };
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<Comment[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -46,7 +73,7 @@ export function LibraryComments({ itemId }: { itemId: string }) {
     const r = await fetch(`/api/coach/remote/library/${itemId}/comments`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ body: text }),
+      body: JSON.stringify(atMs === null ? { body: text } : { body: text, atMs }),
     }).catch(() => null);
     const w = r ? ((await r.json().catch(() => null)) as { comment?: Comment; error?: string } | null) : null;
     setSaving(false);
@@ -57,6 +84,7 @@ export function LibraryComments({ itemId }: { itemId: string }) {
     const added = w.comment;
     setList((l) => [...(l ?? []), added]);
     setDraft("");
+    setAtMs(null);
   };
 
   const count = list?.length ?? 0;
@@ -75,6 +103,14 @@ export function LibraryComments({ itemId }: { itemId: string }) {
               <p className="text-muted">
                 <span className="font-semibold text-secondary">{c.mine ? "You" : c.author}</span>
                 {when(c.createdAt) && <span> · {when(c.createdAt)}</span>}
+                {typeof c.atMs === "number" && (
+                  <>
+                    {" · "}
+                    <button type="button" onClick={() => playFrom(c.atMs!)} aria-label={`Play from ${mmss(c.atMs)}`} className="font-semibold text-brand hover:underline">
+                      at {mmss(c.atMs)}
+                    </button>
+                  </>
+                )}
               </p>
               <p className="whitespace-pre-wrap text-primary">{c.body}</p>
             </div>
@@ -94,6 +130,27 @@ export function LibraryComments({ itemId }: { itemId: string }) {
                 placeholder="Add a comment for the rep and the team"
                 className="w-full rounded-md border border-default bg-surface p-1.5 text-primary"
               />
+              <div className="flex flex-wrap items-center gap-2">
+                {atMs === null ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const now = callMsNow(playerOf(itemId), clip, clipOnly);
+                      setNoMoment(now === null);
+                      setAtMs(now);
+                    }}
+                    className="text-brand hover:underline"
+                  >
+                    Pin to the moment playing
+                  </button>
+                ) : (
+                  <span className="text-secondary">
+                    At {mmss(atMs)}{" "}
+                    <button type="button" onClick={() => setAtMs(null)} aria-label="Remove the moment" className="text-muted hover:text-primary">×</button>
+                  </span>
+                )}
+                {noMoment && atMs === null && <span className="text-muted">Play the recording first, then pin the moment.</span>}
+              </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted">Comments can&apos;t be edited or deleted once posted.</span>
                 <button type="submit" disabled={saving || draft.trim().length === 0} className="rounded-lg bg-brand px-2 py-1 font-semibold text-black disabled:opacity-50">
