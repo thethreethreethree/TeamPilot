@@ -10,6 +10,7 @@ import { StartSessionPanel } from "@/components/sales-coach/StartSessionPanel";
 import { GettingStarted } from "@/components/remote-sales/GettingStarted";
 import { CoachAssessmentBoard } from "@/components/sales-coach/CoachAssessmentBoard";
 import { Collapsible } from "@/components/ui/Collapsible";
+import { DialPanel } from "@/components/remote-sales/DialPanel";
 
 /**
  * Remote Sales → Calls: starting a call (founder edits 2026-11-30 E5, 2026-12-01 M1: "Calls section should only be for
@@ -58,6 +59,8 @@ export function RemoteCallsHome() {
             Choose <b>Online video</b> or <b>Phone</b>. On the call&apos;s page, record it live or upload the recording; it is
             transcribed, analyzed and scored automatically. Your calls are under <b>Recordings</b>.
           </p>
+          {/* Dial from EloState (D13): shows only when the dialer is switched on for this company. */}
+          <DialPanel />
           <StartSessionPanel module="remote_sales" />
         </section>
       </Collapsible>

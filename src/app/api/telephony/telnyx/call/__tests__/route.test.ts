@@ -40,7 +40,7 @@ vi.mock("@/lib/telephony/telnyx", async (orig) => {
   };
   return { ...real, telnyxApi: () => ({ createCredential: rec("createCredential"), credentialToken: rec("credentialToken"), dialRep: rec("dialRep"), transfer: rec("transfer") }) };
 });
-import { POST as start } from "../route";
+import { GET as status, POST as start } from "../route";
 import { POST as ring } from "../ring/route";
 import { decodeDialState } from "@/lib/telephony/telnyx";
 
@@ -91,6 +91,21 @@ describe("start a call", () => {
     st.telnyxFail = true;
     expect((await start(req({ to: "+15550002222" }))).status).toBe(502);
     expect(st.statuses).toEqual([{ sessionId: CALL, status: "ended", actorId: "rep1" }]);
+  });
+});
+
+describe("is the dialer on", () => {
+  const on = async () => ((await (await status(new Request("http://t/x") as never)).json()) as { enabled: boolean }).enabled;
+  it("yes only when every value is set and the company is listed, never naming what is missing", async () => {
+    expect(await on()).toBe(true);
+    process.env.TELNYX_COMPANY_IDS = "other";
+    expect(await on()).toBe(false);
+    process.env.TELNYX_COMPANY_IDS = "co1";
+    delete process.env.TELNYX_API_KEY;
+    const r = await status(new Request("http://t/x") as never);
+    expect(await r.json()).toEqual({ enabled: false });
+    st.ctx = null;
+    expect((await status(new Request("http://t/x") as never)).status).toBe(401);
   });
 });
 

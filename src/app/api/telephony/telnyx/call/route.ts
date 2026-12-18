@@ -18,6 +18,17 @@ import { isE164, signDialTicket, telnyxApi, telnyxConfig } from "@/lib/telephony
 const LOGIN_LIFETIME_S = 2 * 60 * 60;
 const TICKET_LIFETIME_S = 10 * 60;
 
+/**
+ * GET — is Dial from EloState on for this rep's company? The Call panel asks before it shows itself, so a company without
+ * the dialer sees nothing new rather than a button that fails. Answers only a yes or no, never which values are missing.
+ */
+export async function GET(req: NextRequest) {
+  const ctx = await resolveApiAuth(req);
+  if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  const cfg = telnyxConfig();
+  return NextResponse.json({ enabled: cfg.ok && cfg.config.companyIds.includes(ctx.companyId) });
+}
+
 export async function POST(req: NextRequest) {
   const limited = rateLimit(req, { id: "telnyx-call-start", windowMs: 60_000, max: 10 });
   if (limited) return limited;

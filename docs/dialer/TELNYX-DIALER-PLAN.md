@@ -82,5 +82,8 @@ is written here. The software must not claim a call was announced unless it was.
 1. Webhook: signature check, the recording-saved handler, the copy into storage, the call record update. Built
    2026-12-18 (bc8796a), first, because it is the part that loses data if it is wrong.
 2. Placing the call: start, ring, and connecting the customer on answer. Built 2026-12-18.
-3. The Call button and the in-call screen (web), then the phone app.
+3. The Call button and the in-call screen (web). Built 2026-12-18: `DialPanel` under Calls > Start a call, shown only
+   when `GET /api/telephony/telnyx/call` says the dialer is on for the company. It loads `@telnyx/webrtc` 2.29.0 only on
+   Call, answers its own ring, opens the call's page when the call ends, and ends a call that never connected (the
+   webhook ends the ones that did). The phone app is next.
 4. First real call with the founder's account: checks items 1–3 above.

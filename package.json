@@ -54,6 +54,7 @@
     "@sentry/nextjs": "^10.78.0",
     "@supabase/ssr": "^0.10.3",
     "@supabase/supabase-js": "^2.105.4",
+    "@telnyx/webrtc": "2.29.0",
     "@types/web-push": "^3.6.4",
     "clsx": "^2.1.1",
     "fflate": "^0.8.3",
