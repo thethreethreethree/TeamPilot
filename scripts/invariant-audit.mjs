@@ -1320,6 +1320,7 @@ for (const key of scheduledCronKeys) {
 // the reason it is safe to reach without a session. The allowlist IS the design surface — a NEW unauthenticated
 // mutation route forces a conscious, on-the-record "why is this safe anonymous?" answer instead of a silent gap.
 const PUBLIC_ROUTE_ALLOWLIST = new Map([
+  ["src/app/api/telephony/telnyx/webhook/route.ts", "2026-12-18 Dial from EloState (D13): Telnyx calls it, never a person. Gated by the Ed25519 signature over timestamp|body with TELNYX_PUBLIC_KEY (401 unsigned, stale or tampered; 503 when the key is unset), then it only acts on a call id it put in client_state, and only on a phone call with no audio yet."],
   ["src/app/api/ai/analyze/route.ts", "Deprecated stub: POST() takes no request, calls no LLM, touches no data — returns a static 'use the dialogue route' JSON (the single-call-diagnosis anti-pattern retired). Nothing to gate."],
   ["src/app/api/ai/decision/route.ts", "Deprecated stub: POST() with no req/LLM/data — returns a deprecation notice pointing at /api/ai/decision-dialogue. Nothing to gate."],
   ["src/app/api/ai/finance/route.ts", "Deprecated stub: POST() with no req/LLM/data — returns a deprecation notice. Nothing to gate."],
@@ -3168,6 +3169,7 @@ if (!FILES.some((x) => x.path === ERASURE_ROUTE)) {
 // rss_unreferenced_uploads; (3) a raw storage writer (.upload( / .createSignedUploadUrl() outside the known set is
 // flagged for review — it may write the dated shape without either helper.
 const DATED_UPLOAD_WRITERS = new Map([
+  ["src/app/api/telephony/telnyx/webhook/route.ts", "coaching_sessions.audio_asset_url"], // Telnyx recording, same pointer as upload-recording
   ["src/app/api/care/conversations/[id]/agent-upload/route.ts", "files.storage_path"], // createFileRecord
   ["src/app/api/care/conversations/[id]/upload/route.ts", "files.storage_path"], // createFileRecord
   ["src/lib/care/uploadSign.ts", "files.storage_path"], // committed by the two care upload routes
@@ -3356,6 +3358,7 @@ const PAGING_UNIQUE_ALLOWLIST = new Map([
 // Functions that wrap the hide authority, with the file that must keep calling it (checked on every run).
 const HIDE_WRAPPERS = [["briefVerdicts", "src/lib/coach/remote/revenue/briefAccess.ts"]];
 const HIDE_ROUTE_ALLOWLIST = new Map([
+  ["src/app/api/telephony/telnyx/webhook/route.ts", "2026-12-18 Dial from EloState: a signed Telnyx event, no person. It reads one call by the id it put in client_state, to stamp that call's own recording, and returns only ok / ignored / duplicate / saved. No call data reaches anyone."],
   ["src/app/api/coach/sales-session/pitch-score/dispute/route.ts", "2026-12-15: the pitch is read through the CALLER's client first (pitch_scores' rss_not_hidden policy hides a hidden call's pitch → 404); the service role then only asks rss_score_visible_at whether this caller is the rep or a manager over them — a boolean, no call data."],
   ["src/app/api/coach/sales-session/review/route.ts", "2026-12-14: the call is opened through the CALLER's client first (getSession: RLS hides a hidden call → 404); the service role then WRITES one review event for that call and reads nothing."],
   ["src/app/api/coach/remote/[id]/consent/route.ts", "2026-12-14: the call is opened through the CALLER's client first (getSession(id, db): RLS hides a hidden call → 404) and only its own rep passes; the service role then WRITES one consent event for that call and reads nothing."],

@@ -1,0 +1,147 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { generateKeyPairSync, sign } from "node:crypto";
+
+/**
+ * Dial from EloState (D13, founder picker 2026-12-18): a signed `call.recording.saved` for one of our phone calls is
+ * copied into storage at once and stamped on the call, the call ends, and its transcript is read from the audio.
+ * Unsigned, foreign or repeated events change nothing.
+ */
+const st = vi.hoisted(() => ({
+  session: null as Record<string, unknown> | null,
+  readError: null as { message: string } | null,
+  updates: [] as Array<{ patch: Record<string, unknown>; filters: Array<[string, string, unknown]> }>,
+  stampedRows: 1,
+  uploads: [] as Array<{ storagePath: string; contentType: string; size: number }>,
+  statuses: [] as unknown[],
+  recovered: [] as unknown[],
+  after: [] as Array<() => unknown>,
+}));
+vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => st.after.push(fn) }));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/data/salesCoach", () => ({ setSessionStatus: vi.fn(async (a: unknown) => (st.statuses.push(a), {})) }));
+vi.mock("@/lib/coach/v5/transcriptRecovery", () => ({ recoverSessionTranscript: vi.fn(async (a: unknown) => (st.recovered.push(a), { status: "recovered" })) }));
+vi.mock("@/lib/storage/assets", () => ({
+  ASSETS_BUCKET: "assets",
+  recordingMaxBytes: () => 100,
+  buildStoragePath: ({ companyId }: { companyId: string }) => `${companyId}/2026/12/file.mp3`,
+  uploadAssetBytes: vi.fn(async (a: { storagePath: string; contentType: string; bytes: ArrayBuffer }) => (st.uploads.push({ storagePath: a.storagePath, contentType: a.contentType, size: a.bytes.byteLength }), { ok: true })),
+}));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => {
+      const filters: Array<[string, string, unknown]> = [];
+      let patch: Record<string, unknown> | null = null;
+      const b: Record<string, unknown> = {};
+      b.select = () => b;
+      b.eq = (k: string, v: unknown) => (filters.push(["eq", k, v]), b);
+      b.is = (k: string, v: unknown) => (filters.push(["is", k, v]), b);
+      b.update = (p: Record<string, unknown>) => ((patch = p), b);
+      b.maybeSingle = async () => ({ data: st.session, error: st.readError });
+      b.then = (res: (v: unknown) => unknown) => {
+        if (patch) st.updates.push({ patch, filters });
+        return res({ data: Array.from({ length: st.stampedRows }, () => ({ id: "x" })), error: null });
+      };
+      return b;
+    },
+  }),
+}));
+import { POST } from "../route";
+import { encodeClientState } from "@/lib/telephony/telnyx";
+
+const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+const PUB = Buffer.from(publicKey.export({ format: "der", type: "spki" })).subarray(-32).toString("base64");
+const CALL = "6b1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const event = (over: Record<string, unknown> = {}, type = "call.recording.saved") =>
+  JSON.stringify({
+    data: {
+      event_type: type,
+      payload: {
+        client_state: encodeClientState(CALL),
+        recording_started_at: "2026-12-18T10:00:00Z",
+        recording_ended_at: "2026-12-18T10:01:40Z",
+        recording_urls: { mp3: "https://telnyx.example/rec.mp3" },
+        ...over,
+      },
+    },
+  });
+const post = (body: string, opts: { sign?: boolean; ts?: number } = {}) => {
+  const ts = opts.ts ?? Math.floor(Date.now() / 1000);
+  const headers: Record<string, string> = { "telnyx-timestamp": String(ts) };
+  if (opts.sign !== false) headers["telnyx-signature-ed25519"] = sign(null, Buffer.from(`${ts}|${body}`), privateKey).toString("base64");
+  return POST(new Request("http://t/api/telephony/telnyx/webhook", { method: "POST", headers, body }) as never);
+};
+const fetchMock = vi.fn();
+
+beforeEach(() => {
+  process.env.TELNYX_PUBLIC_KEY = PUB;
+  st.session = { id: CALL, company_id: "co1", agent_id: "rep1", context: "phone", status: "active", audio_asset_url: null };
+  st.readError = null;
+  st.updates = [];
+  st.stampedRows = 1;
+  st.uploads = [];
+  st.statuses = [];
+  st.recovered = [];
+  st.after = [];
+  fetchMock.mockReset();
+  fetchMock.mockResolvedValue(new Response(new Uint8Array(40), { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("Telnyx webhook", () => {
+  it("saves the recording onto our phone call, ends it and reads its words from the audio", async () => {
+    const r = await post(event());
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, saved: true });
+    expect(fetchMock).toHaveBeenCalledWith("https://telnyx.example/rec.mp3", expect.anything());
+    expect(st.uploads).toEqual([{ storagePath: "co1/2026/12/file.mp3", contentType: "audio/mpeg", size: 40 }]);
+    expect(st.updates[0]!.patch).toEqual({ audio_asset_url: "assets/co1/2026/12/file.mp3", audio_duration_seconds: 100, audio_started_at: "2026-12-18T10:00:00Z", ended_at: "2026-12-18T10:01:40Z" });
+    expect(st.updates[0]!.filters).toContainEqual(["is", "audio_asset_url", null]);
+    expect(st.statuses).toEqual([{ sessionId: CALL, status: "ended", actorId: "rep1" }]);
+    expect(st.after).toHaveLength(1);
+    await st.after[0]!();
+    expect(st.recovered).toEqual([expect.objectContaining({ sessionId: CALL, companyId: "co1", actorId: "rep1" })]);
+  });
+  it("refuses an unsigned, tampered or stale event and changes nothing", async () => {
+    expect((await post(event(), { sign: false })).status).toBe(401);
+    const ts = Math.floor(Date.now() / 1000);
+    const sig = sign(null, Buffer.from(`${ts}|${event()}`), privateKey).toString("base64");
+    const tampered = await POST(new Request("http://t/x", { method: "POST", headers: { "telnyx-timestamp": String(ts), "telnyx-signature-ed25519": sig }, body: event({ recording_urls: { mp3: "https://evil.example/x.mp3" } }) }) as never);
+    expect(tampered.status).toBe(401);
+    expect((await post(event(), { ts: ts - 3600 })).status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(st.updates).toEqual([]);
+  });
+  it("with no public key set, says the dialer isn't set up rather than dropping events", async () => {
+    delete process.env.TELNYX_PUBLIC_KEY;
+    const r = await post(event());
+    expect(r.status).toBe(503);
+    expect(st.updates).toEqual([]);
+  });
+  it("ignores other events, calls that aren't ours and calls that aren't phone calls", async () => {
+    expect(await (await post(event({}, "call.hangup"))).json()).toEqual({ ok: true, ignored: true });
+    st.session = null;
+    expect(await (await post(event())).json()).toEqual({ ok: true, ignored: true });
+    st.session = { id: CALL, company_id: "co1", agent_id: "rep1", context: "video", status: "active", audio_asset_url: null };
+    expect(await (await post(event())).json()).toEqual({ ok: true, ignored: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("a repeat delivery finds the audio already saved and changes nothing", async () => {
+    st.session = { ...st.session!, audio_asset_url: "assets/co1/old.mp3" };
+    expect(await (await post(event())).json()).toEqual({ ok: true, duplicate: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+    st.session = { ...st.session!, audio_asset_url: null };
+    st.stampedRows = 0;
+    expect(await (await post(event())).json()).toEqual({ ok: true, duplicate: true });
+    expect(st.statuses).toEqual([]);
+  });
+  it("a failed download or an oversized file is a retryable error, and the call is not stamped", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("gone", { status: 403 }));
+    expect((await post(event())).status).toBe(502);
+    fetchMock.mockResolvedValueOnce(new Response(new Uint8Array(200), { status: 200 }));
+    expect((await post(event())).status).toBe(502);
+    expect(st.updates).toEqual([]);
+    st.readError = { message: "timeout" };
+    expect((await post(event())).status).toBe(500);
+  });
+});
