@@ -36,6 +36,9 @@ const ELEMENTS = [
   { pitch_id: "p-live", element_id: "close.simple", grade: "hit", points: 3, timestamp_s: 10, evidence: null, created_at: "2026-12-12" },
   { pitch_id: "p-door", element_id: "close.simple", grade: "hit", points: 3, timestamp_s: 10, evidence: null, created_at: "2026-12-12" },
 ];
+const BONUS_EVENTS = [
+  { pitch_id: "p-aaron", type: "bonus", item_id: "bonus.hardFollowUp", points: 2, timestamp_s: 400, evidence: "Books Tuesday at 3", created_at: "2026-12-10" },
+];
 const PITCHES = [
   { id: "p-aaron", session_id: "s-aaron", rep_id: "aaron" },
   { id: "p-me", session_id: "s-me", rep_id: "me" },
@@ -60,7 +63,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         filters.every(([op, k, v]) => (k === "company_id" || k === "status" ? true : op === "eq" ? row[k] === v : (v as unknown[]).includes(row[k])));
       b.then = (res: (v: unknown) => unknown) => {
         if (t === "pitch_scores") st.repFilter.push(...filters.filter(([, k]) => k === "rep_id").map(([, , v]) => v));
-        const rows = t === "profiles" ? PEOPLE : t === "pitch_score_elements" ? ELEMENTS : t === "pitch_scores" ? PITCHES : t === "coaching_sessions" ? SESSIONS : [];
+        const rows = t === "profiles" ? PEOPLE : t === "pitch_score_elements" ? ELEMENTS : t === "pitch_score_events" ? BONUS_EVENTS : t === "pitch_scores" ? PITCHES : t === "coaching_sessions" ? SESSIONS : [];
         return res({ data: rows.filter(pass), error: null });
       };
       return b;
@@ -109,6 +112,13 @@ describe("Find a moment", () => {
     st.manager = true;
     const { json } = await ask({ question: "closing" });
     expect(json.moments.find((m) => m.sessionId === "s-aaron")).toMatchObject({ canOpenCall: true, clipOnly: false, grade: "hit", audioUrl: "https://signed/a.mp3" });
+  });
+  it("a bonus moment: a follow-up set is found in the bonus record, as a hit", async () => {
+    st.manager = true;
+    const { json } = await ask({ question: "setting the next meeting" });
+    expect(json.topic).toBe("Hard follow-up set");
+    expect(json.moments).toHaveLength(1);
+    expect(json.moments[0]).toMatchObject({ sessionId: "s-aaron", skill: "Hard follow-up set", grade: "hit", startMs: 397_000 });
   });
   it("a hidden or private call never matches", async () => {
     st.hidden = ["s-aaron"];

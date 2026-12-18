@@ -24,8 +24,19 @@ describe("topicFor", () => {
     expect(topicFor("discovery questions")?.label).toContain("Discovery");
     expect(topicFor("my pace and tone")?.elementIds).toEqual(expect.arrayContaining(["deliv.pace", "deliv.tone"]));
   });
+  it("a rep's own words for follow-ups and decision makers reach their rubric items", () => {
+    for (const q of ["follow up next steps", "setting the next meeting", "how does John set an appointment"]) {
+      expect(topicFor(q, ["John"])?.elementIds).toEqual(["bonus.hardFollowUp"]);
+    }
+    expect(topicFor("getting past the gatekeeper")?.elementIds).toEqual(["bonus.decisionMakerJoins", "bonus.nonDecisionMakerSave"]);
+    expect(topicFor("the wife has to decide")?.elementIds).toEqual(["bonus.decisionMakerJoins", "bonus.nonDecisionMakerSave"]);
+  });
+
   it("no scorecard skill → null, never a guess", () => {
     expect(topicFor("weather in Dallas")).toBeNull();
+    // No rubric item for these, so they fall back to the words said on the call.
+    expect(topicFor("urgency")).toBeNull();
+    expect(topicFor("competitor comparison")).toBeNull();
     expect(topicFor("aaron", ["Aaron Lee"])).toBeNull();
   });
 });

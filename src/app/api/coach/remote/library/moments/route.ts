@@ -13,7 +13,7 @@ import { makeMissingClipCopies } from "@/lib/coach/remote/trimmedAudioRender";
 import { clipCopyPath } from "@/lib/coach/remote/trimmedAudioRules";
 import { trimTouches } from "@/lib/coach/remote/trim";
 import { ASSETS_BUCKET, assetUrlToStoragePath, getAssetObjectInfo, signAssetUrls } from "@/lib/storage/assets";
-import { elementLabel, momentWindow, rankMoments, topicFor } from "@/lib/coach/remote/momentSearch";
+import { elementLabel, isBonusId, momentWindow, rankMoments, topicFor } from "@/lib/coach/remote/momentSearch";
 
 /**
  * POST /api/coach/remote/library/moments { question, rep? } — Library → "Find a moment" (founder's Coaching mode edits,
@@ -76,18 +76,39 @@ export async function POST(req: NextRequest) {
   // No scorecard skill in the question: said plainly, with the words that do work and where exact words are found.
   if (!topic) return NextResponse.json({ topic: null, moments: [] });
 
-  const { data: els, error: eErr } = await admin
-    .from("pitch_score_elements")
-    .select("pitch_id, element_id, grade, points, timestamp_s, evidence, created_at")
-    .eq("company_id", ctx.companyId)
-    // Bounded: a topic is at most every element of both scorecards (under 50 ids).
-    .in("element_id", topic.elementIds)
-    .in("grade", ["hit", "partial"])
-    .not("timestamp_s", "is", null)
-    .order("created_at", { ascending: false })
-    .limit(MAX_ELEMENTS);
-  if (eErr) return NextResponse.json({ error: "Couldn't search right now. Try again." }, { status: 500 });
-  const elements = (els ?? []) as ElementRow[];
+  // Scored elements live in pitch_score_elements; bonuses (a follow-up set, an icebreaker) in pitch_score_events, where a
+  // detected bonus is a "hit". Bounded: a topic is at most every item of both scorecards (under 70 ids).
+  const elementIds = topic.elementIds.filter((id) => !isBonusId(id));
+  const bonusIds = topic.elementIds.filter(isBonusId);
+  const [elRes, bonusRes] = await Promise.all([
+    elementIds.length
+      ? admin
+          .from("pitch_score_elements")
+          .select("pitch_id, element_id, grade, points, timestamp_s, evidence, created_at")
+          .eq("company_id", ctx.companyId)
+          .in("element_id", elementIds)
+          .in("grade", ["hit", "partial"])
+          .not("timestamp_s", "is", null)
+          .order("created_at", { ascending: false })
+          .limit(MAX_ELEMENTS)
+      : Promise.resolve({ data: [], error: null }),
+    bonusIds.length
+      ? admin
+          .from("pitch_score_events")
+          .select("pitch_id, item_id, points, timestamp_s, evidence, created_at")
+          .eq("company_id", ctx.companyId)
+          .eq("type", "bonus")
+          .in("item_id", bonusIds)
+          .not("timestamp_s", "is", null)
+          .order("created_at", { ascending: false })
+          .limit(MAX_ELEMENTS)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (elRes.error || bonusRes.error) return NextResponse.json({ error: "Couldn't search right now. Try again." }, { status: 500 });
+  const elements: ElementRow[] = [
+    ...((elRes.data ?? []) as ElementRow[]),
+    ...((bonusRes.data ?? []) as Array<Omit<ElementRow, "element_id" | "grade"> & { item_id: string }>).map(({ item_id, ...b }) => ({ ...b, element_id: item_id, grade: "hit" })),
+  ];
   const pitchIds = [...new Set(elements.map((e) => String(e.pitch_id)))];
   const pitches: PitchRow[] = [];
   for (let i = 0; i < pitchIds.length; i += 150) {
