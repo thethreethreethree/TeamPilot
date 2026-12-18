@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { decodeClientState, encodeClientState, parseRecordingSaved, telnyxConfig, verifyTelnyxWebhook, WEBHOOK_TOLERANCE_S } from "../telnyx";
+import { decodeClientState, decodeDialState, encodeClientState, isE164, parseCallAnswered, parseRecordingSaved, readDialTicket, signDialTicket, telnyxApi, telnyxConfig, verifyTelnyxWebhook, WEBHOOK_TOLERANCE_S } from "../telnyx";
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 // The raw 32 key bytes are the last 32 of the SPKI form.
@@ -74,9 +74,87 @@ describe("parseRecordingSaved", () => {
   });
 });
 
+const FULL = {
+  TELNYX_API_KEY: "k",
+  TELNYX_CALL_CONTROL_APP_ID: "app",
+  TELNYX_CREDENTIAL_CONNECTION_ID: "cc",
+  TELNYX_PUBLIC_KEY: "p",
+  TELNYX_FROM_NUMBER: "+15550001111",
+  TELNYX_COMPANY_IDS: " co1, co2 ,",
+};
 describe("telnyxConfig", () => {
-  it("names every setting not yet made", () => {
-    expect(telnyxConfig({ TELNYX_API_KEY: "k" })).toEqual({ ok: false, missing: ["TELNYX_CONNECTION_ID", "TELNYX_PUBLIC_KEY", "TELNYX_FROM_NUMBER"] });
-    expect(telnyxConfig({ TELNYX_API_KEY: "k", TELNYX_CONNECTION_ID: "c", TELNYX_PUBLIC_KEY: "p", TELNYX_FROM_NUMBER: "+1" }).ok).toBe(true);
+  it("names every setting not yet made, the company switch included", () => {
+    expect(telnyxConfig({ TELNYX_API_KEY: "k" })).toEqual({
+      ok: false,
+      missing: ["TELNYX_CALL_CONTROL_APP_ID", "TELNYX_CREDENTIAL_CONNECTION_ID", "TELNYX_PUBLIC_KEY", "TELNYX_FROM_NUMBER", "TELNYX_COMPANY_IDS"],
+    });
+  });
+  it("reads the switched-on companies as a list", () => {
+    const c = telnyxConfig(FULL);
+    expect(c.ok && c.config.companyIds).toEqual(["co1", "co2"]);
+  });
+});
+
+describe("numbers, dial state and the ticket", () => {
+  it("dials only E.164 numbers", () => {
+    expect(isE164("+639171234567")).toBe(true);
+    for (const bad of ["09171234567", "+0123456789", "+1 555 000", "sip:x@y", "+1234567"]) expect(isE164(bad)).toBe(false);
+  });
+  it("carries the number to connect on the rep's leg only", () => {
+    expect(decodeDialState(encodeClientState(SESSION, "+15550002222"))).toEqual({ sessionId: SESSION, to: "+15550002222" });
+    expect(decodeDialState(encodeClientState(SESSION))).toEqual({ sessionId: SESSION, to: null });
+  });
+  const T = { sessionId: SESSION, sipUsername: "gencredAbc123", to: "+15550002222", exp: NOW + 600 };
+  it("a signed ticket reads back until it expires", () => {
+    const t = signDialTicket(T, "key");
+    expect(readDialTicket(t, "key", NOW)).toEqual(T);
+    expect(readDialTicket(t, "key", NOW + 601)).toBeNull();
+  });
+  it("a ticket with another key, or with the number or login swapped, is refused", () => {
+    const t = signDialTicket(T, "key");
+    expect(readDialTicket(t, "other", NOW)).toBeNull();
+    const [, mac] = t.split(".");
+    const swapped = Buffer.from(JSON.stringify({ ...T, to: "+15559999999" })).toString("base64url");
+    expect(readDialTicket(`${swapped}.${mac}`, "key", NOW)).toBeNull();
+    expect(readDialTicket("garbage", "key", NOW)).toBeNull();
+  });
+});
+
+describe("parseCallAnswered", () => {
+  it("keeps the leg id, our call and the number to connect", () => {
+    expect(parseCallAnswered({ data: { event_type: "call.answered", payload: { call_control_id: "v3:abc", client_state: encodeClientState(SESSION, "+15550002222") } } })).toEqual({ callControlId: "v3:abc", sessionId: SESSION, to: "+15550002222" });
+    expect(parseCallAnswered({ data: { event_type: "call.answered", payload: { call_control_id: "v3:abc", client_state: "x" } } })).toBeNull();
+    expect(parseCallAnswered({ data: { event_type: "call.hangup", payload: {} } })).toBeNull();
+  });
+});
+
+describe("telnyxApi", () => {
+  const calls: Array<{ url: string; body: unknown; auth: string | null }> = [];
+  const f = (async (url: string, init: RequestInit) => {
+    calls.push({ url, body: init.body ? JSON.parse(String(init.body)) : null, auth: new Headers(init.headers).get("authorization") });
+    if (url.includes("fail")) return new Response("no", { status: 422 });
+    if (url.endsWith("/token")) return new Response("jwt.token.here\n");
+    if (url.endsWith("/telephony_credentials")) return Response.json({ data: { id: "cred1", sip_username: "gencredAbc" } });
+    return Response.json({ data: {} });
+  }) as unknown as typeof fetch;
+  it("sends the documented paths and fields with the key", async () => {
+    const api = telnyxApi("KEY", f);
+    expect(await api.createCredential("cc", SESSION, "2026-12-18T12:00:00Z")).toEqual({ id: "cred1", sipUsername: "gencredAbc" });
+    expect(await api.credentialToken("cred1")).toBe("jwt.token.here");
+    await api.dialRep({ appId: "app", sipUsername: "gencredAbc", from: "+15550001111", clientState: "cs" });
+    await api.transfer("v3:abc", { to: "+15550002222", from: "+15550001111", clientState: "cs2" });
+    expect(calls.map((c) => c.url)).toEqual([
+      "https://api.telnyx.com/v2/telephony_credentials",
+      "https://api.telnyx.com/v2/telephony_credentials/cred1/token",
+      "https://api.telnyx.com/v2/calls",
+      "https://api.telnyx.com/v2/calls/v3%3Aabc/actions/transfer",
+    ]);
+    expect(calls.every((c) => c.auth === "Bearer KEY")).toBe(true);
+    expect(calls[0]!.body).toEqual({ connection_id: "cc", name: `elostate-call-${SESSION}`, tag: SESSION, expires_at: "2026-12-18T12:00:00Z" });
+    expect(calls[2]!.body).toMatchObject({ connection_id: "app", to: "sip:gencredAbc@sip.telnyx.com", record: "record-from-answer", record_channels: "dual", client_state: "cs" });
+    expect(calls[3]!.body).toEqual({ to: "+15550002222", from: "+15550001111", target_leg_client_state: "cs2" });
+  });
+  it("throws with Telnyx's status, never a silent success", async () => {
+    await expect(telnyxApi("KEY", f).credentialToken("fail")).rejects.toThrow(/422/);
   });
 });

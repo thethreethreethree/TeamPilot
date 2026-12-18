@@ -5,13 +5,16 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { setSessionStatus } from "@/lib/data/salesCoach";
 import { recoverSessionTranscript } from "@/lib/coach/v5/transcriptRecovery";
 import { ASSETS_BUCKET, buildStoragePath, recordingMaxBytes, uploadAssetBytes } from "@/lib/storage/assets";
-import { parseRecordingSaved, verifyTelnyxWebhook } from "@/lib/telephony/telnyx";
+import { encodeClientState, parseCallAnswered, parseRecordingSaved, telnyxApi, telnyxConfig, verifyTelnyxWebhook } from "@/lib/telephony/telnyx";
 
 /**
  * POST /api/telephony/telnyx/webhook — Telnyx call events for Dial from EloState (D13, founder picker 2026-12-18;
  * docs/dialer/TELNYX-DIALER-PLAN.md).
  *
- * Only `call.recording.saved` does anything: the recording of one of our calls (our call id rides in `client_state`)
+ * `call.answered` on the rep's leg (its client_state names the customer's number) connects the rep to the customer
+ * (transfer, the new leg carrying our call id only, so its own answer does nothing).
+ *
+ * `call.recording.saved`: the recording of one of our calls (our call id rides in `client_state`)
  * is copied into storage AT ONCE, because Telnyx's link lives ten minutes, and stamped on the phone call. The call is
  * ended and its transcript is read from the saved audio by the existing recovery path, so the rep uploads nothing.
  *
@@ -47,6 +50,23 @@ export async function POST(req: NextRequest) {
     body = JSON.parse(rawBody);
   } catch {
     return NextResponse.json({ error: "Expected JSON." }, { status: 400 });
+  }
+  const answered = parseCallAnswered(body);
+  if (answered?.to) {
+    const cfg = telnyxConfig();
+    if (!cfg.ok) return NextResponse.json({ error: "The dialer is not set up yet." }, { status: 503 });
+    try {
+      await telnyxApi(cfg.config.apiKey).transfer(answered.callControlId, {
+        to: answered.to,
+        from: cfg.config.fromNumber,
+        clientState: encodeClientState(answered.sessionId),
+      });
+    } catch (e) {
+      // A failed connect leaves the rep on a silent line; Telnyx retries the event while we answer 502.
+      console.error(`[telnyx/webhook] connecting call ${answered.sessionId} failed: ${e instanceof Error ? e.message : String(e)}`);
+      return NextResponse.json({ error: "Couldn't connect the customer." }, { status: 502 });
+    }
+    return ok({ ok: true, connected: true });
   }
   const rec = parseRecordingSaved(body);
   if (!rec) return ok({ ok: true, ignored: true });

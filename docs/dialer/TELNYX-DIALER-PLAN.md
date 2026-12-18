@@ -24,24 +24,38 @@ work as they do now. The rep does not upload anything and does not tap "which vo
 | Webhooks carry `telnyx-signature-ed25519` and `telnyx-timestamp`. The documented signed text is `timestamp|payload`. The public key is in the portal | same page, receiving-webhooks |
 | Webhooks for a connection go to its `webhook_event_url` | api-reference/credential-connections |
 
+## More facts, for placing the call (read 2026-12-18)
+
+| Fact | Source |
+|---|---|
+| `POST /v2/calls` needs `connection_id`, `to`, `from`; takes `client_state`, `timeout_secs`, and `record: "record-from-answer"` with `record_channels` (`dual`) and `record_format` (`mp3`) | api-reference/call-commands/dial |
+| A credential's create response carries `sip_username`; a logged-in browser is reached at `sip:<sip_username>@sip.telnyx.com` | webrtc/auth/jwt, WebRTC SDK commonalities |
+| `call.answered` carries `call_control_id` and `client_state` | api-reference/callbacks/call-answered |
+| `actions/transfer` takes `to`, `from` and `target_leg_client_state` | api-reference/call-commands/transfer-call |
+
 ## Not in the docs, so checked on the first real call
 
-1. Whether a browser-placed call can carry our call id back on its webhooks. ICallOptions lists no `clientState`. So
-   the build does not rely on it: the server starts the recording itself (`record_start` with `client_state` = our call
-   id), which is documented.
+1. That the dial's `client_state` comes back on `call.recording.saved` when the recording was started by `record` on the
+   dial. If it does not, the recording event is ignored (never stamped on the wrong call) and the fix is to start the
+   recording with `record_start` on answer instead, which documents `client_state`.
 2. That the public key is the raw 32-byte Ed25519 key in base64. The verifier assumes so and refuses on a mismatch, so a
    wrong assumption fails loud (every webhook gets a 401 and is logged). It never lets an unsigned event in.
-3. That calls from a browser credential reach the connection's `webhook_event_url`.
+3. That a Call Control dial to the browser's SIP address rings it, and that answering in the browser fires `call.answered`.
+4. A repeat delivery of `call.answered` would ask Telnyx to connect twice; the second is expected to be refused by Telnyx
+   because the leg is already connected. Watch for it on the first calls.
 
 ## How a call flows
 
-1. The rep presses Call. EloState creates the phone call record (status active, context `phone`) and asks Telnyx to
-   place the call, with our call id as `client_state`.
-2. When the customer answers, EloState starts a two-channel recording, passing the same `client_state`.
-3. On hang-up, `call.recording.saved` arrives. EloState checks the signature, reads our call id from `client_state`,
-   copies the MP3 into storage, ends the call record and stamps its audio.
-4. The transcript is read from the saved audio by the existing recovery path (`recoverSessionTranscript`). The rep is
-   channel A, so the two sides are known without asking.
+1. The rep presses Call (`POST /api/telephony/telnyx/call`). EloState makes the phone call record and a Telnyx login for
+   this one call (expires in 2 hours), and answers the login token and a signed ticket (10 minutes).
+2. The browser logs in, then asks to ring (`POST /api/telephony/telnyx/call/ring`). EloState checks the ticket and that the
+   call is still the rep's own active phone call, and Telnyx rings the browser. Recording starts when the rep answers,
+   rep on channel A. The call's `client_state` holds our call id and the customer's number.
+3. The rep answers; `call.answered` arrives and EloState connects the rep to the customer (transfer). The customer's leg
+   carries our call id only.
+4. On hang-up, `call.recording.saved` arrives. EloState checks the signature, reads our call id, copies the MP3 into
+   storage at once, ends the call record and stamps its audio. The transcript is read from the saved audio by the existing
+   recovery path (`recoverSessionTranscript`).
 
 ## Founder setup (outside the repo, so the dialer stays off until done)
 
@@ -52,10 +66,11 @@ dial.
 |---|---|
 | Create the Telnyx account and add funds | portal.telnyx.com |
 | Buy at least one phone number (the caller ID reps call from) | Numbers |
-| Create a Call Control application with its webhook URL set to `https://elostate.com/api/telephony/telnyx/webhook` | Voice → Call Control |
+| Create a Call Control application with its webhook URL set to `https://elostate.com/api/telephony/telnyx/webhook` (its id is `TELNYX_CALL_CONTROL_APP_ID`) | Voice → Call Control |
+| Create a credential connection for the browser logins (its id is `TELNYX_CREDENTIAL_CONNECTION_ID`) | Voice → SIP Connections |
 | Create an API key | API Keys |
 | Copy the webhook public key | API Keys → Public Key |
-| Set `TELNYX_API_KEY`, `TELNYX_CONNECTION_ID`, `TELNYX_PUBLIC_KEY`, `TELNYX_FROM_NUMBER` in Vercel, then Redeploy | Vercel dashboard |
+| Set `TELNYX_API_KEY`, `TELNYX_CALL_CONTROL_APP_ID`, `TELNYX_CREDENTIAL_CONNECTION_ID`, `TELNYX_PUBLIC_KEY`, `TELNYX_FROM_NUMBER` and `TELNYX_COMPANY_IDS` (the companies allowed to call) in Vercel, then Redeploy | Vercel dashboard |
 
 ## Recording notice
 
@@ -64,8 +79,8 @@ is written here. The software must not claim a call was announced unless it was.
 
 ## Build order
 
-1. Webhook: signature check, the recording-saved handler, the copy into storage, the call record update. Built and
-   tested first, because it is the part that loses data if it is wrong.
-2. Placing the call from the server, and starting the recording on answer.
+1. Webhook: signature check, the recording-saved handler, the copy into storage, the call record update. Built
+   2026-12-18 (bc8796a), first, because it is the part that loses data if it is wrong.
+2. Placing the call: start, ring, and connecting the customer on answer. Built 2026-12-18.
 3. The Call button and the in-call screen (web), then the phone app.
 4. First real call with the founder's account: checks items 1–3 above.

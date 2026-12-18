@@ -19,6 +19,7 @@ const PUBLIC: Record<string, string> = {
   "ai/finance POST": "retired: answers 410 and does nothing",
   "ai/marketing POST": "retired: answers 410 and does nothing",
   "auth/sign-in POST": "the sign-in itself",
+  "telephony/telnyx/webhook POST": "Telnyx calls it, never a person: the Ed25519 signature over timestamp|body is the check (401 otherwise, 503 with no key set)",
   "care/conversations POST": "the public chat widget starts a conversation, rate-limited; an embed token is checked against its origins",
   "care/widget/bootstrap GET": "the public chat widget loads its customer-safe settings by embed token, rate-limited",
   "care/extension/refresh POST": "the refresh token is the credential, rate-limited",

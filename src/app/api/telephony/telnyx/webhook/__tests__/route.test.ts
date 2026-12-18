@@ -15,9 +15,23 @@ const st = vi.hoisted(() => ({
   statuses: [] as unknown[],
   recovered: [] as unknown[],
   after: [] as Array<() => unknown>,
+  transfers: [] as Array<{ id: string; a: unknown }>,
+  transferFail: false,
 }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => st.after.push(fn) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/telephony/telnyx", async (orig) => {
+  const real = await orig<typeof import("@/lib/telephony/telnyx")>();
+  return {
+    ...real,
+    telnyxApi: () => ({
+      transfer: async (id: string, a: unknown) => {
+        if (st.transferFail) throw new Error("Telnyx /calls 422");
+        st.transfers.push({ id, a });
+      },
+    }),
+  };
+});
 vi.mock("@/lib/data/salesCoach", () => ({ setSessionStatus: vi.fn(async (a: unknown) => (st.statuses.push(a), {})) }));
 vi.mock("@/lib/coach/v5/transcriptRecovery", () => ({ recoverSessionTranscript: vi.fn(async (a: unknown) => (st.recovered.push(a), { status: "recovered" })) }));
 vi.mock("@/lib/storage/assets", () => ({
@@ -46,7 +60,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 import { POST } from "../route";
-import { encodeClientState } from "@/lib/telephony/telnyx";
+import { decodeDialState, encodeClientState } from "@/lib/telephony/telnyx";
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const PUB = Buffer.from(publicKey.export({ format: "der", type: "spki" })).subarray(-32).toString("base64");
@@ -82,6 +96,9 @@ beforeEach(() => {
   st.statuses = [];
   st.recovered = [];
   st.after = [];
+  st.transfers = [];
+  st.transferFail = false;
+  Object.assign(process.env, { TELNYX_API_KEY: "KEY", TELNYX_CALL_CONTROL_APP_ID: "app", TELNYX_CREDENTIAL_CONNECTION_ID: "cc", TELNYX_FROM_NUMBER: "+15550001111", TELNYX_COMPANY_IDS: "co1" });
   fetchMock.mockReset();
   fetchMock.mockResolvedValue(new Response(new Uint8Array(40), { status: 200 }));
   vi.stubGlobal("fetch", fetchMock);
@@ -143,5 +160,24 @@ describe("Telnyx webhook", () => {
     expect(st.updates).toEqual([]);
     st.readError = { message: "timeout" };
     expect((await post(event())).status).toBe(500);
+  });
+  it("the rep answers: connects them to the customer, the new leg carrying our call id only", async () => {
+    const answered = JSON.stringify({ data: { event_type: "call.answered", payload: { call_control_id: "v3:rep", client_state: encodeClientState(CALL, "+15550002222") } } });
+    expect(await (await post(answered)).json()).toEqual({ ok: true, connected: true });
+    expect(st.transfers).toHaveLength(1);
+    const t = st.transfers[0]!;
+    expect(t.id).toBe("v3:rep");
+    const a = t.a as { to: string; from: string; clientState: string };
+    expect(a).toMatchObject({ to: "+15550002222", from: "+15550001111" });
+    expect(decodeDialState(a.clientState)).toEqual({ sessionId: CALL, to: null });
+    // The customer's leg answering carries no number, so it connects nothing.
+    const customer = JSON.stringify({ data: { event_type: "call.answered", payload: { call_control_id: "v3:cust", client_state: encodeClientState(CALL) } } });
+    expect(await (await post(customer)).json()).toEqual({ ok: true, ignored: true });
+    expect(st.transfers).toHaveLength(1);
+  });
+  it("a failed connect is a retryable error", async () => {
+    st.transferFail = true;
+    const answered = JSON.stringify({ data: { event_type: "call.answered", payload: { call_control_id: "v3:rep", client_state: encodeClientState(CALL, "+15550002222") } } });
+    expect((await post(answered)).status).toBe(502);
   });
 });
