@@ -376,7 +376,7 @@ async function run() {
          ('${REP}','${C}','Member','staff','active','${MGR}'), ('${PAL}','${C}','Member','admin','active','${CEO}')`
       );
       await c.query(`insert into coaching_sessions (id, company_id, agent_id, context) values ('${S1}','${C}','${REP}','phone')`);
-      await c.query(`insert into team_invitations (id, company_id, email, role, code, invited_by) values ('${INV}','${C}','new@c5.test','Member','c5code','${CEO}')`);
+      await c.query(`insert into team_invitations (id, company_id, email, role, code, invited_by) values ('${INV}','${C}','new@c5.test','Member','c5code','${REP}')`);
       await c.query(`set local session_replication_role = origin`);
       await c.query(`grant usage on schema public to anon, authenticated`);
       await c.query(`grant select, update on all tables in schema public to authenticated`);
@@ -3620,6 +3620,43 @@ async function run() {
       must(relabeled.rowCount === 1, "an admin couldn't edit the checklist");
       must(await refused(`update feedback set body = 'admin rewrite' where id = '${FB}'`), "an admin rewrote what a reporter wrote");
       must(await refused(`update feedback set author_id = '${ADM}' where id = '${FB}'`), "an admin re-attributed a report");
+      await c.query(`reset role`);
+    })
+  );
+
+  // ── CLAIM — 0547: deletes and invitation cancels follow the app's rules ──
+  results.push(
+    await claim(c, "0547: a teammate can't cancel another's invitation or delete a team-member row; the inviter and an admin still can", async () => {
+      const id = (n) => `fe000000-0000-4000-8000-0000000547${n}`;
+      const [C, ADM, MEM, INV_A, INV_M, INV_X, TM] = ["c1", "a1", "a2", "b1", "b2", "b3", "e2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0547 Co')`);
+      await c.query(`insert into auth.users (id) values ('${ADM}'),('${MEM}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${ADM}','${C}','admin','active'),('${MEM}','${C}','Member','active')`);
+      await c.query(`insert into team_invitations (id, company_id, email, code, role, invited_by, expires_at) values
+        ('${INV_A}','${C}','a547@example.test','c547a','CEO','${ADM}', now() + interval '7 days'),
+        ('${INV_M}','${C}','m547@example.test','c547m','Member','${MEM}', now() + interval '7 days'),
+        ('${INV_X}','${C}','x547@example.test','c547x','Member','${ADM}', now() - interval '1 day')`);
+      await c.query(`insert into team_members (id, company_id, name) values ('${TM}','${C}','Demo member')`);
+      await c.query(`set local session_replication_role = origin`);
+      const refused = async (sql) => {
+        await c.query("savepoint k");
+        try { const r = await c.query(sql); await c.query("release savepoint k"); return r.rowCount === 0; } catch { await c.query("rollback to savepoint k"); return true; }
+      };
+      const as = (who) => c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [who, JSON.stringify({ sub: who, role: "authenticated", aal: "aal2" })]);
+      const revoke = (inv) => `update team_invitations set revoked_at = now(), revoked_by = auth.uid(), revoke_reason = 'claim' where id = '${inv}'`;
+      await c.query(`grant select, insert, update, delete on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      await as(MEM);
+      must(await refused(revoke(INV_A)), "a teammate cancelled an admin's live invitation");
+      must(await refused(`delete from team_invitations where id = '${INV_A}'`), "a teammate deleted an admin's invitation");
+      must(await refused(`delete from team_members where id = '${TM}'`), "a teammate deleted a team-member row");
+      // The paths the app uses stay open, so each refusal above is the new rule and not a broken table.
+      must(!(await refused(revoke(INV_M))), "a teammate couldn't cancel their own invitation");
+      must(!(await refused(revoke(INV_X))), "a teammate couldn't retire an expired invitation before re-inviting");
+      await as(ADM);
+      must(!(await refused(`delete from team_members where id = '${TM}'`)), "an admin couldn't delete a team-member row");
+      must(!(await refused(`delete from team_invitations where id = '${INV_A}'`)), "an admin couldn't delete an invitation");
       await c.query(`reset role`);
     })
   );
