@@ -8,7 +8,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
  * ticked rep) and a set-category action with its reason; a bad amount keeps Save off; no conditions sends no "when".
  */
 vi.mock("@/lib/hooks/useCurrentUserRole", () => ({ useIsSalesCoachManager: () => true }));
-import { RemoteEngage } from "../RemoteEngage";
+import { RemoteEngage, customFieldWord } from "../RemoteEngage";
 // The Call panel on call steps reads the app router, which every real page has.
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
 
@@ -127,5 +127,19 @@ describe("Engage → Agents depth", () => {
     fireEvent.change(screen.getByLabelText("Which conditions must hold"), { target: { value: "any" } });
     fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
     await waitFor(() => expect((posts.at(-1) as { trigger: unknown }).trigger).toEqual({ kind: "call_linked", when: { min_amount: 5000, stages: ["Proposal"], match: "any" } }));
+  });
+  it("customFieldWord: the name; company field while names are unknown; removed only when the loaded list lacks it", () => {
+    expect(customFieldWord([{ id: "b", name: "Budget" }], "b")).toBe("“Budget” field");
+    expect(customFieldWord(null, "b")).toBe("company field");
+    expect(customFieldWord([{ id: "x", name: "Other" }], "b")).toBe("field (one no longer on your list)");
+  });
+  it("a failed read of the company fields never says the agent's field was removed", async () => {
+    stub([{ id: "a9", name: "Budget moved", trigger: { kind: "field_changed", field: "custom", field_id: "budget-ab12cd" }, actions: [{ kind: "notify", to: "rep" }], enabled: true }], []);
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => (String(url).includes("/ai-fields") ? new Response("{}", { status: 500 }) : inner(url, init))));
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/When a deal.s company field changes/)).toBeTruthy();
+    expect(screen.queryByText(/no longer on your list/)).toBeNull();
   });
 });

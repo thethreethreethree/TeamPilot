@@ -886,8 +886,16 @@ const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal br
  * deal says what would happen and changes nothing.
  */
 /** 0550 (C-AI-19): the company's own deal fields (0470), by id and name, for "a deal field changes". */
+/** The company's own deal fields by name: null until they load, and when they can't be read (never shown as "removed"). */
+/** A watched company field in words: its name; "company field" while names are unknown (read after "a deal's"); removed only once the list loaded without it. */
+export function customFieldWord(fields: Array<{ id: string; name: string }> | null, id: string | undefined): string {
+  if (fields === null) return "company field";
+  const f = fields.find((x) => x.id === id);
+  return f ? `“${f.name}” field` : "field (one no longer on your list)";
+}
+
 function useCompanyFields() {
-  const [fields, setFields] = useState<Array<{ id: string; name: string }>>([]);
+  const [fields, setFields] = useState<Array<{ id: string; name: string }> | null>(null);
   useEffect(() => {
     fetch("/api/coach/remote/ai-fields", { cache: "no-store" })
       .then(async (r) => {
@@ -895,7 +903,7 @@ function useCompanyFields() {
         const j = (await r.json()) as { fields?: Array<{ id?: unknown; name?: unknown }> | null };
         setFields((j.fields ?? []).flatMap((f) => (typeof f.id === "string" && typeof f.name === "string" ? [{ id: f.id, name: f.name }] : [])));
       })
-      .catch(() => setFields([])); // names only: the amount and close date stay pickable, and a saved agent says "a field"
+      .catch(() => setFields(null)); // names only: the amount and close date stay pickable, and a saved agent says "a company field"
   }, []);
   return fields;
 }
@@ -958,7 +966,7 @@ function Agents() {
   const trackerName = (id?: string) => trackers.find((t) => t.id === id)?.name ?? null;
   const companyFields = useCompanyFields();
   const fieldWord = (t: AgentTrigger) =>
-    t.field === "amount" ? "amount" : t.field === "close_date" ? "close date" : `“${companyFields.find((f) => f.id === t.field_id)?.name ?? "a field no longer on your list"}” field`;
+    t.field === "amount" ? "amount" : t.field === "close_date" ? "close date" : customFieldWord(companyFields, t.field_id);
   const members = useTeamMembers();
   const memberName = (id: string) => members?.find((m) => m.id === id)?.name ?? "a teammate";
   const [data, setData] = useState<{ agents: AgentRow[]; runs: RunRow[]; decisions?: Decision[]; viewerId?: string } | null>(null);
@@ -1326,7 +1334,11 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
           <select value={fieldName} onChange={(e) => setFieldName(e.currentTarget.value)} aria-label="Which field" className={field}>
             <option value="amount">amount</option>
             <option value="close_date">close date</option>
-            {companyFields.map((cf) => <option key={cf.id} value={`custom:${cf.id}`}>{cf.name}</option>)}
+            {(companyFields ?? []).map((cf) => <option key={cf.id} value={`custom:${cf.id}`}>{cf.name}</option>)}
+            {/* The agent's own field when it isn't in the list, so the select shows what will be saved, not "amount". */}
+            {fieldName.startsWith("custom:") && !(companyFields ?? []).some((cf) => `custom:${cf.id}` === fieldName) && (
+              <option value={fieldName}>{companyFields === null ? "a company field (names couldn't load)" : "a field no longer on your list (pick another)"}</option>
+            )}
           </select>
           changes (saving the same value again doesn&apos;t count{fieldName.startsWith("custom:") ? "; a person's value does, the AI's fill doesn't" : ""})
         </div>
