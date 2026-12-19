@@ -55,9 +55,9 @@ type Item = {
 };
 type Flow = { id: string; name: string; isCompany: boolean; steps: Step[]; mine: boolean; ownerId?: string; sharedWith?: string[] };
 
-/** The company's active members (id → name), for labels and the share picker; null while loading or if it failed. */
+/** The company's active members (id → name), for labels and the share picker; undefined while loading, null if it failed. */
 function useTeamMembers() {
-  const [members, setMembers] = useState<Array<{ id: string; name: string }> | null>(null);
+  const [members, setMembers] = useState<Array<{ id: string; name: string }> | null | undefined>(undefined);
   useEffect(() => {
     fetch("/api/team", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
@@ -551,7 +551,7 @@ function Flows() {
               {sharing === f.id && (
                 <fieldset className="mt-2 rounded-lg border border-default p-2">
                   <legend className="px-1 text-[11px] text-secondary">Teammates who can see this flow and put their own deals&apos; people through it</legend>
-                  {members === null ? <p className="text-muted">Couldn&apos;t load your team. Refresh to try again.</p> : members.filter((m) => m.id !== f.ownerId).length === 0 ? <p className="text-muted">Nobody else on your team yet.</p> : (
+                  {members === undefined ? <p className="text-muted">Loading your team…</p> : members === null ? <p className="text-muted">Couldn&apos;t load your team. Refresh to try again.</p> : members.filter((m) => m.id !== f.ownerId).length === 0 ? <p className="text-muted">Nobody else on your team yet.</p> : (
                     <ul className="grid gap-1 sm:grid-cols-2">
                       {members.filter((m) => m.id !== f.ownerId).map((m) => {
                         const on = f.sharedWith?.includes(m.id) ?? false;
@@ -885,17 +885,19 @@ const ACTION_WORD = (a: AgentAction) => (a.kind === "brief" ? "write the deal br
  * An agent acts only on deals its owner can see. Each run is listed with what every action did; a test run on a chosen
  * deal says what would happen and changes nothing.
  */
-/** 0550 (C-AI-19): the company's own deal fields (0470), by id and name, for "a deal field changes". */
-/** The company's own deal fields by name: null until they load, and when they can't be read (never shown as "removed"). */
 /** A watched company field in words: its name; "company field" while names are unknown (read after "a deal's"); removed only once the list loaded without it. */
-export function customFieldWord(fields: Array<{ id: string; name: string }> | null, id: string | undefined): string {
-  if (fields === null) return "company field";
+export function customFieldWord(fields: Array<{ id: string; name: string }> | null | undefined, id: string | undefined): string {
+  if (!fields) return "company field";
   const f = fields.find((x) => x.id === id);
   return f ? `“${f.name}” field` : "field (one no longer on your list)";
 }
 
+/**
+ * 0550 (C-AI-19): the company's own deal fields (0470), by id and name, for "a deal field changes". undefined while
+ * loading, null when they can't be read (never shown as "removed"), [] when there are none.
+ */
 function useCompanyFields() {
-  const [fields, setFields] = useState<Array<{ id: string; name: string }> | null>(null);
+  const [fields, setFields] = useState<Array<{ id: string; name: string }> | null | undefined>(undefined);
   useEffect(() => {
     fetch("/api/coach/remote/ai-fields", { cache: "no-store" })
       .then(async (r) => {
@@ -908,12 +910,13 @@ function useCompanyFields() {
   return fields;
 }
 
+/** The company's trackers by name: undefined while loading, null when they can't be read, [] when there are none. */
 function useTrackers() {
-  const [trackers, setTrackers] = useState<Array<{ id: string; name: string }>>([]);
+  const [trackers, setTrackers] = useState<Array<{ id: string; name: string }> | null | undefined>(undefined);
   useEffect(() => {
     fetch("/api/coach/remote/trackers", { cache: "no-store" })
       .then(async (r) => { if (!r.ok) throw new Error(String(r.status)); const j = (await r.json()) as { trackers?: Array<{ id: string; name: string }> }; setTrackers(j.trackers ?? []); })
-      .catch(() => setTrackers([])); // names only: an agent still shows as "a tracker"
+      .catch(() => setTrackers(null)); // names only: an agent still shows as "a tracker"; the picker says it couldn't load
   }, []);
   return trackers;
 }
@@ -937,7 +940,8 @@ function useOnDemandList() {
   return list;
 }
 function useOpenStageNames() {
-  const [names, setNames] = useState<string[] | null>([]);
+  // undefined while loading (never "no stages set up yet" before the answer), null when they couldn't be read.
+  const [names, setNames] = useState<string[] | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
     fetch("/api/coach/remote/deal-stages", { cache: "no-store" })
@@ -952,7 +956,8 @@ function useOpenStageNames() {
 }
 
 function useUsableFlows() {
-  const [flows, setFlows] = useState<Array<{ id: string; name: string; isCompany: boolean }> | null>(null);
+  // undefined while loading, null when they couldn't be read.
+  const [flows, setFlows] = useState<Array<{ id: string; name: string; isCompany: boolean }> | null | undefined>(undefined);
   useEffect(() => {
     fetch("/api/coach/remote/engage/flows", { cache: "no-store" })
       .then(async (r) => { if (!r.ok) throw new Error(String(r.status)); setFlows((((await r.json()) as { flows?: Array<{ id: string; name: string; isCompany: boolean; mine?: boolean }> }).flows ?? []).filter((f) => f.isCompany || f.mine)); })
@@ -963,7 +968,7 @@ function useUsableFlows() {
 
 function Agents() {
   const trackers = useTrackers();
-  const trackerName = (id?: string) => trackers.find((t) => t.id === id)?.name ?? null;
+  const trackerName = (id?: string) => trackers?.find((t) => t.id === id)?.name ?? null;
   const companyFields = useCompanyFields();
   const fieldWord = (t: AgentTrigger) =>
     t.field === "amount" ? "amount" : t.field === "close_date" ? "close date" : customFieldWord(companyFields, t.field_id);
@@ -1337,7 +1342,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
             {(companyFields ?? []).map((cf) => <option key={cf.id} value={`custom:${cf.id}`}>{cf.name}</option>)}
             {/* The agent's own field when it isn't in the list, so the select shows what will be saved, not "amount". */}
             {fieldName.startsWith("custom:") && !(companyFields ?? []).some((cf) => `custom:${cf.id}` === fieldName) && (
-              <option value={fieldName}>{companyFields === null ? "a company field (names couldn't load)" : "a field no longer on your list (pick another)"}</option>
+              <option value={fieldName}>{companyFields === undefined ? "a company field (loading names…)" : companyFields === null ? "a company field (names couldn't load)" : "a field no longer on your list (pick another)"}</option>
             )}
           </select>
           changes (saving the same value again doesn&apos;t count{fieldName.startsWith("custom:") ? "; a person's value does, the AI's fill doesn't" : ""})
@@ -1364,8 +1369,8 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
         <div className="flex flex-wrap items-center gap-2 text-secondary">
           When
           <select value={trackerId} onChange={(e) => setTrackerId(e.currentTarget.value)} aria-label="Tracker" className={field}>
-            <option value="">pick a tracker…</option>
-            {trackers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            <option value="">{trackers === undefined ? "loading your trackers…" : trackers === null ? "couldn't load your trackers" : trackers.length ? "pick a tracker…" : "no trackers yet — add one under Trackers"}</option>
+            {(trackers ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
           is first heard on one of a deal&apos;s calls
         </div>
@@ -1398,14 +1403,14 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
         {minBad && <p className="text-amber-700 dark:text-amber-300">Enter an amount of 0 or more, or leave it empty.</p>}
         <div className="flex flex-wrap items-center gap-2">
           <span>the deal&apos;s rep is</span>
-          {members === null ? <span className="text-muted">couldn&apos;t load your team</span> : members.length === 0 ? <span className="text-muted">no teammates yet</span> : members.map((m) => (
+          {members === undefined ? <span className="text-muted">loading your team…</span> : members === null ? <span className="text-muted">couldn&apos;t load your team</span> : members.length === 0 ? <span className="text-muted">no teammates yet</span> : members.map((m) => (
             <label key={m.id} className="flex items-center gap-1"><input type="checkbox" checked={repIds.includes(m.id)} disabled={!repIds.includes(m.id) && repIds.length >= 50} onChange={(e) => { const on = e.currentTarget.checked; setRepIds((r) => (on ? [...r, m.id] : r.filter((x) => x !== m.id))); }} /> {m.name}</label>
           ))}
           {repIds.length === 0 && members?.length ? <span className="text-[11px] text-muted">(none ticked: any rep)</span> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span>the deal is at</span>
-          {stageNames === null ? <span className="text-muted">couldn&apos;t load your stages</span> : [...new Set([...stageNames, ...onlyStages])].length === 0 ? <span className="text-muted">no stages set up yet</span> : [...new Set([...stageNames, ...onlyStages])].map((s) => (
+          {stageNames === undefined ? <span className="text-muted">loading your stages…</span> : stageNames === null ? <span className="text-muted">couldn&apos;t load your stages</span> : [...new Set([...stageNames, ...onlyStages])].length === 0 ? <span className="text-muted">no stages set up yet</span> : [...new Set([...stageNames, ...onlyStages])].map((s) => (
             <label key={s} className="flex items-center gap-1"><input type="checkbox" checked={onlyStages.includes(s)} disabled={!onlyStages.includes(s) && onlyStages.length >= 20} onChange={(e) => { const on = e.currentTarget.checked; setOnlyStages((x) => (on ? [...x, s] : x.filter((y) => y !== s))); }} /> {s}</label>
           ))}
           {onlyStages.length === 0 && stageNames?.length ? <span className="text-[11px] text-muted">(none ticked: any stage)</span> : null}
@@ -1451,7 +1456,7 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
           </select>
           to the flow
           <select value={flowId} onChange={(e) => setFlowId(e.currentTarget.value)} aria-label="Flow" disabled={flows === null} className={field}>
-            <option value="">{flows === null ? "couldn't load flows" : flows.length ? "(no flow)" : "no flows yet — make one under Flows"}</option>
+            <option value="">{flows === undefined ? "loading flows…" : flows === null ? "couldn't load flows" : flows.length ? "(no flow)" : "no flows yet — make one under Flows"}</option>
             {(flows ?? []).map((f) => <option key={f.id} value={f.id}>{f.name}{f.isCompany ? " (company)" : ""}</option>)}
           </select>
         </div>

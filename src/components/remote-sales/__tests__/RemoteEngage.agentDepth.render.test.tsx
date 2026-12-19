@@ -142,4 +142,38 @@ describe("Engage → Agents depth", () => {
     expect(await screen.findByText(/When a deal.s company field changes/)).toBeTruthy();
     expect(screen.queryByText(/no longer on your list/)).toBeNull();
   });
+  it("the tracker picker says when trackers couldn't load, and when there are none yet", async () => {
+    stub([], []);
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => (String(url).includes("/trackers") ? new Response("{}", { status: 500 }) : inner(url, init))));
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
+    fireEvent.click(screen.getByRole("button", { name: /A tracker is heard/ }));
+    expect(await screen.findByRole("option", { name: "couldn't load your trackers" })).toBeTruthy();
+    cleanup();
+    stub([], []);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
+    fireEvent.click(screen.getByRole("button", { name: /A tracker is heard/ }));
+    expect(await screen.findByRole("option", { name: "no trackers yet — add one under Trackers" })).toBeTruthy();
+  });
+  it("while the team, stages and flows are still loading, the editor says loading, never couldn't load or none yet", async () => {
+    stub([], []);
+    const inner = globalThis.fetch;
+    const pending = new Promise<Response>(() => {});
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      return u.includes("/deal-stages") || u.includes("/api/team") || u.includes("/engage/flows") ? pending : inner(url, init);
+    }));
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
+    expect(await screen.findByText("loading your team…")).toBeTruthy();
+    expect(screen.getByText("loading your stages…")).toBeTruthy();
+    expect(screen.getByRole("option", { name: "loading flows…" })).toBeTruthy();
+    expect(screen.queryByText(/couldn.t load your (team|stages)|no stages set up yet|no teammates yet/)).toBeNull();
+    expect(screen.queryByRole("option", { name: /couldn't load flows|no flows yet/ })).toBeNull();
+  });
 });
