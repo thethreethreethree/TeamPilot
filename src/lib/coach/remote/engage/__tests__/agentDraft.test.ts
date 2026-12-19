@@ -77,4 +77,16 @@ describe("parseAgentDraft", () => {
     expect(d?.trigger).toEqual({ kind: "tracker_heard", tracker_id: T1, when: { stages: ["Proposal"] } });
     expect(AGENT_DRAFT_SYSTEM).toMatch(/"stages": \["<stage name>"/);
   });
+  it("0552: any of two conditions is kept; any over one condition, or a bad match, falls back to all; an unresolved rep never sinks the draft", () => {
+    const two = parse({ name: "x", trigger: { kind: "call_linked", when: { min_amount: 9000, stages: ["Proposal"], match: "any" } }, actions: [{ kind: "brief" }] });
+    expect(two?.trigger).toEqual({ kind: "call_linked", when: { min_amount: 9000, stages: ["Proposal"], match: "any" } });
+    const one = parse({ name: "x", trigger: { kind: "call_linked", when: { min_amount: 9000, reps: ["R9"], match: "any" } }, actions: [{ kind: "brief" }] });
+    expect(one?.trigger).toEqual({ kind: "call_linked", when: { min_amount: 9000 } });
+    expect(one?.repsMissing).toBe(1);
+    const bad = parse({ name: "x", trigger: { kind: "call_linked", when: { min_amount: 1, stages: ["Demo"], match: "either" } }, actions: [{ kind: "brief" }] });
+    expect(bad?.trigger).toEqual({ kind: "call_linked", when: { min_amount: 1, stages: ["Demo"] } });
+    const none = parse({ name: "x", trigger: { kind: "call_linked", when: { reps: ["R9"], match: "any" } }, actions: [{ kind: "brief" }] });
+    expect(none?.trigger).toEqual({ kind: "call_linked" });
+    expect(AGENT_DRAFT_SYSTEM).toMatch(/"match": "any"/);
+  });
 });

@@ -35,6 +35,7 @@ trigger — exactly one of:
   {"kind": "field_changed", "field": "amount"|"close_date"}
   {"kind": "call_outcome", "outcomes": [<one or more of: ${CALL_OUTCOME_KEYS.join(", ")}>]}
 Any trigger may add "when": {"min_amount": <number>, "reps": ["<R number>", ...], "stages": ["<stage name>", ...]} — only when the description asks for it.
+With two or more conditions they must all hold; add "match": "any" only when the description says any one of them is enough (either … or …).
 
 actions — 1 to 5, in order, each one of:
   {"kind": "brief"}  write the deal brief
@@ -91,7 +92,11 @@ export function parseAgentDraft(text: string, refs: DraftRefs): { name: string; 
       if (ids.length) w.reps = [...new Set(ids)];
       else delete w.reps;
     }
-    t.when = w.min_amount === undefined && w.reps === undefined && w.stages === undefined ? undefined : w;
+    // 0552: "any" only joins two or more conditions; anything else falls back to all (the narrower reading), so a
+    // draft is never refused, or widened, over how its conditions combine.
+    const count = (w.min_amount !== undefined ? 1 : 0) + (w.reps !== undefined ? 1 : 0) + (w.stages !== undefined ? 1 : 0);
+    if (w.match !== "any" || count < 2) delete w.match;
+    t.when = count === 0 ? undefined : w;
     if (t.when === undefined) delete t.when;
   }
   const trig = TriggerZ.safeParse(t);
