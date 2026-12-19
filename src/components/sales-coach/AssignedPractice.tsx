@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Award, ClipboardList } from "lucide-react";
 import { LEVEL_WORD, certificationsOf } from "@/lib/coach/remote/certifications";
+import { AttemptItems } from "@/components/sales-coach/PracticeCriteriaCard";
 
 /**
  * "Assigned to you" — the practice scenarios a manager gave this rep, with due date and status in words (RSS Phase 7,
@@ -18,7 +19,7 @@ type Item = {
   assignedByName: string | null;
   selfStarted?: boolean;
   scenario: { title: string; channel: string; difficulty: string; pass_score: number | null } | null;
-  attempts?: Array<{ score: number; passed: boolean | null; createdAt: string }>;
+  attempts?: Array<{ score: number; passed: boolean | null; createdAt: string; criteria?: Array<{ id: string; label: string; grade: "hit" | "partial" | "missed" | "not_graded" }> }>;
 };
 const STATE: Record<Item["state"], string> = {
   due: "Due",
@@ -77,6 +78,8 @@ export function AssignedPractice() {
               {i.best !== null ? ` · best ${i.best}/100` : ""}
               {i.scenario?.pass_score != null ? ` (pass ${i.scenario.pass_score})` : ""}
             </span>
+            {/* 0549 + A10: the item grades the manager sees on this rep's latest graded attempt, the rep sees too. */}
+            <div className="basis-full"><AttemptItems attempts={i.attempts} /></div>
           </li>
         ))}
       </ul>

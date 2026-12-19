@@ -54,4 +54,13 @@ describe("assigned practice", () => {
     await screen.findByText("Price pushback");
     expect(screen.queryByLabelText("Certified")).toBeNull();
   });
+  it("A10: the rep sees the item grades their manager sees on their latest graded attempt, collapsed", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ available: true, assignments: [{ ...ITEM, attempts: [{ score: 60, passed: false, createdAt: "2026-12-18T10:00:00Z", criteria: [{ id: "a", label: "Opening", grade: "hit" }, { id: "b", label: "Close", grade: "missed" }] }] }] }),
+    });
+    render(<AssignedPractice />);
+    expect(await screen.findByText("Items: 1 of 2 hit")).toBeTruthy();
+    expect(screen.getByText("Items: 1 of 2 hit").closest("details")!.open).toBe(false);
+  });
 });
