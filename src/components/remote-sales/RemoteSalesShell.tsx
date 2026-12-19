@@ -69,7 +69,9 @@ export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
   const { tabs, more } = macro === null ? { tabs: [], more: [] } : tabsFor({ action: macro === true, leads, isAdmin, shown, full: TABS, actionTabs: MACRO_TABS });
   // Collapsed by default, on every page (founder 2026-12-16); only the person opens it.
   const [open, setOpen] = useState(false);
-  const isActive = (t: Tab) => {
+  const isActive = (t: Tab): boolean => {
+    // Training (Coaching mode edits 2026-12-20) is current on any of its three pages.
+    if (t.group) return t.group.some(isActive);
     // Calls covers a call page; Training covers practising an assignment.
     const onCall = pathname.startsWith("/dashboard/remote-sales/calls/");
     // A call page belongs to Recordings (where calls are listed), in and out of Macro Mode (2026-12-01 M1).
@@ -78,6 +80,7 @@ export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
     return pathname.startsWith(t.href) || (t.href === "/dashboard/remote-sales/training" && pathname.startsWith("/dashboard/remote-sales/practice"));
   };
   const hereInMore = more.find(isActive) ?? null;
+  const trainingHere = tabs.find((t) => t.group && isActive(t)) ?? null;
   const tab = (t: Tab) => {
     const active = isActive(t);
     return (
@@ -143,6 +146,11 @@ export function RemoteSalesShell({ children }: { children: React.ReactNode }) {
               </span>
             )}
           </nav>
+          {trainingHere?.group && (
+            <nav className="-mb-px flex gap-1 overflow-x-auto border-t border-default/60 pt-1" aria-label="Training sections">
+              {trainingHere.group.map(tab)}
+            </nav>
+          )}
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>

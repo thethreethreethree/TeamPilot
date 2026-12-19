@@ -30,10 +30,48 @@ describe("RemoteProfile", () => {
     expect(screen.queryByText(/Door → presentation/i)).toBeNull();
     expect(screen.getByText("25%")).toBeTruthy(); // close rate 1 of 4
     expect(screen.getByText("75").className).toContain("emerald"); // 75 of 100 ≥ 70%
+    // Coaching mode edits 2026-12-20: avg base, bonus and violations are kept, folded under More averages, closed.
+    expect(screen.queryByText("68")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More averages" }));
     expect(screen.getByText("68").className).not.toContain("emerald"); // base 68 of 100 < 70%
     expect(screen.getByText("−2").className).toContain("red");
+    // Doing well / Coaching focus are kept, folded; What I need to work on takes their place.
+    expect(screen.queryByText("Doing well")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Doing well and coaching focus" }));
     expect(screen.getByText(/Current bill/).closest("div")!.textContent).toContain("Doing well");
-    expect(screen.getByText(/Ask for the sale/).closest("div")!.textContent).toContain("Coaching focus");
+    expect(screen.getByText(/Ask for the sale/, { selector: "li" }).closest("div")!.textContent).toContain("Coaching focus");
+  });
+  it("What I need to work on: the rep's three sections with the most points left, each naming its biggest item", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_u: string) => new Response(JSON.stringify({ aggregate: agg(), outcomes: { sold: 0, withOutcome: 0 } }))));
+    render(<RemoteProfile />);
+    const box = await screen.findByRole("region", { name: "What I need to work on" });
+    const t = box.textContent ?? "";
+    // delivery 10 of 35, discovery 10 of 16, then close and consulting tie at 4 — the bigger (close) wins
+    expect(t.indexOf("Priority 1 · Delivery")).toBeGreaterThan(-1);
+    expect(t).toContain("Priority 2 · Discovery");
+    expect(t).toContain("Priority 3 · Close");
+    expect(t).not.toContain("Consulting");
+    expect(t).toContain("Ask for the sale");
+    expect(t).toContain("Missed on 80% of your calls, part done on 10% (of 4 graded), worth 5.");
+    expect(t).toContain("Your avg 11 / 15");
+    expect(t).toContain("4 pts/call left");
+    expect(t).not.toContain("Current bill"); // always earns its points: nothing to win back
+  });
+  it("a rubric section opens to its items and closes again; one open at a time", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_u: string) => new Response(JSON.stringify({ aggregate: agg(), outcomes: { sold: 0, withOutcome: 0 } }))));
+    render(<RemoteProfile />);
+    const close = await screen.findByRole("button", { name: "Close" });
+    expect(close.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(close);
+    const list = screen.getByRole("list", { name: "Close items" });
+    expect(list.textContent).toContain("Ask for the sale");
+    expect(list.textContent).toContain("hit 10% · part done 10% · missed 80% · of 4 graded");
+    expect(list.textContent).toContain("1 / 5");
+    fireEvent.click(screen.getByRole("button", { name: "Introduction" }));
+    expect(screen.queryByRole("list", { name: "Close items" })).toBeNull();
+    expect(screen.getByRole("list", { name: "Introduction items" }).textContent).toContain("No item in this section was graded");
+    fireEvent.click(screen.getByRole("button", { name: "Introduction" }));
+    expect(screen.queryByRole("list", { name: "Introduction items" })).toBeNull();
   });
   it("a period with no counted call says so instead of zeros; the period can change", async () => {
     const f = vi.fn(async (_u: string) => new Response(JSON.stringify({ aggregate: agg({ counted: 0, pitchesTotal: 0, notCounted: 0, bestPitchScore: null }), outcomes: { sold: 0, withOutcome: 0 } })));
@@ -43,6 +81,8 @@ describe("RemoteProfile", () => {
     expect(screen.getByText("no call outcomes yet")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Week" }));
     await waitFor(() => expect(f.mock.calls.some((c) => String(c[0]).includes("period=week"))).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Day" })); // Coaching mode edits 2026-12-20
+    await waitFor(() => expect(f.mock.calls.some((c) => String(c[0]).includes("period=day"))).toBe(true));
   });
   it("a failed load says so", async () => {
     vi.stubGlobal("fetch", vi.fn(async (_u: string) => new Response("{}", { status: 500 })));

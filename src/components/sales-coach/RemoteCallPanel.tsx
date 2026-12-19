@@ -706,14 +706,12 @@ export function RemoteCallPanel({
             );
             const row = "mt-2 flex flex-wrap items-center gap-2 text-[11px]";
             // Coaching (founder's Coaching mode edits, 2026-12-18): the clip, folder, note and "Listen later" controls are
-            // crossed out — kept, collapsed; "Save call to Mine / Company" stays in view.
+            // crossed out — kept, collapsed. The 2026-12-20 PDF crosses out "Save call to Mine / Company" too ("Take these
+            // out"), so they join the same closed row; nothing is removed.
             return coaching ? (
-              <>
-                <div className={row}>{saves}</div>
-                <Collapsible label="Clip, folder and note" className="mt-2">
-                  <div className={row}>{extras}</div>
-                </Collapsible>
-              </>
+              <Collapsible label="Save, clip, folder and note" className="mt-2">
+                <div className={row}>{extras}{saves}</div>
+              </Collapsible>
             ) : (
               <div className={row}>{extras}{saves}</div>
             );

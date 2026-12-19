@@ -28,3 +28,30 @@ describe("isGreen and closeRate", () => {
     expect(closeRate({ sold: 0, withOutcome: 0 })).toBeNull();
   });
 });
+
+describe("myPriorities (What I need to work on, 2026-12-20 PDF)", () => {
+  const S = [
+    { id: "intro", label: "Introduction", maxPoints: 12 },
+    { id: "close", label: "Close", maxPoints: 15 },
+    { id: "del", label: "Delivery", maxPoints: 35 },
+    { id: "tr", label: "Transitions", maxPoints: 8 },
+  ];
+  const it_ = (id: string, section: string, maxPoints: number, avgPoints: number, hitRate = 0, gradedIn = 3) => ({ elementId: id, label: id, section, maxPoints, avgPoints, hitRate, partialRate: 0, missedRate: 1 - hitRate, gradedIn });
+  it("most points left first, at most three, a full section never a priority; ties go to the bigger section", async () => {
+    const { myPriorities } = await import("../profile");
+    const w = myPriorities(S, { intro: 6.8, close: 4.5, del: 26.8, tr: 8 }, []);
+    expect(w.map((x) => [x.rank, x.sectionLabel, x.pointsLeft])).toEqual([[1, "Close", 10.5], [2, "Delivery", 8.2], [3, "Introduction", 5.2]]);
+    expect(myPriorities(S, { intro: 7, close: 10, del: 35, tr: 3 }, []).map((x) => x.sectionLabel)).toEqual(["Close", "Introduction", "Transitions"]);
+  });
+  it("a section's items: the most points lost first, never one always hit or never graded", async () => {
+    const { myPriorities } = await import("../profile");
+    const [c] = myPriorities(S.slice(1, 2), { close: 4 }, [
+      it_("small", "close", 2, 0),
+      it_("big", "close", 5, 1),
+      it_("always", "close", 4, 4, 1),
+      it_("never", "close", 4, 0, 0, 0),
+      it_("other", "intro", 9, 0),
+    ]);
+    expect(c!.items.map((x) => x.elementId)).toEqual(["big", "small"]);
+  });
+});

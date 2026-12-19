@@ -7,6 +7,7 @@ import { OutcomeBadge } from "@/components/sales-coach/OutcomeBadge";
 import { StageChips } from "@/components/sales-coach/StageChips";
 import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { UpcomingCalls } from "./UpcomingCalls";
+import { Collapsible } from "@/components/ui/Collapsible";
 import { localWeekStartMs } from "@/lib/coach/remote/calendar";
 
 /**
@@ -29,7 +30,12 @@ export type CallRow = {
 
 const mmss = (s: number | null) => (s == null ? "—" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
 
-export function RemoteCallsList({ heading = "Calls", onRows, tiles = false, upcoming = false }: { heading?: string; onRows?: (rows: CallRow[]) => void; tiles?: boolean; upcoming?: boolean }) {
+/**
+ * `foldExtras` (Coaching mode edits PDF, 2026-12-20: "copy the exact recording tab from Action MODE and put it into
+ * COACHING MODE"): the list reads as Action's, and the counts and upcoming calls Coaching had are kept, folded under one
+ * closed row above it rather than deleted.
+ */
+export function RemoteCallsList({ heading = "Calls", onRows, tiles = false, upcoming = false, foldExtras = false }: { heading?: string; onRows?: (rows: CallRow[]) => void; tiles?: boolean; upcoming?: boolean; foldExtras?: boolean }) {
   const [rows, setRows] = useState<CallRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [isManager, setIsManager] = useState(false);
@@ -71,8 +77,8 @@ export function RemoteCallsList({ heading = "Calls", onRows, tiles = false, upco
     { k: "With an outcome", v: rows ? atLeast(rows.filter((r) => r.outcome).length, truncated) : "—" },
   ];
 
-  return (
-    <div className="space-y-6">
+  const extras = (
+    <>
       {tiles && (
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Remote calls at a glance">
           {glance.map((t) => (
@@ -85,6 +91,12 @@ export function RemoteCallsList({ heading = "Calls", onRows, tiles = false, upco
       )}
       {/* C-CI-87: booked calls above the recorded ones; waits for the list so a manager reads the team's, not their own. */}
       {upcoming && (rows !== null || failed) && <UpcomingCalls team={isManager} />}
+    </>
+  );
+
+  return (
+    <div className="space-y-6">
+      {foldExtras && (tiles || upcoming) ? <Collapsible label="Counts and upcoming calls">{extras}</Collapsible> : extras}
       <section aria-label="Remote calls">
         <h2 className="mb-2 text-sm font-semibold text-primary">{heading}</h2>
         {failed ? (

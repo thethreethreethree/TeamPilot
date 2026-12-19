@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ClipboardList, Loader2 } from "lucide-react";
 import { suggestPractice } from "@/lib/coach/remote/practiceSuggestions";
 import type { Need } from "@/lib/coach/remote/repNeeds";
+import { Collapsible } from "@/components/ui/Collapsible";
 
 /**
  * The manager's training screen (RSS Phase 7; docs/rss/docs/06-UI-SPEC.md "Training"; Gong F17.3, F17.10, F17.11).
@@ -182,15 +183,21 @@ export function TrainingManager() {
           <label className="text-[11px] text-muted">Who the prospect is<input value={form.persona} onChange={set("persona")} maxLength={200} className={input} placeholder="Owner of a 5-person shop, already has two quotes" /></label>
           <label className="text-[11px] text-muted md:col-span-2">The situation<textarea value={form.situation} onChange={set("situation")} maxLength={600} rows={2} className={input} placeholder="Called back after a voicemail; opens with 'just give me your best price'." /></label>
           <label className="text-[11px] text-muted md:col-span-2">The skill being practiced (what the attempt is scored on)<input value={form.focus} onChange={set("focus")} maxLength={600} className={input} placeholder="Move a price question to value before quoting" /></label>
-          <label className="text-[11px] text-muted">Channel
-            <select value={form.channel} onChange={set("channel")} className={input}>{Object.entries(CHANNEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-          </label>
           <label className="text-[11px] text-muted">Difficulty
             <select value={form.difficulty} onChange={set("difficulty")} className={input}>{["easy", "intermediate", "advanced"].map((d) => <option key={d} value={d}>{d}</option>)}</select>
           </label>
-          <label className="text-[11px] text-muted">Length (minutes)<input inputMode="numeric" value={form.lengthMin} onChange={set("lengthMin")} className={input} /></label>
-          <label className="text-[11px] text-muted">Pass mark (optional, 0-100)<input inputMode="numeric" value={form.passScore} onChange={set("passScore")} className={input} /></label>
         </div>
+        {/* Coaching mode edits PDF (2026-12-20, Role-play "lets have it simple"): Channel, Length and Pass mark are crossed
+            out — kept, closed; until opened a scenario saves with their defaults, as before. */}
+        <Collapsible label="Channel, length and pass mark">
+          <div className="grid gap-2 md:grid-cols-2">
+            <label className="text-[11px] text-muted">Channel
+              <select value={form.channel} onChange={set("channel")} className={input}>{Object.entries(CHANNEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+            </label>
+            <label className="text-[11px] text-muted">Length (minutes)<input inputMode="numeric" value={form.lengthMin} onChange={set("lengthMin")} className={input} /></label>
+            <label className="text-[11px] text-muted">Pass mark (optional, 0-100)<input inputMode="numeric" value={form.passScore} onChange={set("passScore")} className={input} /></label>
+          </div>
+        </Collapsible>
         <button
           type="button"
           disabled={busy}

@@ -672,10 +672,15 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         {session && isRemoteContext(session.context) && <StageChips sessionId={id} onChange={watcher ? refreshOnStage : undefined} />}
         {/* Call category (0367, F10.10): the rep picks one at close; others see it. */}
         {!coachingView && session && isRemoteContext(session.context) && session.status !== "active" && <CallCategoryPicker sessionId={id} />}
-        {session && isRemoteContext(session.context) && session.status !== "active" && <ConsentStatus sessionId={id} />}
-        {/* RSS Phase 2: player, talk-time lanes and the stat strip for a finished phone/video call. */}
-        {session && isRemoteContext(session.context) && session.status !== "active" && (
-          <RemoteCallPanel key={id} sessionId={id} registerSeek={registerSeek} coaching={coachingView} />
+        {/* Coaching mode edits PDF (2026-12-20): "Lets move this [the Pitch Score] to the very top". */}
+        {coachingView && !loading && session && (
+          <PitchScorePanel collapseUnscored sessionId={id} scorable={isSalesCall(session.sessionKind)} channel={session.context} />
+        )}
+        {!coachingView && session && isRemoteContext(session.context) && session.status !== "active" && <ConsentStatus sessionId={id} />}
+        {/* RSS Phase 2: player, talk-time lanes and the stat strip for a finished phone/video call. In Coaching it sits
+            at the bottom, just before the comments (2026-12-20 PDF). */}
+        {!coachingView && session && isRemoteContext(session.context) && session.status !== "active" && (
+          <RemoteCallPanel key={id} sessionId={id} registerSeek={registerSeek} />
         )}
         {/* RSS Phase 4: the rep asks their manager for feedback on this call (renders only for the call's own rep). */}
         {session && isRemoteContext(session.context) && session.status !== "active" && <FeedbackRequest sessionId={id} />}
@@ -766,9 +771,9 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
             guide is explicit that "the letter grade and skill scores stay as they are; the Pitch
             Score runs beside them." Rendered only for a finished SALES call: an active session has
             no complete recording to grade, and a huddle is not a pitch. */}
-        {!loading && session && session.status !== "active" && (
+        {!coachingView && !loading && session && session.status !== "active" && (
           <PitchScorePanel
-            collapseUnscored={coachingView}
+            collapseUnscored={false}
             sessionId={id}
             scorable={isSalesCall(session.sessionKind)}
             channel={session.context}
@@ -780,6 +785,10 @@ export function SessionDetailView({ module }: { module: SessionModule }) {
         )}
         {coachingView && session && (
           <>
+            {/* Coaching mode edits PDF (2026-12-20): the consent line, player and call stats "to the bottom BEFORE
+                COMMENTS · Comments will be last" (the processing chips stay at the top, where a call's state is read). */}
+            <ConsentStatus sessionId={id} />
+            <RemoteCallPanel key={id} sessionId={id} registerSeek={registerSeek} coaching />
             {/* "Move comments to the bottom" (founder edits 2026-12-18). */}
             <RemoteCallComments sessionId={id} onSeek={seekTo} />
             {/* Every crossed-out tool, kept: closed on every visit; opening it also shows the call's actions, Ask the

@@ -103,3 +103,34 @@ describe("ObjectionTracker — struggle and handle-well cards (2026-12-13 revisi
     expect(await screen.findByText(/^The one phone or video call in the last 90 days hasn't been read for objections yet\./)).toBeTruthy();
   });
 });
+
+describe("ObjectionTracker — the specific objection (Coaching mode edits 2026-12-20)", () => {
+  const said = (seq: number, handled: boolean, text: string | null, t: number | null = null) => ({ sessionId: "s1", seq, handled, text, t, label: "Acme" });
+  const WIRE = {
+    available: true, days: 90, calls: 2, callsRead: 2, callsUnusable: 0,
+    types: [
+      { type: "price", label: "Price", calls: 2, raised: 3, handled: 1, missed: 2, rate: 1 / 3, examples: [{ sessionId: "s1", seq: 4, t: 65, label: "Acme" }],
+        said: [said(4, false, "It's too expensive for us", 65), said(9, true, "Is there a cheaper plan?"), said(12, false, null)] },
+    ],
+  };
+  it("shows the handled and missed counts and the customer's own words; opened, each one handled or missed at its moment", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ok(WIRE)));
+    render(<ObjectionTracker />);
+    expect(await screen.findByText(/handled 1 · missed 2/)).toBeTruthy();
+    const quick = screen.getByRole("list", { name: "What customers said: Price" });
+    expect([...quick.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["\u201cIt's too expensive for us\u201d", "\u201cIs there a cheaper plan?\u201d"]);
+    fireEvent.click(screen.getByRole("button", { name: /Price/ }));
+    expect(screen.getByText("What customers said, latest first:")).toBeTruthy();
+    expect(screen.getAllByText("Missed")).toHaveLength(2);
+    expect(screen.getAllByText("Handled")).toHaveLength(1);
+    expect(screen.getByText("The line couldn't be read.")).toBeTruthy();
+    expect(screen.getAllByRole("link").some((a) => a.getAttribute("href") === "/dashboard/remote-sales/calls/s1?t=65")).toBe(true);
+  });
+  it("an older server without the words still shows the counts, missed worked out from raised and handled", async () => {
+    const old = { ...WIRE, types: [{ ...WIRE.types[0]!, missed: undefined, said: undefined }] };
+    vi.stubGlobal("fetch", vi.fn(async () => ok(old)));
+    render(<ObjectionTracker />);
+    expect(await screen.findByText(/handled 1 · missed 2/)).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "What customers said: Price" })).toBeNull();
+  });
+});

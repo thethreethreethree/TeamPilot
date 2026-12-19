@@ -13,7 +13,7 @@ const full: Tab[] = [
   { href: `${B}/protection`, label: "Protection", who: "admin" },
 ];
 const actionTabs: Tab[] = [{ href: `${B}/today`, label: "Today", who: "all" }];
-const SIX = ["Profile", "Recordings", "Library", "Objections", "Role-play", "Leaderboard"];
+const SIX = ["Profile", "Training", "Library", "Leaderboard"]; // 2026-12-20: Recordings, Objections, Role-play inside Training
 const labels = (ts: Tab[]) => ts.map((t) => t.label);
 
 describe("tabsFor", () => {
@@ -32,6 +32,13 @@ describe("tabsFor", () => {
     expect(labels(m)).toEqual(["Calls", "Pipeline", "Coaching"]);
     expect(m[0]!.href).toBe(`${B}?view=calls`);
     expect(labels(tabsFor({ action: false, leads: true, isAdmin: true, shown: [], full, actionTabs }).more)).toEqual(["Calls", "Pipeline", "Coaching", "Protection"]);
+  });
+  it("Training holds Recordings, Objections and Role-play, opens on Recordings, and none of them reappears under More", () => {
+    const t = tabsFor({ action: false, leads: true, isAdmin: true, shown: [], full: [...full, { href: `${B}/objections`, label: "Objections", who: "all" }, { href: `${B}/training`, label: "Training", who: "all" }], actionTabs });
+    const training = t.tabs.find((x) => x.label === "Training")!;
+    expect(training.href).toBe(`${B}/recordings`);
+    expect(labels(training.group!)).toEqual(["Recordings", "Objections", "Role-play"]);
+    expect(labels(t.more)).toEqual(["Calls", "Pipeline", "Coaching", "Protection"]);
   });
   it("a rep's More is empty; what the company shows is added to the bar", () => {
     const r = tabsFor({ action: false, leads: false, isAdmin: false, shown: ["engage"], full, actionTabs });

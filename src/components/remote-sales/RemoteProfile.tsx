@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { UserRound } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
+import { ChevronDown, UserRound } from "lucide-react";
+import { Collapsible } from "@/components/ui/Collapsible";
+import { MyWorkOn } from "@/components/remote-sales/MyWorkOn";
 import { SECTIONS } from "@/lib/coach/pitchScore/rubric";
 import type { PeriodAggregate } from "@/lib/coach/pitchScore/aggregate";
 import { closeRate, isGreen, profileHighlights } from "@/lib/coach/remote/profile";
@@ -12,8 +14,14 @@ import { closeRate, isGreen, profileHighlights } from "@/lib/coach/remote/profil
  * scored calls, sold, close rate, the score averages, the rubric sections, and what they do well / should work on —
  * read from the same breakdown route the Sales Coach boards use (module=remote_sales), so the numbers agree.
  * Green follows profile.ts's stated rule. A failed load says so; a period with no counted call says so, never zeros.
+ *
+ * Coaching mode edits PDF (2026-12-20), nothing deleted: a Day period (the last 24 hours, as the route defines it); the
+ * avg base, bonus and violations tiles fold into "More averages", closed by default; each rubric section opens to its
+ * items (the call page's Base by section, over the period); and "What I need to work on" takes Doing well / Coaching
+ * focus's place, which fold into their own closed row.
  */
 const PERIODS = [
+  ["day", "Day"],
   ["week", "Week"],
   ["month", "Month"],
   ["all", "All time"],
@@ -38,6 +46,7 @@ export function RemoteProfile() {
   const [period, setPeriod] = useState<Period>("month");
   const [wire, setWire] = useState<Wire | null>(null);
   const [failed, setFailed] = useState(false);
+  const [openSection, setOpenSection] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -91,19 +100,35 @@ export function RemoteProfile() {
             <>
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <Tile label="Avg pitch score" value={String(a!.avgPitchScore)} sub={`from ${a!.counted} ${a!.counted === 1 ? "call" : "calls"}`} tone={isGreen(a!.avgPitchScore, 100) ? "green" : undefined} />
+              </div>
+              <Collapsible label="More averages">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <Tile label="Avg base" value={String(a!.avgBase)} sub="of 100" tone={isGreen(a!.avgBase, 100) ? "green" : undefined} />
                 <Tile label="Avg bonus" value={a!.avgBonus > 0 ? `+${a!.avgBonus}` : String(a!.avgBonus)} sub="of 30 cap" tone={a!.avgBonus > 0 ? "green" : undefined} />
                 <Tile label="Avg violations" value={a!.avgViolations > 0 ? `−${a!.avgViolations}` : "0"} sub="per call" tone={a!.avgViolations > 0 ? "red" : "green"} />
               </div>
+              </Collapsible>
               <div className="rounded-xl border border-default bg-surface p-4">
                 <h3 className="text-xs font-semibold text-primary">Rubric sections</h3>
                 <div className="mt-2 space-y-2">
                   {SECTIONS.map((s) => {
                     const mine = a!.sectionAverages[s.id] ?? 0;
                     const green = isGreen(mine, s.maxPoints);
+                    const open = openSection === s.id;
+                    const items = a!.elementStats.filter((e) => e.section === s.id);
                     return (
-                      <div key={s.id} className="flex items-center gap-3">
-                        <p className="w-28 shrink-0 text-xs text-secondary">{s.label}</p>
+                      <Fragment key={s.id}>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          aria-expanded={open}
+                          aria-controls={`profile-section-${s.id}`}
+                          onClick={() => setOpenSection(open ? null : s.id)}
+                          className="flex w-28 shrink-0 items-center gap-1 rounded text-left text-xs text-secondary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        >
+                          <ChevronDown className={`h-3 w-3 shrink-0 transition-transform motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} aria-hidden />
+                          {s.label}
+                        </button>
                         <div className="h-1.5 flex-1 rounded-full bg-base" role="meter" aria-label={`${s.label}: ${Math.round(mine * 10) / 10} of ${s.maxPoints}`} aria-valuemin={0} aria-valuemax={s.maxPoints} aria-valuenow={mine}>
                           <div className={`h-1.5 rounded-full ${green ? "bg-emerald-500" : "bg-brand"}`} style={{ width: `${Math.min(100, (mine / s.maxPoints) * 100)}%` }} />
                         </div>
@@ -112,11 +137,37 @@ export function RemoteProfile() {
                           <span className="text-muted"> / {s.maxPoints}</span>
                         </p>
                       </div>
+                      {open && (
+                        <ul id={`profile-section-${s.id}`} aria-label={`${s.label} items`} className="ml-4 divide-y divide-default rounded-lg border border-default">
+                          {items.length === 0 ? (
+                            <li className="px-3 py-2 text-xs text-muted">No item in this section was graded on your counted calls this period.</li>
+                          ) : (
+                            items.map((e) => (
+                              <li key={e.elementId} className="flex items-start justify-between gap-3 px-3 py-2">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-medium text-primary">{e.label}</p>
+                                  <p className="text-[11px] text-muted">
+                                    hit {pct(e.hitRate)}
+                                    {e.partialRate > 0 ? ` · part done ${pct(e.partialRate)}` : ""} · missed {pct(e.missedRate)} · of {e.gradedIn} graded
+                                  </p>
+                                </div>
+                                <p className={`shrink-0 text-xs tabular-nums ${isGreen(e.avgPoints, e.maxPoints) ? "text-emerald-600 dark:text-emerald-400" : "text-primary"}`}>
+                                  {e.avgPoints}
+                                  <span className="text-muted"> / {e.maxPoints}</span>
+                                </p>
+                              </li>
+                            ))
+                          )}
+                        </ul>
+                      )}
+                      </Fragment>
                     );
                   })}
                 </div>
-                <p className="mt-2 text-[10px] text-muted">Green means 70% of the section&apos;s points or more.</p>
+                <p className="mt-2 text-[10px] text-muted">Green means 70% of the section&apos;s points or more. Select a section to see its items.</p>
               </div>
+              <MyWorkOn aggregate={a!} />
+              <Collapsible label="Doing well and coaching focus">
               <div className="grid gap-3 lg:grid-cols-2">
                 <div className="rounded-xl border border-emerald-300/60 bg-emerald-50/40 p-4 dark:border-emerald-900 dark:bg-emerald-950/20">
                   <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">Doing well</p>
@@ -135,6 +186,7 @@ export function RemoteProfile() {
                   )}
                 </div>
               </div>
+              </Collapsible>
             </>
           )}
           {wire.capped && <p className="text-[11px] text-muted">Read from your newest 900 scored calls in this period.</p>}

@@ -84,23 +84,41 @@ export async function GET(req: NextRequest) {
 
   // Each example opens its call at the moment it was said: the line's time from the recording's start (?t=, as search and
   // library links do), read through the caller's client for those lines only. A line with no time opens the call.
-  const wanted = all.types.flatMap((t) => t.examples);
+  // The customer's own words (Coaching mode edits PDF, 2026-12-20) come from the same lines: each example and each `said`.
+  const wanted = all.types.flatMap((t) => [...t.examples, ...t.said]);
   const timeOf = new Map<string, number>();
+  const textOf = new Map<string, string>();
   const bySession = new Map<string, number[]>();
   for (const e of wanted) bySession.set(e.sessionId, [...(bySession.get(e.sessionId) ?? []), e.seq]);
   const callOf = new Map(list.map((c) => [String(c.id), c]));
   // One read for every example (≤ 8 types × 5): their calls and lines, then the exact (call, line) pairs kept.
   if (bySession.size) {
-    const sids = [...bySession.keys()];
-    const seqs = [...new Set([...bySession.values()].flat())];
     const want = new Set(wanted.map((e) => `${e.sessionId}|${e.seq}`));
-    const { data: segs, error: segErr } = await db.from("coaching_transcript_segments_current").select("session_id, seq, spoken_at").in("session_id", sids).in("seq", seqs).limit(1000);
-    if (segErr) return fail("lines", segErr.message);
-    for (const g of (segs ?? []) as Array<{ session_id: string; seq: number; spoken_at: string | null }>) {
+    // One read per call for that call's own lines, ten at a time (2026-12-20). The single read before crossed every call
+    // with every line number under a 1,000-row cap; line numbers repeat across calls, so 40 calls x 40 lines could cut
+    // off the lines it wanted. A call's own list is at most 8 types x 13 lines.
+    type Seg = { session_id: string; seq: number; spoken_at: string | null; text: string | null };
+    const segs: Seg[] = [];
+    const calls = [...bySession];
+    for (let i = 0; i < calls.length; i += 10) {
+      const got = await Promise.all(
+        calls.slice(i, i + 10).map(([sid, seqList]) =>
+          db.from("coaching_transcript_segments_current").select("session_id, seq, spoken_at, text").eq("session_id", sid).in("seq", [...new Set(seqList)]).order("seq").limit(200),
+        ),
+      );
+      for (const g of got) {
+        if (g.error) return fail("lines", g.error.message);
+        segs.push(...((g.data ?? []) as Seg[]));
+      }
+    }
+    for (const g of segs) {
       const key = `${g.session_id}|${g.seq}`;
+      if (!want.has(key)) continue;
+      const words = (g.text ?? "").replace(/\s+/g, " ").trim();
+      if (words) textOf.set(key, words.length > 300 ? `${words.slice(0, 299)}…` : words);
       const c = callOf.get(String(g.session_id));
       const base = c ? audioBaseIso(c.started_at, c.audio_started_at) : null;
-      if (!want.has(key) || !g.spoken_at || !base) continue;
+      if (!g.spoken_at || !base) continue;
       const ms = Date.parse(g.spoken_at) - Date.parse(base);
       if (Number.isFinite(ms) && ms >= 0) timeOf.set(key, Math.floor(ms / 1000));
     }
@@ -108,6 +126,7 @@ export async function GET(req: NextRequest) {
   const types = all.types.map((t) => ({
     ...t,
     examples: t.examples.map((e) => ({ ...e, t: timeOf.get(`${e.sessionId}|${e.seq}`) ?? null, label: callOf.get(e.sessionId)?.client_label ?? null })),
+    said: t.said.map((e) => ({ ...e, t: timeOf.get(`${e.sessionId}|${e.seq}`) ?? null, label: callOf.get(e.sessionId)?.client_label ?? null, text: textOf.get(`${e.sessionId}|${e.seq}`) ?? null })),
   }));
 
   // Per rep (managers, a team view): each person's raised and handled, so a manager sees who an objection trips up.

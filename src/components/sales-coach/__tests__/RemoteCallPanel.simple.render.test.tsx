@@ -242,3 +242,19 @@ describe("RemoteCallPanel — tracker mentions on the timeline (C-CI-108)", () =
     expect(screen.queryByRole("group", { name: "Tracker mentions on the timeline" })).toBeNull();
   });
 });
+
+describe("RemoteCallPanel — Coaching (Coaching mode edits 2026-12-20)", () => {
+  it("Save call to Mine / Company are kept, folded with clip, folder and note, closed until opened", async () => {
+    stub();
+    render(<RemoteCallPanel sessionId="s1" coaching />);
+    const fold = await screen.findByRole("button", { name: "Save, clip, folder and note" });
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("button", { name: /Save call to Mine/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Save call to Company/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Download transcript/ })).toBeTruthy();
+    fireEvent.click(fold);
+    expect(screen.getByRole("button", { name: /Save call to Mine/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Save call to Company/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Listen later" })).toBeTruthy();
+  });
+});

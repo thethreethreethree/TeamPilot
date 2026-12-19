@@ -17,9 +17,16 @@ import { countOf } from "@/lib/format/countOf";
  * rate — so the top rows are what to work on. Each type lists the latest times it wasn't handled, opening the call at
  * that moment. Managers also see each rep's handled rate and the type that trips them most, and can read back recent
  * calls. A rep sees their own calls. A failed load says so; calls not read yet are counted, never shown as "none".
+ *
+ * Coaching mode edits PDF (2026-12-20): "add the specific objection, not just the general topic … what is the customer
+ * exactly saying · count how many times reps miss this objection and answer it correctly". Each type shows its handled
+ * and missed counts, its latest two lines in the customer's own words, and opened, every recent one with whether it was
+ * handled and the moment in the call.
  */
 type Example = { sessionId: string; seq: number; t: number | null; label: string | null };
-type Type = { type: string; label: string; calls: number; raised: number; handled: number; rate: number | null; examples: Example[] };
+type Said = Example & { handled: boolean; text: string | null };
+type Type = { type: string; label: string; calls: number; raised: number; handled: number; missed?: number; rate: number | null; examples: Example[]; said?: Said[] };
+const at = (t: number | null) => (t !== null ? ` · ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` : "");
 type Wire =
   | { available: false; days: number }
   | { available: true; days: number; calls: number; callsRead: number; callsUnusable: number; types: Type[]; reps?: Array<{ repId: string; name: string; raised: number; handled: number; rate: number | null; weakest: string | null }> };
@@ -128,13 +135,41 @@ export function ObjectionTracker() {
                   <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
                     <span className="font-semibold text-primary">{t.label}</span>
                     <span className="tabular-nums text-secondary">
-                      Raised {t.raised}× on {t.calls} {t.calls === 1 ? "call" : "calls"} · handled {t.handled} · <span className="font-semibold text-primary">{pct(t.rate)}</span>
+                      Raised {t.raised}× on {t.calls} {t.calls === 1 ? "call" : "calls"} · handled {t.handled} · missed {t.missed ?? t.raised - t.handled} · <span className="font-semibold text-primary">{pct(t.rate)}</span>
                     </span>
                   </div>
+                  {(t.said ?? []).some((x) => x.text) && (
+                    <ul className="mt-1 space-y-0.5" aria-label={`What customers said: ${t.label}`}>
+                      {(t.said ?? []).filter((x) => x.text).slice(0, 2).map((x) => (
+                        <li key={`${x.sessionId}-${x.seq}`} className="truncate text-[11px] italic text-secondary">&ldquo;{x.text}&rdquo;</li>
+                      ))}
+                    </ul>
+                  )}
                   <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-raised" role="meter" aria-label={`${t.label}: handled ${pct(t.rate)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={t.rate === null ? undefined : Math.round(t.rate * 100)}>
                     {t.rate !== null && <div className={`h-full rounded-full ${tone(t.rate)}`} style={{ width: `${Math.max(2, Math.round(t.rate * 100))}%` }} />}
                   </div>
                 </button>
+                {open === t.type && (t.said ?? []).length > 0 && (
+                  <div className="mt-2">
+                    <p className="text-[11px] text-muted">What customers said, latest first:</p>
+                    <ul className="mt-1 space-y-1.5">
+                      {(t.said ?? []).map((x) => (
+                        <li key={`${x.sessionId}-${x.seq}`} className="flex items-start gap-2 text-[11px]">
+                          <span className={`mt-0.5 shrink-0 rounded border px-1.5 text-[10px] font-semibold uppercase ${x.handled ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-400" : "border-rose-500/40 text-rose-700 dark:text-rose-400"}`}>
+                            {x.handled ? "Handled" : "Missed"}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-primary">{x.text ? <>&ldquo;{x.text}&rdquo;</> : <span className="text-muted">The line couldn&apos;t be read.</span>}</span>
+                            <Link href={`/dashboard/remote-sales/calls/${x.sessionId}${x.t !== null ? `?t=${x.t}` : ""}`} className="text-brand hover:underline">
+                              {x.label ?? "Call"}
+                              {at(x.t)}
+                            </Link>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {open === t.type && (
                   t.examples.length === 0 ? (
                     <p className="mt-2 text-[11px] text-muted">Handled every time in this period.</p>

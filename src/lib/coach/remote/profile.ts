@@ -33,3 +33,36 @@ export const isGreen = (value: number, max: number) => max > 0 && value / max >=
 export function closeRate(o: { sold: number; withOutcome: number }): number | null {
   return o.withOutcome > 0 ? o.sold / o.withOutcome : null;
 }
+
+/**
+ * "What I need to work on" (Coaching mode edits PDF, 2026-12-20): the door-to-door manager board's "What the team needs to
+ * work on" cards, for the rep's own calls. THE RULE, so it can be checked: a section's points left is its maximum minus
+ * the rep's average in it; up to TOP sections with points left, most points left first (ties: the bigger section first).
+ * In each, the items that lose the rep the most points per call (maximum minus the item's average), most first, up to
+ * TOP — only items graded on a call that lose points. Read from the scores alone, no model call, so it cannot invent a
+ * reason; a section's card names its biggest item. Pure.
+ */
+export type WorkOnItem = { elementId: string; label: string; maxPoints: number; hitRate: number; partialRate: number; missedRate: number; gradedIn: number; avgPoints: number };
+export type WorkOn = { rank: number; sectionId: string; sectionLabel: string; max: number; mine: number; pointsLeft: number; items: WorkOnItem[] };
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+
+export function myPriorities<T extends WorkOnItem & { section: string }>(
+  sections: ReadonlyArray<{ id: string; label: string; maxPoints: number }>,
+  sectionAverages: Record<string, number | undefined>,
+  elements: T[],
+): WorkOn[] {
+  return sections
+    .map((s) => {
+      const mine = r1(sectionAverages[s.id] ?? 0);
+      const items = elements
+        .filter((e) => e.section === s.id && e.gradedIn > 0 && e.maxPoints - e.avgPoints > 0)
+        .sort((a, b) => b.maxPoints - b.avgPoints - (a.maxPoints - a.avgPoints) || b.maxPoints - a.maxPoints)
+        .slice(0, TOP);
+      return { sectionId: s.id, sectionLabel: s.label, max: s.maxPoints, mine, pointsLeft: r1(Math.max(0, s.maxPoints - mine)), items };
+    })
+    .filter((w) => w.pointsLeft > 0)
+    .sort((a, b) => b.pointsLeft - a.pointsLeft || b.max - a.max)
+    .slice(0, TOP)
+    .map((w, i) => ({ rank: i + 1, ...w }));
+}

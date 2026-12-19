@@ -2,7 +2,8 @@
  * Coaching vs Action (founder "Online sales coach revision", 2026-12-13): the rep side of Remote Sales has two modes.
  *
  *   · Action — making calls: Today, Pipeline, Recordings (what Macro Mode on was; profiles.remote_macro_mode_enabled).
- *   · Coaching — getting better: Profile, Recordings, Library, Objections, Role-play, Leaderboard (Macro Mode off, for a rep).
+ *   · Coaching — getting better: Profile, Recordings, Library, Objections, Role-play, Leaderboard (Macro Mode off, for a rep);
+ *     since 2026-12-20 Recordings, Objections and Role-play sit inside a Training tab (COACHING_TRAINING_TABS).
  *
  * Everything else is HIDDEN from reps, never deleted: a company admin shows a feature again after the onboarding call
  * (company_rep_features, 0497). Founder correction 2026-12-16: Coaching shows ONLY these six tabs, for managers and
@@ -29,17 +30,28 @@ export function parseRepFeatures(v: unknown): RepFeature[] {
   return REP_FEATURE_KEYS.filter((k) => set.has(k));
 }
 
-export type Tab = { href: string; label: string; who: "all" | "manager" | "admin" };
+/** `group`: a tab that holds sub-tabs (Coaching's Training); it opens its first and is current on any of them. */
+export type Tab = { href: string; label: string; who: "all" | "manager" | "admin"; group?: Tab[] };
 
 const BASE = "/dashboard/remote-sales";
 
-/** Coaching mode for a rep, in order. Labels are the revision's words. */
-export const REP_COACHING_TABS: Tab[] = [
-  { href: `${BASE}/profile`, label: "Profile", who: "all" },
+/**
+ * Coaching mode edits PDF (2026-12-20): "For the tabs, lets simplify it — Profile, Training (Recordings/Gamefilm,
+ * Objection, Roleplay), Library, Leaderboard … Add a training tab, then in the training tab have 3 tabs". The three are
+ * the same pages as before, now under Training; nothing removed. (The PDF's last line, "Profile, Training, Library,
+ * Roleplay", is read as its list above it: Role-play is inside Training and Leaderboard stays, as on 2026-12-13.)
+ */
+export const COACHING_TRAINING_TABS: Tab[] = [
   { href: `${BASE}/recordings`, label: "Recordings", who: "all" },
-  { href: `${BASE}/library`, label: "Library", who: "all" },
   { href: `${BASE}/objections`, label: "Objections", who: "all" },
   { href: `${BASE}/training`, label: "Role-play", who: "all" },
+];
+
+/** Coaching mode, in order. Labels are the revisions' words. */
+export const REP_COACHING_TABS: Tab[] = [
+  { href: `${BASE}/profile`, label: "Profile", who: "all" },
+  { href: `${BASE}/recordings`, label: "Training", who: "all", group: COACHING_TRAINING_TABS },
+  { href: `${BASE}/library`, label: "Library", who: "all" },
   { href: `${BASE}/scoreboard`, label: "Leaderboard", who: "all" },
 ];
 
@@ -65,7 +77,7 @@ export function tabsFor(a: { action: boolean; leads: boolean; isAdmin: boolean; 
   if (a.action) return { tabs: a.actionTabs, more: [] };
   const tabs = [...REP_COACHING_TABS, ...a.shown.map((k) => REP_FEATURE_TAB[k])];
   if (!a.leads) return { tabs, more: [] };
-  const have = new Set(tabs.map((t) => t.href));
+  const have = new Set(tabs.flatMap((t) => [t.href, ...(t.group ?? []).map((g) => g.href)]));
   const more = a.full
     .filter((t) => (t.who === "all" || (t.who === "manager" ? a.leads : a.isAdmin)) && !have.has(t.href))
     .map((t) => (t.href === BASE ? { ...t, href: CALLS_VIEW } : t));

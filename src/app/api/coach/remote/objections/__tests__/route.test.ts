@@ -20,14 +20,31 @@ const DATA: Record<string, unknown[]> = {
     { id: 1, session_id: "a", rep_id: "r1", transcript_version: 1, category: "price", seq: 4, handled: false },
     { id: 2, session_id: "a", rep_id: "r1", transcript_version: 1, category: "timing", seq: 6, handled: true },
   ],
-  coaching_transcript_segments_current: [{ session_id: "a", seq: 4, spoken_at: "2026-11-28T10:01:05Z" }],
+  coaching_transcript_segments_current: [
+    { session_id: "a", seq: 4, spoken_at: "2026-11-28T10:01:05Z", text: "  It's   just too expensive for us right now. " },
+    { session_id: "a", seq: 6, spoken_at: null, text: "Can we wait until March?" },
+    { session_id: "b", seq: 4, spoken_at: null, text: "another call's line four" },
+  ],
 };
+const segReads: Array<{ eq: Record<string, unknown>; in: Record<string, unknown[]> }> = [];
 const client = {
   from: (t: string) => {
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "in", "neq", "gte", "order", "limit", "not"]) b[m] = () => b;
+    const eq: Record<string, unknown> = {};
+    const ins: Record<string, unknown[]> = {};
+    for (const m of ["select", "neq", "gte", "order", "limit", "not"]) b[m] = () => b;
+    b.eq = (k: string, v: unknown) => ((eq[k] = v), b);
+    b.in = (k: string, v: unknown[]) => ((ins[k] = v), b);
     b.range = async (f: number) => (t === "call_objection_reads" && st.failReads ? { data: null, error: { message: "boom" } } : { data: f > 0 ? [] : DATA[t] ?? [], error: null });
-    b.then = (res: (v: unknown) => unknown) => res({ data: DATA[t] ?? [], error: null });
+    // The lines read honours its filters, so a read that crossed calls with line numbers would show it.
+    b.then = (res: (v: unknown) => unknown) => {
+      if (t !== "coaching_transcript_segments_current") return res({ data: DATA[t] ?? [], error: null });
+      segReads.push({ eq: { ...eq }, in: { ...ins } });
+      const rows = (DATA[t] as Array<{ session_id: string; seq: number }>).filter(
+        (r) => (!("session_id" in eq) || r.session_id === eq.session_id) && (!ins.session_id || ins.session_id.includes(r.session_id)) && (!ins.seq || ins.seq.includes(r.seq)),
+      );
+      return res({ data: rows, error: null });
+    };
     return b;
   },
 };
@@ -38,6 +55,7 @@ import { GET, POST } from "../route";
 import { NextRequest } from "next/server";
 
 beforeEach(() => {
+  segReads.length = 0;
   st.manager = true;
   st.failReads = false;
   st.queued = [];
@@ -49,6 +67,16 @@ describe("objection tracker", () => {
     expect(j).toMatchObject({ available: true, calls: 2, callsRead: 1 });
     expect(j.types.map((t: { type: string }) => t.type)).toEqual(["price", "timing"]);
     expect(j.types[0].examples).toEqual([{ sessionId: "a", seq: 4, t: 65, label: "Acme" }]);
+  });
+  it("each objection carries what the customer said, handled or not, and its missed count (Coaching mode edits 2026-12-20)", async () => {
+    const j = await (await GET(new NextRequest("http://x/api/coach/remote/objections?days=30"))).json();
+    const [price, timing] = j.types;
+    expect(price).toMatchObject({ raised: 1, handled: 0, missed: 1 });
+    expect(price.said).toEqual([{ sessionId: "a", seq: 4, handled: false, t: 65, label: "Acme", text: "It's just too expensive for us right now." }]);
+    expect(timing).toMatchObject({ raised: 1, handled: 1, missed: 0 });
+    expect(timing.said).toEqual([{ sessionId: "a", seq: 6, handled: true, t: null, label: "Acme", text: "Can we wait until March?" }]);
+    // one read per call, for that call's own lines — never another call's line four
+    expect(segReads).toEqual([{ eq: { session_id: "a" }, in: { seq: [4, 6] } }]);
   });
   it("a failed read is a 500", async () => {
     st.failReads = true;

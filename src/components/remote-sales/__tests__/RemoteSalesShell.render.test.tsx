@@ -45,15 +45,15 @@ describe("RemoteSalesShell tabs", () => {
     macro = false;
     shownFeatures = [];
     render(<RemoteSalesShell>x</RemoteSalesShell>);
-    expect(tabs()).toEqual(["Profile", "Recordings", "Library", "Objections", "Role-play", "Leaderboard"]);
+    expect(tabs()).toEqual(["Profile", "Training", "Library", "Leaderboard"]);
     const more = screen.getByRole("button", { name: /more/i });
     expect(more.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(more);
     // Nothing deleted: every other section of a manager's module, each once, Calls asking for itself.
-    expect(tabs()).toEqual(["Profile", "Recordings", "Library", "Objections", "Role-play", "Leaderboard", "Calls", "Pipeline", "Accounts", "Assistant", "Engage", "Competition", "Coaching", "Search", "Documents", "Trackers", "Market"]);
+    expect(tabs()).toEqual(["Profile", "Training", "Library", "Leaderboard", "Calls", "Pipeline", "Accounts", "Assistant", "Engage", "Competition", "Coaching", "Search", "Documents", "Trackers", "Market"]);
     expect(screen.getByRole("link", { name: "Calls" }).getAttribute("href")).toBe("/dashboard/remote-sales?view=calls");
     fireEvent.click(more);
-    expect(tabs()).toHaveLength(6);
+    expect(tabs()).toHaveLength(4);
   });
 
   it("on a page under More, More stays collapsed and names where you are", () => {
@@ -61,8 +61,33 @@ describe("RemoteSalesShell tabs", () => {
     macro = false;
     path = "/dashboard/remote-sales/pipeline";
     render(<RemoteSalesShell>x</RemoteSalesShell>);
-    expect(tabs()).toHaveLength(6);
+    expect(tabs()).toHaveLength(4);
     expect(screen.getByRole("button", { name: /more · pipeline/i }).getAttribute("aria-expanded")).toBe("false");
+    path = "/dashboard/remote-sales";
+  });
+
+  it("Training is current on Recordings, Objections, Role-play and a call page, and shows its three tabs only there (2026-12-20)", () => {
+    manager = false;
+    macro = false;
+    for (const [where, current] of [
+      ["/dashboard/remote-sales/recordings", "Recordings"],
+      ["/dashboard/remote-sales/calls/abc", "Recordings"],
+      ["/dashboard/remote-sales/objections", "Objections"],
+      ["/dashboard/remote-sales/training", "Role-play"],
+      ["/dashboard/remote-sales/practice/x", "Role-play"],
+    ] as const) {
+      path = where;
+      render(<RemoteSalesShell>x</RemoteSalesShell>);
+      expect(screen.getByRole("link", { name: "Training" }).getAttribute("aria-current")).toBe("page");
+      const sub = screen.getByRole("navigation", { name: "Training sections" });
+      expect([...sub.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Recordings", "Objections", "Role-play"]);
+      expect(sub.querySelector('[aria-current="page"]')!.textContent).toBe(current);
+      cleanup();
+    }
+    path = "/dashboard/remote-sales/profile";
+    render(<RemoteSalesShell>x</RemoteSalesShell>);
+    expect(screen.queryByRole("navigation", { name: "Training sections" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Training" }).getAttribute("aria-current")).toBeNull();
     path = "/dashboard/remote-sales";
   });
 
@@ -82,7 +107,7 @@ describe("RemoteSalesShell tabs", () => {
     shownFeatures = [];
     macro = false;
     render(<RemoteSalesShell>x</RemoteSalesShell>);
-    expect(tabs()).toEqual(["Profile", "Recordings", "Library", "Objections", "Role-play", "Leaderboard"]);
+    expect(tabs()).toEqual(["Profile", "Training", "Library", "Leaderboard"]);
     expect(screen.queryByRole("button", { name: /more/i })).toBeNull();
   });
 
@@ -91,7 +116,7 @@ describe("RemoteSalesShell tabs", () => {
     shownFeatures = ["accounts", "search"];
     macro = false;
     render(<RemoteSalesShell>x</RemoteSalesShell>);
-    expect(tabs()).toEqual(["Profile", "Recordings", "Library", "Objections", "Role-play", "Leaderboard", "Accounts", "Search"]);
+    expect(tabs()).toEqual(["Profile", "Training", "Library", "Leaderboard", "Accounts", "Search"]);
     cleanup();
     macro = true;
     render(<RemoteSalesShell>x</RemoteSalesShell>);

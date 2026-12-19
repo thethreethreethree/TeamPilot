@@ -6,7 +6,8 @@ import { render, screen, cleanup } from "@testing-library/react";
  * Coaching mode's call page, to the founder's "Coaching mode edits" (2026-12-18): kept in view — the player, the feedback
  * request, the summary, Share with a colleague, the transcript, the Pitch Score and, at the bottom, the comments. Every
  * crossed-out tool is not deleted: it sits in "More tools for this call", collapsed on every visit. The same for every
- * role (Coaching is everyone's since 2026-12-16).
+ * role (Coaching is everyone's since 2026-12-16). The 2026-12-20 PDF moves the Pitch Score to the very top and the
+ * player with its call stats to the bottom, just before the comments.
  */
 const macro = vi.hoisted(() => ({ on: false }));
 const lead = vi.hoisted(() => ({ state: false as boolean | null }));
@@ -83,6 +84,12 @@ describe("Coaching: a finished call", () => {
       for (const h of HIDDEN) expect(screen.queryByText(h)).toBeNull();
       expect(before("PITCH-SCORE", "COMMENTS")).toBe(true);
       expect(before("TRANSCRIPT", "COMMENTS")).toBe(true);
+      // Coaching mode edits 2026-12-20: the Pitch Score at the very top; the player and call stats last before comments.
+      for (const k of ["FEEDBACK-REQUEST", "SHARE-COLLEAGUE", "TRANSCRIPT", "PLAYER"]) expect(before("PITCH-SCORE", k)).toBe(true);
+      for (const k of ["FEEDBACK-REQUEST", "SHARE-COLLEAGUE", "TRANSCRIPT"]) expect(before(k, "PLAYER")).toBe(true);
+      expect(before("PLAYER", "COMMENTS")).toBe(true);
+      expect(screen.getAllByText("PITCH-SCORE")).toHaveLength(1);
+      expect(screen.getAllByText("PLAYER")).toHaveLength(1);
       expect(screen.getByRole("button", { name: "More tools for this call" }).getAttribute("aria-expanded")).toBe("false");
       cleanup();
     }

@@ -113,8 +113,11 @@ export function currentObjections(reads: ReadRow[], objections: ObjectionRow[]):
  * The tracker: per type, how many calls it came up on, how many times, how many handled, the handled rate — weakest first
  * (lowest handled rate, then most raised), so the top rows are what to work on. Counts only each call's newest read
  * version; a call read as 'unusable' is counted as not read. `examples`: up to 5 times it wasn't handled, newest calls
- * first, to open at the line.
+ * first, to open at the line. `said` (Coaching mode edits PDF, 2026-12-20: "add the specific objection … what is the
+ * customer exactly saying"): up to SAID_PER_TYPE of its latest times, handled or not, so the route can show the
+ * customer's own line for each; `missed` is raised − handled, the count the PDF asks for beside the handled one.
  */
+export const SAID_PER_TYPE = 8;
 export function objectionSummary(
   reads: ReadRow[],
   objections: ObjectionRow[],
@@ -122,29 +125,32 @@ export function objectionSummary(
 ): {
   callsRead: number;
   callsUnusable: number;
-  types: Array<{ type: ObjectionType; label: string; calls: number; raised: number; handled: number; rate: number | null; examples: Array<{ sessionId: string; seq: number }> }>;
+  types: Array<{ type: ObjectionType; label: string; calls: number; raised: number; handled: number; missed: number; rate: number | null; examples: Array<{ sessionId: string; seq: number }>; said: Array<{ sessionId: string; seq: number; handled: boolean }> }>;
 } {
   const { newest, usable, rows } = currentObjections(reads, objections);
-  const agg = new Map<ObjectionType, { calls: Set<string>; raised: number; handled: number; misses: Array<{ sessionId: string; seq: number }> }>();
+  const agg = new Map<ObjectionType, { calls: Set<string>; raised: number; handled: number; misses: Array<{ sessionId: string; seq: number }>; all: Array<{ sessionId: string; seq: number; handled: boolean }> }>();
   for (const o of rows) {
     const t = o.category as ObjectionType;
-    const a = agg.get(t) ?? { calls: new Set<string>(), raised: 0, handled: 0, misses: [] };
+    const a = agg.get(t) ?? { calls: new Set<string>(), raised: 0, handled: 0, misses: [], all: [] };
     a.calls.add(o.session_id);
     a.raised += 1;
     if (o.handled) a.handled += 1;
     else a.misses.push({ sessionId: o.session_id, seq: o.seq });
+    a.all.push({ sessionId: o.session_id, seq: o.seq, handled: o.handled });
     agg.set(t, a);
   }
+  const newestFirst = (x: { sessionId: string; seq: number }, y: { sessionId: string; seq: number }) =>
+    (startedAt.get(y.sessionId) ?? "").localeCompare(startedAt.get(x.sessionId) ?? "") || x.seq - y.seq;
   const types = [...agg].map(([type, a]) => ({
     type,
     label: OBJECTION_LABEL[type],
     calls: a.calls.size,
     raised: a.raised,
     handled: a.handled,
+    missed: a.raised - a.handled,
     rate: a.raised ? a.handled / a.raised : null,
-    examples: a.misses
-      .sort((x, y) => (startedAt.get(y.sessionId) ?? "").localeCompare(startedAt.get(x.sessionId) ?? "") || x.seq - y.seq)
-      .slice(0, 5),
+    examples: a.misses.sort(newestFirst).slice(0, 5),
+    said: a.all.sort(newestFirst).slice(0, SAID_PER_TYPE),
   }));
   types.sort((x, y) => (x.rate ?? 1) - (y.rate ?? 1) || y.raised - x.raised || x.label.localeCompare(y.label));
   return { callsRead: usable.size, callsUnusable: newest.size - usable.size, types };
