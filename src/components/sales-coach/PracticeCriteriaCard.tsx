@@ -42,16 +42,23 @@ export function PracticeCriteriaCard({ criteria }: { criteria: PracticeCriterion
  * default to one line ("Items: 2 of 3 hit"); opening it lists each item. Nothing when no attempt kept any grades.
  */
 export function AttemptItems({ attempts }: { attempts?: Array<{ criteria?: Array<Omit<PracticeCriterion, "evidence">> }> }) {
-  const last = [...(attempts ?? [])].reverse().find((a) => a.criteria && a.criteria.length > 0)?.criteria;
-  if (!last) return null;
+  const list = attempts ?? [];
+  // Attempts come oldest first. The newest attempt that kept grades; when a newer one kept none (its scenario trained
+  // no items then), the grades are said to be from an earlier attempt, never passed off as the latest.
+  let at = -1;
+  for (let i = list.length - 1; i >= 0; i--) if (list[i]?.criteria?.length) { at = i; break; }
+  if (at < 0) return null;
+  const last = list[at]?.criteria ?? [];
+  const latest = at === list.length - 1;
+  const which = latest ? "latest attempt" : `attempt ${at + 1} of ${list.length}`;
   const graded = last.filter((c) => c.grade !== "not_graded");
   const hits = last.filter((c) => c.grade === "hit").length;
   return (
     <details className="mt-0.5">
       <summary className="cursor-pointer text-[11px] text-secondary">
-        {graded.length ? `Items: ${hits} of ${graded.length} hit` : "Items: not graded"}
+        {`${graded.length ? `Items: ${hits} of ${graded.length} hit` : "Items: not graded"}${latest ? "" : ` (on ${which}; later attempts kept no item grades)`}`}
       </summary>
-      <ul aria-label="Item grades on the latest attempt" className="mt-1 space-y-0.5">
+      <ul aria-label={`Item grades on the ${which}`} className="mt-1 space-y-0.5">
         {last.map((c) => (
           <li key={c.id} className="text-[11px]">
             <span className="text-primary">{c.label}</span> <span className={`font-semibold ${GRADE[c.grade].cls}`}>{GRADE[c.grade].text}</span>

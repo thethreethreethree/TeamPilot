@@ -37,7 +37,6 @@ describe("AttemptItems — the manager's table (0549)", () => {
         attempts={[
           { criteria: [{ id: "a", label: "Opening", grade: "missed" }] },
           { criteria: [{ id: "a", label: "Opening", grade: "hit" }, { id: "b", label: "Close", grade: "missed" }, { id: "c", label: "Tone", grade: "not_graded" }] },
-          {},
         ]}
       />,
     );
@@ -53,5 +52,11 @@ describe("AttemptItems — the manager's table (0549)", () => {
   it("nothing when no attempt kept grades", () => {
     const { container } = render(<AttemptItems attempts={[{}, { criteria: [] }]} />);
     expect(container.textContent).toBe("");
+  });
+  it("grades from an earlier attempt say so, and are never labelled the latest", () => {
+    render(<AttemptItems attempts={[{ criteria: [{ id: "a", label: "Opening", grade: "missed" }] }, {}, {}]} />);
+    expect(screen.getByText(/Items: 0 of 1 hit \(on attempt 1 of 3; later attempts kept no item grades\)/)).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Item grades on the attempt 1 of 3" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: /latest/ })).toBeNull();
   });
 });
