@@ -111,4 +111,21 @@ describe("Engage → Agents depth", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
     await waitFor(() => expect((posts.at(-1) as { trigger: unknown }).trigger).toEqual({ kind: "call_linked", when: { stages: ["Proposal"] } }));
   });
+  it("0552: with two conditions the editor offers any-of, saves it, and the list reads it with or", async () => {
+    const posts: Array<Record<string, unknown>> = [];
+    stub([{ id: "a4", name: "Big or late", trigger: { kind: "call_linked", when: { min_amount: 9000, stages: ["Proposal"], match: "any" } }, actions: [{ kind: "notify", to: "owner" }], enabled: true }], posts);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Agents" }));
+    expect(await screen.findByText(/Only when the deal's amount is at least 9,000 or the deal is at Proposal\./)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /New agent/ }));
+    fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "Either" } });
+    fireEvent.click(screen.getByRole("button", { name: "A call is added to a deal" }));
+    fireEvent.change(screen.getByLabelText("Minimum deal amount"), { target: { value: "5000" } });
+    // One condition: nothing to choose between.
+    expect(screen.queryByLabelText("Which conditions must hold")).toBeNull();
+    fireEvent.click(await screen.findByLabelText("Proposal"));
+    fireEvent.change(screen.getByLabelText("Which conditions must hold"), { target: { value: "any" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save agent" }));
+    await waitFor(() => expect((posts.at(-1) as { trigger: unknown }).trigger).toEqual({ kind: "call_linked", when: { min_amount: 5000, stages: ["Proposal"], match: "any" } }));
+  });
 });

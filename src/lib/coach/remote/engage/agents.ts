@@ -47,7 +47,7 @@ export type Trigger =
  * 0469 (C-AI-18): conditions any trigger may carry — the deal must meet them when the trigger fires, or the agent does
  * nothing (and uses up no once-only fire, so a later fire can still act).
  */
-export type When = { min_amount?: number; reps?: string[]; stages?: string[] };
+export type When = { min_amount?: number; reps?: string[]; stages?: string[]; /** 0552 (C-AI-18): "all" (default) or "any". */ match?: "all" | "any" };
 export type TriggerWithWhen = Trigger & { when?: When };
 // "playbook" (0392, E12; Gong F27.10): run the AI Deal Reviewer over the deal's calls the owner may hear.
 export type Action = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "fields" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole }
@@ -63,18 +63,26 @@ export type Action = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" }
  */
 export function unmetCondition(when: When | undefined, deal: { amount: number | null; rep_id: string; stage_label?: string | null }): string | null {
   if (!when) return null;
-  if (when.min_amount !== undefined && (deal.amount === null || !(deal.amount >= when.min_amount))) {
-    return deal.amount === null ? `the deal has no amount (needs at least ${when.min_amount})` : `the deal's amount is under ${when.min_amount}`;
+  // Each condition given, with why the deal misses it (null when met), in a fixed order.
+  const checks: Array<string | null> = [];
+  if (when.min_amount !== undefined) {
+    checks.push(
+      deal.amount === null || !(deal.amount >= when.min_amount)
+        ? deal.amount === null ? `the deal has no amount (needs at least ${when.min_amount})` : `the deal's amount is under ${when.min_amount}`
+        : null,
+    );
   }
-  if (when.reps?.length && !when.reps.includes(deal.rep_id)) return "the deal's rep isn't one the agent is limited to";
+  if (when.reps?.length) checks.push(when.reps.includes(deal.rep_id) ? null : "the deal's rep isn't one the agent is limited to");
   // 0506 (C-DEAL-57): stages — the deal's stage now, by name, ignoring case and surrounding spaces. No stage doesn't meet it.
   if (when.stages?.length) {
     const norm = (x: string | null | undefined) => (x ?? "").trim().toLowerCase();
-    if (!when.stages.some((s) => norm(s) === norm(deal.stage_label) && norm(s) !== "")) {
-      return deal.stage_label ? `the deal is at ${deal.stage_label}, not ${when.stages.join(" or ")}` : `the deal has no stage (needs ${when.stages.join(" or ")})`;
-    }
+    const met = when.stages.some((s) => norm(s) === norm(deal.stage_label) && norm(s) !== "");
+    checks.push(met ? null : deal.stage_label ? `the deal is at ${deal.stage_label}, not ${when.stages.join(" or ")}` : `the deal has no stage (needs ${when.stages.join(" or ")})`);
   }
-  return null;
+  if (checks.length === 0) return null;
+  // 0552 (C-AI-18): "any" — one condition met is enough; when none is, every miss is said.
+  if (when.match === "any") return checks.some((c) => c === null) ? null : `none of its conditions holds: ${checks.join("; ")}`;
+  return checks.find((c) => c !== null) ?? null;
 }
 export type ContactRole = "decision_maker" | "champion" | "user";
 export const ROLE_WORD: Record<ContactRole, string> = { decision_maker: "decision maker", champion: "champion", user: "user" };

@@ -2890,6 +2890,36 @@ async function run() {
     })
   );
 
+  // ── CLAIM — agent conditions combine as all or any (0552) ──────────────────────────────────────────────────────
+  results.push(
+    await claim(c, "0552: an agent condition may say match all or any; match alone, or another value, is refused (false, never null)", async () => {
+      const w = async (when) => (await c.query(`select rss_valid_agent_when($1::jsonb) v`, [JSON.stringify(when)])).rows[0].v;
+      const R = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+      for (const [when, why] of [
+        [{ min_amount: 10, reps: [R], match: "any" }, "any over amount and reps"],
+        [{ stages: ["Demo"], match: "all" }, "all over one stage"],
+        [{ min_amount: 10 }, "a 0469 amount with no match"],
+        [{ reps: [R], stages: ["Demo"] }, "a 0506 shape with no match"],
+      ]) {
+        const got = await w(when);
+        must(got === true, `${why} gave ${got}, not true`);
+      }
+      for (const [when, why] of [
+        [{ match: "any" }, "match alone"],
+        [{ min_amount: 10, match: "either" }, "an unknown match"],
+        [{ min_amount: 10, match: 1 }, "a number match"],
+        [{ min_amount: 10, match: null }, "a null match"],
+        [{}, "an empty condition"],
+        [{ min_amount: 10, region: "EU" }, "an unknown key"],
+        ["any", "a bare string"],
+      ]) {
+        const got = await w(when);
+        must(got === false, `${why} gave ${got}, not false`);
+      }
+      must((await c.query(`select rss_valid_agent($1::jsonb, $2::jsonb) v`, [JSON.stringify({ kind: "deal_created", when: { min_amount: 1, stages: ["Demo"], match: "any" } }), JSON.stringify([{ kind: "brief" }])])).rows[0].v === true, "the agents check refused an any-of agent");
+    })
+  );
+
   // ── CLAIM — a deal-stage condition on any agent trigger (0506) ──────────────────────────────────────────────
   results.push(
     await claim(c, "0506: an agent condition may name 1 to 20 stages of 1 to 60 characters; earlier conditions stay valid", async () => {

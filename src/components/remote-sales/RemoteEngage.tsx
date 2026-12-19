@@ -865,13 +865,13 @@ function Analytics() {
 type AgentAction = { kind: "brief" } | { kind: "notify"; to: "rep" | "owner" } | { kind: "todo"; title: string; due_days?: number } | { kind: "webhook" } | { kind: "playbook" } | { kind: "fields" } | { kind: "add_to_flow"; flow_id: string; role?: ContactRole } | { kind: "set_category"; category: DealCategory; reason: CategoryReason } | { kind: "on_demand"; agent_id: string };
 type ContactRole = "decision_maker" | "champion" | "user";
 const ROLE_WORD: Record<ContactRole, string> = { decision_maker: "decision maker", champion: "champion", user: "user" };
-type AgentWhen = { min_amount?: number; reps?: string[]; stages?: string[] };
+type AgentWhen = { min_amount?: number; reps?: string[]; stages?: string[]; match?: "all" | "any" };
 type AgentTrigger = { kind?: string; status?: string; label?: string; tracker_id?: string; days?: number; role?: ContactRole; field?: "amount" | "close_date" | "custom"; field_id?: string; outcomes?: string[]; tag?: string; when?: AgentWhen };
 /** 0469: an agent's conditions in words, after its trigger sentence ("" when it has none). */
 const whenWords = (w: AgentWhen | undefined, nameOf: (id: string) => string) => {
   if (!w) return "";
   const parts = [w.min_amount !== undefined ? `the deal's amount is at least ${w.min_amount.toLocaleString()}` : "", w.reps?.length ? `the deal's rep is ${w.reps.map(nameOf).join(" or ")}` : "", w.stages?.length ? `the deal is at ${w.stages.join(" or ")}` : ""].filter(Boolean);
-  return parts.length ? ` Only when ${parts.join(" and ")}.` : "";
+  return parts.length ? ` Only when ${parts.join(w.match === "any" ? " or " : " and ")}.` : "";
 };
 type AgentRow = { id: string; name: string; owner_id?: string; trigger: AgentTrigger; actions: AgentAction[]; enabled: boolean; trigger_stage_label_now?: string | null; needs_approval?: boolean };
 type RunRow = { id: number; agent_id: string; prospect_id: string | null; test: boolean; ok: boolean; skipped: string | null; results: Array<{ kind: string; ok: boolean; detail: string }>; created_at: string; approves_run?: number | null };
@@ -1232,6 +1232,8 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   // 0506 (C-DEAL-57): only when the deal is at one of these stages — the company's open stages to tick.
   const stageNames = useOpenStageNames();
   const [onlyStages, setOnlyStages] = useState<string[]>(t?.when?.stages ?? []);
+  // 0552 (C-AI-18): with two or more conditions, all of them or any one of them.
+  const [match, setMatch] = useState<"all" | "any">(t?.when?.match ?? "all");
   const startCat = start?.actions.find((a) => a.kind === "set_category") as Extract<AgentAction, { kind: "set_category" }> | undefined;
   const [category, setCategory] = useState<"" | DealCategory>(startCat?.category ?? "");
   const [reason, setReason] = useState<CategoryReason>(startCat?.reason ?? "other");
@@ -1268,7 +1270,8 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
   ];
   const min = minAmount.trim() === "" ? undefined : Number(minAmount);
   const minBad = min !== undefined && !(Number.isFinite(min) && min >= 0 && min <= 1e12);
-  const whenBody = min !== undefined || repIds.length || onlyStages.length ? { when: { ...(min !== undefined ? { min_amount: min } : {}), ...(repIds.length ? { reps: repIds } : {}), ...(onlyStages.length ? { stages: onlyStages } : {}) } } : {};
+  const conditionCount = (min !== undefined ? 1 : 0) + (repIds.length ? 1 : 0) + (onlyStages.length ? 1 : 0);
+  const whenBody = conditionCount ? { when: { ...(min !== undefined ? { min_amount: min } : {}), ...(repIds.length ? { reps: repIds } : {}), ...(onlyStages.length ? { stages: onlyStages } : {}), ...(conditionCount >= 2 && match === "any" ? { match: "any" as const } : {}) } } : {};
   const save = async () => {
     setErr(null);
     const r = await sendJson("/api/coach/remote/agents", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), trigger: { ...(when === "tag" ? { kind: "comment_tagged", tag: tagClean } : when === "new" ? { kind: "deal_created" } : when === "outcome" ? { kind: "call_outcome", outcomes } : when === "contact" ? { kind: "contact_added", ...(contactRole ? { role: contactRole } : {}) } : when === "field" ? (fieldName.startsWith("custom:") ? { kind: "field_changed", field: "custom", field_id: fieldName.slice(7) } : { kind: "field_changed", field: fieldName }) : when === "call" ? { kind: "call_linked" } : when === "prep" ? { kind: "next_call_tomorrow" } : when === "quiet" ? { kind: "deal_gone_quiet" } : when === "close" ? { kind: "close_date_near", days: closeDays } : when === "tracker" ? { kind: "tracker_heard", tracker_id: trackerId } : { kind: "deal_stage", ...(status ? { status } : {}), ...(label.trim() ? { label: label.trim() } : {}) }), ...whenBody }, actions, ...(needsApproval ? { needs_approval: true } : {}) }) });
@@ -1368,6 +1371,14 @@ function AgentEditor({ start, onSaved, onCancel }: { start?: AgentTemplate | nul
       )}
       <fieldset className="space-y-1 text-secondary">
         <legend className="font-semibold text-primary">Only if (optional)</legend>
+        {conditionCount >= 2 && (
+          <label className="flex flex-wrap items-center gap-1">
+            <select value={match} onChange={(e) => setMatch(e.currentTarget.value === "any" ? "any" : "all")} aria-label="Which conditions must hold" className={field}>
+              <option value="all">All of these hold</option>
+              <option value="any">Any one of these holds</option>
+            </select>
+          </label>
+        )}
         <label className="flex flex-wrap items-center gap-1">
           the deal&apos;s amount is at least
           <input inputMode="decimal" value={minAmount} onChange={(e) => setMinAmount(e.currentTarget.value)} placeholder="any amount" aria-label="Minimum deal amount" aria-invalid={minBad} className={`${field} w-28`} />

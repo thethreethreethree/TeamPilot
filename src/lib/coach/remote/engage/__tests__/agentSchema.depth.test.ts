@@ -22,8 +22,14 @@ describe("agent schema depth", () => {
     [{ reps: [] }, "no reps"],
     [{ reps: ["nope"] }, "not an id"],
     [{ min_amount: 1, region: "EU" }, "unknown key"],
+    [{ match: "any" }, "match alone"],
+    [{ min_amount: 1, match: "either" }, "bad match"],
   ] as Array<[unknown, string]>)("refuses a bad condition (%j)", (when) => {
     expect(TriggerZ.safeParse({ kind: "call_linked", when }).success).toBe(false);
+  });
+  it("0552 match: all or any is kept beside a condition", () => {
+    expect(TriggerZ.parse({ kind: "call_linked", when: { min_amount: 1, reps: [R], match: "any" } })).toEqual({ kind: "call_linked", when: { min_amount: 1, reps: [R], match: "any" } });
+    expect(TriggerZ.safeParse({ kind: "call_linked", when: { stages: ["Demo"], match: "all" } }).success).toBe(true);
   });
   it("contact and field triggers: valid and invalid", () => {
     expect(TriggerZ.safeParse({ kind: "contact_added", role: "champion" }).success).toBe(true);

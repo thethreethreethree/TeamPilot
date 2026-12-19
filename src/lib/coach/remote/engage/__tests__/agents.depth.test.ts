@@ -79,6 +79,20 @@ describe("unmetCondition", () => {
     expect(unmetCondition({ min_amount: 10, reps: ["r"] }, { amount: 5, rep_id: "r" })).toMatch(/under/);
     expect(unmetCondition({ min_amount: 10, reps: ["r"] }, { amount: 20, rep_id: "r" })).toBeNull();
   });
+  it("0552 match all: the same as no match — the first miss is said", () => {
+    expect(unmetCondition({ min_amount: 10, reps: ["r"], match: "all" }, { amount: 5, rep_id: "x" })).toMatch(/under 10/);
+    expect(unmetCondition({ min_amount: 10, reps: ["r"], match: "all" }, { amount: 20, rep_id: "r" })).toBeNull();
+  });
+  it("0552 match any: one condition met is enough; none met says every miss", () => {
+    expect(unmetCondition({ min_amount: 10, reps: ["r"], match: "any" }, { amount: 5, rep_id: "r" })).toBeNull();
+    expect(unmetCondition({ min_amount: 10, reps: ["r"], match: "any" }, { amount: 20, rep_id: "x" })).toBeNull();
+    expect(unmetCondition({ stages: ["Demo"], reps: ["r"], match: "any" }, { amount: null, rep_id: "x", stage_label: "Demo" })).toBeNull();
+    const why = unmetCondition({ min_amount: 10, reps: ["r"], stages: ["Demo"], match: "any" }, { amount: 5, rep_id: "x", stage_label: "Won" });
+    expect(why).toMatch(/^none of its conditions holds: /);
+    expect(why).toMatch(/under 10/);
+    expect(why).toMatch(/rep/);
+    expect(why).toMatch(/at Won, not Demo/);
+  });
 });
 
 describe("runAgent with conditions", () => {

@@ -35,7 +35,7 @@ export function callOutcomeWord(key: string): string {
 // 0506 (C-DEAL-57): and/or the deal is at one of these stages (names, 1 to 20) — so a conversation trigger (a tracker
 // heard, a comment tag, a call outcome) can be combined with where the deal stands.
 export const WhenZ = z
-  .object({ min_amount: z.number().min(0).max(1_000_000_000_000).optional(), reps: z.array(z.string().uuid()).min(1).max(50).optional(), stages: z.array(z.string().trim().min(1).max(60)).min(1).max(20).optional() })
+  .object({ min_amount: z.number().min(0).max(1_000_000_000_000).optional(), reps: z.array(z.string().uuid()).min(1).max(50).optional(), stages: z.array(z.string().trim().min(1).max(60)).min(1).max(20).optional(), match: z.enum(["all", "any"]).optional() })
   .strict()
   .refine((w) => w.min_amount !== undefined || w.reps !== undefined || w.stages !== undefined, { message: "A condition needs a minimum amount, reps or stages." });
 const when = { when: WhenZ.optional() };
