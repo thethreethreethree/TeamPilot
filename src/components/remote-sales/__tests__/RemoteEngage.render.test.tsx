@@ -157,6 +157,20 @@ describe("Engage → Today · templates (C-ENG-17/18)", () => {
     expect(href).toContain(encodeURIComponent("Thanks, Ana"));
     serveTemplates = [];
   });
+  it("0553: marking the email sent after picking a template sends which template it was; without one, none", async () => {
+    serveTemplates = [{ id: "t1", kind: "template", name: "After demo", subject: "Next", body: "Hi {first_name}", isCompany: true, mine: false, updatedAt: "x" }];
+    const posts = serve([item({})]);
+    render(<RemoteEngage />);
+    fireEvent.change(await screen.findByLabelText("Use a template"), { target: { value: "t1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Mark sent" }));
+    await waitFor(() => expect(posts).toContainEqual({ action: "step", enrolmentId: "e1", kind: "complete_step", templateId: "t1" }));
+    cleanup();
+    const posts2 = serve([item({})]);
+    render(<RemoteEngage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark sent" }));
+    await waitFor(() => expect(posts2).toContainEqual({ action: "step", enrolmentId: "e1", kind: "complete_step" }));
+    serveTemplates = [];
+  });
 });
 
 describe("Engage → Today · call brief beside the draft (C-ENG-17)", () => {

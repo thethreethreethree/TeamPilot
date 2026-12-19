@@ -297,3 +297,36 @@ export function stepStats(steps: Step[], acts: Array<{ enrolmentId: string; step
   }
   return rows.map((r, i) => ({ ...r, connectRate: connectRate(outcomes[i]!) }));
 }
+
+/**
+ * 0553 (C-ENG-05): per-template results. THE RULES, stated so they can be checked:
+ *   · Sent: a done email step that carries the template (one per activity).
+ *   · People: the enrolments it was sent to, each once.
+ *   · Replied: an enrolment whose reply came after an email from this template, with no other email step done in
+ *     between — the reply is credited to the last email sent, and an email written without a template credits none.
+ *     Each enrolment counts once per template; a reply with no earlier email in the window is credited to nothing.
+ * Pure: acts may come in any order; they are read in id order.
+ */
+export type TemplateStat = { templateId: string; sent: number; people: number; replied: number };
+export function templateStats(acts: Array<{ id: number; enrolmentId: string; action: EnrolAction; emailStep: boolean; templateId: string | null }>): TemplateStat[] {
+  const last = new Map<string, string | null>();
+  const sent = new Map<string, number>();
+  const people = new Map<string, Set<string>>();
+  const replied = new Map<string, Set<string>>();
+  const setOf = (m: Map<string, Set<string>>, k: string) => m.get(k) ?? m.set(k, new Set()).get(k)!;
+  for (const a of [...acts].sort((x, y) => x.id - y.id)) {
+    if (a.action === "complete_step" && a.emailStep) {
+      last.set(a.enrolmentId, a.templateId);
+      if (a.templateId) {
+        sent.set(a.templateId, (sent.get(a.templateId) ?? 0) + 1);
+        setOf(people, a.templateId).add(a.enrolmentId);
+      }
+    } else if (a.action === "replied") {
+      const t = last.get(a.enrolmentId);
+      if (t) setOf(replied, t).add(a.enrolmentId);
+    }
+  }
+  return [...sent.keys()]
+    .map((t) => ({ templateId: t, sent: sent.get(t)!, people: people.get(t)!.size, replied: replied.get(t)?.size ?? 0 }))
+    .sort((a, b) => b.sent - a.sent || a.templateId.localeCompare(b.templateId));
+}

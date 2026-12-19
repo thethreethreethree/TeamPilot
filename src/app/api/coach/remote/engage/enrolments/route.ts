@@ -13,6 +13,7 @@ import { managerEmails } from "@/lib/coach/remote/engage/managerEmail";
 import { EngageReadError, listEngage } from "@/lib/coach/remote/engage/today";
 import { optedOutContacts } from "@/lib/coach/remote/engage/optOut";
 import { isOnDeal } from "@/lib/coach/remote/engage/onDeal";
+import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
 
 /**
  * /api/coach/remote/engage/enrolments — people in flows and their steps (plan E1, 0377; Gong F26.3 to-dos, F25.7–F25.9).
@@ -26,6 +27,8 @@ import { isOnDeal } from "@/lib/coach/remote/engage/onDeal";
  *        meeting booked / opted out. A call step needs an outcome (F25.9); "Meeting booked" and "Asked not to be
  *        contacted" carry their effect on the enrolment (outcomeAction). The replay decides whether it applies.
  *        kind "snooze" + days (1|3|7) puts the current step off until then (0425, F26.3).
+ *        templateId (0553, C-ENG-05): on a done email step, the template the email was written from — one the caller
+ *        can see — kept for the per-template stats. Refused on anything else.
  * Everything goes through the CALLER's client (0377's policies follow the deal's).
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,7 +37,8 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("enrol"), flowId: z.string().regex(UUID), prospectId: z.string().regex(UUID), contactId: z.string().regex(UUID) }),
   z.object({ action: z.literal("step"), enrolmentId: z.string().regex(UUID), kind: z.enum(Kinds), outcome: z.string().regex(/^[a-z_]{1,40}$/).optional(), note: z.string().trim().max(1000).optional(),
     // 0425 (F26.3): a snooze names how long — 1, 3 or 7 days from now — and nothing else carries a length.
-    days: z.union([z.literal(1), z.literal(3), z.literal(7)]).optional() })
+    days: z.union([z.literal(1), z.literal(3), z.literal(7)]).optional(),
+    templateId: z.string().regex(UUID).optional() })
     .refine((b) => (b.kind === "snooze") === (b.days !== undefined), { message: "A snooze needs a length (1, 3 or 7 days), and only a snooze has one." }),
 ]);
 
@@ -122,6 +126,15 @@ export async function POST(req: NextRequest) {
     callOutcome = body.outcome;
     kind = outcomeAction(body.outcome); // a booked meeting finishes the enrolment; an opt-out removes it
   }
+  // 0553: a template is kept only with a done email step, and only one the caller can see (0466's policies).
+  let templateId: string | null = null;
+  if (body.templateId) {
+    if (body.kind !== "complete_step" || step?.kind !== "email") return NextResponse.json({ error: "A template goes only with a done email step." }, { status: 400 });
+    const { data: tpl, error: tErr } = await db.from("email_templates").select("template_id, kind").eq("template_id", body.templateId).order("id", { ascending: false }).limit(1).maybeSingle();
+    if (tErr) return NextResponse.json({ error: "Couldn't check that template." }, { status: 500 });
+    if (!tpl || tpl.kind !== "template") return NextResponse.json({ error: "That template isn't one you can use." }, { status: 400 });
+    templateId = body.templateId;
+  }
   try {
     applyAction(now.state, now.stepIndex, steps.length, kind);
   } catch (e) {
@@ -130,13 +143,16 @@ export async function POST(req: NextRequest) {
     }
     throw e;
   }
-  const { data: saved, error } = await db.from("engage_activities").insert({
+  const row: Record<string, unknown> = {
     company_id: en.company_id, enrolment_id: en.id, step_index: now.stepIndex, action: kind,
     // An outcome is kept only for a call step logged as done (review 2026-12-14): any other step or action carrying one
     // counted toward the connect rate.
     outcome: callOutcome, note: body.note || null, actor_id: ctx.userId,
     ...(kind === "snooze" ? { snooze_until: new Date(Date.now() + body.days! * 86_400_000).toISOString() } : {}),
-  }).select("id").single();
+  };
+  let { data: saved, error } = await db.from("engage_activities").insert(templateId ? { ...row, template_id: templateId } : row).select("id").single();
+  // Before 0553 is applied the column is missing: the step is still saved, without the template (never lost).
+  if (error && templateId && isMissingColumnError(error, "template_id")) ({ data: saved, error } = await db.from("engage_activities").insert(row).select("id").single());
   if (error || !saved) {
     console.error(`[engage] step failed enrolment=${en.id}: ${error?.message ?? "no row"}`);
     return NextResponse.json({ error: "Couldn't save that." }, { status: 500 });

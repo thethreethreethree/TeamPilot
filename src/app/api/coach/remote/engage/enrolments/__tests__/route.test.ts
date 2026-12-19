@@ -14,6 +14,9 @@ const st = vi.hoisted(() => ({
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
   link: { role: "champion" } as unknown,
   linkErr: false,
+  template: { template_id: "t", kind: "template" } as unknown,
+  tplErr: false,
+  insertErrs: [] as unknown[],
 }));
 vi.mock("server-only", () => ({}));
 // 0472: the call-outcome agents run after the answer — collected here, and the runner is a spy.
@@ -27,11 +30,12 @@ vi.mock("@/lib/coach/remote/engage/today", () => ({ listEngage: vi.fn(async () =
 const q = (table: string) => {
   const b: Record<string, unknown> = {};
   for (const m of ["select", "eq", "in", "order", "limit", "range"]) b[m] = () => b;
-  b.maybeSingle = async () => table === "deal_contacts_current" ? (st.linkErr ? { data: null, error: { message: "x" } } : { data: st.link, error: null }) : ({ data: table === "remote_prospects_current" ? st.deal : table === "engage_enrolments" ? st.enrolment : table === "engage_flows" ? { steps: st.steps } : null, error: null });
+  b.maybeSingle = async () => table === "email_templates" ? (st.tplErr ? { data: null, error: { message: "x" } } : { data: st.template, error: null }) : table === "deal_contacts_current" ? (st.linkErr ? { data: null, error: { message: "x" } } : { data: st.link, error: null }) : ({ data: table === "remote_prospects_current" ? st.deal : table === "engage_enrolments" ? st.enrolment : table === "engage_flows" ? { steps: st.steps } : null, error: null });
   b.then = (r: (v: unknown) => unknown) => r(table === "engage_enrolments" ? { data: st.theirEnrolments, error: null } : table === "engage_activities" ? { data: st.acts, error: null, count: st.optOuts } : { data: [], error: null });
   b.insert = (row: Record<string, unknown>) => {
     st.inserts.push({ table, row });
-    const res = { data: { id: "new" }, error: null };
+    const err = st.insertErrs.shift() ?? null;
+    const res = err ? { data: null, error: err } : { data: { id: "new" }, error: null };
     return Object.assign(Promise.resolve({ error: null }), { select: () => ({ single: async () => res }) });
   };
   return b;
@@ -50,6 +54,9 @@ beforeEach(() => {
   st.inserts = [];
   st.link = { role: "champion" };
   st.linkErr = false;
+  st.template = { template_id: "t", kind: "template" };
+  st.tplErr = false;
+  st.insertErrs = [];
   hooks.afters = [];
   hooks.run.mockClear();
 });
@@ -71,6 +78,37 @@ describe("engage enrolments", () => {
     st.steps = [{ kind: "email", delay: { amount: 0, unit: "business_days" }, title: "Mail" }];
     expect((await post({ action: "step", enrolmentId: U, kind: "complete_step", outcome: "follow_up" })).status).toBe(200);
     expect(st.inserts.at(-1)?.row.outcome).toBeNull();
+    st.steps = [{ kind: "call", delay: { amount: 0, unit: "business_days" }, title: "Call" }, { kind: "email", delay: { amount: 1, unit: "business_days" }, title: "Mail" }];
+  });
+  it("0553: a done email step keeps the template it was written from", async () => {
+    st.steps = [{ kind: "email", delay: { amount: 0, unit: "business_days" }, title: "Mail" }];
+    expect((await post({ action: "step", enrolmentId: U, kind: "complete_step", templateId: U })).status).toBe(200);
+    expect(st.inserts.at(-1)?.row).toMatchObject({ action: "complete_step", template_id: U });
+    st.steps = [{ kind: "call", delay: { amount: 0, unit: "business_days" }, title: "Call" }, { kind: "email", delay: { amount: 1, unit: "business_days" }, title: "Mail" }];
+  });
+  it("0553: a template is refused on a call step, a skip, a snippet or one the caller can't see; a failed check is a 500", async () => {
+    expect((await post({ action: "step", enrolmentId: U, kind: "complete_step", outcome: "follow_up", templateId: U })).status).toBe(400);
+    st.steps = [{ kind: "email", delay: { amount: 0, unit: "business_days" }, title: "Mail" }];
+    expect((await post({ action: "step", enrolmentId: U, kind: "skip_step", templateId: U })).status).toBe(400);
+    st.template = { template_id: "t", kind: "snippet" };
+    expect((await post({ action: "step", enrolmentId: U, kind: "complete_step", templateId: U })).status).toBe(400);
+    st.template = null;
+    expect((await post({ action: "step", enrolmentId: U, kind: "complete_step", templateId: U })).status).toBe(400);
+    st.tplErr = true;
+    expect((await post({ action: "step", enrolmentId: U, kind: "complete_step", templateId: U })).status).toBe(500);
+    expect(st.inserts).toEqual([]);
+    st.steps = [{ kind: "call", delay: { amount: 0, unit: "business_days" }, title: "Call" }, { kind: "email", delay: { amount: 1, unit: "business_days" }, title: "Mail" }];
+  });
+  it("0553: before the column exists the step is still saved, without the template; another insert error is a 500", async () => {
+    st.steps = [{ kind: "email", delay: { amount: 0, unit: "business_days" }, title: "Mail" }];
+    st.insertErrs = [{ code: "42703", message: 'column "template_id" of relation "engage_activities" does not exist' }];
+    expect((await post({ action: "step", enrolmentId: U, kind: "complete_step", templateId: U })).status).toBe(200);
+    expect(st.inserts.length).toBe(2);
+    expect(st.inserts[1]?.row.template_id).toBeUndefined();
+    st.inserts = [];
+    st.insertErrs = [{ code: "23514", message: "check" }];
+    expect((await post({ action: "step", enrolmentId: U, kind: "complete_step", templateId: U })).status).toBe(500);
+    expect(st.inserts.length).toBe(1);
     st.steps = [{ kind: "call", delay: { amount: 0, unit: "business_days" }, title: "Call" }, { kind: "email", delay: { amount: 1, unit: "business_days" }, title: "Mail" }];
   });
   it("enrols the deal's contact with the deal's rep", async () => {

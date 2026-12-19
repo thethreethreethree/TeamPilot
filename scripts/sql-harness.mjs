@@ -2890,6 +2890,35 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a done email step keeps its template; nothing else may carry one (0553) ───────────────────────────────
+  results.push(
+    await claim(c, "0553: engage_activities.template_id is kept on a done step and refused on any other action", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000553${n}`;
+      const [C, U, P, EN, CT, FL, T] = ["c1", "a1", "b1", "d1", "e1", "f1", "aa"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0553 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      await c.query(`insert into engage_enrolments (id, company_id, flow_id, prospect_id, contact_id, rep_id, created_by) values ('${EN}','${C}','${FL}','${P}','${CT}','${U}','${U}')`);
+      await c.query(`insert into engage_activities (company_id, enrolment_id, step_index, action, actor_id, template_id) values ('${C}','${EN}',0,'complete_step','${U}','${T}')`);
+      await c.query(`insert into engage_activities (company_id, enrolment_id, step_index, action, actor_id) values ('${C}','${EN}',1,'replied','${U}')`);
+      await c.query(`set local session_replication_role = origin`);
+      const kept = (await c.query(`select template_id from engage_activities where enrolment_id = '${EN}' and action = 'complete_step'`)).rows[0];
+      must(kept && kept.template_id === T, `the template wasn't kept: ${JSON.stringify(kept)}`);
+      for (const action of ["replied", "skip_step", "meeting_booked"]) {
+        await c.query("savepoint s0553");
+        let refused = false;
+        try {
+          await c.query(`insert into engage_activities (company_id, enrolment_id, step_index, action, actor_id, template_id) values ('${C}','${EN}',2,'${action}','${U}','${T}')`);
+        } catch (e) {
+          refused = /engage_activities_template/.test(String(e.message));
+        }
+        await c.query("rollback to savepoint s0553");
+        must(refused, `a ${action} carrying a template was stored`);
+      }
+    })
+  );
+
   // ── CLAIM — agent conditions combine as all or any (0552) ──────────────────────────────────────────────────────
   results.push(
     await claim(c, "0552: an agent condition may say match all or any; match alone, or another value, is refused (false, never null)", async () => {

@@ -13,6 +13,7 @@ import { useIsSalesCoachManager } from "@/lib/hooks/useCurrentUserRole";
 import { fillTemplate, type Outcome, type Step } from "@/lib/coach/remote/engage/flows";
 import { scriptsForCall } from "@/lib/coach/remote/engage/scripts";
 import { EngageTemplates, useTemplates, type Template } from "./EngageTemplates";
+import { EngageTemplateResults } from "./EngageTemplateResults";
 import { EngageBriefAside } from "./EngageBriefAside";
 import { EngageDealAsk } from "./EngageDealAsk";
 import { AGENT_TEMPLATES, type AgentTemplate } from "@/lib/coach/remote/engage/agentTemplates";
@@ -230,6 +231,9 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
   const [showAsk, setShowAsk] = useState(false);
   // C-ENG-53 (0475): the call script open beside a call step, filled for this person. A read on screen only.
   const [scriptId, setScriptId] = useState<string | null>(null);
+  // 0553 (C-ENG-05): the template this email was written from, sent with "done" for the per-template results. An AI
+  // draft replaces the text, so it clears it; a snippet, a rephrase or the rep's own edits keep it.
+  const [templateUsed, setTemplateUsed] = useState<string | null>(null);
   const s = item.step;
   const writeDraft = async () => {
     setDrafting(true);
@@ -241,6 +245,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
       else if (j.suppressed || !j.draft) setDraftNote("Coaching answers are switched off for this account right now.");
       else {
         setDraft(j.draft);
+        setTemplateUsed(null);
         setCopied(false);
       }
     } catch {
@@ -273,7 +278,8 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
     try {
       // A snooze carries no note: the note box is for what happened on the step, and the step hasn't happened.
       const withNote = kind !== "snooze" && note.trim() ? { note: note.trim() } : {};
-      const r = await fetch("/api/coach/remote/engage/enrolments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "step", enrolmentId: item.enrolmentId, kind, ...withNote, ...extra }) });
+      const withTemplate = kind === "complete_step" && s?.kind === "email" && templateUsed ? { templateId: templateUsed } : {};
+      const r = await fetch("/api/coach/remote/engage/enrolments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "step", enrolmentId: item.enrolmentId, kind, ...withNote, ...withTemplate, ...extra }) });
       const j = (await r.json().catch(() => ({}))) as { error?: string };
       if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
       onDone();
@@ -292,6 +298,7 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
     if (!t) return;
     setSubject(fillTemplate(t.subject ?? "", vars));
     setDraft(fillTemplate(t.body, vars));
+    setTemplateUsed(t.id);
     setCopied(false);
   };
   const addSnippet = (id: string) => {
@@ -856,6 +863,8 @@ function Analytics() {
           <p className="text-[11px] text-muted">Steps, calls and outcomes in the last {days} days; people counts everyone ever enrolled. Connect rate counts calls with an outcome.</p>
           {/* C-ENG-21: when these calls connected, from the team's own outcomes. */}
           {data.bestTimes && <BestTimes data={data.bestTimes} days={days} />}
+          {/* 0553 (C-ENG-05): templates by result. */}
+          <EngageTemplateResults days={days} />
         </>
       )}
     </div>
