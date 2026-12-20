@@ -3,7 +3,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { STEP_MEASURES, stepStats, type EnrolAction, type Step } from "@/lib/coach/remote/engage/flows";
 
 /**
@@ -31,24 +31,23 @@ export async function GET(req: NextRequest) {
     const { data: flow, error: fErr } = await db.from("engage_flows").select("id, name, steps").eq("id", flowId).maybeSingle();
     if (fErr) throw new Error(fErr.message);
     if (!flow) return NextResponse.json({ error: "Flow not found." }, { status: 404 });
-    const enrolments = await fetchAllPaged<{ id: string; prospect_id: string; contact_id: string }>(
-      (from, to) => db.from("engage_enrolments").select("id, prospect_id, contact_id").eq("flow_id", flowId).order("id").range(from, to),
-      { label: "flow enrolments", maxRows: 50_000 },
+    // This flow's activity in the window, joined to its enrolment (review 2026-12-20): reading every enrolment the flow ever
+    // had first stopped the page with a 500 once one flow passed 50,000 people.
+    const rows = await fetchAllPaged<{ id: number; enrolment_id: string; step_index: number; action: EnrolAction; outcome: string | null }>(
+      (from, to) => db.from("engage_activities").select("id, enrolment_id, step_index, action, outcome, engage_enrolments!inner(flow_id)").eq("engage_enrolments.flow_id", flowId).gte("created_at", since).order("id").range(from, to),
+      { label: "flow activities", maxRows: 200_000 },
     );
-    const acts: Array<{ enrolmentId: string; stepIndex: number; action: EnrolAction; outcome: string | null }> = [];
-    const ids = enrolments.map((e) => e.id);
-    for (let i = 0; i < ids.length; i += 150) {
-      const rows = await fetchAllPaged<{ id: number; enrolment_id: string; step_index: number; action: EnrolAction; outcome: string | null }>(
-        (from, to) => db.from("engage_activities").select("id, enrolment_id, step_index, action, outcome").in("enrolment_id", ids.slice(i, i + 150)).gte("created_at", since).order("id").range(from, to),
-        { label: "flow activities", maxRows: 200_000 },
-      );
-      for (const a of rows) acts.push({ enrolmentId: a.enrolment_id, stepIndex: a.step_index, action: a.action, outcome: a.outcome });
-    }
+    const acts = rows.map((a) => ({ enrolmentId: a.enrolment_id, stepIndex: a.step_index, action: a.action, outcome: a.outcome }));
     const stats = stepStats((flow.steps ?? []) as Step[], acts);
 
     // Names for the people listed (only those): the contact and the deal, through the caller's own access.
-    const listed = new Set(stats.flatMap((s) => STEP_MEASURES.flatMap((m) => s.people[m].ids)));
-    const en = new Map(enrolments.filter((e) => listed.has(e.id)).map((e) => [e.id, e]));
+    const listed = [...new Set(stats.flatMap((s) => STEP_MEASURES.flatMap((m) => s.people[m].ids)))];
+    const enrolments = await fetchAllPagedIn<{ id: string; prospect_id: string; contact_id: string }>(
+      listed,
+      (chunk, from, to) => db.from("engage_enrolments").select("id, prospect_id, contact_id").in("id", chunk).order("id").range(from, to),
+      { label: "flow enrolments", chunkSize: 150 },
+    );
+    const en = new Map(enrolments.map((e) => [e.id, e]));
     const contactIds = [...new Set([...en.values()].map((e) => e.contact_id))];
     const dealIds = [...new Set([...en.values()].map((e) => e.prospect_id))];
     const contacts = new Map<string, string | null>();
@@ -64,7 +63,9 @@ export async function GET(req: NextRequest) {
       for (const d of (data ?? []) as Array<{ id: string; name: string | null }>) deals.set(d.id, d.name);
     }
     const person = (id: string) => {
-      const e = en.get(id)!;
+      const e = en.get(id);
+      // An activity the caller can read always has a readable enrolment (0377's policy); a gap is a failed read, a 500.
+      if (!e) throw new Error(`enrolment ${id} not returned`);
       return { enrolmentId: id, contactName: contacts.get(e.contact_id) ?? null, prospectId: e.prospect_id, dealName: deals.get(e.prospect_id) ?? null };
     };
     return NextResponse.json({

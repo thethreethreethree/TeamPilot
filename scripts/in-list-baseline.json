@@ -32,7 +32,7 @@
   "src/app/api/coach/remote/deal-odds/route.ts": 1,
   "src/app/api/coach/remote/engage/draft/route.ts": 1,
   "src/app/api/coach/remote/engage/stats/route.ts": 1,
-  "src/app/api/coach/remote/engage/stats/steps/route.ts": 3,
+  "src/app/api/coach/remote/engage/stats/steps/route.ts": 2,
   "src/app/api/coach/remote/engage/winning-emails/route.ts": 2,
   "src/app/api/coach/remote/erasure/export/route.ts": 13,
   "src/app/api/coach/remote/erasure/route.ts": 4,

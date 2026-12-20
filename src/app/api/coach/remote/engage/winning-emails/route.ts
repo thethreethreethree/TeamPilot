@@ -3,7 +3,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { fetchAllPaged } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import type { EnrolAction, Step } from "@/lib/coach/remote/engage/flows";
 import { MIN_SENT, winningEmails } from "@/lib/coach/remote/engage/winningEmails";
 
@@ -23,10 +23,16 @@ export async function GET(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
   const since = new Date(Date.now() - DAYS * 86_400_000).toISOString();
   try {
-    const enrolments = await fetchAllPaged<{ id: string; flow_id: string; prospect_id: string }>((from, to) => db.from("engage_enrolments").select("id, flow_id, prospect_id").order("id").range(from, to), { label: "enrolments", maxRows: 50_000 });
     const acts = await fetchAllPaged<{ id: number; enrolment_id: string; step_index: number; action: EnrolAction; created_at: string }>(
       (from, to) => db.from("engage_activities").select("id, enrolment_id, step_index, action, created_at").in("action", ["complete_step", "replied"]).gte("created_at", since).order("id").range(from, to),
       { label: "activities", maxRows: 200_000 },
+    );
+    // Only the enrolments those sends and replies belong to (review 2026-12-20): reading every enrolment ever made stopped
+    // the page with a 500 once a company passed 50,000.
+    const enrolments = await fetchAllPagedIn<{ id: string; flow_id: string; prospect_id: string }>(
+      [...new Set(acts.map((a) => a.enrolment_id))],
+      (chunk, from, to) => db.from("engage_enrolments").select("id, flow_id, prospect_id").in("id", chunk).order("id").range(from, to),
+      { label: "enrolments", chunkSize: CHUNK },
     );
     const flowIds = [...new Set(enrolments.map((e) => e.flow_id))];
     const flows: Array<{ id: string; name: string; steps: Step[] }> = [];

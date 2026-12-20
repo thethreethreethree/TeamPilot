@@ -56,7 +56,9 @@ describe("engage step stats", () => {
     expect(j.steps[0].people.skipped).toEqual({ people: [{ enrolmentId: "e2", contactName: "Ravi Patel", prospectId: "d2", dealName: "Beta" }], more: false });
     expect(j.steps[1]).toMatchObject({ calls: 1, connectRate: 1 });
     expect(j.steps[1].people.connected.people.map((p: { contactName: string }) => p.contactName)).toEqual(["Dana Smith"]);
-    expect(st.eqs).toContainEqual(["engage_enrolments", "flow_id", F]);
+    // The flow's activity is read joined to its enrolment; the flow's enrolments are never all read (review 2026-12-20).
+    expect(st.eqs).toContainEqual(["engage_activities", "engage_enrolments.flow_id", F]);
+    expect(st.eqs.some(([t]) => t === "engage_enrolments")).toBe(false);
   });
   it("needs a flow id; a flow the caller can't see is 404", async () => {
     expect((await get("flowId=nope")).status).toBe(400);

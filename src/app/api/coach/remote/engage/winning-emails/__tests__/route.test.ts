@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /** /engage/winning-emails (C-ENG-48): read as the caller; won deals asked by status; a failed read is a 500; signed out 401. */
-const st = vi.hoisted(() => ({ fail: null as string | null, auth: { userId: "a", companyId: "co1" } as unknown, eqs: [] as Array<[string, string, unknown]> }));
+const st = vi.hoisted(() => ({ fail: null as string | null, auth: { userId: "a", companyId: "co1" } as unknown, eqs: [] as Array<[string, string, unknown]>, ins: [] as Array<[string, string, number]> }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => st.auth) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -17,7 +17,8 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({
     from: (t: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "order", "gte", "in"]) q[m] = () => q;
+      for (const m of ["select", "order", "gte"]) q[m] = () => q;
+      q.in = (c: string, v: unknown[]) => (st.ins.push([t, c, v.length]), q);
       q.eq = (c: string, v: unknown) => (st.eqs.push([t, c, v]), q);
       q.range = async (from: number) => (st.fail === t ? { data: null, error: { message: "boom" } } : { data: from > 0 ? [] : data[t], error: null });
       q.then = (r: (v: unknown) => unknown) => r(st.fail === t ? { data: null, error: { message: "boom" } } : { data: data[t], error: null });
@@ -32,9 +33,14 @@ beforeEach(() => {
   st.fail = null;
   st.auth = { userId: "a", companyId: "co1" };
   st.eqs = [];
+  st.ins = [];
 });
 
 describe("winning emails route", () => {
+  it("reads only the enrolments the sends belong to, by id, never every one ever made (review 2026-12-20)", async () => {
+    await get();
+    expect(st.ins).toContainEqual(["engage_enrolments", "id", 10]);
+  });
   it("ranks the caller's flow emails by the deals won after them", async () => {
     const j = await (await get()).json();
     expect(j.emails).toEqual([{ flowId: "f1", flowName: "After the call", stepIndex: 0, title: "Recap", body: "Thanks", sent: 10, replied: 0, won: 2 }]);
