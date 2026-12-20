@@ -23,8 +23,8 @@ import { oversizeMessage } from "@/lib/schedule/uploadLimits";
 type ShiftTimes = { start: string; end: string };
 type CodeVal = ShiftTimes | "off";
 type Proposal = { headerCells: string[]; codes: string[]; headerDates: string[]; codeMap: Record<string, CodeVal>; notes: string };
-type Preview = { staff: string[]; shifts: number; off: number; unknownCodes: string[]; willReplace?: number; replaceFrom?: string | null; replaceTo?: string | null; readyToCommit: boolean };
-type VaPreview = { staff: string[]; entryCount: number; unparsedBlocks: string[]; willReplace?: number; replaceFrom?: string | null; replaceTo?: string | null; readyToCommit: boolean };
+type Preview = { staff: string[]; shifts: number; off: number; unknownCodes: string[]; willReplace?: number | null; replaceFrom?: string | null; replaceTo?: string | null; readyToCommit: boolean };
+type VaPreview = { staff: string[]; entryCount: number; unparsedBlocks: string[]; willReplace?: number | null; replaceFrom?: string | null; replaceTo?: string | null; readyToCommit: boolean };
 type Done = { staffCreated: number; shiftsCreated: number; assignmentsCreated: number; shiftsSuperseded?: number };
 
 /** Read a File → base64 (no data: prefix). FileReader avoids the stack overflow of String.fromCharCode(...big). */
@@ -425,6 +425,13 @@ export default function ScheduleImportPage() {
                   Map these codes before importing: {preview.unknownCodes.join(", ")}
                 </p>
               )}
+              {preview.willReplace === null && (
+                <p role="status" className="flex items-center gap-2 text-xs text-amber-300">
+                  <AlertTriangle className="w-3.5 h-3.5" aria-hidden />
+                  Couldn&apos;t check which existing shifts this replaces. Importing still replaces every shift
+                  {preview.replaceFrom && preview.replaceTo ? ` from ${preview.replaceFrom} to ${preview.replaceTo}` : " in these dates"}.
+                </p>
+              )}
               {!!preview.willReplace && preview.willReplace > 0 && (
                 <p className="flex items-center gap-2 text-xs text-amber-300">
                   <AlertTriangle className="w-3.5 h-3.5" aria-hidden />
@@ -474,6 +481,13 @@ export default function ScheduleImportPage() {
                 <p className="flex items-center gap-2 text-xs text-brand">
                   <AlertTriangle className="w-3.5 h-3.5" aria-hidden />
                   These time blocks couldn’t be read — fix the file before importing: {vaPreview.unparsedBlocks.join(", ")}
+                </p>
+              )}
+              {vaPreview.willReplace === null && (
+                <p role="status" className="flex items-center gap-2 text-xs text-amber-300">
+                  <AlertTriangle className="w-3.5 h-3.5" aria-hidden />
+                  Couldn&apos;t check which existing shifts this replaces. Importing still replaces every shift
+                  {vaPreview.replaceFrom && vaPreview.replaceTo ? ` from ${vaPreview.replaceFrom} to ${vaPreview.replaceTo}` : " in these dates"}.
                 </p>
               )}
               {!!vaPreview.willReplace && vaPreview.willReplace > 0 && (

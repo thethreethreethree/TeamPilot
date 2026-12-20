@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 vi.mock("@/lib/supabase/auth-helpers", () => ({ getCurrentAuthContext: vi.fn() }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => { throw new Error("db down"); }) }));
 
 import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { POST } from "../route";
@@ -49,6 +50,14 @@ describe("POST /api/schedule/upload/preview", () => {
     const huge = ["NAME,d1", ...Array.from({ length: 1001 }, (_, i) => `P${i},6-3`)].join("\n");
     const res = await POST(req({ csv: huge, headerDates: ["2026-08-16"], codeMap: MAP }));
     expect(res.status).toBe(413);
+  });
+
+  it("a failed read of the existing shifts says it couldn't check, never that nothing is replaced", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const j = await (await POST(req({ csv: CSV, headerDates: DATES, codeMap: MAP }))).json();
+    expect(j.willReplace).toBeNull();
+    expect(j.replaceFrom).toBe("2026-08-16");
   });
 
   it("a non-manager is blocked (403)", async () => {

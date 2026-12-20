@@ -40,7 +40,8 @@ export async function POST(req: NextRequest) {
   // same supersededShiftIds the commit uses. Non-blocking (a read failure must not break the preview).
   const shiftEntries = preview.entries.filter((e) => e.kind === "shift");
   const span = dateSpan(shiftEntries); // the date range a re-import would replace (shown in the preview warning)
-  let willReplace = 0;
+  // null = the count could not be read: the page says so instead of implying nothing is replaced.
+  let willReplace: number | null = null;
   try {
     const sb = await createClient();
     willReplace = supersededShiftIds(await readExistingShifts(sb, ctx.companyId), shiftEntries).length;

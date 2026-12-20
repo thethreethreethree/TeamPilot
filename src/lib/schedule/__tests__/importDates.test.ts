@@ -39,3 +39,21 @@ describe("resolveGridDates (whole grid, month found in the header row)", () => {
     expect(resolveGridDates(["Shift", "Role"], "Shift,Role", "2026-08-21").anyResolved).toBe(false);
   });
 });
+
+describe("a header that crosses a month end", () => {
+  it("bare days that drop back down move to the next month", () => {
+    expect(resolveHeaderDates(["30", "31", "1", "2"], 8, "2026-08-21")).toEqual(["2026-08-30", "2026-08-31", "2026-09-01", "2026-09-02"]);
+  });
+  it("December rolls into January of the next year", () => {
+    expect(resolveHeaderDates(["30", "31", "1"], 12, "2026-12-20")).toEqual(["2026-12-30", "2026-12-31", "2027-01-01"]);
+  });
+  it("a day the month doesn't have is left blank, not invented", () => {
+    expect(resolveHeaderDates(["29", "30", "31"], 9, "2026-09-10")).toEqual(["2026-09-29", "2026-09-30", ""]);
+  });
+  it("a named month re-anchors the bare days after it", () => {
+    expect(resolveHeaderDates(["AUG 31", "SEP 1", "2"], null, "2026-08-21")).toEqual(["2026-08-31", "2026-09-01", "2026-09-02"]);
+  });
+  it("a TOTAL column between days doesn't break the sequence", () => {
+    expect(resolveGridDates(["31", "TOTAL", "1"], "AUGUST", "2026-08-21").dates).toEqual(["2026-08-31", "", "2026-09-01"]);
+  });
+});

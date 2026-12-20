@@ -66,3 +66,28 @@ describe("grid → parse → resolve → planImport (end-to-end convergence on t
     expect(plan.shifts.some((s) => s.date === "2026-08-17" && s.start === "10:00" && s.end === "13:00")).toBe(true);
   });
 });
+
+describe("a shift that starts after midnight in the grid's cycle", () => {
+  // A 5 AM-to-5 AM grid: the "12 AM - 2 AM" row on Monday's template is Tuesday 00:00-02:00.
+  const parse = parseVaGrid({
+    staff: ["Sam"],
+    rows: [
+      { block: "5 AM - 8 AM", onDuty: [] },
+      { block: "8 PM - 11 PM", onDuty: [] },
+      { block: "12 AM - 2 AM", onDuty: ["Sam"] },
+    ],
+  });
+  it("lands on the next calendar day, not the column's own day", () => {
+    const preview = resolveVaToPreview(parse, { weekStart: "2026-08-17", weekdayOffsets: [0] }); // Monday only
+    expect(preview.entries.map((e) => [e.date, e.times?.start, e.times?.end])).toEqual([["2026-08-18", "00:00", "02:00"]]);
+  });
+  it("Friday's after-midnight shift is on Saturday", () => {
+    const preview = resolveVaToPreview(parse, { weekStart: "2026-08-17", weekdayOffsets: [4] });
+    expect(preview.entries[0]?.date).toBe("2026-08-22");
+  });
+  it("a shift starting before midnight keeps its own day", () => {
+    const p2 = parseVaGrid({ staff: ["Ana"], rows: [{ block: "5 AM - 8 AM", onDuty: [] }, { block: "11 PM - 12 AM", onDuty: ["Ana"] }, { block: "12 AM - 2 AM", onDuty: ["Ana"] }] });
+    const preview = resolveVaToPreview(p2, { weekStart: "2026-08-17", weekdayOffsets: [0] });
+    expect(preview.entries.map((e) => [e.date, e.times?.start, e.times?.end])).toEqual([["2026-08-17", "23:00", "02:00"]]);
+  });
+});

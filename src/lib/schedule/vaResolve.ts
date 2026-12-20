@@ -7,7 +7,8 @@
  * import produces. So the VA path converges on the existing `planImport → apply_schedule_import` commit
  * path (composition, not a second writer), rather than a parallel pipeline.
  *
- * An overnight shift (e.g. 23:00–03:00) is attributed to its START date, consistent with how the projector
+ * An overnight shift (e.g. 23:00–03:00) is attributed to its START date, and a shift that starts after midnight
+ * in the grid's cycle (a 5 AM-to-5 AM grid's "12-2 AM" row) starts on the next date. Consistent with how the projector
  * + `shiftDurationHours` treat `shift.date` (the start day). Pure + UTC-deterministic (no local-tz parsing).
  */
 import { weekStartOf, addDaysIso } from "./constraints";
@@ -42,9 +43,12 @@ export function resolveVaToPreview(parse: VaParseResult, opts: ResolveOptions): 
       const shifts = parse.shiftsByStaff[name] ?? [];
       if (shifts.length === 0) continue;
       for (const offset of offsets) {
-        const date = addDaysIso(monday, offset);
-        if (!date) continue;
+        const day = addDaysIso(monday, offset);
+        if (!day) continue;
         for (const s of shifts) {
+          // A block after midnight in the grid's cycle starts on the next calendar day (vaGrid dayOffset).
+          const date = s.dayOffset ? addDaysIso(day, s.dayOffset) : day;
+          if (!date) continue;
           entries.push({
             employeeName: name,
             date,

@@ -57,7 +57,8 @@ export async function POST(req: NextRequest) {
   // uses → the warned count matches what actually happens. A read failure here must not block the preview.
   const shiftEntries = parsed.entries.filter((e) => e.kind === "shift");
   const span = dateSpan(shiftEntries); // the date range a re-import would replace — shown so a typo'd date is obvious
-  let willReplace = 0;
+  // null = the count could not be read: the page says so instead of implying nothing is replaced.
+  let willReplace: number | null = null;
   try {
     const sb = await createClient();
     willReplace = supersededShiftIds(await readExistingShifts(sb, ctx.companyId), shiftEntries).length;

@@ -20,6 +20,9 @@
 export interface TimeRange {
   start: string;
   end: string;
+  /** Set by coalesceRanges only when the shift STARTS on a later day of the grid's cycle than its first row:
+   *  a cycle running 5 AM to 5 AM puts a "12-2 AM" block on the next calendar day. Absent means day 0. */
+  dayOffset?: number;
 }
 
 const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
@@ -88,14 +91,17 @@ export function coalesceRanges(ranges: TimeRange[]): TimeRange[] {
   };
   const DAY = 24 * 60;
   const out: TimeRange[] = [];
-  let cur: { cs: number; ce: number; start: string; end: string } | null = null;
+  let cur: { cs: number; ce: number; start: string; end: string; day: number } | null = null;
+  const emit = (c: { start: string; end: string; day: number }): TimeRange =>
+    c.day > 0 ? { start: c.start, end: c.end, dayOffset: c.day } : { start: c.start, end: c.end };
   let dayOffset = 0;
   let prevStartClock = -1;
   for (const r of ranges) {
     const s = toMin(r.start);
     const e0 = toMin(r.end);
     if (s === null || e0 === null) continue;
-    if (prevStartClock >= 0 && s < prevStartClock) dayOffset += 1; // clock wrapped past midnight → next cycle-day
+    if (r.dayOffset !== undefined) dayOffset = r.dayOffset; // the grid already knows this row's cycle-day
+    else if (prevStartClock >= 0 && s < prevStartClock) dayOffset += 1; // clock wrapped past midnight → next cycle-day
     prevStartClock = s;
     const cs = s + dayOffset * DAY;
     let ce = e0 + dayOffset * DAY;
@@ -106,11 +112,11 @@ export function coalesceRanges(ranges: TimeRange[]): TimeRange[] {
         cur.end = r.end;
       }
     } else {
-      if (cur) out.push({ start: cur.start, end: cur.end });
-      cur = { cs, ce, start: r.start, end: r.end };
+      if (cur) out.push(emit(cur));
+      cur = { cs, ce, start: r.start, end: r.end, day: dayOffset };
     }
   }
-  if (cur) out.push({ start: cur.start, end: cur.end });
+  if (cur) out.push(emit(cur));
   return out;
 }
 
@@ -140,15 +146,23 @@ export function parseVaGrid(grid: VaGrid): VaParseResult {
   for (const s of staff) byStaff[s] = [];
   const unparsed: string[] = [];
 
+  // Each row's day within the cycle, counted over the WHOLE grid: a person on duty only in the "12 AM - 2 AM"
+  // row has no earlier block of their own to show the clock wrapped, but the grid's earlier rows do.
+  let cycleDay = 0;
+  let prevStart = -1;
   for (const row of grid.rows) {
     const range = parseTimeBlock(row.block);
     if (!range) {
       if (row.onDuty.some((n) => staff.includes(n.trim()))) unparsed.push(row.block);
       continue;
     }
+    const [hh, mm] = range.start.split(":").map(Number);
+    const startMin = (hh ?? 0) * 60 + (mm ?? 0);
+    if (prevStart >= 0 && startMin < prevStart) cycleDay += 1;
+    prevStart = startMin;
     for (const nameRaw of row.onDuty) {
       const name = nameRaw.trim();
-      if (byStaff[name]) byStaff[name].push(range);
+      if (byStaff[name]) byStaff[name].push({ ...range, dayOffset: cycleDay });
     }
   }
 

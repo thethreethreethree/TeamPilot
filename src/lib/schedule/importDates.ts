@@ -45,11 +45,19 @@ const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, "
 /**
  * Resolve each header label to an ISO date, or "" when it isn't a date column (e.g. "TOTAL"). Handles:
  *   - "AUG 16" / "AUGUST 16" / "AUG. 16"  → month from the label, year from today
- *   - bare "16"                            → month from `monthHint` (found elsewhere in the file), year from today
+ *   - bare "16"                            → month from `monthHint` (found elsewhere in the file), year from today;
+ *                                            a bare day lower than the one before it moves to the next month
  * Returns [] mapped to "" where unresolvable. `monthHint` is 1–12 or null; `todayIso` is YYYY-MM-DD.
  */
 export function resolveHeaderDates(headerCells: string[], monthHint: number | null, todayIso: string): string[] {
   const t = partsOf(todayIso);
+  // Bare day numbers run left to right; when one drops below the one before ("… 30 31 1 2 …") the header has
+  // crossed into the next month (and past December, the next year). Without this, "31 1 2" under an AUGUST
+  // title came out Aug 31, Aug 1, Aug 2 — September's shifts filed a month early, and replace-the-week then
+  // cancelled the whole of August between them.
+  let month = monthHint;
+  let year = monthHint ? pickYear(monthHint, t) : t.year;
+  let prevDay = 0;
   return headerCells.map((h) => {
     const s = h.trim();
     // Month-name + day, e.g. "AUG 16", "AUGUST 16", "AUG. 16".
@@ -57,16 +65,30 @@ export function resolveHeaderDates(headerCells: string[], monthHint: number | nu
     if (md) {
       const mo = MONTHS[md[1]!.toLowerCase()] ?? MONTHS[md[1]!.slice(0, 3).toLowerCase()];
       const day = Number(md[2]);
-      if (mo && day >= 1 && day <= 31) return iso(pickYear(mo, t), mo, day);
+      if (mo && day >= 1 && day <= daysIn(pickYear(mo, t), mo)) {
+        // A named month also re-anchors any bare days that follow it.
+        month = mo;
+        year = pickYear(mo, t);
+        prevDay = day;
+        return iso(year, mo, day);
+      }
     }
     // Bare day number — needs a month from elsewhere in the file.
-    if (/^\d{1,2}$/.test(s) && monthHint) {
+    if (/^\d{1,2}$/.test(s) && month) {
       const day = Number(s);
-      if (day >= 1 && day <= 31) return iso(pickYear(monthHint, t), monthHint, day);
+      if (day < 1 || day > 31) return "";
+      if (prevDay && day < prevDay) {
+        if (month === 12) { month = 1; year += 1; } else month += 1;
+      }
+      prevDay = day;
+      // A day the month doesn't have ("Sep 31") is not a date column we can trust: leave it for the manager.
+      return day <= daysIn(year, month) ? iso(year, month, day) : "";
     }
     return "";
   });
 }
+
+const daysIn = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
 /**
  * Best-effort resolution for a whole extracted grid: find the month from the header row text (a title cell like
