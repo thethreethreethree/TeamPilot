@@ -6,6 +6,7 @@ import { PathToTarget } from "./PathToTarget";
 import { KeyDeals } from "./KeyDeals";
 import { forecastAlerts, type ForecastAlert } from "@/lib/coach/remote/revenue/forecastAlerts";
 import { RenewalForecastPanel } from "./RenewalForecastPanel";
+import { QuarterReview } from "./QuarterReview";
 import { commitPattern, patternWords, quarterCalls } from "@/lib/coach/remote/revenue/commitPattern";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -414,6 +415,24 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
         </button>
       </div>
       <Attainment rows={rows} deals={deals} targets={data.targets} period={period} who={(u) => (u === data.viewerId ? "You" : nameOf(u) ?? "A rep")} />
+      {/* C-DASH-06: this quarter against the last and the same quarter a year ago, printable for a leadership review. */}
+      {(() => {
+        const one = rows.length === 1 ? rows[0] : undefined;
+        return (
+          <QuarterReview
+            deals={deals}
+            period={period}
+            today={today}
+            repId={one}
+            scopeLabel={one ? (one === data.viewerId ? "You" : nameOf(one) ?? "A rep") : teamView ? "Team" : "Everyone shown"}
+            headline={{
+              target: one ? target(one) : teamCoverTarget,
+              commit: one ? latest(data.submissions, one, period, "commit")?.amount ?? null : commitTeam.submitted ? commitTeam.amount : null,
+              bestCase: one ? latest(data.submissions, one, period, "best_case")?.amount ?? null : bestTeam.submitted ? bestTeam.amount : null,
+            }}
+          />
+        );
+      })()}
       {editing && (
         <div className="space-y-1.5 rounded-lg border border-default p-2 text-xs">
           <p className="font-semibold text-primary">

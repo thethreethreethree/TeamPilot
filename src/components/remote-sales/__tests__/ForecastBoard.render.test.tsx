@@ -30,7 +30,9 @@ describe("ForecastBoard", () => {
     const cell = screen.getByText("50%").closest("td")!;
     expect(cell.getAttribute("data-heat")).toBe("1");
     expect(cell.getAttribute("title")).toContain("50–79%");
-    expect(screen.getByText(/so far\)/)).toBeTruthy();
+    expect(within(cell.closest("table")!).getByText(/so far\)/)).toBeTruthy();
+    // C-DASH-06: the quarter in review sits under the board, folded.
+    expect(screen.getByText("Quarter in review — for leadership").closest("details")?.open).toBe(false);
     expect(document.querySelectorAll('td[data-heat="0"],td[data-heat="2"],td[data-heat="3"]').length).toBe(0);
   });
   it("a reply in the wrong shape is a failed read, not an empty board", async () => {

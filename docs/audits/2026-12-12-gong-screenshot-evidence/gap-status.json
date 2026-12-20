@@ -5192,13 +5192,15 @@
  {
   "id": "C-DASH-06",
   "name": "Executive and board reporting",
-  "status": "PARTIAL",
+  "status": "BUILT",
   "importance": "MEDIUM",
   "evidence_code": [
    "src/components/remote-sales/ForecastBoard.tsx",
-   "src/lib/coach/remote/promptLibrary.ts"
+   "src/lib/coach/remote/promptLibrary.ts",
+   "src/components/remote-sales/QuarterReview.tsx",
+   "src/lib/coach/remote/revenue/quarterReview.ts"
   ],
-  "missing": "Forecast board + CSV and a leadership-summary prompt; no executive/board view",
+  "missing": "",
   "note": ""
  },
  {

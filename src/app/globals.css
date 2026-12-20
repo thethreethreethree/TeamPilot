@@ -543,3 +543,13 @@ html {
   .text-emerald-400    { color: #065f46 !important; }
   .text-red-400        { color: #991b1b !important; }
 }
+
+/* One section printed alone (C-DASH-06 "Print for leadership"): the button sets html[data-print-only] for the length of
+ * the print and marks its section with data-print-target; everything else on the page stays out of the printout. */
+@media print {
+  html[data-print-only] body * { visibility: hidden !important; }
+  html[data-print-only] [data-print-target],
+  html[data-print-only] [data-print-target] * { visibility: visible !important; }
+  html[data-print-only] [data-print-target] { position: absolute; left: 0; top: 0; width: 100%; }
+  html[data-print-only] [data-print-target] [data-print="hide"] { display: none !important; }
+}
