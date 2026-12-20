@@ -6,7 +6,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { NON_SALES_KINDS } from "@/lib/coach/v5/nonSalesSubjects";
 import { objectionSummary, type ObjectionRow, type ReadRow } from "@/lib/coach/remote/objections";
@@ -133,7 +133,13 @@ export async function GET(req: NextRequest) {
   let reps: Array<{ repId: string; name: string; raised: number; handled: number; rate: number | null; weakest: string | null }> | undefined;
   const repIds = [...new Set(list.map((c) => String(c.agent_id)))];
   if (!repParam && repIds.length > 1) {
-    const { data: people, error: pErr } = await db.from("profiles").select("id, full_name").in("id", repIds.slice(0, 500));
+    // Every rep's name, in chunks (review 2026-12-20): one .in() of up to 500 ids failed past ~390, so a large tree's
+    // whole tracker answered 500.
+    const { data: people, error: pErr } = await fetchAllPagedInResult<{ id: string; full_name: string | null }>(
+      repIds,
+      (chunk, f, t) => db.from("profiles").select("id, full_name").in("id", chunk).order("id").range(f, t),
+      { label: "objection rep names" },
+    );
     if (pErr) return fail("names", pErr.message);
     const nameOf = new Map(((people ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [String(p.id), p.full_name ?? "A teammate"]));
     const repOf = new Map(list.map((c) => [String(c.id), String(c.agent_id)]));
@@ -179,7 +185,19 @@ export async function POST(req: NextRequest) {
   // Newest first, not read yet, and not already being read by a run in this server (two clicks, two managers). Calls
   // with nothing to read yet (no transcript) cost nothing and are passed over, so the run walks on until READ_RECENT AI
   // reads have been made or the unread calls run out (review 2026-12-01: it used to stall on the same calls).
-  const unread = ids.filter((id) => !readSet.has(id) && !IN_FLIGHT.has(id));
+  // Only calls with a transcript can be read (review 2026-12-20): a call whose transcript never arrived wrote no read
+  // row, stayed "unread" for good, and every click said "Reading 3 recent calls now" while nothing was read.
+  const notRead = ids.filter((id) => !readSet.has(id));
+  const readable = new Set<string>();
+  for (let i = 0; i < notRead.length; i += CHUNK) {
+    const { data, error: tErr } = await db.rpc("rss_calls_with_transcript", { p_ids: notRead.slice(i, i + CHUNK) });
+    if (tErr) {
+      console.error(`[objections] transcript check failed company=${mgr.companyId}: ${tErr.message}`);
+      return NextResponse.json({ error: "Couldn't find recent calls." }, { status: 500 });
+    }
+    for (const x of (data ?? []) as Array<string | { rss_calls_with_transcript?: string }>) readable.add(typeof x === "string" ? x : String(x.rss_calls_with_transcript ?? ""));
+  }
+  const unread = notRead.filter((id) => readable.has(id) && !IN_FLIGHT.has(id));
   const candidates = unread.slice(0, READ_RECENT * 6);
   for (const id of candidates) IN_FLIGHT.add(id);
   after(async () => {
@@ -194,6 +212,6 @@ export async function POST(req: NextRequest) {
     }
   });
   // `reading`: calls a run in this server is still reading — so a second click says so, not "all read" (review 2026-12-01).
-  const reading = ids.filter((id) => !readSet.has(id) && IN_FLIGHT.has(id) && !candidates.includes(id)).length;
+  const reading = notRead.filter((id) => readable.has(id) && IN_FLIGHT.has(id) && !candidates.includes(id)).length;
   return NextResponse.json({ queued: Math.min(READ_RECENT, candidates.length), remaining: Math.max(0, unread.length - READ_RECENT), reading });
 }

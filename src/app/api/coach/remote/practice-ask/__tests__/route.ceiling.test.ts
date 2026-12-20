@@ -28,4 +28,10 @@ describe("practice-ask total prompt ceiling (2026-12-14)", () => {
     expect(res.status).toBe(200);
     expect(ask).toHaveBeenCalledTimes(1);
   });
+
+  it("a rep line as long as the role-play accepts (4000) is not refused (review 2026-12-20)", async () => {
+    ask.mockResolvedValue({ text: "Shorter turns help.", suppressed: false, provider: "p", model: "m" });
+    const res = await POST(req({ messages: [{ role: "rep", text: "y".repeat(3500) }, { role: "prospect", text: "Okay." }], question: "How did I do?" }));
+    expect(res.status).toBe(200);
+  });
 });

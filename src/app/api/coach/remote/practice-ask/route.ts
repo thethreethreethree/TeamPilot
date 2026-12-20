@@ -16,7 +16,9 @@ import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
 const Body = z.object({
   focus: z.string().trim().max(600).optional(),
   reviewSummary: z.string().trim().max(2000).optional(),
-  messages: z.array(z.object({ role: z.enum(["rep", "prospect"]), text: z.string().max(2000) })).min(1).max(80),
+  // 4000 a line, as the role-play route accepts (review 2026-12-20): a long rep turn finished the role-play, then every
+  // follow-up was refused. The 60k prompt ceiling still bounds the whole.
+  messages: z.array(z.object({ role: z.enum(["rep", "prospect"]), text: z.string().max(4000) })).min(1).max(80),
   history: z.array(z.object({ q: z.string().max(2000), a: z.string().max(4000) })).max(10).optional(),
   question: z.string().trim().min(3).max(2000),
 });

@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "m1", companyId: "co1" })) }));
-const st = vi.hoisted(() => ({ manager: true, failReads: false, queued: [] as string[] }));
+const st = vi.hoisted(() => ({ manager: true, failReads: false, queued: [] as string[], noTranscript: new Set<string>() }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (st.manager ? { userId: "m1", companyId: "co1" } : null)) }));
 vi.mock("@/lib/coach/remote/objectionRead", () => ({ readCallObjections: vi.fn(async (id: string) => (st.queued.push(id), 0)) }));
 vi.mock("next/server", async (orig) => ({ ...(await orig<typeof import("next/server")>()), after: (fn: () => unknown) => void fn() }));
@@ -28,6 +28,8 @@ const DATA: Record<string, unknown[]> = {
 };
 const segReads: Array<{ eq: Record<string, unknown>; in: Record<string, unknown[]> }> = [];
 const client = {
+  // rss_calls_with_transcript (0560): the asked ids that have a current transcript line.
+  rpc: async (_fn: string, a: { p_ids: string[] }) => ({ data: a.p_ids.filter((id) => !st.noTranscript.has(id)), error: null }),
   from: (t: string) => {
     const b: Record<string, unknown> = {};
     const eq: Record<string, unknown> = {};
@@ -58,6 +60,7 @@ beforeEach(() => {
   segReads.length = 0;
   st.manager = true;
   st.failReads = false;
+  st.noTranscript = new Set();
   st.queued = [];
 });
 
@@ -89,5 +92,12 @@ describe("objection tracker", () => {
     expect(st.queued).toEqual(["b"]);
     st.manager = false;
     expect((await post()).status).toBe(403);
+  });
+  it("a call with no transcript is not queued or counted, so the button stops announcing reads it can't do (review 2026-12-20)", async () => {
+    st.queued = [];
+    st.noTranscript = new Set(["b"]);
+    const post = () => POST(new NextRequest("http://x/api/coach/remote/objections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "read_recent" }) }));
+    expect(await (await post()).json()).toMatchObject({ queued: 0, remaining: 0, reading: 0 });
+    expect(st.queued).toEqual([]);
   });
 });

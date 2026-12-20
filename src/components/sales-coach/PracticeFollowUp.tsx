@@ -24,7 +24,8 @@ export function PracticeFollowUp({ messages, focus, reviewSummary }: { messages:
       const r = await fetch("/api/coach/remote/practice-ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages, focus: focus ?? undefined, reviewSummary: reviewSummary || undefined, history, question }),
+        // The last 10 turns (review 2026-12-20): the route takes at most 10, so the 12th question was always refused.
+        body: JSON.stringify({ messages, focus: focus ?? undefined, reviewSummary: reviewSummary || undefined, history: history.slice(-10), question }),
       });
       const j = (await r.json().catch(() => ({}))) as { answer?: string | null; error?: string };
       if (!r.ok) return setErr(j.error ?? "The coach couldn't answer.");
