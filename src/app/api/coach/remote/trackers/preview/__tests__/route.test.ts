@@ -106,10 +106,11 @@ describe("tracker preview — the dates are the company calendar days (audit 202
       for (const m of ["select", "eq", "in", "neq", "range", "order", "limit", "gte", "lt"]) q[m] = () => q;
       q.maybeSingle = async () => ({ data: { timezone: "Asia/Manila" }, error: null });
       (q as { then: unknown }).then = (res: (v: unknown) => unknown) =>
-        Promise.resolve(res(table === "coaching_sessions" ? { data: sessions, error: null } : { data: [], error: null }));
+        Promise.resolve(res(table === "coaching_sessions" ? { data: sessions, error: null } : table === "coaching_transcript_segments_current" ? { data: [{ session_id: "early", speaker: "customer", text: "hello", seq: 1, spoken_at: null }], error: null } : { data: [], error: null }));
       return q;
     };
     asMock(createClient).mockResolvedValue({ from });
+    // Only a call with a transcript counts as checked (review 2026-12-20), so the call inside the window has one.
     const res = await POST(req({ phrases: ["promo"], side: "any", startsOn: "2026-12-01", endsOn: "2026-12-31" }));
     expect(res.status).toBe(200);
     const { preview } = await res.json();

@@ -19,6 +19,17 @@ const CALLS = [
 ];
 
 describe("previewTracker", () => {
+  it("counts as checked only the calls it could read: at its stages and with a transcript (review 2026-12-20)", () => {
+    const staged = [
+      { ...call("s1", [["customer", "price again"]]), stageAtCall: "Demo" },
+      { ...call("s2", [["customer", "no match"]]), stageAtCall: "Demo" },
+      ...Array.from({ length: 8 }, (_, n) => ({ ...call(`o${n}`, [["customer", "price"]]), stageAtCall: "Proposal" })),
+      { ...call("blank", []), stageAtCall: "Demo" }, // no transcript yet
+    ];
+    const p = previewTracker({ name: "Price", phrases: ["price"], side: "any", stages: ["Demo"] }, staged);
+    expect(p.callsChecked).toBe(2);
+    expect(p.callsWithHits).toBe(1);
+  });
   it("counts mentions and calls with the real matcher — whole words, the chosen side only", () => {
     const p = previewTracker({ name: "Competitors", phrases: ["spectrum", "Xfinity"], side: "customer" }, CALLS);
     expect(p.callsChecked).toBe(3);

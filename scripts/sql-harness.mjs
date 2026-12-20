@@ -2890,6 +2890,26 @@ async function run() {
     })
   );
 
+  // ── CLAIM — which calls have a transcript (0560) ───────────────────────────────────────────────────────────────
+  results.push(
+    await claim(c, "0560: rss_calls_with_transcript returns the calls with a current line, leaves out calls with none, and answers nothing past 1000 ids", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000560${n}`;
+      const [C, U, S1, S2, S3] = ["c1", "a1", "d1", "d2", "d3"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0560 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      for (const s of [S1, S2, S3]) await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at) values ('${s}','${C}','${U}','phone','2026-12-01T10:00:00Z')`);
+      await c.query(`insert into coaching_transcript_segments (session_id, speaker, text, seq, version) values ('${S1}','customer','hello',1,1)`);
+      await c.query(`set local session_replication_role = origin`);
+      const got = (await c.query(`select array_agg(x order by x) v from public.rss_calls_with_transcript($1::uuid[]) x`, [[S1, S2, S3]])).rows[0].v ?? [];
+      must(JSON.stringify(got) === JSON.stringify([S1]), `calls with a transcript: ${JSON.stringify(got)}`);
+      const big = Array.from({ length: 1001 }, () => S1);
+      const none = (await c.query(`select count(*) n from public.rss_calls_with_transcript($1::uuid[])`, [big])).rows[0].n;
+      must(Number(none) === 0, `a list past 1000 ids returned ${none}`);
+    })
+  );
+
   // ── CLAIM — a forecast keeps the true count of deals behind it (0559) ──────────────────────────────────────────
   results.push(
     await claim(c, "0559: deals_total may exceed the 500 listed deals but never fall below the list or below zero; null is kept", async () => {

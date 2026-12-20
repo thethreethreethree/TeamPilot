@@ -120,9 +120,15 @@ export function previewTracker(tracker: Omit<KeywordTracker, 'id'>, calls: Previ
   const examples: TrackerPreview['examples'] = [];
   let callsWithHits = 0;
   let hitCount = 0;
+  // Only calls the tracker could read count as checked (review 2026-12-20): a call at another stage, or with no
+  // transcript, was counted, so "in 3 of your last 100 calls" understated a tracker limited to one stage, and the
+  // too-common warning (over 60% of calls) understated it the same way.
+  let callsChecked = 0;
   for (const c of calls) {
     // 0420: a staged tracker previews only on calls at its stages; windows measured with the call's length.
     if (!stageAllows(t, c.stageAtCall)) continue;
+    if (!c.segments.length) continue;
+    callsChecked += 1;
     const hits = matchTracker(t, c.segments, c.callMs);
     if (hits.length) callsWithHits += 1;
     hitCount += hits.length;
@@ -140,7 +146,7 @@ export function previewTracker(tracker: Omit<KeywordTracker, 'id'>, calls: Previ
     }
   }
   return {
-    callsChecked: calls.length,
+    callsChecked,
     callsWithHits,
     hitCount,
     perPhrase: [...perPhrase.entries()].map(([phrase, v]) => ({ phrase, hits: v.hits, calls: v.calls.size })).sort((a, b) => b.hits - a.hits),

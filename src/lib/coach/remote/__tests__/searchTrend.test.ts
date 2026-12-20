@@ -19,9 +19,11 @@ describe("bucketTrend (C-CI-90)", () => {
 });
 
 describe("searchTrend", () => {
-  function fakeDb(calls: Array<{ id: string; started_at: string }>, hits: Array<{ session_id: string }>) {
+  function fakeDb(calls: Array<{ id: string; started_at: string }>, hits: Array<{ session_id: string }>, untranscribed: string[] = [], rpcFails = false) {
     const seen: Array<{ table: string; op: string; args: unknown[] }> = [];
     const db = {
+      // 0560: which calls have a transcript, as the caller.
+      rpc: async (_fn: string, args: { p_ids: string[] }) => (rpcFails ? { data: null, error: { message: "boom" } } : { data: args.p_ids.filter((id) => !untranscribed.includes(id)), error: null }),
       from(table: string) {
         const q: Record<string, unknown> = {};
         for (const op of ["select", "in", "not", "gte", "order", "eq", "textSearch"]) q[op] = (...args: unknown[]) => (seen.push({ table, op, args }), q);
@@ -47,5 +49,12 @@ describe("searchTrend", () => {
     const w = await searchTrend(db as never, { q: "price", weeks: 4, today: "2026-12-13" });
     expect(w.every((x) => x.calls === 0 && x.share === null)).toBe(true);
     expect(seen.some((s) => s.table === "coaching_transcript_segments_current")).toBe(false);
+  });
+  it("divides by the calls with a transcript only; a failed check throws, never a guessed share (review 2026-12-20)", async () => {
+    const calls = [{ id: "s1", started_at: "2026-12-08T10:00:00Z" }, { id: "s2", started_at: "2026-12-09T10:00:00Z" }, { id: "silent", started_at: "2026-12-10T10:00:00Z" }, { id: "failed", started_at: "2026-12-11T10:00:00Z" }];
+    const { db } = fakeDb(calls, [{ session_id: "s1" }], ["silent", "failed"]);
+    const w = await searchTrend(db as never, { q: "price", weeks: 4, today: "2026-12-13" });
+    expect(w[3]).toEqual({ week: "2026-12-07", calls: 2, matched: 1, share: 0.5 }); // not 1 of 4
+    await expect(searchTrend(fakeDb(calls, [], [], true).db as never, { q: "price", weeks: 4, today: "2026-12-13" })).rejects.toThrow();
   });
 });

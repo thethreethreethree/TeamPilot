@@ -573,8 +573,8 @@ export function KeywordTrackers() {
                 <div className="rounded-lg border border-default bg-base/40 p-3 text-xs md:col-span-2" aria-label="Tracker preview">
                   <p className="text-primary">
                     {preview.callsChecked === 0
-                      ? "No finished phone or video calls to try it on yet."
-                      : `Would catch ${preview.hitCount} ${preview.hitCount === 1 ? "mention" : "mentions"} in ${preview.callsWithHits} of your last ${countOf(preview.callsChecked, "call")}.`}{" "}
+                      ? "No recent call to try it on yet: it needs a finished phone or video call with a transcript, at one of its stages if it has any."
+                      : `Would catch ${preview.hitCount} ${preview.hitCount === 1 ? "mention" : "mentions"} in ${preview.callsWithHits} of the ${countOf(preview.callsChecked, "recent call")} it could read.`}{" "}
                     <span className="text-muted">Nothing is saved until you add it.</span>
                   </p>
                   {preview.perPhrase.length > 1 && (
