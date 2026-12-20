@@ -69,10 +69,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     (from, to) =>
       db
         .from("session_interaction_stats")
-        .select("session_id, transcript_version, talk_ratio_time, longest_rep_monologue_ms, longest_customer_story_ms, interactivity, patience_ms, rep_questions_per_hour, rep_wpm")
+        // By when the call happened, as the team norms beside it are (review 2026-12-21): filtering on when the stats
+        // were computed let a months-old call back in for 30 days every time its transcript was fixed or trimmed.
+        .select("session_id, transcript_version, talk_ratio_time, longest_rep_monologue_ms, longest_customer_story_ms, interactivity, patience_ms, rep_questions_per_hour, rep_wpm, coaching_sessions!inner(started_at)")
         .eq("rep_id", timing.repId)
         .neq("session_id", id)
-        .gte("computed_at", since30)
+        .gte("coaching_sessions.started_at", since30)
         .order("session_id")
         .order("transcript_version", { ascending: false })
         .range(from, to),
@@ -107,6 +109,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   let audioUrl: string | null = null;
   let audioPreparing = false;
   let audioUnchecked = false;
+  let audioWithheld = false;
   if (path) {
     try {
       const active = (await activeTrimsBySession(createAdminClient(), session.companyId, [id])).get(id) ?? [];
@@ -118,8 +121,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       audioUnchecked = true;
     }
   } else if (session.audioAssetUrl?.startsWith("https://")) {
-    // An outside link (the session PATCH route's full URL) is not ours to copy; the player still skips its cuts.
-    audioUrl = session.audioAssetUrl;
+    // An outside link (the session PATCH route's full URL) is not ours to copy, so it can't be silenced. With cuts
+    // active it is not handed out at all, the download route's rule (review 2026-12-21): the player skipping the cuts
+    // was no promise, since anyone holding the link heard them. A failed trims read hands out nothing either.
+    try {
+      const active = (await activeTrimsBySession(createAdminClient(), session.companyId, [id])).get(id) ?? [];
+      if (active.length) audioWithheld = true;
+      else audioUrl = session.audioAssetUrl;
+    } catch (e) {
+      console.error(`[remote/stats] trims read failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
+      audioUnchecked = true;
+    }
   }
 
   return NextResponse.json({
@@ -130,9 +142,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     stats,
     lanes,
     averages,
+    // Whose averages these are: the call's rep. A manager reading a rep's call sees them labelled as the rep's.
+    ownCall: timing.repId === ctx.userId,
     audioUrl,
     audioPreparing,
     audioUnchecked,
+    audioWithheld,
     questions,
     customerQuestions,
     fillers,

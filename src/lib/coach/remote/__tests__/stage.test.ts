@@ -30,4 +30,11 @@ describe('remoteStage (RSS Phase 1, F6.6)', () => {
     expect(remoteStage({ ...base, rubricScored: false, failure: 'NO_SPEECH' }).state).toBe('failed');
     expect(remoteStage({ ...base, rubricScored: true }).state).toBe('scoring');
   });
+  it('a no-rubric call that failed and was then coached is finished, not failed for good (review 2026-12-21)', () => {
+    expect(remoteStage({ ...base, rubricScored: false, coached: true, failure: 'TRANSCRIBE_TIMEOUT' })).toEqual({ state: 'not_scored', failure: null, notRubric: true, coached: true });
+    expect(remoteStage({ ...base, rubricScored: false, coached: false, failure: 'TRANSCRIBE_TIMEOUT' }).state).toBe('failed');
+    // Coaching with no transcript is not a recovery, and a rubric call still needs a score.
+    expect(remoteStage({ ...base, rubricScored: false, coached: true, segmentCount: 0, failure: 'NO_SPEECH' }).state).toBe('failed');
+    expect(remoteStage({ ...base, rubricScored: true, coached: true, failure: 'AI_UNAVAILABLE' }).state).toBe('failed');
+  });
 });

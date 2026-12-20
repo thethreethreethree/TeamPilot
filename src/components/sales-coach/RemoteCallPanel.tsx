@@ -54,11 +54,15 @@ type Wire =
       stats: Stats;
       lanes: Lanes;
       averages: (Partial<Stats> & { sessions: number }) | null;
+      /** The viewer is the call's rep. False: a manager reading a rep's call, whose averages are the rep's. */
+      ownCall?: boolean;
       audioUrl: string | null;
       /** Review 2026-12-13: the call has trims and its silenced copy isn't made yet — no link until it is. */
       audioPreparing?: boolean;
       /** The trims couldn't be read, so no link was handed out. */
       audioUnchecked?: boolean;
+      /** A recording stored as an outside link with cut sections: it can't be silenced, so it isn't played here. */
+      audioWithheld?: boolean;
       /** F9.6 (2026-11-26): the rep's questions with their times. Absent from an older server. */
       questions?: Array<{ atMs: number; text: string }>;
       /** C-CI-26: the customer's questions, by the same rule. Absent from an older server. */
@@ -104,6 +108,7 @@ export function RemoteCallPanel({
   const [wire, setWire] = useState<Wire | null>(null);
   // Bumped to read the stats again: after the silenced copy is made, and after a trim changes which copy applies.
   const [statsRead, setStatsRead] = useState(0);
+  const [statsFailed, setStatsFailed] = useState(false);
   // "made": the server answered that the copy exists; wait for the stats read it triggered before asking again.
   const [copyState, setCopyState] = useState<"idle" | "making" | "made" | "failed">("idle");
   // C-CI-72: the company's own norms beside the rep's — team and top performers, unnamed (team-norms route).
@@ -231,12 +236,18 @@ export function RemoteCallPanel({
     fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/stats`)
       .then(async (r) => (r.ok ? ((await r.json()) as Wire) : null))
       .then((w) => {
-        if (live && w) setWire(w);
+        if (live && w) {
+          setWire(w);
+          setStatsFailed(false);
+        }
         // A re-read for a fresh recording link that came back empty: say so rather than leave a dead player.
         else if (live && resumeAt.current !== null) setAudioFailed(true);
+        // The first read failed: say so with a retry, rather than a page with no recording and no reason (review 2026-12-21).
+        else if (live) setStatsFailed(true);
       })
       .catch(() => {
         if (live && resumeAt.current !== null) setAudioFailed(true);
+        else if (live) setStatsFailed(true);
       });
     return () => {
       live = false;
@@ -383,6 +394,16 @@ export function RemoteCallPanel({
     return () => registerSeek?.(null);
   }, [registerSeek, seek]);
 
+  if (!wire && statsFailed) {
+    return (
+      <section role="alert" className="rounded-2xl border border-default bg-base p-4 text-xs text-secondary">
+        Couldn&apos;t load this call&apos;s recording and stats.{" "}
+        <button type="button" onClick={() => { setStatsFailed(false); setStatsRead((n) => n + 1); }} className="font-semibold text-primary hover:underline">
+          Try again
+        </button>
+      </section>
+    );
+  }
   if (!wire || !wire.remote) return null;
   if (!wire.measurable) {
     return (
@@ -393,6 +414,7 @@ export function RemoteCallPanel({
   }
 
   const { stats, lanes, averages } = wire;
+  const avgWho = wire.ownCall === false ? "rep's" : "your";
   const ends = [...lanes.rep, ...lanes.customer, ...lanes.unknown].map(([, e]) => e);
   const totalMs = Math.max(1, ...ends);
   const sides = (["rep", "customer", "unknown"] as const).filter((s) => s !== "unknown" || lanes.unknown.length > 0);
@@ -420,7 +442,7 @@ export function RemoteCallPanel({
     <div className="rounded-lg border border-default p-2" title={why}>
       <span className="block text-[10px] text-muted">{label}</span>
       <span className="block text-base font-semibold tabular-nums text-primary">{value}</span>
-      <span className="block text-[10px] text-muted">{avg === null ? "no average yet" : `your avg ${avg}`}</span>
+      <span className="block text-[10px] text-muted">{avg === null ? "no average yet" : `${avgWho} avg ${avg}`}</span>
       {norm ? <span className="block text-[10px] text-muted">{norm}</span> : null}
     </div>
   );
@@ -439,7 +461,11 @@ export function RemoteCallPanel({
 
   return (
     <section className="rounded-2xl border border-default bg-base p-4 space-y-3" aria-label="Call">
-      {wire.audioPreparing || wire.audioUnchecked ? (
+      {wire.audioWithheld ? (
+        <p role="status" className="rounded-lg border border-default bg-surface px-3 py-2 text-xs text-secondary">
+          This recording has cut sections and is stored outside EloState, so it can&apos;t be played here without them. The transcript below is unaffected.
+        </p>
+      ) : wire.audioPreparing || wire.audioUnchecked ? (
         <p role="status" className="rounded-lg border border-default bg-surface px-3 py-2 text-xs text-secondary">
           {wire.audioUnchecked
             ? "Couldn't check this recording for cut sections, so it won't play until it can. Refresh to try again — the transcript below is unaffected."
@@ -875,7 +901,9 @@ export function RemoteCallPanel({
         </details>
       )}
       <p className="text-[11px] text-muted">
-        Measured from this call only; your averages are your own last 30 days, not a target.
+        {wire.ownCall === false
+          ? "Measured from this call only; the rep's averages are their own last 30 days, not a target."
+          : "Measured from this call only; your averages are your own last 30 days, not a target."}
         {norms?.team || norms?.top ? " Team and top are your company's calls over the same 30 days — top is the people in the top quarter by call score — never anyone by name." : ""}
         {wire.estimated ? " Some lines' end times were estimated (until the next person spoke), so pauses count as talk." : ""}
         {wire.untimed ? ` ${wire.untimed} line${wire.untimed === 1 ? "" : "s"} had no time and are left out.` : ""}

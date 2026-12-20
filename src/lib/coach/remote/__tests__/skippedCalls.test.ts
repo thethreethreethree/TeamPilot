@@ -32,6 +32,16 @@ describe("calls not processed", () => {
       { code: "NO_SPEECH", reason: "No speech heard", kind: "failed", count: 1 },
     ]);
   });
+  it("a no-rubric call leaves the list once its coaching is stored; one still uncoached stays (review 2026-12-21)", () => {
+    const nr = (id: string) => ({ ...s(id), rubric_scored: false });
+    const r = skippedCalls(
+      [f(1, "a", "TRANSCRIBE_TIMEOUT", "2026-11-20T10:00:00Z"), f(2, "b", "AI_UNAVAILABLE", "2026-11-20T10:00:00Z"), f(3, "c", "AI_UNAVAILABLE", "2026-11-20T10:00:00Z")],
+      [nr("a"), nr("b"), s("c")],
+      new Set(),
+      new Set(["a", "c"]),
+    );
+    expect(r.calls.map((c) => c.sessionId).sort()).toEqual(["b", "c"]);
+  });
   it("nothing failed, nothing listed", () => {
     expect(skippedCalls([], [s("a")], new Set())).toEqual({ calls: [], byReason: [] });
   });

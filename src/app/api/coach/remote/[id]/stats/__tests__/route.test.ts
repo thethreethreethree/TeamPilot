@@ -14,7 +14,7 @@ vi.mock("@/lib/storage/assets", () => ({
   assetUrlToStoragePath: (u: string | null) => (u?.startsWith("assets/") ? u.slice(7) : null),
   signAssetUrl: vi.fn(async () => "https://signed.example/a.mp3"),
 }));
-const past = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, trims: [] as Array<{ id: string; start_ms: number; end_ms: number }>, trimsFail: false, copy: false }));
+const past = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, trims: [] as Array<{ id: string; start_ms: number; end_ms: number }>, trimsFail: false, copy: false, ops: [] as unknown[][] }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/coach/remote/trimRead", () => ({
   activeTrimsBySession: vi.fn(async (_a: unknown, _c: string, ids: string[]) => {
@@ -30,7 +30,7 @@ vi.mock("@/lib/supabase/server", () => ({
     from: () => {
       const b: Record<string, unknown> = {};
       let lim = Infinity;
-      for (const m of ["select", "eq", "neq", "gte", "order"]) b[m] = () => b;
+      for (const m of ["select", "eq", "neq", "gte", "order"]) b[m] = (...a: unknown[]) => (past.ops.push([m, ...a]), b);
       b.limit = (n: number) => ((lim = n), b);
       b.range = async (a: number, z: number) => ({ data: past.rows.slice(a, z + 1), error: null });
       b.then = (res: (v: unknown) => unknown) => res({ data: past.rows.slice(0, lim), error: null });
@@ -47,6 +47,7 @@ const mock = <T,>(f: T) => f as unknown as ReturnType<typeof vi.fn>;
 const call = () => GET(new Request("http://t/x") as never, { params: Promise.resolve({ id: "s1" }) });
 
 beforeEach(() => {
+  past.ops = [];
   past.rows = [];
   past.trims = [];
   past.trimsFail = false;
@@ -60,6 +61,16 @@ describe("GET /api/coach/remote/:id/stats", () => {
     expect((await call()).status).toBe(404);
   });
 
+  it("the averages cover calls that happened in the last 30 days, and say whose they are (review 2026-12-21)", async () => {
+    const t = { sessionId: "s1", companyId: "co1", repId: "rep1", transcriptVersion: 1, estimated: false, untimed: 0, segments: [{ speaker: "rep", startMs: 0, endMs: 3000, text: "Hi" }] };
+    mock(loadSessionTiming).mockResolvedValue(t);
+    expect((await (await call()).json()).ownCall).toBe(true);
+    const gte = past.ops.filter((o) => o[0] === "gte").map((o) => o[1]);
+    expect(gte).toEqual(["coaching_sessions.started_at"]);
+    expect(String(past.ops.find((o) => o[0] === "select" && String(o[1]).includes("talk_ratio_time"))?.[1])).toContain("coaching_sessions!inner(started_at)");
+    mock(loadSessionTiming).mockResolvedValue({ ...t, repId: "rep2" });
+    expect((await (await call()).json()).ownCall).toBe(false);
+  });
   it("not remote → { remote: false }", async () => {
     mock(loadSessionTiming).mockResolvedValue(null);
     expect(await (await call()).json()).toEqual({ remote: false });
@@ -104,6 +115,15 @@ describe("GET /api/coach/remote/:id/stats", () => {
     mock(signAssetUrl).mockClear();
     expect(await (await call()).json()).toMatchObject({ audioUrl: "https://signed.example/a.mp3", audioPreparing: false });
     expect(mock(signAssetUrl).mock.calls[0]![0]).toMatchObject({ storagePath: "co1/s1/trimmed/x.mp3" });
+    past.trimsFail = true;
+    expect(await (await call()).json()).toMatchObject({ audioUrl: null, audioUnchecked: true });
+  });
+  it("an outside link is handed out only while the call has no cuts (review 2026-12-21)", async () => {
+    mock(loadSessionTiming).mockResolvedValue({ sessionId: "s1", companyId: "co1", repId: "rep1", transcriptVersion: 1, estimated: false, untimed: 0, segments: [{ speaker: "rep", startMs: 0, endMs: 3000, text: "Hi" }] });
+    mock(getSession).mockResolvedValue({ id: "s1", companyId: "co1", audioAssetUrl: "https://outside.example/call.mp3" });
+    expect(await (await call()).json()).toMatchObject({ audioUrl: "https://outside.example/call.mp3", audioWithheld: false });
+    past.trims = [{ id: "t1", start_ms: 1000, end_ms: 2000 }];
+    expect(await (await call()).json()).toMatchObject({ audioUrl: null, audioWithheld: true });
     past.trimsFail = true;
     expect(await (await call()).json()).toMatchObject({ audioUrl: null, audioUnchecked: true });
   });

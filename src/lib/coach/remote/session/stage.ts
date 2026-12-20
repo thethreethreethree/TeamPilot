@@ -35,6 +35,11 @@ export type Stage = { state: SessionState; failure: SessionFailureCode | null; n
 export function remoteStage(f: StageFacts): Stage {
   if (f.status === 'active') return { state: 'live', failure: null };
   if (f.scored) return { state: 'scored', failure: null };
+  // A no-rubric call is never scored, so a score can't clear an earlier failure the way it does for a rubric call. Its
+  // stored coaching does instead: a timeout that a retry got past is not a failure any more (review 2026-12-21).
+  if (f.rubricScored === false && f.coached === true && f.segmentCount > 0) {
+    return { state: 'not_scored', failure: null, notRubric: true, coached: true };
+  }
   if (f.failure) {
     const notScored = (NOT_SCORED_REASONS as readonly string[]).includes(f.failure);
     return { state: notScored ? 'not_scored' : 'failed', failure: f.failure };

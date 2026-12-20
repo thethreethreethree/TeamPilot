@@ -28,7 +28,12 @@ export type CallRow = {
   agentName: string | null;
 };
 
-const mmss = (s: number | null) => (s == null ? "—" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
+/** Rounded once, then split: rounding only the seconds turned 299.6 s into "4:60" (review 2026-12-21). */
+export const mmss = (s: number | null) => {
+  if (s == null) return "—";
+  const t = Math.max(0, Math.round(s));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+};
 
 /**
  * `foldExtras` (Coaching mode edits PDF, 2026-12-20: "copy the exact recording tab from Action MODE and put it into

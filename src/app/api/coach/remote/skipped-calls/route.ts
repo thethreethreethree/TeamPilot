@@ -6,7 +6,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeAllowsRepChecked } from "@/lib/api/treeAccess";
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { skippedCalls, type FailureRow, type SessionRow } from "@/lib/coach/remote/skippedCalls";
 
 /**
@@ -50,9 +50,10 @@ export async function GET(req: NextRequest) {
   const ids = [...new Set((failures ?? []).map((f) => String(f.session_id)))];
   const sessions: SessionRow[] = [];
   const scored = new Set<string>();
+  const coached = new Set<string>();
   for (let i = 0; i < ids.length; i += CHUNK) {
     const chunk = ids.slice(i, i + CHUNK);
-    const s = await fetchAllPagedResult<SessionRow>((f, t) => db.from("coaching_sessions").select("id, agent_id, started_at, client_label, status").in("id", chunk).order("id").range(f, t), { label: "skipped sessions" });
+    const s = await fetchAllPagedResult<SessionRow>((f, t) => db.from("coaching_sessions").select("id, agent_id, started_at, client_label, status, rubric_scored").in("id", chunk).order("id").range(f, t), { label: "skipped sessions" });
     if (s.error) return fail("sessions", s.error.message);
     sessions.push(...(s.data ?? []));
     // Whether each call was scored — only whether a score EXISTS (review 2026-11-30): through the manager's client,
@@ -68,9 +69,21 @@ export async function GET(req: NextRequest) {
       if (p.error) return fail("scores", p.error.message);
       for (const r of p.data ?? []) scored.add(String(r.session_id));
     }
+    // A no-rubric call is never scored; its stored coaching (the Dissect event) is what shows a retry got through. Read
+    // the same way, for the calls the manager's own read returned only, and only whether the event exists.
+    const noRubric = (s.data ?? []).filter((r) => r.rubric_scored === false).map((r) => `sales_session:${String(r.id)}`);
+    if (noRubric.length) {
+      const ev = await fetchAllPagedInResult<{ id: string; subject: string }>(
+        noRubric,
+        (chunk, f, t) => createAdminClient().from("events").select("id, subject").eq("company_id", mgr.companyId).eq("kind", "coach.dissect_generated").in("subject", chunk).order("id").range(f, t),
+        { label: "skipped coaching" },
+      );
+      if (ev.error) return fail("coaching", ev.error.message);
+      for (const r of ev.data ?? []) coached.add(String(r.subject).slice("sales_session:".length));
+    }
   }
   const inTeam = (id: string) => !scope.members || scope.members.has(id);
-  const report = skippedCalls(failures ?? [], sessions.filter((s) => inTeam(String(s.agent_id))), scored);
+  const report = skippedCalls(failures ?? [], sessions.filter((s) => inTeam(String(s.agent_id))), scored, coached);
   const reps = [...new Set(report.calls.map((c) => c.repId))];
   const names = new Map<string, string>();
   for (let i = 0; i < reps.length; i += CHUNK) {

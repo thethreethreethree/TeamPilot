@@ -29,6 +29,8 @@ const END_STATES = new Set(["scored", "failed", "not_scored", "live"]);
 /** A no-rubric call is finished but its coaching may still be being written: checked every 20 s up to this many
  *  times (10 minutes), so the chip turns to "Coached" and a listening page reloads when it lands. */
 const COACHING_CHECKS = 30;
+/** Asks refused as too many at once are tried again this many times. */
+const BUSY_RETRIES = 5;
 
 /** `hideWhenReady` (Macro Mode): shown only while the call is still processing or has failed — an explanation for empty
  *  tabs, never a fixture on a finished call. */
@@ -46,11 +48,21 @@ export function StageChips({ sessionId, hideWhenReady = false, onChange }: { ses
     let prev: string | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let coachingChecks = 0;
+    let busyRetries = 0;
     const tick = async () => {
       try {
         const r = await fetch(`/api/coach/sales-session/${encodeURIComponent(sessionId)}/stage`);
         if (!live) return;
-        if (!r.ok) return; // a failed read shows nothing rather than a wrong stage
+        if (!r.ok) {
+          // Too many asks at once (a long Recordings list opens one per row against a per-minute limit): ask again
+          // after the wait the server names, spread out so the rows don't all return together (review 2026-12-21).
+          if (r.status === 429 && busyRetries < BUSY_RETRIES) {
+            busyRetries += 1;
+            const wait = Math.min(60, Math.max(1, Number(r.headers.get("Retry-After")) || 15));
+            timer = setTimeout(() => void tick(), (wait + Math.random() * 10) * 1000);
+          }
+          return; // any other failed read shows nothing rather than a wrong stage
+        }
         const w = (await r.json()) as Wire;
         if (w.remote) {
           // A no-rubric call's coaching landing is a change too (supervisor 2026-12-20), so the page reloads for it.
