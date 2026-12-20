@@ -2890,6 +2890,43 @@ async function run() {
     })
   );
 
+  // ── CLAIM — account activity with a session id, pageable (0563) ────────────────────────────────────────────────
+  results.push(
+    await claim(c, "0563: rss_account_activity_calls runs as the caller, returns each call once with its session id, and anon cannot run it", async () => {
+      const fn = (await c.query(`select p.prosecdef, pg_get_function_result(p.oid) as result from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'rss_account_activity_calls'`)).rows;
+      must(fn.length === 1, "rss_account_activity_calls is missing or overloaded");
+      must(fn[0].prosecdef === false, "rss_account_activity_calls must be security invoker (RLS decides which calls count)");
+      must(/session_id uuid/.test(fn[0].result), `no session_id to page on: ${fn[0].result}`);
+      const anon = (await c.query(`select has_function_privilege('anon', 'public.rss_account_activity_calls(uuid[])', 'execute') as ok`)).rows[0].ok;
+      must(anon === false, "anon can run rss_account_activity_calls");
+      // The reader pages on (account_id, session_id): a call links to one deal only (0303), so the account's call comes back once.
+      const id = (n) => `fa000000-0000-4000-8000-0000000563${n}`;
+      const [C, U, A, P1, P2, S1] = ["c1", "a1", "e1", "d1", "d2", "b1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0563 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P1}','${C}','${U}','${U}'), ('${P2}','${C}','${U}','${U}')`);
+      await c.query(`insert into remote_prospect_events (prospect_id, company_id, kind, value, actor_id) values
+        ('${P1}','${C}','account','{"account_id":"${A}"}','${U}'), ('${P2}','${C}','account','{"account_id":"${A}"}','${U}')`);
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at) values ('${S1}','${C}','${U}','phone', now() - interval '1 day')`);
+      await c.query(`insert into coaching_transcript_segments (session_id, speaker, text, seq, spoken_at, version) values ('${S1}','customer','hello',1, now() - interval '1 day',1)`);
+      await c.query(`insert into remote_prospect_calls (prospect_id, session_id, company_id, linked_by) values ('${P1}','${S1}','${C}','${U}')`);
+      await c.query("savepoint twice");
+      let twice = false;
+      try {
+        await c.query(`insert into remote_prospect_calls (prospect_id, session_id, company_id, linked_by) values ('${P2}','${S1}','${C}','${U}')`);
+        twice = true;
+      } catch {
+        await c.query("rollback to savepoint twice");
+      }
+      must(!twice, "a call linked to a second deal: (account_id, session_id) would no longer be unique and paging would repeat rows");
+      await c.query(`set local session_replication_role = origin`);
+      const rows = (await c.query(`select account_id, session_id from rss_account_activity_calls(array['${A}']::uuid[])`)).rows;
+      must(rows.length === 1 && rows[0].session_id === S1 && rows[0].account_id === A, `the account's one call came back ${rows.length} times`);
+    })
+  );
+
   // ── CLAIM — when a draft tracker went live (0562) ─────────────────────────────────────────────────────────────
   results.push(
     await claim(c, "0562: putting a draft live sets live_at once from the database clock; it cannot be backdated or changed after", async () => {

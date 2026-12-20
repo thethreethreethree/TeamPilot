@@ -83,7 +83,8 @@ export async function askAccounts(args: { db: SupabaseClient; companyId: string;
   let all: AccountRow[];
   let listCapped: boolean;
   try {
-    const r = await listAccounts(db, args.me, args.scope);
+    // Named ids (the filtered list on screen) are read by id, so a searched account past the list cap still counts.
+    const r = await listAccounts(db, args.me, args.scope, undefined, args.only);
     all = r.accounts;
     listCapped = r.capped;
   } catch (e) {

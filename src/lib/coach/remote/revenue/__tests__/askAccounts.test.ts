@@ -56,7 +56,7 @@ describe("askAccounts", () => {
     mock(listAccounts).mockResolvedValue({ accounts: [acc("a1")], capped: false });
     mock(askCoachTurn).mockResolvedValue({ text: "Acct a1 is the one [A1].", suppressed: false });
     const r = await askAccounts({ db: db({ data: [] }), companyId: "co", me: "u1", scope: "team", question: "Which?" });
-    expect(mock(listAccounts).mock.calls[0]!.slice(1)).toEqual(["u1", "team"]);
+    expect(mock(listAccounts).mock.calls[0]!.slice(1, 3)).toEqual(["u1", "team"]);
     expect(r).toEqual({ ok: true, suppressed: false, answer: "Acct a1 is the one [A1].", citations: [{ ref: 1, accountId: "a1", name: "Acct a1" }], accounts: 1, capped: false });
   });
   it("a failed accounts or deals read stops before the AI call", async () => {
@@ -82,6 +82,8 @@ describe("askAccounts", () => {
     mock(askCoachTurn).mockResolvedValue({ text: "This one [A1].", suppressed: false });
     const r = await askAccounts({ db: db({}), companyId: "co", me: "u1", scope: "team", question: "Which?", only: ["a3", "zz"] });
     expect(r).toMatchObject({ ok: true, accounts: 1, citations: [{ ref: 1, accountId: "a3", name: "Acct a3" }] });
+    // The named ids go to listAccounts, which reads them by id (a searched account past the list cap still counts).
+    expect(mock(listAccounts).mock.calls.at(-1)!.slice(1)).toEqual(["u1", "team", undefined, ["a3", "zz"]]);
     const msg = String(mock(askCoachTurn).mock.calls.at(-1)![0].userMessage);
     expect(msg).toContain("Acct a3");
     expect(msg).not.toContain("Acct a1");

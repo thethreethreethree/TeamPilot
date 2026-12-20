@@ -1,6 +1,13 @@
 import { describe, it, expect } from "vitest";
 import { AccountReadError, accountSegments, contactsOfAccount, listAccounts } from "../accounts";
 
+/** A database function result the reader pages (0563): order is a no-op here, range slices the rows. */
+const paged = (res: { data: unknown[] | null; error: unknown }) => {
+  const q: Record<string, unknown> = {};
+  q.order = () => q;
+  q.range = async (f: number, t: number) => (res.error ? res : { data: (res.data ?? []).slice(f, t + 1), error: null });
+  return q;
+};
 /** The accounts list (0370, 0375): roll-ups from the deals in view, activity from two-way calls, a failed read throws. */
 function db(o: { deals: unknown[]; accounts: unknown[]; contacts?: unknown[]; activity?: unknown[]; events?: unknown[]; fail?: string }) {
   const from = (table: string) => {
@@ -12,7 +19,7 @@ function db(o: { deals: unknown[]; accounts: unknown[]; contacts?: unknown[]; ac
     q.range = (fromRow: number) => Promise.resolve(fromRow > 0 ? { data: [], error: null } : res);
     return q;
   };
-  const rpc = async () => (o.fail === "activity" ? { data: null, error: { message: "boom" } } : { data: o.activity ?? [], error: null });
+  const rpc = () => paged(o.fail === "activity" ? { data: null, error: { message: "boom" } } : { data: o.activity ?? [], error: null });
   return { from, rpc } as never;
 }
 const recent = new Date(Date.now() - 3 * 86_400_000).toISOString();
@@ -30,6 +37,31 @@ describe("listAccounts", () => {
     }), "me", "mine");
     expect(r.accounts[0]).toMatchObject({ id: "a1", openDeals: 1, openAmount: 500, wonDeals: 1, contacts: 1, activity: { calls90: 1 } });
     expect(r.accounts[0]!.activity.level).not.toBe("inactive");
+  });
+  it("counts every two-way call, past the 1,000 rows one request returns (review 2026-12-20)", async () => {
+    const activity = Array.from({ length: 1500 }, (_, i) => ({ account_id: "a1", session_id: `s${i}`, call_at: recent }));
+    const r = await listAccounts(db({ deals: [], accounts: [{ id: "a1", name: "Acme", created_at: recent, created_by: "me" }], activity }), "me", "mine");
+    expect(r.accounts[0]!.activity.calls90).toBe(1500);
+  });
+  it("a rep view's figures come from every deal on the account the caller can see, not only the rep's (review 2026-12-20)", async () => {
+    const deals = [
+      { id: "d1", rep_id: "me", account_id: "a1", status: "lost", amount: 100, last_call_at: null, created_at: recent },
+      { id: "d2", rep_id: "pat", account_id: "a1", status: "open", amount: 700, last_call_at: null, created_at: recent },
+      { id: "d3", rep_id: "pat", account_id: "a1", status: "won", amount: 900, last_call_at: null, created_at: recent },
+    ];
+    const from = (table: string) => {
+      const q: Record<string, unknown> = {};
+      let rep: string | null = null;
+      for (const m of ["select", "not", "order", "limit", "in", "ilike"]) q[m] = () => q;
+      q.eq = (c: string, v: string) => ((c === "rep_id" ? (rep = v) : null), q);
+      const rows = () => (table === "remote_prospects_current" ? deals.filter((d) => !rep || d.rep_id === rep) : table === "accounts_current" ? [{ id: "a1", name: "Acme", created_at: recent, created_by: "pat" }] : []);
+      q.then = (r: (v: unknown) => unknown) => Promise.resolve(r({ data: rows(), error: null }));
+      q.range = (fromRow: number) => Promise.resolve({ data: fromRow > 0 ? [] : rows(), error: null });
+      return q;
+    };
+    const r = await listAccounts({ from, rpc: () => paged({ data: [], error: null }) } as never, "me", "mine");
+    expect(r.accounts[0]).toMatchObject({ id: "a1", openDeals: 1, openAmount: 700, wonDeals: 1, lostDeals: 1 });
+    expect(r.accounts[0]!.reps.sort()).toEqual(["me", "pat"]);
   });
   it("an account with no two-way calls is inactive, not missing", async () => {
     const r = await listAccounts(db({ deals: [], accounts: [{ id: "a2", name: "Quiet", created_at: recent, created_by: "me" }] }), "me", "mine");
@@ -54,7 +86,7 @@ describe("listAccounts — every deal of a listed account (review 2026-12-14)", 
         q.range = (f: number, t: number) => Promise.resolve({ data: all.slice(f, t + 1), error: null });
         return q;
       };
-      return { from, rpc: async () => ({ data: [], error: null }) } as never;
+      return { from, rpc: () => paged({ data: [], error: null }) } as never;
     };
     const r = await listAccounts(pages(deals), "me", "team");
     expect(r.accounts[0]).toMatchObject({ id: "a1", wonDeals: 1100, openDeals: 100 });
@@ -124,7 +156,7 @@ describe("listAccounts — a rep's accounts are read by id, not from the company
       q.range = (f: number, t: number) => Promise.resolve({ data: rows.slice(f, t + 1), error: null });
       return q;
     };
-    return { from, rpc: async () => ({ data: [], error: null }) } as never;
+    return { from, rpc: () => paged({ data: [], error: null }) } as never;
   };
   const newer = Array.from({ length: 1000 }, (_, n) => ({ id: `n${n}`, name: `New ${n}`, created_at: `2026-12-${String(1 + (n % 19)).padStart(2, "0")}T00:00:00Z`, created_by: "other" }));
   const old = { id: "old", name: "Old Co", created_at: "2025-01-01T00:00:00Z", created_by: "other" };
@@ -145,6 +177,15 @@ describe("listAccounts — a rep's accounts are read by id, not from the company
     const r = await listAccounts(filtered([...newer, old], [deal]), "me", "team");
     expect(r.accounts).toHaveLength(1000);
     expect(r.capped).toBe(true);
+  });
+  it("named ids (the filtered list Ask is about) are read by id, past the team's newest 1,000 (review 2026-12-20, finding 5)", async () => {
+    const r = await listAccounts(filtered([...newer, old], [deal]), "me", "team", undefined, ["old", "n3", "gone"]);
+    expect(r.accounts.map((a) => a.id).sort()).toEqual(["n3", "old"]);
+    expect(r.capped).toBe(false);
+  });
+  it("named ids in a rep view keep only that rep's accounts", async () => {
+    const r = await listAccounts(filtered([...newer, old], [deal]), "me", "r1", undefined, ["old", "n3"]);
+    expect(r.accounts.map((a) => a.id)).toEqual(["old"]);
   });
 });
 

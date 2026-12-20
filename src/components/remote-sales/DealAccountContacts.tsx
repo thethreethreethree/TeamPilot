@@ -226,6 +226,7 @@ export function AddContact({
   exclude,
   pickLabel = "Add to deal",
   withRole = true,
+  onCreated,
 }: {
   accountId: string | null;
   onPicked: (contactId: string, role: string) => Promise<void> | void;
@@ -234,6 +235,8 @@ export function AddContact({
   exclude?: Set<string>;
   pickLabel?: string;
   withRole?: boolean;
+  /** A contact made here (already on accountId); when given, it is called instead of onPicked for a new contact. */
+  onCreated?: (contactId: string) => Promise<void> | void;
 }) {
   const [q, setQ] = useState("");
   const [title, setTitle] = useState("");
@@ -268,6 +271,19 @@ export function AddContact({
     };
   }, [q, accountId, exclude]);
 
+  // A pick that fails says why (review 2026-12-20): it was fired and forgotten, so a refused pick looked like nothing.
+  const pick = async (contactId: string) => {
+    setSaving(true);
+    onError(null);
+    try {
+      await onPicked(contactId, role);
+    } catch (e) {
+      onError(errorText(e, "Couldn't add the contact."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const create = async () => {
     setSaving(true);
     onError(null);
@@ -279,7 +295,8 @@ export function AddContact({
       });
       const j = (await r.json().catch(() => ({}))) as { id?: string; error?: string };
       if (!r.ok || !j.id) throw new Error(j.error ?? "Couldn't add the contact.");
-      await onPicked(j.id, role);
+      if (onCreated) await onCreated(j.id);
+      else await onPicked(j.id, role);
     } catch (e) {
       onError(errorText(e, "Couldn't add the contact."));
     } finally {
@@ -303,7 +320,7 @@ export function AddContact({
         <ul className="flex flex-wrap gap-1.5" aria-label="Existing contacts">
           {found.map((c) => (
             <li key={c.id}>
-              <button type="button" disabled={saving} onClick={() => void onPicked(c.id, role)} className="rounded-full border border-default px-2 py-0.5 text-[11px] text-primary hover:border-brand">
+              <button type="button" disabled={saving} onClick={() => void pick(c.id)} className="rounded-full border border-default px-2 py-0.5 text-[11px] text-primary hover:border-brand">
                 {c.name}{c.title ? ` · ${c.title}` : ""} — {pickLabel}
               </button>
             </li>

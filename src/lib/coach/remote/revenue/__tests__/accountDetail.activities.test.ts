@@ -58,6 +58,14 @@ describe("account timeline · activities", () => {
     const none = await accountDetail(fake().db, "a1");
     expect(none!.timeline.find((i) => i.kind === "call")).toMatchObject({ contactIds: [] });
   });
+  it("the calls come back apart from the timeline's 300 cut, with how many items there were (review 2026-12-20)", async () => {
+    const acts = Array.from({ length: 300 }, (_, i) => ({ prospect_id: "d2", kind: "email_received", occurred_at: new Date(Date.UTC(2026, 11, 3) + i * 60_000).toISOString(), source: "HubSpot" }));
+    const r = await accountDetail(fake({ acts }).db, "a1");
+    expect(r!.timeline).toHaveLength(300);
+    expect(r!.timeline.some((i) => i.kind === "call")).toBe(false);
+    expect(r!.calls).toEqual([expect.objectContaining({ kind: "call", sessionId: "s1" })]);
+    expect(r!.timelineTotal).toBe(301);
+  });
   it("a failed read of them throws", async () => {
     const { db } = fake({ actsFail: true });
     await expect(accountDetail(db, "a1")).rejects.toBeInstanceOf(AccountReadError);

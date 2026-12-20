@@ -25,7 +25,7 @@ type Item =
   | { kind: "deal"; at: string; dealId: string; what: string; value: Record<string, unknown> }
   | { kind: "task"; at: string; dealId: string; taskId: string; title: string; done: boolean }
   | { kind: "activity"; at: string; dealId: string; what: string; source: string };
-type Data = { account: { id: string; name: string }; deals: Deal[]; dealsCapped?: boolean; contacts: Contact[]; timeline: Item[] };
+type Data = { account: { id: string; name: string }; deals: Deal[]; dealsCapped?: boolean; contacts: Contact[]; timeline: Item[]; /** Every call read, apart from the timeline's 300 cut. */ calls?: Item[]; timelineTotal?: number };
 
 const RANK_WORD: Record<string, string> = { c_level: "C-level", vp: "VP", director: "Director", manager: "Manager", individual: "Individual" };
 const day = (s: string | null) => (s ? new Date(s.length === 10 ? `${s}T12:00:00Z` : s).toLocaleDateString(undefined, { dateStyle: "medium" }) : "—");
@@ -104,9 +104,14 @@ export function RemoteAccount({ id }: { id: string }) {
   if (state === "failed" || !d) return <p className="text-xs text-secondary">Couldn&apos;t load this account. Refresh to try again.</p>;
 
   const dealName = new Map(d.deals.map((x) => [x.id, x.name ?? "A deal"]));
-  const shownTimeline = filterTimeline(d.timeline, { kind, onlyDeal, person, fromDay, toDay });
-  // People to filter by: this account's contacts who were on at least one call in the timeline.
-  const onCalls = new Set(d.timeline.flatMap((i) => (i.kind === "call" ? i.contactIds ?? [] : [])));
+  // The account's calls are read apart from the timeline's newest-300 cut (review 2026-12-20): calls only, or one person's
+  // calls, come from that list, so a run of logged emails can't push them off the page, Ask or the person filter.
+  const callItems = d.calls ?? d.timeline.filter((i) => i.kind === "call");
+  const callsOnly = kind === "call" || !!person;
+  const shownTimeline = filterTimeline(callsOnly ? callItems : d.timeline, { kind, onlyDeal, person, fromDay, toDay });
+  const cut = !callsOnly && (d.timelineTotal ?? d.timeline.length) > d.timeline.length;
+  // People to filter by: this account's contacts who were on at least one of its calls.
+  const onCalls = new Set(callItems.flatMap((i) => (i.kind === "call" ? i.contactIds ?? [] : [])));
   const callPeople = d.contacts.filter((c) => onCalls.has(c.id));
   const open = d.deals.filter((x) => x.status === "open");
   const totals = { open: open.length, openAmount: open.reduce((s, x) => s + Number(x.amount ?? 0), 0), won: d.deals.filter((x) => x.status === "won").length, lost: d.deals.filter((x) => x.status === "lost").length };
@@ -149,7 +154,7 @@ export function RemoteAccount({ id }: { id: string }) {
 
       <AskCalls
         title="Ask about this account"
-        calls={d.timeline.filter((i): i is Extract<Item, { kind: "call" }> => i.kind === "call").map((i) => ({ sessionId: i.sessionId, label: `${day(i.at)}${i.label ? ` · ${i.label}` : ""}`, at: i.at }))}
+        calls={callItems.filter((i): i is Extract<Item, { kind: "call" }> => i.kind === "call").map((i) => ({ sessionId: i.sessionId, label: `${day(i.at)}${i.label ? ` · ${i.label}` : ""}`, at: i.at }))}
         starters={["What does this account care about most?", "What objections keep coming up?", "Who are the people we talk to, and what do they want?"]}
         accountId={id}
         onDemand
@@ -159,7 +164,7 @@ export function RemoteAccount({ id }: { id: string }) {
         <section aria-label="Timeline" className="rounded-xl border border-default bg-surface p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-primary">Timeline</h3>
-            {d.timeline.length > 0 && (
+            {(d.timeline.length > 0 || callItems.length > 0) && (
               <div className="flex flex-wrap items-center gap-1 text-[11px]" role="group" aria-label="Show">
                 {([["all", "All"], ["call", "Calls"], ["activity", "Emails & messages"], ["deal", "Deal changes"], ["task", "To-dos"]] as const).map(([k, w]) => (
                   <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`rounded-full border px-2 py-0.5 ${kind === k ? "border-brand text-primary" : "border-default text-secondary hover:text-primary"}`}>{w}</button>
@@ -181,12 +186,12 @@ export function RemoteAccount({ id }: { id: string }) {
               </div>
             )}
           </div>
-          {d.timeline.length === 0 ? (
+          {d.timeline.length === 0 && callItems.length === 0 ? (
             <p className="mt-2 text-xs text-secondary">Nothing yet. Link calls to this account&apos;s deals (open a call, then “Add to pipeline”) and they&apos;ll appear here.</p>
           ) : (
             <ol className="mt-2 space-y-2">
               {shownTimeline.length === 0 && <li className="text-xs text-secondary">Nothing matches{onlyDeal ? " on this deal" : ""}{person ? " with this person" : ""}{fromDay || toDay ? " in these dates" : ""}.</li>}
-              {(fromDay || toDay) && d.timeline.length >= 300 && <li className="text-[11px] text-muted">The timeline holds this account&apos;s newest 300 items, so older dates may be missing here. Search calls above to reach further back.</li>}
+              {cut && <li className="text-[11px] text-muted">Showing this account&apos;s newest {d.timeline.length} of {d.timelineTotal} items{fromDay || toDay ? ", so older dates may be missing here" : ""}. Pick Calls to see every call, or search calls above to reach further back.</li>}
               {person && shownTimeline.length > 0 && <li className="text-[11px] text-muted">Calls this person was on. Emails, deal changes and to-dos are not tied to one person, so they are hidden.</li>}
               {shownTimeline.map((i, n) => (
                 <li key={`${i.kind}-${n}`} className="flex gap-2 text-xs">
@@ -249,7 +254,25 @@ export function RemoteAccount({ id }: { id: string }) {
               ))}
             </ul>
             {adding ? (
-              <AddContact accountId={d.account.id} withRole={false} pickLabel="already here" onPicked={async () => { setAdding(false); await load(); }} onError={setMsg} onCancel={() => setAdding(false)} exclude={new Set(d.contacts.map((c) => c.id))} />
+              <AddContact
+                accountId={d.account.id}
+                withRole={false}
+                // Review 2026-12-20: the search lists people NOT on this account (those are excluded), so picking one moves
+                // them here — a contact_events "account" fact, through the contact route (its policy is the gate) — instead
+                // of closing as "already here" with nothing changed.
+                pickLabel="Add to this account"
+                onPicked={async (contactId) => {
+                  const r = await fetch(`/api/coach/remote/contacts/${contactId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "account", value: d.account.id }) }).catch(() => null);
+                  const j = (r ? await r.json().catch(() => ({})) : {}) as { error?: string };
+                  if (!r?.ok) throw new Error(j.error ?? "Couldn't add them to this account.");
+                  setAdding(false);
+                  await load();
+                }}
+                onCreated={async () => { setAdding(false); await load(); }}
+                onError={setMsg}
+                onCancel={() => setAdding(false)}
+                exclude={new Set(d.contacts.map((c) => c.id))}
+              />
             ) : (
               <button type="button" onClick={() => setAdding(true)} className="mt-2 inline-flex items-center gap-1 text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline">
                 <UserPlus className="h-3.5 w-3.5" aria-hidden /> Add a contact

@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { wonAtOf } from "./onboarding";
 import { isTaskClosed } from "@/lib/tasks/statusLabels";
 import { lastContactAt } from "../dealRisk";
-import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rankOf, type Rank } from "./rank";
 import { activityLevel, activityScore, disengaging, type Disengaging, type Level } from "./activity";
 import { latestDealTypes } from "./dealType";
@@ -91,7 +91,7 @@ async function prospectsFor(db: SupabaseClient, scope: { repId?: string; account
  * The accounts list. scope "team": every account the caller can see (a manager's tree). "mine" / a rep id: accounts
  * with at least one deal of that rep, plus (for "mine") accounts the caller made that have no deal yet.
  */
-export async function listAccounts(db: SupabaseClient, me: string, scope: "mine" | "team" | string, search?: string): Promise<{ accounts: AccountRow[]; capped: boolean }> {
+export async function listAccounts(db: SupabaseClient, me: string, scope: "mine" | "team" | string, search?: string, onlyIds?: string[]): Promise<{ accounts: AccountRow[]; capped: boolean }> {
   const repId = scope === "team" ? undefined : scope === "mine" ? me : scope;
   // A rep scope needs that rep's deals first, to know which accounts are theirs; the team scope reads deals after the list.
   let deals = repId ? await prospectsFor(db, { repId }) : [];
@@ -104,7 +104,28 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
   };
   let accs: Acc[];
   let capped: boolean;
-  if (!repId) {
+  if (onlyIds) {
+    // Review 2026-12-20 (finding 5): Ask about the accounts a filter or search left on screen re-read the unsearched list
+    // and kept those ids, so on a team past CAP accounts a searched account outside the newest CAP was dropped and Ask
+    // answered "None of the filtered accounts can be read". Named ids are read by id (RLS still decides what is visible);
+    // a rep scope then keeps only that rep's accounts, as its list does.
+    let named: Acc[];
+    try {
+      named = await fetchAllPagedIn<Acc>(
+        [...new Set(onlyIds)],
+        (chunk, from, to) => db.from("accounts_current").select("id, name, created_at, created_by").in("id", chunk).order("id").range(from, to),
+        { label: "named accounts" },
+      );
+    } catch (e) {
+      throw new AccountReadError(`accounts: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (repId) {
+      const onDeal = new Set(deals.map((d) => d.account_id as string));
+      named = named.filter((a) => onDeal.has(a.id) || (scope === "mine" && a.created_by === me));
+    }
+    accs = named;
+    capped = false;
+  } else if (!repId) {
     const { data, error } = await newest().limit(CAP);
     if (error) throw new AccountReadError(`accounts: ${error.message}`);
     accs = (data ?? []) as Acc[];
@@ -140,7 +161,10 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
   }
   const rows = accs;
   const ids = rows.map((a) => a.id);
-  if (!repId && ids.length) deals = await prospectsFor(db, { accountIds: ids });
+  // Every listed account's figures come from all of its deals the caller can see, in every scope (review 2026-12-20): a rep
+  // view used only that rep's deals, so an account a colleague still had open read as Churned, and one a colleague won
+  // read as never won — not what the account page or the churn alert said. The rep's own deals only chose the accounts.
+  if (ids.length) deals = await prospectsFor(db, { accountIds: ids });
   const contactCount = new Map<string, number>();
   if (ids.length) {
     // Every contact counted, paged past the 1000-row cap; a failed page throws rather than undercount.
@@ -158,12 +182,18 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
     }
     for (const c of cs) contactCount.set(c.account_id, (contactCount.get(c.account_id) ?? 0) + 1);
   }
-  // Two-way calls per account in the last year (rss_account_activity, as the caller), in chunks; a failed read throws.
+  // Two-way calls per account in the last year (rss_account_activity_calls, 0563, as the caller), in chunks and paged by
+  // (account, session) — review 2026-12-20: one row a call for 150 accounts passed the 1,000-row cap and was cut without
+  // a word, so activity, "Disengaging" and "Ready for a deal" read a few of the calls. A failed read throws.
   const callsOf = new Map<string, string[]>();
   for (let i = 0; i < ids.length; i += 150) {
-    const { data: act, error: actErr } = await db.rpc("rss_account_activity", { p_accounts: ids.slice(i, i + 150) });
+    const chunk = ids.slice(i, i + 150);
+    const { data: act, error: actErr } = await fetchAllPagedResult<{ account_id: string; session_id: string; call_at: string }>(
+      (from, to) => db.rpc("rss_account_activity_calls", { p_accounts: chunk }).order("account_id").order("session_id").range(from, to),
+      { label: "account activity", maxRows: 200_000 },
+    );
     if (actErr) throw new AccountReadError(`activity: ${actErr.message}`);
-    for (const x of (act ?? []) as Array<{ account_id: string; call_at: string }>) callsOf.set(x.account_id, [...(callsOf.get(x.account_id) ?? []), x.call_at]);
+    for (const x of act ?? []) callsOf.set(x.account_id, [...(callsOf.get(x.account_id) ?? []), x.call_at]);
   }
   // C-ACCT-02: each deal's type (0476) for the renewal and churned segments; a failed read throws, never a guessed segment.
   let typeOf = new Map<string, string>();
@@ -304,7 +334,18 @@ export async function accountDetail(db: SupabaseClient, accountId: string) {
     }
   }
   timeline.sort((a, b) => b.at.localeCompare(a.at));
-  return { account: { id: acc.id as string, name: (acc.name as string | null) ?? "(no name)", createdAt: acc.created_at as string }, deals, dealsCapped, contacts, timeline: timeline.slice(0, 300) };
+  return {
+    account: { id: acc.id as string, name: (acc.name as string | null) ?? "(no name)", createdAt: acc.created_at as string },
+    deals,
+    dealsCapped,
+    contacts,
+    timeline: timeline.slice(0, 300),
+    // Every call read (the newest 1000 links), apart from the timeline's 300 cut (review 2026-12-20, as the contact page):
+    // an account whose other tools logged 300 emails since its last call had no calls left for Ask or the person filter.
+    calls: timeline.filter((i) => i.kind === "call"),
+    // How many items there were before the cut, so the page can say it shows the newest.
+    timelineTotal: timeline.length,
+  };
 }
 
 function toContact(c: { id: string; name: string | null; title: string | null; account_id: string | null; email?: string | null; phone?: string | null }): ContactRow {
