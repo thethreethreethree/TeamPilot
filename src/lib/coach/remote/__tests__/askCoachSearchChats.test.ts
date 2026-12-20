@@ -9,7 +9,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/claude", () => ({ askCoachTurn: vi.fn(), followThroughCoach: vi.fn() }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn() }));
 vi.mock("@/lib/coach/pitchScore/readPitchScore", () => ({ readPitchScore: vi.fn(async () => null) }));
-const st = vi.hoisted(() => ({ hidden: new Set<string>(), failTable: "" as string, calls: [] as Array<{ table: string; ops: Array<[string, unknown[]]> }>, allTurns: false }));
+const st = vi.hoisted(() => ({ hidden: new Set<string>(), failTable: "" as string, calls: [] as Array<{ table: string; ops: Array<[string, unknown[]]> }>, allTurns: false, manyTurns: false }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async (_a: unknown, ids: string[]) => new Set(ids.filter((i) => st.hidden.has(i)))) }));
 const CHATS = [
   { id: "t1", title: "Budget questions", session_ids: ["s1"], created_at: "2026-12-01T00:00:00Z", owner_id: "me" },
@@ -23,9 +23,15 @@ vi.mock("@/lib/supabase/admin", () => ({
       st.calls.push({ table, ops });
       const b: Record<string, unknown> = {};
       for (const m of ["select", "eq", "order", "limit", "in", "ilike", "contains"]) b[m] = (...a: unknown[]) => (ops.push([m, a]), b);
+      // Paged reads (review 2026-12-20): the first page answers, the next is empty.
+      b.range = (...a: unknown[]) => (ops.push(["range", a]), (a[0] as number) > 0 ? Promise.resolve({ data: [], error: null }) : b);
       b.then = (res: (v: unknown) => unknown) => {
         if (st.failTable === table) return res({ data: null, error: { message: "boom" } });
         const has = (m: string) => ops.find((o) => o[0] === m)?.[1];
+        if (table === "ask_coach_turns" && st.manyTurns) {
+          const rows = [...Array.from({ length: 600 }, () => ({ chat_id: "t1" })), { chat_id: "a1" }];
+          return res({ data: rows.slice(0, (has("limit")?.[0] as number) ?? 1000), error: null });
+        }
         if (table === "ask_coach_turns" && st.allTurns) return res({ data: ((has("in")?.[1] as string[]) ?? []).map((chat_id) => ({ chat_id })), error: null });
         if (table === "ask_coach_turns") return res({ data: [{ chat_id: "a1" }, { chat_id: "x1" }, { chat_id: "a1" }], error: null });
         let rows = CHATS.filter((c) => c.owner_id === (ops.find((o) => o[0] === "eq" && o[1][0] === "owner_id")?.[1][1]));
@@ -57,6 +63,7 @@ beforeEach(() => {
   st.failTable = "";
   st.calls = [];
   st.allTurns = false;
+  st.manyTurns = false;
 });
 
 describe("listRecentChats search (C-AI-32)", () => {
@@ -75,6 +82,11 @@ describe("listRecentChats search (C-AI-32)", () => {
       st.failTable = t;
       expect(await listRecentChats(db, "co1", "me", "budget")).toEqual({ available: false });
     }
+  });
+  it("a common word with hundreds of matching lines still finds the newest matching chat (review 2026-12-20)", async () => {
+    st.manyTurns = true;
+    const r = (await listRecentChats(db, "co1", "me", "budget")) as { available: true; chats: Array<{ id: string }> };
+    expect(r.chats.map((c) => c.id)).toEqual(["a1", "t1"]);
   });
   it("wildcards in the words are matched literally", () => {
     expect(likeTerm("50% off_now\\x")).toBe("%50\\% off\\_now\\\\x%");

@@ -1,4 +1,5 @@
 import "server-only";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { briefVerdicts } from "@/lib/coach/remote/revenue/briefAccess";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -375,14 +376,25 @@ async function searchChats(admin: ReturnType<typeof createAdminClient>, companyI
   if (byTitle.error) return null;
   // The asker's own chats first, then their matching turns (review 2026-12-14): searching the whole company's turns and
   // capping at 500 let colleagues' newer matches crowd out the asker's own older ones.
-  const mine = await admin.from("ask_coach_chats").select("id").eq("company_id", companyId).eq("owner_id", userId).order("created_at", { ascending: false }).order("id").limit(1000);
+  // Every chat of theirs and every matching turn, paged (review 2026-12-20): the newest 1,000 chats and an unordered 500
+  // turns a chunk let a common word drop the newest matching chat while older ones were listed. Chunks go newest
+  // first and stop once RECENT_CHATS matching chats are known, so a common word costs few reads.
+  const mine = await fetchAllPagedResult<{ id: string }>(
+    (from, to) => admin.from("ask_coach_chats").select("id").eq("company_id", companyId).eq("owner_id", userId).order("created_at", { ascending: false }).order("id").range(from, to),
+    { label: "ask coach search chats", maxRows: 20_000 },
+  );
   if (mine.error) return null;
-  const myIds = ((mine.data ?? []) as Array<{ id: string }>).map((c) => String(c.id));
+  const myIds = (mine.data ?? []).map((c) => String(c.id));
   const turnChatIds = new Set<string>();
   for (let i = 0; i < myIds.length; i += 150) {
-    const turns = await admin.from("ask_coach_turns").select("chat_id").eq("company_id", companyId).in("chat_id", myIds.slice(i, i + 150)).ilike("content", pat).limit(500);
+    const chunk = myIds.slice(i, i + 150);
+    const turns = await fetchAllPagedResult<{ chat_id: string }>(
+      (from, to) => admin.from("ask_coach_turns").select("id, chat_id").eq("company_id", companyId).in("chat_id", chunk).ilike("content", pat).order("id").range(from, to),
+      { label: "ask coach search turns", maxRows: 50_000 },
+    );
     if (turns.error) return null;
-    for (const t of (turns.data ?? []) as Array<{ chat_id: string }>) turnChatIds.add(String(t.chat_id));
+    for (const t of turns.data ?? []) turnChatIds.add(String(t.chat_id));
+    if (turnChatIds.size >= RECENT_CHATS) break;
   }
   let byTurn: ChatRow[] = [];
   if (turnChatIds.size) {

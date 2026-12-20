@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -27,6 +28,7 @@ import { readJsonObject } from "@/lib/api/readJsonObject";
  */
 const MISSING = new Set(["PGRST205", "42P01"]);
 const NOT_READY = "Coaching plans are not available on this account yet.";
+/** Ended plans shown, newest first; every open plan is always shown (review 2026-12-20). */
 const SHOWN = 200;
 /** Plans whose calls are read for progress: every open one, then the newest ended, up to this many. */
 const PROGRESS_MAX = 30;
@@ -43,23 +45,41 @@ export async function GET(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = (callerScopedDb(req) ?? (await createClient())) as Db;
-  const { data, error } = await db.from("coaching_plans").select("id, rep_id, author_id, goal, element_id, due_on, created_at").eq("company_id", ctx.companyId).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(SHOWN);
+  // Every plan, paged (review 2026-12-20): the newest 200 company-wide let an open plan fall off the list unannounced
+  // once a company had more. Every open plan is shown; ended ones newest first up to SHOWN, and the rest are counted.
+  const { data, error } = await fetchAllPagedResult<Plan>(
+    (from, to) => db.from("coaching_plans").select("id, rep_id, author_id, goal, element_id, due_on, created_at").eq("company_id", ctx.companyId).order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, to),
+    { label: "coaching plans", maxRows: 20_000 },
+  );
   if (error) {
-    if (MISSING.has(String(error.code))) return NextResponse.json({ available: false, reason: NOT_READY });
+    if (MISSING.has(String((error as { code?: string }).code))) return NextResponse.json({ available: false, reason: NOT_READY });
     console.error(`[coaching-plans] read failed company=${ctx.companyId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load coaching plans." }, { status: 500 });
   }
-  const plans = (data ?? []) as Plan[];
-  if (plans.length === 0) return NextResponse.json({ available: true, plans: [] });
-  const { data: ends, error: eErr } = await db.from("coaching_plan_ends").select("plan_id, created_at").eq("company_id", ctx.companyId).in("plan_id", plans.map((p) => p.id));
+  const all = data ?? [];
+  if (all.length === 0) return NextResponse.json({ available: true, plans: [], olderEnded: 0 });
+  // Ends and names in chunks: a few hundred ids in one request pass the ~390-id URL limit measured on production.
+  const { data: ends, error: eErr } = await fetchAllPagedInResult<{ plan_id: string; created_at: string }>(
+    all.map((p) => p.id),
+    (chunk, from, to) => db.from("coaching_plan_ends").select("id, plan_id, created_at").eq("company_id", ctx.companyId).in("plan_id", chunk).order("id").range(from, to),
+    { label: "coaching plan ends" },
+  );
   if (eErr) {
     console.error(`[coaching-plans] ends read failed company=${ctx.companyId}: ${eErr.message}`);
     return NextResponse.json({ error: "Couldn't load coaching plans." }, { status: 500 });
   }
-  const endedAt = new Map(((ends ?? []) as Array<{ plan_id: string; created_at: string }>).map((e) => [String(e.plan_id), String(e.created_at)]));
+  const endedAt = new Map((ends ?? []).map((e) => [String(e.plan_id), String(e.created_at)]));
+  const ended = all.filter((p) => endedAt.has(p.id));
+  const shownEnded = new Set(ended.slice(0, SHOWN).map((p) => p.id));
+  const plans = all.filter((p) => !endedAt.has(p.id) || shownEnded.has(p.id));
+  const olderEnded = ended.length - shownEnded.size;
   // Names only, pinned to the company: the people on plans the caller may already read.
   const ids = [...new Set(plans.flatMap((p) => [p.rep_id, p.author_id]))];
-  const { data: people, error: pErr } = await createAdminClient().from("profiles").select("id, full_name").eq("company_id", ctx.companyId).in("id", ids);
+  const { data: people, error: pErr } = await fetchAllPagedInResult<{ id: string; full_name: string | null }>(
+    ids,
+    (chunk, from, to) => createAdminClient().from("profiles").select("id, full_name").eq("company_id", ctx.companyId).in("id", chunk).order("id").range(from, to),
+    { label: "coaching plan names" },
+  );
   if (pErr) {
     console.error(`[coaching-plans] names read failed company=${ctx.companyId}: ${pErr.message}`);
     return NextResponse.json({ error: "Couldn't load coaching plans." }, { status: 500 });
@@ -75,6 +95,7 @@ export async function GET(req: NextRequest) {
   }
   return NextResponse.json({
     available: true,
+    olderEnded,
     plans: plans.map((p) => ({
       id: p.id, repId: p.rep_id, repName: name.get(String(p.rep_id)) ?? null, authorName: name.get(String(p.author_id)) ?? null,
       goal: p.goal, elementId: p.element_id, elementLabel: p.element_id ? (ITEMS.get(p.element_id)?.label ?? null) : null, dueOn: p.due_on, createdAt: p.created_at, endedAt: endedAt.get(p.id) ?? null,

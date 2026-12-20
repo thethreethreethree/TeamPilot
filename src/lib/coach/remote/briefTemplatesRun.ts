@@ -1,4 +1,5 @@
 import "server-only";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { customBriefCoach } from "@/lib/claude";
 import { CONVERSATION_IS_DATA } from "@/lib/care/toolPrompts";
@@ -71,14 +72,21 @@ export type TrackerHits = Map<string, Array<{ seq: number; matched: string }>>;
 export async function loadTrackerHits(db: SupabaseClient, sessionId: string, version: number, trackerIds: string[]): Promise<TrackerHits | null> {
   const out: TrackerHits = new Map();
   if (!trackerIds.length) return out;
-  const { data, error } = await db
-    .from("tracker_hits")
-    .select("tracker_id, seq, matched")
-    .eq("session_id", sessionId)
-    .eq("transcript_version", version)
-    .in("tracker_id", trackerIds)
-    .order("seq")
-    .limit(1000);
+  // Every hit, paged (review 2026-12-20): one call capped at 1,000 let a tracker on a common phrase fill the read, and a
+  // second tracker heard later in the call read as never heard. Bounded: a template holds a handful of trackers.
+  const { data, error } = await fetchAllPagedResult<{ tracker_id: string; seq: number; matched: string }>(
+    (from, to) =>
+      db
+        .from("tracker_hits")
+        .select("id, tracker_id, seq, matched")
+        .eq("session_id", sessionId)
+        .eq("transcript_version", version)
+        .in("tracker_id", trackerIds)
+        .order("seq")
+        .order("id")
+        .range(from, to),
+    { label: "brief tracker hits", maxRows: 50_000 },
+  );
   if (error) {
     console.error(`[custom-brief] tracker hits read failed session=${sessionId}: ${error.message}`);
     return null;

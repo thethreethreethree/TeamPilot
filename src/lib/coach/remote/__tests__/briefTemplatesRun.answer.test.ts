@@ -5,7 +5,7 @@ const st = vi.hoisted(() => ({ reply: { text: "", suppressed: false } as { text:
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/claude", () => ({ customBriefCoach: vi.fn(async (a: unknown) => (st.prompts.push(a), st.reply)) }));
 vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
-import { answerSections, withTrackerAnswers } from "../briefTemplatesRun";
+import { answerSections, loadTrackerHits, withTrackerAnswers } from "../briefTemplatesRun";
 import { NOT_DISCUSSED, NOT_HEARD } from "../briefTemplates";
 
 const LINES = [{ seq: 1, speaker: "customer", text: "We have 20k.", atMs: 500 }, { seq: 2, speaker: "rep", text: "Great.", atMs: 1500 }];
@@ -60,3 +60,27 @@ describe("tracker sections in a run (C-AI-03)", () => {
   });
 });
 
+describe("loadTrackerHits (review 2026-12-20)", () => {
+  // 1,200 hits of a common-phrase tracker early in the call, then one hit of a second tracker late.
+  const rows = [...Array.from({ length: 1200 }, (_, i) => ({ id: i + 1, tracker_id: "tA", seq: i + 1, matched: "price" })), { id: 5000, tracker_id: "tB", seq: 1300, matched: "contract" }];
+  const db = (err: { message: string } | null = null) => ({
+    from: () => {
+      let win: [number, number] = [0, 1000];
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "in", "order"]) b[m] = () => b;
+      b.limit = (n: number) => ((win = [0, Math.min(n, 1000)]), b);
+      b.range = (a: number, z: number) => ((win = [a, Math.min(z + 1, a + 1000)]), b);
+      b.then = (r: (v: unknown) => unknown) => r(err ? { data: null, error: err } : { data: rows.slice(...win), error: null });
+      return b;
+    },
+  });
+  it("reads every hit, so a tracker heard late in a long call is not 'not heard'", async () => {
+    const hits = await loadTrackerHits(db() as never, "s1", 1, ["tA", "tB"]);
+    expect(hits!.get("tA")!.length).toBe(1200);
+    expect(hits!.get("tB")).toEqual([{ seq: 1300, matched: "contract" }]);
+  });
+  it("a failed read is null, never 'not heard'", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await loadTrackerHits(db({ message: "boom" }) as never, "s1", 1, ["tA"])).toBeNull();
+  });
+});

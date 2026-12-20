@@ -25,6 +25,11 @@ const chain = (resolve: (f: Record<string, unknown>) => unknown) => {
   const b: Record<string, unknown> = {};
   for (const m of ["select", "eq", "order", "limit", "in", "lt", "gte"]) b[m] = (col: string, v: unknown) => { if (m === "eq" || m === "in") f[col] = v; if (m === "lt" || m === "gte") f[`${m}:${col}`] = v; return b; };
   b.then = (r: (v: unknown) => unknown) => r(resolve(f));
+  // Paged reads (review 2026-12-20) answer one window of what the read would return.
+  b.range = async (a: number, z: number) => {
+    const out = resolve(f) as { data: unknown[] | null; error: unknown };
+    return { data: out.data ? out.data.slice(a, z + 1) : null, error: out.error };
+  };
   b.maybeSingle = async () => {
     const out = resolve(f) as { data: unknown[] | null; error: unknown };
     return { data: out.data?.[0] ?? null, error: out.error };
@@ -70,6 +75,15 @@ beforeEach(() => {
 });
 
 describe("coaching plans route", () => {
+  it("GET: an old open plan is never pushed off by newer ended ones; older ended plans are counted (review 2026-12-20)", async () => {
+    const newer = Array.from({ length: 250 }, (_, i) => ({ id: `e${i}`, rep_id: REP, author_id: "m1", goal: "g", element_id: null, due_on: due, created_at: `2026-12-${String(10 + (i % 9)).padStart(2, "0")}T00:00:00Z` }));
+    st.plans = [...newer, st.plans[0]!];
+    st.ends = newer.map((p) => ({ plan_id: p.id, created_at: "2026-12-19T00:00:00Z" }));
+    const j = await (await GET(new NextRequest("http://x/api"))).json();
+    expect(j.plans.some((p: { id: string }) => p.id === PLAN)).toBe(true);
+    expect(j.plans).toHaveLength(201);
+    expect(j.olderEnded).toBe(50);
+  });
   it("GET: each plan with its names, label and before-vs-since progress", async () => {
     const j = await (await GET(new NextRequest("http://x/api"))).json();
     expect(j.plans[0]).toMatchObject({ repName: "Ana", authorName: "Mo", elementLabel: "Who and what", endedAt: null });

@@ -155,6 +155,14 @@ describe("GET adoption board ?by=rep (C-ENAB-31)", () => {
     const old = j.rows.find((r: { id: string }) => r.id === "t-old");
     expect(old.byTeam).toEqual([{ teamId: "q", calls: 1, said: 0, rate: 0 }, { teamId: "r", calls: 2, said: 1, rate: 0.5 }]);
   });
+  it("every person with a call gets a column, past 200 (review 2026-12-20)", async () => {
+    const n = 250;
+    st.reads.coaching_sessions = { data: Array.from({ length: n }, (_, i) => ({ id: `x${i}`, agent_id: `p${i}`, started_at: ago(1) })), error: null };
+    st.reads.session_interaction_stats = { data: Array.from({ length: n }, (_, i) => ({ session_id: `x${i}`, transcript_version: 1 })), error: null };
+    st.reads.profiles = { data: Array.from({ length: n }, (_, i) => ({ id: `p${i}`, full_name: `Rep ${i}` })), error: null };
+    const j = await (await GET(req("?by=rep"))).json();
+    expect(j.teams).toHaveLength(n);
+  });
   it("managers only", async () => {
     org.manager = false;
     expect((await GET(req("?by=rep"))).status).toBe(403);

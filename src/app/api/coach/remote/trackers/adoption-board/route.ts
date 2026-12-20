@@ -1,4 +1,5 @@
 import { getScheduleSettings } from "@/lib/schedule/settings";
+import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
 import { NextRequest, NextResponse } from "next/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
@@ -87,11 +88,15 @@ export async function GET(req: NextRequest) {
   if (byRep) {
     if (!(await requireSalesCoachManager(req))) return NextResponse.json({ error: "Managers only." }, { status: 403 });
     const ids = [...new Set(inputs.calls.filter((c) => Date.parse(c.startedAt) >= Date.parse(earliest)).map((c) => String(c.repId)))];
-    const { data: names, error: nErr } = ids.length ? await db.from("profiles").select("id, full_name").in("id", ids.slice(0, 200)) : { data: [], error: null };
+    // Every rep with a call (review 2026-12-20: the grid stopped at 200 people without saying so), names in chunks.
+    const { data: names, error: nErr } = await fetchAllPagedInResult<{ id: string; full_name: string | null }>(
+      ids,
+      (chunk, from, to) => db.from("profiles").select("id, full_name").in("id", chunk).order("id").range(from, to),
+      { label: "adoption rep names" },
+    );
     if (nErr) return fail("rep names", nErr.message);
-    const nameOf = new Map(((names ?? []) as Array<{ id: string; full_name: string | null }>).map((p) => [String(p.id), p.full_name ?? "Unnamed teammate"]));
+    const nameOf = new Map((names ?? []).map((p) => [String(p.id), p.full_name ?? "Unnamed teammate"]));
     teams = ids
-      .slice(0, 200)
       .map((id) => ({ id, name: nameOf.get(id) ?? "Unnamed teammate", members: new Set([id]) }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }

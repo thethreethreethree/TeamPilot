@@ -46,15 +46,17 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showEnded, setShowEnded] = useState(false);
+  const [olderEnded, setOlderEnded] = useState(0);
   const [pickFailed, setPickFailed] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const r = await fetch("/api/coach/remote/coaching-plans");
       if (!r.ok) throw new Error(String(r.status));
-      const j = (await r.json()) as { available?: boolean; reason?: string; plans?: Plan[] };
+      const j = (await r.json()) as { available?: boolean; reason?: string; plans?: Plan[]; olderEnded?: number };
       if (j.available === false) setNotReady(j.reason ?? "Not ready yet.");
       setPlans(j.plans ?? []);
+      setOlderEnded(j.olderEnded ?? 0);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -121,6 +123,7 @@ export function CoachingPlans({ manager }: { manager: boolean }) {
             <div>
               <button type="button" onClick={() => setShowEnded((v) => !v)} className="text-[11px] text-muted hover:text-primary">{showEnded ? "Hide" : "Show"} ended plans ({ended.length})</button>
               {showEnded && <ul className="mt-1 space-y-1.5">{ended.map(row)}</ul>}
+              {showEnded && olderEnded > 0 && <p className="mt-1 text-[11px] text-muted">{olderEnded} older ended {olderEnded === 1 ? "plan isn't" : "plans aren't"} shown.</p>}
             </div>
           )}
         </>
