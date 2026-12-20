@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't load the activity." }, { status: 500 });
   };
 
-  const prospects = await listProspects(db, repId);
+  const prospects = await listProspects(db, repId, { lite: true });
   if (prospects === null) return fail("prospects", "listProspects");
   const sessions = await fetchAllPagedResult<{ id: string; agent_id: string; client_label: string | null; started_at: string; ended_at: string | null; outcome: string | null }>(
     (a, b) => {

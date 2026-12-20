@@ -123,7 +123,7 @@ function toRow(r: CurrentRow, todos: TaskRow[]): ProspectRow {
  */
 export async function listProspects(db: SupabaseClient, repId?: string, opts: { sentiment?: boolean; companyId?: string; ids?: string[]; lite?: boolean } = {}): Promise<ProspectRow[] | null> {
   // lite (2026-12-21): for readers that only need each deal's own fields and its event-derived ones (status, account,
-  // product line, deal type, close) — Whitespace and Why customers churned. Skips the to-dos, account names, contact
+  // product line, deal type, close) — Whitespace, churn reasons, the calendar, the activity feeds. Skips the to-dos, account names, contact
   // counts, objections, playbook and stage limits, which those readers never show; those fields come back empty, so
   // a lite list must never be shown as a deal board. The derived fields still come from this one function (§2.2).
   // ids (0395): only these deals (a co-owner's — read pinned to the company by the caller). Read in chunks of 150 so the

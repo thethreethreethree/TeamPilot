@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't load what was said on these deals." }, { status: 500 });
   };
 
-  const prospects = await listProspects(db, repId);
+  const prospects = await listProspects(db, repId, { lite: true });
   if (prospects === null) return fail("prospects", "listProspects");
   const all = new URL(req.url).searchParams.get("status") === "all";
   const closedIds = prospects.filter((p) => all || p.status === "won" || p.status === "lost").map((p) => p.id);

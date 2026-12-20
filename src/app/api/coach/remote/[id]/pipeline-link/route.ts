@@ -54,7 +54,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   let options: Array<{ id: string; name: string; organization: string | null }> = [];
   let suggested: DealSuggestion | null = null;
   if (!prospect && isOwner) {
-    const mine = await listProspects(db, ctx.userId);
+    const mine = await listProspects(db, ctx.userId, { lite: true });
     if (mine === null) return NextResponse.json({ error: "Couldn't load your pipeline." }, { status: 500 });
     const open = mine.filter((p) => p.status === "open");
     options = open

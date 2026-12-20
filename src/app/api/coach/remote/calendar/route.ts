@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
     return q.range(from, to);
   };
   const [prospects, sessions] = await Promise.all([
-    listProspects(db, repId),
+    listProspects(db, repId, { lite: true }),
     fetchAllPagedResult<{ id: string; agent_id: string; client_label: string | null; started_at: string; ended_at: string | null; outcome: string | null }>(page, { label: "calendar sessions" }),
   ]);
   if (prospects === null || sessions.error) {

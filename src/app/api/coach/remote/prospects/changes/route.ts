@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
   }
   const repId = asked === "team" ? undefined : asked || ctx.userId;
   const db = callerScopedDb(req) ?? (await createClient());
-  const prospects = await listProspects(db, repId);
+  const prospects = await listProspects(db, repId, { lite: true });
   if (prospects === null) return NextResponse.json({ error: "Couldn't load the pipeline." }, { status: 500 });
   const events = await loadProspectEvents(db, prospects.map((p) => p.id));
   if (events === null) return NextResponse.json({ error: "Couldn't load the pipeline's changes." }, { status: 500 });

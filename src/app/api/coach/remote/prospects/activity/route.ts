@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't load the deals' activity." }, { status: 500 });
   };
 
-  const prospects = await listProspects(db, repId);
+  const prospects = await listProspects(db, repId, { lite: true });
   if (prospects === null) return fail("prospects", "listProspects");
   const dealIds = prospects.map((p) => p.id);
   const now = Date.now();

@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const deals = await listProspects(db);
+  const deals = await listProspects(db, undefined, { lite: true });
   if (deals === null) return NextResponse.json({ error: "Couldn't load the deals." }, { status: 500 });
   const since = Date.now() - WINDOW_DAYS * 86_400_000;
   const closed = deals.flatMap((d) => (d.status !== "open" && d.closedAt && Date.parse(d.closedAt) >= since ? [{ id: d.id, status: d.status as "won" | "lost" }] : []));
