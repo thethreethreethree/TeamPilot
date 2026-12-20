@@ -78,6 +78,9 @@ function connection(database) {
     user,
     password: process.env.PGPASSWORD ?? undefined,
     database,
+    // Production sessions run in UTC (Supabase). Pin it so current_date here is the same day production sees,
+    // whatever zone the machine running the harness is in (0583's company-day claims depend on it).
+    options: "-c TimeZone=UTC",
   };
 }
 
@@ -4544,6 +4547,38 @@ async function run() {
     await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", aal: "aal2" })]);
     const r = (await c.query(`select passed, detail from fin_integrity_check() where check_name = 'Posted documents have their ledger entries'`)).rows[0];
     must(r && r.passed === false && /1 invoices/.test(r.detail), `a sent invoice with no ledger entry passed the integrity check: ${JSON.stringify(r)}`);
+    await c.query(`reset role`);
+    })
+  );
+
+  // ── CLAIM — finance dates follow the company day, not the database's UTC day (0583) ──
+  results.push(
+    await claim(c, "Company day (0583): an invoice due on the company's own today is not aged or dunned, in a zone whose date differs from the database's", async () => {
+    const id = (n) => `fa000000-0000-4000-8000-0000000c83${n}`;
+    const [C, U, CUS, INV, A4000, A1000] = ["01","02","03","04","05","06"].map(id);
+    // A zone whose date differs from the database's UTC date right now (one of the two always does).
+    const { tz, local } = (await c.query(`select case when (now() at time zone 'Pacific/Kiritimati')::date <> current_date
+        then 'Pacific/Kiritimati' else 'Pacific/Pago_Pago' end tz`)).rows[0].tz
+      ? (await c.query(`with z as (select case when (now() at time zone 'Pacific/Kiritimati')::date <> current_date then 'Pacific/Kiritimati' else 'Pacific/Pago_Pago' end tz)
+          select tz, (now() at time zone tz)::date::text local from z`)).rows[0] : {};
+    await c.query(`set local session_replication_role = replica`);
+    await c.query(`insert into companies (id, name, timezone) values ('${C}','Claim company day','${tz}')`);
+    await c.query(`insert into auth.users (id) values ('${U}')`);
+    await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','Member','active')`);
+    await c.query(`insert into fin_roles (company_id, user_id, role) values ('${C}','${U}','controller')`);
+    await c.query(`insert into fin_customers (id, company_id, name) values ('${CUS}','${C}','Client')`);
+    await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values ('${A4000}','${C}','4000','Sales','revenue','credit'),('${A1000}','${C}','1100','AR','asset','debit')`);
+    // An invoice due on the company's today: not overdue yet, whatever the UTC date says.
+    await c.query(`insert into fin_invoices (id, company_id, customer_id, invoice_number, invoice_date, due_date, status) values ('${INV}','${C}','${CUS}','INV-1','${local}','${local}','sent')`);
+    await c.query(`insert into fin_invoice_lines (company_id, invoice_id, line_no, revenue_account_id, amount) values ('${C}','${INV}',1,'${A4000}',100)`);
+    await c.query(`set local session_replication_role = origin`);
+    await c.query(`grant select on all tables in schema public to authenticated`);
+    await c.query(`set local role authenticated`);
+    await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", aal: "aal2" })]);
+    const ag = (await c.query(`select days_overdue from fin_ar_aging where invoice_id = '${INV}'`)).rows[0];
+    must(ag && Number(ag.days_overdue) <= 0, `an invoice due on the company's today (${local}, ${tz}) aged ${ag?.days_overdue} days`);
+    const dw = (await c.query(`select count(*)::int n from fin_dunning_worklist where invoice_id = '${INV}'`)).rows[0].n;
+    must(dw === 0, `an invoice due on the company's today is on the dunning worklist`);
     await c.query(`reset role`);
     })
   );
