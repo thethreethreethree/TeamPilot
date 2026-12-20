@@ -29,6 +29,7 @@ const db = (over: Partial<Record<string, unknown[] | "fail">> = {}) => ({
     };
     const v = over[table];
     q.then = (r: (v: unknown) => unknown) => r(v === "fail" ? { data: null, error: { message: "boom" } } : { data: v ?? rows[table] ?? [], error: null });
+    q.range = async (f: number, t: number) => (v === "fail" ? { data: null, error: { message: "boom" } } : { data: ((v ?? rows[table] ?? []) as unknown[]).slice(f, t + 1), error: null });
     return q;
   },
 }) as never;

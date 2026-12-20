@@ -8,6 +8,7 @@ import { SubjectNotes } from "./SubjectNotes";
 import { ContactFlows } from "./ContactFlows";
 import { AskCalls } from "./AskCalls";
 import { ContactBrief } from "./DealBrief";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * One contact (gap C-ACCT-13; Gong's contact page): name, title, email and phone (each editable, as an event), their
@@ -48,15 +49,18 @@ export function RemoteContact({ id }: { id: string }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [kind, setKind] = useState<"all" | Item["kind"]>("all");
 
-  const load = useCallback(async () => {
+  // `after` = the refresh that follows a saved change (review 2026-12-20): if only that refresh fails, the page keeps what
+  // it shows and says the change was saved, rather than turning into "Couldn't load this contact".
+  const load = useCallback(async (after = false) => {
+    const failed = () => (after ? setMsg("Saved. Couldn't refresh this page; refresh to see the change.") : setState("failed"));
     try {
       const r = await fetch(`/api/coach/remote/contacts/${id}`, { cache: "no-store" });
       if (r.status === 404) return setState("missing");
-      if (!r.ok) return setState("failed");
+      if (!r.ok) return failed();
       setD((await r.json()) as Data);
       setState("ok");
     } catch {
-      setState("failed");
+      failed();
     }
   }, [id]);
   useEffect(() => {
@@ -70,11 +74,12 @@ export function RemoteContact({ id }: { id: string }) {
     try {
       const v = value.trim();
       // A cleared title, email or phone is null; a name can't be cleared (the route refuses it).
-      const r = await fetch(`/api/coach/remote/contacts/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: editing, value: v || (editing === "name" ? "" : null) }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      // sendJson (review 2026-12-20): a dropped connection is a message, not an unhandled rejection that showed nothing.
+      const r = await sendJson(`/api/coach/remote/contacts/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: editing, value: v || (editing === "name" ? "" : null) }) });
+      const j = r.j as { error?: string };
       if (!r.ok) return setMsg(r.status === 400 ? `That ${FIELD_WORD[editing].toLowerCase()} doesn't look right.` : j.error ?? "Couldn't save that change.");
       setEditing(null);
-      await load();
+      await load(true);
     } finally {
       setBusy(false);
     }
@@ -84,10 +89,10 @@ export function RemoteContact({ id }: { id: string }) {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch(`/api/coach/remote/contacts/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "do_not_contact", value: on }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      const r = await sendJson(`/api/coach/remote/contacts/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "do_not_contact", value: on }) });
+      const j = r.j as { error?: string };
       if (!r.ok) return setMsg(j.error ?? "Couldn't save that change.");
-      await load();
+      await load(true);
     } finally {
       setBusy(false);
     }

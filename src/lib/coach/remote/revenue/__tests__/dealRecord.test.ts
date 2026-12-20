@@ -168,6 +168,7 @@ describe("loadAccountRecord (R25b)", () => {
     for (const m of ["select", "eq", "order", "limit", "in", "is"]) q[m] = () => q;
     q.maybeSingle = async () => (t === "accounts_current" ? acc : { data: null, error: null });
     q.then = (ok: (v: Res) => unknown) => Promise.resolve({ data: [], error: null }).then(ok);
+    q.range = async () => ({ data: [], error: null });
     return q;
   } });
   it("allowed: the account the caller can see gives its record", async () => {

@@ -35,6 +35,32 @@ const DATA = {
 };
 
 describe("RemoteContact", () => {
+  it("a save that can't reach the server says so; a failed refresh after a saved change keeps the page (review 2026-12-20)", async () => {
+    let mode: "drop" | "saveThenFail" = "drop";
+    let gets = 0;
+    vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => {
+      if (String(u).startsWith("/api/coach/remote/notes")) return new Response(JSON.stringify({ notes: [] }));
+      if (init?.method === "POST") {
+        if (mode === "drop") throw new TypeError("Failed to fetch");
+        return new Response(JSON.stringify({ ok: true }));
+      }
+      gets += 1;
+      if (mode === "saveThenFail" && gets > 1) return new Response("{}", { status: 500 });
+      return new Response(JSON.stringify({ ...DATA, doNotContact: { flag: null, optedOut: false } }));
+    }));
+    render(<RemoteContact id="k1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit title" }));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "CRO" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/Could not reach the server/)).toBeTruthy();
+    expect(screen.getByLabelText("Title")).toBeTruthy(); // the edit stays open to try again
+    mode = "saveThenFail";
+    gets = 1;
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/Saved. Couldn.t refresh this page/)).toBeTruthy();
+    expect(screen.queryByText(/Couldn.t load this contact/)).toBeNull();
+    expect(screen.getByRole("heading", { name: /Dana/ })).toBeTruthy();
+  });
   it("0465: shows Do not contact from the verdict, says a flow opt-out, and turns the flag on or (managers) off", async () => {
     const posts: unknown[] = [];
     let dnc = { flag: null as null | { on: boolean; at: string }, optedOut: false as boolean | null };

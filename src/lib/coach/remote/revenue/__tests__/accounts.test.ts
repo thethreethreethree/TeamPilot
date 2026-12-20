@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { AccountReadError, accountSegments, listAccounts } from "../accounts";
+import { AccountReadError, accountSegments, contactsOfAccount, listAccounts } from "../accounts";
 
 /** The accounts list (0370, 0375): roll-ups from the deals in view, activity from two-way calls, a failed read throws. */
 function db(o: { deals: unknown[]; accounts: unknown[]; contacts?: unknown[]; activity?: unknown[]; events?: unknown[]; fail?: string }) {
@@ -145,5 +145,26 @@ describe("listAccounts — a rep's accounts are read by id, not from the company
     const r = await listAccounts(filtered([...newer, old], [deal]), "me", "team");
     expect(r.accounts).toHaveLength(1000);
     expect(r.capped).toBe(true);
+  });
+});
+
+describe("contactsOfAccount — every contact, not the first 500 by name (review 2026-12-20)", () => {
+  const paged = (rows: unknown[], fail = false) => ({
+    from: () => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "order"]) q[m] = () => q;
+      q.limit = (n: number) => ({ then: (r: (v: unknown) => unknown) => Promise.resolve(r({ data: rows.slice(0, n), error: null })) });
+      q.range = async (f: number, t: number) => (fail && f > 0 ? { data: null, error: { message: "boom" } } : { data: rows.slice(f, t + 1), error: null });
+      return q;
+    },
+  }) as never;
+  const people = Array.from({ length: 1520 }, (_, n) => ({ id: `c${n}`, name: `Person ${String(n).padStart(4, "0")}`, title: null, account_id: "a1" }));
+  it("an account with 1,520 contacts lists all of them, the last name included", async () => {
+    const r = await contactsOfAccount(paged(people), "a1");
+    expect(r).toHaveLength(1520);
+    expect(r.at(-1)!.name).toBe("Person 1519");
+  });
+  it("a failed later page throws, never a short list", async () => {
+    await expect(contactsOfAccount(paged(people, true), "a1")).rejects.toBeInstanceOf(AccountReadError);
   });
 });

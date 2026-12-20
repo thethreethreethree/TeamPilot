@@ -311,10 +311,21 @@ function toContact(c: { id: string; name: string | null; title: string | null; a
   return { id: c.id, name: c.name ?? "(no name)", title: c.title, rank: rankOf(c.title), accountId: c.account_id, email: c.email ?? null, phone: c.phone ?? null };
 }
 
+/**
+ * Every contact of an account, by name. Review 2026-12-20: this stopped at 500 by name with nothing saying so, so on a
+ * large account the people late in the alphabet were missing from its contacts, its timeline's person filter and the
+ * add-contact picker's exclusions. Paged now; a failed page throws, never a short list.
+ */
 export async function contactsOfAccount(db: SupabaseClient, accountId: string): Promise<ContactRow[]> {
-  const { data, error } = await db.from("contacts_current").select("id, name, title, account_id, email, phone").eq("account_id", accountId).order("name").order("id").limit(500);
-  if (error) throw new AccountReadError(`contacts: ${error.message}`);
-  return ((data ?? []) as Array<{ id: string; name: string | null; title: string | null; account_id: string | null }>).map(toContact);
+  try {
+    const rows = await fetchAllPaged<{ id: string; name: string | null; title: string | null; account_id: string | null; email: string | null; phone: string | null }>(
+      (from, to) => db.from("contacts_current").select("id, name, title, account_id, email, phone").eq("account_id", accountId).order("name").order("id").range(from, to),
+      { label: "account contacts", maxRows: 20_000 },
+    );
+    return rows.map(toContact);
+  } catch (e) {
+    throw new AccountReadError(`contacts: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 export type DealContact = ContactRow & { role: string };
