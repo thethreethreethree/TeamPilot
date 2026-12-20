@@ -15,6 +15,7 @@ const st = vi.hoisted(() => ({
   contactsFail: false,
 }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async () => st.hidden) }));
+vi.mock("@/lib/coach/remote/revenue/briefAccess", () => ({ notOpenableBy: vi.fn(async () => st.hidden) }));
 vi.mock("@/lib/coach/remote/revenue/accounts", () => ({
   contactsOfDeal: vi.fn(async () => {
     if (st.contactsFail) throw new Error("boom");

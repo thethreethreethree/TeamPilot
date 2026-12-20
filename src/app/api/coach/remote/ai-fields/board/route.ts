@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
-import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
+import { notOpenableBy } from "@/lib/coach/remote/revenue/briefAccess";
 import { boardCell, replayFields, withoutHiddenAnswers, type AiField, type BoardCell, type FieldEvent } from "@/lib/coach/remote/revenue/aiFields";
 
 /**
@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
   const views = new Map([...byDeal].map(([id, evs]) => [id, replayFields(evs, fields)]));
   let hidden: Set<string>;
   try {
-    hidden = await hiddenFrom(createAdminClient(), [...views.values()].flatMap((vs) => vs.flatMap((v) => (v.ai?.cites ?? []).map((c) => c.sessionId))), ctx.userId);
+    hidden = await notOpenableBy(db, createAdminClient(), ctx.userId, [...views.values()].flatMap((vs) => vs.flatMap((v) => (v.ai?.cites ?? []).map((c) => c.sessionId))));
   } catch {
     return NextResponse.json({ error: "Couldn't load the AI fields." }, { status: 500 });
   }

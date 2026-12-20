@@ -15,12 +15,26 @@ import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 export async function briefVerdicts(db: SupabaseClient, admin: SupabaseClient, viewerId: string, bases: string[][]): Promise<boolean[]> {
   const all = [...new Set(bases.flat())];
   if (!all.length) return bases.map(() => true);
+  const shut = await notOpenableBy(db, admin, viewerId, all);
+  return bases.map((b) => b.every((id) => !shut.has(id)));
+}
+
+/**
+ * Which of these calls this reader may NOT open — the one rule for any stored AI text that quotes calls (a deal or
+ * account brief, a playbook read, an AI field answer). A call is shut to them when it is hidden from them (hiddenFrom,
+ * the hide authority) or when their own client can't read it — a deal moved to them keeps its earlier rep's calls
+ * (0457), and a teammate's call outside their tree is not theirs either (review 2026-12-20). Throws on any failed read.
+ */
+export async function notOpenableBy(db: SupabaseClient, admin: SupabaseClient, viewerId: string, sessionIds: string[]): Promise<Set<string>> {
+  const all = [...new Set(sessionIds)];
+  if (!all.length) return new Set();
   const hidden = await hiddenFrom(admin, all, viewerId);
+  // One row per id at most, so a chunk of 150 ids never reaches a page's 1000 rows.
   const open = new Set<string>();
   for (let i = 0; i < all.length; i += 150) {
     const { data, error } = await db.from("coaching_sessions").select("id").in("id", all.slice(i, i + 150));
-    if (error) throw new Error(`brief calls read failed: ${error.message}`);
+    if (error) throw new Error(`quoted calls read failed: ${error.message}`);
     for (const r of (data ?? []) as Array<{ id: string }>) open.add(String(r.id));
   }
-  return bases.map((b) => b.every((id) => !hidden.has(id) && open.has(id)));
+  return new Set(all.filter((id) => hidden.has(id) || !open.has(id)));
 }

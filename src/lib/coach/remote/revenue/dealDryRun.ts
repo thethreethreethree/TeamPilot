@@ -11,7 +11,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { basisSessions, type DealBriefBody } from "./dealBrief";
-import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
+import { notOpenableBy } from "./briefAccess";
 import { stripPersonalDetails } from "@/lib/coach/v5/practiceScenario";
 
 export const PERSONA_MAX = 200;
@@ -19,7 +19,8 @@ export const SITUATION_MAX = 600;
 export const FOCUS_MAX = 120;
 
 /**
- * The latest brief of a deal that this reader may read: none when any call it quotes is now hidden from them (0411).
+ * The latest brief of a deal that this reader may read: none when any call it quotes is now hidden from them (0411)
+ * or one they can't open, such as an earlier rep's call on a deal moved to them (notOpenableBy, review 2026-12-20).
  * The one rule for reading a stored brief — the brief panel and the dry run both use it (§2.2).
  */
 export async function readableDealBrief(
@@ -40,7 +41,7 @@ export async function readableDealBrief(
   if (!data) return null;
   let hidden: Set<string>;
   try {
-    hidden = await hiddenFrom(admin, basisSessions(String(data.basis)), userId);
+    hidden = await notOpenableBy(db, admin, userId, basisSessions(String(data.basis)));
   } catch {
     return "failed";
   }

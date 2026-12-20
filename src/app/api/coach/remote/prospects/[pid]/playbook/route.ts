@@ -8,7 +8,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { loadDealCalls } from "@/lib/coach/remote/revenue/dealCalls";
-import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
+import { notOpenableBy } from "@/lib/coach/remote/revenue/briefAccess";
 import { reviewPlaybook } from "@/lib/coach/remote/revenue/playbookReview";
 import { loadDealPlaybook, type PlaybookRow } from "@/lib/coach/remote/revenue/playbookSet";
 import type { DealType } from "@/lib/coach/remote/revenue/dealType";
@@ -92,7 +92,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   const views = replayNotes(r.events, r.playbook.elements.length);
   let hidden: Set<string>;
   try {
-    hidden = await hiddenFrom(createAdminClient(), views.flatMap((v) => (v.ai?.cites ?? []).map((c) => c.sessionId)), ctx.userId);
+    hidden = await notOpenableBy(db, createAdminClient(), ctx.userId, views.flatMap((v) => (v.ai?.cites ?? []).map((c) => c.sessionId)));
   } catch {
     return NextResponse.json({ error: "Couldn't load this deal's playbook." }, { status: 500 });
   }

@@ -7,7 +7,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { loadDealCalls } from "@/lib/coach/remote/revenue/dealCalls";
-import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
+import { notOpenableBy } from "@/lib/coach/remote/revenue/briefAccess";
 import { allowed, REVIEW_CALLS, REVIEW_LINES } from "@/lib/coach/remote/revenue/playbook";
 import { coerceValue, replayFields, sameValue, withoutHiddenAnswers, type AiField } from "@/lib/coach/remote/revenue/aiFields";
 import { runAgentsForFieldChanged, changeFireKey } from "@/lib/coach/remote/engage/agents";
@@ -70,7 +70,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ pid:
   const views = replayFields(r.events, r.fields);
   let hidden: Set<string>;
   try {
-    hidden = await hiddenFrom(createAdminClient(), views.flatMap((v) => (v.ai?.cites ?? []).map((c) => c.sessionId)), ctx.userId);
+    hidden = await notOpenableBy(db, createAdminClient(), ctx.userId, views.flatMap((v) => (v.ai?.cites ?? []).map((c) => c.sessionId)));
   } catch {
     return NextResponse.json({ error: "Couldn't load this deal's AI fields." }, { status: 500 });
   }

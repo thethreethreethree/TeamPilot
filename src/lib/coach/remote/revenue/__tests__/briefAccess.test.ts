@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 /** The one verdict on whether a reader may see a stored brief (§2.2): no call hidden, every call openable; failures throw. */
 const st = vi.hoisted(() => ({ hidden: new Set<string>(), open: new Set<string>(), fail: false, inCalls: [] as string[][] }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async (_a: unknown, ids: string[]) => new Set(ids.filter((i) => st.hidden.has(i)))) }));
-import { briefVerdicts } from "../briefAccess";
+import { briefVerdicts, notOpenableBy } from "../briefAccess";
 
 const db = {
   from: () => ({
@@ -40,5 +40,17 @@ describe("briefVerdicts", () => {
   it("a failed read throws rather than allowing", async () => {
     st.fail = true;
     await expect(briefVerdicts(db, db, "u", [["s1"]])).rejects.toThrow(/boom/);
+  });
+});
+
+describe("notOpenableBy (review 2026-12-20)", () => {
+  it("names each call hidden from the reader or outside what they can open, and only those", async () => {
+    st.hidden = new Set(["s2"]);
+    st.open = new Set(["s1", "s2"]);
+    expect([...(await notOpenableBy(db, db, "u", ["s1", "s2", "s-old-rep", "s1"]))].sort()).toEqual(["s-old-rep", "s2"]);
+  });
+  it("no calls is no read", async () => {
+    expect((await notOpenableBy(db, db, "u", [])).size).toBe(0);
+    expect(st.inCalls).toEqual([]);
   });
 });

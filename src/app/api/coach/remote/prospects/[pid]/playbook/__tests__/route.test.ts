@@ -67,6 +67,15 @@ describe("the deal's playbook", () => {
     expect(j.notes.map((n: { state: string }) => n.state)).toEqual(["validated", "empty"]);
     expect(j.canValidate).toBe(true);
   });
+  it("an AI read quoting a call the reader can't open, such as an earlier rep's call on a moved deal, is left out (review 2026-12-20)", async () => {
+    st.notes = [
+      note(0, "ai_suggest", { ai: { answer: "Budget is 10k.", cites: [{ sessionId: "s-old-rep", seq: 3, atMs: 4000 }] } }),
+      note(1, "ai_suggest", { ai: { answer: "The CFO signs.", cites: [{ sessionId: "s1", seq: 4, atMs: 5000 }] } }),
+    ];
+    const j = await (await GET(new NextRequest("http://x/api"), P)).json();
+    expect(j.notes[0].ai).toBeNull();
+    expect(j.notes[1].ai).toMatchObject({ answer: "The CFO signs." });
+  });
   it("a failed notes read is a 500, never an empty playbook", async () => {
     st.notesError = { message: "boom" };
     expect((await GET(new NextRequest("http://x/api"), P)).status).toBe(500);
