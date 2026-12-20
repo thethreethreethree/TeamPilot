@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const deals = await listProspects(db, undefined, { companyId: ctx.companyId });
+  const deals = await listProspects(db, undefined, { companyId: ctx.companyId, lite: true });
   if (deals === null) return NextResponse.json({ error: "Couldn't read the deals." }, { status: 500 });
   try {
     return NextResponse.json(await churnReasonsFor(db, createAdminClient(), ctx.userId, deals));

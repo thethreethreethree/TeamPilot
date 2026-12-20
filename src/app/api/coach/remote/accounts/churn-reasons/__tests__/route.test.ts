@@ -31,7 +31,7 @@ describe("churn reasons route", () => {
   it("reads the deals and briefs as the caller, for the caller", async () => {
     const r = await get();
     expect(await r.json()).toEqual(st.result);
-    expect(st.asked).toEqual([[CALLER, { companyId: "co1" }], [CALLER, "u1", [{ id: "d1" }]]]);
+    expect(st.asked).toEqual([[CALLER, { companyId: "co1", lite: true }], [CALLER, "u1", [{ id: "d1" }]]]);
   });
   it("failed reads are 500s", async () => {
     st.deals = null;

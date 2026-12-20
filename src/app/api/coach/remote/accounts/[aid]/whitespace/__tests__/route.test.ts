@@ -38,7 +38,7 @@ describe("account whitespace", () => {
   it("this account's deals against the product lines on every deal the caller can see", async () => {
     const j = await (await get()).json();
     expect(j).toEqual({ bought: ["Fiber"], open: [], tried: [], untried: ["TV"], unlabelled: 1, catalog: 2 });
-    expect(st.asked).toEqual([{ companyId: "co1" }]);
+    expect(st.asked).toEqual([{ companyId: "co1", lite: true }]);
   });
   it("an account the caller can't see is a 404 and no deals are read; a bad id is a 404", async () => {
     st.account = null;

@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't read the deals and coaching behind this — try again." }, { status: 500 });
   };
 
-  const deals = await listProspects(db, undefined, { companyId: mgr.companyId });
+  const deals = await listProspects(db, undefined, { companyId: mgr.companyId, lite: true });
   if (deals === null) return fail("deals", "listProspects");
   const closed: Closed[] = deals.flatMap((d) =>
     (d.status === "won" || d.status === "lost") && d.closedAt && d.closedAt >= since && inTeam(d.repId) ? [{ repId: d.repId, status: d.status, closedAt: d.closedAt }] : []);

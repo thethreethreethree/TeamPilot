@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't load activity by account tier." }, { status: 500 });
   };
 
-  const prospects = await listProspects(db, repId);
+  const prospects = await listProspects(db, repId, { lite: true });
   if (prospects === null) return fail("prospects", "listProspects");
   const deals = prospects.filter((p) => p.accountId).map((p) => ({ id: p.id, accountId: p.accountId, status: p.status, amount: p.amount }));
   const now = Date.now();

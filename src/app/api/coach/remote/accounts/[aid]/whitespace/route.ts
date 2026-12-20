@@ -25,7 +25,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ aid:
   const { data: acc, error } = await db.from("accounts_current").select("id").eq("id", aid).maybeSingle();
   if (error) return NextResponse.json({ error: "Couldn't read this account." }, { status: 500 });
   if (!acc) return NextResponse.json({ error: "Account not found." }, { status: 404 });
-  const deals = await listProspects(db, undefined, { companyId: ctx.companyId });
+  const deals = await listProspects(db, undefined, { companyId: ctx.companyId, lite: true });
   if (deals === null) return NextResponse.json({ error: "Couldn't read the deals." }, { status: 500 });
   return NextResponse.json(whitespace(deals.filter((d) => d.accountId === aid), deals));
 }

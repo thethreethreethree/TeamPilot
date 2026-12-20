@@ -121,7 +121,11 @@ function toRow(r: CurrentRow, todos: TaskRow[]): ProspectRow {
  * below is pinned to that company. The reads keyed only by deal ids (signals, sentiment) are pinned through those ids,
  * which all come from the pinned deal list. A user's client never passes it; RLS is its boundary.
  */
-export async function listProspects(db: SupabaseClient, repId?: string, opts: { sentiment?: boolean; companyId?: string; ids?: string[] } = {}): Promise<ProspectRow[] | null> {
+export async function listProspects(db: SupabaseClient, repId?: string, opts: { sentiment?: boolean; companyId?: string; ids?: string[]; lite?: boolean } = {}): Promise<ProspectRow[] | null> {
+  // lite (2026-12-21): for readers that only need each deal's own fields and its event-derived ones (status, account,
+  // product line, deal type, close) — Whitespace and Why customers churned. Skips the to-dos, account names, contact
+  // counts, objections, playbook and stage limits, which those readers never show; those fields come back empty, so
+  // a lite list must never be shown as a deal board. The derived fields still come from this one function (§2.2).
   // ids (0395): only these deals (a co-owner's — read pinned to the company by the caller). Read in chunks of 150 so the
   // request URL stays short; the first version kept only the first 150 ids, which cut a co-owner's pipeline and forecast
   // share without a word (review 2026-12-14).
@@ -160,7 +164,7 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
   // In chunks of 150 ids, so a large pipeline never builds a request URL the API refuses.
   const linkRows: Array<{ prospect_id: string; task_id: string }> = [];
   const ids = rows.map((r) => r.id);
-  for (let i = 0; i < ids.length; i += 150) {
+  for (let i = 0; i < (opts.lite ? 0 : ids.length); i += 150) {
     // Paged too (review 2026-11-26): 150 deals with many to-dos each can pass the 1000-row reply cap.
     const { data: links, error: lErr } = await fetchAllPagedResult<{ prospect_id: string; task_id: string; id: number }>(
       (from, to) => pin(db.from("remote_prospect_tasks").select("prospect_id, task_id, id")).in("prospect_id", ids.slice(i, i + 150)).order("id", { ascending: true }).range(from, to),
@@ -201,7 +205,7 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
   // Accounts and contact counts (0370), in chunks; a failed read fails the list (never "no account").
   const accountIds = [...new Set(rows.map((r) => r.account_id).filter((x): x is string => !!x))];
   const accountName = new Map<string, string>();
-  for (let i = 0; i < accountIds.length; i += 150) {
+  for (let i = 0; i < (opts.lite ? 0 : accountIds.length); i += 150) {
     const { data: a, error: aErr } = await pin(db.from("accounts_current").select("id, name")).in("id", accountIds.slice(i, i + 150));
     if (aErr) {
       console.error(`[prospects] accounts failed: ${aErr.message}`);
@@ -210,7 +214,7 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
     for (const x of (a ?? []) as Array<{ id: string; name: string | null }>) accountName.set(String(x.id), x.name ?? "(no name)");
   }
   const contactCount = new Map<string, number>();
-  for (let i = 0; i < ids.length; i += 150) {
+  for (let i = 0; i < (opts.lite ? 0 : ids.length); i += 150) {
     const { data: dc, error: dErr } = await fetchAllPagedResult<{ prospect_id: string; contact_id: string }>(
       (from, to) => pin(db.from("deal_contacts_current").select("prospect_id, contact_id")).in("prospect_id", ids.slice(i, i + 150)).neq("role", "removed").order("prospect_id").order("contact_id").range(from, to),
       { label: "deal contacts", maxRows: 200_000 },
@@ -252,7 +256,7 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
   // C-DEAL-24: objections not handled on the open deals' calls — the objection tracker's own counted rows
   // (currentObjections), as the caller (each row follows its call's access). Before 0421 exists: not read (no warning
   // either way). A failed read fails the list, as every fact behind a warning does.
-  {
+  if (!opts.lite) {
     const openDeals = rows.filter((r) => r.status === "open").map((r) => String(r.id)).filter((id) => signals.has(id));
     const missing = (e: { code?: string } | null) => !!e && ["PGRST205", "42P01"].includes(String(e.code));
     const links: Array<{ prospect_id: string; session_id: string }> = [];
@@ -302,7 +306,7 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
   }
   // Each stage's own limit (0372 stall_days) from the company's list; a stage with none never stalls.
   const stall = new Map<string, number>();
-  {
+  if (!opts.lite) {
     const { data: list, error: lErr } = await pin(db.from("deal_stage_list_current").select("stages")).maybeSingle();
     if (lErr) {
       console.error(`[prospects] stage list failed: ${lErr.message}`);
@@ -333,7 +337,7 @@ export async function listProspects(db: SupabaseClient, repId?: string, opts: { 
   // (playbookSet.playbookFor, consumed — §2.2) — and its note states (the replay is the rule, playbook.ts).
   const typeOfDeal = latestDealTypes(keyed);
   const playbookOf = new Map<string, Array<{ letter: string; name: string; state: NoteState }>>();
-  {
+  if (!opts.lite) {
     let set: PlaybookSet;
     try {
       set = await loadPlaybookSet(db, opts.companyId);

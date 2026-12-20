@@ -157,6 +157,29 @@ describe("listProspects", () => {
     expect(seen.remote_prospects_current!.some(([m]) => m === "range")).toBe(true);
   });
 
+  it("lite skips the reads its readers never show, and keeps status, account, product line, type and close (2026-12-21)", async () => {
+    const { client, seen } = db({
+      prospects: [{ ...P, status: "lost", account_id: "a1" }],
+      links: [{ prospect_id: "p1", task_id: "t1" }],
+      tasks: [{ id: "t1", title: "Send quote", status: "To Do", due_date: "2026-11-26" }],
+      accounts: [{ id: "a1", name: "Acme" }],
+      dealContacts: [{ prospect_id: "p1", contact_id: "c1" }],
+      signals: [{ prospect_id: "p1", last_two_way_at: null, pricing_mentioned: false, stage_entered_at: null, contacts: [], closed_at: "2026-12-01T00:00:00Z" }],
+      events: [
+        { id: 1, prospect_id: "p1", kind: "product_line", value: { text: "Fiber" }, created_at: "2026-11-23T00:00:00Z" },
+        { id: 2, prospect_id: "p1", kind: "deal_type", value: { type: "renewal" }, created_at: "2026-11-23T00:00:00Z" },
+      ],
+    });
+    const rows = (await listProspects(client, undefined, { companyId: "co1", lite: true }))!;
+    for (const t of ["remote_prospect_tasks", "tasks", "accounts_current", "deal_contacts_current", "remote_prospect_calls", "deal_stage_list_current"]) expect(seen[t]).toBeUndefined();
+    expect(rows[0]).toMatchObject({ status: "lost", accountId: "a1", productLine: "Fiber", closedAt: "2026-12-01T00:00:00Z", openTodos: 0, contacts: 0 });
+    expect(rows[0]!.dealType).toBe("renewal");
+    // The full read still makes them.
+    const full = db({ prospects: [{ ...P, account_id: "a1" }], links: [], tasks: [], accounts: [{ id: "a1", name: "Acme" }] });
+    await listProspects(full.client, undefined, { companyId: "co1" });
+    expect(full.seen.accounts_current).toBeDefined();
+  });
+
   it("a failed read is null, never an empty pipeline", async () => {
     expect(await listProspects(db({ prospects: [], links: [], tasks: [], fail: "prospects" }).client)).toBeNull();
     expect(await listProspects(db({ prospects: [P], links: [{ prospect_id: "p1", task_id: "t1" }], tasks: [], fail: "tasks" }).client)).toBeNull();
