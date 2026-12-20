@@ -11,6 +11,8 @@ const st = vi.hoisted(() => ({
   rowsError: null as unknown,
   hidden: new Set<string>(),
   eqs: [] as Array<[string, unknown]>,
+  froms: [] as string[],
+  viewMissing: false,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -21,13 +23,17 @@ vi.mock("@/lib/coach/remote/hidePhrases", () => ({ hiddenFrom: vi.fn(async () =>
 vi.mock("@/lib/coach/remote/revenue/briefAccess", () => ({ notOpenableBy: vi.fn(async () => st.hidden) }));
 vi.mock("@/lib/api/callerScopedDb", () => ({
   callerScopedDb: () => ({
-    from: () => {
+    from: (t: string) => {
+      st.froms.push(t);
       const q: Record<string, unknown> = {};
       q.select = () => q;
       q.order = () => q;
       q.eq = (k: string, v: unknown) => (st.eqs.push([k, v]), q);
       q.maybeSingle = async () => st.set;
-      q.range = async (f: number) => (f > 0 ? { data: [], error: null } : { data: st.rowsError ? null : st.rows, error: st.rowsError });
+      q.range = async (f: number) =>
+        t === "deal_ai_field_values_live" && st.viewMissing
+          ? { data: null, error: { code: "PGRST205", message: "no such view" } }
+          : f > 0 ? { data: [], error: null } : { data: st.rowsError ? null : st.rows, error: st.rowsError };
       return q;
     },
   }),
@@ -42,6 +48,8 @@ beforeEach(() => {
   st.rowsError = null;
   st.hidden = new Set();
   st.eqs = [];
+  st.froms = [];
+  st.viewMissing = false;
 });
 
 describe("AI fields on the board", () => {
@@ -63,5 +71,16 @@ describe("AI fields on the board", () => {
     expect(await (await get()).json()).toEqual({ available: true, fields: null, cells: {} });
     st.set = { data: null, error: { code: "42P01", message: "missing" } };
     expect(await (await get()).json()).toEqual({ available: false, fields: null, cells: {} });
+  });
+  it("reads the short history (0566); before the view exists it reads the whole one, with the same cells", async () => {
+    st.rows = [row("d1", "budget", "yes_no", "write", { yes: true })];
+    const fromView = await (await get()).json();
+    expect(st.froms).toContain("deal_ai_field_values_live");
+    expect(st.froms).not.toContain("deal_ai_field_values");
+    st.froms = [];
+    st.viewMissing = true;
+    const fromTable = await (await get()).json();
+    expect(st.froms).toContain("deal_ai_field_values");
+    expect(fromTable.cells).toEqual(fromView.cells);
   });
 });

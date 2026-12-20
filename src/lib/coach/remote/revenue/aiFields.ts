@@ -238,3 +238,41 @@ export function filterChoices(f: AiField): Array<{ key: string; word: string }> 
   const base = f.type === "yes_no" ? [{ key: "yes", word: "Yes" }, { key: "no", word: "No" }] : f.type === "choice" ? (f.options ?? []).map((o) => ({ key: `c:${o.toLowerCase()}`, word: o })) : [];
   return [{ key: "(set)", word: "Has a value" }, ...base, { key: "(none)", word: "No value" }];
 }
+
+/**
+ * 0566 (review 2026-12-20): the events replayFields still needs, by the rule deal_ai_field_values_live applies in SQL —
+ * per field and type, after the last clear: the last write, the first validate after it, and the last AI answer.
+ * (A clear the replay ignores lands only on an empty field, so starting after it changes nothing.) Replaying these, in
+ * their order, gives the same values as replaying everything. Pure. The board reads the view; this mirror is what the
+ * random-history test holds the view's rule to.
+ */
+export function liveEvents(events: FieldEvent[]): FieldEvent[] {
+  const groups = new Map<string, number[]>();
+  events.forEach((e, i) => {
+    const k = `${e.fieldId}\u0000${e.fieldType}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(i);
+  });
+  const keep = new Set<number>();
+  for (const idx of groups.values()) {
+    let c = -1;
+    let w = -1;
+    let ai = -1;
+    for (const i of idx) {
+      const a = events[i]!.action;
+      if (a === "clear") {
+        c = i;
+        w = -1;
+        ai = -1;
+      } else if (a === "write") w = i;
+      else if (a === "ai_suggest") ai = i;
+    }
+    if (w >= 0) {
+      keep.add(w);
+      const v = idx.find((i) => i > w && events[i]!.action === "validate");
+      if (v !== undefined) keep.add(v);
+    }
+    if (ai > c) keep.add(ai);
+  }
+  return events.filter((_, i) => keep.has(i));
+}

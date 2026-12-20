@@ -33,10 +33,16 @@ export async function GET(req: NextRequest) {
   }
   if (!set) return NextResponse.json({ available: true, fields: null, cells: {} });
   const fields = set.fields as AiField[];
-  const { data, error } = await fetchAllPagedResult<Row>(
-    (f, t) => db.from("deal_ai_field_values").select("id, prospect_id, field_id, field_type, action, value, cites, actor_id, created_at").eq("company_id", ctx.companyId).order("id", { ascending: true }).range(f, t),
-    { label: "deal AI field values (board)", maxRows: 200_000 },
-  );
+  // 0566 (review 2026-12-20): only the events the replay still needs (at most three per deal, field and type), so the
+  // read grows with deals and fields, not with every fill and edit ever made. Before 0566 is applied the view is
+  // missing: the whole history is read as before.
+  const read = (source: "deal_ai_field_values_live" | "deal_ai_field_values") =>
+    fetchAllPagedResult<Row>(
+      (f, t) => db.from(source).select("id, prospect_id, field_id, field_type, action, value, cites, actor_id, created_at").eq("company_id", ctx.companyId).order("id", { ascending: true }).range(f, t),
+      { label: `deal AI field values (board, ${source})`, maxRows: 200_000 },
+    );
+  let { data, error } = await read("deal_ai_field_values_live");
+  if (error && MISSING.has(String((error as { code?: string }).code))) ({ data, error } = await read("deal_ai_field_values"));
   if (error) {
     console.error(`[ai-fields-board] values failed company=${ctx.companyId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load the AI fields." }, { status: 500 });

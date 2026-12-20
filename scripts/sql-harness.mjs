@@ -3132,6 +3132,45 @@ async function run() {
     })
   );
 
+  // ── CLAIM — the board's AI field events are the ones the replay still needs (0566) ─────────────────────────────────
+  results.push(
+    await claim(c, "0566: deal_ai_field_values_live keeps, per deal, field and type, only the last write, its first validate and the last AI answer after the last clear", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000566${n}`;
+      const [C, U, P] = ["c1", "a1", "b1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0566 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      await c.query(`insert into remote_prospects (id, company_id, rep_id, created_by) values ('${P}','${C}','${U}','${U}')`);
+      const row = async (name, field, type, action, value) =>
+        [name, (await c.query(`insert into deal_ai_field_values (company_id, prospect_id, field_id, field_type, action, value, cites, actor_id) values ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8) returning id`, [C, P, field, type, action, value === null ? null : JSON.stringify(value), action === "ai_suggest" ? "[]" : null, U])).rows[0].id];
+      const rows = [
+        await row("a1", "budget", "text", "ai_suggest", { text: "a" }),
+        await row("w1", "budget", "text", "write", { text: "b" }),
+        await row("v1", "budget", "text", "validate", null),
+        await row("c1", "budget", "text", "clear", null),
+        await row("a2", "budget", "text", "ai_suggest", { text: "c" }),
+        await row("w2", "budget", "text", "write", { text: "d" }),
+        await row("a3", "budget", "text", "ai_suggest", { text: "e" }),
+        await row("v2", "budget", "text", "validate", null),
+        await row("v3", "budget", "text", "validate", null),
+        await row("d1", "decided", "yes_no", "write", { yes: true }),
+        await row("dc", "decided", "yes_no", "clear", null),
+        await row("dc2", "decided", "yes_no", "clear", null),
+        await row("n1", "budget", "number", "write", { number: 4 }),
+        // An AI answer then a clear: the answer is gone, so nothing is kept for this field.
+        await row("pa", "pain", "text", "ai_suggest", { text: "slow" }),
+        await row("pw", "pain", "text", "write", { text: "slow site" }),
+        await row("pc", "pain", "text", "clear", null),
+      ];
+      await c.query(`set local session_replication_role = origin`);
+      const name = new Map(rows.map(([n, i]) => [String(i), n]));
+      const kept = (await c.query(`select id from deal_ai_field_values_live where company_id = '${C}' order by id`)).rows.map((r) => name.get(String(r.id)));
+      const want = ["w2", "a3", "v2", "n1"];
+      must(JSON.stringify(kept) === JSON.stringify(want), `kept ${kept.join(", ")}; expected ${want.join(", ")}`);
+    })
+  );
+
   // ── CLAIM — the running enrolments are the ones the replay calls running (0555) ─────────────────────────────────────
   results.push(
     await claim(c, "0555: engage_enrolments_open holds an enrolment until a reply, meeting, opt-out or removal, or every step done; paused stays", async () => {
