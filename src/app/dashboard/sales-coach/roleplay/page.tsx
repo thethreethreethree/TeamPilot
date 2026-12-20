@@ -676,6 +676,11 @@ export default function SalesCoachRoleplayPage() {
             >
               <div>
                 <SectionLabel icon={Target}>Who you&apos;re pitching</SectionLabel>
+                {/* A persona set by a deal, an assignment or a test run is the one practiced (and graded): the generic
+                    cards would silently replace it (2026-12-20, seen in the dry-run capture), so they're not offered. */}
+                {(dealRun || assignment || testRun) ? (
+                  <p className="mt-2 text-xs text-secondary">Set by {dealRun ? "the deal, above" : "the scenario, above"}.</p>
+                ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
                   {PERSONAS.map((p) => (
                     <button
@@ -697,6 +702,7 @@ export default function SalesCoachRoleplayPage() {
                     </button>
                   ))}
                 </div>
+                )}
                 <input
                   type="text"
                   value={custom}

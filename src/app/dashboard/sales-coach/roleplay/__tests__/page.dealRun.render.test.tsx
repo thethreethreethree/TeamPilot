@@ -43,6 +43,9 @@ describe("deal dry run persona", () => {
     render(<RoleplayPage />);
     const pick = (await screen.findByLabelText("Rehearse with")) as HTMLSelectElement;
     expect([...pick.options].map((o) => o.textContent)).toEqual(RUN.personas.map((p) => p.label));
+    // The generic persona cards would replace the deal's person, so they aren't offered on a deal practice.
+    expect(screen.queryByRole("button", { name: /Skeptical/ })).toBeNull();
+    expect(screen.getByText("Set by the deal, above.")).toBeTruthy();
     fireEvent.change(pick, { target: { value: "1" } });
     fireEvent.click(screen.getByRole("button", { name: /Start roleplay/ }));
     fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "Hi there" } });

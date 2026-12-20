@@ -31,6 +31,7 @@ describe("roleplay difficulty", () => {
     }));
     render(<RoleplayPage />);
     expect(screen.getByRole("radio", { name: /Normal/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("button", { name: /Skeptical/ })).toBeTruthy(); // a plain practice still offers the persona cards
     fireEvent.click(screen.getByRole("radio", { name: /Hard/ }));
     fireEvent.click(screen.getByRole("button", { name: /Start roleplay/ }));
     expect(screen.getByText(/· Hard/)).toBeTruthy();

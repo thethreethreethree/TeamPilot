@@ -34,6 +34,7 @@ describe("roleplay test run", () => {
     }));
     render(<RoleplayPage />);
     await screen.findAllByText("Price pushback");
+    expect(screen.queryByRole("button", { name: /Skeptical/ })).toBeNull(); // the scenario's persona is the one tested
     fireEvent.click(screen.getByRole("button", { name: /Start roleplay/ }));
     fireEvent.change(screen.getByLabelText("Your line to the prospect"), { target: { value: "Hi there" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
