@@ -40,6 +40,14 @@ export async function GET(req: NextRequest) {
   const requested = new URL(req.url).searchParams.get("period") ?? "all";
   const period = requested === "week" || requested === "month" ? requested : "all";
 
+  // The ranking gate, performed HERE rather than in the component. A value that never leaves the server cannot
+  // be exposed by a rendering bug, and the board is a client component that anyone may refactor. First (2026-12-21):
+  // a rep gets no rows, so their request never reads the board.
+  const manager = await requireSalesCoachManager(req);
+  if (!manager) {
+    return NextResponse.json({ period, managerView: false, meId: ctx.userId });
+  }
+
   // Caller-scoped: the mobile Bearer client (so auth_company_id() resolves inside the SECURITY DEFINER RPC), or the
   // web cookie client. Either way the RPC scopes to the caller's own company — never the service role.
   const supabase = callerScopedDb(req) ?? (await createClient());
@@ -51,13 +59,6 @@ export async function GET(req: NextRequest) {
   }
 
   const rows = (data ?? []) as Array<{ agent_id: string; full_name: string | null; sessions: number; total_points: number; avg_points: number; best_points: number; deals: number }>;
-
-  // The ranking gate, performed HERE rather than in the component. A value that never leaves the server cannot
-  // be exposed by a rendering bug, and the board is a client component that anyone may refactor.
-  const manager = await requireSalesCoachManager(req);
-  if (!manager) {
-    return NextResponse.json({ period, managerView: false, meId: ctx.userId });
-  }
 
   const meIndex = rows.findIndex((r) => r.agent_id === ctx.userId);
   return NextResponse.json({

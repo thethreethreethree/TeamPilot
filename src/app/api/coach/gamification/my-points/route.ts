@@ -84,7 +84,11 @@ export async function GET(req: NextRequest) {
     { label: "my-points sold" },
   );
   // A failed read is not an empty list (review 2026-12-14): it showed real records as none.
-  if (soldErr || !sold) throw new Error(`[coach/gamification/my-points] read failed: ${soldErr?.message ?? "no rows"}`);
+  // Said like the ledger's own failure (2026-12-21): a throw here answered a bare 500 the page could not read.
+  if (soldErr || !sold) {
+    console.error("[gamification-my-points] sold read failed:", soldErr?.message ?? "no rows");
+    return NextResponse.json({ error: "Couldn't load your points." }, { status: 500 });
+  }
   const milestones = deriveMilestoneDates(
     all,
     (sold ?? []).map((s) => String((s as { created_at: string }).created_at)),

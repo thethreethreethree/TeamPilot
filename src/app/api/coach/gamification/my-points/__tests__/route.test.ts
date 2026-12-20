@@ -95,6 +95,22 @@ describe("GET my-points — the rep's own deal count", () => {
     expect(body.deals).toBe(3);
   });
 
+  it("a failed sold read is said in words, like a failed ledger read (2026-12-21)", async () => {
+    setAuth({ userId: "u1", companyId: "c1", isAdmin: false });
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      from: (table: string) => {
+        const chain: Record<string, unknown> = {};
+        for (const k of ["select", "eq", "in", "order", "limit", "range"]) chain[k] = () => chain;
+        chain.then = (resolve: (v: unknown) => unknown) =>
+          resolve(table === "coaching_sessions" ? { data: null, error: { message: "boom" } } : { data: [], error: null });
+        return chain;
+      },
+    });
+    const res = await GET(req());
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toBe("Couldn't load your points.");
+  });
+
   it("counts every sale past the API's 1000-row page", async () => {
     setAuth({ userId: "u1", companyId: "c1", isAdmin: false });
     const sales = Array.from({ length: 1205 }, (_, i) => ({ created_at: new Date(Date.UTC(2025, 0, 1) + i * 3600_000).toISOString() }));

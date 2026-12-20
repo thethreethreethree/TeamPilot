@@ -145,9 +145,9 @@ describe("a rep is not shown a cross-agent ranking", () => {
     expect(body.meRank).toBeUndefined();
   });
 
-  it("leaks no other rep's name or total, even though the RPC returned them", async () => {
-    // The stronger assertion: the aggregate RAN and its rows were discarded. A filtered board
-    // would still be a board, and a rank is a rank however few people are on it.
+  it("leaks no other rep's name or total, and never reads the board for a rep (2026-12-21)", async () => {
+    // A filtered board would still be a board, and a rank is a rank however few people are on it. Since 2026-12-21
+    // the manager check comes first, so the aggregate does not even run for a rep.
     setAuth({ userId: "rep1", companyId: "c1", isAdmin: false });
     setRpc([
       { agent_id: "other", full_name: "Someone Else", sessions: 9, total_points: 900, avg_points: 100, best_points: 120, deals: 4 },
@@ -158,6 +158,7 @@ describe("a rep is not shown a cross-agent ranking", () => {
     expect(wire).not.toContain("Someone Else");
     expect(wire).not.toContain("900");
     expect(wire).not.toMatch(/"rank"|"meRank"/);
+    expect(lastPeriod).toBeUndefined();
   });
 
   it("still tells the caller who they are, so the page can render something", async () => {
