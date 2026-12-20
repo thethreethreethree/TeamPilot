@@ -10,6 +10,7 @@ const st = vi.hoisted(() => ({
   lines: null as null | { lines: unknown[]; version: number },
   brief: { data: { next_steps: [{ text: "Send pricing" }] }, error: null } as { data: unknown; error: { message: string } | null },
   storeError: null as null | { message: string },
+  briefEq: [] as unknown[][],
 }));
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -25,7 +26,15 @@ const chain = (answer: unknown) => {
   q.insert = () => ({ select: () => ({ maybeSingle: async () => (st.storeError ? { data: null, error: st.storeError } : { data: { id: "d1", created_at: "2026-11-23" }, error: null }) }) });
   return q;
 };
-vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => ({ from: () => chain(st.brief) }) }));
+vi.mock("@/lib/api/callerScopedDb", () => ({
+  callerScopedDb: () => ({
+    from: (t: string) => {
+      const q = chain(st.brief);
+      if (t === "remote_call_briefs") q.eq = (...a: unknown[]) => (st.briefEq.push(a), q);
+      return q;
+    },
+  }),
+}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: () => chain({ data: { full_name: "Pat Rep" }, error: null }) }) }));
 
 import { followUpDraftCoach } from "@/lib/claude";
@@ -45,6 +54,7 @@ beforeEach(() => {
   st.lines = { lines: [{}, {}, {}], version: 1 };
   st.brief = { data: { next_steps: [{ text: "Send pricing" }] }, error: null };
   st.storeError = null;
+  st.briefEq = [];
   ai.mockResolvedValue({ text: JSON.stringify({ subject: "Next steps", body: "Hi Pat — as promised, pricing attached." }), suppressed: false } as never);
 });
 
@@ -54,6 +64,12 @@ describe("follow-up drafts", () => {
     expect(res.status).toBe(200);
     expect(String(ai.mock.calls[0]![0].userMessage)).toContain("- Send pricing");
     expect(await res.json()).toMatchObject({ stored: true, draft: { id: "d1", channel: "email" } });
+  });
+
+  it("reads the next steps from the brief of the call's current transcript only (review 2026-12-21)", async () => {
+    st.lines = { lines: [{}, {}, {}], version: 4 };
+    expect((await post()).status).toBe(200);
+    expect(st.briefEq).toContainEqual(["transcript_version", 4]);
   });
 
   it("is for phone and video calls only", async () => {

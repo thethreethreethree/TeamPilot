@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /** /[id]/custom-brief (F13.2, 0364): only a call the caller can open; only a live company template; the run's outcomes. */
 const st = vi.hoisted(() => ({
+  linesFail: false,
   session: { id: "11111111-1111-4111-8111-111111111111", agentId: "rep1", startedAt: "2026-11-20T10:00:00Z", audioStartedAt: null, context: "phone", sessionKind: "sales" } as Record<string, unknown> | null,
   template: { id: "22222222-2222-4222-8222-222222222222", sections: [{ question: "Budget?", instructions: "" }], retired_at: null } as Record<string, unknown> | null,
   run: { answers: [{ question: "Budget?", answer: "Ten thousand.", seqs: [1] }], transcriptVersion: 2, createdAt: "x" } as unknown,
@@ -9,7 +10,7 @@ const st = vi.hoisted(() => ({
   stored: [] as Array<{ transcript_version: number; answers: unknown; created_at: string }>,
   eqs: [] as Array<[string, unknown]>,
 }));
-vi.mock("@/lib/coach/remote/followThrough", () => ({ loadLines: vi.fn(async () => ({ lines: [], version: st.version })) }));
+vi.mock("@/lib/coach/remote/followThrough", () => ({ loadLines: vi.fn(async () => (st.linesFail ? null : { lines: [], version: st.version })) }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "rep1", companyId: "co1" })) }));
 vi.mock("@/lib/api/callerScopedDb", () => ({
@@ -46,6 +47,7 @@ const TID = "22222222-2222-4222-8222-222222222222";
 const run = (templateId = TID) => POST(new Request("http://t/x", { method: "POST", body: JSON.stringify({ templateId }) }) as never, { params: Promise.resolve({ id: ID }) });
 
 beforeEach(() => {
+  st.linesFail = false;
   st.session = { id: ID, agentId: "rep1", startedAt: "2026-11-20T10:00:00Z", audioStartedAt: null, context: "phone", sessionKind: "sales" };
   st.template = { id: TID, sections: [{ question: "Budget?", instructions: "" }], retired_at: null };
   st.run = { answers: [{ question: "Budget?", answer: "Ten thousand.", seqs: [1] }], transcriptVersion: 2, createdAt: "x" };
@@ -78,6 +80,12 @@ describe("custom brief", () => {
     expect((await run()).status).toBe(409);
     st.run = null;
     expect((await run()).status).toBe(502);
+  });
+  it("a failed transcript read is 'try again', not a brief that was never run (review 2026-12-21)", async () => {
+    st.linesFail = true;
+    const r = await GET(new Request(`http://t/x?templateId=${TID}`) as never, { params: Promise.resolve({ id: ID }) });
+    expect(r.status).toBe(500);
+    expect((await r.json()).error).toMatch(/try again/);
   });
   it("review 2026-11-26: only a run on the call's CURRENT transcript is shown — an older one (before a trim) is not", async () => {
     st.eqs = [];

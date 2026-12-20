@@ -14,6 +14,7 @@ import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
  *   POST { hideId } → an admin unhides (call_unhides; sticks for that phrase). Audited.
  */
 const Unhide = z.object({ hideId: z.string().uuid() });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function load(admin: ReturnType<typeof createAdminClient>, companyId: string, id: string) {
   const { data: hides, error } = await admin.from("call_hides").select("id, phrase").eq("company_id", companyId).eq("session_id", id);
@@ -32,8 +33,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const { id } = await params;
+  if (!UUID.test(id)) return NextResponse.json({ error: "Call not found." }, { status: 404 });
   const admin = createAdminClient();
   try {
+    // The call must be this company's before anything is said about it (review 2026-12-21): the private lookup below
+    // isn't company-pinned, so another company's call id answered whether that call was private.
+    const { count, error: cErr } = await admin.from("coaching_sessions").select("id", { count: "exact", head: true }).eq("company_id", ctx.companyId).eq("id", id);
+    if (cErr) throw new Error(cErr.message);
+    if (!count) return NextResponse.json({ error: "Call not found." }, { status: 404 });
     const active = await load(admin, ctx.companyId, id);
     // The database's own verdict (rss_call_hidden_for: a phrase hide, or a private mark — 0418/0419), asked every time,
     // never re-derived here (§2.2). Review 2026-11-30: answering "visible" when no phrase hid the call told a viewer a

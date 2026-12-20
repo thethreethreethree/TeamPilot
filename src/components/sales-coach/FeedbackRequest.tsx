@@ -29,15 +29,20 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
   const [to, setTo] = useState<string>("");
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [readFailed, setReadFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
     fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/feedback-request`)
-      .then(async (r) => (r.ok ? ((await r.json()) as Wire) : null))
+      .then(async (r) => {
+        // A failed read (5xx / network) is said (review 2026-12-21): the vanished panel took "Ask for feedback" with it.
+        if (r.status >= 500) throw new Error(String(r.status));
+        return r.ok ? ((await r.json()) as Wire) : null;
+      })
       .then((w) => {
         if (live && w) setWire(w);
       })
-      .catch(() => {});
+      .catch(() => live && setReadFailed(true));
     return () => {
       live = false;
     };
@@ -51,7 +56,8 @@ export function FeedbackRequest({ sessionId }: { sessionId: string }) {
     fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/feedback-seen`, { method: "POST" }).catch(() => {});
   }, [answeredShown, sessionId]);
 
-  if (!wire || !wire.available || !wire.mine) return null;
+  if (!wire) return readFailed ? <p role="alert" className="text-xs text-muted">Couldn&apos;t load feedback requests for this call. Reload to try again.</p> : null;
+  if (!wire.available || !wire.mine) return null;
   const latest = wire.requests[wire.requests.length - 1] ?? null;
   const askable = wire.askable ?? [];
   const nameOf = (id: string | null | undefined) => (id ? (askable.find((p) => p.id === id)?.name ?? null) : null);

@@ -81,7 +81,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     .from("remote_call_briefs")
     .select("next_steps")
     .eq("session_id", id)
-    .order("transcript_version", { ascending: false })
+    // Only the brief of the transcript as it is now (review 2026-12-21), the brief route's rule: after a trim an older
+    // brief cites removed lines, and the email was built from its steps anyway.
+    .eq("transcript_version", loaded.version)
+    .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
   // Stop BEFORE the paid AI call (2026-11-23): a failed read used to write — and bill — a follow-up saying no next

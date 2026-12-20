@@ -7,6 +7,7 @@ import { NextRequest } from "next/server";
  * of the call's own company; a short transcript isn't split.
  */
 const st = vi.hoisted(() => ({
+  linesFail: false,
   session: { id: "s1", companyId: "co1", agentId: "r1", context: "phone", sessionKind: "sales", startedAt: "2026-11-27T10:00:00Z", audioStartedAt: null } as unknown,
   lines: Array.from({ length: 8 }, (_, i) => ({ seq: i + 1, speaker: "rep", text: "x", atMs: i * 1000 })),
   stored: null as unknown,
@@ -20,7 +21,7 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(async () => st.session) }));
-vi.mock("@/lib/coach/remote/followThrough", () => ({ loadLines: vi.fn(async () => ({ lines: st.lines, version: 3 })), numberedTranscript: () => "T" }));
+vi.mock("@/lib/coach/remote/followThrough", () => ({ loadLines: vi.fn(async () => (st.linesFail ? null : { lines: st.lines, version: 3 })), numberedTranscript: () => "T" }));
 vi.mock("@/lib/claude", () => ({ topicSectionsCoach: vi.fn(async () => (st.aiCalls++, st.ai)) }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => null) }));
 vi.mock("@/lib/care/toolPrompts", () => ({ CONVERSATION_IS_DATA: "" }));
@@ -38,6 +39,7 @@ import { GET, POST } from "../route";
 import { getSession } from "@/lib/data/salesCoach";
 const P = { params: Promise.resolve({ id: "11111111-1111-4111-8111-111111111111" }) };
 beforeEach(() => {
+  st.linesFail = false;
   st.stored = null;
   st.inserted = [];
   st.aiCalls = 0;
@@ -64,6 +66,12 @@ describe("topic sections route", () => {
     expect((await POST(new NextRequest("http://x/api", { method: "POST" }), P)).status).toBe(502);
     expect(st.inserted).toEqual([]);
     st.ai = { text: JSON.stringify({ sections: [{ label: "Introductions", from: 1, to: 4 }, { label: "Pricing", from: 5, to: 8 }] }) };
+  });
+  it("a failed transcript read is 'try again' on both reads, never 'no transcript' or 'too short' (review 2026-12-21)", async () => {
+    st.linesFail = true;
+    expect((await GET(new NextRequest("http://x/api"), P)).status).toBe(500);
+    expect((await POST(new NextRequest("http://x/api", { method: "POST" }), P)).status).toBe(500);
+    expect(st.aiCalls).toBe(0);
   });
   it("a transcript too short to split is refused", async () => {
     const keep = st.lines;

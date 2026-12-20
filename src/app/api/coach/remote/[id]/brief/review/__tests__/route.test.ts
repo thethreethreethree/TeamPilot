@@ -11,6 +11,15 @@ const st = vi.hoisted(() => ({
   answers: {} as Record<string, { data: unknown; error: { message: string } | null }>,
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
   insertErrors: {} as Record<string, { message: string } | null>,
+  claim: "won" as "won" | "taken" | "unavailable" | "throw",
+  released: [] as unknown[],
+}));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: vi.fn(async () => {
+    if (st.claim === "throw") throw new Error("boom");
+    return st.claim;
+  }),
+  releaseOnce: vi.fn(async (_a: unknown, args: unknown) => void st.released.push(args)),
 }));
 
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
@@ -57,6 +66,8 @@ beforeEach(() => {
   };
   st.inserts = [];
   st.insertErrors = {};
+  st.claim = "won";
+  st.released = [];
 });
 
 describe("reviewing a call's checklist", () => {
@@ -94,12 +105,36 @@ describe("reviewing a call's checklist", () => {
     expect(st.inserts).toEqual([]);
   });
 
-  it("a review that fails to save says the to-dos exist — don't save again", async () => {
+  it("a review that fails to save says the to-dos exist, and keeps the claim so a re-save can't duplicate them", async () => {
     st.insertErrors.remote_checklist_reviews = { message: "boom" };
     const res = await post();
     expect(res.status).toBe(500);
-    expect((await res.json()).error).toMatch(/don.t save again/i);
+    const j = await res.json();
+    expect(j.error).toMatch(/in Tasks/i);
+    expect(j.kept).toHaveLength(1);
     expect(tables()).toContain("tasks");
+    expect(st.released).toEqual([]);
+  });
+  it("two saves at once: the one that loses the claim makes no task (review 2026-12-21)", async () => {
+    st.claim = "taken";
+    const res = await post();
+    expect(res.status).toBe(409);
+    expect(st.inserts).toEqual([]);
+  });
+  it("a claim that can't be taken makes nothing; before 0567 is applied the save goes ahead", async () => {
+    st.claim = "throw";
+    expect((await post()).status).toBe(500);
+    expect(st.inserts).toEqual([]);
+    st.claim = "unavailable";
+    expect((await post()).status).toBe(200);
+  });
+  it("when nothing was made the claim is given back, so saving again works", async () => {
+    st.insertErrors.tasks = { message: "boom" };
+    st.insertErrors.remote_checklist_reviews = { message: "boom" };
+    const res = await post();
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toMatch(/try again/i);
+    expect(st.released).toEqual([{ scope: "checklist_review", key: BRIEF, companyId: "co1" }]);
   });
 });
 

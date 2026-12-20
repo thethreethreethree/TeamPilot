@@ -8,7 +8,18 @@ vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 vi.mock("@/lib/data/salesCoach", () => ({
   getSession: vi.fn(async () => ({ id: "s1", companyId: "co1", agentId: "rep1", clientLabel: "Acme", startedAt: "2026-11-20T10:00:00Z" })),
 }));
-const st = vi.hoisted(() => ({ link: null as null | { task_id: string }, tasks: [] as unknown[], links: [] as unknown[] }));
+const st = vi.hoisted(() => ({
+  link: null as null | { task_id: string },
+  tasks: [] as unknown[],
+  links: [] as unknown[],
+  linkError: null as null | { message: string },
+  claim: "won" as "won" | "taken" | "unavailable",
+  released: [] as unknown[],
+}));
+vi.mock("@/lib/coach/remote/onceClaims", () => ({
+  claimOnce: vi.fn(async () => st.claim),
+  releaseOnce: vi.fn(async (_a: unknown, args: unknown) => void st.released.push(args)),
+}));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (t: string) => {
@@ -32,7 +43,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       b.maybeSingle = async () => ({ data: t === "callback_tasks" ? st.link : { full_name: "Rae" }, error: null });
       b.insert = async (row: unknown) => {
         st.links.push(row);
-        return { error: null };
+        return { error: st.linkError };
       };
       return b;
     },
@@ -51,6 +62,9 @@ beforeEach(() => {
   st.link = null;
   st.tasks = [];
   st.links = [];
+  st.linkError = null;
+  st.claim = "won";
+  st.released = [];
 });
 
 describe("POST callbacks", () => {
@@ -65,6 +79,19 @@ describe("POST callbacks", () => {
     st.link = { task_id: "old" };
     expect(await (await post({ followThroughId: "ft1", index: 0 })).json()).toEqual({ taskId: "old", already: true });
     expect(st.tasks).toEqual([]);
+  });
+  it("two clicks at once: the one that loses the claim makes no task (review 2026-12-21)", async () => {
+    st.claim = "taken";
+    const res = await post({ followThroughId: "ft1", index: 0 });
+    expect(res.status).toBe(409);
+    expect(st.tasks).toEqual([]);
+  });
+  it("a link that fails is said, not answered as success, and the claim is kept", async () => {
+    st.linkError = { message: "boom" };
+    const res = await post({ followThroughId: "ft1", index: 0 });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ taskId: "task1" });
+    expect(st.released).toEqual([]);
   });
   it("an index past the list is 404", async () => {
     expect((await post({ followThroughId: "ft1", index: 3 })).status).toBe(404);

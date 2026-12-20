@@ -82,7 +82,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!UUID.test(id)) return NextResponse.json({ error: "Call not found." }, { status: 404 });
   const o = await open(req, id);
   if (!o) return NextResponse.json({ error: "Call not found." }, { status: 404 });
-  if (!o.loaded || !o.loaded.lines.length) return NextResponse.json({ sections: null, hasTranscript: false });
+  // null is a failed read, never "no transcript" (review 2026-12-21): the panel hid itself on it.
+  if (!o.loaded) return NextResponse.json({ error: "Couldn't read this call's transcript — try again." }, { status: 500 });
+  if (!o.loaded.lines.length) return NextResponse.json({ sections: null, hasTranscript: false });
   const s = await stored(o.db, id, o.loaded.version);
   if (s === "failed") return NextResponse.json({ error: "Couldn't read this call's topic sections." }, { status: 500 });
   return NextResponse.json({ ...(await titled(req, o.db, s?.sections ?? null)), lines: s?.lines ?? null, of: s?.of ?? null, hasTranscript: true });
@@ -98,7 +100,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const o = await open(req, id);
   if (!o) return NextResponse.json({ error: "Call not found." }, { status: 404 });
   if (!isRemoteContext(o.session.context) || !isSalesCall(o.session.sessionKind ?? "sales")) return NextResponse.json({ error: "Topic sections are for phone and video sales calls." }, { status: 400 });
-  if (!o.loaded || o.loaded.lines.length < 6) return NextResponse.json({ error: "This call's transcript is too short to split into topics." }, { status: 409 });
+  if (!o.loaded) return NextResponse.json({ error: "Couldn't read this call's transcript — try again." }, { status: 500 });
+  if (o.loaded.lines.length < 6) return NextResponse.json({ error: "This call's transcript is too short to split into topics." }, { status: 409 });
   const already = await stored(o.db, id, o.loaded.version);
   if (already === "failed") return NextResponse.json({ error: "Couldn't read this call's topic sections." }, { status: 500 });
   if (already) return NextResponse.json({ ...(await titled(req, o.db, already.sections)), lines: already.lines, of: already.of, stored: true });

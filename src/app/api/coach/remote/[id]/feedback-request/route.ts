@@ -48,7 +48,9 @@ async function managersAbove(companyId: string, managerId: string | null, repId:
       .eq("company_id", companyId)
       .eq("id", cur)
       .maybeSingle();
-    if (error || !data) break;
+    // A failed read throws (review 2026-12-21): stopping here silently shortened the list of managers the rep could ask.
+    if (error) throw new Error(`manager chain read failed: ${error.message}`);
+    if (!data) break;
     out.push({ id: String(data.id), name: (data.full_name as string | null) ?? "Unnamed manager" });
     cur = (data.manager_id as string | null) ?? null;
   }
@@ -60,9 +62,13 @@ async function repProfile(companyId: string, repId: string): Promise<{ name: str
   const { data, error } = await admin.from("profiles").select("full_name, manager_id").eq("company_id", companyId).eq("id", repId).maybeSingle();
   if (!error && data) return { name: (data.full_name as string | null) ?? null, managerId: (data.manager_id as string | null) ?? null };
   if (error && MISSING.has(String(error.code))) {
-    const { data: d2 } = await admin.from("profiles").select("full_name").eq("company_id", companyId).eq("id", repId).maybeSingle();
+    const { data: d2, error: e2 } = await admin.from("profiles").select("full_name").eq("company_id", companyId).eq("id", repId).maybeSingle();
+    if (e2) throw new Error(`rep profile read failed: ${e2.message}`);
     return { name: (d2?.full_name as string | null) ?? null, managerId: null };
   }
+  // Any other failure throws (review 2026-12-21): answering "no manager" sent the request to every manager, and turned a
+  // chosen manager into "you can ask your own managers only".
+  if (error) throw new Error(`rep profile read failed: ${error.message}`);
   return { name: null, managerId: null };
 }
 
@@ -118,7 +124,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   }
   const mine = session.agentId === ctx.userId;
   // The rep's own managers, for "Ask" (only the rep sees this; a manager reading the call gets no tree).
-  const askable = mine ? await managersAbove(session.companyId, (await repProfile(session.companyId, ctx.userId)).managerId, ctx.userId) : [];
+  let askable: Array<{ id: string; name: string }> = [];
+  if (mine) {
+    try {
+      askable = await managersAbove(session.companyId, (await repProfile(session.companyId, ctx.userId)).managerId, ctx.userId);
+    } catch (e) {
+      console.error(`[feedback-request] managers read failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
+      return NextResponse.json({ error: "Couldn't load feedback requests." }, { status: 500 });
+    }
+  }
   return NextResponse.json({ available: true, mine, requests: read.requests, askable });
 }
 
@@ -165,17 +179,25 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const admin = createAdminClient();
-  const rep = await repProfile(session.companyId, ctx.userId);
-  const repName = rep.name;
-  let recipientId: string | null = rep.managerId;
   const chosen = typeof body.recipientId === "string" && body.recipientId.trim() ? body.recipientId.trim() : null;
-  if (chosen && chosen !== rep.managerId) {
-    // Only someone above the rep in the tree: never a peer, a report, or someone in another company.
-    const chain = await managersAbove(session.companyId, rep.managerId, ctx.userId);
-    if (!chain.some((m) => m.id === chosen)) {
-      return NextResponse.json({ error: "You can ask your own managers only — anyone above you on the team." }, { status: 400 });
+  let repName: string | null;
+  let recipientId: string | null;
+  try {
+    const rep = await repProfile(session.companyId, ctx.userId);
+    repName = rep.name;
+    recipientId = rep.managerId;
+    if (chosen && chosen !== rep.managerId) {
+      // Only someone above the rep in the tree: never a peer, a report, or someone in another company.
+      const chain = await managersAbove(session.companyId, rep.managerId, ctx.userId);
+      if (!chain.some((m) => m.id === chosen)) {
+        return NextResponse.json({ error: "You can ask your own managers only — anyone above you on the team." }, { status: 400 });
+      }
+      recipientId = chosen;
     }
-    recipientId = chosen;
+  } catch (e) {
+    // Who to ask is unknown: nothing is sent, rather than a request to every manager (review 2026-12-21).
+    console.error(`[feedback-request] managers read failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't check who to ask — try again." }, { status: 500 });
   }
 
   const { data: inserted, error } = await admin

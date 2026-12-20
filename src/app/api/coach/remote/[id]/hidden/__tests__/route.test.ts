@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 const who = vi.hoisted(() => ({ ctx: { userId: "mgr", companyId: "co1", isAdmin: false } as unknown }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => who.ctx) }));
-const st = vi.hoisted(() => ({ hides: [] as unknown[], unhides: [] as unknown[], inserts: [] as Array<{ t: string; row: unknown }>, audits: [] as unknown[], private: false }));
+const st = vi.hoisted(() => ({ hides: [] as unknown[], unhides: [] as unknown[], inserts: [] as Array<{ t: string; row: unknown }>, audits: [] as unknown[], private: false, inCompany: true }));
 // The verdict is the SQL rule's; here: a call with an active hide, or private (0418), is hidden unless the rep (rep1) or
 // the admin (adm).
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({
@@ -17,7 +17,8 @@ vi.mock("@/lib/supabase/admin", () => ({
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq", "in"]) q[m] = () => q;
       q.maybeSingle = async () => ({ data: { agent_id: "rep1" }, error: null });
-      q.then = (res: (v: unknown) => unknown) => res({ data: t === "call_hides" ? st.hides : st.unhides, error: null });
+      q.then = (res: (v: unknown) => unknown) =>
+        res(t === "coaching_sessions" ? { count: st.inCompany ? 1 : 0, error: null } : { data: t === "call_hides" ? st.hides : st.unhides, error: null });
       q.insert = async (row: unknown) => (st.inserts.push({ t, row }), { error: null });
       return q;
     },
@@ -26,14 +27,23 @@ vi.mock("@/lib/supabase/admin", () => ({
 import { GET, POST } from "../route";
 
 const H1 = "11111111-1111-4111-8111-111111111111";
-const get = async () => (await (GET(new Request("http://x") as never, { params: Promise.resolve({ id: "s1" }) }) as Promise<Response>)).json();
-const post = (body: unknown) => POST(new Request("http://x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) as never, { params: Promise.resolve({ id: "s1" }) }) as Promise<Response>;
+const CALL = "33333333-3333-4333-8333-333333333333";
+const get = async () => (await (GET(new Request("http://x") as never, { params: Promise.resolve({ id: CALL }) }) as Promise<Response>)).json();
+const post = (body: unknown) => POST(new Request("http://x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) as never, { params: Promise.resolve({ id: CALL }) }) as Promise<Response>;
 beforeEach(() => {
   who.ctx = { userId: "mgr", companyId: "co1", isAdmin: false };
-  Object.assign(st, { hides: [{ id: H1, phrase: "personal call" }], unhides: [], inserts: [], audits: [], private: false });
+  Object.assign(st, { hides: [{ id: H1, phrase: "personal call" }], unhides: [], inserts: [], audits: [], private: false, inCompany: true });
 });
 
 describe("call hidden notice (0337)", () => {
+  it("another company's call is not found, and nothing is said about whether it is private (review 2026-12-21)", async () => {
+    st.hides = [];
+    st.private = true;
+    st.inCompany = false;
+    const r = (await GET(new Request("http://x") as never, { params: Promise.resolve({ id: CALL }) })) as Response;
+    expect(r.status).toBe(404);
+    expect(JSON.stringify(await r.json())).not.toMatch(/private/);
+  });
   it("not hidden → hidden:false", async () => {
     st.hides = [];
     expect(await get()).toEqual({ hidden: false, private: false, phrases: [], canSee: true, hides: [] });

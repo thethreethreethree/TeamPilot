@@ -20,20 +20,27 @@ export function FeedbackMark({ sessionId }: { sessionId: string }) {
   const [wire, setWire] = useState<Wire | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [readFailed, setReadFailed] = useState(false);
   const url = `/api/coach/remote/${encodeURIComponent(sessionId)}/feedback-mark`;
 
   useEffect(() => {
     let live = true;
     fetch(url, { cache: "no-store" })
-      .then(async (r) => (r.ok ? ((await r.json()) as Wire) : null))
+      .then(async (r) => {
+        // A failed read (5xx / network) is said (review 2026-12-21): the vanished panel took the manager's "Mark coached
+        // in person" with it. 401/403/404 stay silent, the page's own states. FollowThroughPanel's rule.
+        if (r.status >= 500) throw new Error(String(r.status));
+        return r.ok ? ((await r.json()) as Wire) : null;
+      })
       .then((w) => live && w && setWire(w))
-      .catch(() => {});
+      .catch(() => live && setReadFailed(true));
     return () => {
       live = false;
     };
   }, [url]);
 
-  if (!wire || !wire.available) return null;
+  if (!wire) return readFailed ? <p role="alert" className="text-xs text-muted">Couldn&apos;t load in-person feedback for this call. Reload to try again.</p> : null;
+  if (!wire.available) return null;
   const myMark = wire.marks.find((m) => m.managerId === wire.viewerId) ?? null;
   if (!wire.canMark && !(wire.mine && wire.marks.length)) return null;
 

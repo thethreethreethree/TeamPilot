@@ -800,7 +800,6 @@ const PROFILE_READ_ALLOWLIST = new Map([
   ["src/app/api/care/extension/summarize/route.ts::prof", "the agent display name for the AI prompt, inside a documented best-effort try; a failure keeps the generic label"],
   ["src/app/api/coach/remote/[id]/brief/review/route.ts::rep", "a display name only; a failed read leaves the name blank and changes no decision"],
   ["src/app/api/coach/remote/[id]/callbacks/route.ts::rep", "a display name only; a failed read leaves the name blank and changes no decision"],
-  ["src/app/api/coach/remote/[id]/feedback-request/route.ts::d2", "a display name only; a failed read leaves the name blank and changes no decision"],
   ["src/app/api/coach/remote/[id]/followup/route.ts::rep", "the rep first name for the AI draft; a failure gives (unknown), which the prompt already handles"],
   ["src/app/api/coach/remote/coaching-plans/route.ts::me", "a display name read after the write has landed; throwing here would answer 500 to a saved request and invite a duplicate retry"],
   ["src/app/api/coach/remote/shared/[id]/route.ts::rep", "a display name only; a failed read leaves the name blank and changes no decision"],

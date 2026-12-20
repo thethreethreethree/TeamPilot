@@ -41,7 +41,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   // Only a run on the call's CURRENT transcript (review 2026-11-26): after a trim, a correction or a relabel, an older
   // run may quote words that are no longer in the call — it is not shown, and the call can be briefed again.
   const loaded = await loadLines(db, id, audioBaseIso(session.startedAt, session.audioStartedAt) ?? session.startedAt);
-  if (!loaded) return NextResponse.json({ available: true, brief: null });
+  // null is a failed read, not "never run" (review 2026-12-21): it offered Run again for a brief that may be stored.
+  if (!loaded) return NextResponse.json({ error: "Couldn't read this call's transcript — try again." }, { status: 500 });
   const { data, error } = await db
     .from("custom_briefs")
     .select("answers, transcript_version, created_at")

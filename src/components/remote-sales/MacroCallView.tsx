@@ -750,10 +750,11 @@ function Checklist({ sessionId, b, onChanged, own }: { sessionId: string; b: Bri
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ briefId: brief.id, items: items.filter((i) => i.keep && i.text.trim()).map((i) => ({ text: i.text.trim(), due: i.due || null })) }),
       });
-      const d = (await r.json().catch(() => ({}))) as { error?: string; failed?: number };
+      const d = (await r.json().catch(() => ({}))) as { error?: string; failed?: number; kept?: unknown[] };
       if (!r.ok) {
-        // Already reviewed (409), or to-dos added but the review row failed (500): reload rather than invite a re-save.
-        if (r.status === 409) onChanged();
+        // Already reviewed (409), or to-dos added but the review row failed (500 with `kept`): reload rather than invite
+        // a re-save (review 2026-12-21: the 500 left Save enabled).
+        if (r.status === 409 || (r.status === 500 && Array.isArray(d.kept))) onChanged();
         throw new Error(d.error ?? "Couldn't save the checklist.");
       }
       if (d.failed) setErr(`${d.failed} item${d.failed === 1 ? "" : "s"} couldn't be added to Tasks.`);

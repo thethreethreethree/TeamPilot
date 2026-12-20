@@ -9,6 +9,7 @@ import { readBody } from "@/lib/api/validate";
 import { getSession } from "@/lib/data/salesCoach";
 import { companyToday } from "@/lib/coach/remote/revenue/daily";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
+import { claimOnce, releaseOnce, type OnceResult } from "@/lib/coach/remote/onceClaims";
 
 /**
  * POST /api/coach/remote/:id/brief/review { briefId, items: [{ text, due }] } — the Next Meeting checklist "must be
@@ -68,6 +69,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Couldn't check which prospect this call belongs to — try again." }, { status: 500 });
   }
   const admin = createAdminClient();
+  // Claimed before any task is made (0567, review 2026-12-21): the check above can't stop two saves at once (two tabs,
+  // a slow network and a second click), and both used to make every task.
+  const claimArgs = { scope: "checklist_review" as const, key: body.briefId, companyId: session.companyId };
+  let claim: OnceResult;
+  try {
+    claim = await claimOnce(admin, claimArgs);
+  } catch (e) {
+    console.error(`[brief-review] claim failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't save the checklist — try again." }, { status: 500 });
+  }
+  if (claim === "taken") {
+    return NextResponse.json({ error: "This checklist is already being saved — its to-dos are in Tasks." }, { status: 409 });
+  }
   const { data: rep } = await admin
     .from("profiles")
     .select("full_name")
@@ -117,8 +131,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   });
   if (rErr) {
     console.error(`[brief-review] review insert failed session=${id}: ${rErr.message}`);
-    // The tasks exist; say so, so the rep does not save again and duplicate them.
-    return NextResponse.json({ error: "Your to-dos were added, but the review itself didn't save — don't save again.", kept }, { status: 500 });
+    // Nothing was made: the claim is given back, so saving again works.
+    if (!kept.some((k) => k.task_id)) {
+      await releaseOnce(admin, claimArgs);
+      return NextResponse.json({ error: "Couldn't save the checklist — try again." }, { status: 500 });
+    }
+    // The tasks exist; say so. The claim stays, so a second save can't duplicate them.
+    return NextResponse.json({ error: "Your to-dos were added, but the review itself didn't save — they're in Tasks.", kept }, { status: 500 });
   }
   const failed = kept.filter((k) => !k.task_id).length;
   return NextResponse.json({ kept, failed });

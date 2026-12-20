@@ -71,7 +71,11 @@ export function FollowThroughPanel({ sessionId, onSeek }: { sessionId: string; o
       body: JSON.stringify({ followThroughId: wire.read.id, index }),
     }).catch(() => null);
     const j = r ? ((await r.json().catch(() => ({}))) as { taskId?: string; error?: string }) : {};
-    if (!r?.ok || !j.taskId) return setErr(j.error ?? "Couldn't create the task.");
+    if (!r?.ok || !j.taskId) {
+      setErr(j.error ?? "Couldn't create the task.");
+      // Made but not linked (review 2026-12-21): the row shows its task rather than offering Add again.
+      if (!j.taskId) return;
+    }
     const callbacks = wire.read.callbacks.map((c, i) => (i === index ? { ...c, taskId: j.taskId! } : c));
     setWire({ ...wire, read: { ...wire.read, callbacks } });
   };

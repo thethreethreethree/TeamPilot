@@ -6,6 +6,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { getSession } from "@/lib/data/salesCoach";
 import type { Callback } from "@/lib/coach/remote/followThrough";
+import { claimOnce, releaseOnce, type OnceResult } from "@/lib/coach/remote/onceClaims";
 import { companyToday } from "@/lib/coach/remote/revenue/daily";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 
@@ -61,6 +62,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (existingErr) throw new Error(`[coach/remote/[id]/callbacks] read failed: ${existingErr.message}`);
   if (existing) return NextResponse.json({ taskId: existing.task_id, already: true });
 
+  // Claimed before the task is made (0567, review 2026-12-21): the rep and a manager clicking together both passed the
+  // check above and made two tasks.
+  const claimArgs = { scope: "callback_task" as const, key: `${ftId}:${index}`, companyId: session.companyId };
+  let claim: OnceResult;
+  try {
+    claim = await claimOnce(admin, claimArgs);
+  } catch (e) {
+    console.error(`[callbacks] claim failed session=${id}: ${e instanceof Error ? e.message : String(e)}`);
+    return NextResponse.json({ error: "Couldn't create the task — try again." }, { status: 500 });
+  }
+  if (claim === "taken") return NextResponse.json({ error: "This callback's task is already being added. Refresh in a moment." }, { status: 409 });
+
   const { data: rep } = await admin
     .from("profiles")
     .select("full_name")
@@ -90,6 +103,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     .single();
   if (error || !task) {
     console.error(`[callbacks] task insert failed session=${id}: ${error?.message ?? "no row"}`);
+    await releaseOnce(admin, claimArgs); // nothing was made: adding it again works
     return NextResponse.json({ error: "Couldn't create the task." }, { status: 500 });
   }
   const { error: linkErr } = await admin.from("callback_tasks").insert({
@@ -99,6 +113,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     task_id: task.id,
     created_by: ctx.userId,
   });
-  if (linkErr) console.error(`[callbacks] link insert failed session=${id}: ${linkErr.message}`);
+  if (linkErr) {
+    // The task exists but the callback doesn't know it. Said, not answered as success (review 2026-12-21); the claim
+    // stays, so adding again can't make a second task.
+    console.error(`[callbacks] link insert failed session=${id}: ${linkErr.message}`);
+    return NextResponse.json({ error: "The task was made but couldn't be linked to this callback — it's in Tasks.", taskId: task.id }, { status: 500 });
+  }
   return NextResponse.json({ taskId: task.id, already: false });
 }

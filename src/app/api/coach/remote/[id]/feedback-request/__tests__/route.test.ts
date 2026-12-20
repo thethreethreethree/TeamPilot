@@ -28,6 +28,8 @@ const db = vi.hoisted(() => ({
   } as Record<string, Record<string, unknown>>,
   inserted: [] as Array<Record<string, unknown>>,
   eqs: [] as Array<[string, string, unknown]>,
+  /** Which profile reads fail: the rep's own, or a manager's further up. */
+  profileFail: null as null | "rep" | "chain",
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -43,7 +45,9 @@ vi.mock("@/lib/supabase/admin", () => ({
       };
       b.maybeSingle = async () =>
         table === "profiles"
-          ? { data: byId === "rep1" || byId === null ? db.profile : (db.others[String(byId)] ?? null), error: null }
+          ? (byId === "rep1" || byId === null ? db.profileFail === "rep" : db.profileFail === "chain")
+            ? { data: null, error: { code: "57014", message: "timeout" } }
+            : { data: byId === "rep1" || byId === null ? db.profile : (db.others[String(byId)] ?? null), error: null }
           : { data: { id: "fr1", created_at: "2026-11-20T10:00:00Z" }, error: null };
       b.insert = (row: Record<string, unknown>) => {
         db.inserted.push({ table, ...row });
@@ -70,8 +74,30 @@ beforeEach(() => {
   db.profile = { full_name: "Rae", manager_id: "mgr1" };
   db.inserted = [];
   db.eqs = [];
+  db.profileFail = null;
   mock(getSession).mockResolvedValue({ id: "s1", companyId: "co1", agentId: "rep1", context: "phone", status: "ended" });
   mock(notifyFeedbackRequested).mockClear();
+});
+
+describe("feedback-request when a profile read fails (review 2026-12-21)", () => {
+  it("the rep's own profile unreadable → nothing sent, no bell, try again", async () => {
+    db.profileFail = "rep";
+    const r = await post();
+    expect(r.status).toBe(500);
+    expect(db.inserted).toEqual([]);
+    expect(notifyFeedbackRequested).not.toHaveBeenCalled();
+  });
+  it("a manager further up unreadable → a chosen manager is not refused as 'not yours', and nothing is sent", async () => {
+    db.profileFail = "chain";
+    const r = await post({ recipientId: "mgr2" });
+    expect(r.status).toBe(500);
+    expect((await r.json()).error).toMatch(/try again/);
+    expect(db.inserted).toEqual([]);
+  });
+  it("the rep's list of managers is never silently shortened", async () => {
+    db.profileFail = "chain";
+    expect((await GET(new Request("http://t/x") as never, ctx)).status).toBe(500);
+  });
 });
 
 describe("POST feedback-request", () => {
