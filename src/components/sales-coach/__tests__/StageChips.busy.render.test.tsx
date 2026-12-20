@@ -36,15 +36,43 @@ describe("StageChips when the server is busy", () => {
     expect(f).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("status").textContent).toContain("No speech heard");
   });
-  it("any other failed read is not asked again", async () => {
+  it("a server error is asked again too, and the chip appears (supervisor 2026-12-21)", async () => {
     vi.useFakeTimers();
-    const f = vi.fn(async () => ({ ok: false, status: 500, headers: new Headers(), json: async () => ({}) }));
+    const answers = [{ ok: false, status: 500, headers: new Headers(), json: async () => ({}) }, ready];
+    const f = vi.fn(async () => answers.shift() ?? ready);
+    vi.stubGlobal("fetch", f);
+    render(<StageChips sessionId="s1" />);
+    await flush();
+    await act(async () => { vi.advanceTimersByTime(26_000); });
+    await flush();
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("status").textContent).toContain("No speech heard");
+  });
+  it("a refusal is not asked again", async () => {
+    vi.useFakeTimers();
+    const f = vi.fn(async () => ({ ok: false, status: 403, headers: new Headers(), json: async () => ({}) }));
     vi.stubGlobal("fetch", f);
     render(<StageChips sessionId="s1" />);
     await flush();
     await act(async () => { vi.advanceTimersByTime(120_000); });
     await flush();
     expect(f).toHaveBeenCalledTimes(1);
+  });
+  it("a good read starts the count again", async () => {
+    vi.useFakeTimers();
+    const processing = { ok: true, status: 200, headers: new Headers(), json: async () => ({ remote: true, state: "transcribing", failure: null, chips: [] }) };
+    // Five busy answers, a good one, then five more busy answers: the sixth busy answer is still retried.
+    const answers = [busy, busy, busy, busy, busy, processing, busy, busy, busy, busy, busy, ready];
+    const f = vi.fn(async () => answers.shift() ?? ready);
+    vi.stubGlobal("fetch", f);
+    render(<StageChips sessionId="s1" />);
+    for (let i = 0; i < 14; i++) {
+      await flush();
+      await act(async () => { vi.advanceTimersByTime(16_000); });
+    }
+    await flush();
+    expect(f).toHaveBeenCalledTimes(12);
+    expect(screen.getByRole("status").textContent).toContain("No speech heard");
   });
   it("stops asking after five refusals", async () => {
     vi.useFakeTimers();

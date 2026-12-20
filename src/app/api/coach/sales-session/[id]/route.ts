@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
+import { telnyxApi, telnyxConfig } from "@/lib/telephony/telnyx";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
@@ -157,6 +158,20 @@ export async function PATCH(
       );
     }
     updated = transitioned;
+    // A phone call the dialer ends: its one-call browser login is removed now. The recording webhook removes it too,
+    // but a call that ends without a recording never gets that webhook, and its login stayed usable until it expired
+    // (supervisor 2026-12-21). A failure is logged; the login still expires on its own.
+    if (body.status === "ended" && existing.context === "phone") {
+      after(async () => {
+        const cfg = telnyxConfig();
+        if (!cfg.ok) return;
+        try {
+          await telnyxApi(cfg.config.apiKey).deleteCallCredentials(id);
+        } catch (e) {
+          console.error(`[sales-session] removing the login for call ${id} failed (it expires on its own): ${e instanceof Error ? e.message : String(e)}`);
+        }
+      });
+    }
   }
   return NextResponse.json({ session: updated });
 }

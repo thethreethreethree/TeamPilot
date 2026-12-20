@@ -48,7 +48,11 @@ export function conversationLead(input: Segment[]): Lead | null {
   return { lead, repQuestions: q.rep, customerQuestions: q.customer, repShare, repLongestMs, customerLongestMs };
 }
 
-const secs = (ms: number) => (ms >= 60_000 ? `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s` : `${Math.round(ms / 1000)} s`);
+/** Rounded to whole seconds once, then split: rounding only the leftover gave "1 min 60 s" and "60 s" (supervisor 2026-12-21). */
+const secs = (ms: number) => {
+  const t = Math.max(0, Math.round(ms / 1000));
+  return t >= 60 ? `${Math.floor(t / 60)} min ${t % 60} s` : `${t} s`;
+};
 
 /** The line shown on the call. */
 export function leadWords(l: Lead): string {

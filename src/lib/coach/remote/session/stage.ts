@@ -27,6 +27,10 @@ export type StageFacts = {
   /** A no-rubric call's coaching (its Dissect) is stored. Read pinned to the company rather than through the
    *  after-pitch row, which a manager cannot read and which most remote calls never get (supervisor 2026-12-20). */
   coached?: boolean;
+  /** When the failure above and the coaching were stored (ISO). Given both, coaching clears only a failure recorded
+   *  before it: a call coached once and then failed on a later retry still shows that failure (supervisor 2026-12-21). */
+  failureAt?: string | null;
+  coachedAt?: string | null;
 };
 
 /** `notRubric`: finished as a call coached on what was said, deliberately without a rubric score. */
@@ -37,7 +41,8 @@ export function remoteStage(f: StageFacts): Stage {
   if (f.scored) return { state: 'scored', failure: null };
   // A no-rubric call is never scored, so a score can't clear an earlier failure the way it does for a rubric call. Its
   // stored coaching does instead: a timeout that a retry got past is not a failure any more (review 2026-12-21).
-  if (f.rubricScored === false && f.coached === true && f.segmentCount > 0) {
+  const coachedAfterFailure = !f.failure || !f.failureAt || !f.coachedAt || f.coachedAt > f.failureAt;
+  if (f.rubricScored === false && f.coached === true && f.segmentCount > 0 && coachedAfterFailure) {
     return { state: 'not_scored', failure: null, notRubric: true, coached: true };
   }
   if (f.failure) {

@@ -108,7 +108,8 @@ export function RemoteCallPanel({
   const [wire, setWire] = useState<Wire | null>(null);
   // Bumped to read the stats again: after the silenced copy is made, and after a trim changes which copy applies.
   const [statsRead, setStatsRead] = useState(0);
-  const [statsFailed, setStatsFailed] = useState(false);
+  /** The failed first read's status (0: no answer at all); null while nothing failed. */
+  const [statsFailed, setStatsFailed] = useState<number | null>(null);
   // "made": the server answered that the copy exists; wait for the stats read it triggered before asking again.
   const [copyState, setCopyState] = useState<"idle" | "making" | "made" | "failed">("idle");
   // C-CI-72: the company's own norms beside the rep's — team and top performers, unnamed (team-norms route).
@@ -233,21 +234,25 @@ export function RemoteCallPanel({
 
   useEffect(() => {
     let live = true;
+    let status = 0;
     fetch(`/api/coach/remote/${encodeURIComponent(sessionId)}/stats`)
-      .then(async (r) => (r.ok ? ((await r.json()) as Wire) : null))
+      .then(async (r) => {
+        status = r.status;
+        return r.ok ? ((await r.json()) as Wire) : null;
+      })
       .then((w) => {
         if (live && w) {
           setWire(w);
-          setStatsFailed(false);
+          setStatsFailed(null);
         }
         // A re-read for a fresh recording link that came back empty: say so rather than leave a dead player.
         else if (live && resumeAt.current !== null) setAudioFailed(true);
         // The first read failed: say so with a retry, rather than a page with no recording and no reason (review 2026-12-21).
-        else if (live) setStatsFailed(true);
+        else if (live) setStatsFailed(status);
       })
       .catch(() => {
         if (live && resumeAt.current !== null) setAudioFailed(true);
-        else if (live) setStatsFailed(true);
+        else if (live) setStatsFailed(status);
       });
     return () => {
       live = false;
@@ -394,11 +399,21 @@ export function RemoteCallPanel({
     return () => registerSeek?.(null);
   }, [registerSeek, seek]);
 
-  if (!wire && statsFailed) {
+  if (!wire && statsFailed !== null) {
+    // Trying again can't fix a signed-out or refused read, so those say what can (supervisor 2026-12-21).
+    if (statsFailed === 401 || statsFailed === 403 || statsFailed === 404) {
+      return (
+        <section role="alert" className="rounded-2xl border border-default bg-base p-4 text-xs text-secondary">
+          {statsFailed === 401
+            ? "You're signed out. Sign in again to load this call's recording and stats."
+            : "This call's recording and stats aren't available to you."}
+        </section>
+      );
+    }
     return (
       <section role="alert" className="rounded-2xl border border-default bg-base p-4 text-xs text-secondary">
         Couldn&apos;t load this call&apos;s recording and stats.{" "}
-        <button type="button" onClick={() => { setStatsFailed(false); setStatsRead((n) => n + 1); }} className="font-semibold text-primary hover:underline">
+        <button type="button" onClick={() => { setStatsFailed(null); setStatsRead((n) => n + 1); }} className="font-semibold text-primary hover:underline">
           Try again
         </button>
       </section>
@@ -415,6 +430,10 @@ export function RemoteCallPanel({
 
   const { stats, lanes, averages } = wire;
   const avgWho = wire.ownCall === false ? "rep's" : "your";
+  // A manager reading a rep's call: the rep's lane is "Rep", not "You" (supervisor 2026-12-21), in its label, its play
+  // button and every bar's spoken name.
+  const laneLabel = (side: keyof typeof LANE_LABEL) => (side === "rep" && wire.ownCall === false ? "Rep" : LANE_LABEL[side]);
+  const own = wire.ownCall !== false;
   const ends = [...lanes.rep, ...lanes.customer, ...lanes.unknown].map(([, e]) => e);
   const totalMs = Math.max(1, ...ends);
   const sides = (["rep", "customer", "unknown"] as const).filter((s) => s !== "unknown" || lanes.unknown.length > 0);
@@ -783,10 +802,10 @@ export function RemoteCallPanel({
               aria-pressed={only === side}
               onClick={() => setOnly(only === side ? null : side)}
               disabled={!wire.audioUrl}
-              title={wire.audioUrl ? `Play only ${LANE_LABEL[side]}` : undefined}
+              title={wire.audioUrl ? `Play only ${laneLabel(side)}` : undefined}
               className={`w-24 shrink-0 text-left text-xs ${only === side ? "font-semibold text-primary" : "text-muted hover:text-primary"}`}
             >
-              {LANE_LABEL[side]}
+              {laneLabel(side)}
               {only === side ? " · only" : ""}
             </button>
             <div className="relative h-3.5 flex-1 overflow-hidden rounded bg-surface-raised">
@@ -796,7 +815,7 @@ export function RemoteCallPanel({
                   type="button"
                   disabled={!wire.audioUrl}
                   onClick={() => seek(s / 1000)}
-                  aria-label={`${LANE_LABEL[side]} ${mmss(s)} to ${mmss(e)}`}
+                  aria-label={`${laneLabel(side)} ${mmss(s)} to ${mmss(e)}`}
                   className={`absolute top-0 h-full ${LANE_FILL[side]} opacity-80 hover:opacity-100`}
                   style={{ left: `${(s / totalMs) * 100}%`, width: `${Math.max(0.4, ((e - s) / totalMs) * 100)}%` }}
                 />
@@ -813,7 +832,7 @@ export function RemoteCallPanel({
             <div className="relative h-3.5 flex-1 rounded bg-surface-raised" role="group" aria-label="Tracker mentions on the timeline">
               {hits.map((h, i) => {
                 const side = h.speaker === "rep" || h.speaker === "customer" ? h.speaker : "unknown";
-                const label = `${h.name} at ${mmss(h.atMs)}, ${LANE_LABEL[side]}: ${h.matched}`;
+                const label = `${h.name} at ${mmss(h.atMs)}, ${laneLabel(side)}: ${h.matched}`;
                 return (
                   <button
                     key={`${h.atMs}-${i}`}
@@ -839,11 +858,11 @@ export function RemoteCallPanel({
         {tile("Talk ratio (time)", pct(stats.talkRatioTime), a ? pct(a.talkRatioTime) : null, undefined, normLine("talkRatioTime", pct))}
         {tile("Longest monologue", mmss(stats.longestRepMonologueMs), a?.longestRepMonologueMs != null ? mmss(a.longestRepMonologueMs) : null, undefined, normLine("longestRepMonologueMs", mmss))}
         {tile("Longest customer story", mmss(stats.longestCustomerStoryMs), a?.longestCustomerStoryMs != null ? mmss(a.longestCustomerStoryMs) : null, undefined, normLine("longestCustomerStoryMs", mmss))}
-        {tile("Patience", sec(stats.patienceMs), a ? sec(a.patienceMs) : null, stats.patienceMs == null ? "You never answered right after the customer on this call." : undefined, normLine("patienceMs", sec))}
+        {tile("Patience", sec(stats.patienceMs), a ? sec(a.patienceMs) : null, stats.patienceMs == null ? (own ? "You never answered right after the customer on this call." : "The rep never answered right after the customer on this call.") : undefined, normLine("patienceMs", sec))}
         {tile("Questions / hour", num(stats.repQuestionsPerHour), a ? num(a.repQuestionsPerHour) : null, undefined, normLine("repQuestionsPerHour", num))}
         {tile("Interactivity /10", num(stats.interactivity), a ? num(a.interactivity) : null, stats.interactivity == null ? "Only one side spoke." : undefined, normLine("interactivity", num))}
         {/* C-CI-64: the rep's median speaking tempo; a typical clear pace is about 110 to 150 words a minute. */}
-        {tile("Talking speed (wpm)", stats.repWpm == null ? "—" : String(Math.round(stats.repWpm)), a?.repWpm != null ? String(Math.round(a.repWpm)) : null, stats.repWpm == null ? "Fewer than three of your lines had a pace that could be measured." : "Your median speaking pace when you talk, in words per minute.", normLine("repWpm", (x) => String(Math.round(x))))}
+        {tile("Talking speed (wpm)", stats.repWpm == null ? "—" : String(Math.round(stats.repWpm)), a?.repWpm != null ? String(Math.round(a.repWpm)) : null, stats.repWpm == null ? (own ? "Fewer than three of your lines had a pace that could be measured." : "Fewer than three of the rep's lines had a pace that could be measured.") : own ? "Your median speaking pace when you talk, in words per minute." : "The rep's median speaking pace when they talk, in words per minute.", normLine("repWpm", (x) => String(Math.round(x))))}
       </div>
       </MaybeCollapsed>
       {wire.lead && (

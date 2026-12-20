@@ -22,11 +22,11 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-function serve(stats: () => { ok: boolean; body?: unknown }) {
+function serve(stats: () => { ok: boolean; body?: unknown; status?: number }) {
   const f = vi.fn((url: string) => {
     if (url.endsWith("/stats")) {
       const r = stats();
-      return Promise.resolve({ ok: r.ok, status: r.ok ? 200 : 500, json: () => Promise.resolve(r.body ?? {}) });
+      return Promise.resolve({ ok: r.ok, status: r.ok ? 200 : (r.status ?? 500), json: () => Promise.resolve(r.body ?? {}) });
     }
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ trims: [] }) });
   });
@@ -44,12 +44,32 @@ describe("RemoteCallPanel stats states", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(screen.getAllByText(/your avg/).length).toBeGreaterThan(0);
   });
+  it("signed out or refused says what can help, with no Try again (supervisor 2026-12-21)", async () => {
+    serve(() => ({ ok: false, status: 401 }));
+    render(<RemoteCallPanel sessionId="s1" simple />);
+    expect((await screen.findByRole("alert")).textContent).toContain("Sign in again");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    cleanup();
+    serve(() => ({ ok: false, status: 404 }));
+    render(<RemoteCallPanel sessionId="s1" simple />);
+    expect((await screen.findByRole("alert")).textContent).toContain("aren't available to you");
+  });
   it("a manager reading a rep's call sees the rep's averages named as the rep's", async () => {
     serve(() => ({ ok: true, body: { ...WIRE, ownCall: false } }));
     render(<RemoteCallPanel sessionId="s1" />);
     await waitFor(() => expect(screen.getAllByText(/rep's avg/).length).toBeGreaterThan(0));
     expect(screen.queryByText(/your avg/)).toBeNull();
     expect(screen.getByText(/the rep's averages are their own last 30 days/)).toBeTruthy();
+    // Supervisor 2026-12-21: the rep's lane, its play button and each bar's spoken name say "Rep", never "You".
+    expect(screen.getAllByText("Rep").length).toBeGreaterThan(0);
+    expect(screen.queryByText("You")).toBeNull();
+    expect(document.querySelector('[aria-label^="You "]')).toBeNull();
+    expect(document.querySelector('[aria-label^="Rep "]')).not.toBeNull();
+  });
+  it("the rep reading their own call still sees their lane as You", async () => {
+    serve(() => ({ ok: true, body: { ...WIRE, ownCall: true } }));
+    render(<RemoteCallPanel sessionId="s1" />);
+    await waitFor(() => expect(screen.getAllByText("You").length).toBeGreaterThan(0));
   });
   it("an outside recording with cuts says why it doesn't play", async () => {
     serve(() => ({ ok: true, body: { ...WIRE, audioWithheld: true } }));

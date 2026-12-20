@@ -56,13 +56,16 @@ export function StageChips({ sessionId, hideWhenReady = false, onChange }: { ses
         if (!r.ok) {
           // Too many asks at once (a long Recordings list opens one per row against a per-minute limit): ask again
           // after the wait the server names, spread out so the rows don't all return together (review 2026-12-21).
-          if (r.status === 429 && busyRetries < BUSY_RETRIES) {
+          // A server error is asked again the same way (supervisor 2026-12-21): it left the row blank for good too.
+          if ((r.status === 429 || r.status >= 500) && busyRetries < BUSY_RETRIES) {
             busyRetries += 1;
             const wait = Math.min(60, Math.max(1, Number(r.headers.get("Retry-After")) || 15));
             timer = setTimeout(() => void tick(), (wait + Math.random() * 10) * 1000);
           }
-          return; // any other failed read shows nothing rather than a wrong stage
+          return; // a refusal (401/403/404) shows nothing rather than a wrong stage
         }
+        // A good read starts the count again, so a page that keeps checking isn't cut off by busy answers long ago.
+        busyRetries = 0;
         const w = (await r.json()) as Wire;
         if (w.remote) {
           // A no-rubric call's coaching landing is a change too (supervisor 2026-12-20), so the page reloads for it.

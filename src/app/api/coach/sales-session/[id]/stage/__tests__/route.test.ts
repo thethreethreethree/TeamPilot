@@ -24,6 +24,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       const b: Record<string, unknown> = {};
       b.select = () => b;
       b.limit = () => b;
+      b.order = () => b;
       b.eq = (c: string, v: unknown) => { t.eventEqs.push([c, v]); return b; };
       b.then = (res: (v: unknown) => unknown) => res(t.events);
       return b;
@@ -132,6 +133,18 @@ describe("GET stage", () => {
     j = await (await call()).json();
     expect(j.state).toBe("not_scored");
     expect(j.coached).toBe(false);
+  });
+  it("coaching clears only a failure recorded before it (supervisor 2026-12-21)", async () => {
+    session({ rubricScored: false });
+    t.segCount = 12;
+    t.events = { data: [{ id: "e1", created_at: "2026-12-20T11:00:00Z" }], error: null };
+    t.failures = { data: [{ reason_code: "AI_UNAVAILABLE", created_at: "2026-12-20T10:00:00Z" }], error: null };
+    let j = await (await call()).json();
+    expect(j).toMatchObject({ state: "not_scored", failure: null, coached: true });
+    t.failures = { data: [{ reason_code: "AI_UNAVAILABLE", created_at: "2026-12-20T12:00:00Z" }], error: null };
+    j = await (await call()).json();
+    expect(j.state).toBe("failed");
+    expect(j.failure.code).toBe("AI_UNAVAILABLE");
   });
   it("a scored call never reads the Dissect event", async () => {
     session({});

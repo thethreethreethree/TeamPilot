@@ -38,7 +38,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     db.from("coaching_transcript_segments_current").select("id", { count: "exact", head: true }).eq("session_id", id),
     db.from("after_pitch_summaries").select("session_id").eq("session_id", id).limit(1),
     db.from("pitch_scores").select("id").eq("session_id", id).limit(1),
-    db.from("session_failures").select("reason_code").eq("session_id", id).order("created_at", { ascending: false }).limit(1),
+    db.from("session_failures").select("reason_code, created_at").eq("session_id", id).order("created_at", { ascending: false }).limit(1),
   ]);
   const readErr = segs.error ?? analysis.error ?? score.error;
   if (readErr) {
@@ -51,19 +51,23 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   // changes the chip's words from "Coached" to "open it for coaching"; it never claims coaching that isn't there.
   const noRubric = session.rubricScored === false;
   let coached = false;
+  let coachedAt: string | null = null;
   if (noRubric) {
     const { data: ev, error: evErr } = await createAdminClient()
       .from("events")
-      .select("id")
+      .select("id, created_at")
       .eq("company_id", ctx.companyId)
       .eq("kind", "coach.dissect_generated")
       .eq("subject", `sales_session:${id}`)
+      .order("created_at", { ascending: false })
       .limit(1);
     if (evErr) console.error(`[sales-session/stage] dissect read failed session=${id}: ${evErr.message}`);
     coached = !evErr && (ev?.length ?? 0) > 0;
+    coachedAt = coached ? ((ev?.[0] as { created_at?: string } | undefined)?.created_at ?? null) : null;
   }
 
   const failure = failures.error ? null : ((failures.data?.[0]?.reason_code as SessionFailureCode | undefined) ?? null);
+  const failureAt = failures.error ? null : ((failures.data?.[0] as { created_at?: string } | undefined)?.created_at ?? null);
   const stage = remoteStage({
     status: session.status,
     hasAudio: !!session.audioAssetUrl,
@@ -73,6 +77,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     failure,
     rubricScored: session.rubricScored,
     coached,
+    failureAt,
+    coachedAt,
   });
   // A no-rubric call never reaches a Scoring stage, so its chips leave that step out.
   const chips = noRubric ? STAGE_CHIPS.filter((c) => c.state !== "scoring") : STAGE_CHIPS;

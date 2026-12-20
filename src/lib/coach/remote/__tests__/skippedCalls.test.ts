@@ -38,9 +38,19 @@ describe("calls not processed", () => {
       [f(1, "a", "TRANSCRIBE_TIMEOUT", "2026-11-20T10:00:00Z"), f(2, "b", "AI_UNAVAILABLE", "2026-11-20T10:00:00Z"), f(3, "c", "AI_UNAVAILABLE", "2026-11-20T10:00:00Z")],
       [nr("a"), nr("b"), s("c")],
       new Set(),
-      new Set(["a", "c"]),
+      new Map([["a", "2026-11-20T11:00:00Z"], ["c", "2026-11-20T11:00:00Z"]]),
     );
     expect(r.calls.map((c) => c.sessionId).sort()).toEqual(["b", "c"]);
+  });
+  it("coaching stored before a later failure doesn't hide that failure (supervisor 2026-12-21)", () => {
+    const nr = (id: string) => ({ ...s(id), rubric_scored: false });
+    const r = skippedCalls(
+      [f(1, "a", "AI_UNAVAILABLE", "2026-11-20T12:00:00Z"), f(2, "b", "AI_UNAVAILABLE", "2026-11-20T10:00:00Z")],
+      [nr("a"), nr("b")],
+      new Set(),
+      new Map([["a", "2026-11-20T11:00:00Z"], ["b", "2026-11-20T11:00:00Z"]]),
+    );
+    expect(r.calls.map((c) => c.sessionId)).toEqual(["a"]);
   });
   it("nothing failed, nothing listed", () => {
     expect(skippedCalls([], [s("a")], new Set())).toEqual({ calls: [], byReason: [] });

@@ -13,8 +13,9 @@ export type SessionRow = { id: string; agent_id: string; started_at: string; cli
 
 export type SkippedCall = { sessionId: string; repId: string; startedAt: string; label: string | null; code: SessionFailureCode; reason: string; kind: "failed" | "not_scored"; at: string };
 
-/** `coached`: the no-rubric calls whose coaching is stored; for them that, not a score, clears an earlier failure. */
-export function skippedCalls(failures: FailureRow[], sessions: SessionRow[], scored: Set<string>, coached: Set<string> = new Set()): { calls: SkippedCall[]; byReason: Array<{ code: SessionFailureCode; reason: string; kind: "failed" | "not_scored"; count: number }> } {
+/** `coached`: the no-rubric calls whose coaching is stored, each with when it was last stored (ISO); for them that, not
+ *  a score, clears a failure recorded before it. A failure after the coaching still lists the call. */
+export function skippedCalls(failures: FailureRow[], sessions: SessionRow[], scored: Set<string>, coached: Map<string, string> = new Map()): { calls: SkippedCall[]; byReason: Array<{ code: SessionFailureCode; reason: string; kind: "failed" | "not_scored"; count: number }> } {
   const latest = new Map<string, FailureRow>();
   for (const f of failures) {
     if (!(f.reason_code in FAILURE_LABEL)) continue;
@@ -27,7 +28,7 @@ export function skippedCalls(failures: FailureRow[], sessions: SessionRow[], sco
     const s = byId.get(sid);
     if (!s) continue; // not a call this reader may see
     const code = f.reason_code as SessionFailureCode;
-    const stage = remoteStage({ status: s.status as StageFacts["status"], hasAudio: true, segmentCount: 1, hasAnalysis: true, scored: scored.has(sid), failure: code, rubricScored: s.rubric_scored !== false, coached: coached.has(sid) });
+    const stage = remoteStage({ status: s.status as StageFacts["status"], hasAudio: true, segmentCount: 1, hasAnalysis: true, scored: scored.has(sid), failure: code, rubricScored: s.rubric_scored !== false, coached: coached.has(sid), failureAt: f.created_at, coachedAt: coached.get(sid) ?? null });
     // Only a stage that still carries the failure: a coached no-rubric call reads "not scored" with none.
     if ((stage.state !== "failed" && stage.state !== "not_scored") || !stage.failure) continue;
     const kind: "failed" | "not_scored" = stage.state;

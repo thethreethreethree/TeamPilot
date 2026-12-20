@@ -10,6 +10,16 @@ const seg = (speaker: Segment["speaker"], text: string, ms = 5000): Segment => {
   return s;
 };
 
+describe("leadWords turn length (supervisor 2026-12-21)", () => {
+  const words = (ms: number) => leadWords({ lead: "rep", repQuestions: 1, customerQuestions: 0, repShare: 0.6, repLongestMs: ms, customerLongestMs: 0 });
+  it("rounds the whole turn before splitting it, so seconds never read 60", () => {
+    expect(words(119_600)).toContain("(2 min 0 s)");
+    expect(words(59_600)).toContain("(1 min 0 s)");
+    expect(words(125_400)).toContain("(2 min 5 s)");
+    expect(words(42_000)).toContain("(42 s)");
+  });
+});
+
 describe("conversationLead", () => {
   it("the side that asks more and talks more led", () => {
     t = 0;

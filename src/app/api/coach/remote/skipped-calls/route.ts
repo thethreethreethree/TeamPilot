@@ -50,7 +50,8 @@ export async function GET(req: NextRequest) {
   const ids = [...new Set((failures ?? []).map((f) => String(f.session_id)))];
   const sessions: SessionRow[] = [];
   const scored = new Set<string>();
-  const coached = new Set<string>();
+  // Session id -> when its coaching was last stored.
+  const coached = new Map<string, string>();
   for (let i = 0; i < ids.length; i += CHUNK) {
     const chunk = ids.slice(i, i + CHUNK);
     const s = await fetchAllPagedResult<SessionRow>((f, t) => db.from("coaching_sessions").select("id, agent_id, started_at, client_label, status, rubric_scored").in("id", chunk).order("id").range(f, t), { label: "skipped sessions" });
@@ -73,13 +74,17 @@ export async function GET(req: NextRequest) {
     // the same way, for the calls the manager's own read returned only, and only whether the event exists.
     const noRubric = (s.data ?? []).filter((r) => r.rubric_scored === false).map((r) => `sales_session:${String(r.id)}`);
     if (noRubric.length) {
-      const ev = await fetchAllPagedInResult<{ id: string; subject: string }>(
+      const ev = await fetchAllPagedInResult<{ id: string; subject: string; created_at: string }>(
         noRubric,
-        (chunk, f, t) => createAdminClient().from("events").select("id, subject").eq("company_id", mgr.companyId).eq("kind", "coach.dissect_generated").in("subject", chunk).order("id").range(f, t),
+        (chunk, f, t) => createAdminClient().from("events").select("id, subject, created_at").eq("company_id", mgr.companyId).eq("kind", "coach.dissect_generated").in("subject", chunk).order("id").range(f, t),
         { label: "skipped coaching" },
       );
       if (ev.error) return fail("coaching", ev.error.message);
-      for (const r of ev.data ?? []) coached.add(String(r.subject).slice("sales_session:".length));
+      for (const r of ev.data ?? []) {
+        const sid = String(r.subject).slice("sales_session:".length);
+        const at = String(r.created_at);
+        if (!coached.has(sid) || at > coached.get(sid)!) coached.set(sid, at);
+      }
     }
   }
   const inTeam = (id: string) => !scope.members || scope.members.has(id);
