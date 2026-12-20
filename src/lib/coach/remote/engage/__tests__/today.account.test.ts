@@ -7,6 +7,8 @@ import { groupByAccount } from "../priority";
 function db(tables: Record<string, unknown[]>) {
   return {
     from: (table: string) => {
+      // 0555: the Today screens read the running enrolments; this fake holds them under the table name.
+      table = table === "engage_enrolments_open" ? "engage_enrolments" : table;
       const q: Record<string, unknown> = {};
       for (const m of ["select", "order", "eq", "in"]) q[m] = () => q;
       const res = () => ({ data: tables[table] ?? [], error: null });

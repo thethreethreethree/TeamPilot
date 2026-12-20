@@ -7,6 +7,8 @@ import { checkSteps, FlowError, type Step } from "../flows";
 function db(tables: Record<string, unknown[]>, failing: string[] = []) {
   return {
     from: (table: string) => {
+      // 0555: the Today screens read the running enrolments; this fake holds them under the table name.
+      table = table === "engage_enrolments_open" ? "engage_enrolments" : table;
       const q: Record<string, unknown> = {};
       for (const m of ["select", "order", "eq", "in"]) q[m] = () => q;
       const res = () => (failing.includes(table) ? { data: null, error: { message: "denied" } } : { data: tables[table] ?? [], error: null });

@@ -6,6 +6,8 @@ import { EngageReadError, listEngage } from "../today";
 function db(tables: Record<string, unknown[]>, failing?: string) {
   return {
     from: (table: string) => {
+      // 0555: the Today screens read the running enrolments; this fake holds them under the table name.
+      table = table === "engage_enrolments_open" ? "engage_enrolments" : table;
       const q: Record<string, unknown> = {};
       for (const m of ["select", "order", "eq", "in"]) q[m] = () => q;
       const res = () => (table === failing ? { data: null, error: { message: "x" } } : { data: tables[table] ?? [], error: null });
@@ -49,6 +51,8 @@ describe("Engage Today — contact taken off the deal (E37)", () => {
     const tables = base([]);
     const paged = {
       from: (table: string) => {
+        // 0555: the Today screens read the running enrolments; this fake holds them under the table name.
+        table = table === "engage_enrolments_open" ? "engage_enrolments" : table;
         const q: Record<string, unknown> = {};
         for (const m of ["select", "order", "in"]) q[m] = () => q;
         q.eq = (c: string, v: unknown) => (eqs.push([table, c, v]), q);

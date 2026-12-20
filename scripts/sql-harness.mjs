@@ -2890,6 +2890,41 @@ async function run() {
     })
   );
 
+  // ── CLAIM — the running enrolments are the ones the replay calls running (0555) ─────────────────────────────────────
+  results.push(
+    await claim(c, "0555: engage_enrolments_open holds an enrolment until a reply, meeting, opt-out or removal, or every step done; paused stays", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000555${n}`;
+      const [C, U, P, FL] = ["c1", "a1", "b1", "f1"].map(id);
+      const EN = { fresh: id("d1"), oneDone: id("d2"), allDone: id("d3"), dup: id("d4"), replied: id("d5"), removed: id("d6"), paused: id("d7"), booked: id("d8"), optedOut: id("d9") };
+      const step = (t) => ({ kind: "task", title: t, delay: { amount: 0, unit: "business_days" } });
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0555 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      await c.query(`insert into engage_flows (id, company_id, owner_id, name, steps) values ('${FL}','${C}','${U}','Two steps',$1::jsonb)`, [JSON.stringify([step("One"), step("Two")])]);
+      // One person each: an enrolment is once per flow, deal and person (engage_enrolments_once).
+      for (const [k, en] of Object.values(EN).entries()) {
+        await c.query(`insert into engage_enrolments (id, company_id, flow_id, prospect_id, contact_id, rep_id, created_by) values ('${en}','${C}','${FL}','${P}','${id("e" + (k + 1))}','${U}','${U}')`);
+      }
+      const act = (en, i, action) => c.query(`insert into engage_activities (company_id, enrolment_id, step_index, action, actor_id) values ('${C}','${en}',${i},'${action}','${U}')`);
+      await act(EN.oneDone, 0, "complete_step");
+      await act(EN.allDone, 0, "complete_step");
+      await act(EN.allDone, 1, "skip_step");
+      await act(EN.dup, 0, "complete_step"); // a double click: the same step twice is still one step done
+      await act(EN.dup, 0, "complete_step");
+      await act(EN.replied, 0, "replied");
+      await act(EN.removed, 0, "remove");
+      await act(EN.paused, 0, "pause");
+      await act(EN.booked, 0, "meeting_booked");
+      await act(EN.optedOut, 0, "opted_out");
+      await c.query(`set local session_replication_role = origin`);
+      const open = new Set((await c.query(`select id from engage_enrolments_open where company_id = '${C}'`)).rows.map((r) => r.id));
+      const want = [EN.fresh, EN.oneDone, EN.dup, EN.paused];
+      const name = (x) => Object.entries(EN).find(([, v]) => v === x)?.[0];
+      must(want.every((x) => open.has(x)) && open.size === want.length, `running: ${[...open].map(name).join(", ")}; expected ${want.map(name).join(", ")}`);
+    })
+  );
+
   // ── CLAIM — a done email step keeps its template; nothing else may carry one (0553) ───────────────────────────────
   results.push(
     await claim(c, "0553: engage_activities.template_id is kept on a done step and refused on any other action", async () => {

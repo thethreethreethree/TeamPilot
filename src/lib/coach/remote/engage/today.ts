@@ -66,6 +66,24 @@ export async function listEngage(
   type Enrolment = { id: string; flow_id: string; prospect_id: string; contact_id: string; rep_id: string; created_at: string };
   let enrolments: Enrolment[];
   const COLS = "id, flow_id, prospect_id, contact_id, rep_id, created_at";
+  // The Today screens (a rep's steps, the Team view) show only flows still running, so they read the running ones
+  // (0555, review 2026-12-20): enrolments are never deleted, and reading them all was a dated outage past 20,000. A deal or
+  // contact page reads every enrolment, ended ones included, for its history.
+  const runningOnly = !opts.prospectId && !opts.contactId;
+  let source = runningOnly ? "engage_enrolments_open" : "engage_enrolments";
+  const read = async <T,>(page: (table: string) => Promise<T>): Promise<T> => {
+    try {
+      return await page(source);
+    } catch (e) {
+      // Until 0555 is applied the view is missing: read the table, as before, and say so once.
+      if (source === "engage_enrolments_open" && /engage_enrolments_open/.test(e instanceof Error ? e.message : String(e))) {
+        console.error(`[engage] engage_enrolments_open unavailable (0555 not applied?): ${e instanceof Error ? e.message : String(e)}`);
+        source = "engage_enrolments";
+        return page(source);
+      }
+      throw e;
+    }
+  };
   try {
     if (opts.repId && !opts.prospectId && !opts.contactId) {
       // Review 2026-12-14: a rep's view read EVERY enrolment the caller could see before filtering to the rep, and enrolments
@@ -76,21 +94,23 @@ export async function listEngage(
         (from, to) => db.from("remote_prospects_current").select("id").eq("rep_id", repId).order("id").range(from, to),
         { label: "rep deals (engage)" },
       );
-      const [byDeal, byRep] = await Promise.all([
-        fetchAllPagedIn<Enrolment>(own.map((d) => String(d.id)), (chunk, from, to) => db.from("engage_enrolments").select(COLS).in("prospect_id", chunk).order("id").range(from, to), { label: "enrolments (rep deals)" }),
-        fetchAllPaged<Enrolment>((from, to) => db.from("engage_enrolments").select(COLS).eq("rep_id", repId).order("id").range(from, to), { label: "enrolments (enrolled by rep)" }),
-      ]);
+      const [byDeal, byRep] = await read((t) =>
+        Promise.all([
+          fetchAllPagedIn<Enrolment>(own.map((d) => String(d.id)), (chunk, from, to) => db.from(t).select(COLS).in("prospect_id", chunk).order("id").range(from, to), { label: "enrolments (rep deals)" }),
+          fetchAllPaged<Enrolment>((from, to) => db.from(t).select(COLS).eq("rep_id", repId).order("id").range(from, to), { label: "enrolments (enrolled by rep)" }),
+        ]),
+      );
       const byId = new Map<string, Enrolment>();
       for (const e of [...byDeal, ...byRep]) byId.set(e.id, e);
       enrolments = [...byId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
     } else {
-      enrolments = await fetchAllPaged<Enrolment>((from, to) => {
-        let q = db.from("engage_enrolments").select(COLS).order("created_at").order("id");
+      enrolments = await read((t) => fetchAllPaged<Enrolment>((from, to) => {
+        let q = db.from(t).select(COLS).order("created_at").order("id");
         // opts.repId is "whose steps": the deal's CURRENT rep (0457), so it's applied after the deals are read, below.
         if (opts.prospectId) q = q.eq("prospect_id", opts.prospectId);
         if (opts.contactId) q = q.eq("contact_id", opts.contactId);
         return q.range(from, to);
-      }, { label: "enrolments", maxRows: 20_000 });
+      }, { label: "enrolments", maxRows: 20_000 }));
     }
   } catch (e) {
     throw new EngageReadError(e instanceof Error ? e.message : String(e));
