@@ -11,14 +11,25 @@ vi.mock("@/lib/coach/remote/trackerScan", () => ({ scanSessionTrackers: vi.fn(as
 vi.mock("@/lib/coach/remote/interactionStats", () => ({ storeInteractionStats: vi.fn(async () => null) }));
 vi.mock("@/lib/data/salesCoach", () => ({ getSession: vi.fn(), getSessionTranscript: vi.fn() }));
 vi.mock("@/lib/coach/v5/generateSessionArtifacts", () => ({ generateSessionArtifacts: vi.fn(async () => ({})) }));
-const st = vi.hoisted(() => ({ rpc: vi.fn(), edits: { data: [] as unknown[] | null, error: null as unknown, count: 0 as number | null | undefined } as { data: unknown[] | null; error: unknown; count?: number | null } }));
+const st = vi.hoisted(() => ({ lines: null as null | Array<{ version: number; seq: number; text: string }>, rpc: vi.fn(), edits: { data: [] as unknown[] | null, error: null as unknown, count: 0 as number | null | undefined } as { data: unknown[] | null; error: unknown; count?: number | null } }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: st.rpc }) }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    from: () => {
+    from: (t: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in", "order", "limit"]) b[m] = () => b;
-      b.then = (r: (v: unknown) => unknown) => r(st.edits);
+      let seqs: string[] | null = null;
+      let win: [number, number] = [0, 1000];
+      for (const m of ["select", "eq", "order"]) b[m] = () => b;
+      b.in = (c: string, v: unknown[]) => (c === "seq" && (seqs = v.map(String)), b);
+      b.limit = (n: number) => ((win = [0, Math.min(n, 1000)]), b);
+      b.range = (a: number, z: number) => ((win = [a, Math.min(z + 1, a + 1000)]), b);
+      // Corrections and corrected lines honor the window (review 2026-12-20); other reads answer as before.
+      const shaped = () => {
+        if (t === "coaching_transcript_segments" && st.lines) return { data: st.lines.filter((l) => !seqs || seqs.includes(String(l.seq))).slice(...win), error: null };
+        if (t === "transcript_line_edits" && Array.isArray(st.edits.data)) return { ...st.edits, data: st.edits.data.slice(...win) };
+        return st.edits;
+      };
+      b.then = (r: (v: unknown) => unknown) => r(shaped());
       return b;
     },
   }),
@@ -47,6 +58,7 @@ beforeEach(() => {
   vi.mocked(treeAllowsRepChecked).mockResolvedValue(false);
   st.rpc.mockResolvedValue({ data: 2, error: null });
   st.edits = { data: [], error: null };
+  st.lines = null;
 });
 
 describe("POST transcript-edit", () => {
@@ -100,6 +112,15 @@ describe("GET transcript-edit", () => {
     expect(await (await GET(get(), P)).json()).toEqual({ canEdit: true, edits: [] });
     vi.mocked(getSession).mockResolvedValueOnce({ id: "s1", companyId: "co1", agentId: "rep1", status: "active" } as never);
     expect(await (await GET(get(), P)).json()).toMatchObject({ canEdit: false });
+  });
+  it("a speaker change across a long call keeps every correction and its words (review 2026-12-20)", async () => {
+    const n = 1200;
+    st.edits = { data: Array.from({ length: n }, (_, i) => ({ id: i + 1, seq: i + 1, from_version: 1, to_version: 2, edited_by: "rep1", created_at: `2026-12-19T10:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}Z` })), error: null };
+    st.lines = Array.from({ length: n }, (_, i) => [{ version: 1, seq: i + 1, text: `old ${i + 1}` }, { version: 2, seq: i + 1, text: `new ${i + 1}` }]).flat();
+    vi.mocked(getSessionTranscript).mockResolvedValue(Array.from({ length: n }, (_, i) => ({ seq: i + 1, text: `new ${i + 1}`, speaker: "agent" })) as never);
+    const j = await (await GET(get(), P)).json();
+    expect(j.edits).toHaveLength(n);
+    expect(j.latestEditAt).toBe("2026-12-19T10:19:59Z");
   });
   it("a failed edits read is a 500", async () => {
     st.edits = { data: null, error: { code: "XX000", message: "x" } };

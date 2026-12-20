@@ -18,6 +18,7 @@ import { generateSessionArtifacts } from "@/lib/coach/v5/generateSessionArtifact
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { redactionForStorage } from "@/lib/coach/remote/redactionSettings";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * /api/coach/sales-session/:id/transcript-edit — correct a line of a call's transcript (2026-11-23; migration 0311;
@@ -54,9 +55,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const { id } = await params;
   const a = await access(req, id);
   if (!a.ok) return NextResponse.json({ error: a.status === 401 ? "Not authenticated." : a.status === 503 ? "Couldn't check your team right now. Try again." : "Session not found or not accessible." }, { status: a.status });
-  const { data: edits, error } = await a.db.from("transcript_line_edits").select("seq, from_version, to_version, edited_by, created_at").eq("session_id", id).order("id", { ascending: true }).limit(1000);
+  // Every correction, paged (review 2026-12-20): a speaker change on a long call writes a row per line, and a 1,000 cap
+  // dropped the newest — the editor then dated the AI notes by an older correction and lost the latest marks.
+  const { data: edits, error } = await fetchAllPagedResult<EditRow & { id: number }>(
+    (from, to) => a.db.from("transcript_line_edits").select("id, seq, from_version, to_version, edited_by, created_at").eq("session_id", id).order("id", { ascending: true }).range(from, to),
+    { label: "transcript corrections", maxRows: 50_000 },
+  );
   if (error) {
-    if (MISSING.has(String(error.code))) return NextResponse.json({ canEdit: false, edits: [], notReady: NOT_READY });
+    if (MISSING.has(String((error as { code?: string }).code))) return NextResponse.json({ canEdit: false, edits: [], notReady: NOT_READY });
     console.error(`[transcript-edit] edits read failed session=${id}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load the transcript corrections." }, { status: 500 });
   }
@@ -71,7 +77,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const seqs = [...new Set(rows.map((r) => r.seq))];
   const versions = [...new Set(rows.flatMap((r) => [r.from_version, r.to_version]))];
   const [{ data: lines, error: lErr }, current] = await Promise.all([
-    a.db.from("coaching_transcript_segments").select("version, seq, text").eq("session_id", id).in("seq", seqs).in("version", versions).limit(1000),
+    // The before and after words of every corrected line, in chunks of lines and paged (each line has two versions, so a
+    // 600-line correction is 1,200 rows: past one read's cap, and the marks lost their words).
+    fetchAllPagedInResult<{ version: number; seq: number; text: string }>(
+      seqs.map(String),
+      (chunk, from, to) => a.db.from("coaching_transcript_segments").select("version, seq, text").eq("session_id", id).in("seq", chunk).in("version", versions).order("version").order("seq").range(from, to),
+      { label: "corrected lines" },
+    ),
     getSessionTranscript(id, a.db).catch(() => null),
   ]);
   if (lErr || !current) {
