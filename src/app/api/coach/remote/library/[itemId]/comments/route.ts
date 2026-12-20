@@ -44,6 +44,9 @@ async function gate(req: NextRequest, itemId: string, label: string) {
   }
 }
 
+
+/** Comments one library item can hold (review 2026-12-20). */
+const MAX_COMMENTS = 1000;
 export async function GET(req: NextRequest, { params }: { params: Promise<{ itemId: string }> }): Promise<NextResponse> {
   const limited = rateLimit(req, { id: "library-comments", windowMs: 60_000, max: 60 });
   if (limited) return limited;
@@ -124,6 +127,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ ite
     const c = clip as { start_ms: number; end_ms: number } | null;
     if (!c || atMs < Number(c.start_ms) || atMs > Number(c.end_ms)) return NextResponse.json({ error: "That moment isn't in this clip." }, { status: 400 });
   }
+  // A ceiling on one item's comments (review 2026-12-20); the list reads them all, so it stays readable.
+  const { count, error: nErr } = await admin.from("library_item_comments").select("id", { count: "exact", head: true }).eq("company_id", ctx.companyId).eq("item_id", itemId);
+  if (nErr) {
+    console.error(`[library-comments] count failed company=${ctx.companyId} item=${itemId}: ${nErr.message}`);
+    return NextResponse.json({ error: "Couldn't save the comment." }, { status: 500 });
+  }
+  if ((count ?? 0) >= MAX_COMMENTS) return NextResponse.json({ error: `This item has ${MAX_COMMENTS} comments, the most it can hold.` }, { status: 409 });
   const { data, error } = await admin
     .from("library_item_comments")
     .insert({ company_id: ctx.companyId, item_id: itemId, author_id: ctx.userId, body: text, ...(atMs !== null ? { at_ms: atMs } : {}) })

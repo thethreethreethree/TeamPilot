@@ -40,6 +40,9 @@ async function gate(req: NextRequest, id: string) {
   return { ctx, admin, s: s as { id: string; agent_id: string; context: string | null; session_kind: string | null; status: string | null } };
 }
 
+
+/** Links on one call that haven't expired (review 2026-12-20). */
+const MAX_LIVE_LINKS = 100;
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const limited = rateLimit(req, { id: "share-links-read", windowMs: 60_000, max: 60 });
   if (limited) return limited;
@@ -103,6 +106,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (playable === null) return NextResponse.json({ error: "Couldn't check the recording. Nothing was shared." }, { status: 500 });
     if (!playable) return NextResponse.json({ error: "This call can't be played outside its page: it has no recording, or part of it is trimmed." }, { status: 409 });
   }
+  // A ceiling on live links per call (review 2026-12-20): each is a way in to the call, and nothing else bounded them.
+  const { count: live, error: cErr } = await admin.from("call_share_links").select("id", { count: "exact", head: true }).eq("company_id", ctx.companyId).eq("session_id", id).gt("expires_at", new Date().toISOString());
+  if (cErr) {
+    console.error(`[share-links] count failed session=${id}: ${cErr.message}`);
+    return NextResponse.json({ error: "Couldn't check the call. Nothing was shared." }, { status: 500 });
+  }
+  if ((live ?? 0) >= MAX_LIVE_LINKS) return NextResponse.json({ error: `This call already has ${MAX_LIVE_LINKS} links that haven't expired. Turn some off before making another.` }, { status: 409 });
   const { token, hash } = newShareToken();
   // A minute short of the full days: the database checks against its own clock (≤ 90 days), and the two may differ.
   const expires = new Date(Date.now() + body.days * 86_400_000 - 60_000).toISOString();

@@ -19,6 +19,7 @@ let filters: Array<{ table: string; col: string; val: unknown }>;
 let inserted: Array<{ table: string; row: Record<string, unknown> }>;
 let failTable: string | null;
 let noAtMs: boolean;
+let commentCount = 0;
 
 function fakeAdmin() {
   return {
@@ -35,6 +36,8 @@ function fakeAdmin() {
       chain.in = () => chain;
       chain.eq = (col: string, val: unknown) => { filters.push({ table, col, val }); return chain; };
       chain.range = async () => res();
+      // The comment ceiling count (review 2026-12-20): select("id", { count, head }) awaited straight off the chain.
+      chain.then = (r: (v: unknown) => unknown) => r({ count: table === "library_item_comments" ? commentCount : null, error: null });
       chain.insert = (row: Record<string, unknown>) => {
         inserted.push({ table, row });
         if (noAtMs && "at_ms" in row) return { select: () => ({ single: async () => MISSING }) };
@@ -58,6 +61,7 @@ beforeEach(() => {
   inserted = [];
   failTable = null;
   noAtMs = false;
+  commentCount = 0;
   tables = {
     library_item_comments: [
       { id: "c1", author_id: "lead", body: "Great pause before the price", created_at: "2026-12-12T09:00:00Z" },
@@ -101,6 +105,12 @@ describe("reading comments", () => {
 });
 
 describe("adding a comment", () => {
+  it("an item at 1000 comments refuses another and saves nothing (review 2026-12-20)", async () => {
+    commentCount = 1000;
+    const res = await post({ body: "One more" });
+    expect(res.status).toBe(409);
+    expect(inserted).toEqual([]);
+  });
   it("saves it as the caller in the caller's company and audits the length, never the words", async () => {
     const res = await post({ body: "  Nice recovery on the objection  " });
     expect(res.status).toBe(201);
