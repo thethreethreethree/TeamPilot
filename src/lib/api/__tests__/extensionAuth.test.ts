@@ -109,6 +109,17 @@ describe("requireEntitledExtensionUser", () => {
     }
   });
 
+  it("a plan that could not be read → 503 try again, never a 402 plan answer", async () => {
+    mockAdmin({ user: { id: "u" }, profile: { company_id: "c", status: "active" } });
+    vi.mocked(getExtensionEntitlement).mockResolvedValue({ status: "locked", trialDaysLeft: 0, plan: "unknown", trialEnded: false, unavailable: true });
+    const r = await requireEntitledExtensionUser(reqWith("Bearer t"));
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.response.status).toBe(503);
+      expect((await r.response.json()).error).toMatch(/Try again/);
+    }
+  });
+
   it("authenticated + entitled → ok, carrying the entitlement", async () => {
     mockAdmin({ user: { id: "u1" }, profile: { company_id: "c1", status: "active" } });
     vi.mocked(getExtensionEntitlement).mockResolvedValue({ status: "trial", trialDaysLeft: 9, plan: "pilot", trialEnded: false });

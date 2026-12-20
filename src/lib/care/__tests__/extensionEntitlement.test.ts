@@ -144,6 +144,20 @@ describe("getExtensionEntitlement (IO branches)", () => {
     const r = await getExtensionEntitlement("c1");
     expect(r.status).toBe("locked");
     expect(r.plan).toBe("unknown");
+    expect(r.unavailable).toBe(true);
+  });
+
+  it("a failed plan-only fallback read is unavailable, not a plan without the extension", async () => {
+    mockAdmin([missingCol("extension_trial_started_at"), { data: null, error: { code: "08006", message: "connection refused" } }]);
+    const r = await getExtensionEntitlement("c1");
+    expect(r).toMatchObject({ status: "locked", unavailable: true });
+  });
+
+  it("a plan really without the extension is locked but not unavailable", async () => {
+    mockAdmin([{ data: { plan: "starter", extension_trial_started_at: new Date(Date.now() - 30 * DAY).toISOString() }, error: null }]);
+    const r = await getExtensionEntitlement("c1");
+    expect(r.status).toBe("locked");
+    expect(r.unavailable).toBeUndefined();
   });
 
   it("a DIFFERENT missing column is NOT swallowed → fails closed, never silently grants", async () => {

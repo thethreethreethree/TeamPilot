@@ -5,7 +5,9 @@ const st = vi.hoisted(() => ({
   company: "co1" as string | null,
   inserted: [] as unknown[],
   insertError: null as { message: string } | null,
+  count: 0,
 }));
+vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 
 vi.mock("@/lib/api/callerScopedDb", () => ({ callerScopedDb: () => null }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -19,7 +21,11 @@ vi.mock("@/lib/supabase/server", () => ({
         b.maybeSingle = async () => ({ data: st.company ? { company_id: st.company } : null, error: null });
         return b;
       }
+      const c: Record<string, unknown> = {};
+      c.eq = () => c;
+      c.then = (r: (v: unknown) => unknown) => r({ count: st.count, error: null });
       return {
+        select: () => c,
         insert: async (row: unknown) => {
           st.inserted.push(row);
           return { error: st.insertError };
@@ -43,6 +49,7 @@ beforeEach(() => {
   st.company = "co1";
   st.inserted = [];
   st.insertError = null;
+  st.count = 0;
 });
 
 describe("POST /api/coach/doorlog/rep-goal/today", () => {
@@ -73,5 +80,12 @@ describe("POST /api/coach/doorlog/rep-goal/today", () => {
     expect((await POST(req({ salesGoal: 2 }))).status).toBe(500);
     st.insertError = { message: 'relation "rep_day_goal_choices" does not exist' };
     expect((await POST(req({ salesGoal: 2 }))).status).toBe(503);
+  });
+
+  it("refuses another choice once today holds the daily ceiling, and writes nothing", async () => {
+    st.count = 50;
+    const res = await POST(req({ salesGoal: 3, tz: "America/Los_Angeles" }));
+    expect(res.status).toBe(429);
+    expect(st.inserted).toEqual([]);
   });
 });

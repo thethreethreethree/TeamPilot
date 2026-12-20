@@ -18,7 +18,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       let rangeFrom = 0;
       let reps: Set<string> | null = null;
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "gte", "limit", "order"]) q[m] = () => q;
+      for (const m of ["select", "eq", "gte", "lte", "limit", "order"]) q[m] = () => q;
       q.in = (_c: string, v: string[]) => {
         reps = new Set(v);
         return q;
@@ -29,7 +29,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       };
       q.maybeSingle = async () => ({ data: null });
       q.then = (res: (v: unknown) => unknown) => {
-        if (t === "pitches") return res({ data: st.pitches, error: null });
+        if (t === "pitches") return res({ data: st.pitches.slice(rangeFrom, rangeFrom + 1000), error: null });
         if (t === "rep_pattern_summaries") {
           if (st.failSummaries) return res({ data: null, error: { message: "boom" } });
           const rows = st.summaries.filter((s) => !reps || reps.has(s.rep_id));
@@ -70,5 +70,16 @@ describe("rollupDueReps", () => {
     st.failSummaries = true;
     expect(await rollupDueReps("2026-12-10")).toBe(0);
     expect(generateRepPatternRollup).not.toHaveBeenCalled();
+  });
+});
+
+describe("rollupDueReps — every candidate pitch is read (review 2026-12-20)", () => {
+  it("a rep whose only pitch sits past the first 1000 is still rolled up", async () => {
+    st.pitches = [
+      ...Array.from({ length: 1000 }, () => ({ rep_id: "busy", company_id: "co1", updated_at: "2026-12-10T02:00:00Z" })),
+      { rep_id: "quiet", company_id: "co2", updated_at: "2026-12-10T01:00:00Z" },
+    ];
+    st.summaries = [{ rep_id: "busy", generated_at: "2026-12-10T03:00:00Z" }];
+    expect(await rollupDueReps("2026-12-10")).toBe(1);
   });
 });

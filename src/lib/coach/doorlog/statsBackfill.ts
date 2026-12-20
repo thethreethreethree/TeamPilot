@@ -142,6 +142,10 @@ export function pitchesDueForBackfill(candidates: readonly string[], events: rea
  */
 export const BACKFILL_BEFORE = "2026-12-06T00:00:00Z";
 
+/** Candidates read per page, and the most pages one run walks (2000 pitches) before it stops for this minute. */
+const BACKFILL_PAGE = 200;
+const BACKFILL_MAX_PAGES = 10;
+
 /** An attempt younger than this with no result means another run is still working. */
 export const BACKFILL_RUN_WINDOW_MS = 5 * 60_000;
 
@@ -176,23 +180,42 @@ export async function backfillDueStats(limit = 2): Promise<number> {
     .limit(100);
   if (recentErr || backfillRunInProgress((recent ?? []) as Parameters<typeof backfillRunInProgress>[0], Date.now())) return 0;
   // Cross-company by design: the cron serves every company; each pitch's writes are then scoped to its own company.
-  const { data: cands, error } = await sb
-    .from("pitch_analyses")
-    .select("pitch_id, company_id")
-    .is("field_stats", null)
-    .lt("created_at", BACKFILL_BEFORE)
-    .limit(200);
-  if (error || !cands?.length) return 0;
-  // The log for THESE candidates only: at most 200 pitches x 3 events (2 attempts + 1 result) = 600 rows, under the
-  // 1000-row read cap, so no earlier attempt is missed and no pitch is paid for twice. A failed log read → do nothing.
-  const { data: evs, error: evErr } = await sb
-    .from("events")
-    .select("subject, payload")
-    .eq("kind", BACKFILL_EVENT_KIND)
-    .in("subject", cands.map((c) => `pitch:${c.pitch_id as string}`))
-    .limit(1000);
-  if (evErr) return 0;
-  const due = pitchesDueForBackfill(cands.map((c) => c.pitch_id as string), (evs ?? []) as BackfillEvent[], limit);
+  // Walked in pitch_id order (review 2026-12-20): a pitch whose read ended without stats keeps field_stats null, so an
+  // unordered first 200 could fill with finished pitches and stall the sweep for good. Each page of 200 is checked
+  // against its own log, and the walk stops once `limit` are due or the pool ends.
+  const cands: Array<{ pitch_id: string; company_id: string }> = [];
+  const due: string[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < BACKFILL_MAX_PAGES && due.length < limit; page++) {
+    const base = sb
+      .from("pitch_analyses")
+      .select("pitch_id, company_id")
+      .is("field_stats", null)
+      .lt("created_at", BACKFILL_BEFORE);
+    const { data: rows, error } = await (after ? base.gt("pitch_id", after) : base)
+      .order("pitch_id", { ascending: true })
+      .limit(BACKFILL_PAGE);
+    if (error) {
+      console.error(`[stats backfill] candidate read failed: ${error.message}`);
+      return 0;
+    }
+    const pageRows = (rows ?? []) as Array<{ pitch_id: string; company_id: string }>;
+    if (!pageRows.length) break;
+    // The log for THESE candidates only: at most 200 pitches x 3 events (2 attempts + 1 result) = 600 rows, under the
+    // 1000-row read cap, so no earlier attempt is missed and no pitch is paid for twice. A failed log read → do nothing.
+    const { data: evs, error: evErr } = await sb
+      .from("events")
+      .select("subject, payload")
+      .eq("kind", BACKFILL_EVENT_KIND)
+      .in("subject", pageRows.map((c) => `pitch:${c.pitch_id}`))
+      .limit(1000);
+    if (evErr) return 0;
+    cands.push(...pageRows);
+    due.push(...pitchesDueForBackfill(pageRows.map((c) => c.pitch_id), (evs ?? []) as BackfillEvent[], limit - due.length));
+    if (pageRows.length < BACKFILL_PAGE) break;
+    after = pageRows[pageRows.length - 1]!.pitch_id;
+  }
+  if (!due.length) return 0;
   const company = new Map(cands.map((c) => [c.pitch_id as string, c.company_id as string]));
   let done = 0;
   for (const id of due) {

@@ -35,6 +35,7 @@ type Pitch = {
 export function PitchPerformance() {
   const [pitches, setPitches] = useState<Pitch[]>([]);
   const [doorStats, setDoorStats] = useState<FieldAverages | null>(null);
+  const [capped, setCapped] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -49,6 +50,7 @@ export function PitchPerformance() {
         const d = await res.json();
         setPitches(d.pitches ?? []);
         setDoorStats(d.doorStats ?? null);
+        setCapped(d.capped === true);
       } else {
         setError(true);
       }
@@ -130,6 +132,9 @@ export function PitchPerformance() {
             );
           })}
         </ul>
+        {capped && (
+          <p className="mt-3 text-xs text-muted">Showing your newest {pitches.length} recordings. Older ones are kept but not listed here.</p>
+        )}
         </>
       )}
     </div>

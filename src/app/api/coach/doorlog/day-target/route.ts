@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { computeLocalSalesDate } from "@/lib/coach/doorlog/salesDay";
 import { getOrFreezeDayTarget } from "@/lib/coach/doorlog/dayTargetData";
 import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
+import { readCompanyZone } from "@/lib/datetime/companyZone";
 
 /**
  * GET /api/coach/doorlog/day-target?tz=<IANA tz> — the door home screen's data (Phase 07).
@@ -27,8 +28,15 @@ export async function GET(req: NextRequest) {
   const repName = (prof?.full_name as string | null) ?? null;
   if (!companyId) return NextResponse.json({ error: "No company." }, { status: 400 });
 
-  const tz = new URL(req.url).searchParams.get("tz") || "UTC";
-  const localDate = computeLocalSalesDate(new Date(), tz);
+  // The device zone; a phone that sends none gets the company's zone before UTC (review 2026-12-20).
+  const tz = new URL(req.url).searchParams.get("tz") || (await readCompanyZone(sb, companyId, "coach/doorlog/day-target")) || "UTC";
+  let localDate: string;
+  try {
+    localDate = computeLocalSalesDate(new Date(), tz);
+  } catch {
+    // An unknown zone name is the caller's mistake, not a server fault (it threw outside the try below and answered 500).
+    return NextResponse.json({ error: "Unknown time zone." }, { status: 400 });
+  }
 
   try {
     const target = await getOrFreezeDayTarget({ db: sb, repId: auth.user.id, companyId, localDate });

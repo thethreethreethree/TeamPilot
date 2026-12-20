@@ -13,18 +13,25 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 import { createClient } from "@/lib/supabase/server";
 import { GET } from "../route";
 
-function fakeSb(opts: { user?: { id: string } | null; pitches?: unknown[]; pitchErr?: unknown }) {
-  const { user = { id: "u1" }, pitches = [], pitchErr = null } = opts;
+function fakeSb(opts: { user?: { id: string } | null; pitches?: unknown[]; pitchErr?: unknown; statsRows?: unknown[] }) {
+  const { user = { id: "u1" }, pitches = [], pitchErr = null, statsRows = [] } = opts;
   return {
     auth: { getUser: async () => ({ data: { user } }) },
     from: (table: string) => {
-      // The route reads ONLY `pitches` now — the rep_pattern_summaries read moved to Today's Metrics. A mock
-      // branch for any other table would be dead; an unexpected table is a real regression, so throw.
+      // The route reads ONLY `pitches` — the list (limit) and, when the list is full, the 30-day stats (range).
+      // An unexpected table is a real regression, so throw.
       if (table === "pitches") {
-        // .select().eq().order().limit(200) is awaited → { data, error }.
-        const result = { data: pitches, error: pitchErr };
-        const limitThenable = { then: (resolve: (v: unknown) => void) => resolve(result) };
-        return { select: () => ({ eq: () => ({ order: () => ({ limit: () => limitThenable }) }) }) };
+        let n: number | null = null;
+        let from = 0;
+        let to = 0;
+        let paged = false;
+        const q: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "gte", "order"]) q[m] = () => q;
+        q.limit = (k: number) => ((n = k), q);
+        q.range = (f: number, t: number) => ((paged = true), (from = f), (to = t), q);
+        q.then = (resolve: (v: unknown) => void) =>
+          resolve(paged ? { data: statsRows.slice(from, to + 1), error: null } : { data: n === null ? pitches : pitches.slice(0, n), error: pitchErr });
+        return q;
       }
       throw new Error(`unexpected table ${table}`);
     },
@@ -76,5 +83,32 @@ describe("report-card route — honest pitch-read failure", () => {
   it("401 when unauthenticated", async () => {
     (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(fakeSb({ user: null }));
     expect((await GET(req())).status).toBe(401);
+  });
+});
+
+describe("report-card route — a full list (review 2026-12-20)", () => {
+  const fs = { v: 1, objections: 0, closeAttempts: 0 };
+  const row = (i: number) => ({
+    id: `p${i}`,
+    name: "n",
+    status: "complete",
+    recorded_at: new Date(Date.now() - 1000 * i).toISOString(),
+    door_knocks: { outcome: "sold" },
+    pitch_analyses: { summary: "s", field_stats: null },
+  });
+  it("says the list is capped and averages the whole 30 days, not just the newest 200", async () => {
+    const pitches = Array.from({ length: 200 }, (_, i) => row(i));
+    const statsRows = Array.from({ length: 250 }, () => ({ pitch_analyses: { field_stats: fs } }));
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(fakeSb({ pitches, statsRows }));
+    const res = await GET(req());
+    const json = await res.json();
+    expect(json.capped).toBe(true);
+    expect(json.pitches).toHaveLength(200);
+    expect(json.doorStats?.pitches).toBe(250);
+  });
+  it("a short list is not capped", async () => {
+    (createClient as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(fakeSb({ pitches: [row(1)] }));
+    const json = await (await GET(req())).json();
+    expect(json.capped).toBe(false);
   });
 });

@@ -55,4 +55,16 @@ describe("Pitch Performance", () => {
     expect(screen.getByText("Strong open, rushed the close.")).toBeTruthy(); // the after-pitch summary inline
     expect(screen.getByText("Sold")).toBeTruthy(); // the outcome badge
   });
+
+  it("a capped list says it shows only the newest recordings; a short one says nothing", async () => {
+    const one = { id: "p1", name: "Blue door", status: "complete", recordedAt: "2026-08-19T15:00:00Z", outcome: "sold", summary: null };
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ pitches: [one], capped: true }) })));
+    render(<PitchPerformance />);
+    await waitFor(() => expect(screen.getByText(/Showing your newest 1 recordings/i)).toBeTruthy());
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ pitches: [one], capped: false }) })));
+    render(<PitchPerformance />);
+    await waitFor(() => expect(screen.getByText(/Blue door/)).toBeTruthy());
+    expect(screen.queryByText(/Showing your newest/i)).toBeNull();
+  });
 });

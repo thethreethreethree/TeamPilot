@@ -18,6 +18,9 @@ export const EXTENSION_TRIAL_DAYS = 14;
 export type ExtensionEntitlement = {
   /** active = paid; trial = within the free window; locked = neither. */
   status: "active" | "trial" | "locked";
+  /** True when the plan could not be read (a database fault). Still `locked`, so nothing is granted, but the caller
+   *  says "try again" instead of "your plan doesn't include it" (review 2026-12-20). */
+  unavailable?: true;
   /** Whole days remaining in the trial (0 when not in trial). */
   trialDaysLeft: number;
   /** The plan the decision was based on (for the client to show context honestly). */
@@ -121,11 +124,16 @@ export async function getExtensionEntitlement(
   if (error) {
     if (isMissingColumnError(error, "extension_trial_started_at")) {
       // Column not deployed yet — fall back to a plan-only read (no trial, no auto-start: nowhere to write).
-      const { data: planOnly } = await admin
+      const { data: planOnly, error: planErr } = await admin
         .from("care_tenant_config")
         .select("plan")
         .eq("company_id", companyId)
         .maybeSingle();
+      if (planErr) {
+        // eslint-disable-next-line no-console
+        console.error(`[care.entitlement] plan READ failed for company=${companyId} — locked for this call: ${planErr.message ?? String(planErr)}`);
+        return { status: "locked", trialDaysLeft: 0, plan: "unknown", trialEnded: false, unavailable: true };
+      }
       return computeExtensionEntitlement({
         plan: (planOnly?.plan as string | null) ?? null,
         trialStartedAt: null,
@@ -139,7 +147,7 @@ export async function getExtensionEntitlement(
     console.error(
       `[care.entitlement] entitlement READ failed for company=${companyId} — tenant locked (fail-closed): ${error.message ?? String(error)}`
     );
-    return { status: "locked", trialDaysLeft: 0, plan: "unknown", trialEnded: false };
+    return { status: "locked", trialDaysLeft: 0, plan: "unknown", trialEnded: false, unavailable: true };
   }
 
   const plan = (data?.plan as string | null) ?? null;

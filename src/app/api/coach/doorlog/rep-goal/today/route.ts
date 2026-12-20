@@ -3,6 +3,8 @@ import { z } from "zod";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { readBody } from "@/lib/api/validate";
+import { rateLimit } from "@/lib/api/rateLimit";
+import { readCompanyZone } from "@/lib/datetime/companyZone";
 import { computeLocalSalesDate } from "@/lib/coach/doorlog/salesDay";
 
 /**
@@ -16,6 +18,9 @@ import { computeLocalSalesDate } from "@/lib/coach/doorlog/salesDay";
  * Caller-scoped (Bearer-safe for the phone), so the database's rule decides: a rep may insert only for themselves, in
  * their own company, for a day within one day of today.
  */
+/** Goal choices one rep may save for one day (review 2026-12-20: each tap is a new row, and nothing bounded them). */
+const MAX_CHOICES_PER_DAY = 50;
+
 const Body = z.object({
   salesGoal: z.number().int().min(1).max(100),
   tz: z.string().min(1).max(64).optional(),
@@ -27,6 +32,8 @@ export async function POST(req: NextRequest) {
   const sb = callerScopedDb(req) ?? (await createClient());
   const { data: auth } = await sb.auth.getUser();
   if (!auth?.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+  const limited = rateLimit(req, { id: `rep-goal:${auth.user.id}`, windowMs: 60_000, max: 20, perCaller: true });
+  if (limited) return limited;
   const { data: prof, error: profErr } = await sb.from("profiles").select("company_id").eq("id", auth.user.id).maybeSingle();
   // A failed read is not a missing profile (review 2026-12-14): it answered as no company or no role.
   if (profErr) throw new Error(`[coach/doorlog/rep-goal/today] caller profile read failed: ${profErr.message}`);
@@ -35,10 +42,21 @@ export async function POST(req: NextRequest) {
 
   let localDate: string;
   try {
-    localDate = computeLocalSalesDate(new Date(), body.tz || "UTC");
+    localDate = computeLocalSalesDate(new Date(), body.tz || (await readCompanyZone(sb, companyId, "doorlog/rep-goal/today")) || "UTC");
   } catch {
     return NextResponse.json({ error: "Unknown time zone." }, { status: 400 });
   }
+
+  const { count, error: countErr } = await sb
+    .from("rep_day_goal_choices")
+    .select("rep_id", { count: "exact", head: true })
+    .eq("rep_id", auth.user.id)
+    .eq("local_date", localDate);
+  if (!countErr && (count ?? 0) >= MAX_CHOICES_PER_DAY) {
+    return NextResponse.json({ error: "You've changed today's goal many times already. Try again tomorrow." }, { status: 429 });
+  }
+  // A failed count does not block the save: the database rule still limits whose goal and which day.
+  if (countErr) console.error("[doorlog/rep-goal/today] choice count failed:", countErr.message);
 
   const { error } = await sb.from("rep_day_goal_choices").insert({
     rep_id: auth.user.id,

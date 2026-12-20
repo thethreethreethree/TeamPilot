@@ -133,6 +133,16 @@ export async function requireEntitledExtensionUser(
   if (!auth.ok) return auth;
 
   const entitlement = await getExtensionEntitlement(auth.companyId);
+  if (entitlement.unavailable) {
+    // The plan could not be read: not a plan answer, so not a 402 (review 2026-12-20).
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: `Couldn't check your ${productLabel} plan right now. Try again in a moment.`, entitlement },
+        { status: 503 }
+      ),
+    };
+  }
   if (entitlement.status === "locked") {
     // Honest error string that MATCHES entitlement.trialEnded, rather than a
     // fixed "plan doesn't include" that lies when the real reason is a trial

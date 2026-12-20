@@ -3,6 +3,10 @@ import { isUuid } from "@/lib/api/isUuid";
 import { createClient } from "@/lib/supabase/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { averageFieldStats, readFieldStats, type FieldStats } from "@/lib/coach/doorlog/pitchLines";
+import { fetchAllPaged } from "@/lib/supabase/paginate";
+
+/** The recordings list shows the newest this many. */
+const LIST_CAP = 200;
 
 /**
  * GET /api/coach/sales-session/report-card — Pitch Performance: the rep's recordings list, each with its
@@ -35,7 +39,8 @@ export async function GET(req: NextRequest) {
     .select("id, name, status, recorded_at, door_knocks!inner(outcome), pitch_analyses(summary, field_stats)")
     .eq("rep_id", repId)
     .order("recorded_at", { ascending: false })
-    .limit(200);
+    .order("id", { ascending: false })
+    .limit(LIST_CAP);
   // Surface a read failure honestly — a swallowed error would return 200 with pitches:[] and a rep would think
   // their recordings vanished (error-dressed-as-no-data). The pitch_analyses join enlarged this failure surface.
   if (pitchErr) {
@@ -64,5 +69,36 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  return NextResponse.json({ pitches, doorStats: recentStats.length ? averageFieldStats(recentStats) : null });
+  // The list holds the newest 200. When it is full, the 30-day average is read on its own (review 2026-12-20): a busy
+  // rep logs more than 200 pitches a month, and averaging only the newest 200 under a "last 30 days" label misstated it.
+  const capped = (pitchRows ?? []).length >= LIST_CAP;
+  let stats = recentStats;
+  if (capped) {
+    try {
+      const rows = await fetchAllPaged<{ pitch_analyses: unknown }>(
+        (from, to) =>
+          sb
+            .from("pitches")
+            .select("id, pitch_analyses(field_stats)")
+            .eq("rep_id", repId)
+            .gte("recorded_at", new Date(since).toISOString())
+            .order("recorded_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        { label: "report-card door stats", maxRows: 20_000 },
+      );
+      stats = [];
+      for (const r of rows) {
+        const a = r.pitch_analyses as { field_stats: unknown } | Array<{ field_stats: unknown }> | null;
+        const fs = readFieldStats((Array.isArray(a) ? a[0] : a)?.field_stats);
+        if (fs) stats.push(fs);
+      }
+    } catch (e) {
+      // The list still shows; the averages are left out rather than shown from part of the month.
+      console.error(`[report-card] door stats read failed: ${e instanceof Error ? e.message : String(e)}`);
+      stats = [];
+    }
+  }
+
+  return NextResponse.json({ pitches, capped, doorStats: stats.length ? averageFieldStats(stats) : null });
 }

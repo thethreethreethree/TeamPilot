@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fetchAllPagedIn } from "@/lib/supabase/paginate";
+import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { generateRepPatternRollup, ROLLUP_PROMPT_VERSION, type PitchSignal } from "./rollup";
 import { upsertRepPatternSummary } from "@/lib/data/doorlog";
 import { latestPossibleDay } from "@/lib/datetime/isoDay";
@@ -177,16 +177,28 @@ export async function rollupDueReps(todayIso: string, limit = 20): Promise<numbe
   const sb = createAdminClient();
   // Candidate reps: any complete pitch in the last day (bounded), tracking each rep's LATEST completion.
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const { data, error: candErr } = await sb
-    .from("pitches")
-    .select("rep_id, company_id, updated_at")
-    .eq("status", "complete")
-    .gte("updated_at", since)
-    .limit(500);
-  // A failed read is not "nobody is due" (review 2026-12-14): thrown, so the cron's run says it failed.
-  if (candErr) throw new Error(`[rollupWorker] candidate read failed: ${candErr.message}`);
+  // Every one, paged (review 2026-12-20): an unordered first 500 across all companies could leave out a rep, or the
+  // rep's newest pitch, so a rep with a new pitch was never rolled up.
+  let data: Array<{ rep_id: string; company_id: string; updated_at: string }>;
+  try {
+    data = await fetchAllPaged<{ rep_id: string; company_id: string; updated_at: string }>(
+      (from, to) =>
+        sb
+          .from("pitches")
+          .select("id, rep_id, company_id, updated_at")
+          .eq("status", "complete")
+          .gte("updated_at", since)
+          .order("updated_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+      { label: "rollup candidates", maxRows: 50_000 },
+    );
+  } catch (e) {
+    // A failed read is not "nobody is due" (review 2026-12-14): thrown, so the cron's run says it failed.
+    throw new Error(`[rollupWorker] candidate read failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
   const candidates = new Map<string, { companyId: string; latestPitch: string }>();
-  for (const r of data ?? []) {
+  for (const r of data) {
     const repId = r.rep_id as string;
     const ts = r.updated_at as string;
     const prev = candidates.get(repId);

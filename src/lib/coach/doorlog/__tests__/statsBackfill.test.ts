@@ -28,7 +28,16 @@ vi.mock("@/lib/supabase/admin", () => ({
         lt: (k: string, v: unknown) => ((filters[`lt:${k}`] = v), chain),
         gte: (k: string, v: unknown) => ((filters[`gte:${k}`] = v), chain),
         in: (k: string, v: unknown) => ((filters[`in:${k}`] = v), chain),
-        limit: async () => (h.reads.push({ table, filters }), { data: h.lists[table] ?? [], error: null }),
+        gt: (k: string, v: unknown) => ((filters[`gt:${k}`] = v), chain),
+        order: () => chain,
+        // Honors the row cap and the pitch_id cursor, so a page of 200 really is the first 200.
+        limit: async (n: number) => {
+          h.reads.push({ table, filters });
+          let rows = (h.lists[table] ?? []) as Array<Record<string, unknown>>;
+          const after = filters["gt:pitch_id"] as string | undefined;
+          if (after) rows = rows.filter((r) => String(r.pitch_id) > after);
+          return { data: rows.slice(0, n), error: null };
+        },
         insert: async (row: Record<string, unknown>) =>
           h.insertFails ? { error: { message: "insert refused" } } : (h.inserts.push({ table, row }), { error: null }),
         maybeSingle: async () => (h.failing === table ? { data: null, error: { message: "down" } } : { data: h.rows[table] ?? null, error: null }),
@@ -170,6 +179,24 @@ describe("backfillDueStats (which pitches the sweep may take)", () => {
     h.lists.events = [{ subject: "pitch:p9", payload: { stage: "attempt" }, created_at: new Date().toISOString(), kind: BACKFILL_EVENT_KIND }];
     expect(await backfillDueStats(2)).toBe(0);
     expect(h.reads.some((r) => r.table === "pitch_analyses")).toBe(false);
+  });
+});
+
+describe("finished pitches never stall the sweep (review 2026-12-20)", () => {
+  it("walks past a full page of finished pitches to the next one due", async () => {
+    h.reads = [];
+    h.inserts = [];
+    h.insertFails = false;
+    const { backfillDueStats, BACKFILL_EVENT_KIND } = await import("../statsBackfill");
+    const done = Array.from({ length: 200 }, (_, i) => `f${String(i).padStart(3, "0")}`);
+    h.lists = {
+      pitch_analyses: [...done, "g001"].map((id) => ({ pitch_id: id, company_id: "co1" })),
+      events: done.map((id) => ({ subject: `pitch:${id}`, payload: { stage: "result", done: false }, kind: BACKFILL_EVENT_KIND })),
+    };
+    h.rows = { pitches: pitch, pitch_transcripts: { text: "x", lines: [{ startMs: 0, endMs: 900, text: "Hi there.", speaker: "r" }] }, pitch_analyses: { field_stats: null } };
+    await backfillDueStats(1);
+    const attempt = h.inserts.find((i) => (i.row.payload as { stage?: string }).stage === "attempt");
+    expect(attempt?.row.subject).toBe("pitch:g001");
   });
 });
 
