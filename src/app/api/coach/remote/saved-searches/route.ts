@@ -8,6 +8,7 @@ import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { followStates, newMatches, sharedNow, type SearchEvent, type ShareEvent } from "@/lib/coach/remote/savedSearchFollow";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { companyTimeZone } from "@/lib/coach/remote/revenue/daily";
 
 /**
  * /api/coach/remote/saved-searches — a person's own named searches (RSS Phase 5, Gong F12.2; 0280).
@@ -113,11 +114,13 @@ export async function GET(req: NextRequest) {
     states = followStates(((evs ?? []) as SearchEvent[]).map((e) => ({ ...e, search_id: String(e.search_id) })));
   }
   const db = callerScopedDb(req) ?? (await createClient());
+  // A saved search's day-only dates read in the company's timezone, as the search page does (review 2026-12-20).
+  const timeZone = list.length ? await companyTimeZone(db, ctx.companyId) : null;
   const searches = await Promise.all(
     list.map(async (s) => {
       const st = states.get(s.id);
       if (!st?.following || !st.since) return { ...s, following: false, newCount: 0, newCapped: false };
-      const m = await newMatches(db, s.query, st.since).catch(() => null);
+      const m = await newMatches(db, s.query, st.since, timeZone).catch(() => null);
       return { ...s, following: true, newCount: m ? m.count : null, newCapped: m ? m.capped : false };
     }),
   );

@@ -52,7 +52,7 @@ describe("call search export", () => {
 
   it("searches phone/video calls only, as the caller", async () => {
     await get();
-    expect(st.searchArgs).toEqual({ db: { caller: true }, args: { q: "price", remoteOnly: true } });
+    expect(st.searchArgs).toEqual({ db: { caller: true }, args: { q: "price", remoteOnly: true, timeZone: null } });
   });
 
   it("audits the filters and the count — never the rows", async () => {

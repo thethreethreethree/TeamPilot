@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { callSearchCsv, parseCallSearch, runCallSearch } from "@/lib/coach/remote/search";
+import { companyTimeZone } from "@/lib/coach/remote/revenue/daily";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { recordAudit } from "@/lib/audit/recordAudit";
 
@@ -20,7 +21,8 @@ export async function GET(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   const parsed = parseCallSearch(new URL(req.url).searchParams);
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
-  const result = await runCallSearch(callerScopedDb(req) ?? (await createClient()), { ...parsed.filters, remoteOnly: true }); // Remote Sales: phone and video calls only
+  const db = callerScopedDb(req) ?? (await createClient());
+  const result = await runCallSearch(db, { ...parsed.filters, remoteOnly: true, timeZone: await companyTimeZone(db, mgr.companyId) }); // Remote Sales: phone and video calls only
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
   const day = new Date().toISOString().slice(0, 10);
   // What left the building: the filters and the row count, never the rows themselves.

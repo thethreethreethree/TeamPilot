@@ -6,7 +6,7 @@ vi.mock("@/lib/coach/v5/nonSalesSubjects", () => ({ NON_SALES_KINDS: ["meeting",
 describe("parseCallSearch", () => {
   it("keeps valid filters and drops 'all'", () => {
     const r = parseCallSearch(new URLSearchParams("q=contract&channel=phone&outcome=all&scoreMin=40&from=2026-11-01"));
-    expect(r).toEqual({ filters: { q: "contract", channel: "phone", scoreMin: 40, from: "2026-11-01T00:00:00.000Z" } });
+    expect(r).toEqual({ filters: { q: "contract", channel: "phone", scoreMin: 40, from: "2026-11-01" } }); // a day stays a day, read in the company timezone (review 2026-12-20)
   });
   it("refuses unknown channel/outcome, bad ids, non-dates, non-numbers and long queries", () => {
     for (const q of ["channel=fax", "outcome=maybe", "rep=x", "tracker=1", "from=never", "scoreMax=lots", `q=${"a".repeat(201)}`]) {

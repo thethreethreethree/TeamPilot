@@ -40,10 +40,10 @@ export const NEW_CAP = 50;
  * is counted once it ends, instead of slipping past. The search's own date filters apply as saved. null = couldn't run
  * (never shown as 0); capped = the count is a floor (too many matches to count, or the word search hit its read cap).
  */
-export async function newMatches(db: SupabaseClient, query: string, since: string): Promise<{ count: number; capped: boolean } | null> {
+export async function newMatches(db: SupabaseClient, query: string, since: string, timeZone: string | null = null): Promise<{ count: number; capped: boolean } | null> {
   const parsed = parseCallSearch(new URLSearchParams(query));
   if ("error" in parsed) return null;
-  const r = await runCallSearch(db, { ...parsed.filters, endedAfter: since, remoteOnly: true });
+  const r = await runCallSearch(db, { ...parsed.filters, endedAfter: since, remoteOnly: true, timeZone });
   if (!r.ok) return null;
   return { count: Math.min(r.rows.length, NEW_CAP), capped: r.rows.length > NEW_CAP || r.truncated || r.narrower === true };
 }

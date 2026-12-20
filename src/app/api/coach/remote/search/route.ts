@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { parseCallSearch, runCallSearch } from "@/lib/coach/remote/search";
+import { companyTimeZone } from "@/lib/coach/remote/revenue/daily";
 
 /**
  * GET /api/coach/remote/search?q=&channel=&rep=&outcome=&from=&to=&scoreMin=&scoreMax=&tracker= — find calls by
@@ -17,7 +18,8 @@ export async function GET(req: NextRequest) {
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const parsed = parseCallSearch(new URL(req.url).searchParams);
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
-  const result = await runCallSearch(callerScopedDb(req) ?? (await createClient()), { ...parsed.filters, remoteOnly: true }); // Remote Sales: phone and video calls only
+  const db = callerScopedDb(req) ?? (await createClient());
+  const result = await runCallSearch(db, { ...parsed.filters, remoteOnly: true, timeZone: await companyTimeZone(db, ctx.companyId) }); // Remote Sales: phone and video calls only
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
   return NextResponse.json({ rows: result.rows, truncated: result.truncated, narrower: !!result.narrower });
 }

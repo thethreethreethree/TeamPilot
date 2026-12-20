@@ -12,6 +12,11 @@ import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
 import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { getScheduleSettings } from "@/lib/schedule/settings";
 import { trackerAppliesTo } from "./trackers";
+import { dayStartInZone } from "@/lib/datetime/dayOf";
+
+const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+/** The calendar day after a YYYY-MM-DD day. Pure. */
+const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 /**
  * RSS Phase 5 — find calls (Gong F12.1, F12.2; docs/rss/docs/06-UI-SPEC.md "Find").
@@ -35,8 +40,12 @@ export type CallSearchFilters = {
   channel?: string;
   repId?: string;
   outcome?: string;
-  from?: string; // ISO date
-  to?: string; // ISO date
+  /** A calendar day (YYYY-MM-DD, read in `timeZone`) or an exact ISO time. */
+  from?: string;
+  /** A calendar day (YYYY-MM-DD: through the end of that day in `timeZone`) or an exact ISO time (inclusive). */
+  to?: string;
+  /** The company's timezone for day-only from/to (review 2026-12-20); null/unset reads as UTC. */
+  timeZone?: string | null;
   scoreMin?: number;
   scoreMax?: number;
   trackerId?: string;
@@ -159,7 +168,9 @@ export function parseCallSearch(params: URLSearchParams): { filters: CallSearchF
     const v = params.get(k);
     if (v) {
       if (Number.isNaN(Date.parse(v))) return { error: `The ${k} date isn't a date.` };
-      f[k] = new Date(v).toISOString();
+      // A day stays a day (review 2026-12-20): turned into midnight UTC, "to 15 December" ended at the START of the 15th,
+      // so it left that day out and from = to found nothing. runCallSearch reads it in the company's timezone.
+      f[k] = DAY_ONLY.test(v) ? v : new Date(v).toISOString();
     }
   }
   for (const [k, key] of [["scoreMin", "scoreMin"], ["scoreMax", "scoreMax"]] as const) {
@@ -599,8 +610,8 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
     else if (f.remoteOnly) query = query.in("context", [...REMOTE_CONTEXTS]);
     if (f.repId) query = query.eq("agent_id", f.repId);
     if (f.outcome) query = query.eq("outcome", f.outcome);
-    if (f.from) query = query.gte("started_at", f.from);
-    if (f.to) query = query.lte("started_at", f.to);
+    if (f.from) query = query.gte("started_at", DAY_ONLY.test(f.from) ? dayStartInZone(f.from, f.timeZone) : f.from);
+    if (f.to) query = DAY_ONLY.test(f.to) ? query.lt("started_at", dayStartInZone(nextDay(f.to), f.timeZone)) : query.lte("started_at", f.to);
     if (f.endedAfter) query = query.gte("ended_at", f.endedAfter);
     if (absent) query = query.gte("started_at", absent.since);
     return query;

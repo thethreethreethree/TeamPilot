@@ -36,7 +36,7 @@ describe("newMatches (0342)", () => {
     run.calls = [];
     run.result = { ok: true, rows: [1, 2], truncated: false };
     expect(await newMatches({} as never, "q=price&from=2026-11-01", "2026-11-20T00:00:00Z")).toEqual({ count: 2, capped: false });
-    expect(run.calls[0]).toMatchObject({ q: "price", from: new Date("2026-11-01").toISOString(), endedAfter: "2026-11-20T00:00:00Z", remoteOnly: true });
+    expect(run.calls[0]).toMatchObject({ q: "price", from: "2026-11-01", endedAfter: "2026-11-20T00:00:00Z", remoteOnly: true });
   });
   it("a word search that hit its read cap is a floor (capped), not a confident count", async () => {
     run.result = { ok: true, rows: [], truncated: false, narrower: true };
