@@ -5039,14 +5039,15 @@
  {
   "id": "C-CS-05",
   "name": "Economic Pulse",
-  "status": "PARTIAL",
+  "status": "BUILT",
   "importance": "LOW",
   "evidence_code": [
+   "src/lib/coach/remote/trackerPack.ts",
    "src/lib/coach/remote/trackers.ts",
    "src/lib/coach/remote/adoption.ts"
   ],
-  "missing": "A keyword tracker can follow economic terms and give a % of calls; no dedicated economic trackers or alerts to leaders",
-  "note": ""
+  "missing": "",
+  "note": "A ready-made Economic pressure tracker; an alert is a tracker-heard agent a manager sets up, not sent by default."
  },
  {
   "id": "C-CS-06",

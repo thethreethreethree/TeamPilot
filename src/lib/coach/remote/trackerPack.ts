@@ -52,6 +52,22 @@ export const TRACKER_PACK: readonly PackTracker[] = [
     phrases: ["contract", "agreement", "terms", "cancel", "cancellation", "early termination", "lock in", "commitment"],
     why: "Commitment and exit terms — often where a deal stalls.",
   },
+  {
+    // Economic Pulse (Gong gap C-CS-05: "tracks and alerts ... when economic triggers are mentioned"). An ordinary
+    // pack tracker, so its share of calls, weekly trend, win rate with and without it and tracker_heard agents come
+    // from the tracker machinery already built — no second engine. Customer side only: the rep saying "budget" is
+    // pricing talk, the customer saying their budget was cut is the economy.
+    key: "economy",
+    name: "Economic pressure",
+    side: "customer",
+    phrases: [
+      "the economy", "recession", "inflation", "interest rates", "downturn", "tariffs", "uncertain times",
+      "budget cuts", "cut our budget", "budget is tight", "tight budget", "money is tight", "cutting costs", "cost cutting",
+      "cut back", "tighten our belts", "spending freeze", "hiring freeze", "layoffs", "laid off", "business is slow",
+      "prices went up", "everything costs more",
+    ],
+    why: "When customers bring up the economy, budget cuts, layoffs or rising prices — watch how often, and how those deals go.",
+  },
 ];
 
 export const PACK_KEYS = TRACKER_PACK.map((t) => t.key) as [string, ...string[]];
