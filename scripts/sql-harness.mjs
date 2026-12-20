@@ -2890,6 +2890,37 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a forecast keeps the true count of deals behind it (0559) ──────────────────────────────────────────
+  results.push(
+    await claim(c, "0559: deals_total may exceed the 500 listed deals but never fall below the list or below zero; null is kept", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000559${n}`;
+      const [C, U] = ["c1", "a1"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0559 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      const two = JSON.stringify([{ id: "d1", amount: 1 }, { id: "d2", amount: 2 }]);
+      const sub = (total) => c.query(`insert into forecast_submissions (company_id, user_id, period, category, amount, deals, deals_total) values ('${C}','${U}','2026-Q4','commit',1,$1::jsonb,$2)`, [two, total]);
+      await sub(612);
+      await sub(2);
+      await sub(null); // written before 0559
+      for (const bad of [1, -1]) {
+        await c.query("savepoint s0559");
+        let refused = false;
+        try {
+          await sub(bad);
+        } catch (e) {
+          refused = /forecast_submissions_deals_total_check/.test(String(e.message));
+        }
+        await c.query("rollback to savepoint s0559");
+        must(refused, `a total of ${bad} under a list of 2 was stored`);
+      }
+      await c.query(`set local session_replication_role = origin`);
+      const n = Number((await c.query(`select count(*) n from forecast_submissions where company_id = '${C}'`)).rows[0].n);
+      must(n === 3, `expected the 3 kept submissions, found ${n}`);
+    })
+  );
+
   // ── CLAIM — an agent's condition stages by their names today (0558) ─────────────────────────────────────────────
   results.push(
     await claim(c, "0558: when_stages_now names each condition stage as it is called today, in order; a gone stage keeps its saved name; no condition is null", async () => {

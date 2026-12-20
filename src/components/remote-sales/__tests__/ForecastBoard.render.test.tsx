@@ -56,6 +56,17 @@ describe("ForecastBoard", () => {
     expect(screen.getByText(/up \$400; in: Globex, 1 more; out: Acme/)).toBeTruthy();
     expect(screen.queryByLabelText("Amount")).toBeNull();
   });
+  it("0559: a number with more open deals than the snapshot holds says how many, and that the largest are listed (review 2026-12-20)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      period: "2026-Q4", viewerId: "me",
+      submissions: [{ userId: "r2", period: "2026-Q4", category: "commit", amount: 700, createdAt: "2026-11-20T00:00:00Z", deals: [{ id: "d2", amount: 400 }, { id: "dx", amount: 300 }], dealsTotal: 612 }],
+      targets: [],
+    }))));
+    const named = [{ id: "d2", name: "Globex", repId: "r2", status: "open" as const, amount: 400, closeDate: "2026-12-10" }];
+    render(<ForecastBoard deals={named} people={["me", "r2"]} isManager nameOf={(id) => (id === "r2" ? "Sam" : null)} today="2026-11-27" />);
+    fireEvent.click(await screen.findByRole("button", { name: /700/ }));
+    expect(screen.getByText(/612 open deals behind it, the 2 largest listed: Globex, 1 more/)).toBeTruthy();
+  });
   it("a manager sets the team's revenue target (0386); the team row shows progress to it", async () => {
     const posts: Array<Record<string, unknown>> = [];
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {

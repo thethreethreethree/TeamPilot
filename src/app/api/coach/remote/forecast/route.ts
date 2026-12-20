@@ -11,6 +11,7 @@ import { periodRange, shiftPeriod, splitMatches } from "@/lib/coach/remote/reven
 import { coOwnedDealIds, shareOf, splitsFor } from "@/lib/coach/remote/revenue/dealSplits";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { latestCategories } from "@/lib/coach/remote/revenue/dealCategory";
+import { isMissingColumnError } from "@/lib/coach/v5/migrationGuard";
 
 /**
  * /api/coach/remote/forecast — the forecast board (revenue Phase 6, 0376; Gong M22).
@@ -48,7 +49,7 @@ export async function GET(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
   // Every row, oldest first (the latest per person wins below; a capped read would silently drop the newest).
   const [subs, targets] = await Promise.all([
-    fetchAllPagedResult<{ id: number; user_id: string; period: string; category: string; amount: number; deals: Array<{ id: string; amount: number | null }> | null; months?: Array<number | string> | null; created_at: string }>((f, t) => db.from("forecast_submissions").select("id, user_id, period, category, amount, deals, months, created_at").in("period", periods).order("id").range(f, t), { label: "forecast submissions" }),
+    fetchAllPagedResult<{ id: number; user_id: string; period: string; category: string; amount: number; deals: Array<{ id: string; amount: number | null }> | null; deals_total?: number | null; months?: Array<number | string> | null; created_at: string }>((f, t) => db.from("forecast_submissions").select("id, user_id, period, category, amount, deals, deals_total, months, created_at").in("period", periods).order("id").range(f, t), { label: "forecast submissions" }),
     fetchAllPagedResult<{ id: number; user_id: string; period: string; amount: number; for_team: boolean | null; created_at: string }>((f, t) => db.from("forecast_targets").select("id, user_id, period, amount, for_team, created_at").in("period", periods).order("id").range(f, t), { label: "forecast targets" }),
   ]);
   // Revenue Phase 13b (0412): each visible deal's latest forecast category (the caller's own client: their deals).
@@ -79,6 +80,7 @@ export async function GET(req: NextRequest) {
       userId: x.user_id, period: x.period, category: x.category, amount: Number(x.amount), createdAt: x.created_at,
       // The open deals behind the number when it was submitted (F22.3); names come from the deals the reader can see.
       deals: Array.isArray(x.deals) ? x.deals.map((d) => ({ id: String(d.id), amount: d.amount === null ? null : Number(d.amount) })) : [],
+      dealsTotal: typeof x.deals_total === "number" ? x.deals_total : null,
       months: Array.isArray(x.months) ? x.months.map(Number) : null,
     })),
     targets: [...t.values()],
@@ -158,15 +160,23 @@ export async function POST(req: NextRequest) {
     // An own deal was read by rep_id, so its rep is the caller; a co-owned one is someone else's.
     .map((p) => ({ p, share: shareOf({ repId: ownIds.has(p.id) ? ctx.userId : p.repId, split: splits.get(p.id) ?? null }, ctx.userId) }))
     .filter((x) => x.share > 0)
-    .slice(0, 500)
     .map(({ p, share }) => ({ id: p.id, amount: p.amount === null ? null : Math.round(p.amount * share * 100) / 100 }));
-  const { error } = await db.from("forecast_submissions").insert({
-    company_id: ctx.companyId, user_id: ctx.userId, period: body.period, category: body.category, amount: body.amount, deals,
-    ...(body.months ? { months: body.months } : {}),
-  });
+  // 0376 holds at most 500 deals in the snapshot. Past that, keep the 500 largest (an unpriced deal last) and record the
+  // true count (0559), so the history says how many stood behind the number instead of passing 500 off as all of them.
+  const kept = deals.length > 500 ? [...deals].sort((a, b) => (b.amount ?? -1) - (a.amount ?? -1) || a.id.localeCompare(b.id)).slice(0, 500) : deals;
+  const row = {
+    company_id: ctx.companyId, user_id: ctx.userId, period: body.period, category: body.category, amount: body.amount, deals: kept,
+    deals_total: deals.length, ...(body.months ? { months: body.months } : {}),
+  };
+  let { error } = await db.from("forecast_submissions").insert({ ...row, company_id: ctx.companyId });
+  if (error && isMissingColumnError(error, "deals_total")) {
+    const { deals_total: _drop, ...rest } = row;
+    void _drop;
+    ({ error } = await db.from("forecast_submissions").insert({ ...rest, company_id: ctx.companyId }));
+  }
   if (error) {
     console.error(`[forecast] submit failed user=${ctx.userId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't save your forecast." }, { status: 500 });
   }
-  return NextResponse.json({ ok: true, deals: deals.length });
+  return NextResponse.json({ ok: true, deals: kept.length, dealsTotal: deals.length });
 }

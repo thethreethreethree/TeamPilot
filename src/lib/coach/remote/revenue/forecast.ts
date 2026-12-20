@@ -9,7 +9,7 @@ import { shareOf, type Share } from "./dealSplits";
 export type Category = "commit" | "best_case";
 /** Forecast due day names (0391), indexed 0 Sunday … 6 Saturday as companies.forecast_due_weekday. */
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
-export type Submission = { userId: string; period: string; category: Category; amount: number; createdAt: string; deals?: Array<{ id: string; amount: number | null }>; /** 0434 (F22.3): the quarter's three months, in order; null = not split. */ months?: number[] | null };
+export type Submission = { userId: string; period: string; category: Category; amount: number; createdAt: string; deals?: Array<{ id: string; amount: number | null }>; /** 0559: how many open deals stood behind it when more than the 500 kept; null on older rows. */ dealsTotal?: number | null; /** 0434 (F22.3): the quarter's three months, in order; null = not split. */ months?: number[] | null };
 export type FDeal = { id?: string; name?: string | null; repId: string; status: "open" | "won" | "lost"; amount: number | null; closeDate?: string | null; closedAt?: string | null; /** Company-local close day (prospects API); falls back to closedAt's UTC day. */ closedOn?: string | null; split?: Share[] | null; region?: string | null; productLine?: string | null; dealType?: import("./dealType").DealType | null; createdAt?: string | null; /** Company-local day it was opened (prospects API); falls back to createdAt's UTC day. */ createdOn?: string | null };
 
 /** The quarter a date falls in, 'YYYY-Qn' (UTC calendar quarters). */

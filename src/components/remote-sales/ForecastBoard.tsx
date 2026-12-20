@@ -516,7 +516,7 @@ function SubmissionDetail({ own, sub, moved, m, target, dealName }: {
           {sub.months?.length === 3 ? (
             <p>By month: {monthsOf(sub.period).map((mo, i) => `${monthName(mo)} ${money(sub.months![i]!)}`).join(" · ")}.</p>
           ) : null}
-          <p>Submitted {new Date(sub.createdAt).toLocaleString()} with {sub.deals?.length ?? 0} open deal{sub.deals?.length === 1 ? "" : "s"} behind it{sub.deals?.length ? `: ${names(sub.deals.map((d) => d.id))}` : ""}.</p>
+          <p>Submitted {new Date(sub.createdAt).toLocaleString()} with {behind(sub)} open deal{behind(sub) === 1 ? "" : "s"} behind it{sub.deals?.length ? `${(sub.dealsTotal ?? 0) > sub.deals.length ? `, the ${sub.deals.length} largest listed` : ""}: ${names(sub.deals.map((d) => d.id))}` : ""}.</p>
           {moved ? (
             <p>
               Since {new Date(moved.since).toLocaleDateString()}: {moved.change === 0 ? "no change" : `${moved.change > 0 ? "up" : "down"} ${money(Math.abs(moved.change))}`}
@@ -653,4 +653,9 @@ function ForecastAlerts({ alerts, who }: { alerts: ForecastAlert[]; who: (userId
       </ul>
     </section>
   );
+}
+
+/** 0559: the open deals behind a submitted number. A snapshot past 500 keeps the largest 500 and the true count. */
+function behind(sub: { deals?: unknown[]; dealsTotal?: number | null }): number {
+  return Math.max(sub.dealsTotal ?? 0, sub.deals?.length ?? 0);
 }

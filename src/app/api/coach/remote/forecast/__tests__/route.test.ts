@@ -9,6 +9,7 @@ const st = vi.hoisted(() => ({
   pipeline: [] as unknown[] | null,
   inserts: [] as Array<{ table: string; row: Record<string, unknown> }>,
   insertError: null as { code?: string; message: string } | null,
+  noTotalColumn: false,
   targets: [] as unknown[],
   isAdmin: false,
   due: 1 as number | null,
@@ -40,7 +41,11 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
       for (const m of ["select", "in", "order", "limit"]) q[m] = () => q;
       q.range = (f: number, t: number) => ((win = [f, t]), q);
       q.then = (r: (v: unknown) => unknown) => r({ data: (table === "forecast_targets" ? st.targets : []).slice(win[0], win[1] + 1), error: null });
-      q.insert = async (row: Record<string, unknown>) => (st.inserts.push({ table, row }), { error: st.insertError });
+      q.insert = async (row: Record<string, unknown>) => {
+        if (st.noTotalColumn && "deals_total" in row) return { error: { code: "PGRST204", message: "Could not find the 'deals_total' column of 'forecast_submissions' in the schema cache" } };
+        st.inserts.push({ table, row });
+        return { error: st.insertError };
+      };
       const eqs: Array<[string, unknown]> = [];
       q.eq = (c: string, v: unknown) => (eqs.push([c, v]), q);
       q.maybeSingle = async () => ({ data: table === "companies" ? { forecast_due_weekday: st.due } : null, error: null });
@@ -61,6 +66,7 @@ beforeEach(() => {
   st.pipeline = [];
   st.inserts = [];
   st.insertError = null;
+  st.noTotalColumn = false;
   st.targets = [];
   st.isAdmin = false;
   st.due = 1;
@@ -76,8 +82,25 @@ describe("forecast", () => {
       { id: "d4", status: "open", amount: null, closeDate: "2026-12-01" },
     ];
     const j = await (await post({ kind: "submit", period: "2026-Q4", category: "commit", amount: 1200, note: " gut " }) /* a note is ignored: not taken since 0381 */).json();
-    expect(j).toEqual({ ok: true, deals: 2 });
-    expect(st.inserts[0]).toEqual({ table: "forecast_submissions", row: { company_id: "co1", user_id: "u1", period: "2026-Q4", category: "commit", amount: 1200, deals: [{ id: "d1", amount: 500 }, { id: "d4", amount: null }] } });
+    expect(j).toEqual({ ok: true, deals: 2, dealsTotal: 2 });
+    expect(st.inserts[0]).toEqual({ table: "forecast_submissions", row: { company_id: "co1", user_id: "u1", period: "2026-Q4", category: "commit", amount: 1200, deals: [{ id: "d1", amount: 500 }, { id: "d4", amount: null }], deals_total: 2 } });
+  });
+  it("0559: past the 500 the snapshot holds, it keeps the 500 largest and records how many there were (review 2026-12-20)", async () => {
+    st.pipeline = Array.from({ length: 600 }, (_, i) => ({ id: `d${String(i).padStart(3, "0")}`, status: "open", amount: i === 0 ? null : i, closeDate: "2026-11-30" }));
+    const j = await (await post({ kind: "submit", period: "2026-Q4", category: "commit", amount: 1 })).json();
+    expect(j).toEqual({ ok: true, deals: 500, dealsTotal: 600 });
+    const row = st.inserts[0]!.row as { deals: Array<{ id: string; amount: number | null }>; deals_total: number };
+    expect(row.deals_total).toBe(600);
+    expect(row.deals).toHaveLength(500);
+    expect(row.deals[0]).toEqual({ id: "d599", amount: 599 });
+    expect(Math.min(...row.deals.map((d) => d.amount ?? -1))).toBe(100); // 100..599 kept; 1..99 and the unpriced one left out
+    expect(row.deals.some((d) => d.amount === null)).toBe(false);
+  });
+  it("0559: before the column exists the forecast still saves, without the count", async () => {
+    st.noTotalColumn = true;
+    st.pipeline = [{ id: "d1", status: "open", amount: 500, closeDate: "2026-11-30" }];
+    expect((await post({ kind: "submit", period: "2026-Q4", category: "commit", amount: 1 })).status).toBe(200);
+    expect(st.inserts[0]!.row).toEqual({ company_id: "co1", user_id: "u1", period: "2026-Q4", category: "commit", amount: 1, deals: [{ id: "d1", amount: 500 }] });
   });
   it("0434 (F22.3): a month split that adds up is stored with the number; one that doesn't is refused, nothing saved", async () => {
     st.pipeline = [{ id: "d1", status: "open", amount: 500, closeDate: "2026-11-30" }];
