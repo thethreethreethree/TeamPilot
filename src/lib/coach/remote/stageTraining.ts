@@ -3,6 +3,8 @@
  * whose open prospect is at that stage can start it as their own practice, due on the prospect's next call.
  */
 
+import { dayStartInZone } from "@/lib/datetime/dayOf";
+
 /** The match key for a free-text stage name. Mirrors public.rss_stage_key (0310) term-for-term (§2.2): trim, collapse
  *  inner whitespace to one space, lower case. */
 export const stageKey = (label: string | null | undefined): string => (label ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -16,9 +18,14 @@ export function cleanStageLabel(v: unknown): string | null {
 
 /** When a self-started practice is due: the end of the prospect's next call day if it is today or later, else in
  *  three days. `today` is the company's own day (2026-12-15: it was the UTC date, so for a US company in the evening
- *  a call later today read as past); it defaults to the UTC date of `now`. `now` is injectable for tests. */
-export function selfStartDue(nextCallDate: string | null, now: Date = new Date(), today: string = now.toISOString().slice(0, 10)): string {
-  if (nextCallDate && /^\d{4}-\d{2}-\d{2}$/.test(nextCallDate) && nextCallDate >= today) return `${nextCallDate}T23:59:00.000Z`;
+ *  a call later today read as past); it defaults to the UTC date of `now`. The end of the day is in `tz`, the
+ *  company's timezone (review 2026-12-20: 23:59 UTC is mid-afternoon in California, so the practice read overdue
+ *  before the call); null is UTC. `now` is injectable for tests. */
+export function selfStartDue(nextCallDate: string | null, now: Date = new Date(), today: string = now.toISOString().slice(0, 10), tz: string | null = null): string {
+  if (nextCallDate && /^\d{4}-\d{2}-\d{2}$/.test(nextCallDate) && nextCallDate >= today) {
+    const next = new Date(Date.parse(`${nextCallDate}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    return new Date(Date.parse(dayStartInZone(next, tz)) - 60_000).toISOString();
+  }
   return new Date(now.getTime() + 3 * 86_400_000).toISOString();
 }
 

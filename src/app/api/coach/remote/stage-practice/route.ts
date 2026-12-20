@@ -9,7 +9,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { selfStartDue, stageKey } from "@/lib/coach/remote/stageTraining";
-import { companyToday } from "@/lib/coach/remote/revenue/daily";
+import { companyTimeZone } from "@/lib/coach/remote/revenue/daily";
+import { dayInZone } from "@/lib/datetime/dayOf";
 import { readJsonObject } from "@/lib/api/readJsonObject";
 
 /**
@@ -124,9 +125,12 @@ export async function POST(req: NextRequest) {
   if (!m.scenarios.some((s) => s.id === scenarioId)) return NextResponse.json({ error: "That scenario isn't set for this prospect's stage." }, { status: 409 });
 
   const admin = createAdminClient();
+  // Due at the end of the call day in the company's timezone (review 2026-12-20), and "today" is the company's day.
+  const now = new Date();
+  const tz = await companyTimeZone(admin, ctx.companyId);
   const { data, error } = await admin
     .from("training_assignments")
-    .insert({ company_id: ctx.companyId, scenario_id: scenarioId, rep_id: ctx.userId, assigned_by: ctx.userId, due_at: selfStartDue(m.prospect.next_call_date, new Date(), await companyToday(admin, ctx.companyId)) })
+    .insert({ company_id: ctx.companyId, scenario_id: scenarioId, rep_id: ctx.userId, assigned_by: ctx.userId, due_at: selfStartDue(m.prospect.next_call_date, now, dayInZone(now.toISOString(), tz), tz) })
     .select("id")
     .maybeSingle();
   if (!error && data) return NextResponse.json({ assignmentId: data.id, started: true });

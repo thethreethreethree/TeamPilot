@@ -1,4 +1,4 @@
-import { readIn, fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn, fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { NON_SALES_IN } from "@/lib/coach/v5/nonSalesSubjects";
 import { NextRequest, NextResponse } from "next/server";
 import { outcomeConnected } from "@/lib/coach/v5/outcomeLabels";
@@ -19,8 +19,12 @@ import { engageUsage, buildUsage, mergeSignIns, type UsageEvent } from "@/lib/co
  * Any failed read is a 500 — a usage page that silently drops a source would under-report and look like low adoption.
  */
 const DAY = 86_400_000;
-/** PostgREST returns at most 1000 rows; a source that hits it is reported as capped, never silently cut. */
-const CAP = 1000;
+/**
+ * Every row of each source is read, paged in id order (review 2026-12-20): an unordered 1,000 kept an arbitrary subset,
+ * so a busy team's per-person rows showed reps with 0 calls and counted them inactive. MAX bounds one source; past it
+ * the read fails loud rather than reporting a subset as the team.
+ */
+const MAX = 100_000;
 
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-usage", windowMs: 60_000, max: 20 });
@@ -54,17 +58,19 @@ export async function GET(req: NextRequest) {
   if (!ids.length) return NextResponse.json({ ...buildUsage([], [], Date.now()), windowDays: 30 });
   const since = new Date(Date.now() - 30 * DAY).toISOString();
 
-  // Each read over the team's ids goes IN_CHUNK ids a request (readIn, audit 2026-12-15): the whole company's people in
+  // Each read over the team's ids goes IN_CHUNK ids a request (audit 2026-12-15): the whole company's people in
   // one `.in()` passed the ~390-id URL limit and the view answered "Couldn't load team usage" for a large company.
+  const paged = <T,>(label: string, make: (chunk: string[], from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) =>
+    fetchAllPagedInResult<T>(ids, make, { label, maxRows: MAX });
   const [sessions, chats, attempts, pevents, logged, engaged] = await Promise.all([
-    readIn(ids, (c) => admin.from("coaching_sessions").select("agent_id, started_at, ended_at, audio_duration_seconds, context, outcome").eq("company_id", mgr.companyId).in("agent_id", c).not("session_kind", "in", NON_SALES_IN).gte("started_at", since).limit(CAP), { cap: CAP }),
-    readIn(ids, (c) => admin.from("ask_coach_chats").select("id, owner_id").eq("company_id", mgr.companyId).in("owner_id", c).limit(CAP), { cap: CAP }),
-    readIn(ids, (c) => admin.from("training_attempts").select("rep_id, created_at").eq("company_id", mgr.companyId).in("rep_id", c).gte("created_at", since).limit(CAP), { cap: CAP }),
-    readIn(ids, (c) => admin.from("remote_prospect_events").select("actor_id, created_at").eq("company_id", mgr.companyId).in("actor_id", c).gte("created_at", since).limit(CAP), { cap: CAP }),
+    paged("usage calls", (chunk, from, to) => admin.from("coaching_sessions").select("id, agent_id, started_at, ended_at, audio_duration_seconds, context, outcome").eq("company_id", mgr.companyId).in("agent_id", chunk).not("session_kind", "in", NON_SALES_IN).gte("started_at", since).order("id").range(from, to)),
+    paged("usage threads", (chunk, from, to) => admin.from("ask_coach_chats").select("id, owner_id").eq("company_id", mgr.companyId).in("owner_id", chunk).order("id").range(from, to)),
+    paged("usage practice", (chunk, from, to) => admin.from("training_attempts").select("id, rep_id, created_at").eq("company_id", mgr.companyId).in("rep_id", chunk).gte("created_at", since).order("id").range(from, to)),
+    paged("usage pipeline", (chunk, from, to) => admin.from("remote_prospect_events").select("id, actor_id, created_at").eq("company_id", mgr.companyId).in("actor_id", chunk).gte("created_at", since).order("id").range(from, to)),
     // C-CI-77: emails sent and meetings held, logged on a deal (by hand or another tool through the API), by who logged them.
-    readIn(ids, (c) => admin.from("deal_activities").select("actor_id, kind, occurred_at").eq("company_id", mgr.companyId).in("actor_id", c).in("kind", ["email_sent", "meeting_held"]).gte("occurred_at", since).limit(CAP), { cap: CAP }),
+    paged("usage deal activities", (chunk, from, to) => admin.from("deal_activities").select("id, actor_id, kind, occurred_at").eq("company_id", mgr.companyId).in("actor_id", chunk).in("kind", ["email_sent", "meeting_held"]).gte("occurred_at", since).order("id").range(from, to)),
     // C-CI-77: Engage — steps completed (an email step is an email) and meetings booked from a flow.
-    readIn(ids, (c) => admin.from("engage_activities").select("actor_id, enrolment_id, step_index, action, created_at").eq("company_id", mgr.companyId).in("actor_id", c).in("action", ["complete_step", "meeting_booked"]).gte("created_at", since).limit(CAP), { cap: CAP }),
+    paged("usage engage", (chunk, from, to) => admin.from("engage_activities").select("id, actor_id, enrolment_id, step_index, action, created_at").eq("company_id", mgr.companyId).in("actor_id", chunk).in("action", ["complete_step", "meeting_booked"]).gte("created_at", since).order("id").range(from, to)),
   ]);
   if (sessions.error) return fail("sessions", sessions.error.message);
   if (chats.error) return fail("chats", chats.error.message);
@@ -91,7 +97,7 @@ export async function GET(req: NextRequest) {
   const ownerOf = new Map(((chats.data ?? []) as Array<{ id: string; owner_id: string }>).map((c) => [c.id, c.owner_id]));
   let turns: Array<{ chat_id: string; created_at: string }> = [];
   if (ownerOf.size) {
-    // IN_CHUNK chats a request (2026-12-10): up to CAP chat ids in one request is past the ~390-id URL limit measured
+    // IN_CHUNK chats a request (2026-12-10): up to 1,000 chat ids in one request is past the ~390-id URL limit measured
     // on production, and the whole usage page failed. Paged to the end: a month of questions can pass 1000.
     try {
       turns = await fetchAllPagedIn<{ chat_id: string; created_at: string }>(
@@ -107,7 +113,11 @@ export async function GET(req: NextRequest) {
 
   // Sign-ins (0327): every method — auth.sessions (Google, Microsoft, the mobile app, the web) and login_attempts (the
   // web form, kept after sign-out) — matched by user id inside the database; one sign-in recorded twice counts once.
-  const { data: signRows, error: sErr } = await admin.rpc("rss_sign_in_times", { p_company: mgr.companyId, p_users: ids, p_since: since });
+  // Paged (review 2026-12-20): one call stopped at 1,000 sign-ins.
+  const { data: signRows, error: sErr } = await fetchAllPagedResult<{ user_id: string; at: string; source: string }>(
+    (from, to) => admin.rpc("rss_sign_in_times", { p_company: mgr.companyId, p_users: ids, p_since: since }).order("user_id").order("at").order("source").range(from, to),
+    { label: "usage sign-ins", maxRows: MAX },
+  );
   if (sErr) return fail("sign-ins", sErr.message);
   const logins = mergeSignIns(((signRows ?? []) as Array<{ user_id: string; at: string; source: string }>).map((r) => ({ userId: String(r.user_id), at: r.at, source: r.source })));
 
@@ -128,15 +138,7 @@ export async function GET(req: NextRequest) {
     ...((logged.data ?? []) as Array<{ actor_id: string; kind: string; occurred_at: string }>).map((r) => ({ personId: r.actor_id, kind: r.kind === "email_sent" ? ("emails" as const) : ("meetings" as const), at: r.occurred_at })),
     ...engageUsage(acts, flowOf, stepsOf),
   ];
-  const capped = [
-    ["calls", (sessions.data ?? []).length],
-    ["questions", turns.length],
-    ["question threads", (chats.data ?? []).length],
-    ["practice", (attempts.data ?? []).length],
-    ["pipeline updates", (pevents.data ?? []).length],
-    ["sign-ins", (signRows ?? []).length],
-    ["logged emails and meetings", (logged.data ?? []).length],
-    ["Engage activity", acts.length],
-  ].filter(([, n]) => n === CAP).map(([k]) => k);
+  // Nothing is capped now: every source is read to the end or the page fails (kept in the shape for the screen).
+  const capped: string[] = [];
   return NextResponse.json({ ...buildUsage(members, events, Date.now()), windowDays: 30, capped });
 }

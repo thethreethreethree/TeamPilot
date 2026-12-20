@@ -25,9 +25,20 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (table: string) => {
       const answer = st.answers[table] ?? { data: [], error: null };
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in", "order", "limit"]) q[m] = () => q;
+      // Deliveries honor the endpoint filter, newest-first and the limit, so a shared cap would show in a test.
+      let eps: string[] | null = null;
+      let lim = Infinity;
+      for (const m of ["select", "order"]) q[m] = () => q;
+      q.eq = (c: string, v: string) => (c === "endpoint_id" && (eps = [v]), q);
+      q.in = (c: string, v: string[]) => (c === "endpoint_id" && (eps = v), q);
+      q.limit = (n: number) => ((lim = n), q);
+      const shaped = () => {
+        if (table !== "webhook_deliveries" || !Array.isArray(answer.data)) return answer;
+        const rows = (answer.data as Array<{ id: number; endpoint_id: string }>).filter((d) => !eps || eps.includes(d.endpoint_id)).sort((x, y) => y.id - x.id);
+        return { data: rows.slice(0, lim), error: answer.error };
+      };
       q.maybeSingle = async () => answer;
-      q.then = (r: (v: unknown) => unknown) => r(answer);
+      q.then = (r: (v: unknown) => unknown) => r(shaped());
       return q;
     },
   }),
@@ -55,6 +66,18 @@ describe("webhooks", () => {
   it("lists endpoints; nothing sent yet is last: null and history readable", async () => {
     const body = await (await GET(new Request("http://x") as never)).json();
     expect(body).toMatchObject({ historyUnreadable: false, endpoints: [{ id: "ep1", last: null }] });
+  });
+
+  it("a busy endpoint does not hide a quiet one's failure (review 2026-12-20)", async () => {
+    st.answers.webhook_endpoints = { data: [EP, { ...EP, id: "ep2" }], error: null };
+    const att = (ok: boolean) => [{ ok, status: ok ? 200 : 500, error: ok ? null : "boom", created_at: "2026-12-19T10:00:00Z" }];
+    st.answers.webhook_deliveries = {
+      data: [{ id: 1, endpoint_id: "ep2", event: "session.scored", webhook_attempts: att(false) }, ...Array.from({ length: 300 }, (_, i) => ({ id: 100 + i, endpoint_id: "ep1", event: "session.scored", webhook_attempts: att(true) }))],
+      error: null,
+    };
+    const body = await (await GET(new Request("http://x") as never)).json();
+    expect(body.endpoints[1]).toMatchObject({ id: "ep2", last: { ok: false, status: 500 } });
+    expect(body.endpoints[0].last).toMatchObject({ ok: true });
   });
 
   it("a failed delivery-history read is said, not shown as 'nothing sent yet'", async () => {

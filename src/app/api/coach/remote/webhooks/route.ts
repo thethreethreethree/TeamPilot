@@ -48,13 +48,22 @@ export async function GET(req: NextRequest) {
   // A failed history read is not "nothing sent yet" (2026-11-23): said separately so the screen can say so.
   let historyUnreadable = false;
   if (endpoints.length) {
-    const { data: recent, error: recentErr } = await db
-      .from("webhook_deliveries")
-      .select("id, endpoint_id, event, webhook_attempts(ok, status, error, created_at)")
-      .eq("company_id", a.ctx.companyId)
-      .in("endpoint_id", endpoints.map((e) => e.id))
-      .order("id", { ascending: false })
-      .limit(200);
+    // Per endpoint (review 2026-12-20): one shared newest-200 let a busy endpoint push a quiet one's failure out, and
+    // the quiet one read "Nothing sent yet." while it was failing. At most 50 endpoints, each its newest 20 deliveries
+    // (a delivery still queued has no attempt yet, so a few are read to find the latest that was tried).
+    const reads = await Promise.all(
+      endpoints.map((e) =>
+        db
+          .from("webhook_deliveries")
+          .select("id, endpoint_id, event, webhook_attempts(ok, status, error, created_at)")
+          .eq("company_id", a.ctx.companyId)
+          .eq("endpoint_id", e.id)
+          .order("id", { ascending: false })
+          .limit(20),
+      ),
+    );
+    const recentErr = reads.find((r) => r.error)?.error ?? null;
+    const recent = reads.flatMap((r) => r.data ?? []);
     if (recentErr) {
       historyUnreadable = true;
       console.error(`[webhooks] delivery history read failed company=${a.ctx.companyId}: ${recentErr.message}`);

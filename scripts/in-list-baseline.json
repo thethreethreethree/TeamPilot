@@ -59,7 +59,6 @@
   "src/app/api/coach/remote/trackers/adoption-board/route.ts": 5,
   "src/app/api/coach/remote/trackers/preview/route.ts": 2,
   "src/app/api/coach/remote/trackers/route.ts": 1,
-  "src/app/api/coach/remote/webhooks/route.ts": 1,
   "src/app/api/coach/sales-session/[id]/notes/route.ts": 1,
   "src/app/api/coach/sales-session/[id]/transcript-edit/route.ts": 3,
   "src/app/api/coach/sales-session/[id]/why/route.ts": 1,

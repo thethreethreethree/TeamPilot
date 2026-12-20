@@ -30,6 +30,12 @@ describe("selfStartDue", () => {
     expect(selfStartDue("2026-11-25", now)).toBe("2026-11-25T23:59:00.000Z");
     expect(selfStartDue("2026-11-23", now)).toBe("2026-11-23T23:59:00.000Z");
   });
+  it("ends the call day in the company's timezone, so a California call is not overdue at 4pm (review 2026-12-20)", () => {
+    const at = new Date("2026-12-20T18:00:00Z");
+    expect(selfStartDue("2026-12-21", at, "2026-12-20", "America/Los_Angeles")).toBe("2026-12-22T07:59:00.000Z");
+    expect(selfStartDue("2026-07-01", at, "2026-06-30", "America/New_York")).toBe("2026-07-02T03:59:00.000Z"); // summer time
+    expect(selfStartDue("2026-12-21", at, "2026-12-20", null)).toBe("2026-12-21T23:59:00.000Z");
+  });
   it("falls back to three days when there is no next call or it has passed", () => {
     expect(selfStartDue(null, now)).toBe("2026-11-26T15:00:00.000Z");
     expect(selfStartDue("2026-11-01", now)).toBe("2026-11-26T15:00:00.000Z");

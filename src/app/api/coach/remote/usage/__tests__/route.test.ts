@@ -8,9 +8,14 @@ const st = vi.hoisted(() => ({ reads: {} as Record<string, Res>, filters: [] as 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     // 0327: sign-in times come from one database function (sessions + the web form), matched by user id.
-    rpc: async (fn: string, args: Record<string, unknown>) => {
+    // Paged (review 2026-12-20): order() chains, range() answers the first page and an empty one after.
+    rpc: (fn: string, args: Record<string, unknown>) => {
       st.rpcArgs = args;
-      return fn === "rss_sign_in_times" ? (st.reads.rss_sign_in_times ?? { data: [], error: null }) : { data: null, error: { message: "unknown" } };
+      const res = fn === "rss_sign_in_times" ? (st.reads.rss_sign_in_times ?? { data: [], error: null }) : { data: null, error: { message: "unknown" } };
+      const b: Record<string, unknown> = {};
+      b.order = () => b;
+      b.range = async (f: number) => (f > 0 ? { data: [], error: null } : res);
+      return b;
     },
     from: (t: string) => {
       const b: Record<string, unknown> = {};
@@ -64,6 +69,12 @@ describe("GET /api/coach/remote/usage", () => {
     expect(st.filters).toContainEqual(["coaching_sessions", "company_id", "co1"]);
     expect(st.filters).toContainEqual(["ask_coach_turns", "role", "user"]);
     expect(st.rpcArgs).toMatchObject({ p_company: "co1", p_users: ["m", "r1"] }); // sign-ins: company + those people only
+  });
+  it("a busy team: every call is counted, not an arbitrary 1,000 (review 2026-12-20)", async () => {
+    st.reads.coaching_sessions = { data: Array.from({ length: 1500 }, (_, i) => ({ id: `s${i}`, agent_id: i < 1400 ? "r1" : "m", started_at: recent })), error: null };
+    const j = await (await GET(req())).json();
+    expect([j.rows[0].last7.calls, j.rows[1].last7.calls]).toEqual([100, 1400]);
+    expect(j.capped).toEqual([]);
   });
   it("C-CI-77: emails and meetings — logged on deals, and Engage email steps done and meetings booked; pinned; a failed read is a 500", async () => {
     st.reads.deal_activities = { data: [{ actor_id: "r1", kind: "email_sent", occurred_at: recent }, { actor_id: "r1", kind: "meeting_held", occurred_at: recent }], error: null };
