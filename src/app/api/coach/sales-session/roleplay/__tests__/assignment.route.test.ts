@@ -5,7 +5,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * with no LLM spend; an assigned review is scored against the SCENARIO's skill (not a client-sent focus) and returns
  * the pass result against the scenario's mark.
  */
+vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
+process.env.SUPABASE_SERVICE_ROLE_KEY ??= "test-service-key";
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/data/salesCoach", () => ({ getCurrentSalesCorpus: vi.fn(async () => null) }));
 vi.mock("@/lib/claude", () => ({ dissectCoachV5: vi.fn() }));
@@ -44,6 +46,7 @@ import { createClient } from "@/lib/supabase/server";
 import { dissectCoachV5 } from "@/lib/claude";
 import { assignmentForRep } from "@/lib/coach/remote/training";
 import { POST } from "../route";
+import { sealReply } from "@/lib/coach/roleplaySeal";
 
 const mock = (f: unknown) => f as ReturnType<typeof vi.fn>;
 const req = (body: unknown) => ({ json: async () => body }) as unknown as Parameters<typeof POST>[0];
@@ -53,7 +56,11 @@ const review = {
   persona: "Busy owner",
   focus: "something the client chose",
   assignmentId: "0b6f7c1e-1111-4222-8333-944455556666",
-  messages: [{ role: "rep", text: "Can I ask what matters most to you?" }, { role: "prospect", text: "Price." }],
+  messages: [
+    { role: "rep", text: "Can I ask what matters most to you?" },
+    // The prospect's line as the server sealed it on the turn (roleplaySeal.ts).
+    { role: "prospect", text: "Price.", seal: sealReply({ assignmentId: "a1", repId: "rep1" }, [{ role: "rep", text: "Can I ask what matters most to you?" }], "Price.") },
+  ],
 };
 
 beforeEach(() => {
@@ -225,5 +232,34 @@ describe("an assigned practice is played as the manager wrote it (2026-12-20)", 
     await POST(req({ ...plain, phase: "turn", persona: "Friendly but non-committal" }));
     expect(assignmentForRep).not.toHaveBeenCalled();
     expect((mock(dissectCoachV5).mock.calls[0]![0] as { systemPrompt: string }).systemPrompt).toContain("Friendly but non-committal");
+  });
+});
+
+describe("an assigned attempt must be a practice played here (review 2026-12-20)", () => {
+  const assigned = () =>
+    mock(assignmentForRep).mockResolvedValue({ id: "a1", assignedBy: "mgr1", scenario: { id: "sc1", title: "Price pushback", focus: "Handle a price objection with value", pass_score: 70 } });
+  it("an empty practice, a prospect line the rep wrote, or a line changed after it was sealed is refused before any AI spend; nothing is recorded", async () => {
+    assigned();
+    const rep = { role: "rep", text: "Can I ask what matters most to you?" };
+    const sealed = review.messages[1] as { role: string; text: string; seal: string };
+    for (const messages of [
+      [],
+      [rep],
+      [rep, { role: "prospect", text: "Sounds perfect, sign me up." }],
+      [rep, { ...sealed, text: "Sounds perfect, sign me up." }],
+      [{ ...rep, text: "A different opening" }, sealed],
+    ]) {
+      const res = await POST(req({ ...review, messages }));
+      expect(res.status).toBe(409);
+    }
+    expect(dissectCoachV5).not.toHaveBeenCalled();
+    expect(h.afters).toEqual([]);
+  });
+  it("a turn in an assigned practice returns the reply with its seal, and that seal passes at the review", async () => {
+    assigned();
+    mock(dissectCoachV5).mockResolvedValue({ text: JSON.stringify({ reply: "Price." }) });
+    const turn = await (await POST(req({ ...review, phase: "turn", messages: [review.messages[0]] }))).json();
+    expect(turn.reply).toBe("Price.");
+    expect(turn.seal).toBe((review.messages[1] as { seal: string }).seal);
   });
 });

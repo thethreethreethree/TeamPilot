@@ -39,7 +39,7 @@ vi.mock("@/lib/supabase/admin", () => ({
           return res({ data: null, error: { code: "42703", message: "column training_attempts.criteria does not exist" } });
         return res({ data: t === "training_attempts" ? st.attempts : [], error: null });
       };
-      b.maybeSingle = async () => ({ data: st.one, error: null });
+      b.maybeSingle = async () => (st.failTable === t ? { data: null, error: { message: "boom" } } : { data: st.one, error: null });
       b.insert = async () => ({ error: null });
       return b;
     },
@@ -48,7 +48,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { teamFromRequest } from "@/lib/coach/remote/teamScope";
 import { NextRequest } from "next/server";
-import { GET, PATCH } from "../route";
+import { GET, PATCH, POST } from "../route";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 
 const get = (qs: string) => GET(new NextRequest(`http://x/api/coach/remote/assignments?${qs}`));
@@ -151,5 +151,17 @@ describe("PATCH a due date — the reporting tree (review 2026-12-14)", () => {
     vi.mocked(treeFilterRepsChecked).mockResolvedValueOnce([]);
     expect((await patch()).status).toBe(404);
     expect((await patch()).status).toBe(200);
+  });
+});
+
+describe("POST assign: a failed scenario read (review 2026-12-20)", () => {
+  it("is a 500 to retry, never \"Scenario not found\"", async () => {
+    st.failTable = "training_scenarios";
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const due = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const r = await POST(new NextRequest("http://x/api/coach/remote/assignments", { method: "POST", body: JSON.stringify({ scenarioId: "s1", repIds: ["repA"], dueAt: due }) }));
+    expect(r.status).toBe(500);
+    expect((await r.json()).error).toMatch(/Couldn't check that scenario/);
+    err.mockRestore();
   });
 });

@@ -178,6 +178,11 @@ export async function POST(req: NextRequest) {
     .eq("id", scenarioId)
     .maybeSingle();
   if (sErr && MISSING.has(String(sErr.code))) return NextResponse.json({ error: NOT_READY }, { status: 503 });
+  // A failed read is not a missing scenario (review 2026-12-20): it said "not found" and the manager didn't retry.
+  if (sErr) {
+    console.error(`[assignments] scenario read failed: ${sErr.message}`);
+    return NextResponse.json({ error: "Couldn't check that scenario. Try again." }, { status: 500 });
+  }
   if (!scen || scen.retired_at) return NextResponse.json({ error: "Scenario not found." }, { status: 404 });
 
   // A failed tree check is not "none of those reps are on your team" (review 2026-12-14): a 503 to retry.

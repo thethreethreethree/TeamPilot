@@ -26,7 +26,7 @@
   "src/app/api/coach/remote/competitions/route.ts": 2,
   "src/app/api/coach/remote/contacts/[cid]/brief/route.ts": 1,
   "src/app/api/coach/remote/course-assignments/route.ts": 9,
-  "src/app/api/coach/remote/courses/route.ts": 6,
+  "src/app/api/coach/remote/courses/route.ts": 5,
   "src/app/api/coach/remote/coverage/route.ts": 4,
   "src/app/api/coach/remote/day/route.ts": 3,
   "src/app/api/coach/remote/deal-odds/route.ts": 1,

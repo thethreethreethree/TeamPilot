@@ -43,7 +43,7 @@ import { InteractionStatsCard } from "@/components/sales-coach/InteractionStatsC
 import type { PracticeScenario } from "@/lib/coach/v5/practiceScenario";
 import { errorText } from "@/lib/http/errorText";
 
-type Msg = { role: "rep" | "prospect"; text: string };
+type Msg = { role: "rep" | "prospect"; text: string; seal?: string };
 type Review = {
   summary: string;
   whatWorked: string[];
@@ -447,8 +447,9 @@ export default function SalesCoachRoleplayPage() {
     setSending(true);
     setError(null);
     try {
-      const { reply } = await post("turn", next);
-      setMessages((m) => [...m, { role: "prospect", text: reply as string }]);
+      const { reply, seal } = await post("turn", next);
+      // An assigned practice's reply comes sealed; the seal goes back with it at the review.
+      setMessages((m) => [...m, { role: "prospect", text: reply as string, ...(typeof seal === "string" ? { seal } : {}) }]);
       if (voiceOn) void speak(reply as string);
     } catch (e) {
       setError(errorText(e));
@@ -533,7 +534,7 @@ export default function SalesCoachRoleplayPage() {
               <DeckCard className="p-4">
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <p className="text-[10px] uppercase tracking-wide text-muted">Your scenario</p>
-                  {!assignment && !dealRun && <button
+                  {!assignment && !dealRun && !testRun && <button
                     type="button"
                     onClick={() => void loadScenario(practiceFocus)}
                     disabled={scenarioLoading}

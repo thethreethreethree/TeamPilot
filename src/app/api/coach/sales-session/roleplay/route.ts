@@ -18,6 +18,7 @@ import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { llmErrorResponse } from "@/lib/coach/extension/llmErrorResponse";
 import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
+import { sealReply, unsealedReason } from "@/lib/coach/roleplaySeal";
 
 /**
  * Sales Coach → Roleplay Practice (founder 2026-07-05; text-first per the
@@ -39,6 +40,8 @@ import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
 const Message = z.object({
   role: z.enum(["rep", "prospect"]),
   text: z.string().trim().min(1).max(4000),
+  /** An assigned practice's prospect line carries the seal the server gave it (roleplaySeal.ts). */
+  seal: z.string().max(100).optional(),
 });
 const Body = z.object({
   phase: z.enum(["turn", "review"]),
@@ -338,6 +341,8 @@ async function handleRoleplay(req: NextRequest) {
         { status: 502 }
       );
     }
+    // An assigned practice's reply is sealed, so the review can tell the buyer's words are the ones played here.
+    if (assignment) return NextResponse.json({ reply, seal: sealReply({ assignmentId: assignment.id, repId: auth.user.id }, body.messages, reply) });
     return NextResponse.json({ reply });
   }
 
@@ -348,6 +353,13 @@ async function handleRoleplay(req: NextRequest) {
   // read is a failed review (500), never a review that quietly skips the items.
   // A test run (F17.4) is honoured for MANAGERS only; decided once and used for both the grading and the recording.
   const isTestRun = !!body.testRun && !!(await requireSalesCoachManager(req));
+  // An assigned attempt counts toward the assignment (attempted / passed) and tells the manager, so it must be a real
+  // practice played here: an exchange from each side, every prospect line sealed (review 2026-12-20). Checked before the
+  // billed grading call.
+  if (assignment) {
+    const why = unsealedReason({ assignmentId: assignment.id, repId: auth.user.id }, body.messages);
+    if (why) return NextResponse.json({ error: why }, { status: 409 });
+  }
   const criteriaScenarioId = assignment ? assignment.scenario.id : isTestRun && body.scenarioId ? body.scenarioId : null;
   let criteria: Criterion[] = [];
   if (criteriaScenarioId) {

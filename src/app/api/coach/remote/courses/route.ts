@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { currentSteps, currentVersion, parseSteps, SUMMARY_MAX, TITLE_MAX, type Step, type StepRow } from "@/lib/coach/remote/courses";
@@ -232,15 +232,17 @@ export async function PUT(req: NextRequest) {
     // Due with each taker's CURRENT course date (review 2026-11-26: the original one could already be past).
     const ids = (takers ?? []).map((t) => t.id);
     const changes = new Map<string, Array<{ due_at: string }>>();
-    let chErr: { message: string } | null = null;
-    for (let i = 0; !tErr && i < ids.length; i += 150) {
-      const { data: ch, error: e } = await admin.from("training_course_due_changes").select("assignment_id, due_at, id").eq("company_id", mgr.companyId).in("assignment_id", ids.slice(i, i + 150)).order("id", { ascending: true });
-      if (e) {
-        chErr = e;
-        break;
-      }
-      for (const c of (ch ?? []) as Array<{ assignment_id: string; due_at: string }>) changes.set(String(c.assignment_id), [...(changes.get(String(c.assignment_id)) ?? []), c]);
-    }
+    // Paged within each chunk (review 2026-12-20): a single read per 150 takers stopped at PostgREST's 1,000 rows, so a
+    // busy chunk lost its newest due changes and practice was due on an old date.
+    const dueRead = tErr
+      ? { data: [] as Array<{ assignment_id: string; due_at: string; id: string }>, error: null }
+      : await fetchAllPagedInResult<{ assignment_id: string; due_at: string; id: string }>(
+          ids,
+          (chunk, from, to) => admin.from("training_course_due_changes").select("assignment_id, due_at, id").eq("company_id", mgr.companyId).in("assignment_id", chunk).order("id", { ascending: true }).range(from, to),
+          { label: "course due changes", maxRows: 200_000, chunkSize: 150 },
+        );
+    const chErr: { message: string } | null = dueRead.error;
+    for (const c of dueRead.data ?? []) changes.set(String(c.assignment_id), [...(changes.get(String(c.assignment_id)) ?? []), c]);
     const r = tErr || chErr ? "failed" : await assignPractice(admin, mgr.companyId, { scenarioIds: practice, reps: (takers ?? []).map((t) => ({ repId: String(t.rep_id), dueAt: currentDue(t.due_at, changes.get(t.id) ?? []), by: String(t.assigned_by) })) });
     if (r !== "ok") {
       console.error(`[courses] practice for existing reps: ${tErr?.message ?? chErr?.message ?? r}`);

@@ -203,6 +203,11 @@ export async function POST(req: NextRequest) {
   const admin = createAdminClient();
   const { data: course, error: cErr } = await admin.from("training_courses").select("id, retired_at").eq("company_id", mgr.companyId).eq("id", courseId).maybeSingle();
   if (cErr && missing(cErr)) return NextResponse.json({ error: NOT_READY }, { status: 503 });
+  // A failed read is not a missing course (review 2026-12-20): it said "not found" and the manager didn't retry.
+  if (cErr) {
+    console.error(`[course-assignments] course read failed: ${cErr.message}`);
+    return NextResponse.json({ error: "Couldn't check that course. Try again." }, { status: 500 });
+  }
   if (!course || course.retired_at) return NextResponse.json({ error: "Course not found." }, { status: 404 });
   const allowed = await treeFilterRepsChecked(req, repIds);
   if (allowed === null) return NextResponse.json({ error: "Couldn't check your reporting tree — try again." }, { status: 503 });

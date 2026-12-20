@@ -11,6 +11,7 @@ const st = vi.hoisted(() => ({
   tree: ["rep1", "rep2"] as string[] | null,
   tables: {} as Record<string, Array<Record<string, unknown>>>,
   inserts: [] as Array<[string, unknown]>,
+  failOne: "",
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => st.who) }));
@@ -31,7 +32,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       q.in = (k: string, v: unknown[]) => (filters.push((r) => v.includes(r[k])), q);
       const rows = () => (st.tables[t] ?? []).filter((r) => filters.every((f) => f(r)));
       q.range = async (from: number) => ({ data: from > 0 ? [] : rows(), error: null });
-      q.maybeSingle = async () => ({ data: rows()[0] ?? null, error: null });
+      q.maybeSingle = async () => (st.failOne === t ? { data: null, error: { message: "boom" } } : { data: rows()[0] ?? null, error: null });
       q.then = (res: (v: unknown) => unknown) => Promise.resolve(res({ data: rows(), error: null }));
       q.insert = async (v: unknown) => {
         st.inserts.push([t, v]);
@@ -51,6 +52,7 @@ beforeEach(() => {
   st.manager = false;
   st.tree = ["rep1", "rep2"];
   st.inserts = [];
+  st.failOne = "";
   st.tables = {
     training_course_assignments: [
       { id: "a1", company_id: "co1", course_id: "k1", rep_id: "rep1", assigned_by: "mgr1", due_at: "2999-01-01T00:00:00Z", created_at: "2026-11-26T00:00:00Z" },
@@ -180,5 +182,19 @@ describe("course assignments", () => {
     const r = await POST(new Request("http://t/x", { method: "POST", body: JSON.stringify({ courseId: "k1", repIds: ["rep2"], dueAt: soon }) }) as never);
     expect(r.status).toBe(403);
     expect(st.inserts).toEqual([]);
+  });
+});
+
+describe("POST assign a course: a failed course read (review 2026-12-20)", () => {
+  it("is a 500 to retry, never \"Course not found\"", async () => {
+    st.manager = true;
+    st.who = { userId: "mgr1", companyId: "co1" };
+    st.failOne = "training_courses";
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const due = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const r = await POST(new Request("http://t/x", { method: "POST", body: JSON.stringify({ courseId: "k1", repIds: ["rep1"], dueAt: due }) }) as never);
+    expect(r.status).toBe(500);
+    expect((await r.json()).error).toMatch(/Couldn't check that course/);
+    err.mockRestore();
   });
 });
