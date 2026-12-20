@@ -280,8 +280,9 @@ function StepCard({ item, outcomes, onDone, templates = [], reasons }: { item: I
       const withNote = kind !== "snooze" && note.trim() ? { note: note.trim() } : {};
       const withTemplate = kind === "complete_step" && s?.kind === "email" && templateUsed ? { templateId: templateUsed } : {};
       const r = await fetch("/api/coach/remote/engage/enrolments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "step", enrolmentId: item.enrolmentId, kind, ...withNote, ...withTemplate, ...extra }) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
-      if (!r.ok) throw new Error(j.error ?? "Couldn't save that.");
+      const j = (await r.json().catch(() => ({}))) as { error?: string; already?: boolean };
+      // 0556: the step was already recorded (a double click, another tab) — it is done, so move on as if this one saved it.
+      if (!r.ok && !j.already) throw new Error(j.error ?? "Couldn't save that.");
       onDone();
     } catch (e) {
       setErr(errorText(e, "Couldn't save that."));

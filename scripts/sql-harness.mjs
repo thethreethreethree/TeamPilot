@@ -2890,6 +2890,41 @@ async function run() {
     })
   );
 
+  // ── CLAIM — a step of a flow is finished once (0556) ───────────────────────────────────────────────────────────
+  results.push(
+    await claim(c, "0556: a second done, skip, booked or opted-out at the same step of one enrolment is refused; pauses and other steps are not", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000556${n}`;
+      const [C, U, P, EN, CT, FL, EN2, CT2] = ["c1", "a1", "b1", "d1", "e1", "f1", "d2", "e2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0556 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      for (const [en, ct] of [[EN, CT], [EN2, CT2]]) {
+        await c.query(`insert into engage_enrolments (id, company_id, flow_id, prospect_id, contact_id, rep_id, created_by) values ('${en}','${C}','${FL}','${P}','${ct}','${U}','${U}')`);
+      }
+      const act = (en, i, action) => c.query(`insert into engage_activities (company_id, enrolment_id, step_index, action, actor_id) values ('${C}','${en}',${i},'${action}','${U}')`);
+      await act(EN, 0, "complete_step");
+      await act(EN, 0, "pause"); // repeatable actions at the same step are kept
+      await act(EN, 0, "pause");
+      await act(EN, 1, "skip_step"); // the next step is its own
+      await act(EN2, 0, "complete_step"); // another enrolment's step 0 is its own
+      for (const action of ["complete_step", "skip_step", "meeting_booked", "opted_out"]) {
+        await c.query("savepoint s0556");
+        let refused = false;
+        try {
+          await act(EN, 0, action);
+        } catch (e) {
+          refused = /engage_activities_step_once/.test(String(e.message));
+        }
+        await c.query("rollback to savepoint s0556");
+        must(refused, `a second ${action} at step 0 was stored`);
+      }
+      await c.query(`set local session_replication_role = origin`);
+      const n = Number((await c.query(`select count(*) n from engage_activities where company_id = '${C}'`)).rows[0].n);
+      must(n === 5, `expected the 5 first rows, found ${n}`);
+    })
+  );
+
   // ── CLAIM — the running enrolments are the ones the replay calls running (0555) ─────────────────────────────────────
   results.push(
     await claim(c, "0555: engage_enrolments_open holds an enrolment until a reply, meeting, opt-out or removal, or every step done; paused stays", async () => {
@@ -2910,8 +2945,9 @@ async function run() {
       await act(EN.oneDone, 0, "complete_step");
       await act(EN.allDone, 0, "complete_step");
       await act(EN.allDone, 1, "skip_step");
-      await act(EN.dup, 0, "complete_step"); // a double click: the same step twice is still one step done
-      await act(EN.dup, 0, "complete_step");
+      await act(EN.dup, 0, "complete_step"); // a double click is refused by 0556; a pause at the same step still counts once
+      await act(EN.dup, 0, "pause");
+      await act(EN.dup, 0, "resume");
       await act(EN.replied, 0, "replied");
       await act(EN.removed, 0, "remove");
       await act(EN.paused, 0, "pause");

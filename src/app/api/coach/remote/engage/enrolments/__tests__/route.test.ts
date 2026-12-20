@@ -99,6 +99,13 @@ describe("engage enrolments", () => {
     expect(st.inserts).toEqual([]);
     st.steps = [{ kind: "call", delay: { amount: 0, unit: "business_days" }, title: "Call" }, { kind: "email", delay: { amount: 1, unit: "business_days" }, title: "Mail" }];
   });
+  it("0556: a second finish of the same step (double click) is 409 'already recorded', and runs no call-outcome agents", async () => {
+    st.insertErrs = [{ code: "23505", message: "duplicate key value violates unique constraint \"engage_activities_step_once\"" }];
+    const res = await post({ action: "step", enrolmentId: U, kind: "complete_step", outcome: "left_voicemail" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "That step was already recorded.", already: true });
+    expect(hooks.afters).toEqual([]);
+  });
   it("0553: before the column exists the step is still saved, without the template; another insert error is a 500", async () => {
     st.steps = [{ kind: "email", delay: { amount: 0, unit: "business_days" }, title: "Mail" }];
     st.insertErrs = [{ code: "42703", message: 'column "template_id" of relation "engage_activities" does not exist' }];

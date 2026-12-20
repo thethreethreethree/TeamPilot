@@ -153,6 +153,8 @@ export async function POST(req: NextRequest) {
   let { data: saved, error } = await db.from("engage_activities").insert(templateId ? { ...row, template_id: templateId } : row).select("id").single();
   // Before 0553 is applied the column is missing: the step is still saved, without the template (never lost).
   if (error && templateId && isMissingColumnError(error, "template_id")) ({ data: saved, error } = await db.from("engage_activities").insert(row).select("id").single());
+  // 0556: a second finish of the same step (a double click, two tabs) is refused by the unique index — nothing new saved.
+  if (error?.code === "23505") return NextResponse.json({ error: "That step was already recorded.", already: true }, { status: 409 });
   if (error || !saved) {
     console.error(`[engage] step failed enrolment=${en.id}: ${error?.message ?? "no row"}`);
     return NextResponse.json({ error: "Couldn't save that." }, { status: 500 });
