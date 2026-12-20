@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { finDbError, finNothingChanged } from "@/lib/finance/dbErrorResponse";
 
@@ -38,12 +39,20 @@ export async function GET() {
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
 
   const [wl, pol] = await Promise.all([
-    sb
-      .from("fin_dunning_worklist")
-      .select(
-        "invoice_id, invoice_number, customer_id, customer_name, due_date, currency, outstanding, days_overdue, stage_due, stage_actioned, last_action_at",
-      )
-      .order("days_overdue", { ascending: false }),
+    // Paged (review 2026-12-21): a single read stops at PostgREST's 1000 rows, so the oldest debts beyond it
+    // silently fell off a list sorted by lateness. invoice_id last keeps the pages from repeating or skipping.
+    fetchAllPagedResult<Record<string, unknown>>(
+      (from, to) =>
+        sb
+          .from("fin_dunning_worklist")
+          .select(
+            "invoice_id, invoice_number, customer_id, customer_name, due_date, currency, outstanding, days_overdue, stage_due, stage_actioned, last_action_at",
+          )
+          .order("days_overdue", { ascending: false })
+          .order("invoice_id")
+          .range(from, to),
+      { label: "finance/ar/dunning worklist" },
+    ),
     // THE LADDER. Without it, stage_due is always null and the worklist is inert — an empty collections
     // page that looks perfectly healthy. The page must be able to tell the user THAT is why it is empty.
     sb

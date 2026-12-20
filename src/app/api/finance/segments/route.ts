@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
 
 /**
@@ -21,7 +22,17 @@ export async function GET() {
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
 
   const [cu, cc, idle, depr] = await Promise.all([
-    sb.from("fin_net_profit_by_customer").select("customer_id, customer_name, revenue, direct_cost, allocated_overhead, net_profit").order("revenue", { ascending: false }),
+    // Paged (review 2026-12-21): more than 1000 customers cut the list off silently.
+    fetchAllPagedResult<Record<string, unknown>>(
+      (from, to) =>
+        sb
+          .from("fin_net_profit_by_customer")
+          .select("customer_id, customer_name, revenue, direct_cost, allocated_overhead, net_profit")
+          .order("revenue", { ascending: false })
+          .order("customer_id")
+          .range(from, to),
+      { label: "finance/segments customers" },
+    ),
     sb.from("fin_net_profit_by_cost_center").select("cost_center_id, code, name, revenue, direct_cost, allocated_overhead, net_profit").order("revenue", { ascending: false }),
     sb.from("fin_idle_resources").select("kind, id, name, cost_consumed, revenue, last_activity").order("cost_consumed", { ascending: false }),
     sb.from("fin_fully_depreciated_assets").select("asset_id, name, cost, accumulated"),

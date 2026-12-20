@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { readBody } from "@/lib/api/validate";
@@ -16,14 +17,23 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   const sb = await createClient();
   const { data: auth } = await sb.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
-  const { data, error } = await sb
-    .from("fin_budget_variance")
-    // 0182: is_alert is DIRECTION-AWARE (an expense breaches by going OVER, a revenue line by coming in
-    // UNDER) and variance_pct is NULL against a zero budget — a percentage of nothing is undefined, and a 0
-    // would classify a line that spent £40,000 against a £0 budget as perfectly on-plan.
-    .select("budget_line_id, account_id, code, account_name, type, cost_center_id, period_index, budget, actual, variance_pct, is_alert, alert_threshold_pct")
-    .eq("budget_id", id)
-    .order("code");
+  // 0182: is_alert is DIRECTION-AWARE (an expense breaches by going OVER, a revenue line by coming in
+  // UNDER) and variance_pct is NULL against a zero budget — a percentage of nothing is undefined, and a 0
+  // would classify a line that spent £40,000 against a £0 budget as perfectly on-plan.
+  // Paged (review 2026-12-21): a monthly budget over 84+ accounts passes 1000 lines, and a single read cut the
+  // rest off silently. budget_line_id last keeps the pages stable.
+  const { data, error } = await fetchAllPagedResult<Record<string, unknown>>(
+    (from, to) =>
+      sb
+        .from("fin_budget_variance")
+        .select("budget_line_id, account_id, code, account_name, type, cost_center_id, period_index, budget, actual, variance_pct, is_alert, alert_threshold_pct")
+        .eq("budget_id", id)
+        .order("code")
+        .order("period_index")
+        .order("budget_line_id")
+        .range(from, to),
+    { label: "finance/budgets lines" },
+  );
   // A failed read is not "this budget has no lines" (review 2026-12-14).
   if (error) {
     console.error(`[finance/budgets] lines read failed id=${id}: ${error.message}`);

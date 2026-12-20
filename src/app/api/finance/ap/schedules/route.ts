@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
 import { finDbError } from "@/lib/finance/dbErrorResponse";
@@ -33,12 +34,19 @@ export async function GET() {
   const { data: auth } = await sb.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
 
-  const { data, error } = await sb
-    .from("fin_payments_due")
-    .select(
-      "id, bill_id, scheduled_date, amount, status, cash_code, note, bill_number, vendor_name, currency, outstanding, is_due",
-    )
-    .order("scheduled_date");
+  // Paged (review 2026-12-21): one read stops at 1000 rows and the latest schedules fell off silently.
+  const { data, error } = await fetchAllPagedResult<Record<string, unknown>>(
+    (from, to) =>
+      sb
+        .from("fin_payments_due")
+        .select(
+          "id, bill_id, scheduled_date, amount, status, cash_code, note, bill_number, vendor_name, currency, outstanding, is_due",
+        )
+        .order("scheduled_date")
+        .order("id")
+        .range(from, to),
+    { label: "finance/ap/schedules" },
+  );
 
   // "Nothing is scheduled" and "we could not read the schedule" are different facts. Only one of them is
   // safe for an AP clerk to act on, so a read failure is surfaced, not flattened to an empty worklist.

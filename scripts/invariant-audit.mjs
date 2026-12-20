@@ -3281,6 +3281,9 @@ const RAW_STORAGE_WRITERS = new Map([
 // Fixed in two commits (0349ef69 and this one). The rule: the LAST .order() of a statement that calls .range(from, to)
 // is "id", or the read is listed here with the key that is unique for it.
 const PAGING_UNIQUE_ALLOWLIST = new Map([
+  ["src/app/api/finance/ar/dunning/route.ts::fin_dunning_worklist::days_overdue,invoice_id", "the view is one row per outstanding invoice (0159, o.id as invoice_id; the customer join is by id): invoice_id is unique (dunning worklist paged, review 2026-12-21)."],
+  ["src/app/api/finance/budgets/[id]/route.ts::fin_budget_variance::code,period_index,budget_line_id", "the view is one row per budget line (0571, from fin_budget_lines bl, bl.id as budget_line_id): budget_line_id is unique (budget lines paged, review 2026-12-21)."],
+  ["src/app/api/finance/segments/route.ts::fin_net_profit_by_customer::revenue,customer_id", "the view groups by customer_id (0177): one row per customer (segments customers paged, review 2026-12-21)."],
   ["src/lib/coach/remote/engage/agents.ts::deal_contacts_current::contact_id", "filtered to one prospect_id; the view is distinct on (prospect_id, contact_id) (0370): one row per contact (add-to-flow paged, review 2026-12-20)."],
   ["src/app/api/finance/ar/collections/route.ts::fin_ar_aging::days_overdue,invoice_id", "the view is one row per invoice (0143, i.id as invoice_id): invoice_id is unique (collections paged, review 2026-12-14)."],
   ["src/app/api/coach/remote/engage/flows/route.ts::engage_flow_shares_current::flow_id", "filtered to one user_id; the view is distinct on (flow_id, user_id) (0436): one row per flow (flow picker paged, review 2026-12-14)."],
