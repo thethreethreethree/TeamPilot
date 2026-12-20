@@ -94,6 +94,15 @@ export async function PUT(req: NextRequest) {
   const targetAgentId = body.agentId ?? auth.agentId;
   const isSelf = targetAgentId === auth.agentId;
 
+  // Every permission is checked before anything is written (review 2026-12-21): the capacity check used to run after
+  // the status write, so a refused request had already changed the agent's status.
+  if ((body.maxConcurrent !== undefined || body.channels !== undefined) && !auth.isAdmin) {
+    return NextResponse.json(
+      { error: "Capacity and channels are admin-controlled (CEO / COO / admin)." },
+      { status: 403 }
+    );
+  }
+
   // Status: agents update their own only.
   if (body.status !== undefined) {
     if (!isSelf && !auth.isAdmin) {
@@ -139,6 +148,12 @@ export async function PUT(req: NextRequest) {
     }
   }
 
-  const fresh = await fetchAgentPresence(targetAgentId);
+  // The change has landed; a failed read-back must not report it as failed (review 2026-12-21).
+  let fresh: Awaited<ReturnType<typeof fetchAgentPresence>> | null = null;
+  try {
+    fresh = await fetchAgentPresence(targetAgentId);
+  } catch (e) {
+    console.error("[care/agent/presence] read-back failed after a successful update:", e);
+  }
   return NextResponse.json({ ok: true, self: fresh });
 }

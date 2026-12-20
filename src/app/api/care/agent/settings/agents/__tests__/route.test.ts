@@ -24,9 +24,10 @@ type AdminChain = {
   from: () => AdminChain;
   update: () => AdminChain;
   eq: (col: string, val: unknown) => AdminChain;
-  then: (onF: (v: { error: unknown }) => unknown) => Promise<unknown>;
+  select: () => AdminChain;
+  then: (onF: (v: { error: unknown; data: unknown }) => unknown) => Promise<unknown>;
 };
-function makeAdmin(updateError: unknown) {
+function makeAdmin(updateError: unknown, rows: unknown[] = [{ id: "p1" }]) {
   const eqCalls: Array<[string, unknown]> = [];
   const chain: AdminChain = {
     from: () => chain,
@@ -35,7 +36,8 @@ function makeAdmin(updateError: unknown) {
       eqCalls.push([col, val]);
       return chain;
     },
-    then: (onF) => Promise.resolve({ error: updateError }).then(onF),
+    select: () => chain,
+    then: (onF) => Promise.resolve({ error: updateError, data: updateError ? null : rows }).then(onF),
   };
   return { chain, eqCalls };
 }
@@ -78,5 +80,13 @@ describe("POST /api/care/agent/settings/agents", () => {
     const res = await POST(req({ id: UUID, isSupportAgent: false }));
     expect(res.status).toBe(500);
     expect(JSON.stringify(await res.json())).not.toContain("internal pg detail");
+  });
+
+  it("404 when nobody by that id is in the company, instead of reporting the change (review 2026-12-21)", async () => {
+    setAuth({ ok: true, isAdmin: true, companyId: "co1" });
+    const { chain } = makeAdmin(null, []);
+    setAdmin(chain);
+    const res = await POST(req({ id: UUID, isSupportAgent: true }));
+    expect(res.status).toBe(404);
   });
 });

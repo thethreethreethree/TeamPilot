@@ -13,6 +13,7 @@ vi.mock("@/lib/data/care", () => ({
 }));
 
 import { POST } from "../route";
+import { resolveCareTenantByEmbedToken } from "@/lib/care/config";
 
 const CONV = "11111111-1111-4111-8111-111111111111";
 function req(headers: Record<string, string> = {}) {
@@ -35,6 +36,11 @@ describe("widget presence links a chat only with its session token", () => {
     const res = await POST(req({ "x-care-session": "s1" }));
     expect(res.status).toBe(200);
     expect(linked()).toBe(CONV);
+  });
+
+  it("a heartbeat is not logged as a widget load (review 2026-12-21)", async () => {
+    await POST(req());
+    expect(vi.mocked(resolveCareTenantByEmbedToken).mock.calls.at(-1)![0]).toMatchObject({ logSuccess: false });
   });
 
   it("records the visitor without a link when no session token is sent", async () => {

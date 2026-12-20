@@ -94,16 +94,24 @@ export async function getCurrentKnowledgePreview(): Promise<
 async function nextVersion(
   sb: Awaited<ReturnType<typeof createServerClient>>,
   companyId: string
-): Promise<number> {
-  const { data } = await sb
+): Promise<number | null> {
+  const { data, error } = await sb
     .from(TABLE)
     .select("version")
     .eq("company_id", companyId)
     .order("version", { ascending: false })
     .limit(1)
     .maybeSingle();
+  // A failed read is not "no versions yet" (review 2026-12-21): it computed version 1, the insert hit the unique key,
+  // and the admin was told another upload had just landed.
+  if (error) {
+    console.error(`[knowledgeDocs] version read failed company=${companyId}: ${error.message}`);
+    return null;
+  }
   return ((data?.version as number | undefined) ?? 0) + 1;
 }
+
+const VERSION_UNREAD = "Couldn't read the current knowledge version. Please try again.";
 
 export type AddResult =
   | { ok: true; version: KnowledgeVersion }
@@ -129,6 +137,7 @@ export async function addKnowledgeVersion(args: {
   }
   const sb = await createServerClient();
   const version = await nextVersion(sb, args.companyId);
+  if (version === null) return { ok: false, error: VERSION_UNREAD };
   const content_hash = createHash("sha256").update(content).digest("hex");
   const byte_size = Buffer.byteLength(content, "utf8");
   const { data, error } = await sb
@@ -169,6 +178,7 @@ export async function retractKnowledge(args: {
 }): Promise<AddResult> {
   const sb = await createServerClient();
   const version = await nextVersion(sb, args.companyId);
+  if (version === null) return { ok: false, error: VERSION_UNREAD };
   const marker = "(knowledge retracted)";
   const content_hash = createHash("sha256").update(marker).digest("hex");
   const { data, error } = await sb

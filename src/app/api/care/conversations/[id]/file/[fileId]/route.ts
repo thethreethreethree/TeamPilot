@@ -99,6 +99,17 @@ async function getFileForCustomer(
   // conversation is signaling internal-only — the customer must
   // not be able to download it via the inline attachment link.
   if (data.access_role !== "everyone") return null;
+  // A file an agent attached to an internal note is agent-only, whatever its access role (review 2026-12-21): the
+  // thread hides the note, but this route would have served the file to anyone holding its id.
+  const { data: notes, error: noteErr } = await sb
+    .from("support_messages")
+    .select("id")
+    .eq("conversation_id", conversationId)
+    .eq("media_url", `assets-v1://${fileId}`)
+    .eq("is_internal_note", true)
+    .limit(1);
+  if (noteErr) throw new Error(`care file note check failed: ${noteErr.message}`);
+  if ((notes ?? []).length > 0) return null;
   return {
     storagePath: data.storage_path as string,
     title: data.title as string,

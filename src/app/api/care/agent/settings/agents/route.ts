@@ -134,16 +134,22 @@ export async function POST(req: NextRequest) {
   //     an admin toggle only their OWN row, never a teammate's — the exact
   //     admin-manages-team action this route exists for.
   const admin = createAdminClient();
-  const { error } = await admin
+  const { data: changed, error } = await admin
     .from("profiles")
     .update({ is_support_agent: body.isSupportAgent })
     .eq("id", body.id)
-    .eq("company_id", ctx.companyId);
+    .eq("company_id", ctx.companyId)
+    .select("id");
   if (error) {
     return NextResponse.json(
       { error: "Could not update the agent." },
       { status: 500 }
     );
+  }
+  // Nobody by that id in this company (removed meanwhile, or a stale list): say so instead of "Agent activated"
+  // (review 2026-12-21).
+  if (!changed || changed.length === 0) {
+    return NextResponse.json({ error: "That person isn't on your team anymore. Refresh the list." }, { status: 404 });
   }
   return NextResponse.json({ ok: true });
 }

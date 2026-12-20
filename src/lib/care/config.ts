@@ -206,6 +206,10 @@ export async function resolveCareTenantByEmbedToken(args: {
   embedToken: string;
   origin: string | null;
   userAgent: string | null;
+  /** false for the 20-second presence heartbeat (review 2026-12-21): logging every beat as a "load" filled the
+   *  50-row traffic panel with heartbeats and pushed wrong-origin attempts out of it within minutes. Refusals are
+   *  always logged. */
+  logSuccess?: boolean;
 }): Promise<CareTenantResolution> {
   const admin = createAdminClient();
   const { data: row, error: rowErr } = await admin
@@ -259,13 +263,15 @@ export async function resolveCareTenantByEmbedToken(args: {
     return { ok: false, reason: "origin_rejected" };
   }
 
-  await logLoadEvent(admin, {
-    companyId: config.companyId,
-    embedToken: args.embedToken,
-    origin: args.origin,
-    userAgent: args.userAgent,
-    result: "ok",
-  });
+  if (args.logSuccess !== false) {
+    await logLoadEvent(admin, {
+      companyId: config.companyId,
+      embedToken: args.embedToken,
+      origin: args.origin,
+      userAgent: args.userAgent,
+      result: "ok",
+    });
+  }
 
   return { ok: true, companyId: config.companyId, config };
 }

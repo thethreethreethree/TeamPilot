@@ -32,13 +32,14 @@ vi.mock("@/lib/data/assetEvents", () => ({ emitAssetEvent: vi.fn(async () => {})
 // getAssetObjectInfo (the storage read) so we can drive the "real stored object" per case.
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
 const pathVerdict = vi.hoisted(() => ({ v: "ok" as "ok" | "refused" | "unchecked", calls: [] as string[] }));
-vi.mock("@/lib/storage/confirmPath", () => ({ checkConfirmPath: vi.fn(async (_a: unknown, _c: string, p: string) => (pathVerdict.calls.push(p), pathVerdict.v)) }));
+vi.mock("@/lib/storage/confirmPath", () => ({ deleteUnclaimedUpload: vi.fn(async () => {}), checkConfirmPath: vi.fn(async (_a: unknown, _c: string, p: string) => (pathVerdict.calls.push(p), pathVerdict.v)) }));
 vi.mock("@/lib/storage/assets", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   return { ...actual, getAssetObjectInfo: vi.fn() };
 });
 
 import { POST } from "@/app/api/care/conversations/[id]/upload/route";
+import { deleteUnclaimedUpload } from "@/lib/storage/confirmPath";
 import { getCareConversationByToken, postCustomerMessage } from "@/lib/data/care";
 import { createFileRecord } from "@/lib/data/files";
 import { getAssetObjectInfo } from "@/lib/storage/assets";
@@ -132,6 +133,8 @@ describe("POST customer upload — direct-to-storage finalize gates", () => {
     );
     expect(res.status).toBe(400);
     expect(createFileRecord).not.toHaveBeenCalled();
+    // The refused object is removed from the bucket, not left behind (review 2026-12-21).
+    expect(deleteUnclaimedUpload).toHaveBeenCalledWith(COMPANY, `${COMPANY}/2026/08/big.jpg`);
   });
 
   it("attaches a valid, in-company image re-read from storage (happy path)", async () => {

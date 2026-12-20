@@ -491,6 +491,7 @@ function PresenceControl() {
   const [menuOpen, setMenuOpen] = useState(false);
   const inflightRef = useRef(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const fetchPresence = useCallback(async () => {
     if (inflightRef.current) return;
@@ -505,10 +506,14 @@ function PresenceControl() {
             currentLoad: data.self.currentLoad,
             maxConcurrent: data.self.maxConcurrent,
           });
+          setLoadFailed(false);
         }
+      } else {
+        setLoadFailed(true);
       }
     } catch {
-      /* best-effort */
+      // Polled again every PRESENCE_POLL_MS; until the first load lands, say so instead of "Loading…" forever.
+      setLoadFailed(true);
     } finally {
       inflightRef.current = false;
     }
@@ -538,6 +543,9 @@ function PresenceControl() {
             currentLoad: data.self.currentLoad,
             maxConcurrent: data.self.maxConcurrent,
           });
+        } else {
+          // Saved, but the server couldn't read it back: show what was chosen; the next poll confirms it.
+          setState((s) => (s ? { ...s, status: next } : s));
         }
       } else {
         // §3.4 / 558ce56 class: presence governs conversation ROUTING, so a
@@ -551,6 +559,18 @@ function PresenceControl() {
       setMenuOpen(false);
     }
   };
+
+  if (!state && loadFailed) {
+    return (
+      <div role="alert" className="flex items-center gap-1.5 text-[11px] text-white/60">
+        <span aria-hidden className="w-2 h-2 rounded-full bg-white/20" />
+        Couldn&apos;t load your status.
+        <button type="button" onClick={() => void fetchPresence()} className="underline hover:text-white">
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   if (!state) {
     return (

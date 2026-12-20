@@ -39,7 +39,7 @@ vi.mock("@/lib/files/autoRoute", () => ({
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({ from: () => ({ insert: async () => {} }) })) }));
 const pathVerdict = vi.hoisted(() => ({ v: "ok" as "ok" | "refused" | "unchecked", calls: [] as string[] }));
-vi.mock("@/lib/storage/confirmPath", () => ({ checkConfirmPath: vi.fn(async (_a: unknown, _c: string, p: string) => (pathVerdict.calls.push(p), pathVerdict.v)) }));
+vi.mock("@/lib/storage/confirmPath", () => ({ deleteUnclaimedUpload: vi.fn(async () => {}), checkConfirmPath: vi.fn(async (_a: unknown, _c: string, p: string) => (pathVerdict.calls.push(p), pathVerdict.v)) }));
 vi.mock("@/lib/storage/assets", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
   return { ...actual, getAssetObjectInfo: vi.fn() };

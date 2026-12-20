@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ASSETS_BUCKET, isMintedFilePath } from "./assets";
+import { ASSETS_BUCKET, isMintedFilePath, deleteAssetBytes } from "./assets";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
  * The confirm step of a signed upload takes the storage path back from the client. That path is only acceptable if it
@@ -23,4 +24,19 @@ export async function checkConfirmPath(admin: SupabaseClient, companyId: string,
     return "unchecked";
   }
   return (files.data ?? []).length || (docs.data ?? []).length || (calls.data ?? []).length ? "refused" : "ok";
+}
+
+/**
+ * Remove the bytes of an upload that was refused or failed to save, so a signed upload can't leave objects behind
+ * (C.A.R.E review 2026-12-21; the files route already did this, F3). Deletes only while no record holds the path —
+ * re-checked here, so a concurrent confirm that did save it keeps its bytes. Best-effort: a failed delete is logged.
+ */
+export async function deleteUnclaimedUpload(companyId: string, storagePath: string): Promise<void> {
+  try {
+    if ((await checkConfirmPath(createAdminClient(), companyId, storagePath)) !== "ok") return;
+    if (!(await deleteAssetBytes(storagePath))) console.error(`[confirmPath] couldn't remove an unsaved upload company=${companyId}`);
+  } catch (err) {
+    // Cleanup never turns the caller's refusal or failure into a different error.
+    console.error(`[confirmPath] unsaved-upload cleanup failed company=${companyId}:`, err instanceof Error ? err.message : err);
+  }
 }

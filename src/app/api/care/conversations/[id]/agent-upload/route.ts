@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkConfirmPath } from "@/lib/storage/confirmPath";
+import { checkConfirmPath, deleteUnclaimedUpload } from "@/lib/storage/confirmPath";
 import { randomUUID } from "crypto";
 import { requireCareAgent } from "@/lib/api/careAgentAuth";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -101,14 +101,16 @@ async function attachAgentFile(args: {
     const detail = err instanceof Error ? err.message : String(err);
     // eslint-disable-next-line no-console
     console.error(`[care.agent-upload] file row write failed conv=${conversationId}: ${detail}`);
+    await deleteUnclaimedUpload(args.companyId, storagePath);
     return NextResponse.json(
       { error: "Failed to save the file. Please try again." },
       { status: 500 }
     );
   }
   if (!row) {
+    await deleteUnclaimedUpload(args.companyId, storagePath);
     return NextResponse.json(
-      { error: "File row write failed." },
+      { error: "Couldn't save the file. Please try again." },
       { status: 500 }
     );
   }
@@ -280,6 +282,7 @@ export async function POST(
       uploadedVia: "agent_dashboard",
     });
     if (!v.ok) {
+      await deleteUnclaimedUpload(auth.companyId, storagePath); // the refused object is already stored
       return NextResponse.json({ error: v.detail, reason: v.reason }, { status: 400 });
     }
     return attachAgentFile({

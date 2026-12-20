@@ -57,6 +57,8 @@ export async function POST(req: NextRequest) {
       embedToken: body.token,
       origin,
       userAgent: req.headers.get("user-agent"),
+      // A heartbeat is not a load: only refusals are logged from here (review 2026-12-21).
+      logSuccess: false,
     });
   } catch (e) {
     console.error("[care.widget] tenant lookup failed:", e instanceof Error ? e.message : e);

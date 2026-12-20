@@ -6,7 +6,7 @@ import { makeSupabaseClient } from "./_supabaseMock";
  * load-bearing: (1) email → dedupe-upsert the customer on (company_id, email), lowercased;
  * (2) name-only → insert; (3) pre-0188 the concern/order columns don't exist → the write must
  * DEGRADE (still link the customer) and SIGNAL concernDeferred, never fail the whole capture
- * (A34/§3.4); (4) a failed customer write must be LOGGED, never silent (§3.4). These pin all four.
+ * (A34/§3.4); (4) a failed customer write must be LOGGED, never silent (§3.4), and reported as not ok (2026-12-21). These pin all four.
  */
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
@@ -130,9 +130,28 @@ describe("captureHandoffDetails", () => {
     });
 
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("customer upsert failed"));
-    // Identity write failed (customerId null) but the concern still persisted — capture isn't lost.
+    // The concern still persisted, but the email the agent needs to reply was lost: not ok, so the widget keeps the
+    // card and the customer can retry (review 2026-12-21 — this used to answer ok and clear the card).
     expect(r.customerId).toBeNull();
-    expect(r.ok).toBe(true);
+    expect(findArg0(calls, "update")).toMatchObject({ handoff_topic: "billing" });
+    expect(r.ok).toBe(false);
     errSpy.mockRestore();
+  });
+
+  it("two submissions with the same new email: the one whose upsert is ignored links the existing row", async () => {
+    let customerReads = 0;
+    vi.mocked(createAdminClient).mockReturnValue(
+      makeSupabaseClient(
+        {
+          // lookup: none yet; upsert: ignored as a duplicate (no row, no error); re-read: the winner's row.
+          support_customers: () => (++customerReads === 3 ? { data: { id: "cust-winner" }, error: null } : { data: null, error: null }),
+          support_conversations: { error: null },
+        },
+        calls
+      ) as never
+    );
+    const r = await captureHandoffDetails({ conversationId: "cv1", companyId: "co1", email: "Same@Y.com" });
+    expect(r).toMatchObject({ ok: true, customerId: "cust-winner" });
+    expect(findArg0(calls, "update")).toMatchObject({ customer_id: "cust-winner" });
   });
 });

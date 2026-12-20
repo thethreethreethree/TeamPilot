@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkConfirmPath } from "@/lib/storage/confirmPath";
+import { checkConfirmPath, deleteUnclaimedUpload } from "@/lib/storage/confirmPath";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { randomUUID } from "crypto";
 import { rateLimit } from "@/lib/api/rateLimit";
@@ -84,12 +84,14 @@ async function attachCustomerFile(args: {
     const detail = err instanceof Error ? err.message : String(err);
     // eslint-disable-next-line no-console
     console.error(`[care.upload] file row write failed conv=${conv.id}: ${detail}`);
+    await deleteUnclaimedUpload(conv.companyId, storagePath);
     return NextResponse.json(
       { error: "Failed to save the file. Please try again." },
       { status: 500 }
     );
   }
   if (!row) {
+    await deleteUnclaimedUpload(conv.companyId, storagePath);
     // Customer-facing (support widget) — plain English, not DB jargon ("file row").
     return NextResponse.json(
       { error: "Couldn't attach your file right now — please try again." },
@@ -221,6 +223,9 @@ export async function POST(
       uploadedVia: "customer_widget",
     });
     if (!v.ok) {
+      // The refused object is already in the bucket: remove it, or a visitor can sign a small file, send a large one
+      // and leave it there (review 2026-12-21).
+      await deleteUnclaimedUpload(conv.companyId, storagePath);
       return NextResponse.json({ error: v.detail, reason: v.reason }, { status: 400 });
     }
     return attachCustomerFile({

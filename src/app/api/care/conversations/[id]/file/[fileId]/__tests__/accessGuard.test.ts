@@ -23,10 +23,13 @@ const req = (token?: string) =>
 const ctx = (id: string, fileId: string) => ({ params: Promise.resolve({ id, fileId }) });
 
 // admin.from("files").select(...).eq("id",fileId).is("deprecated_at",null).maybeSingle() → { data }
-const adminReturning = (data: unknown, error: { message: string } | null = null) => ({
-  from: () => ({
-    select: () => ({ eq: () => ({ is: () => ({ maybeSingle: () => Promise.resolve({ data, error }) }) }) }),
-  }),
+// admin.from("support_messages") is the internal-note check (review 2026-12-21): `notes` rows mean the file was
+// attached to an internal note.
+const adminReturning = (data: unknown, error: { message: string } | null = null, notes: unknown[] = []) => ({
+  from: (t: string) =>
+    t === "support_messages"
+      ? { select: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ limit: () => Promise.resolve({ data: notes, error: null }) }) }) }) }) }
+      : { select: () => ({ eq: () => ({ is: () => ({ maybeSingle: () => Promise.resolve({ data, error }) }) }) }) },
 });
 
 const fileRow = (over: Record<string, unknown>) => ({
@@ -64,6 +67,11 @@ describe("GET customer file/[fileId] — access guard", () => {
     vi.mocked(createAdminClient).mockReturnValue(
       adminReturning(fileRow({ access_role: "admins" })) as never
     );
+    expect((await GET(req("tok"), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016", "1627bbca-cdba-47a1-839d-f24c5b6383c1"))).status).toBe(404);
+  });
+
+  it("404 for a file an agent attached to an internal note (review 2026-12-21)", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(adminReturning(fileRow({}), null, [{ id: "m1" }]) as never);
     expect((await GET(req("tok"), ctx("a2e653d5-609c-4b02-8ae5-3c8fc81bf016", "1627bbca-cdba-47a1-839d-f24c5b6383c1"))).status).toBe(404);
   });
 

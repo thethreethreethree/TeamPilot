@@ -258,6 +258,8 @@ export function CareEmbeddedWidget({ embedToken }: { embedToken: string }) {
         const data = await res.json().catch(() => ({}));
         if (data.reason === "origin_rejected") setBootstrapError("This domain isn't authorized for this widget.");
         else if (data.reason === "tenant_unknown") setBootstrapError("Widget config not found.");
+        // The business has paused its chat: not something a retry fixes, so don't promise one (review 2026-12-21).
+        else if (data.reason === "tenant_inactive") setBootstrapError("Chat isn't available right now.");
         else if (!loadedRef.current) setBootstrapError("Couldn't load the widget. It will retry shortly.");
       }
     } catch {

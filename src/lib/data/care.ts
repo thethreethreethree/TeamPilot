@@ -483,6 +483,17 @@ export async function captureHandoffDetails(args: {
       );
     }
     customerId = (up?.id as string | undefined) ?? null;
+    // Two submissions with the same new email at once: the losing upsert is ignored as a duplicate and returns no row,
+    // with no error. Read the row the winner made rather than drop the link (review 2026-12-21).
+    if (!customerId && !upErr) {
+      const { data: again } = await sb
+        .from("support_customers")
+        .select("id")
+        .eq("company_id", args.companyId)
+        .eq("email", email)
+        .maybeSingle();
+      customerId = (again?.id as string | undefined) ?? null;
+    }
   } else if (name) {
     // No email to dedupe on — record the name so the agent still sees who they're
     // talking to. One row per capture is acceptable (name-only can't be deduped).
@@ -500,13 +511,18 @@ export async function captureHandoffDetails(args: {
     customerId = (ins?.id as string | undefined) ?? null;
   }
 
+  // A name or email was given and no customer record came of it: the agent would never see who this is, so the
+  // capture is not ok, whatever else lands below (review 2026-12-21 — it answered ok and the widget cleared the
+  // card). Retrying is safe: the email lookup dedupes and the conversation fields are rewritten with the same values.
+  const identityLost = Boolean(email || name) && !customerId;
+
   // 2. Write the conversation-level fields (+ link the customer). NEVER ai_responding.
   const full: Record<string, unknown> = {};
   if (customerId) full.customer_id = customerId;
   if (args.topic) full.handoff_topic = args.topic;
   if (args.topicDetail?.trim()) full.handoff_topic_detail = args.topicDetail.trim();
   if (args.orderNumber?.trim()) full.order_number = args.orderNumber.trim();
-  if (Object.keys(full).length === 0) return { ok: true, customerId };
+  if (Object.keys(full).length === 0) return { ok: !identityLost, customerId };
 
   const hadConcern = Boolean(
     full.handoff_topic || full.handoff_topic_detail || full.order_number
@@ -557,10 +573,10 @@ export async function captureHandoffDetails(args: {
       console.error(
         `[care.captureHandoffDetails] concern/order DROPPED (0188 unapplied) conversationId=${args.conversationId} — apply migration 0188`
       );
-      return { ok: true, customerId, concernDeferred: true };
+      return { ok: !identityLost, customerId, concernDeferred: true };
     }
   }
-  return { ok: true, customerId };
+  return { ok: !identityLost, customerId };
 }
 
 /**
