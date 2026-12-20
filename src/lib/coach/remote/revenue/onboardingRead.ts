@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { onboardingProgress, onboardingStatus, stepsOf, wonAtOf, type OnboardingMark, type OnboardingProgress, type OnboardingStatus } from "./onboarding";
 
 /**
@@ -37,7 +37,12 @@ export async function accountOnboarding(db: SupabaseClient, accountId: string): 
   const [steps, marks, deals] = await Promise.all([
     loadOnboardingSteps(db),
     onboardingMarks(db, [accountId]),
-    db.from("remote_prospects_current").select("status, close_date").eq("account_id", accountId).order("id").limit(1000),
+    // Every deal on the account, paged (review 2026-12-20): one read stopped at 1,000, so past that a won deal could be
+    // left out and the account read as not yet a customer.
+    fetchAllPagedResult<{ status: string; close_date: string | null }>(
+      (f, t) => db.from("remote_prospects_current").select("status, close_date").eq("account_id", accountId).order("id").range(f, t),
+      { label: "onboarding deals", maxRows: 50_000 },
+    ),
   ]);
   if (deals.error) throw new OnboardingReadError(`deals: ${deals.error.message}`);
   const ds = (deals.data ?? []) as Array<{ status: string; close_date: string | null }>;

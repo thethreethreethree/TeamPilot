@@ -59,7 +59,7 @@ export function DealAccountContacts({
     if (!editing) return;
     let live = true;
     const t = setTimeout(() => {
-      fetch(`/api/coach/remote/accounts?scope=team&q=${encodeURIComponent(accName.trim())}`, { cache: "no-store" })
+      fetch(`/api/coach/remote/accounts?pick=1&q=${encodeURIComponent(accName.trim())}`, { cache: "no-store" })
         .then(async (r) => {
           if (!r.ok) throw new Error(String(r.status));
           const j = (await r.json()) as { accounts?: Option[] };

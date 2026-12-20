@@ -13,6 +13,7 @@ import { loadOnboardingSteps, onboardingMarks } from "@/lib/coach/remote/revenue
 
 /**
  * /api/coach/remote/accounts — the accounts list (revenue Phase 1, 0370; Gong F21.1).
+ *   GET ?pick=1&q= → { accounts: [{ id, name }] } — at most eight names for the account picker (newest, or by name for a search).
  *   GET ?scope=mine|team|<repId>&q= → { accounts, capped, healthFailed } — each account with `health` (C-ACCT-06: the
  *        verdict from its newest brief this reader may see, or null) — through the CALLER's client (0370's RLS: an account is seen by
  *        whoever made it or can see a deal on it; a manager's tree through prospects' own RLS).
@@ -31,6 +32,21 @@ export async function GET(req: NextRequest) {
   const scope = req.nextUrl.searchParams.get("scope") || "mine";
   if (scope !== "mine" && scope !== "team" && !UUID.test(scope)) return NextResponse.json({ error: "Unknown scope." }, { status: 400 });
   const db = callerScopedDb(req) ?? (await createClient());
+  // ?pick=1 — the account picker's names only (review 2026-12-20): it ran the whole list (every deal, call, contact,
+  // health and onboarding read) on each keystroke to show eight names. Same caller's client, so the same accounts.
+  if (req.nextUrl.searchParams.get("pick") === "1") {
+    const q = (req.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 120);
+    let read = db.from("accounts_current").select("id, name");
+    read = q
+      ? read.ilike("name", `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`).order("name").order("id")
+      : read.order("created_at", { ascending: false }).order("id", { ascending: false });
+    const { data, error } = await read.limit(8);
+    if (error) {
+      console.error(`[accounts] pick failed company=${ctx.companyId}: ${error.message}`);
+      return NextResponse.json({ error: "Couldn't load accounts." }, { status: 500 });
+    }
+    return NextResponse.json({ accounts: ((data ?? []) as Array<{ id: string; name: string | null }>).map((a) => ({ id: String(a.id), name: a.name ?? "(no name)" })) });
+  }
   try {
     const r = await listAccounts(db, ctx.userId, scope, req.nextUrl.searchParams.get("q") ?? undefined);
     // Health is extra: a failed read says so (healthFailed) and the list still loads — never every account shown as

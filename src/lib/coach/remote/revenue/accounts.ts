@@ -495,18 +495,30 @@ export async function contactDetail(db: SupabaseClient, contactId: string) {
   const { data: c, error } = await db.from("contacts_current").select("id, name, title, account_id, email, phone, created_at").eq("id", contactId).maybeSingle();
   if (error) throw new AccountReadError(`contact: ${error.message}`);
   if (!c) return null;
-  const [acc, dealLinks, callLinks, changes, dncLatest] = await Promise.all([
+  const [acc, dealLinks, changes, dncLatest] = await Promise.all([
     c.account_id ? db.from("accounts_current").select("id, name").eq("id", c.account_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
     // Every row (not only the current one per deal): joining, a role change and leaving are each a moment on the timeline.
     db.from("deal_contacts").select("prospect_id, role, created_at").eq("contact_id", contactId).order("id", { ascending: false }).limit(300),
-    // Newest links first (review 2026-12-14): unordered, a contact on many calls showed an arbitrary subset.
-    db.from("call_contacts_current").select("session_id").eq("contact_id", contactId).eq("linked", true).order("created_at", { ascending: false }).order("session_id", { ascending: false }).limit(500),
     db.from("contact_events").select("kind, value, created_at").eq("contact_id", contactId).in("kind", ["name", "title", "account", "email", "phone", "do_not_contact"]).order("id", { ascending: false }).limit(200),
     // The toggle's own latest event, read alone (review 2026-12-20): inside the 200 newest changes it went missing once
     // 200 other detail edits came after it, and the page offered "Mark do not contact" for a contact already marked.
     db.from("contact_events").select("value, created_at").eq("contact_id", contactId).eq("kind", "do_not_contact").order("id", { ascending: false }).limit(1),
   ]);
-  if (acc.error || dealLinks.error || callLinks.error || changes.error || dncLatest.error) throw new AccountReadError(`contact detail: ${(acc.error ?? dealLinks.error ?? callLinks.error ?? changes.error ?? dncLatest.error)?.message}`);
+  if (acc.error || dealLinks.error || changes.error || dncLatest.error) throw new AccountReadError(`contact detail: ${(acc.error ?? dealLinks.error ?? changes.error ?? dncLatest.error)?.message}`);
+  // Every call they were linked to (review 2026-12-20): the page read the newest 500 links and showed 300 calls while
+  // saying "Calls lists every call", and the contacts list counted all of them. Paged; the view is one row per
+  // (session, contact). A failed page throws, never a short list.
+  let sessionIds: string[];
+  try {
+    sessionIds = (
+      await fetchAllPaged<{ session_id: string }>(
+        (from, to) => db.from("call_contacts_current").select("session_id").eq("contact_id", contactId).eq("linked", true).order("contact_id").order("session_id").range(from, to),
+        { label: "contact calls", maxRows: 50_000 },
+      )
+    ).map((x) => String(x.session_id));
+  } catch (e) {
+    throw new AccountReadError(`contact calls: ${e instanceof Error ? e.message : String(e)}`);
+  }
   const links = (dealLinks.data ?? []) as Array<{ prospect_id: string; role: string; created_at: string }>;
   // The current role per deal (review 2026-12-20): from deal_contacts_current, every deal, not from the 300 newest raw
   // rows, where a contact with many role changes lost their longest-standing deals from the list (and Dial then put a
@@ -524,7 +536,6 @@ export async function contactDetail(db: SupabaseClient, contactId: string) {
   for (const l of links) if (!current.has(String(l.prospect_id))) current.set(String(l.prospect_id), l.role);
   // Every deal they were ever on is read (the timeline names a deal they left); the list shows the ones they're on now.
   const everDeals = [...current.keys()];
-  const sessionIds = ((callLinks.data ?? []) as Array<{ session_id: string }>).map((x) => x.session_id);
   type DealRead = { id: string; name: string | null; status: string; stage_label: string | null; amount: number | string | null; close_date: string | null };
   let dealRows: DealRead[];
   try {
@@ -536,17 +547,25 @@ export async function contactDetail(db: SupabaseClient, contactId: string) {
   } catch (e) {
     throw new AccountReadError(`contact deals: ${e instanceof Error ? e.message : String(e)}`);
   }
-  const ss = sessionIds.length
-    ? await db.from("coaching_sessions").select("id, client_label, context, started_at").in("id", sessionIds.slice(0, 300)).order("started_at", { ascending: false })
-    : { data: [], error: null };
-  if (ss.error) throw new AccountReadError(`contact calls: ${ss.error.message}`);
+  // The calls themselves, chunked (a call the caller can't open, hidden or private, isn't returned).
+  type SessionRead = { id: string; client_label: string | null; context: string | null; started_at: string };
+  let sessionRows: SessionRead[];
+  try {
+    sessionRows = await fetchAllPagedIn<SessionRead>(
+      sessionIds,
+      (chunk, from, to) => db.from("coaching_sessions").select("id, client_label, context, started_at").in("id", chunk).order("id").range(from, to),
+      { label: "contact call rows" },
+    );
+  } catch (e) {
+    throw new AccountReadError(`contact calls: ${e instanceof Error ? e.message : String(e)}`);
+  }
   const visible = dealRows
     .map((d) => ({ id: String(d.id), name: d.name, status: d.status, stage: d.stage_label, amount: d.amount === null ? null : Number(d.amount), closeDate: d.close_date, role: current.get(String(d.id)) ?? "other" }));
   const deals = visible.filter((d) => d.role !== "removed").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
   // A deal the caller can't see (another rep's) is left off the timeline too, not shown as an unnamed deal.
   const seenDeals = new Set(visible.map((d) => d.id));
   const timeline: ContactTimelineItem[] = [
-    ...((ss.data ?? []) as Array<{ id: string; client_label: string | null; context: string | null; started_at: string }>).map((s) => ({ kind: "call" as const, at: s.started_at, sessionId: String(s.id), label: s.client_label, channel: s.context })),
+    ...sessionRows.map((s) => ({ kind: "call" as const, at: s.started_at, sessionId: String(s.id), label: s.client_label, channel: s.context })),
     ...links.filter((l) => seenDeals.has(String(l.prospect_id))).map((l) => ({ kind: "deal" as const, at: l.created_at, dealId: String(l.prospect_id), role: l.role })),
     ...((changes.data ?? []) as Array<{ kind: ContactChange; created_at: string }>).map((e) => ({ kind: "change" as const, at: e.created_at, what: e.kind })),
   ].sort((a, b) => b.at.localeCompare(a.at));
@@ -557,7 +576,7 @@ export async function contactDetail(db: SupabaseClient, contactId: string) {
     deals,
     dealNames: Object.fromEntries(visible.map((d) => [d.id, d.name ?? "Unnamed deal"])),
     timeline: timeline.slice(0, 300),
-    // Every call read (up to 300), apart from the timeline's 300 cut (review 2026-12-20): a contact with many recent edits
+    // Every call, apart from the timeline's 300 cut (review 2026-12-20): a contact with many recent edits
     // and deal moves had their calls pushed out of the timeline, which hid the brief and Ask built from them.
     calls: callItems,
     // How many timeline items there were before the 300 cut, so the page can say it shows the newest.

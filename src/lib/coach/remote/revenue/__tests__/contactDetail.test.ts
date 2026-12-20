@@ -42,7 +42,7 @@ const fake = (opts: { fail?: string; contact?: unknown; over?: Record<string, un
       let d = data[table];
       if (Array.isArray(d)) {
         if (kind) d = (d as Array<{ kind?: string }>).filter((x) => x.kind === kind);
-        if (ids && table === "remote_prospects_current") d = (d as Array<{ id: string }>).filter((x) => ids!.includes(x.id));
+        if (ids && (table === "remote_prospects_current" || table === "coaching_sessions")) d = (d as Array<{ id: string }>).filter((x) => ids!.includes(x.id));
         d = (d as unknown[]).slice(0, lim);
       }
       return d;
@@ -96,5 +96,21 @@ describe("contactDetail", () => {
     expect(r.timeline.some((i) => i.kind === "call")).toBe(false);
     expect(r.calls.map((i) => (i as { sessionId: string }).sessionId)).toEqual(["s1"]);
     expect(r.timelineTotal).toBe(501);
+  });
+  it("lists every call they were on, past the 500 links and 300 calls it used to read (review 2026-12-20)", async () => {
+    const n = 1600;
+    const sids = Array.from({ length: n }, (_, k) => `s${String(k).padStart(4, "0")}`);
+    const r = await contactDetail(
+      fake({
+        over: {
+          call_contacts_current: sids.map((session_id) => ({ session_id })),
+          coaching_sessions: sids.map((id, k) => ({ id, client_label: null, context: "phone", started_at: new Date(Date.UTC(2026, 0, 1) + k * 3_600_000).toISOString() })),
+        },
+      }),
+      "k1",
+    );
+    expect(r!.calls).toHaveLength(n);
+    expect(new Set(r!.calls.map((c) => c.sessionId)).size).toBe(n);
+    expect(r!.calls[0]!.sessionId).toBe("s1599");
   });
 });

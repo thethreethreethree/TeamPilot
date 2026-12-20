@@ -19,7 +19,7 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq", "in", "order", "limit"]) q[m] = () => q;
       q.maybeSingle = async () => st.steps;
-      q.range = async (f: number) => (f > 0 ? { data: [], error: null } : st.marks);
+      q.range = async (f: number) => (f > 0 ? { data: [], error: null } : t === "remote_prospects_current" ? st.deals : st.marks);
       q.then = (ok: (v: unknown) => unknown) => ok(t === "remote_prospects_current" ? st.deals : st.marks);
       q.insert = async (row: unknown) => (st.rows.push(row), { error: st.insertError });
       return q;
