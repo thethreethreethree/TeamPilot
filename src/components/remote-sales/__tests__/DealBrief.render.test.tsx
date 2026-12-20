@@ -103,6 +103,15 @@ describe("DealBrief", () => {
     expect(await screen.findByText(/calls changed since this brief/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Write a fresh brief/ })).toBeTruthy();
   });
+  it("with a time frame picked, a stale brief says it covers other calls, not that the calls changed (review 2026-12-20)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ available: true, brief: BRIEF, stale: true }))));
+    render(<DealBrief dealId="d1" addTodo={vi.fn(async () => null)} />);
+    const pick = (await screen.findByLabelText("Calls the brief reads")) as HTMLSelectElement;
+    await screen.findByText(/calls changed since this brief/);
+    fireEvent.change(pick, { target: { value: "30" } });
+    expect(await screen.findByText(/different set of calls than this time frame holds/)).toBeTruthy();
+    expect(screen.queryByText(/calls changed since this brief/)).toBeNull();
+  });
   it("a failed read is said, not shown as no brief", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
     render(<DealBrief dealId="d1" addTodo={vi.fn(async () => null)} />);

@@ -353,7 +353,12 @@ function BriefPanel({ url: baseUrl, addTodo, stepsUrl: baseStepsUrl, words, extr
         <p className="text-xs text-secondary">{words.intro}</p>
       ) : (
         <div className="space-y-2 rounded-lg border border-default p-2">
-          {data.stale && <p className="text-[11px] text-amber-700 dark:text-amber-300">{words.stale}</p>}
+          {data.stale && (
+            <p className="text-[11px] text-amber-700 dark:text-amber-300">
+              {/* Review 2026-12-20: with a time frame picked, the newest brief may cover other calls; the calls didn't change. */}
+              {frame === "all" ? words.stale : "This brief was written from a different set of calls than this time frame holds. Write one for this time frame."}
+            </p>
+          )}
           {empty ? (
             <p className="text-xs text-secondary">{words.empty}</p>
           ) : (

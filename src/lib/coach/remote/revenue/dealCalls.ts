@@ -4,6 +4,8 @@ import { audioBaseIso } from "@/lib/coach/v5/segmentTiming";
 import { isSalesCall } from "@/lib/coach/v5/salesOnly";
 import { isRemoteContext } from "@/lib/coach/sessionContext";
 import { inWindow } from "./briefWindow";
+import { dayInZone } from "@/lib/datetime/dayOf";
+import { readCompanyZone } from "@/lib/datetime/companyZone";
 import { loadLines } from "../followThrough";
 import type { CallLines } from "./playbook";
 
@@ -56,17 +58,21 @@ export async function loadCallsByIds(
   const maxCalls = opts.maxCalls ?? DEAL_CALLS;
   const maxLines = opts.maxLines ?? DEAL_LINES;
   if (!ids.length) return [];
-  const { data: sess, error: sErr } = await db.from("coaching_sessions").select("id, started_at, audio_started_at, context, session_kind").in("id", ids).order("started_at", { ascending: false });
+  const { data: sess, error: sErr } = await db.from("coaching_sessions").select("id, company_id, started_at, audio_started_at, context, session_kind").in("id", ids).order("started_at", { ascending: false });
   if (sErr) return "failed";
-  const usable = ((sess ?? []) as Array<{ id: string; started_at: string; audio_started_at: string | null; context: string | null; session_kind: string | null }>)
+  const usable = ((sess ?? []) as Array<{ id: string; company_id?: string | null; started_at: string; audio_started_at: string | null; context: string | null; session_kind: string | null }>)
     .filter((s) => isRemoteContext(s.context) && isSalesCall(s.session_kind ?? "sales") && inWindow(s.started_at, opts.since))
     .slice(0, maxCalls);
   const perCall = Math.max(60, Math.floor(maxLines / Math.max(1, usable.length)));
+  // Each call's day in the company's zone (review 2026-12-20): the prompts label calls by day, and an evening call west
+  // of UTC was dated the next day. A failed zone read keeps the UTC day and says so in the log; it never fails the read.
+  const zone = await readCompanyZone(db, usable[0]?.company_id, "deal calls");
   const calls: Array<CallLines & { version: number }> = [];
   for (const s of usable) {
     const loaded = await loadLines(db, s.id, audioBaseIso(s.started_at, s.audio_started_at) ?? s.started_at);
     if (loaded === null) return "failed";
-    if (loaded.lines.length) calls.push({ sessionId: s.id, startedAt: s.started_at, version: loaded.version, lines: loaded.lines.slice(0, perCall) });
+    if (loaded.lines.length) calls.push({ sessionId: s.id, startedAt: s.started_at, day: dayInZone(s.started_at, zone), version: loaded.version, lines: loaded.lines.slice(0, perCall) });
   }
   return calls;
 }
+

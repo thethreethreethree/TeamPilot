@@ -1,4 +1,6 @@
 import "server-only";
+import { dayInZone } from "@/lib/datetime/dayOf";
+import { readCompanyZone } from "@/lib/datetime/companyZone";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { briefVerdicts } from "@/lib/coach/remote/revenue/briefAccess";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -219,7 +221,8 @@ export async function askCoach(args: {
   }
   if (sessionIds.length === 0 || sessionIds.length > 10) return { ok: false, status: 400, error: "Ask about 1 to 10 calls." };
 
-  // Every call opened as the caller.
+  // Every call opened as the caller, labeled with its day in the company's zone (review 2026-12-20; UTC if unread).
+  const zone = await readCompanyZone(db, companyId, "askCoach");
   const calls: Array<{ sessionId: string; label: string; lines: Line[] }> = [];
   const scorecards: string[] = [];
   for (const id of sessionIds) {
@@ -231,7 +234,7 @@ export async function askCoach(args: {
     // about, and if all failed the rep was told the calls have no transcript. Stop before the AI call.
     if (!loaded) return { ok: false, status: 500, error: "Couldn't read one of these calls' transcripts — try again." };
     if (loaded.lines.length > 0) {
-      const label = `${s.clientLabel ?? "Untitled"} (${new Date(s.startedAt).toISOString().slice(0, 10)})`;
+      const label = `${s.clientLabel ?? "Untitled"} (${dayInZone(s.startedAt, zone)})`;
       calls.push({ sessionId: id, label, lines: loaded.lines });
       // A failed read is said as such to the model — never presented as "not scored" (the confident-zero shape).
       let pitch: StoredPitch | null | "unreadable";

@@ -132,11 +132,12 @@ Return exactly: {"elements": [{"n": <element number>, "answer": "...", "cites": 
 - If the calls don't show an element, return "answer": "" and "cites": [] for it. Never guess, assume or invent.
 - Write for the rep and their manager. No preamble.`;
 
-export type CallLines = { sessionId: string; startedAt: string; lines: Array<{ seq: number; speaker: string; text: string; atMs: number | null }> };
+// day: the call's day in the company zone, when the loader knew it (loadCallsByIds); else the UTC day of startedAt.
+export type CallLines = { sessionId: string; startedAt: string; day?: string; lines: Array<{ seq: number; speaker: string; text: string; atMs: number | null }> };
 
 /** A deal's calls as the model sees them: C1, C2, ... newest first. Every AI read over a deal numbers calls this way. */
 export function callsBlock(calls: CallLines[], numbered: (lines: CallLines["lines"]) => string): string {
-  return calls.map((c, i) => `=== C${i + 1} · call on ${c.startedAt.slice(0, 10)} ===\n${numbered(c.lines)}`).join("\n\n");
+  return calls.map((c, i) => `=== C${i + 1} · call on ${c.day ?? c.startedAt.slice(0, 10)} ===\n${numbered(c.lines)}`).join("\n\n");
 }
 
 /** The elements and the calls, as the model sees them. */

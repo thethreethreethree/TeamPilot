@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { dayInZone } from "@/lib/datetime/dayOf";
+import { readCompanyZone } from "@/lib/datetime/companyZone";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -53,7 +55,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!inTree) return NextResponse.json({ error: "Session not found or not accessible." }, { status: 404 });
 
   const name = (session.clientLabel ?? "call").replace(/[^\w.-]+/g, "_").slice(0, 60) || "call";
-  const day = session.startedAt.slice(0, 10);
+  // The call's day in the company's zone (review 2026-12-20): an evening call west of UTC was named the next day.
+  const day = dayInZone(session.startedAt, await readCompanyZone(db as never, session.companyId, "call download"));
 
   if (kind === "transcript") {
     // The current version, trims already removed (the view), read as the caller.
