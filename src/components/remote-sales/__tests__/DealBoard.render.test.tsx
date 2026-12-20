@@ -126,6 +126,19 @@ describe("DealBoard", () => {
     expect(screen.getByText("Slipping")).toBeTruthy();
     expect(screen.queryByText("Healthy")).toBeNull();
   });
+  it("judges a booked call in the company's zone, not the viewer's (review 2026-12-20)", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ views: [] }))));
+    // Booked for Dec 20; the call was at 01:00 on Dec 20 in the company's zone (UTC+14), still Dec 19 in UTC.
+    const d = deal({ id: "a", name: "Kept", nextCallDate: "2026-12-20", lastCallAt: "2026-12-19T11:00:00Z", createdAt: "2026-12-01T00:00:00Z" });
+    const board = (zone: string) => (
+      <DealBoard deals={[d]} stages={null} canEditStages={false} onStagesSaved={() => {}} onOpen={() => {}} repName={null} today="2026-12-21" timeZone={zone} />
+    );
+    const { rerender } = render(board("UTC"));
+    fireEvent.change(screen.getByLabelText("Risk"), { target: { value: "watch" } });
+    expect(screen.getByText("Kept")).toBeTruthy(); // in UTC the call was the day before: a missed booking
+    rerender(board("Pacific/Kiritimati"));
+    expect(screen.queryByText("Kept")).toBeNull(); // in the company's zone it was on the day
+  });
   it("the amount range keeps deals in it (commas allowed), leaves out unpriced ones, and ignores non-digits", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ views: [] }))));
     render(

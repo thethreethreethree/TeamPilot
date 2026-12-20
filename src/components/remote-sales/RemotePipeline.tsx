@@ -177,9 +177,13 @@ export function RemotePipeline() {
   }, [viewParam, simple]);
   const [people, setPeople] = useState<Array<{ id: string; name: string }>>([]);
   const [peopleFailed, setPeopleFailed] = useState(false);
-  const [data, setData] = useState<{ prospects: Prospect[]; coOwned?: Prospect[]; totals: Totals; totalsByShare?: boolean; viewerId: string; today?: string } | null>(null);
+  const [data, setData] = useState<{ prospects: Prospect[]; coOwned?: Prospect[]; totals: Totals; totalsByShare?: boolean; viewerId: string; today?: string; timeZone?: string | null } | null>(null);
   // The company's calendar day (prospects API), for the quarter, pace and close dates; the browser's until it loads.
   const companyToday = (data?.today && /^\d{4}-\d{2}-\d{2}$/.test(data.today) ? data.today : null) ?? today();
+  // The company's zone with its date (review 2026-12-20): a board judging the company's day by the viewer's clock marked a
+  // call made early on its booked day abroad as "missed". No date from the API means the viewer's date and zone, together.
+  const companyZone = data?.today ? (data.timeZone ?? "UTC") : undefined;
+  const companyDay = companyZone ? { today: companyToday, zone: companyZone } : undefined;
   const [failed, setFailed] = useState(false);
   // C-DASH-17: ?new=1&org=Acme (from an account with no open deal) opens the new-deal form with the company filled in.
   const startOrg = params.get("new") === "1" ? (params.get("org") ?? "").slice(0, 120) : null;
@@ -366,11 +370,11 @@ export function RemotePipeline() {
               <section ref={panelRef} aria-label="Deal" className="scroll-mt-4 rounded-xl border border-brand bg-surface p-1">
                 {/* Keyed by the deal (review 2026-12-14): reused, the panel kept the last deal's next-call date (an
                     uncontrolled field) and any half-typed to-do, which "Add" then filed on the deal now open. */}
-                <ProspectDetail key={boardSelected.id} id={boardSelected.id} listed={boardSelected} all={data?.prospects} onChanged={() => void load()} onClose={() => open(null)} />
+                <ProspectDetail key={boardSelected.id} id={boardSelected.id} listed={boardSelected} all={data?.prospects} day={companyDay} onChanged={() => void load()} onClose={() => open(null)} />
               </section>
             )}
             {stagesFailed && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Couldn&apos;t load your company&apos;s stage list; stages are grouped by name.</p>}
-            <DealBoard key={whose} whose={whose} deals={data.prospects} stages={stages} categories={dealCats.categories} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={openFromBoard} repName={whose !== "mine" ? nameOf : null} today={companyToday} status={tab} statusNonce={tileNonce} onStatusChange={(st) => { setBoardStatus(st); if (st) setTab(st); }} />
+            <DealBoard key={whose} whose={whose} deals={data.prospects} stages={stages} categories={dealCats.categories} canEditStages={isManager} onStagesSaved={() => void loadStages()} onOpen={openFromBoard} repName={whose !== "mine" ? nameOf : null} today={companyToday} timeZone={companyZone} status={tab} statusNonce={tileNonce} onStatusChange={(st) => { setBoardStatus(st); if (st) setTab(st); }} />
             {/* 0395: deals you co-own, read only — on the Board now that the List is folded into it. */}
             {whose === "mine" && (data.coOwned?.length ?? 0) > 0 && (
               <section aria-label="Deals you co-own" className="rounded-xl border border-dashed border-default p-2">
@@ -410,6 +414,7 @@ export function RemotePipeline() {
               isManager={isManager}
               nameOf={nameOf}
               today={companyToday}
+              timeZone={companyZone}
             />
           )}
           <ForecastView prospects={data?.prospects ?? null} failed={failed} onOpen={goTo} />
@@ -476,9 +481,9 @@ export function RemotePipeline() {
                     </span>
                   </div>
                   {!simple && <SentimentLine s={p.sentiment ?? null} />}
-                  {!simple && <RiskLine p={p} />}
+                  {!simple && <RiskLine p={p} day={companyDay} />}
                 </button>
-                {selected === p.id && <ProspectDetail id={p.id} listed={p} all={data?.prospects} onChanged={() => void load()} onClose={() => open(null)} />}
+                {selected === p.id && <ProspectDetail id={p.id} listed={p} all={data?.prospects} day={companyDay} onChanged={() => void load()} onClose={() => open(null)} />}
               </li>
             );
           })}
@@ -497,7 +502,7 @@ export function RemotePipeline() {
                     {c.name ?? "Unnamed deal"}
                     <span className="text-muted">{c.status}{c.amount !== null ? ` · ${money(c.amount)}` : ""}{mine ? ` · your share ${mine}%` : ""}</span>
                   </button>
-                  {selected === c.id && <ProspectDetail id={c.id} listed={c} all={data?.prospects} onChanged={() => void load()} onClose={() => open(null)} />}
+                  {selected === c.id && <ProspectDetail id={c.id} listed={c} all={data?.prospects} day={companyDay} onChanged={() => void load()} onClose={() => open(null)} />}
                 </li>
               );
             })}
@@ -693,7 +698,9 @@ const SIMPLE_TABS: ReadonlySet<PanelTab> = new Set(["Overview", "Contacts", "Not
 /** A co-owner's read-only view (0395): what they may read; the AI tabs check access by the deal's own rules and refuse. */
 const READ_ONLY_TABS: ReadonlySet<PanelTab> = new Set(["Overview", "Contacts", "Activity"]);
 
-function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; listed?: Prospect; all?: Prospect[]; onChanged: () => void; onClose: () => void }) {
+function ProspectDetail({ id, listed, all, onChanged, onClose, day }: { id: string; listed?: Prospect; all?: Prospect[]; onChanged: () => void; onClose: () => void; /** The company's date and zone, so the drawer judges risk as the board does (review 2026-12-20). */ day?: { today: string; zone: string } }) {
+  const riskDay = day?.today ?? today();
+  const riskZone = day ? day.zone : viewerTimeZone();
   const riskLimits = useRiskLimits();
   const simple = useContext(SimpleView);
   const [tab, setTab] = useState<PanelTab>("Overview");
@@ -792,7 +799,7 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
   const field = "rounded-lg border border-default bg-base px-2 py-1 text-xs text-primary";
   const tabs = PANEL_TABS.filter((t) => (!simple || SIMPLE_TABS.has(t)) && (!d?.readOnly || READ_ONLY_TABS.has(t)));
   const shown: PanelTab = tabs.includes(tab) ? tab : "Overview";
-  const risk = listed ? dealRisk(listed, today(), riskLimits.limits, viewerTimeZone()) : null;
+  const risk = listed ? dealRisk(listed, riskDay, riskLimits.limits, riskZone) : null;
   return (
     <div className="mt-1 space-y-3 rounded-xl border border-default bg-base/40 p-3">
       <div className="flex items-center justify-between">
@@ -1041,7 +1048,7 @@ function ProspectDetail({ id, listed, all, onChanged, onClose }: { id: string; l
 
       {shown === "Warnings" && (
         <div className="space-y-2">
-          <DealWarnings risk={risk} positive={listed ? buyingSignals(listed, today(), riskLimits.limits, viewerTimeZone()).positive : null} velocity={listed && all ? dealVelocity(listed, all, today()) : null} dealId={p.id} competitors={listed?.signals?.competitors} addTodo={(title, due) => post({ action: "todo", title, due })} />
+          <DealWarnings risk={risk} positive={listed ? buyingSignals(listed, riskDay, riskLimits.limits, riskZone).positive : null} velocity={listed && all ? dealVelocity(listed, all, riskDay) : null} dealId={p.id} competitors={listed?.signals?.competitors} addTodo={(title, due) => post({ action: "todo", title, due })} />
           {/* 0480 (C-ENG-28): how this team's closed deals at the same warning level ended. Open deals only. */}
           {risk && listed?.status === "open" && <DealOdds level={risk.level} />}
           {/* C-AI-14 (Deal Rescue): an open deal with a warning an email can answer gets a drafted re-engagement email. */}
@@ -1391,9 +1398,9 @@ function DealWarnings({ risk, positive, velocity, dealId, competitors, addTodo }
 }
 
 /** Deal risk on a list row (2026-11-23, dealRisk.ts): the reasons, in words, for an open deal that may slip. */
-function RiskLine({ p }: { p: Prospect }) {
+function RiskLine({ p, day }: { p: Prospect; day?: { today: string; zone: string } }) {
   const { limits, words: RISK_WORDS } = useRiskLimits();
-  const r = dealRisk(p, today(), limits, viewerTimeZone());
+  const r = dealRisk(p, day?.today ?? today(), limits, day ? day.zone : viewerTimeZone());
   if (r.level === "ok" && r.reasons.length === 0) return null;
   const tone = r.level === "at_risk" ? "text-amber-700 dark:text-amber-300" : "text-secondary";
   return (

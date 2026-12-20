@@ -114,7 +114,9 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ prospects: rows, coOwned, totals: own ? own.totals : pipelineTotals(rows), totalsByShare: own?.split === true, repId: repId ?? "team", viewerId: ctx.userId,
     // The company's today (review 2026-12-20): the quarter in view, pace and "close date passed" are read against the same
     // calendar as closedOn, not the browser's — a manager abroad saw next quarter's empty board on the company's Dec 31.
-    today: dayIn(zone, new Date()) });
+    today: dayIn(zone, new Date()),
+    // The zone that today is in (review 2026-12-20): deal risk dates the last call in it, so the date and the zone match.
+    timeZone: zone });
 }
 
 export async function POST(req: NextRequest) {

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /** /api/coach/remote/deal-views (0371): your own saved board views; a removal is a row, never a delete. */
-const st = vi.hoisted(() => ({ rows: [] as unknown[], error: null as { message: string } | null, read: [] as unknown[], readError: null as { message: string } | null, selected: "" }));
+const st = vi.hoisted(() => ({ rows: [] as unknown[], error: null as { message: string } | null, read: [] as unknown[], readError: null as { message: string } | null, selected: "", count: 0, countNeq: "" }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1" })) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -11,7 +11,11 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
       insert: async (row: unknown) => (st.rows.push(row), { error: st.error }),
       select: (cols: string) => {
         st.selected = cols;
-        return { order: () => ({ limit: async () => ({ data: st.readError ? null : st.read, error: st.readError }) }) };
+        return {
+          order: () => ({ limit: async () => ({ data: st.readError ? null : st.read, error: st.readError }) }),
+          // The live-view count on save (review 2026-12-20), without the name being saved.
+          neq: async (_c: string, v: string) => ((st.countNeq = v), { count: st.count, error: null }),
+        };
       },
     }),
   }),
@@ -26,6 +30,8 @@ beforeEach(() => {
   st.read = [];
   st.readError = null;
   st.selected = "";
+  st.count = 0;
+  st.countNeq = "";
 });
 
 describe("saved deal views", () => {
@@ -107,5 +113,16 @@ describe("saved views with an AI field (0470)", () => {
     expect((await post({ name: "Big", filters: { aiField: { id: "size", value: "c:large" } } })).status).toBe(200);
     expect((await post({ name: "Words", filters: { aiField: { id: "pain", value: "Orders get lost" } } })).status).toBe(400);
     expect((await post({ name: "Bad id", filters: { aiField: { id: "Bad Id", value: "(set)" } } })).status).toBe(400);
+  });
+  it("a 51st view is refused plainly; replacing one of your 50 by name still saves (review 2026-12-20)", async () => {
+    st.count = 50;
+    const r = await post({ name: "One more", filters: {} });
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toMatch(/50 saved views/);
+    expect(st.countNeq).toBe("One more");
+    expect(st.rows).toEqual([]);
+    st.count = 49;
+    expect((await post({ name: "Existing", filters: {} })).status).toBe(200);
+    expect((await post({ name: "Gone", removed: true })).status).toBe(200);
   });
 });

@@ -45,6 +45,7 @@ export function DealBoard({
   onOpen,
   repName,
   today,
+  timeZone,
   status,
   statusNonce,
   onStatusChange,
@@ -58,6 +59,8 @@ export function DealBoard({
   onOpen: (id: string) => void;
   repName: ((id: string) => string | null) | null;
   today: string;
+  /** The zone `today` is in (review 2026-12-20); absent means the viewer's own, with the viewer's own date. */
+  timeZone?: string;
   /** Founder edits 2026-12-01 (P1): the Open / Closed Won / Closed Lost tiles above the board set its status, and the
    *  board reports its status back so the right tile stays lit. */
   status?: "open" | "won" | "lost";
@@ -69,6 +72,7 @@ export function DealBoard({
   /** C-DEAL-14: whose pipeline this is ("mine", a report's id, or "team"), for the trackers heard on its deals. */
   whose?: string;
 }) {
+  const zone = timeZone ?? viewerTimeZone();
   const [f, setF] = useState<BoardFilters>({ status: status ?? "open" });
   // Layout effects, not passive ones (2026-12-06): a passive report queued when the board first renders could run AFTER
   // a tile click made in that same moment and put the old status back over the click (seen as a 1-in-8 test flake).
@@ -193,9 +197,9 @@ export function DealBoard({
       live = false;
     };
   }, [f.sort, odds]);
-  const expectedOf = useMemo(() => (odds ? (d: BoardDeal) => expectedValue(d.amount, oddsFor(odds, dealRisk(d, today, risk0.limits, viewerTimeZone()).level)) : undefined), [odds, today, risk0.limits]);
+  const expectedOf = useMemo(() => (odds ? (d: BoardDeal) => expectedValue(d.amount, oddsFor(odds, dealRisk(d, today, risk0.limits, zone).level)) : undefined), [odds, today, risk0.limits, zone]);
   // C-DEAL-03: sorted once here; grouping keeps this order inside each stage.
-  const shown = useMemo(() => sortDeals(filterDeals(withCells, f, today, risk0.limits, categories, viewerTimeZone()), f.sort, expectedOf), [withCells, f, today, risk0.limits, categories, expectedOf]);
+  const shown = useMemo(() => sortDeals(filterDeals(withCells, f, today, risk0.limits, categories, zone), f.sort, expectedOf), [withCells, f, today, risk0.limits, categories, expectedOf, zone]);
   // C-DEAL-65: each deal's heat against the deals on the board now — the board reads as a heat map of the most active.
   const heatOf = useMemo(() => heatScale(activity ? shown.map((d) => recentTouches(d.activity)) : []), [shown, activity]);
   const catOf = (d: BoardDeal) => shownCategory(categories, d.forecastCategory ? { category: d.forecastCategory, label: d.forecastLabel } : null);
@@ -496,7 +500,7 @@ export function DealBoard({
                     <tr className="border-b border-default"><td colSpan={cols} className="px-3 py-1.5 text-[11px] text-muted">None.</td></tr>
                   )}
                   {g.deals.map((d) => {
-                    const risk = dealRisk(d, today, risk0.limits, viewerTimeZone());
+                    const risk = dealRisk(d, today, risk0.limits, zone);
                     const overdueClose = !!d.closeDate && d.closeDate < today && d.status === "open";
                     return (
                       <tr key={d.id} onClick={() => onOpen(d.id)} className="cursor-pointer border-b border-default last:border-0 hover:bg-base/60">

@@ -37,7 +37,7 @@ const BAND_WORD = { green: "on target", pink: "close", red: "off" } as const;
 
 type Data = { period: string; viewerId: string; submissions: Submission[]; targets: Array<{ userId: string; period: string; amount: number; team?: boolean }>; dueWeekday?: number | null; canSetDue?: boolean };
 
-export function ForecastBoard({ deals, people, isManager, nameOf, today, teamView = true, categoryList }: { deals: FDeal[]; people: string[]; isManager: boolean; nameOf: (id: string) => string | null; today: string; teamView?: boolean; /** The company's own category names (0462). */ categoryList?: CategoryDef[] }) {
+export function ForecastBoard({ deals, people, isManager, nameOf, today, timeZone, teamView = true, categoryList }: { deals: FDeal[]; people: string[]; isManager: boolean; nameOf: (id: string) => string | null; today: string; /** The zone `today` is in (review 2026-12-20). */ timeZone?: string; teamView?: boolean; /** The company's own category names (0462). */ categoryList?: CategoryDef[] }) {
   // C-FCST-19: the same warning verdict as the deal board (dealRisk at the company's limits), consumed here (§2.2).
   const risk0 = useRiskLimits();
   const [period, setPeriod] = useState(periodOf(today));
@@ -188,7 +188,7 @@ export function ForecastBoard({ deals, people, isManager, nameOf, today, teamVie
       ? "Closed won already meets the target"
       : `${money(c.open)} open closing this quarter ÷ ${money(c.remaining)} still needed to reach the target${c.omitted ? ` · ${c.omitted} deal${c.omitted === 1 ? "" : "s"} marked Omitted left out` : ""}${c.unpriced ? ` · ${c.unpriced} with no amount not counted` : ""}`;
   // A deal row without the facts dealRisk needs (createdAt) can't be judged: it is shown as no warning, never guessed.
-  const judge = (d: FDeal) => ("createdAt" in d && typeof (d as { createdAt?: unknown }).createdAt === "string" ? dealRisk(d as unknown as Parameters<typeof dealRisk>[0], today, risk0.limits, viewerTimeZone()).level : "ok");
+  const judge = (d: FDeal) => ("createdAt" in d && typeof (d as { createdAt?: unknown }).createdAt === "string" ? dealRisk(d as unknown as Parameters<typeof dealRisk>[0], today, risk0.limits, timeZone ?? viewerTimeZone()).level : "ok");
   const warnLine = (w: { atRisk: FDeal[]; watch: FDeal[] }, extra = "") =>
     w.atRisk.length + w.watch.length === 0 ? null : (
       <span className={`block text-[10px] ${w.atRisk.length ? "text-amber-700 dark:text-amber-300" : "text-muted"}${extra}`} title={[...w.atRisk.map((d) => `At risk: ${d.name ?? "Unnamed deal"}`), ...w.watch.map((d) => `Watch: ${d.name ?? "Unnamed deal"}`)].join("\n")}>

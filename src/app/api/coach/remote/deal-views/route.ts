@@ -45,13 +45,17 @@ const Body = z.union([
   z.object({ name: z.string().trim().min(1).max(40), removed: z.literal(true) }),
 ]);
 
+/** Saved views a person may keep (review 2026-12-20: saving had no cap while the list showed 50, so a view past 50 by
+ *  name could be neither opened nor removed). The list reads well past this so any older extra views still show. */
+const MAX_VIEWS = 50;
+
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "remote-deal-views-read", windowMs: 60_000, max: 120 });
   if (limited) return limited;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data, error } = await db.from("deal_board_views_current").select("name, filters, stage_now").order("name").limit(50);
+  const { data, error } = await db.from("deal_board_views_current").select("name, filters, stage_now").order("name").limit(500);
   if (error) {
     console.error(`[deal-views] read failed user=${ctx.userId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load your saved views." }, { status: 500 });
@@ -68,6 +72,15 @@ export async function POST(req: NextRequest) {
   const body = await readBody(req, Body);
   if (body instanceof NextResponse) return body;
   const db = callerScopedDb(req) ?? (await createClient());
+  if (!("removed" in body)) {
+    // Replacing a view of the same name is always allowed; a new name past MAX_VIEWS is refused, said plainly.
+    const { count, error: cErr } = await db.from("deal_board_views_current").select("name", { count: "exact", head: true }).neq("name", body.name);
+    if (cErr) {
+      console.error(`[deal-views] count failed user=${ctx.userId}: ${cErr.message}`);
+      return NextResponse.json({ error: "Couldn't save that view." }, { status: 500 });
+    }
+    if ((count ?? 0) >= MAX_VIEWS) return NextResponse.json({ error: `You have ${MAX_VIEWS} saved views. Remove one to save another.` }, { status: 409 });
+  }
   const row = "removed" in body
     ? { company_id: ctx.companyId, user_id: ctx.userId, name: body.name, filters: {}, removed: true }
     // The search box isn't kept with a view (0388): a search is usually a name, and a saved one would outlive erasure.
