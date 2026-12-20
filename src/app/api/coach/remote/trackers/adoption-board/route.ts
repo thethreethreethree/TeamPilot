@@ -6,6 +6,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { computeAdoption, currentGoal, dealAdoption, goalStatus } from "@/lib/coach/remote/adoption";
 import { readAdoptionInputs } from "@/lib/coach/remote/adoptionRead";
+import { trackerListensSince } from "@/lib/coach/remote/trackers";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { treeFilterRepsChecked } from "@/lib/api/treeAccess";
 import { companyPeople, teamMembers, teamsIn } from "@/lib/coach/remote/teamScope";
@@ -36,16 +37,17 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't build the adoption board." }, { status: 500 });
   };
 
-  const { data: trackers, error: tErr } = await db.from("keyword_trackers_live").select("id, name, created_at, starts_on, ends_on, channels, stages, kind") /* 0352: live only; 0420 stages; 0561 kind */.order("name").limit(200);
+  const { data: trackers, error: tErr } = await db.from("keyword_trackers_live").select("id, name, created_at, live_at, starts_on, ends_on, channels, stages, kind") /* 0352: live only; 0420 stages; 0561 kind; 0562 live_at */.order("name").limit(200);
   if (tErr) {
     if (["PGRST205", "42P01"].includes(String(tErr.code))) return NextResponse.json({ days, rows: [] });
     return fail("trackers", tErr.message);
   }
-  const list = (trackers ?? []) as Array<{ id: string; name: string; created_at: string; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; stages?: string[] | null; kind?: string | null }>;
+  const list = (trackers ?? []) as Array<{ id: string; name: string; created_at: string; live_at?: string | null; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; stages?: string[] | null; kind?: string | null }>;
   if (!list.length) return NextResponse.json({ days, rows: [] });
 
   const windowStart = Date.now() - days * 86_400_000;
-  const startOf = (t: { created_at: string }) => new Date(Math.max(Date.parse(t.created_at), windowStart)).toISOString();
+  // From when each went live (0562): a draft's days were never listened to.
+  const startOf = (t: { created_at: string; live_at?: string | null }) => new Date(Math.max(Date.parse(trackerListensSince(t)), windowStart)).toISOString();
   const earliest = list.map(startOf).sort()[0]!;
   // A staged tracker (0420) counts only calls at its stages, so the calls carry their deal's stage when any tracker has them.
   const staged = list.some((t) => t.stages && t.stages.length);

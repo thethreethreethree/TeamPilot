@@ -311,7 +311,7 @@ export default function SearchCallsPage() {
                   </select>
                 </label>
                 {f.tracker && f.trackerMode === "without" && (
-                  <p className="col-span-2 text-[11px] text-muted">Calls since the tracker was added that have a transcript.</p>
+                  <p className="col-span-2 text-[11px] text-muted">Calls since the tracker went live that have a transcript.</p>
                 )}
               </div>
             )}

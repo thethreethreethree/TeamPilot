@@ -56,6 +56,11 @@ describe("GET tracker adoption", () => {
     const j = await (await GET(req(), P)).json();
     expect(j).toMatchObject({ calls: 2, said: 1, rate: 0.5, awaitingAnalysis: 1, reps: [{ name: "Rob", calls: 2, said: 1 }] });
   });
+  it("a tracker saved as a draft counts from when it went live (0562), so its draft days aren't 'didn't say it'", async () => {
+    st.reads.keyword_trackers = { data: { id: ID, name: "New bundle", created_at: recent(20), live_at: recent(7) }, error: null };
+    const j = await (await GET(req(), P)).json();
+    expect(j).toMatchObject({ calls: 1, said: 0 }); // s1 (10 days ago) was before it went live
+  });
   it("a failed read is a 500, never a lower rate", async () => {
     st.reads.tracker_hits = { data: null, error: { message: "x" } };
     expect((await GET(req(), P)).status).toBe(500);

@@ -55,6 +55,14 @@ export function dayInZone(ms: number, timeZone = "UTC"): string {
  * call types, when it has any. No dates → always. A call with no known start can't be placed, so a dated tracker
  * leaves it out. `timeZone` defaults to UTC, the company default.
  */
+/**
+ * When a tracker started listening (0562): the moment a draft went live (live_at), else when it was made. A draft is
+ * never matched against calls, so counting from created_at counted its draft days as "didn't say it".
+ */
+export function trackerListensSince(t: { created_at: string; live_at?: string | null }): string {
+  return t.live_at ?? t.created_at;
+}
+
 export function trackerAppliesTo(t: { starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; timeZone?: string | null }, callStartIso: string | null | undefined, channel?: string | null): boolean {
   // 0361 (F11.3): a tracker limited to call types counts only on those. A call of unknown type can't be placed.
   if (t.channels && t.channels.length && (!channel || !t.channels.includes(channel))) return false;

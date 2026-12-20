@@ -65,6 +65,10 @@ describe("call search: calls that don't mention a tracker", () => {
     expect(ids(await runCallSearch(fakeDb(base()), { trackerId: "t1", trackerAbsent: true }))).toEqual(["quiet", "trimmed", "video"]);
   });
 
+  it("a tracker saved as a draft counts from when it went live, not when it was saved (0562)", async () => {
+    expect(ids(await runCallSearch(fakeDb(base({ ...TRACKER, live_at: "2026-12-08T12:00:00Z" })), { trackerId: "t1", trackerAbsent: true }))).toEqual(["quiet"]);
+  });
+
   it("a tracker limited to call types leaves other calls out (they were never checked)", async () => {
     expect(ids(await runCallSearch(fakeDb(base({ ...TRACKER, channels: ["phone"] })), { trackerId: "t1", trackerAbsent: true }))).toEqual(["quiet", "trimmed"]);
   });

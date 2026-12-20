@@ -50,6 +50,11 @@ describe("GET adoption board", () => {
     expect(by["t-old"]).toMatchObject({ calls: 2, said: 1, rate: 0.5, goal: { direction: "at_least", targetPct: 40 }, goalStatus: "met" });
     expect(by["t-new"]).toMatchObject({ calls: 1, said: 1, rate: 1, goal: null, goalStatus: null }); // s1 predates it
   });
+  it("a tracker saved as a draft counts from when it went live (0562)", async () => {
+    st.reads.keyword_trackers_live = { data: [{ id: "t-old", name: "Bundle", created_at: ago(60), live_at: ago(5) }], error: null };
+    const j = await (await GET(req())).json();
+    expect(j.rows[0]).toMatchObject({ calls: 1, said: 0 }); // s1 (10 days ago) predates going live
+  });
   it("a failed read is a 500", async () => {
     st.reads.session_interaction_stats = { data: null, error: { message: "x" } };
     expect((await GET(req())).status).toBe(500);

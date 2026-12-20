@@ -12,7 +12,7 @@ import { conversationDurationSeconds } from "@/lib/coach/conversationDuration";
 import { REMOTE_RUBRIC_VERSION } from "@/lib/coach/pitchScore/rubricRemote";
 import { fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { getScheduleSettings } from "@/lib/schedule/settings";
-import { trackerAppliesTo } from "./trackers";
+import { trackerAppliesTo, trackerListensSince } from "./trackers";
 import { dayStartInZone } from "@/lib/datetime/dayOf";
 
 const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -51,7 +51,7 @@ export type CallSearchFilters = {
   scoreMax?: number;
   trackerId?: string;
   /** With `trackerId`: calls that do NOT mention the tracker (Gong "does not contain"). Only calls the tracker was
-   *  checked on can count: started since it was added, inside its dates and call types, with a transcript. */
+   *  checked on can count: started since it went live (0562), inside its dates and call types, with a transcript. */
   trackerAbsent?: boolean;
   /** Rubric element (any rubric — elementInAnyRubric) and the grade the call got on it — "who missed the price close". */
   elementId?: string;
@@ -339,13 +339,13 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
   // 2. Tracker → which calls mention it.
   // "Doesn't mention" (C-CI-40) is the other way round: no hit is not "didn't say it" unless the tracker was checked on
   // the call. A tracker is checked when a call's transcript lands, while it is live, inside its dates, call types and deal
-  // stages. So only calls since it was added count; one that is off, a draft or limited to deal stages is refused
+  // stages. So only calls since it went live count (0562); one that is off, a draft or limited to deal stages is refused
   // (when it went off, and the stage at each call, are not on record here). Its hits are read per page, below.
   let absent: { trackerId: string; since: string; smart: boolean; applies: (startedAt: string, channel: string) => boolean } | null = null;
   if (f.trackerId && f.trackerAbsent) {
     const { data: t, error } = await db
       .from("keyword_trackers")
-      .select("id, company_id, active, draft, created_at, starts_on, ends_on, channels, stages, kind")
+      .select("id, company_id, active, draft, created_at, live_at, starts_on, ends_on, channels, stages, kind")
       .eq("id", f.trackerId)
       .maybeSingle();
     if (error) {
@@ -354,14 +354,14 @@ export async function runCallSearch(db: SupabaseClient, f: CallSearchFilters): P
       return { ok: false, status: 500, error: "The tracker filter failed." };
     }
     if (!t) return { ok: false, status: 400, error: "Unknown tracker." };
-    const row = t as { kind?: string | null; company_id: string; active: boolean; draft: boolean | null; created_at: string; starts_on: string | null; ends_on: string | null; channels: string[] | null; stages: string[] | null };
+    const row = t as { kind?: string | null; company_id: string; active: boolean; draft: boolean | null; created_at: string; live_at?: string | null; starts_on: string | null; ends_on: string | null; channels: string[] | null; stages: string[] | null };
     if (!row.active) return { ok: false, status: 400, error: "That tracker is off, so calls since then were never checked for it." };
     if (row.draft) return { ok: false, status: 400, error: "That tracker is a draft, so no call has been checked for it yet." };
     if (row.stages && row.stages.length) return { ok: false, status: 400, error: "That tracker counts only at some deal stages, so \"doesn't mention\" can't be read for it." };
     const timeZone = row.starts_on || row.ends_on ? (await getScheduleSettings(db, String(row.company_id))).timezone : "UTC";
     absent = {
       trackerId: f.trackerId,
-      since: row.created_at,
+      since: trackerListensSince(row), // 0562: from when it went live, not when the draft was saved
       smart: row.kind === "smart",
       applies: (startedAt, channel) => trackerAppliesTo({ starts_on: row.starts_on, ends_on: row.ends_on, channels: row.channels, timeZone }, startedAt, channel),
     };

@@ -2890,6 +2890,31 @@ async function run() {
     })
   );
 
+  // ── CLAIM — when a draft tracker went live (0562) ─────────────────────────────────────────────────────────────
+  results.push(
+    await claim(c, "0562: putting a draft live sets live_at once from the database clock; it cannot be backdated or changed after", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000562${n}`;
+      const [C, U, T, L] = ["c1", "a1", "b1", "b2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0562 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`insert into keyword_trackers (id, company_id, created_by, name, phrases, draft) values ('${T}','${C}','${U}','Draft one','{bundle}',true), ('${L}','${C}','${U}','Live one','{price}',false)`);
+      await c.query(`update keyword_trackers set live_at = '2020-01-01' where id = '${T}'`);
+      must((await c.query(`select live_at from keyword_trackers where id = '${T}'`)).rows[0].live_at === null, "a draft's live_at was set by hand");
+      await c.query(`update keyword_trackers set draft = false, live_at = '2020-01-01' where id = '${T}'`);
+      const went = (await c.query(`select live_at, live_at >= now() - interval '1 minute' as fresh from keyword_trackers where id = '${T}'`)).rows[0];
+      must(went.live_at !== null && went.fresh === true, `going live did not stamp the database clock: ${JSON.stringify(went)}`);
+      await c.query(`update keyword_trackers set live_at = '2020-01-01' where id = '${T}'`);
+      must((await c.query(`select live_at >= now() - interval '1 minute' as fresh from keyword_trackers where id = '${T}'`)).rows[0].fresh === true, "live_at changed after it was set");
+      await c.query(`update keyword_trackers set live_at = now() where id = '${L}'`);
+      must((await c.query(`select live_at from keyword_trackers where id = '${L}'`)).rows[0].live_at === null, "a tracker created live got a live_at");
+      const inView = (await c.query(`select live_at from keyword_trackers_live where id = '${T}'`)).rows;
+      must(inView.length === 1 && inView[0].live_at !== null, "keyword_trackers_live does not carry live_at");
+    })
+  );
+
   // ── CLAIM — smart-tracker read outcomes (0561) ────────────────────────────────────────────────────────────────
   results.push(
     await claim(c, "0561: smart_tracker_scans rows stay as written, a rep reads their own calls' rows and not a peer's, and a client cannot write one", async () => {

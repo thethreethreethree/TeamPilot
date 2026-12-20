@@ -61,7 +61,7 @@ describe("Search — filters from the URL", () => {
     let q = new URLSearchParams(urls.find((u) => u.startsWith("/api/coach/remote/search?"))!.split("?")[1]);
     expect(q.get("tracker")).toBe(T);
     expect(q.get("trackerMode")).toBe("without");
-    expect(await findByText("Calls since the tracker was added that have a transcript.")).toBeTruthy();
+    expect(await findByText("Calls since the tracker went live that have a transcript.")).toBeTruthy();
     unmount();
     urls.length = 0;
     window.history.replaceState(null, "", "/dashboard/remote-sales/search?trackerMode=without");
