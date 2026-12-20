@@ -22,6 +22,26 @@ import { MAX_SMART_TRACKERS, parseSmartHits, smartPrompt, SMART_SYSTEM, type Lin
  * `matched` = the example (never the customer's words). Never throws; returns hits written, or null when it couldn't run.
  */
 export async function scanSmartTrackers(sessionId: string, client?: SupabaseClient, opts: { onlyTrackerId?: string } = {}): Promise<number | null> {
+  const t: ScanTrack = {};
+  const n = await scanOnce(sessionId, client, opts, t);
+  // 0561: a full read's outcome, so a call whose read failed or didn't run (§3.4 control) isn't counted as "didn't say
+  // it". A backfill (one tracker) records nothing: it says nothing about the others.
+  if (!opts.onlyTrackerId && t.heard && t.at) await recordScan(t.at, n !== null && !t.suppressed);
+  return n;
+}
+
+type ScanTrack = { at?: { admin: SupabaseClient; companyId: string; sessionId: string; repId: string }; heard?: boolean; suppressed?: boolean };
+
+async function recordScan(at: NonNullable<ScanTrack["at"]>, ok: boolean): Promise<void> {
+  try {
+    const { error } = await at.admin.from("smart_tracker_scans").insert({ company_id: at.companyId, session_id: at.sessionId, rep_id: at.repId, ok });
+    if (error) console.error(`[smartTrackerScan] scan record failed session=${at.sessionId}: ${error.message}`);
+  } catch (err) {
+    console.error(`[smartTrackerScan] scan record failed session=${at.sessionId}:`, err);
+  }
+}
+
+async function scanOnce(sessionId: string, client: SupabaseClient | undefined, opts: { onlyTrackerId?: string }, track: ScanTrack): Promise<number | null> {
   try {
     const admin = client ?? createAdminClient();
     const { data: s, error: sessErr } = await admin.from("coaching_sessions").select("id, company_id, agent_id, context, session_kind, started_at, audio_started_at, audio_duration_seconds, ended_at").eq("id", sessionId).maybeSingle();
@@ -58,6 +78,8 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
       question: t.mode === "question", // 0426 (F11.2)
     }));
     if (trackers.length === 0) return 0; // nothing to look for: no AI call
+    track.at = { admin, companyId, sessionId, repId: String(s.agent_id) };
+    track.heard = true;
 
     // Paged (Phase 16c): a long call passes 1000 lines; a capped read lost the end of the call.
     const { data: segs, error: sErr } = await fetchAllPagedResult<{ speaker: string; text: string; seq: number; spoken_at: string | null; version: number }>(
@@ -69,7 +91,10 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
       return null;
     }
     const rows = (segs ?? []) as Array<{ speaker: string; text: string; seq: number; spoken_at: string | null; version: number }>;
-    if (rows.length === 0) return 0;
+    if (rows.length === 0) {
+      track.heard = false; // no transcript: nothing to read, and every reader already leaves such a call out
+      return 0;
+    }
     // The moment, exactly as trackerScan works it out, so a smart hit's chip seeks like a keyword hit's.
     const base = audioBaseIso((s.started_at as string | null) ?? null, (s.audio_started_at as string | null) ?? null);
     const start = base ? Date.parse(base) : NaN;
@@ -89,7 +114,10 @@ export async function scanSmartTrackers(sessionId: string, client?: SupabaseClie
     });
     if (placeable.length === 0) return 0;
     const r = await smartTrackerCoach({ companyId, systemPrompt: SMART_SYSTEM + CONVERSATION_IS_DATA, userMessage: smartPrompt(placeable, lines), sessionId });
-    if (r.suppressed) return 0;
+    if (r.suppressed) {
+      track.suppressed = true; // §3.4 control: not read, so not "didn't say it"
+      return 0;
+    }
     const hits = parseSmartHits(r.text, placeable, lines);
     if (!hits) {
       console.error(`[smartTrackerScan] unreadable answer session=${sessionId}`);

@@ -2890,6 +2890,42 @@ async function run() {
     })
   );
 
+  // ── CLAIM — smart-tracker read outcomes (0561) ────────────────────────────────────────────────────────────────
+  results.push(
+    await claim(c, "0561: smart_tracker_scans rows stay as written, a rep reads their own calls' rows and not a peer's, and a client cannot write one", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000561${n}`;
+      const [C, R1, R2, S1, S2] = ["c1", "a1", "a2", "d1", "d2"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0561 Co')`);
+      for (const u of [R1, R2]) {
+        await c.query(`insert into auth.users (id) values ('${u}')`);
+        await c.query(`insert into profiles (id, company_id, role, status) values ('${u}','${C}','Member','active')`);
+      }
+      await c.query(`insert into coaching_sessions (id, company_id, agent_id, context, started_at) values ('${S1}','${C}','${R1}','phone','2026-12-01T10:00:00Z'), ('${S2}','${C}','${R2}','phone','2026-12-01T11:00:00Z')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`insert into smart_tracker_scans (company_id, session_id, rep_id, ok) values ('${C}','${S1}','${R1}',false), ('${C}','${S2}','${R2}',true)`);
+      await c.query(`update smart_tracker_scans set ok = true where session_id = '${S1}'`);
+      await c.query(`delete from smart_tracker_scans where session_id = '${S1}'`);
+      const kept = (await c.query(`select ok from smart_tracker_scans where session_id = '${S1}'`)).rows;
+      must(kept.length === 1 && kept[0].ok === false, `a row changed after it was written: ${JSON.stringify(kept)}`);
+      await c.query(`grant usage on schema auth to authenticated`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [R1, JSON.stringify({ sub: R1, role: "authenticated", aal: "aal2" })]);
+      const seen = (await c.query(`select session_id from smart_tracker_scans where company_id = '${C}'`)).rows.map((r) => r.session_id);
+      must(JSON.stringify(seen) === JSON.stringify([S1]), `a rep read: ${JSON.stringify(seen)}`);
+      await c.query("savepoint s0561");
+      let refused = false;
+      try {
+        await c.query(`insert into smart_tracker_scans (company_id, session_id, rep_id, ok) values ('${C}','${S1}','${R1}',true)`);
+      } catch {
+        refused = true;
+      }
+      await c.query("rollback to savepoint s0561");
+      must(refused, "a client wrote a read outcome");
+      await c.query(`reset role`);
+    })
+  );
+
   // ── CLAIM — which calls have a transcript (0560) ───────────────────────────────────────────────────────────────
   results.push(
     await claim(c, "0560: rss_calls_with_transcript returns the calls with a current line, leaves out calls with none, and answers nothing past 1000 ids", async () => {

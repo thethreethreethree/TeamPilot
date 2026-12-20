@@ -8,6 +8,7 @@ import { readBody } from "@/lib/api/validate";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
 import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { accuracy, latestVerdicts } from "@/lib/coach/remote/trackerReview";
+import { currentTranscriptVersions } from "@/lib/coach/remote/currentBriefs";
 
 /**
  * /api/coach/remote/trackers/:id/review — Gong gap C-CI-53 (0483): review a tracker's hits.
@@ -50,12 +51,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (hErr) return fail("hits", hErr.message);
   const rows = (hits ?? []) as Array<{ id: number; session_id: string; at_ms: number | null; speaker: string; matched: string; transcript_version: number; created_at: string }>;
   const sessions = [...new Set(rows.map((h) => String(h.session_id)))];
-  const versionOf = new Map<string, number>();
-  if (sessions.length) {
-    const { data: stats, error: sErr } = await db.from("session_interaction_stats").select("session_id, transcript_version").in("session_id", sessions);
-    if (sErr) return fail("versions", sErr.message);
-    for (const s of (stats ?? []) as Array<{ session_id: string; transcript_version: number }>) versionOf.set(String(s.session_id), Math.max(versionOf.get(String(s.session_id)) ?? 0, Number(s.transcript_version)));
-  }
+  // Each call's current version from its current lines (currentTranscriptVersions, the one reader for it), not from talk
+  // stats: those are rebuilt after a re-transcription, best effort, so until they land the stale version's hits showed
+  // and the new version's were hidden.
+  const versionOf = sessions.length ? await currentTranscriptVersions(db, sessions) : new Map<string, number>();
+  if (!versionOf) return fail("versions", "current transcript read failed");
   // Only hits on a call's current transcript: a mis-hearing a re-transcription fixed isn't the tracker's to answer for.
   const current = rows.filter((h) => versionOf.get(String(h.session_id)) === Number(h.transcript_version)).slice(0, REVIEW_SHOWN);
   return NextResponse.json({

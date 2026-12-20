@@ -82,6 +82,19 @@ describe("call search: calls that don't mention a tracker", () => {
     }
   });
 
+  it("a smart tracker leaves out a call whose newest AI read failed or didn't run (0561); a later read that worked counts it again", async () => {
+    const smart = { ...base({ ...TRACKER, kind: "smart" }), smart_tracker_scans: [
+      { id: 1, session_id: "quiet", ok: false },
+      { id: 2, session_id: "trimmed", ok: false },
+      { id: 3, session_id: "trimmed", ok: true },
+    ] };
+    expect(ids(await runCallSearch(fakeDb(smart), { trackerId: "t1", trackerAbsent: true }))).toEqual(["trimmed", "video"]);
+    // A keyword tracker never reads the AI's outcome.
+    expect(ids(await runCallSearch(fakeDb({ ...smart, keyword_trackers: [TRACKER] }), { trackerId: "t1", trackerAbsent: true }))).toEqual(["quiet", "trimmed", "video"]);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await runCallSearch(fakeDb(smart, ["smart_tracker_scans"]), { trackerId: "t1", trackerAbsent: true })).ok).toBe(false);
+  });
+
   it("a failed hit read fails the filter, never lists every call as not mentioning it", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await runCallSearch(fakeDb(base(), ["tracker_hits"]), { trackerId: "t1", trackerAbsent: true })).toEqual({ ok: false, status: 500, error: "The tracker filter failed." });

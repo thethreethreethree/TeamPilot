@@ -57,7 +57,6 @@
   "src/app/api/coach/remote/stage-practice/route.ts": 3,
   "src/app/api/coach/remote/teams/route.ts": 1,
   "src/app/api/coach/remote/themes/route.ts": 6,
-  "src/app/api/coach/remote/trackers/[id]/review/route.ts": 1,
   "src/app/api/coach/remote/trackers/adoption-board/route.ts": 5,
   "src/app/api/coach/remote/trackers/preview/route.ts": 2,
   "src/app/api/coach/remote/trackers/route.ts": 1,

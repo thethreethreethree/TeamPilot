@@ -4,6 +4,7 @@ import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import type { AdoptionCall, AdoptionHit } from "./adoption";
 import { stagesAtCalls } from "./trackerContext";
+import { unreadSmartCalls } from "./smartScans";
 
 /**
  * The reads behind message adoption (adoption.ts), shared by one tracker's Adoption view and the board of all trackers
@@ -14,12 +15,15 @@ import { stagesAtCalls } from "./trackerContext";
  * `stagesFor` (2026-12-08): when a tracker counts only at some deal stages (0420), each call also carries the stage its
  * deal was at when it started — the same read the scan and the preview use (stagesAtCalls) — so adoption's denominator
  * is the calls the tracker actually listened to. Read only when asked; a failed stage read is a failed read.
+ *
+ * `smart` (0561): when a smart tracker is counted, also the calls whose smart read failed or didn't run (`smartUnread`),
+ * which a smart tracker's scope leaves out. A failed read of that is a failed read.
  */
 const CHUNK = 100;
 
-export type AdoptionInputs = { sessionsInWindow: number; calls: AdoptionCall[]; hitsByTracker: Map<string, AdoptionHit[]> };
+export type AdoptionInputs = { sessionsInWindow: number; calls: AdoptionCall[]; hitsByTracker: Map<string, AdoptionHit[]>; smartUnread: Set<string> };
 
-export async function readAdoptionInputs(db: SupabaseClient, trackerIds: string[], since: string, stagesFor?: { companyId: string } | null): Promise<AdoptionInputs | null> {
+export async function readAdoptionInputs(db: SupabaseClient, trackerIds: string[], since: string, stagesFor?: { companyId: string } | null, opts: { smart?: boolean } = {}): Promise<AdoptionInputs | null> {
   const sessions = await fetchAllPagedResult<{ id: string; agent_id: string; started_at: string; context: string | null }>(
     (from, to) =>
       db.from("coaching_sessions").select("id, agent_id, started_at, context").in("context", [...REMOTE_CONTEXTS]).not("session_kind", "in", NON_SALES_IN).gte("started_at", since).order("started_at", { ascending: true }).order("id", { ascending: true }).range(from, to),
@@ -58,5 +62,7 @@ export async function readAdoptionInputs(db: SupabaseClient, trackerIds: string[
     if (stages === "failed") return null;
     for (const c of calls) c.stageAtCall = stages.get(c.sessionId) ?? null;
   }
-  return { sessionsInWindow: rows.length, calls, hitsByTracker };
+  const smartUnread = opts.smart ? await unreadSmartCalls(db, calls.map((c) => c.sessionId)) : new Set<string>();
+  if (!smartUnread) return null;
+  return { sessionsInWindow: rows.length, calls, hitsByTracker, smartUnread };
 }

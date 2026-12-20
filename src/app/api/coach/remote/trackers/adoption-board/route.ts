@@ -36,12 +36,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't build the adoption board." }, { status: 500 });
   };
 
-  const { data: trackers, error: tErr } = await db.from("keyword_trackers_live").select("id, name, created_at, starts_on, ends_on, channels, stages") /* 0352: live only; 0420 stages */.order("name").limit(200);
+  const { data: trackers, error: tErr } = await db.from("keyword_trackers_live").select("id, name, created_at, starts_on, ends_on, channels, stages, kind") /* 0352: live only; 0420 stages; 0561 kind */.order("name").limit(200);
   if (tErr) {
     if (["PGRST205", "42P01"].includes(String(tErr.code))) return NextResponse.json({ days, rows: [] });
     return fail("trackers", tErr.message);
   }
-  const list = (trackers ?? []) as Array<{ id: string; name: string; created_at: string; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; stages?: string[] | null }>;
+  const list = (trackers ?? []) as Array<{ id: string; name: string; created_at: string; starts_on?: string | null; ends_on?: string | null; channels?: string[] | null; stages?: string[] | null; kind?: string | null }>;
   if (!list.length) return NextResponse.json({ days, rows: [] });
 
   const windowStart = Date.now() - days * 86_400_000;
@@ -49,7 +49,8 @@ export async function GET(req: NextRequest) {
   const earliest = list.map(startOf).sort()[0]!;
   // A staged tracker (0420) counts only calls at its stages, so the calls carry their deal's stage when any tracker has them.
   const staged = list.some((t) => t.stages && t.stages.length);
-  const inputs = await readAdoptionInputs(db, list.map((t) => t.id), earliest, staged ? { companyId: ctx.companyId } : null);
+  // A smart tracker (0329) leaves out the calls its AI read failed on or didn't run on (0561).
+  const inputs = await readAdoptionInputs(db, list.map((t) => t.id), earliest, staged ? { companyId: ctx.companyId } : null, { smart: list.some((t) => t.kind === "smart") });
   if (!inputs) return fail("reads");
 
   const { data: goalRows, error: gErr } = await db.from("tracker_goals").select("id, tracker_id, direction, target_pct").in("tracker_id", list.map((t) => t.id)).order("id", { ascending: false }).limit(1000);
@@ -142,7 +143,7 @@ export async function GET(req: NextRequest) {
   const rows = list.map((t) => {
     const hits = inputs.hitsByTracker.get(t.id) ?? [];
     // Only the calls each tracker listens to (its dates and call types, 2026-11-26; its deal stages, 2026-12-08).
-    const scope = { starts_on: t.starts_on ?? null, ends_on: t.ends_on ?? null, channels: t.channels ?? null, stages: t.stages ?? null, timeZone, weekStart };
+    const scope = { starts_on: t.starts_on ?? null, ends_on: t.ends_on ?? null, channels: t.channels ?? null, stages: t.stages ?? null, timeZone, weekStart, unread: t.kind === "smart" ? inputs.smartUnread : null };
     const r = computeAdoption(startOf(t), inputs.calls, hits, scope);
     const goal = currentGoal(goalsBy.get(t.id) ?? []);
     // By team: the same rule over each team's calls only (calls this caller may see).

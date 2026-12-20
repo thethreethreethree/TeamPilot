@@ -107,3 +107,16 @@ describe("adoption of a staged tracker", () => {
     expect({ deals: r.deals, said: r.said }).toEqual({ deals: 1, said: 1 });
   });
 });
+
+describe("computeAdoption: a smart tracker's unread calls (0561)", () => {
+  it("leaves out a call its AI read failed on, instead of counting it as not said", () => {
+    const calls = [
+      { sessionId: "a", repId: "r1", startedAt: "2026-12-10T10:00:00Z", version: 1 },
+      { sessionId: "b", repId: "r1", startedAt: "2026-12-11T10:00:00Z", version: 1 },
+    ];
+    const hits = [{ sessionId: "a", version: 1 }];
+    expect(computeAdoption("2026-12-01T00:00:00Z", calls, hits).rate).toBe(0.5);
+    const r = computeAdoption("2026-12-01T00:00:00Z", calls, hits, { unread: new Set(["b"]) });
+    expect([r.calls, r.said, r.rate]).toEqual([1, 1, 1]);
+  });
+});

@@ -33,7 +33,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: "Couldn't work out adoption for this tracker." }, { status: 500 });
   };
 
-  const { data: tracker, error: tErr } = await db.from("keyword_trackers").select("id, name, created_at, starts_on, ends_on, channels, stages").eq("id", id).maybeSingle();
+  const { data: tracker, error: tErr } = await db.from("keyword_trackers").select("id, name, created_at, starts_on, ends_on, channels, stages, kind").eq("id", id).maybeSingle();
   if (tErr) return fail("tracker", tErr.message);
   if (!tracker) return NextResponse.json({ error: "Tracker not found." }, { status: 404 });
   const since = new Date(Math.max(Date.parse(String(tracker.created_at)), Date.now() - days * 86_400_000)).toISOString();
@@ -41,7 +41,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   // The shared reads (adoptionRead.ts): the same counting as the board of all trackers.
   const stages = (tracker.stages as string[] | null) ?? null;
   // A staged tracker (0420) counts only calls at its stages, so the calls carry their deal's stage (2026-12-08).
-  const inputs = await readAdoptionInputs(db, [id], since, stages && stages.length ? { companyId: ctx.companyId } : null);
+  // A smart tracker (0329) leaves out the calls its AI read failed on or didn't run on (0561).
+  const smart = tracker.kind === "smart";
+  const inputs = await readAdoptionInputs(db, [id], since, stages && stages.length ? { companyId: ctx.companyId } : null, { smart });
   if (!inputs) return fail("reads");
   const calls = inputs.calls;
   const hits = inputs.hitsByTracker.get(id) ?? [];
@@ -49,7 +51,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   // A tracker's dates are the company's calendar days (2026-12-06).
   // Always the company zone: the adoption weeks are its calendar weeks too, not only a dated tracker (2026-12-13).
   const { timezone: timeZone, workweekStart: weekStart } = await getScheduleSettings(createAdminClient(), ctx.companyId);
-  const scope = { starts_on: (tracker.starts_on as string | null) ?? null, ends_on: (tracker.ends_on as string | null) ?? null, channels: (tracker.channels as string[] | null) ?? null, stages, timeZone, weekStart };
+  const scope = { starts_on: (tracker.starts_on as string | null) ?? null, ends_on: (tracker.ends_on as string | null) ?? null, channels: (tracker.channels as string[] | null) ?? null, stages, timeZone, weekStart, unread: smart ? inputs.smartUnread : null };
   const result = computeAdoption(String(tracker.created_at), calls, hits, scope);
 
   // The goal (0318), if a manager set one. A missing table (0318 not applied) is no goal; any other failure is a 500.

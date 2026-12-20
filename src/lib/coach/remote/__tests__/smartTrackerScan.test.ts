@@ -17,6 +17,7 @@ import { scanSmartTrackers, carrySmartHits } from "../smartTrackerScan";
 
 function fake(opts: { session?: Record<string, unknown> | null; trackers?: unknown[]; segs?: unknown[]; stored?: unknown[]; companyTz?: string }) {
   const inserts: unknown[] = [];
+  const scans: unknown[] = []; // 0561: each full read's outcome
   const filters: Array<[string, string, unknown]> = [];
   const from = (table: string) => {
     const b: Record<string, unknown> = {};
@@ -25,10 +26,10 @@ function fake(opts: { session?: Record<string, unknown> | null; trackers?: unkno
     b.maybeSingle = async () => ({ data: table === "companies" ? { timezone: opts.companyTz ?? "UTC" } : opts.session ?? null, error: null });
     b.then = (res: (v: unknown) => unknown) =>
       res({ data: table === "keyword_trackers_live" ? opts.trackers ?? [] : table === "tracker_hits" ? opts.stored ?? [] : opts.segs ?? [], error: null });
-    b.insert = async (rows: unknown) => (inserts.push(rows), { error: null });
+    b.insert = async (rows: unknown) => ((table === "smart_tracker_scans" ? scans : inserts).push(rows), { error: null });
     return b;
   };
-  return { db: { from } as never, inserts, filters };
+  return { db: { from } as never, inserts, filters, scans };
 }
 const S = { id: "s1", company_id: "co1", agent_id: "rep1", context: "phone", session_kind: "sales", started_at: "2026-11-15T10:00:00.000Z", audio_started_at: null };
 const T = [
@@ -80,6 +81,33 @@ describe("scanSmartTrackers", () => {
     expect(await scanSmartTrackers("s1", db, { onlyTrackerId: "t1" })).toBe(0);
     expect(filters).toContainEqual(["keyword_trackers_live", "id", "t1"]);
     expect(filters).toContainEqual(["keyword_trackers_live", "company_id", "co1"]);
+  });
+
+  it("0561: each full read records whether it worked; a backfill, a call with no tracker or no transcript records nothing", async () => {
+    ai.text = '{"hits":[]}';
+    let f = fake({ session: S, trackers: T, segs: SEGS });
+    expect(await scanSmartTrackers("s1", f.db)).toBe(0);
+    expect(f.scans).toEqual([{ company_id: "co1", session_id: "s1", rep_id: "rep1", ok: true }]);
+    ai.text = "not json";
+    f = fake({ session: S, trackers: T, segs: SEGS });
+    expect(await scanSmartTrackers("s1", f.db)).toBeNull();
+    expect(f.scans).toEqual([{ company_id: "co1", session_id: "s1", rep_id: "rep1", ok: false }]);
+    ai.text = "";
+    ai.suppressed = true; // §3.4 control: not read
+    f = fake({ session: S, trackers: T, segs: SEGS });
+    expect(await scanSmartTrackers("s1", f.db)).toBe(0);
+    expect(f.scans).toEqual([{ company_id: "co1", session_id: "s1", rep_id: "rep1", ok: false }]);
+    ai.suppressed = false;
+    ai.text = "not json";
+    f = fake({ session: S, trackers: T, segs: SEGS });
+    await scanSmartTrackers("s1", f.db, { onlyTrackerId: "t1" });
+    expect(f.scans).toEqual([]);
+    f = fake({ session: S, trackers: [], segs: SEGS });
+    await scanSmartTrackers("s1", f.db);
+    expect(f.scans).toEqual([]);
+    f = fake({ session: S, trackers: T, segs: [] });
+    await scanSmartTrackers("s1", f.db);
+    expect(f.scans).toEqual([]);
   });
 
   it("an unreadable answer writes nothing and reports it couldn't run (null)", async () => {
