@@ -4,8 +4,8 @@ import { getCurrentAuthContext } from "@/lib/supabase/auth-helpers";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
 import { VaUploadBody, extractVaOrError } from "@/lib/schedule/vaUpload";
-import { supersededShiftIds, dateSpan } from "@/lib/schedule/importPlanner";
-import { readExistingShifts } from "@/lib/schedule/commitImport";
+import { dateSpan, type ImportConflict } from "@/lib/schedule/importPlanner";
+import { readImportChecks } from "@/lib/schedule/commitImport";
 
 /**
  * Schedule Management System — VA presence-grid upload PREVIEW (Phase 5; R-VA-3).
@@ -42,9 +42,11 @@ export async function POST(req: NextRequest) {
   const span = dateSpan(shiftEntries); // the date range a re-import would replace (shown in the preview warning)
   // null = the count could not be read: the page says so instead of implying nothing is replaced.
   let willReplace: number | null = null;
+  // Shifts a manual assign would object to (a departed colleague, approved time off); null = couldn't check.
+  let conflicts: ImportConflict[] | null = null;
   try {
     const sb = await createClient();
-    willReplace = supersededShiftIds(await readExistingShifts(sb, ctx.companyId), shiftEntries).length;
+    ({ willReplace, conflicts } = await readImportChecks(sb, ctx.companyId, shiftEntries));
   } catch (e) {
     console.error("[schedule/upload/va/preview] supersede count failed (non-blocking):", e instanceof Error ? e.message : e);
   }
@@ -55,6 +57,7 @@ export async function POST(req: NextRequest) {
     entryCount: preview.entries.length,
     unparsedBlocks,
     willReplace,
+    conflicts,
     replaceFrom: span?.from ?? null,
     replaceTo: span?.to ?? null,
     readyToCommit: unparsedBlocks.length === 0 && preview.entries.length > 0,

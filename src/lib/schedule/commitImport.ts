@@ -2,7 +2,9 @@ import type { createClient } from "@/lib/supabase/server";
 import { fetchAllPaged } from "@/lib/supabase/paginate";
 import { deriveState } from "./deriveState";
 import { EVENT_COLUMNS, rowToEvent, type EventRow } from "./eventRow";
-import { supersededShiftIds, type ImportPlan } from "./importPlanner";
+import { supersededShiftIds, importConflicts, type ImportPlan, type ImportConflict } from "./importPlanner";
+import type { ScheduleState } from "./types";
+import type { GridEntry } from "./gridParser";
 
 type SbClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -22,13 +24,40 @@ const num = (o: unknown, k: string): number => {
  * warn how many shifts a re-import will replace), so the pre-commit count and the actual commit can't drift.
  */
 export async function readExistingShifts(sb: SbClient, companyId: string): Promise<{ id: string; date: string }[]> {
+  const state = await readScheduleState(sb, companyId);
+  return Object.values(state.shifts).map((s) => ({ id: s.id, date: s.date }));
+}
+
+/** The company's derived schedule state (shifts, time off, …) from the whole event log. Throws on a failed read. */
+export async function readScheduleState(sb: SbClient, companyId: string): Promise<ScheduleState> {
   const evRows = await fetchAllPaged<EventRow>(
     (from, to) =>
       sb.from("schedule_event").select(EVENT_COLUMNS).eq("company_id", companyId).order("seq", { ascending: true }).order("id", { ascending: true }).range(from, to),
     { label: "schedule_event (existing shifts)" },
   );
-  const state = deriveState(evRows.map(rowToEvent));
-  return Object.values(state.shifts).map((s) => ({ id: s.id, date: s.date }));
+  return deriveState(evRows.map(rowToEvent));
+}
+
+/**
+ * What the import preview needs from the database, read once: how many existing shifts the import would
+ * replace, and the shifts a manual assign would object to (importConflicts). Throws on a failed read, so the
+ * preview can say it couldn't check instead of implying "nothing replaced, no conflicts".
+ */
+export async function readImportChecks(
+  sb: SbClient,
+  companyId: string,
+  shiftEntries: GridEntry[],
+): Promise<{ willReplace: number; conflicts: ImportConflict[] }> {
+  const state = await readScheduleState(sb, companyId);
+  const roster = await fetchAllPaged<{ id: string; name: string; status: string }>(
+    (from, to) => sb.from("schedule_employee").select("id, name, status").eq("company_id", companyId).order("id").range(from, to),
+    { label: "schedule_employee (import checks)" },
+  );
+  const existing = Object.values(state.shifts).map((s) => ({ id: s.id, date: s.date }));
+  return {
+    willReplace: supersededShiftIds(existing, shiftEntries).length,
+    conflicts: importConflicts(shiftEntries, roster, state),
+  };
 }
 
 /**

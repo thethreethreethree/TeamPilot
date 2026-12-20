@@ -6,8 +6,8 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { readBody } from "@/lib/api/validate";
 import { parseCsvToGrid } from "@/lib/schedule/csvGrid";
 import { parseScheduleGrid, MAX_GRID_ROWS } from "@/lib/schedule/gridParser";
-import { supersededShiftIds, dateSpan } from "@/lib/schedule/importPlanner";
-import { readExistingShifts } from "@/lib/schedule/commitImport";
+import { dateSpan, type ImportConflict } from "@/lib/schedule/importPlanner";
+import { readImportChecks } from "@/lib/schedule/commitImport";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
 /**
@@ -59,9 +59,11 @@ export async function POST(req: NextRequest) {
   const span = dateSpan(shiftEntries); // the date range a re-import would replace — shown so a typo'd date is obvious
   // null = the count could not be read: the page says so instead of implying nothing is replaced.
   let willReplace: number | null = null;
+  // Shifts a manual assign would object to (a departed colleague, approved time off); null = couldn't check.
+  let conflicts: ImportConflict[] | null = null;
   try {
     const sb = await createClient();
-    willReplace = supersededShiftIds(await readExistingShifts(sb, ctx.companyId), shiftEntries).length;
+    ({ willReplace, conflicts } = await readImportChecks(sb, ctx.companyId, shiftEntries));
   } catch (e) {
     console.error("[schedule/upload/preview] supersede count failed (non-blocking):", e instanceof Error ? e.message : e);
   }
@@ -76,6 +78,7 @@ export async function POST(req: NextRequest) {
     unknownCodes: parsed.unknownCodes,
     entries: parsed.entries,
     willReplace,
+    conflicts,
     replaceFrom: span?.from ?? null,
     replaceTo: span?.to ?? null,
     readyToCommit: parsed.unknownCodes.length === 0,

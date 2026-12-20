@@ -11,6 +11,8 @@
  * column of "6-3" becomes ONE shift with many assignments, not many identical shifts.
  */
 import type { GridEntry } from "./gridParser";
+import type { ScheduleState } from "./types";
+import { shiftHitsApprovedTimeOff } from "./authority";
 
 export interface ImportPreview {
   staff: string[];
@@ -106,4 +108,47 @@ export function dateSpan(items: { date: string }[]): { from: string; to: string 
     if (s.date > to) to = s.date;
   }
   return { from, to };
+}
+
+/** One imported shift that a manual assign would have refused or warned about. */
+export interface ImportConflict {
+  staffName: string;
+  date: string;
+  reason: "inactive" | "time_off";
+}
+
+/**
+ * What a manual assign would object to in this import (review 2026-12-21): a name that matches only an
+ * INACTIVE person on the roster (a departed colleague would silently get shifts), or a person with APPROVED
+ * time off covering the shift (overnight span included, the same rule assignment uses). Shown in the preview
+ * for the manager to confirm; it does not block the import, which stays the manager's call.
+ */
+export function importConflicts(
+  entries: GridEntry[],
+  roster: { id: string; name: string; status: string }[],
+  state: ScheduleState,
+): ImportConflict[] {
+  const byName = new Map<string, { id: string; status: string }[]>();
+  for (const r of roster) {
+    const k = r.name.trim().toLowerCase();
+    byName.set(k, [...(byName.get(k) ?? []), { id: r.id, status: r.status }]);
+  }
+  const out: ImportConflict[] = [];
+  const seen = new Set<string>();
+  for (const e of entries) {
+    if (e.kind !== "shift" || !e.times) continue;
+    const matches = byName.get(e.employeeName.trim().toLowerCase());
+    if (!matches || matches.length !== 1) continue; // new staff, or the ambiguous case commitImport refuses
+    const m = matches[0]!;
+    const reason: ImportConflict["reason"] | null =
+      m.status !== "active" ? "inactive"
+      : shiftHitsApprovedTimeOff(state, m.id, { date: e.date, start: e.times.start, end: e.times.end }) ? "time_off"
+      : null;
+    if (!reason) continue;
+    const key = `${m.id}|${e.date}|${reason}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ staffName: e.employeeName.trim(), date: e.date, reason });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.staffName.localeCompare(b.staffName));
 }

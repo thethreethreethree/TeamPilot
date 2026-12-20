@@ -23,8 +23,42 @@ import { oversizeMessage } from "@/lib/schedule/uploadLimits";
 type ShiftTimes = { start: string; end: string };
 type CodeVal = ShiftTimes | "off";
 type Proposal = { headerCells: string[]; codes: string[]; headerDates: string[]; codeMap: Record<string, CodeVal>; notes: string };
-type Preview = { staff: string[]; shifts: number; off: number; unknownCodes: string[]; willReplace?: number | null; replaceFrom?: string | null; replaceTo?: string | null; readyToCommit: boolean };
-type VaPreview = { staff: string[]; entryCount: number; unparsedBlocks: string[]; willReplace?: number | null; replaceFrom?: string | null; replaceTo?: string | null; readyToCommit: boolean };
+type ImportConflictRow = { staffName: string; date: string; reason: "inactive" | "time_off" };
+
+/** Shifts a manual assign would object to. Shown, not blocking: the manager decides. */
+function ConflictList({ conflicts }: { conflicts?: ImportConflictRow[] | null }) {
+  if (conflicts === null) {
+    return (
+      <p role="status" className="flex items-center gap-2 text-xs text-amber-300">
+        <AlertTriangle className="w-3.5 h-3.5" aria-hidden />
+        Couldn&apos;t check this import against time off and the roster. Look over who is on approved leave before importing.
+      </p>
+    );
+  }
+  if (!conflicts || conflicts.length === 0) return null;
+  const shown = conflicts.slice(0, 20);
+  return (
+    <div role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-primary">
+      <p className="flex items-center gap-2 font-semibold text-amber-300">
+        <AlertTriangle className="w-3.5 h-3.5" aria-hidden />
+        {conflicts.length} shift{conflicts.length === 1 ? "" : "s"} a manual assign would flag. Importing still assigns them.
+      </p>
+      <ul className="mt-2 space-y-0.5">
+        {shown.map((c) => (
+          <li key={`${c.staffName}|${c.date}|${c.reason}`}>
+            {c.reason === "inactive"
+              ? `${c.staffName} is inactive on the roster (shift on ${c.date})`
+              : `${c.staffName} is on approved time off on ${c.date}`}
+          </li>
+        ))}
+      </ul>
+      {conflicts.length > shown.length && <p className="mt-1">and {conflicts.length - shown.length} more.</p>}
+    </div>
+  );
+}
+
+type Preview = { staff: string[]; shifts: number; off: number; unknownCodes: string[]; willReplace?: number | null; replaceFrom?: string | null; replaceTo?: string | null; conflicts?: ImportConflictRow[] | null; readyToCommit: boolean };
+type VaPreview = { staff: string[]; entryCount: number; unparsedBlocks: string[]; willReplace?: number | null; replaceFrom?: string | null; replaceTo?: string | null; conflicts?: ImportConflictRow[] | null; readyToCommit: boolean };
 type Done = { staffCreated: number; shiftsCreated: number; assignmentsCreated: number; shiftsSuperseded?: number };
 
 /** Read a File → base64 (no data: prefix). FileReader avoids the stack overflow of String.fromCharCode(...big). */
@@ -425,6 +459,7 @@ export default function ScheduleImportPage() {
                   Map these codes before importing: {preview.unknownCodes.join(", ")}
                 </p>
               )}
+              <ConflictList conflicts={preview.conflicts} />
               {preview.willReplace === null && (
                 <p role="status" className="flex items-center gap-2 text-xs text-amber-300">
                   <AlertTriangle className="w-3.5 h-3.5" aria-hidden />
@@ -483,6 +518,7 @@ export default function ScheduleImportPage() {
                   These time blocks couldn’t be read — fix the file before importing: {vaPreview.unparsedBlocks.join(", ")}
                 </p>
               )}
+              <ConflictList conflicts={vaPreview.conflicts} />
               {vaPreview.willReplace === null && (
                 <p role="status" className="flex items-center gap-2 text-xs text-amber-300">
                   <AlertTriangle className="w-3.5 h-3.5" aria-hidden />

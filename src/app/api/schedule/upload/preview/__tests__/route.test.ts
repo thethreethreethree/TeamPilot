@@ -57,6 +57,7 @@ describe("POST /api/schedule/upload/preview", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const j = await (await POST(req({ csv: CSV, headerDates: DATES, codeMap: MAP }))).json();
     expect(j.willReplace).toBeNull();
+    expect(j.conflicts).toBeNull(); // couldn't check, not "no conflicts"
     expect(j.replaceFrom).toBe("2026-08-16");
   });
 
