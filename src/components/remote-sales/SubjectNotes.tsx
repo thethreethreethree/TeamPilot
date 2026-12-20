@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Notes on a deal or a contact (0464; Gong gaps C-DEAL-09, C-ACCT-18). Everyone who can see the deal or contact reads
@@ -37,8 +38,9 @@ export function SubjectNotes({ subject, id }: { subject: "deal" | "contact" | "a
     setBusy(true);
     setErr(null);
     try {
-      const r = await fetch("/api/coach/remote/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      // sendJson (review 2026-12-20): a dropped connection is a message, not an unhandled rejection that showed nothing.
+      const r = await sendJson("/api/coach/remote/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const j = r.j as { error?: string };
       if (!r.ok) {
         setErr(j.error ?? "Couldn't save that.");
         return false;

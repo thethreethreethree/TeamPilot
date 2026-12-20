@@ -11,6 +11,18 @@ afterEach(() => {
 const ID = "11111111-1111-4111-8111-111111111111";
 
 describe("SubjectNotes", () => {
+  it("a note that can't reach the server says so and keeps the text (review 2026-12-20)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify({ notes: [] }));
+    }));
+    render(<SubjectNotes subject="deal" id={ID} />);
+    const box = (await screen.findByLabelText("Note on this deal")) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Call back Monday" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    expect(await screen.findByText(/Could not reach the server/)).toBeTruthy();
+    expect(box.value).toBe("Call back Monday");
+  });
   it("lists notes, adds one and clears the box, and offers Remove only on your own", async () => {
     let notes = [{ id: 1, body: "Budget in Q1", byName: "Sam", at: "2026-12-11T10:00:00Z", mine: false }];
     const posts: unknown[] = [];

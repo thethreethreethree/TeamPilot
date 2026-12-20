@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 import { EngageBookingLink } from "./EngageBookingLink";
+import { sendJson } from "@/lib/http/fetchJson";
 
 /**
  * Engage → Templates (0466; Gong gap C-ENG-18): the email templates and snippets a rep reuses, their own and the
@@ -59,8 +60,9 @@ export function EngageTemplates({ isManager }: { isManager: boolean }) {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch("/api/coach/remote/engage/templates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      const j = (await r.json().catch(() => ({}))) as { error?: string };
+      // sendJson (review 2026-12-20): a dropped connection is a message, not an unhandled rejection that showed nothing.
+      const r = await sendJson("/api/coach/remote/engage/templates", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const j = r.j as { error?: string };
       if (!r.ok) {
         setMsg(j.error ?? "Couldn't save the template.");
         return false;
