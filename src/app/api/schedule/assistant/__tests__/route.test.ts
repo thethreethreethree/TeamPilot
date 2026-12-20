@@ -121,6 +121,29 @@ describe("schedule assistant API — write-path (A31)", () => {
     expect(p.events[1].payload.shiftId).toBe(p.events[2].payload.shiftId); // reassigned to the NEW shift
   });
 
+  it("a move the save would refuse for someone is blocked whole, naming them; an assign likewise (review 2026-12-21)", async () => {
+    asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
+    const OTHER = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const events = [
+      { id: "e1", company_id: "c1", type: "SHIFT_DEFINED", actor_id: null, payload: { shiftId: SHIFT, date: "2099-02-02", start: "09:00", end: "17:00", requiredHeadcount: 1 }, occurred_at: "2026-08-20T00:00:00Z", seq: 1 },
+      { id: "e2", company_id: "c1", type: "EMPLOYEE_ASSIGNED", actor_id: null, payload: { shiftId: SHIFT, employeeId: EMP }, occurred_at: "2026-08-20T00:00:00Z", seq: 2 },
+      // Darren also works 17:00-21:00 that day, so a 10-6 move double-books him.
+      { id: "e3", company_id: "c1", type: "SHIFT_DEFINED", actor_id: null, payload: { shiftId: OTHER, date: "2099-02-02", start: "17:00", end: "21:00", requiredHeadcount: 1 }, occurred_at: "2026-08-20T00:00:00Z", seq: 3 },
+      { id: "e4", company_id: "c1", type: "EMPLOYEE_ASSIGNED", actor_id: null, payload: { shiftId: OTHER, employeeId: EMP }, occurred_at: "2026-08-20T00:00:00Z", seq: 4 },
+    ];
+    asMock(createClient).mockResolvedValue(fakeSb([empRow], events));
+    asMock(interpretCommand).mockResolvedValue({ reply: "ok", actions: [
+      { op: "retime_shift", date: "2099-02-02", start: "09:00", end: "17:00", newStart: "10:00", newEnd: "18:00" },
+      { op: "assign", employee: "Darren Guzman", date: "2099-02-02", start: "16:00", end: "19:00" },
+    ] });
+    const j = await (await POST(req({ message: "move it to 10-6 and give Darren 4-7" }))).json();
+    for (const p of j.proposals) {
+      expect(p.blocked).toBe(true);
+      expect(p.events).toEqual([]);
+      expect(p.reason).toContain("Darren Guzman");
+    }
+  });
+
   it("an AMBIGUOUS name resolves to nobody (blocked), never the wrong staff", async () => {
     asMock(getCurrentAuthContext).mockResolvedValue({ userId: "u1", companyId: "c1", role: "admin", isAdmin: true });
     // Two active staff whose names both contain "mari" → "Mari" must NOT bind to either.

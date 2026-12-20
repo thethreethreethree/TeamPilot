@@ -145,6 +145,19 @@ describe("POST meeting-session dissect", () => {
     expect((await POST(req(), ctx)).status).toBe(409);
   });
 
+  it("409 while the meeting is live or its recording is still saving: nothing transcribed or stored (review 2026-12-21)", async () => {
+    asMock(getSession).mockResolvedValue({ id: "s1", agentId: OWNER, companyId: "co1", sessionKind: "meeting", audioAssetUrl: null, status: "active", endedAt: null });
+    let res = await POST(req(), ctx);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/still going/);
+    asMock(getSession).mockResolvedValue({ id: "s1", agentId: OWNER, companyId: "co1", sessionKind: "meeting", audioAssetUrl: null, status: "ended", endedAt: new Date(Date.now() - 10_000).toISOString() });
+    res = await POST(req(), ctx);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toMatch(/still saving/);
+    expect(transcribeWithDiarization).not.toHaveBeenCalled();
+    expect(generateAndStoreMeetingDissect).not.toHaveBeenCalled();
+  });
+
   it("happy path: transcribes (N-party auto), generate-and-stores, returns", async () => {
     const res = await POST(req(), ctx);
     expect(res.status).toBe(200);

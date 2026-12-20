@@ -37,6 +37,8 @@ export function AssistantPanel({ variant = "full", examples = DEFAULT_EXAMPLES }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState<Record<string, "done" | "error">>({});
+  // Why a proposal didn't apply, in the server's words (a refused assignment says who and why; review 2026-12-21).
+  const [applyError, setApplyError] = useState<Record<string, string>>({});
   const [applying, setApplying] = useState<string | null>(null);
   const applyingRef = useRef(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -72,12 +74,16 @@ export function AssistantPanel({ variant = "full", examples = DEFAULT_EXAMPLES }
   // Append a proposal's events in order. Returns true if all succeeded. A partial apply is surfaced (the
   // caller marks it errored), never hidden — and a retry re-runs all events and converges (re-cancel /
   // re-define / re-assign are idempotent on replay).
-  const appendEvents = async (events: Proposal["events"]): Promise<boolean> => {
+  const appendEvents = async (key: string, events: Proposal["events"]): Promise<boolean> => {
     for (const ev of events) {
       const res = await fetch("/api/schedule/events", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ev),
       }).catch(() => null);
-      if (!res || !res.ok) return false;
+      if (!res || !res.ok) {
+        const said = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : undefined;
+        setApplyError((e) => ({ ...e, [key]: said ?? "Couldn't reach the server." }));
+        return false;
+      }
     }
     return true;
   };
@@ -87,7 +93,7 @@ export function AssistantPanel({ variant = "full", examples = DEFAULT_EXAMPLES }
     if (applyingRef.current || applied[key]) return;
     applyingRef.current = true;
     setApplying(key);
-    const ok = await appendEvents(p.events);
+    const ok = await appendEvents(key, p.events);
     setApplied((a) => ({ ...a, [key]: ok ? "done" : "error" }));
     applyingRef.current = false;
     setApplying(null);
@@ -103,7 +109,7 @@ export function AssistantPanel({ variant = "full", examples = DEFAULT_EXAMPLES }
       const key = `${mi}:${pi}`;
       if (p.blocked || applied[key]) continue;
       setApplying(key);
-      const ok = await appendEvents(p.events);
+      const ok = await appendEvents(key, p.events);
       setApplied((a) => ({ ...a, [key]: ok ? "done" : "error" }));
       if (!ok) break;
     }
@@ -165,7 +171,9 @@ export function AssistantPanel({ variant = "full", examples = DEFAULT_EXAMPLES }
                                   <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400"><CheckCircle2 className="w-3.5 h-3.5" aria-hidden /> Applied</span>
                                 ) : st === "error" ? (
                                   <button type="button" onClick={() => { setApplied((a) => { const n = { ...a }; delete n[key]; return n; }); void applyProposal(key, p); }}
-                                    className="text-[11px] text-red-300 hover:underline">Couldn&apos;t apply. Retry</button>
+                                    className="text-[11px] text-red-300 hover:underline">
+                                    Couldn&apos;t apply{applyError[key] ? `: ${applyError[key]}` : ""}. Retry
+                                  </button>
                                 ) : (
                                   <button type="button" onClick={() => void applyProposal(key, p)} disabled={applying === key}
                                     className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1 text-[11px] font-semibold text-black disabled:opacity-50">

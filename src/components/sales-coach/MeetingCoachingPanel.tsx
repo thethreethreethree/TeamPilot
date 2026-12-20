@@ -51,6 +51,11 @@ export function MeetingCoachingPanel({ initialPrepId }: { initialPrepId?: string
   // The just-ended meeting's id, so we can offer a "review it" link before returning to setup (layer-3
   // continuity — the facilitator just ran a meeting; let them review it, not dead-end at a blank form).
   const [endedSessionId, setEndedSessionId] = useState<string | null>(null);
+  // The prep this page was opened with, used for ONE meeting (review 2026-12-21): "Start another" kept it and the
+  // relink moved it off the meeting just run, so that meeting's review lost its agenda.
+  const [prepId, setPrepId] = useState<string | undefined>(initialPrepId);
+  // The prep didn't attach (used already, or not this person's): say so rather than "Your prep is loaded".
+  const [prepNotLinked, setPrepNotLinked] = useState(false);
 
   const coach = useMeetingCoaching(sessionId ?? "", kind);
 
@@ -101,13 +106,14 @@ export function MeetingCoachingPanel({ initialPrepId }: { initialPrepId?: string
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // Carry the Prep-up link so the session binds to its agenda (the coach loads goal + topics + docs).
-        body: JSON.stringify({ kind, context, title: title.trim(), ...(initialPrepId ? { prepId: initialPrepId } : {}) }),
+        body: JSON.stringify({ kind, context, title: title.trim(), ...(prepId ? { prepId } : {}) }),
       });
-      const data = (await res.json().catch(() => null)) as { session?: { id: string }; error?: string } | null;
+      const data = (await res.json().catch(() => null)) as { session?: { id: string }; error?: string; prepLinked?: boolean } | null;
       if (!res.ok || !data?.session) {
         setCreateError(data?.error ?? "Couldn't start the session.");
         return;
       }
+      setPrepNotLinked(!!prepId && data.prepLinked === false);
       // Setting the id triggers the start effect above (which carries the real id into the hook).
       setSessionId(data.session.id);
     } catch {
@@ -130,15 +136,35 @@ export function MeetingCoachingPanel({ initialPrepId }: { initialPrepId?: string
           })()}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link
-            href={`/dashboard/meeting-coach/${endedSessionId}/review`}
-            className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white"
-          >
-            Review this meeting
-          </Link>
+          {/* Not while the recording is still saving (review 2026-12-21): a review opened then was built without the
+              last part of the meeting and kept for good. */}
+          {coach.recordingSaved === null ? (
+            <span aria-disabled="true" className="rounded-lg bg-emerald-600/50 px-4 py-2.5 text-sm font-medium text-white">
+              Review this meeting (saving…)
+            </span>
+          ) : (
+            <Link
+              href={`/dashboard/meeting-coach/${endedSessionId}/review`}
+              className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white"
+            >
+              Review this meeting
+            </Link>
+          )}
           <button
             type="button"
-            onClick={() => setEndedSessionId(null)}
+            onClick={() => {
+              setEndedSessionId(null);
+              // The prep belonged to the meeting just run; the next one starts without it.
+              if (prepId) {
+                setPrepId(undefined);
+                setPrepNotLinked(false);
+                const url = new URL(window.location.href);
+                if (url.searchParams.has("prepId")) {
+                  url.searchParams.delete("prepId");
+                  window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+                }
+              }
+            }}
             className="rounded-lg border border-default px-4 py-2.5 text-sm text-secondary hover:border-strong"
           >
             Start another
@@ -161,7 +187,7 @@ export function MeetingCoachingPanel({ initialPrepId }: { initialPrepId?: string
           </p>
         </div>
 
-        {initialPrepId ? (
+        {prepId ? (
           <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">
             ✓ Your prep is loaded — the coach will keep this meeting on your goal + must-discuss topics.
           </p>
@@ -281,6 +307,11 @@ export function MeetingCoachingPanel({ initialPrepId }: { initialPrepId?: string
         </div>
       </div>
 
+      {prepNotLinked && (
+        <p role="status" className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">
+          Your prep didn&apos;t attach to this meeting (it was used for another one), so the coach runs without its agenda.
+        </p>
+      )}
       {coach.error && <p role="alert" className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">{coach.error}</p>}
 
       {/* The current cue — the point of the whole surface. */}

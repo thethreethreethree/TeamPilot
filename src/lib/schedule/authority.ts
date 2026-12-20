@@ -64,6 +64,15 @@ export interface EvalContext {
 const roleOfFrom = (employees: Record<string, Employee>) => (id: string): string | null =>
   employees[id]?.role ?? null;
 
+/**
+ * Does this assignee actually cover the shift? Only someone active on the roster and not on approved time-off.
+ * A deactivated person keeps their future assignments, and counting them hid the gap a departure leaves, so the
+ * Coverage page suggested no one (review 2026-12-21). The one rule for the authority and the gap finder.
+ */
+export function coversShift(ctx: Pick<EvalContext, "state" | "employees">, employeeId: string, shift: { date: string; start: string; end: string }): boolean {
+  return ctx.employees[employeeId]?.status === "active" && !shiftHitsApprovedTimeOff(ctx.state, employeeId, shift);
+}
+
 /** Does an employee have an APPROVED time-off overlapping a given date? */
 function hasApprovedTimeOffOn(state: ScheduleState, employeeId: string, date: string): boolean {
   for (const t of Object.values(state.timeOff)) {
@@ -122,7 +131,7 @@ export function evaluateChange(change: Change, ctx: EvalContext): Verdict {
     // colleague who is already off, so a manager could approve overlapping time-off that understaffs a shift
     // with no warning. Span-aware (RQ10) — an overnight shift running into an off day counts them absent too.
     const shift = state.shifts[shiftId];
-    const present = shift ? assigned.filter((id) => !shiftHitsApprovedTimeOff(state, id, shift)) : assigned;
+    const present = shift ? assigned.filter((id) => coversShift(ctx, id, shift)) : assigned;
     const res = meetsCoverage({ assigned: present }, req, roleOf);
     if (!res.meets) violations.push({ kind: "coverage", shiftId, gaps: res.gaps, overridable: true });
   };

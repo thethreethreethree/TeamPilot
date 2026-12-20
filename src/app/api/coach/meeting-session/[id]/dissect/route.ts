@@ -28,6 +28,9 @@ const TRANSIENT_COOLDOWN_MS = 5 * 60_000;
 
 export const maxDuration = 300; // batch diarization of a multi-minute meeting runs well past the default.
 
+/** How long after Stop the full recording may still be uploading (the panel's "saving now"). */
+const SAVE_GRACE_MS = 90_000;
+
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const limited = rateLimit(req, { id: "meeting-session-dissect", windowMs: 60_000, max: 12 });
   if (limited) return limited;
@@ -90,6 +93,19 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         { dissect: null, retryable: true, error: "The last review attempt didn't finish. Try again in a few minutes." },
         { status: 503 }
       );
+    }
+  }
+
+  // Not while it is still being recorded or saved (review 2026-12-21): the review was built from the streamed pieces
+  // without the last one, stored for good, and the full recording that landed a moment later never replaced it. Nothing
+  // has been paid for yet; the facilitator is told to wait.
+  if (!session.audioAssetUrl) {
+    if (session.status === "active") {
+      return NextResponse.json({ error: "This meeting is still going. End it first, then review it.", retryable: true }, { status: 409 });
+    }
+    const endedMs = session.endedAt ? Date.parse(session.endedAt) : Number.NaN;
+    if (Number.isFinite(endedMs) && Date.now() - endedMs < SAVE_GRACE_MS) {
+      return NextResponse.json({ error: "The recording is still saving. Try again in a minute.", retryable: true }, { status: 409 });
     }
   }
 

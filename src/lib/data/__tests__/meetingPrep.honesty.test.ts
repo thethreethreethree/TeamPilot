@@ -5,12 +5,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * linked 0 rows (a stale/foreign prepId → agenda-less meeting reported as "prep loaded"); and getMeetingPrep
  * collapsed a real DB error to null → a false 404 "prep not found". Locks both.
  */
-const state = vi.hoisted(() => ({ result: { data: null as unknown, error: null as { message: string } | null } }));
+const state = vi.hoisted(() => ({ result: { data: null as unknown, error: null as { message: string } | null }, filters: [] as string[] }));
 
 // A chainable query builder whose terminal call (.select(...) after update, or .maybeSingle()) resolves to state.result.
 function makeClient() {
   const chain: Record<string, unknown> = {};
-  for (const m of ["from", "update", "eq", "insert", "order"]) chain[m] = () => chain;
+  for (const m of ["from", "update", "insert", "order"]) chain[m] = () => chain;
+  for (const m of ["eq", "is"]) chain[m] = (c: string, v: unknown) => (state.filters.push(`${m}:${c}=${String(v)}`), chain);
   chain.select = () => ({ ...chain, then: (r: (v: unknown) => void) => r(state.result) }); // update().select() awaits here
   chain.maybeSingle = async () => state.result;
   chain.single = async () => state.result;
@@ -23,6 +24,7 @@ import { markMeetingPrepStarted, getMeetingPrep } from "../meetingPrep";
 
 beforeEach(() => {
   state.result = { data: null, error: null };
+  state.filters = [];
 });
 
 describe("markMeetingPrepStarted — reports the REAL link result (audit INT-3)", () => {
@@ -33,6 +35,11 @@ describe("markMeetingPrepStarted — reports the REAL link result (audit INT-3)"
   it("returns TRUE only when a row was actually linked", async () => {
     state.result = { data: [{ id: "p1" }], error: null };
     expect(await markMeetingPrepStarted({ prepId: "p1", sessionId: "s1" })).toBe(true);
+  });
+  it("links only a prep not used yet: still a draft with no meeting (review 2026-12-21)", async () => {
+    state.result = { data: [], error: null };
+    expect(await markMeetingPrepStarted({ prepId: "p1", sessionId: "s2" })).toBe(false);
+    expect(state.filters).toEqual(expect.arrayContaining(["eq:id=p1", "eq:status=draft", "is:session_id=null"]));
   });
   it("returns FALSE on a DB error (never a false success)", async () => {
     state.result = { data: null, error: { message: "conn reset" } };

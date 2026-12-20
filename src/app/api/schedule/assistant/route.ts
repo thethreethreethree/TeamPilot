@@ -153,18 +153,26 @@ function buildProposal(
     ];
     // Evaluate each carried-over assignment at the NEW time (a retime can newly double-book someone).
     const hypo: Shift = { ...old, id: newId, start: a.newStart, end: a.newEnd, assigned: [] };
-    const injCtx: EvalContext = { ...evalCtx, state: { ...state, shifts: { ...state.shifts, [newId]: hypo } } };
+    // Without the old shift: it is being cancelled, and leaving it in made everyone on it look double-booked with
+    // their own shift.
+    const { [old.id]: _moved, ...otherShifts } = state.shifts;
+    void _moved;
+    const injCtx: EvalContext = { ...evalCtx, state: { ...state, shifts: { ...otherShifts, [newId]: hypo } } };
     const impact: string[] = [];
+    // Who the save would refuse at the new time (the write path's own verdict, §2.2). Applying anyway cancelled the
+    // old shift, made the new one, then stopped at the refused person, leaving the rest unmoved (review 2026-12-21).
+    const refused: string[] = [];
     for (const empId of old.assigned) {
       const v = evaluateChange({ kind: "assign", shiftId: newId, employeeId: empId }, injCtx);
       const name = evalCtx.employees[empId]?.name ?? empId;
       for (const viol of v.violations.filter((x) => x.kind !== "coverage")) impact.push(`${name} ${describeViolation(viol)}`);
+      if (!v.approvable) refused.push(name);
     }
-    return {
-      op: "retime_shift",
-      summary: `Move the ${a.date} shift from ${a.start} to ${a.end} → ${a.newStart} to ${a.newEnd}${old.assigned.length ? ` (keeps ${old.assigned.length} staff)` : ""}`,
-      events, impact, blocked: false,
-    };
+    const summary = `Move the ${a.date} shift from ${a.start} to ${a.end} → ${a.newStart} to ${a.newEnd}${old.assigned.length ? ` (keeps ${old.assigned.length} staff)` : ""}`;
+    if (refused.length > 0) {
+      return { op: "retime_shift", summary, events: [], impact, blocked: true, reason: `${refused.join(", ")} can't work the new time, so nothing was changed. Take them off the shift first, then move it.` };
+    }
+    return { op: "retime_shift", summary, events, impact, blocked: false };
   }
 
   const emp = resolveEmp(a.employee);
@@ -184,13 +192,13 @@ function buildProposal(
     const hypo: Shift = existing ?? { id: shiftId, date: a.date, start: a.start, end: a.end, requiredHeadcount: 1, requiredByRole: a.role ? { [a.role]: 1 } : {}, assigned: [], status: "draft" };
     const injCtx: EvalContext = { ...evalCtx, state: { ...state, shifts: { ...state.shifts, [shiftId]: hypo } } };
     const verdict = evaluateChange({ kind: "assign", shiftId, employeeId: emp.id }, injCtx);
-    return {
-      op: "assign",
-      summary: `Put ${emp.name} on ${a.date} ${a.start} to ${a.end}${a.role ? ` (${a.role})` : ""}`,
-      events,
-      impact: verdict.violations.filter((v) => v.kind !== "coverage").map((v) => `${emp.name} ${describeViolation(v)}`),
-      blocked: false,
-    };
+    const impact = verdict.violations.filter((v) => v.kind !== "coverage").map((v) => `${emp.name} ${describeViolation(v)}`);
+    const summary = `Put ${emp.name} on ${a.date} ${a.start} to ${a.end}${a.role ? ` (${a.role})` : ""}`;
+    // The save refuses this (§2.2: the same verdict); applying it anyway left a new empty shift behind (review 2026-12-21).
+    if (!verdict.approvable) {
+      return { op: "assign", summary, events: [], impact, blocked: true, reason: `${emp.name} can't take this shift: ${verdict.reason}` };
+    }
+    return { op: "assign", summary, events, impact, blocked: false };
   }
 
   if (a.op === "unassign") {

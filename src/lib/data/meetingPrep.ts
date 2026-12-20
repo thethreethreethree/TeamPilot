@@ -195,6 +195,10 @@ export async function markMeetingPrepStarted(args: { prepId: string; sessionId: 
     .from("meeting_preps")
     .update({ status: "active", session_id: args.sessionId })
     .eq("id", args.prepId)
+    // Only a prep not yet used (review 2026-12-21): "Start another" kept ?prepId, and the relink moved the prep off
+    // the first meeting, so its review lost the agenda and the second started with topics already marked covered.
+    .eq("status", "draft")
+    .is("session_id", null)
     .select("id");
   if (error) {
     console.error(`[markMeetingPrepStarted] failed prep=${args.prepId}: ${error.message}`);

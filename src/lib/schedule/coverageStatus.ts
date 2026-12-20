@@ -8,7 +8,7 @@
  * `meetsCoverage`, and `shiftHitsApprovedTimeOff` (an approved-off person doesn't cover the shift, RQ15).
  */
 import { meetsCoverage, type CoverageGap } from "./constraints";
-import { shiftHitsApprovedTimeOff, type EvalContext } from "./authority";
+import { coversShift, type EvalContext } from "./authority";
 
 export interface ShiftCoverageGap {
   shiftId: string;
@@ -36,7 +36,7 @@ export function findCoverageGaps(ctx: EvalContext, fromDate?: string): ShiftCove
     if (fromDate && shift.date < fromDate) continue; // past shift — not actionable
     const req = ctx.requirementForShift(shift.id);
     if (!req) continue;
-    const present = shift.assigned.filter((id) => !shiftHitsApprovedTimeOff(ctx.state, id, shift));
+    const present = shift.assigned.filter((id) => coversShift(ctx, id, shift));
     const res = meetsCoverage({ assigned: present }, req, roleOf);
     if (!res.meets) {
       out.push({ shiftId: shift.id, date: shift.date, start: shift.start, end: shift.end, assigned: present.length, gaps: res.gaps });
