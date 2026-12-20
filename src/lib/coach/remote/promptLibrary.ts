@@ -5,7 +5,7 @@
  * the question). Every prompt asks only for what the data behind that box holds: a call's transcript, its score and
  * coaching notes; or the pipeline's stages, amounts, next calls, to-dos, risk and latest call summaries.
  */
-export type PromptScope = "call" | "pipeline" | "accounts";
+export type PromptScope = "call" | "pipeline" | "accounts" | "calls";
 export type LibraryPrompt = { id: string; group: string; title: string; text: string };
 
 const CALL: LibraryPrompt[] = [
@@ -61,7 +61,25 @@ const ACCOUNTS: LibraryPrompt[] = [
   { id: "a-closing", group: "Prospecting", title: "Closing in the next 30 days", text: "Which accounts have an open deal with a close date in the next 30 days, and how active is each of those accounts?" },
 ];
 
-export const PROMPT_LIBRARY: Record<PromptScope, LibraryPrompt[]> = { call: CALL, pipeline: PIPELINE, accounts: ACCOUNTS };
+/**
+ * C-AI-15 (Gong AI Builder: "sales content from conversations"): for the Ask over a set of calls (search results, a
+ * library folder, a deal's, an account's or a contact's calls; up to 10, or more read in batches). Each turns those
+ * calls into enablement material a rep or manager can keep (Save as document) and revise. Every prompt asks only for
+ * what was said on these calls, quoted, and says to leave a gap rather than fill it: a guide built from invented
+ * replies would teach the team something no customer heard.
+ */
+const CALLS: LibraryPrompt[] = [
+  { id: "s-objections", group: "Build from these calls", title: "Objection-handling guide", text: "From these calls, write an objection-handling guide: each objection customers raised, quoted, how often it came up, and the reply from these calls that moved the conversation forward, quoted with its call. Where no reply worked, say so; don't write one." },
+  { id: "s-talk-track", group: "Build from these calls", title: "Talk track from what worked", text: "Write a talk track for the opening and discovery built only from lines on these calls that got the customer talking: the line, quoted with its call, and what the customer said back. Keep it in the order a call runs." },
+  { id: "s-questions", group: "Build from these calls", title: "Discovery question bank", text: "List the discovery questions asked on these calls that drew the most useful answers, grouped by topic (need, budget, timing, decision). Quote each question and the gist of the answer, with its call." },
+  { id: "s-faq", group: "Build from these calls", title: "Customer FAQ", text: "Write an FAQ from these calls: the questions customers actually asked, quoted, and the answer given on the call, quoted. Mark any question that got no clear answer, so the team can agree one." },
+  { id: "s-competitors", group: "Build from these calls", title: "Competitor responses", text: "For every competitor or current solution mentioned on these calls, quote what the customer said about it and how the rep responded, and note which responses the customer accepted. Don't add claims about a competitor that weren't said." },
+  { id: "s-best", group: "Build from these calls", title: "What the strongest calls do", text: "Compare these calls: what do the ones where the customer agreed to a next step do that the others don't? Name the behaviours, each with a quoted example and its call." },
+  { id: "s-themes", group: "Across these calls", title: "What customers keep raising", text: "Across these calls, what do customers keep asking for, worrying about or comparing us with? Group the themes, count the calls behind each and quote one line for each." },
+  { id: "s-open", group: "Across these calls", title: "Promises still open", text: "List every commitment made on these calls, by us or the customer, quoted, with who owns it, any date said and its call. Don't add anything that wasn't said." },
+];
+
+export const PROMPT_LIBRARY: Record<PromptScope, LibraryPrompt[]> = { call: CALL, pipeline: PIPELINE, accounts: ACCOUNTS, calls: CALLS };
 
 /**
  * C-CI-27 (Gong's quick-start prompts on a call's Ask): three of the call prompts shown as one-click chips while the box

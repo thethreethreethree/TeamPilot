@@ -36,4 +36,15 @@ describe("prompt library", () => {
     // A prompt that asks for a number the customer never gave must say so rather than estimate.
     expect(PROMPT_LIBRARY.call.find((p) => p.id === "c-business-case")!.text).toMatch(/don't estimate/);
   });
+  it("C-AI-15: the calls box builds sales content, quoted from the calls, ids unique across every box", () => {
+    for (const p of PROMPT_LIBRARY.calls) {
+      expect(p.text.length).toBeLessThanOrEqual(2000);
+      expect(p.text).toMatch(/quot/i);
+      expect(p.text).not.toMatch(/\b(CRM|email thread|all deals)\b/i);
+    }
+    expect(promptGroups("calls").map((g) => g.group)).toEqual(["Build from these calls", "Across these calls"]);
+    expect(PROMPT_LIBRARY.calls.map((p) => p.id)).toEqual(expect.arrayContaining(["s-objections", "s-talk-track", "s-questions", "s-faq"]));
+    const ids = Object.values(PROMPT_LIBRARY).flat().map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
 });

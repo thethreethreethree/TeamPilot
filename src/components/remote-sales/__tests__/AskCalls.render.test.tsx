@@ -200,4 +200,13 @@ describe("AskCalls — save as document (Phase 22b)", () => {
     expect(await screen.findByText(/long.txt: only the first 8000 characters were kept/)).toBeTruthy();
     expect((screen.getByLabelText("Your notes for this question") as HTMLTextAreaElement).value.length).toBe(8000);
   });
+  it("C-AI-15: the prompt library fills the box with a sales-content prompt and sends nothing", async () => {
+    const f = vi.fn(async () => new Response(JSON.stringify({ answer: "x", citations: [] })));
+    vi.stubGlobal("fetch", f);
+    render(<AskCalls title="Ask about these calls" calls={calls.slice(0, 3)} />);
+    fireEvent.click(screen.getByRole("button", { name: /Prompt library/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Objection-handling guide/ }));
+    expect((screen.getByPlaceholderText(/budget/) as HTMLInputElement).value).toMatch(/^From these calls, write an objection-handling guide/);
+    expect(f).not.toHaveBeenCalled();
+  });
 });

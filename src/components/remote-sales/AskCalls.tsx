@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { CitedAnswer, citedPlainText, type Citation } from "@/components/sales-coach/CitedAnswer";
 import { CopyAnswer } from "@/components/sales-coach/CopyAnswer";
+import { PromptLibrary } from "./PromptLibrary";
 
 /**
  * Ask the coach about a set of calls (revenue Phase 5; Gong Ask Anything on a deal or account, #14). The same Ask Coach
@@ -138,6 +139,8 @@ export function AskCalls({ title, calls, starters = [], onDemand = false, dealId
           </button>
         ))}
       </div>
+      {/* C-AI-15: ready-made prompts that turn these calls into sales content; picking one fills the box, never sends. */}
+      {!busy && <PromptLibrary scope="calls" onPick={setQ} />}
       <div className="mt-1 text-[11px] text-secondary">
         <button type="button" disabled={busy} aria-expanded={notesOpen} onClick={() => setNotesOpen((o) => !o)} className="underline-offset-2 hover:text-primary hover:underline disabled:opacity-50">
           {notesOpen ? "Hide notes" : notesSent ? "Your notes (added)" : "Add notes"}
