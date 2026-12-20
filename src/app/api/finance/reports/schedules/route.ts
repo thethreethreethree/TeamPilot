@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { finDbError, finNothingChanged } from "@/lib/finance/dbErrorResponse";
 import { IsoDaySchema } from "@/lib/datetime/isoDay";
 
@@ -75,9 +76,14 @@ export async function POST(req: NextRequest) {
   if (b instanceof NextResponse) return b;
 
   if (b.action === "schedule") {
+    // The table's company_id has no default, so the insert must name it (review 2026-12-21: without it every
+    // create failed the not-null check). RLS still checks it equals the caller's company.
+    const companyId = await getCurrentCompanyId();
+    if (!companyId) return NextResponse.json({ error: "No company." }, { status: 400 });
     const { data, error } = await sb
       .from("fin_report_schedules")
       .insert({
+        company_id: companyId,
         report_id: b.reportId,
         recipient_id: b.recipientId,
         cadence: b.cadence,

@@ -25,10 +25,15 @@ export async function GET() {
 
   const { data, error } = await sb.rpc("fin_dashboard_summary");
   if (error) {
-    // Most likely: migrations 0116-0121 not applied (function/relation missing). Could also be a
-    // genuine error — either way, don't break the page. Log the detail server-side only.
     console.error("[finance/summary] fin_dashboard_summary failed:", error.message);
-    return NextResponse.json({ available: false, reason: "not-initialized" });
+    // Only a MISSING function/relation (migrations 0116-0121 not applied) is "not initialized". Review
+    // 2026-12-21: any other failure (a timeout, a pool error) used to answer the same, so a company with a
+    // live ledger was told its books weren't set up and offered the Initialize button. That is a 500, which
+    // the page shows as a load error.
+    if (isMissingFinanceObject(error)) {
+      return NextResponse.json({ available: false, reason: "not-initialized" });
+    }
+    return NextResponse.json({ error: "Couldn't load the finance summary. Please try again." }, { status: 500 });
   }
 
   const summary = (data ?? null) as Record<string, unknown> | null;
@@ -39,4 +44,10 @@ export async function GET() {
   }
 
   return NextResponse.json({ available: true, summary });
+}
+
+const MISSING_CODES = new Set(["42883", "PGRST202", "42P01", "PGRST205"]);
+function isMissingFinanceObject(error: { code?: string; message?: string }): boolean {
+  if (error.code && MISSING_CODES.has(error.code)) return true;
+  return /function .* does not exist|relation .* does not exist|could not find the (function|table)/i.test(error.message ?? "");
 }

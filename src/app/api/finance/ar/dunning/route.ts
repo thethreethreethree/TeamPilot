@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { readBody } from "@/lib/api/validate";
+import { getCurrentCompanyId } from "@/lib/supabase/auth-helpers";
 import { finDbError, finNothingChanged } from "@/lib/finance/dbErrorResponse";
 
 /**
@@ -98,7 +99,12 @@ export async function PUT(req: NextRequest) {
 
   // RLS decides who may configure the ladder (controller/CFO). We do not re-check it here — a second,
   // weaker copy of an authz rule is how the two drift apart.
+  // The table's company_id has no default, so the insert must name it (review 2026-12-21: without it every
+  // create failed the not-null check). RLS still checks it equals the caller's company.
+  const companyId = await getCurrentCompanyId();
+  if (!companyId) return NextResponse.json({ error: "No company." }, { status: 400 });
   const { error } = await sb.from("fin_dunning_policies").insert({
+    company_id: companyId,
     stage: b.stage,
     days_overdue: b.daysOverdue,
     label: b.label.trim(),

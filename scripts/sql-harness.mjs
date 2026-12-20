@@ -4115,6 +4115,54 @@ async function run() {
     })
   );
 
+  // ── CLAIM — profit figures leave out the year-end closing entry (0571) ──────────────────────────────────────────────
+  results.push(
+    await claim(c, "Year-end close (0571): closing a year leaves its income statement, the runway burn and the KPIs as they were, and the balance sheet still ties", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000c10${n}`;
+      const [C, CTRL, P1, P2, A1000, A3000, A4000, E1, E2] = ["01", "02", "03", "04", "05", "06", "07", "08", "09"].map(id);
+      const { y, today, inRunway } = (await c.query(
+        `select extract(year from current_date)::int y, current_date::text today,
+                (make_date(extract(year from current_date)::int - 1, 12, 31) >= current_date - interval '3 months') "inRunway"`)).rows[0];
+      const lastDec31 = `${y - 1}-12-31`;
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim close')`);
+      await c.query(`insert into auth.users (id) values ('${CTRL}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${CTRL}','${C}','Member','active')`);
+      await c.query(`insert into fin_roles (company_id, user_id, role) values ('${C}','${CTRL}','controller')`);
+      await c.query(`insert into fin_settings (company_id, base_currency) values ('${C}','USD')`);
+      await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values
+        ('${P1}','${C}','${y - 1}','${y - 1}-01-01','${lastDec31}','open'),('${P2}','${C}','${y}','${y}-01-01','${y}-12-31','open')`);
+      await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values
+        ('${A1000}','${C}','1000','Cash','asset','debit'),('${A3000}','${C}','3000','Retained Earnings','equity','credit'),
+        ('${A4000}','${C}','4000','Sales','revenue','credit')`);
+      // Last year: a 500 sale on Dec 31. This year: a 1000 sale today. Both inside the KPIs' trailing 12 months.
+      for (const [E, d, P, amt] of [[E1, lastDec31, P1, 500], [E2, today, P2, 1000]]) {
+        await c.query(`insert into fin_journal_entries (id, company_id, entry_date, period_id, description, status, source, created_by, posted_at)
+          values ('${E}','${C}','${d}','${P}','Sale','posted','manual','${CTRL}',now())`);
+        await c.query(`insert into fin_journal_lines (company_id, entry_id, line_no, account_id, debit, credit, currency, base_debit, base_credit) values
+          ('${C}','${E}',1,'${A1000}',${amt},0,'USD',${amt},0),('${C}','${E}',2,'${A4000}',0,${amt},'USD',0,${amt})`);
+      }
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant select on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [CTRL, JSON.stringify({ sub: CTRL, role: "authenticated", aal: "aal2" })]);
+      await c.query(`select fin_close_year(${y - 1})`);
+      await c.query(`select fin_close_year(${y})`); // dated this Dec 31: inside the runway's window from today on
+      const isLast = (await c.query(`select fin_statements('${y - 1}-01-01','${lastDec31}') s`)).rows[0].s;
+      const isThis = (await c.query(`select fin_statements('${y}-01-01','${y}-12-31') s`)).rows[0].s;
+      const rw = (await c.query(`select fin_runway() r`)).rows[0].r;
+      const kp = (await c.query(`select revenue from fin_kpis where company_id = '${C}'`)).rows[0];
+      const wantBurn = -(1000 + (inRunway ? 500 : 0)) / 3;
+      const bs = isThis.balance_sheet;
+      must(Number(isLast.income_statement.net_income) === 500, "last year's income statement lost its profit after the close");
+      must(Number(isThis.income_statement.net_income) === 1000, "this year's income statement lost its profit after the close");
+      must(Math.abs(Number(rw.monthly_burn) - wantBurn) < 0.01, "runway burn counted a closing entry");
+      must(Number(kp?.revenue) === 1500, "KPIs counted a closing entry");
+      must(Number(bs.total_assets) === Number(bs.total_liabilities) + Number(bs.total_equity) + Number(bs.net_income), "balance sheet does not tie");
+      must(Number(bs.total_equity) === 1500, "the closes did not move profit into Retained Earnings");
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
