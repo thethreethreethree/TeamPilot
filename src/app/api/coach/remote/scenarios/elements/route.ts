@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { isUuid } from "@/lib/api/isUuid";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
@@ -22,9 +23,15 @@ export async function GET(req: NextRequest) {
   if (limited) return limited;
   const mgr = await requireSalesCoachManager(req);
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
-  const { data, error } = await createAdminClient().from("training_scenario_elements_current").select("scenario_id, element_id").eq("company_id", mgr.companyId).limit(1000);
+  // Every tag, paged (review 2026-12-20): an unordered 1,000 dropped an arbitrary set once a library passed it, and
+  // the suggested practice that reads these tags lost them too. One row per (scenario, element) (0326).
+  const admin = createAdminClient();
+  const { data, error } = await fetchAllPagedResult<{ scenario_id: string; element_id: string }>(
+    (from, to) => admin.from("training_scenario_elements_current").select("scenario_id, element_id").eq("company_id", mgr.companyId).order("scenario_id").order("element_id").range(from, to),
+    { label: "scenario element tags", maxRows: 50_000 },
+  );
   if (error) {
-    if (MISSING.has(String(error.code))) return NextResponse.json({ available: false, reason: NOT_READY, items: ITEMS, tags: [] });
+    if (MISSING.has(String((error as { code?: string }).code))) return NextResponse.json({ available: false, reason: NOT_READY, items: ITEMS, tags: [] });
     console.error(`[scenario-elements] read failed: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load the rubric tags." }, { status: 500 });
   }

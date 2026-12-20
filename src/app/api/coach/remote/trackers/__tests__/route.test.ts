@@ -45,7 +45,9 @@ vi.mock("@/lib/supabase/admin", () => ({
       let span: [number, number] | null = null; // the scan's paged list (2026-12-15)
       const b: Record<string, unknown> = {};
       b.range = (f: number, t: number) => ((span = [f, t]), b);
-      for (const m of ["select", "in", "neq", "order", "limit"]) b[m] = () => b;
+      let lim = Infinity;
+      for (const m of ["select", "in", "neq", "order"]) b[m] = () => b;
+      b.limit = (n: number) => ((lim = n), b);
       b.eq = (k: string, v: unknown) => (filters.push([k, v]), b);
       b.gte = (k: string, v: unknown) => (db.ranges.push(["gte", k, v]), b);
       b.lt = (k: string, v: unknown) => (db.ranges.push(["lt", k, v]), b);
@@ -60,7 +62,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         if (db.insertError) return { data: null, error: db.insertError };
         return { data: { id: "t-new", ...db.read }, error: null };
       };
-      b.then = (res: (v: unknown) => unknown) => res({ data: span ? db.sessions.slice(span[0], span[1] + 1) : db.sessions, count: db.smartOn, error: null });
+      b.then = (res: (v: unknown) => unknown) => res({ data: span ? db.sessions.slice(span[0], span[1] + 1) : db.sessions.slice(0, lim), count: db.smartOn, error: null });
       return b;
     },
   }),
@@ -139,6 +141,11 @@ describe("POST /api/coach/remote/trackers", () => {
     expect(db.inserts).toEqual([]);
   });
 
+  it("a keyword phrase over 80 characters is a 400, as Preview would refuse it (review 2026-12-20)", async () => {
+    const res = await POST(req({ name: "Disclosure", phrases: ["x".repeat(81)], side: "rep" }));
+    expect(res.status).toBe(400);
+    expect(db.inserts).toEqual([]);
+  });
   it("a one-character phrase is a 400 with the reason", async () => {
     const res = await POST(req({ name: "C", phrases: ["a"] }));
     expect(res.status).toBe(400);
@@ -207,6 +214,16 @@ describe("POST — smart trackers (0329)", () => {
     ]);
   });
 
+  it("the backfill reaches past the company's newest calls to the manager's own (review 2026-12-20)", async () => {
+    db.sessions = [
+      ...Array.from({ length: 60 }, (_, i) => ({ id: `o${i}`, agent_id: "r-outside", session_kind: "sales" })),
+      { id: "s-mine1", agent_id: "r1", session_kind: "sales" },
+      { id: "s-mine2", agent_id: "r1", session_kind: "sales" },
+    ];
+    mock(treeFilterRepsChecked).mockImplementation(async (_r: unknown, ids: string[]) => ids.filter((x) => x === "r1"));
+    const res = await POST(req({ name: "Locked in", kind: "smart", side: "customer", phrases: ["We're locked into a contract"] }));
+    expect(await res.json()).toEqual({ id: "t-new", backfilling: 2 });
+  });
   it("the 11th smart tracker is refused with how to make room; nothing is written", async () => {
     db.smartOn = 10;
     const res = await POST(req({ name: "One more", kind: "smart", phrases: ["Can you call me next week"] }));

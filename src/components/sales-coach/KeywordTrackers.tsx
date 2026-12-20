@@ -110,6 +110,10 @@ export function KeywordTrackers() {
       setMsg("Write at least one phrase to preview.");
       return;
     }
+    if (list.some((p) => p.length > 80)) {
+      setMsg("Keep each phrase to 80 characters or fewer.");
+      return;
+    }
     setPreviewing(true);
     setMsg(null);
     try {

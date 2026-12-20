@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { callerScopedDb } from "@/lib/api/callerScopedDb";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { isUuid } from "@/lib/api/isUuid";
 import { requireSalesCoachManager } from "@/lib/api/requireSalesCoachManager";
@@ -25,10 +26,23 @@ export async function GET(req: NextRequest) {
   if (!mgr) return NextResponse.json({ error: "Managers only." }, { status: 403 });
   // Tags belong to company-wide scenarios (service role, company-pinned). Stage names come from prospects, which are rep
   // data, so they are read through the manager's OWN client: the reporting tree (0273) decides whose names appear.
-  // Both reads stop at PostgREST's 1000-row cap; the names are suggestions, so the 1000 most recent prospects suffice.
+  // The stage names stop at the 1000 most recent prospects; they are suggestions, so that suffices.
   const db = callerScopedDb(req) ?? (await createClient());
   const [tags, labels, list] = await Promise.all([
-    createAdminClient().from("training_scenario_stages_current").select("scenario_id, stage_label_now").eq("company_id", mgr.companyId).limit(1000),
+    // Every tag, paged (review 2026-12-20; was an unordered 1,000). Same-tag rows are collapsed below.
+    fetchAllPagedResult<{ scenario_id: string; stage_label_now: string }>(
+      (from, to) =>
+        createAdminClient()
+          .from("training_scenario_stages_current")
+          .select("scenario_id, stage_label_now")
+          .eq("company_id", mgr.companyId)
+          .order("scenario_id")
+          .order("stage_key")
+          .order("created_at")
+          .order("stage_label")
+          .range(from, to),
+      { label: "scenario stage tags", maxRows: 50_000 },
+    ),
     db
       .from("remote_prospects_current")
       .select("stage_label")
@@ -39,7 +53,7 @@ export async function GET(req: NextRequest) {
     // company with none (or before 0371) just gets the names in use.
     db.from("deal_stage_list_current").select("stages").maybeSingle(),
   ]);
-  if (tags.error && MISSING.has(String(tags.error.code))) return NextResponse.json({ available: false, reason: NOT_READY });
+  if (tags.error && MISSING.has(String((tags.error as { code?: string }).code))) return NextResponse.json({ available: false, reason: NOT_READY });
   if (tags.error || labels.error) {
     console.error(`[scenario-stages] read failed: ${tags.error?.message ?? labels.error?.message}`);
     return NextResponse.json({ error: "Couldn't load the stages." }, { status: 500 });

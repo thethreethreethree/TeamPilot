@@ -9,6 +9,7 @@ const st = vi.hoisted(() => ({
   filters: [] as Array<[string, string, unknown]>,
   inserts: [] as unknown[],
   updateRows: [{ id: "ss1" }] as unknown[] | null,
+  savedCount: 0,
   events: [] as unknown[], // 0342 follow/seen rows
   newCalls: { count: 3, capped: false } as { count: number; capped: boolean } | null,
   sinceAsked: [] as string[],
@@ -50,7 +51,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       };
       q.update = () => ((op = "update"), q);
       q.then = (r: (v: unknown) => unknown) =>
-        r({ data: op === "update" ? st.updateRows : table === "saved_searches" ? st.sharedRows : table === "profiles" ? st.profiles : st.updateRows, error: null });
+        r({ data: op === "update" ? st.updateRows : table === "saved_searches" ? st.sharedRows : table === "profiles" ? st.profiles : st.updateRows, count: table === "saved_searches" ? st.savedCount : null, error: null });
       return q;
     },
   }),
@@ -68,6 +69,7 @@ beforeEach(() => {
   st.filters = [];
   st.inserts = [];
   st.updateRows = [{ id: "ss1" }];
+  st.savedCount = 0;
   st.events = [];
   st.newCalls = { count: 3, capped: false };
   st.sinceAsked = [];
@@ -88,6 +90,13 @@ describe("saved searches", () => {
     expect(st.inserts).toEqual([{ company_id: "co1", owner_id: "u-1", name: "Price", filters: { query: "q=price" } }]);
   });
 
+  it("a 51st saved search is refused with how to make room, since the list shows 50 (review 2026-12-20)", async () => {
+    st.savedCount = 50;
+    const res = await POST(req("POST", { name: "Price", query: "?q=price" }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain("Remove one");
+    expect(st.inserts).toEqual([]);
+  });
   it("refuses a nameless search and a query the search page would refuse", async () => {
     expect((await POST(req("POST", { name: "", query: "q=x" }))).status).toBe(400);
     expect((await POST(req("POST", { name: "x", query: "bad=1" }))).status).toBe(400);

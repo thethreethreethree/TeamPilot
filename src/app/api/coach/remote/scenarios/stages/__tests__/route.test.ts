@@ -7,9 +7,18 @@ const st = vi.hoisted(() => ({ reads: {} as Record<string, Res>, insertErr: null
 const client = vi.hoisted(() => () => ({
     from: (t: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "not", "limit", "order"]) b[m] = () => b;
+      let lim = Infinity;
+      for (const m of ["select", "eq", "not", "order"]) b[m] = () => b;
+      b.limit = (n: number) => ((lim = n), b);
+      b.range = async (a: number, z: number) => {
+        const r = st.reads[t]!;
+        return Array.isArray(r.data) ? { data: r.data.slice(a, z + 1), error: r.error } : r;
+      };
       b.maybeSingle = async () => st.reads[t];
-      b.then = (r: (v: unknown) => unknown) => r(st.reads[t]);
+      b.then = (r: (v: unknown) => unknown) => {
+        const x = st.reads[t]!;
+        return r(Array.isArray(x.data) ? { data: x.data.slice(0, lim), error: x.error } : x);
+      };
       b.insert = async (row: unknown) => (st.inserted.push(row), { error: st.insertErr });
       return b;
     },
@@ -79,5 +88,12 @@ describe("scenario stages route", () => {
 
   it("a scenario id that is not a uuid is not found (404), never a 500 from the database", async () => {
     expect((await PUT(put({ scenarioId: "s1", stage: "Demo", on: true }))).status).toBe(404);
+  });
+  it("GET returns a tag past the first 1,000 (every tag is read)", async () => {
+    const rows = Array.from({ length: 1200 }, (_, i) => ({ scenario_id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, stage_label: "Demo", stage_label_now: "Demo" }));
+    st.reads.training_scenario_stages_current = { data: rows, error: null };
+    const j = await (await GET(get())).json();
+    expect(j.tags.length).toBe(1200);
+    expect(JSON.stringify(j.tags)).toContain(rows[1199]!.scenario_id);
   });
 });

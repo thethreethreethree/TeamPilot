@@ -10,6 +10,9 @@ import { followStates, newMatches, sharedNow, type SearchEvent, type ShareEvent 
 import { readJsonObject } from "@/lib/api/readJsonObject";
 import { companyTimeZone } from "@/lib/coach/remote/revenue/daily";
 
+/** The most saved searches one person keeps; the list shows them all. */
+const MAX_SAVED = 50;
+
 /**
  * /api/coach/remote/saved-searches — a person's own named searches (RSS Phase 5, Gong F12.2; 0280).
  *   GET   → { available, searches: [{ id, name, query, following, newCount, newCapped }] } (not removed, newest first).
@@ -38,7 +41,8 @@ export async function GET(req: NextRequest) {
     .eq("owner_id", ctx.userId)
     .is("removed_at", null)
     .order("created_at", { ascending: false })
-    .limit(50);
+    .order("id", { ascending: false })
+    .limit(MAX_SAVED);
   if (error) {
     if (MISSING.has(String(error.code))) return NextResponse.json({ available: false, searches: [] });
     console.error(`[saved-searches] read failed: ${error.message}`);
@@ -146,6 +150,19 @@ export async function POST(req: NextRequest) {
   if (query.length > MAX_QUERY) return NextResponse.json({ error: "That search is too long to save." }, { status: 400 });
   const parsed = parseCallSearch(new URLSearchParams(query));
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  // At most MAX_SAVED, the number the list shows (review 2026-12-20): a 51st saved fine and the oldest then vanished
+  // from the list, so it could no longer be seen, followed or removed.
+  const { count, error: cErr } = await createAdminClient()
+    .from("saved_searches")
+    .select("id", { count: "exact", head: true })
+    .eq("company_id", ctx.companyId)
+    .eq("owner_id", ctx.userId)
+    .is("removed_at", null);
+  if (cErr && !MISSING.has(String(cErr.code))) {
+    console.error(`[saved-searches] count failed: ${cErr.message}`);
+    return NextResponse.json({ error: "Couldn't save the search." }, { status: 500 });
+  }
+  if ((count ?? 0) >= MAX_SAVED) return NextResponse.json({ error: `You have ${MAX_SAVED} saved searches. Remove one to save another.` }, { status: 409 });
   const { data, error } = await createAdminClient()
     .from("saved_searches")
     .insert({ company_id: ctx.companyId, owner_id: ctx.userId, name, filters: { query } })

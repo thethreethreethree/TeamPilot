@@ -175,6 +175,10 @@ export async function POST(req: NextRequest) {
     if (e instanceof TrackerError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;
   }
+  // A keyword phrase is at most 80 characters, as Preview accepts (review 2026-12-20): a longer one saved, then
+  // "Preview on recent calls" refused it. Checked here, not in normalisePhrases, which also reads saved trackers.
+  const long = smart ? undefined : phrases.find((p) => p.length > 80);
+  if (long) return NextResponse.json({ error: `Keep each phrase to 80 characters or fewer ("${long.slice(0, 30)}…" is longer).` }, { status: 400 });
   if (smart && !body.draft) {
     // The cap counts smart trackers that are ON (0352: live — a draft runs no AI reads).
     const { count, error: cErr } = await admin
@@ -237,41 +241,49 @@ async function queueSmartBackfill(
   // Backfill: the manager's most recent finished sales calls (their reporting tree, like "scan"), read for this
   // tracker alone after the response — the list is chosen now, while the request's auth is in hand.
   // A dated tracker (0344) reads back only calls inside its dates (a past start date is "from then on").
-  let rq = admin
-    .from("coaching_sessions")
-    .select("id, agent_id, session_kind, started_at")
-    .eq("company_id", companyId)
-    .in("context", channels?.length ? channels : ["phone", "video"]) // 0361: only its call types
-    .neq("status", "active");
-  // The dates are the company's calendar days (2026-12-06): the read is widened a day each side (no zone is more than
-  // 14 hours from UTC) and each call is then placed by trackerAppliesTo in the company's zone.
-  if (startsOn) rq = rq.gte("started_at", new Date(Date.parse(`${startsOn}T00:00:00Z`) - 86_400_000).toISOString());
-  if (endsOn) rq = rq.lt("started_at", new Date(Date.parse(`${endsOn}T00:00:00Z`) + 2 * 86_400_000).toISOString());
+  // Pages walked until SMART_BACKFILL_CALLS of the manager's own calls that the tracker applies to, at most SCAN_PAGES
+  // pages (review 2026-12-20): the company's newest 40 were taken first and the team, date and stage filters ran after,
+  // so a manager whose reps were quiet lately backfilled a few calls, or none — the bug "scan" lost on 2026-12-15.
+  const PAGE = SMART_BACKFILL_CALLS * 4;
   const timeZone = startsOn || endsOn ? (await getScheduleSettings(admin, companyId)).timezone : "UTC";
-  const { data: recent, error: rErr } = await rq.order("started_at", { ascending: false }).limit(SMART_BACKFILL_CALLS * 4);
-  if (rErr) {
-    console.error(`[remote/trackers] backfill list failed company=${companyId}: ${rErr.message}`);
-    return 0;
-  }
-  const rows = ((recent ?? []) as Array<{ id: string; agent_id: string; session_kind: string | null; started_at: string | null }>).filter(
-    (r) => isSalesCall(r.session_kind ?? "sales") && trackerAppliesTo({ starts_on: startsOn, ends_on: endsOn, timeZone }, r.started_at),
-  );
-  // The checked form (review 2026-12-14): a failed tree check backfills nothing and says so in the log, like the list
-  // read above — never a guess at whose calls this manager may read.
-  const visibleIds = await treeFilterRepsChecked(req, [...new Set(rows.map((r) => String(r.agent_id)))]);
-  if (visibleIds === null) {
-    console.error(`[remote/trackers] backfill tree check failed company=${companyId}`);
-    return 0;
-  }
-  const visible = new Set(visibleIds);
-  let mine = rows.filter((r) => visible.has(String(r.agent_id)));
-  // A staged tracker (0420) is only read on calls at its stages (scanSmartTrackers skips the rest), so the list is cut to
-  // those first (2026-12-08): otherwise its places went to calls it would skip, and "backfilling" overstated the reads.
-  // The stage at each call is read as the scan reads it; if that read fails the list stays as is — the scan still checks.
-  if (stages && stages.length) {
-    const at = await stagesAtCalls(admin, companyId, mine.map((r) => ({ id: String(r.id), startedAt: r.started_at })));
-    if (at === "failed") console.error(`[remote/trackers] backfill stage read failed company=${companyId}`);
-    else mine = mine.filter((r) => stageAllows({ stages }, at.get(String(r.id)) ?? null));
+  let mine: Array<{ id: string; agent_id: string; session_kind: string | null; started_at: string | null }> = [];
+  for (let page = 0; page < SCAN_PAGES && mine.length < SMART_BACKFILL_CALLS; page++) {
+    let rq = admin
+      .from("coaching_sessions")
+      .select("id, agent_id, session_kind, started_at")
+      .eq("company_id", companyId)
+      .in("context", channels?.length ? channels : ["phone", "video"]) // 0361: only its call types
+      .neq("status", "active");
+    // The dates are the company's calendar days (2026-12-06): the read is widened a day each side (no zone is more than
+    // 14 hours from UTC) and each call is then placed by trackerAppliesTo in the company's zone.
+    if (startsOn) rq = rq.gte("started_at", new Date(Date.parse(`${startsOn}T00:00:00Z`) - 86_400_000).toISOString());
+    if (endsOn) rq = rq.lt("started_at", new Date(Date.parse(`${endsOn}T00:00:00Z`) + 2 * 86_400_000).toISOString());
+    const { data: recent, error: rErr } = await rq.order("started_at", { ascending: false }).order("id", { ascending: true }).range(page * PAGE, page * PAGE + PAGE - 1);
+    if (rErr) {
+      console.error(`[remote/trackers] backfill list failed company=${companyId}: ${rErr.message}`);
+      return 0;
+    }
+    const got = (recent ?? []) as Array<{ id: string; agent_id: string; session_kind: string | null; started_at: string | null }>;
+    const rows = got.filter((r) => isSalesCall(r.session_kind ?? "sales") && trackerAppliesTo({ starts_on: startsOn, ends_on: endsOn, timeZone }, r.started_at));
+    // The checked form (review 2026-12-14): a failed tree check backfills nothing and says so in the log, like the list
+    // read above — never a guess at whose calls this manager may read.
+    const visibleIds = rows.length ? await treeFilterRepsChecked(req, [...new Set(rows.map((r) => String(r.agent_id)))]) : [];
+    if (visibleIds === null) {
+      console.error(`[remote/trackers] backfill tree check failed company=${companyId}`);
+      return 0;
+    }
+    const visible = new Set(visibleIds);
+    let ours = rows.filter((r) => visible.has(String(r.agent_id)));
+    // A staged tracker (0420) is only read on calls at its stages (scanSmartTrackers skips the rest), so the list is cut
+    // to those first (2026-12-08): otherwise its places went to calls it would skip, and "backfilling" overstated the
+    // reads. The stage at each call is read as the scan reads it; if that read fails the list stays as is.
+    if (stages && stages.length && ours.length) {
+      const at = await stagesAtCalls(admin, companyId, ours.map((r) => ({ id: String(r.id), startedAt: r.started_at })));
+      if (at === "failed") console.error(`[remote/trackers] backfill stage read failed company=${companyId}`);
+      else ours = ours.filter((r) => stageAllows({ stages }, at.get(String(r.id)) ?? null));
+    }
+    mine = [...mine, ...ours];
+    if (got.length < PAGE) break;
   }
   const calls = mine.slice(0, SMART_BACKFILL_CALLS).map((r) => String(r.id));
   after(async () => {
