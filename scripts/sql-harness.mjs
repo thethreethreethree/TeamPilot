@@ -4163,6 +4163,62 @@ async function run() {
     })
   );
 
+  // ── CLAIM — auto-match runs, stays one-to-one, and pairs charges with real claims only (0572) ─────────────────────
+  results.push(
+    await claim(c, "Matching (0572): bank and card auto-match run; one ledger entry is never reconciled to two bank lines; a card refund or a rejected claim is never matched", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000c20${n}`;
+      const [C, U, P, A1000, A6000, BA, E1, T1, T2, K, R1, C1, C2, REP1, REP2] =
+        ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "15"].map(id);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim match')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','Member','active')`);
+      await c.query(`insert into fin_roles (company_id, user_id, role) values ('${C}','${U}','controller')`);
+      await c.query(`insert into fin_settings (company_id, base_currency) values ('${C}','USD')`);
+      await c.query(`insert into fin_periods (id, company_id, name, start_date, end_date, status) values ('${P}','${C}','2026','2026-01-01','2026-12-31','open')`);
+      await c.query(`insert into fin_accounts (id, company_id, code, name, type, normal_balance) values
+        ('${A1000}','${C}','1000','Cash','asset','debit'),('${A6000}','${C}','6000','Software','expense','debit')`);
+      await c.query(`insert into fin_bank_accounts (id, company_id, name, gl_account_id, created_by) values ('${BA}','${C}','Checking','${A1000}','${U}')`);
+      await c.query(`insert into fin_journal_entries (id, company_id, entry_date, period_id, description, status, source, created_by, posted_at)
+        values ('${E1}','${C}','2026-06-10','${P}','Software','posted','manual','${U}',now())`);
+      await c.query(`insert into fin_journal_lines (company_id, entry_id, line_no, account_id, debit, credit, currency, base_debit, base_credit) values
+        ('${C}','${E1}',1,'${A6000}',100,0,'USD',100,0),('${C}','${E1}',2,'${A1000}',0,100,'USD',0,100)`);
+      // Two bank lines that both look like the one ledger entry.
+      await c.query(`insert into fin_bank_transactions (id, company_id, bank_account_id, txn_date, amount, status, created_by) values
+        ('${T1}','${C}','${BA}','2026-06-11',-100,'unmatched','${U}'),('${T2}','${C}','${BA}','2026-06-12',-100,'unmatched','${U}')`);
+      await c.query(`insert into fin_corporate_cards (id, company_id, label, created_by) values ('${K}','${C}','Card','${U}')`);
+      // A refund and a charge of the same 50, and an 80 charge whose only claim was rejected.
+      await c.query(`insert into fin_card_transactions (id, company_id, card_id, txn_date, amount, status, created_by) values
+        ('${R1}','${C}','${K}','2026-06-10',-50,'unmatched','${U}'),('${C1}','${C}','${K}','2026-06-10',50,'unmatched','${U}'),
+        ('${C2}','${C}','${K}','2026-06-10',80,'unmatched','${U}')`);
+      await c.query(`insert into fin_expense_reports (id, company_id, employee_user_id, title, status) values
+        ('${REP1}','${C}','${U}','June','submitted'),('${REP2}','${C}','${U}','June rejected','rejected')`);
+      await c.query(`insert into fin_expense_items (company_id, report_id, line_no, account_id, amount, tax_amount, expense_date) values
+        ('${C}','${REP1}',1,'${A6000}',50,0,'2026-06-10'),('${C}','${REP2}',1,'${A6000}',80,0,'2026-06-10')`);
+      await c.query(`set local session_replication_role = origin`);
+      await c.query(`grant select on all tables in schema public to authenticated`);
+      await c.query(`set local role authenticated`);
+      await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [U, JSON.stringify({ sub: U, role: "authenticated", aal: "aal2" })]);
+      const bankN = (await c.query(`select fin_auto_match_bank('${BA}') n`)).rows[0].n;
+      must(bankN === 1, `bank auto-match matched ${bankN} lines to one entry`);
+      await c.query("savepoint m");
+      let manual = null;
+      try { await c.query(`select fin_match_bank_txn('${T2}','${E1}')`); } catch (e) { manual = String(e.message); }
+      await c.query("rollback to savepoint m");
+      must(/already reconciled/.test(manual ?? ""), `a second bank line was matched to an entry already reconciled (${manual})`);
+      const cardN = (await c.query(`select fin_auto_match_card('${K}') n`)).rows[0].n;
+      must(cardN === 1, `card auto-match matched ${cardN}, expected only the 50 charge`);
+      const st = Object.fromEntries((await c.query(`select id::text, status from fin_card_transactions where card_id = '${K}'`)).rows.map((r) => [r.id, r.status]));
+      must(st[C1] === "matched" && st[R1] === "unmatched" && st[C2] === "unmatched", `card statuses wrong: ${JSON.stringify(st)}`);
+      await c.query(`reset role`);
+      await c.query("savepoint d");
+      let dup = null;
+      try { await c.query(`insert into fin_reconciliation_matches (company_id, bank_transaction_id, entry_id) values ('${C}','${T2}','${E1}')`); } catch (e) { dup = String(e.message); }
+      await c.query("rollback to savepoint d");
+      must(/duplicate key|unique/.test(dup ?? ""), `the database let one entry be reconciled twice (${dup})`);
+    })
+  );
+
   await c.end();
 
   for (const r of results) {
