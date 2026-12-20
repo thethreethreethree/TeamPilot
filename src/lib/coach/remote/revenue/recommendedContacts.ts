@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 import { AccountReadError, contactsOfAccount, type ContactRow } from "./accounts";
 import type { Rank } from "./rank";
 
@@ -33,30 +34,35 @@ export async function recommendedContacts(db: SupabaseClient, accountId: string,
   const contacts = await contactsOfAccount(db, accountId);
   const candidates = contacts.filter((c) => !onDeal.has(c.id));
   if (!candidates.length) return [];
-  const { data: deals, error: dErr } = await db.from("remote_prospects_current").select("id").eq("account_id", accountId).limit(200);
+  // Every deal on the account, paged (review 2026-12-20): an unordered 200 counted a random subset's calls.
+  const { data: deals, error: dErr } = await fetchAllPagedResult<{ id: string }>(
+    (from, to) => db.from("remote_prospects_current").select("id").eq("account_id", accountId).order("id").range(from, to),
+    { label: "suggested contacts deals", maxRows: 50_000 },
+  );
   if (dErr) throw new AccountReadError(`account deals: ${dErr.message}`);
   const dealIds = ((deals ?? []) as Array<{ id: string }>).map((d) => d.id);
   if (!dealIds.length) return [];
   // Newest links first (review 2026-11-28: oldest-first dropped the newest calls past the cap).
-  const { data: calls, error: cErr } = await db.from("remote_prospect_calls").select("session_id").in("prospect_id", dealIds).order("id", { ascending: false }).limit(1000);
+  // Every call on those deals, chunked and paged (a call links to one deal, 0303), instead of 1,000 from one URL.
+  const { data: calls, error: cErr } = await fetchAllPagedInResult<{ session_id: string }>(
+    dealIds,
+    (chunk, from, to) => db.from("remote_prospect_calls").select("session_id, id").in("prospect_id", chunk).order("id").range(from, to),
+    { label: "suggested contacts calls" },
+  );
   if (cErr) throw new AccountReadError(`account calls: ${cErr.message}`);
   const sessionIds = ((calls ?? []) as Array<{ session_id: string }>).map((c) => c.session_id);
   if (!sessionIds.length) return [];
   // In chunks of calls (a URL of 1,000 ids is too long), ordered, and filtered to the candidates here, not in the URL.
   const want = new Set(candidates.map((c) => c.id));
   const rows: Array<{ session_id: string; contact_id: string }> = [];
-  for (let i = 0; i < sessionIds.length; i += CHUNK) {
-    const { data: links, error: lErr } = await db
-      .from("call_contacts_current")
-      .select("session_id, contact_id")
-      .in("session_id", sessionIds.slice(i, i + CHUNK))
-      .eq("linked", true)
-      .order("session_id")
-      .order("contact_id")
-      .limit(1000);
-    if (lErr) throw new AccountReadError(`call contacts: ${lErr.message}`);
-    for (const r of (links ?? []) as Array<{ session_id: string; contact_id: string }>) if (want.has(r.contact_id)) rows.push(r);
-  }
+  // Paged within each chunk too: 150 calls with many attendees passed 1,000 rows and lost the later calls' people.
+  const { data: links, error: lErr } = await fetchAllPagedInResult<{ session_id: string; contact_id: string }>(
+    sessionIds,
+    (chunk, from, to) => db.from("call_contacts_current").select("session_id, contact_id").in("session_id", chunk).eq("linked", true).order("session_id").order("contact_id").range(from, to),
+    { label: "suggested contacts attendance" },
+  );
+  if (lErr) throw new AccountReadError(`call contacts: ${lErr.message}`);
+  for (const r of links ?? []) if (want.has(r.contact_id)) rows.push(r);
   if (!rows.length) return [];
   const when = new Map<string, string>();
   const heardIds = [...new Set(rows.map((r) => r.session_id))];

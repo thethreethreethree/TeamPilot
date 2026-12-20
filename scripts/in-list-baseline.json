@@ -111,7 +111,7 @@
   "src/lib/coach/remote/revenue/dealRecord.ts": 2,
   "src/lib/coach/remote/revenue/dealSplits.ts": 1,
   "src/lib/coach/remote/revenue/forecastReminders.ts": 1,
-  "src/lib/coach/remote/revenue/recommendedContacts.ts": 3,
+  "src/lib/coach/remote/revenue/recommendedContacts.ts": 1,
   "src/lib/coach/remote/search.ts": 7,
   "src/lib/coach/remote/sharedCall.ts": 1,
   "src/lib/coach/remote/trackerContext.ts": 2,

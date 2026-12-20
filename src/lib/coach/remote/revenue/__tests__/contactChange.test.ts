@@ -35,9 +35,9 @@ describe("whoToTell (0487)", () => {
 });
 
 describe("sendContactChangeAlerts (0487)", () => {
-  const admin = (over: { fail?: string; dup?: boolean } = {}) => {
+  const admin = (over: { fail?: string; dup?: boolean; rows?: Record<string, unknown[]> } = {}) => {
     const inserts: unknown[] = [];
-    const rows: Record<string, unknown[]> = {
+    const rows: Record<string, unknown[]> = over.rows ?? {
       deal_contacts_current: [{ prospect_id: "d1", role: "champion" }],
       remote_prospects_current: [{ id: "d1", status: "open", rep_id: "r1", account_id: "a1" }],
       profiles: [{ id: "r1", status: "active" }],
@@ -45,8 +45,14 @@ describe("sendContactChangeAlerts (0487)", () => {
     const db = {
       from: (t: string) => {
         const q: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "in", "limit", "order", "range"]) q[m] = () => q;
-        q.then = (r: (v: unknown) => unknown) => r(over.fail === t ? { data: null, error: { message: "x" } } : { data: rows[t] ?? [], error: null });
+        let lim = Infinity;
+        let ids: unknown[] | null = null;
+        for (const m of ["select", "eq", "order"]) q[m] = () => q;
+        q.limit = (n: number) => ((lim = n), q);
+        q.in = (k: string, v: unknown[]) => ((ids = k === "id" ? v : ids), q);
+        const got = () => (ids ? (rows[t] ?? []).filter((r) => ids!.includes((r as { id?: unknown }).id)) : rows[t] ?? []);
+        q.range = async (f: number, to: number) => (over.fail === t ? { data: null, error: { message: "x" } } : { data: got().slice(f, to + 1), error: null });
+        q.then = (r: (v: unknown) => unknown) => r(over.fail === t ? { data: null, error: { message: "x" } } : { data: got().slice(0, lim), error: null });
         q.insert = async (row: unknown) => (inserts.push(row), over.dup ? { error: { code: "23505", message: "dup" } } : { error: null });
         return q;
       },
@@ -59,6 +65,17 @@ describe("sendContactChangeAlerts (0487)", () => {
     expect(a.inserts).toEqual([{ company_id: "co1", recipient_id: "r1", agent_id: "r1", type: "contact_changed", payload: { deal_id: "d1", contact_id: "c1", event_id: "9", change: "left", champion: true } }]);
     const b = admin({ dup: true });
     expect(await sendContactChangeAlerts(b.db, { companyId: "co1", contactId: "c1", eventId: "9", change: "left", leftAccount: "a1", actor: "x" })).toBe(0);
+  });
+  it("a contact on more than 500 deals: every deal's rep is told (review 2026-12-20)", async () => {
+    const n = 600;
+    const a = admin({
+      rows: {
+        deal_contacts_current: Array.from({ length: n }, (_, k) => ({ prospect_id: `d${k}`, role: "user" })),
+        remote_prospects_current: Array.from({ length: n }, (_, k) => ({ id: `d${k}`, status: "open", rep_id: `r${k}`, account_id: "a1" })),
+        profiles: Array.from({ length: n }, (_, k) => ({ id: `r${k}`, status: "active" })),
+      },
+    });
+    expect(await sendContactChangeAlerts(a.db, { companyId: "co1", contactId: "c1", eventId: "9", change: "title", leftAccount: null, actor: "x" })).toBe(n);
   });
   it("a failed read is null, never a throw", async () => {
     expect(await sendContactChangeAlerts(admin({ fail: "remote_prospects_current" }).db, { companyId: "co1", contactId: "c1", eventId: "9", change: "title", leftAccount: null, actor: "x" })).toBeNull();

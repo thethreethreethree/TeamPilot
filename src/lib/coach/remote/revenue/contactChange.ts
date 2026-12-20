@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
+import { fetchAllPagedInResult, fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * A contact on a deal changed (0487; Gong gaps C-DEAL-54 "contact role-change reminder", C-DEAL-27 "champion left the
@@ -56,7 +56,11 @@ export async function sendContactChangeAlerts(
   e: { companyId: string; contactId: string; eventId: string; change: Change; leftAccount: string | null; actor: string },
 ): Promise<number | null> {
   try {
-    const { data: links, error } = await admin.from("deal_contacts_current").select("prospect_id, role").eq("company_id", e.companyId).eq("contact_id", e.contactId).limit(500);
+    // Every deal the contact is on, paged (review 2026-12-20): an unordered 500 left the reps of the other deals untold.
+    const { data: links, error } = await fetchAllPagedResult<{ prospect_id: string; role: string }>(
+      (from, to) => admin.from("deal_contacts_current").select("prospect_id, role").eq("company_id", e.companyId).eq("contact_id", e.contactId).order("prospect_id").range(from, to),
+      { label: "contact change links", maxRows: 50_000 },
+    );
     if (error) throw new Error(`links: ${error.message}`);
     const ls = ((links ?? []) as Array<{ prospect_id: string; role: string }>).map((l) => ({ prospectId: String(l.prospect_id), role: String(l.role) }));
     if (!ls.length) return 0;

@@ -19,17 +19,22 @@ describe("rankSuggestions", () => {
 const db = (over: Partial<Record<string, unknown[] | "fail">> = {}) => ({
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "in", "order", "limit"]) q[m] = () => q;
+    let lim = Infinity;
+    const filt: Array<[string, unknown[]]> = [];
+    for (const m of ["select", "eq", "order"]) q[m] = () => q;
+    q.limit = (n: number) => ((lim = n), q);
+    q.in = (k: string, vs: unknown[]) => (filt.push([k, vs]), q);
+    const keep = (xs: unknown[]) => xs.filter((r) => filt.every(([k, vs]) => !(k in (r as object)) || vs.includes((r as Record<string, unknown>)[k])));
     const rows: Record<string, unknown[]> = {
       contacts_current: [c("vp", "VP Ops", "vp"), c("x", "CEO", "c_level")],
       remote_prospects_current: [{ id: "d1" }, { id: "d2" }],
-      remote_prospect_calls: [{ session_id: "s1" }, { session_id: "s2" }],
+      remote_prospect_calls: [{ prospect_id: "d1", session_id: "s1" }, { prospect_id: "d2", session_id: "s2" }],
       call_contacts_current: [{ session_id: "s1", contact_id: "vp" }, { session_id: "s2", contact_id: "vp" }, { session_id: "s3", contact_id: "x" }],
       coaching_sessions: [{ id: "s1", started_at: "2026-11-01" }, { id: "s2", started_at: "2026-11-09" }], // s3 isn't visible
     };
     const v = over[table];
-    q.then = (r: (v: unknown) => unknown) => r(v === "fail" ? { data: null, error: { message: "boom" } } : { data: v ?? rows[table] ?? [], error: null });
-    q.range = async (f: number, t: number) => (v === "fail" ? { data: null, error: { message: "boom" } } : { data: ((v ?? rows[table] ?? []) as unknown[]).slice(f, t + 1), error: null });
+    q.then = (r: (v: unknown) => unknown) => r(v === "fail" ? { data: null, error: { message: "boom" } } : { data: keep((v ?? rows[table] ?? []) as unknown[]).slice(0, lim), error: null });
+    q.range = async (f: number, t: number) => (v === "fail" ? { data: null, error: { message: "boom" } } : { data: keep((v ?? rows[table] ?? []) as unknown[]).slice(f, t + 1), error: null });
     return q;
   },
 }) as never;
@@ -37,6 +42,15 @@ const db = (over: Partial<Record<string, unknown[] | "fail">> = {}) => ({
 describe("recommendedContacts", () => {
   it("counts only calls the reader can open, with the latest one", async () => {
     expect(await recommendedContacts(db(), "a1", new Set())).toEqual([expect.objectContaining({ id: "vp", calls: 2, lastCallAt: "2026-11-09" })]);
+  });
+  it("a call on the account's 300th deal still counts (review 2026-12-20: 200 deals were read)", async () => {
+    const deals = Array.from({ length: 300 }, (_, k) => ({ id: `d${k}` }));
+    const r = await recommendedContacts(
+      db({ remote_prospects_current: deals, remote_prospect_calls: [{ prospect_id: "d299", session_id: "s1" }], call_contacts_current: [{ session_id: "s1", contact_id: "vp" }] }),
+      "a1",
+      new Set(),
+    );
+    expect(r).toEqual([expect.objectContaining({ id: "vp", calls: 1 })]);
   });
   it("a failed read throws rather than suggesting no one", async () => {
     await expect(recommendedContacts(db({ call_contacts_current: "fail" }), "a1", new Set())).rejects.toThrow();
