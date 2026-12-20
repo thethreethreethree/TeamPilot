@@ -9,12 +9,16 @@ const st = vi.hoisted(() => ({
   links: { data: [] as unknown[], error: null as unknown },
   eqs: [] as Array<[string, unknown]>,
   linkReads: 0,
+  gte: "",
+  lt: "",
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (t: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "not", "in", "gte", "lt", "order", "limit"]) b[m] = () => b;
+      for (const m of ["select", "not", "in", "order", "limit"]) b[m] = () => b;
+      b.gte = (_c: string, v: string) => ((st.gte = v), b);
+      b.lt = (_c: string, v: string) => ((st.lt = v), b);
       b.eq = (c: string, v: unknown) => (st.eqs.push([c, v]), b);
       b.then = (res: (v: unknown) => unknown) => res(t === "coaching_sessions" ? st.sessions : st.links);
       // Paged session reads (2026-11-23): slice the rows like PostgREST's range.
@@ -105,6 +109,28 @@ describe("GET /api/coach/remote/calendar", () => {
     expect(j.from).toBe("2026-11-23");
     expect(j.days[2].booked.map((b: { prospectId: string }) => b.prospectId)).toEqual(["Acme"]);
     expect(j.days[1].held[0]).toMatchObject({ sessionId: "s1", prospectId: "Beta", prospectName: "Beta", outcome: "sold" });
+  });
+
+  it("with the viewer's zone, a week across a daylight-saving switch keeps each call on its own day (review 2026-12-20)", async () => {
+    vi.mocked(listProspects).mockResolvedValue([] as never);
+    // New York, read in December (offset 300): the week of Oct 26 2026 is still on daylight time (offset 240).
+    st.sessions = {
+      data: [
+        { id: "mon", agent_id: "u1", client_label: null, started_at: "2026-10-26T04:30:00Z", ended_at: "2026-10-26T05:00:00Z", outcome: null },
+        { id: "tue", agent_id: "u1", client_label: null, started_at: "2026-10-27T04:30:00Z", ended_at: "2026-10-27T05:00:00Z", outcome: null },
+      ],
+      error: null,
+    };
+    const j = await (await GET(get("week=2026-10-26&tz=300&zone=America/New_York"))).json();
+    expect(st.gte).toBe("2026-10-26T04:00:00.000Z");
+    expect(st.lt).toBe("2026-11-02T05:00:00.000Z");
+    expect(j.days[0].held.map((h: { sessionId: string }) => h.sessionId)).toEqual(["mon"]);
+    expect(j.days[1].held.map((h: { sessionId: string }) => h.sessionId)).toEqual(["tue"]);
+  });
+  it("an unknown zone falls back to the browser offset", async () => {
+    vi.mocked(listProspects).mockResolvedValue([] as never);
+    await GET(get("week=2026-11-23&tz=0&zone=Not/AZone"));
+    expect(st.gte).toBe("2026-11-23T00:00:00.000Z");
   });
 
   it("a week with more than 1,000 calls is read whole, its links in groups of 100 (was capped at 500)", async () => {

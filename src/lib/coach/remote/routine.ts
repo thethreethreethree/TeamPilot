@@ -82,7 +82,7 @@ export function repRoutineSteps(c: RepCounts): RepStep[] {
       count: c.notes,
       state: state(c.notes),
       href: c.notesHref ?? "/dashboard/remote-sales/recordings",
-      detail: c.notes === null ? unknown : c.notes > 0 ? `${plural(c.notes, "call", "calls")} this week ${c.notes === 1 ? "has" : "have"} no note from you.` : "Every call this week has a note.",
+      detail: c.notes === null ? unknown : c.notes > 0 ? `${plural(c.notes, "call", "calls")} in the last 7 days ${c.notes === 1 ? "has" : "have"} no note from you.` : "Every call in the last 7 days has a note.",
     },
   ];
 }

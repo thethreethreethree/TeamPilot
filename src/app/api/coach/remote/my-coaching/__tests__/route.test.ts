@@ -15,7 +15,7 @@ vi.mock("@/lib/coach/remote/feedback", async (orig) => ({
     { kind: "comment_sent_to_rep", managerId: "m1", repId: "rep1", at: hour(24 * 10), sessionId: "s2" },
   ]),
 }));
-const db = vi.hoisted(() => ({ eqs: [] as Array<[string, string, unknown]>, ins: [] as Array<[string, string, unknown]>, fail: new Set<string>() }));
+const db = vi.hoisted(() => ({ eqs: [] as Array<[string, string, unknown]>, ins: [] as Array<[string, string, unknown]>, nots: [] as Array<[string, string, string, unknown]>, fail: new Set<string>() }));
 const DATA: Record<string, Array<Record<string, unknown>>> = {
   feedback_requests: [
     { session_id: "s1", recipient_id: null, created_at: hour(5).toISOString() }, // answered 2h ago → counts
@@ -29,9 +29,15 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "gte", "order", "limit", "range"]) b[m] = () => b;
+      let lim = Infinity;
+      for (const m of ["select", "gte", "order", "range"]) b[m] = () => b;
+      b.limit = (n: number) => ((lim = n), b);
       b.in = (c: string, v: unknown[]) => {
         db.ins.push([table, c, v.length]);
+        return b;
+      };
+      b.not = (c: string, op: string, v: unknown) => {
+        db.nots.push([table, c, op, v]);
         return b;
       };
       b.eq = (c: string, v: unknown) => {
@@ -39,7 +45,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         return b;
       };
       b.then = (res: (v: unknown) => unknown) =>
-        res(db.fail.has(table) ? { data: null, error: { code: "XX000", message: "boom" } } : { data: DATA[table] ?? [], error: null });
+        res(db.fail.has(table) ? { data: null, error: { code: "XX000", message: "boom" } } : { data: (DATA[table] ?? []).slice(0, lim), error: null });
       return b;
     },
   }),
@@ -52,6 +58,7 @@ const req = () => new Request("http://x/api/coach/remote/my-coaching") as never;
 beforeEach(() => {
   db.eqs = [];
   db.ins = [];
+  db.nots = [];
   db.fail = new Set();
 });
 
@@ -67,6 +74,14 @@ describe("GET my-coaching", () => {
     expect(db.eqs).toContainEqual(["feedback_requests", "requester_id", "rep1"]);
     expect(db.eqs).toContainEqual(["coaching_sessions", "agent_id", "rep1"]);
     expect(db.eqs).toContainEqual(["call_notes", "author_id", "rep1"]);
+  });
+  it("counts only sales calls (no meeting or huddle) and every call of the week, past the 100 it used to read (review 2026-12-20)", async () => {
+    const saved = DATA.coaching_sessions;
+    DATA.coaching_sessions = Array.from({ length: 150 }, (_, k) => ({ id: `w${k}`, started_at: hour(1 + k / 10).toISOString() }));
+    const j = await (await GET(req())).json();
+    expect(j.notes).toEqual({ without: 150, newestSessionId: "w0" });
+    expect(db.nots.some(([t, c, op]) => t === "coaching_sessions" && c === "session_kind" && op === "in")).toBe(true);
+    DATA.coaching_sessions = saved!;
   });
   it("an answer the rep has seen since (0321) is no longer counted; a view before the answer doesn't hide it", async () => {
     DATA.feedback_answer_views = [{ session_id: "s1", seen_at: hour(1).toISOString() }];

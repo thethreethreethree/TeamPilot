@@ -19,13 +19,13 @@ describe("RepRoutine", () => {
     expect(await screen.findByText("2 practices are still due.")).toBeTruthy();
     expect(screen.getByText("1 answer from your manager to read.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Read the feedback you asked for" }).getAttribute("href")).toBe("/dashboard/remote-sales/calls/s9");
-    expect(screen.getByText("Every call this week has a note.")).toBeTruthy();
+    expect(screen.getByText("Every call in the last 7 days has a note.")).toBeTruthy();
     expect(screen.getByText("1 of 3 clear")).toBeTruthy();
   });
   it("a failed source reads 'couldn't check', not clear", async () => {
     vi.stubGlobal("fetch", vi.fn((url: string) => (url.includes("assignments") ? json({ error: "x" }, 500) : json({ answers: null, notes: { without: 2, newestSessionId: "c1" } }))));
     render(<RepRoutine />);
-    expect(await screen.findByText("2 calls this week have no note from you.")).toBeTruthy();
+    expect(await screen.findByText("2 calls in the last 7 days have no note from you.")).toBeTruthy();
     expect(screen.getAllByText("Couldn't check right now.")).toHaveLength(2);
     expect(screen.getByText("0 of 1 clear")).toBeTruthy();
   });

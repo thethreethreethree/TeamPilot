@@ -38,7 +38,7 @@ describe("repRoutineSteps", () => {
     expect(repRoutineSteps({ practice: 1, answers: 0, waiting: 0, notes: 1 }).map((x) => x.detail)).toEqual([
       "1 practice is still due.",
       "No new answers to read.",
-      "1 call this week has no note from you.",
+      "1 call in the last 7 days has no note from you.",
     ]);
   });
 });

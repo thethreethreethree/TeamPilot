@@ -41,7 +41,6 @@
   "src/app/api/coach/remote/library/moments/route.ts": 2,
   "src/app/api/coach/remote/library/route.ts": 8,
   "src/app/api/coach/remote/market/battlecard/route.ts": 1,
-  "src/app/api/coach/remote/my-coaching/route.ts": 1,
   "src/app/api/coach/remote/notes/route.ts": 1,
   "src/app/api/coach/remote/objections/route.ts": 3,
   "src/app/api/coach/remote/prospects/[pid]/checklist/route.ts": 1,

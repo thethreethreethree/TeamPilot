@@ -4,7 +4,8 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { isRequestOpen, loadCoachingEvents, requestAnsweredAt } from "@/lib/coach/remote/feedback";
-import { fetchAllPagedIn } from "@/lib/supabase/paginate";
+import { fetchAllPagedIn, fetchAllPagedResult } from "@/lib/supabase/paginate";
+import { NON_SALES_IN } from "@/lib/coach/v5/nonSalesSubjects";
 
 /**
  * GET /api/coach/remote/my-coaching — the caller's own week for "Your coaching this week" on Remote Sales → Today
@@ -38,15 +39,21 @@ type Ctx = { userId: string; companyId: string };
 type Admin = ReturnType<typeof createAdminClient>;
 
 async function answers(admin: Admin, ctx: Ctx, weekAgo: number, now: number) {
-  const { data, error } = await admin
-    .from("feedback_requests")
-    .select("session_id, recipient_id, created_at")
-    .eq("company_id", ctx.companyId)
-    .eq("requester_id", ctx.userId)
-    .gte("created_at", new Date(now - 30 * DAY).toISOString())
-    .limit(500);
+  // Every request of the last 30 days, paged by id (review 2026-12-20: an unordered 500 counted an arbitrary subset).
+  const { data, error } = await fetchAllPagedResult<{ session_id: string; recipient_id: string | null; created_at: string }>(
+    (from, to) =>
+      admin
+        .from("feedback_requests")
+        .select("session_id, recipient_id, created_at, id")
+        .eq("company_id", ctx.companyId)
+        .eq("requester_id", ctx.userId)
+        .gte("created_at", new Date(now - 30 * DAY).toISOString())
+        .order("id")
+        .range(from, to),
+    { label: "feedback requests", maxRows: 20_000 },
+  );
   if (error) {
-    if (MISSING.has(String(error.code))) return { answered: 0, waiting: 0, newestSessionId: null };
+    if (MISSING.has(String((error as { code?: string }).code))) return { answered: 0, waiting: 0, newestSessionId: null };
     console.error(`[my-coaching] request read failed: ${error.message}`);
     return null;
   }
@@ -106,35 +113,43 @@ async function answers(admin: Admin, ctx: Ctx, weekAgo: number, now: number) {
 }
 
 async function notes(admin: Admin, ctx: Ctx, weekAgo: number) {
-  const { data: calls, error } = await admin
-    .from("coaching_sessions")
-    .select("id, started_at")
-    .eq("company_id", ctx.companyId)
-    .eq("agent_id", ctx.userId)
-    .in("context", [...REMOTE_CONTEXTS])
-    .in("status", ["ended", "reviewed"])
-    .gte("started_at", new Date(weekAgo).toISOString())
-    .order("started_at", { ascending: false })
-    .limit(100); // one week of a rep's calls; keeps the .in() below within the 100-id chunk
+  // Every sales call of the last 7 days (review 2026-12-20): it read the newest 100 and counted meetings and huddles
+  // (a video meeting has context video too) as calls with no note. Paged; a failed page is "couldn't check", not zero.
+  const { data: calls, error } = await fetchAllPagedResult<{ id: string; started_at: string }>(
+    (from, to) =>
+      admin
+        .from("coaching_sessions")
+        .select("id, started_at")
+        .eq("company_id", ctx.companyId)
+        .eq("agent_id", ctx.userId)
+        .in("context", [...REMOTE_CONTEXTS])
+        .not("session_kind", "in", NON_SALES_IN)
+        .in("status", ["ended", "reviewed"])
+        .gte("started_at", new Date(weekAgo).toISOString())
+        .order("started_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    { label: "my calls this week", maxRows: 20_000 },
+  );
   if (error) {
     console.error(`[my-coaching] call read failed: ${error.message}`);
     return null;
   }
   const list = (calls ?? []) as Array<{ id: string; started_at: string }>;
   if (list.length === 0) return { without: 0, newestSessionId: null };
-  const { data: noted, error: nErr } = await admin
-    .from("call_notes")
-    .select("session_id")
-    .eq("company_id", ctx.companyId)
-    .eq("author_id", ctx.userId)
-    .in("session_id", list.map((c) => c.id))
-    .limit(1000);
-  if (nErr) {
-    if (MISSING.has(String(nErr.code))) return null;
-    console.error(`[my-coaching] note read failed: ${nErr.message}`);
+  let noted: Array<{ session_id: string }>;
+  try {
+    noted = await fetchAllPagedIn<{ session_id: string }>(
+      list.map((c) => String(c.id)),
+      (chunk, from, to) =>
+        admin.from("call_notes").select("session_id, id").eq("company_id", ctx.companyId).eq("author_id", ctx.userId).in("session_id", chunk).order("id").range(from, to),
+      { label: "my call notes" },
+    );
+  } catch (e) {
+    if (!MISSING.has(String((e as { code?: string }).code))) console.error(`[my-coaching] note read failed: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
-  const has = new Set(((noted ?? []) as Array<{ session_id: string }>).map((n) => String(n.session_id)));
+  const has = new Set(noted.map((n) => String(n.session_id)));
   const without = list.filter((c) => !has.has(String(c.id)));
   return { without: without.length, newestSessionId: without[0]?.id ?? null };
 }

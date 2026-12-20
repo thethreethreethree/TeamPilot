@@ -29,9 +29,10 @@ export function UpcomingCalls({ team }: { team: boolean }) {
     const today = localToday();
     const thisWeek = weekStart(today);
     const tz = String(new Date().getTimezoneOffset());
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const scope = team ? "team" : "mine";
     const read = (week: string) =>
-      fetch(`/api/coach/remote/calendar?${new URLSearchParams({ week, scope, tz })}`, { cache: "no-store" }).then(async (r) => {
+      fetch(`/api/coach/remote/calendar?${new URLSearchParams({ week, scope, tz, zone })}`, { cache: "no-store" }).then(async (r) => {
         if (!r.ok) throw new Error(String(r.status));
         const j = (await r.json()) as { days?: CalendarDay[] };
         if (!Array.isArray(j.days)) throw new Error("bad shape");

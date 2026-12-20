@@ -10,9 +10,10 @@ import { clampOffset, dayBounds } from "@/lib/coach/remote/macroMode";
 import { listProspects } from "@/lib/coach/remote/prospects";
 import { addDays, buildWeek, weekStart, type DealFacts, type Held } from "@/lib/coach/remote/calendar";
 import { isRealDay } from "@/lib/datetime/isoDay";
+import { dayInZone, dayStartInZone } from "@/lib/datetime/dayOf";
 
 /**
- * GET /api/coach/remote/calendar?week=YYYY-MM-DD&scope=mine|team|<repId>&tz=<getTimezoneOffset> — one week of calls
+ * GET /api/coach/remote/calendar?week=YYYY-MM-DD&scope=mine|team|<repId>&zone=<IANA>[&tz=<getTimezoneOffset>] — one week of calls
  * booked (open prospects' next call date) and held (remote sessions), Monday first (2026-11-23). Read through the
  * caller's client: "team" is everyone RLS lets the caller see; a rep id outside their tree reads nothing.
  * A failed read is a 500, never an empty week.
@@ -31,12 +32,16 @@ export async function GET(req: NextRequest) {
   if (scope !== "mine" && scope !== "team" && !UUID.test(scope)) return NextResponse.json({ error: "Whose calendar?" }, { status: 400 });
   const repId = scope === "mine" ? ctx.userId : scope === "team" ? undefined : scope;
   const offset = clampOffset(sp.get("tz"));
+  // The viewer's IANA zone (review 2026-12-20): one browser offset for the whole week put a call between midnight and
+  // 1 AM on the wrong day, or outside the week, in a week across a daylight-saving switch. The offset stays for an
+  // older client that sends no zone.
+  const zone = validZone(sp.get("zone"));
   const from = weekStart(week);
   const to = addDays(from, 6);
   const db = callerScopedDb(req) ?? (await createClient());
 
-  const [start] = dayBounds(from, offset);
-  const [, end] = dayBounds(to, offset);
+  const start = zone ? dayStartInZone(from, zone) : dayBounds(from, offset)[0];
+  const end = zone ? dayStartInZone(addDays(to, 1), zone) : dayBounds(to, offset)[1];
   // Every call of the week, paged (2026-11-23: was capped at 500 — a busy team's week would have lost calls silently).
   const page = (from: number, to: number) => {
     let q = db
@@ -94,5 +99,16 @@ export async function GET(req: NextRequest) {
       deal: prospectId ? (dealOf.get(prospectId) ?? null) : null,
     };
   });
-  return NextResponse.json({ from, to, days: buildWeek(from, booked, held, offset), viewerId: ctx.userId });
+  return NextResponse.json({ from, to, days: buildWeek(from, booked, held, zone ? (iso: string) => dayInZone(iso, zone) : offset), viewerId: ctx.userId });
+}
+
+/** An IANA zone name the runtime knows, else null. */
+function validZone(raw: string | null): string | null {
+  if (!raw || raw.length > 64) return null;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: raw });
+    return raw;
+  } catch {
+    return null;
+  }
 }

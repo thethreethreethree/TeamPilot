@@ -31,8 +31,13 @@ export function localWeekStartMs(now: Date = new Date()): number {
 /** The viewer's calendar day of an instant; `offsetMin` is the browser's getTimezoneOffset() (minutes behind UTC). */
 export const localDay = (iso: string, offsetMin: number): string => new Date(Date.parse(iso) - offsetMin * 60_000).toISOString().slice(0, 10);
 
-/** Seven days from `from`, each with its booked and held calls; held calls in time order. */
-export function buildWeek(from: string, booked: Array<Booked & { day: string }>, held: Held[], offsetMin: number): CalendarDay[] {
+/**
+ * Seven days from `from`, each with its booked and held calls; held calls in time order. `dayOf` places a held call on
+ * its day: the viewer's IANA zone (a function, right across a daylight-saving switch) or, for an older client, one
+ * browser offset in minutes.
+ */
+export function buildWeek(from: string, booked: Array<Booked & { day: string }>, held: Held[], dayOf: number | ((iso: string) => string)): CalendarDay[] {
+  const placeOf = typeof dayOf === "number" ? (iso: string) => localDay(iso, dayOf) : dayOf;
   const days: CalendarDay[] = Array.from({ length: 7 }, (_, i) => ({ day: addDays(from, i), booked: [], held: [] }));
   const at = new Map(days.map((d) => [d.day, d]));
   // Booked calls with a time first, in time order; untimed after (0325).
@@ -40,6 +45,6 @@ export function buildWeek(from: string, booked: Array<Booked & { day: string }>,
     const { day, ...rest } = b;
     at.get(day)?.booked.push(rest);
   }
-  for (const h of [...held].sort((a, b) => a.startedAt.localeCompare(b.startedAt))) at.get(localDay(h.startedAt, offsetMin))?.held.push(h);
+  for (const h of [...held].sort((a, b) => a.startedAt.localeCompare(b.startedAt))) at.get(placeOf(h.startedAt))?.held.push(h);
   return days;
 }

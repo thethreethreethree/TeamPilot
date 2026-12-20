@@ -39,7 +39,7 @@ export function RemoteCalendar({ scope, nameOf, onOpenProspect, categories = DEF
     setFailed(false);
     setDays(null);
     try {
-      const q = new URLSearchParams({ week, scope, tz: String(new Date().getTimezoneOffset()) });
+      const q = new URLSearchParams({ week, scope, tz: String(new Date().getTimezoneOffset()), zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       const r = await fetch(`/api/coach/remote/calendar?${q}`, { cache: "no-store" });
       if (!isLatest()) return;
       if (!r.ok) throw new Error(String(r.status));
