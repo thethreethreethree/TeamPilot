@@ -30,6 +30,9 @@ const Body = z.union([
   z.object({ share: z.string().uuid(), userId: z.string().uuid(), shared: z.boolean() }),
 ]);
 
+const MAX_OWN_FLOWS = 500;
+const MAX_COMPANY_FLOWS = 1_000;
+
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "engage-flows-read", windowMs: 60_000, max: 120 });
   if (limited) return limited;
@@ -131,6 +134,13 @@ export async function POST(req: NextRequest) {
     if (e instanceof FlowError) return NextResponse.json({ error: e.message }, { status: 400 });
     throw e;
   }
+  // Ceilings (review 2026-12-20): the picker reads company plus own flows up to 20,000 and fails past that, so one
+  // person or the company flows could break it for everyone.
+  const liveQ = db.from("engage_flows").select("id", { count: "exact", head: true }).eq("company_id", ctx.companyId).is("retired_at", null);
+  const { count: liveFlows, error: cErr } = body.isCompany ? await liveQ.eq("is_company", true) : await liveQ.eq("is_company", false).eq("owner_id", ctx.userId);
+  if (cErr) return NextResponse.json({ error: "Couldn't save the flow." }, { status: 500 });
+  const ceiling = body.isCompany ? MAX_COMPANY_FLOWS : MAX_OWN_FLOWS;
+  if ((liveFlows ?? 0) >= ceiling) return NextResponse.json({ error: `There are already ${ceiling} live ${body.isCompany ? "company" : "personal"} flows. Retire one you no longer use, then save this one.` }, { status: 409 });
   const { data, error } = await db.from("engage_flows").insert({ company_id: ctx.companyId, owner_id: ctx.userId, name: body.name, is_company: body.isCompany, steps }).select("id").single();
   if (error || !data) {
     if (error?.code === "42501") return NextResponse.json({ error: "Only a manager or admin can make a company flow — save it as your own." }, { status: 403 });

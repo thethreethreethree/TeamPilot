@@ -11,6 +11,7 @@ const st = vi.hoisted(() => ({
   prompts: [] as string[],
   inserts: 0,
   flows: [] as unknown[],
+  ors: [] as string[],
 }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/requireSalesCoachManager", () => ({ requireSalesCoachManager: vi.fn(async () => (st.manager ? { userId: "mgr1", companyId: "co1" } : null)) }));
@@ -21,6 +22,9 @@ vi.mock("@/lib/api/callerScopedDb", () => ({
     from: (t: string) => {
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq", "is", "order"]) q[m] = () => q;
+      q.or = (f: string) => (st.ors.push(f), q);
+      // Flows are read in pages (review 2026-12-20).
+      q.range = async (from: number, to: number) => ({ data: t === "engage_flows" ? st.flows.slice(from, to + 1) : [], error: null });
       q.insert = () => (st.inserts++, Promise.resolve({ error: null }));
       q.limit = async () => ({
         data: t === "keyword_trackers" ? [{ id: "11111111-1111-4111-8111-111111111111", name: "Competitor" }] : t === "engage_flows" ? st.flows : [{ id: "r1", full_name: "Dana" }, { id: "r2", full_name: null }],
@@ -38,6 +42,7 @@ beforeEach(() => {
   st.manager = true;
   st.prompts = [];
   st.inserts = 0;
+  st.ors = [];
   st.flows = [flow("f-company", "Company flow", { is_company: true, owner_id: "someone" }), flow("f-mine", "My flow", {}), flow("f-theirs", "Their flow", { owner_id: "other" })];
   st.result = { text: JSON.stringify({ name: "Alert", trigger: { kind: "tracker_heard", tracker: "T1" }, actions: [{ kind: "notify", to: "owner" }] }), suppressed: false, provider: "deepseek", model: "m" };
 });
@@ -66,5 +71,12 @@ describe("agent draft", () => {
     expect((await off.json()).error).toMatch(/AI is off/);
     st.result = { ...st.result, suppressed: false, text: JSON.stringify({ trigger: { kind: "deal_stage" }, actions: [{ kind: "brief" }] }) };
     expect((await post({ description: "When a competitor is mentioned, tell me." })).status).toBe(422);
+  });
+  it("asks only for company flows and the manager's own, and reads past the old 200 (review 2026-12-20)", async () => {
+    st.flows = [...Array.from({ length: 1200 }, (_, i) => flow(`f${i}`, `Mine ${i}`, {})), flow("f-old-company", "Onboarding", { is_company: true, owner_id: "someone" })];
+    expect((await post({ description: "add them to the onboarding flow when a deal is won" })).status).toBe(200);
+    expect(st.ors.length).toBeGreaterThan(1); // more than one page
+    expect(new Set(st.ors)).toEqual(new Set(["is_company.eq.true,owner_id.eq.mgr1"]));
+    expect(st.prompts[0]).toContain("Onboarding");
   });
 });

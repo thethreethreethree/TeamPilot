@@ -6,6 +6,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { readBody } from "@/lib/api/validate";
 import { askCoach } from "@/lib/coach/remote/askCoach";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * /api/coach/remote/on-demand-agents — on-demand agents (Engage plan E9, 0389; Gong F27.2). Through the caller's own
@@ -31,13 +32,20 @@ const Body = z.union([
   z.object({ run: z.string().uuid(), sessionIds: z.array(z.string().uuid()).min(1).max(10) }),
 ]);
 
+const MAX_LIVE_AGENTS = 200;
+
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "on-demand-agents-read", windowMs: 60_000, max: 60 });
   if (limited) return limited;
   const ctx = await resolveApiAuth(req);
   if (!ctx) return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   const db = callerScopedDb(req) ?? (await createClient());
-  const { data, error } = await db.from("on_demand_agents").select("id, name, instruction, created_at, reference_name, reference_text").eq("company_id", ctx.companyId).is("retired_at", null).order("created_at", { ascending: false }).limit(50);
+  // Every live agent, paged (review 2026-12-20): capped at the newest 50, the 51st pushed the oldest out of the Ask box
+  // and the editor while an agent action pointing at it still ran. New ones are capped at MAX_LIVE_AGENTS below.
+  const { data, error } = await fetchAllPagedResult<{ id: string; name: string; instruction: string; created_at: string; reference_name: string | null; reference_text: string | null }>(
+    (f, t) => db.from("on_demand_agents").select("id, name, instruction, created_at, reference_name, reference_text").eq("company_id", ctx.companyId).is("retired_at", null).order("created_at", { ascending: false }).order("id", { ascending: false }).range(f, t),
+    { label: "on-demand agents", maxRows: 1_000 },
+  );
   if (error) {
     console.error(`[on-demand-agents] read failed company=${ctx.companyId}: ${error.message}`);
     return NextResponse.json({ error: "Couldn't load on-demand agents." }, { status: 500 });
@@ -84,6 +92,10 @@ export async function POST(req: NextRequest) {
     if (!data?.length) return NextResponse.json({ error: "Not found, already retired, or only a manager can retire it." }, { status: 404 });
     return NextResponse.json({ ok: true });
   }
+  // A ceiling on live agents (review 2026-12-20), so the list above always holds every one.
+  const { count: live, error: cErr } = await db.from("on_demand_agents").select("id", { count: "exact", head: true }).eq("company_id", ctx.companyId).is("retired_at", null);
+  if (cErr) return NextResponse.json({ error: "Couldn't save it." }, { status: 500 });
+  if ((live ?? 0) >= MAX_LIVE_AGENTS) return NextResponse.json({ error: `Your company has ${MAX_LIVE_AGENTS} on-demand agents. Retire one you no longer use, then add this one.` }, { status: 409 });
   const { data, error } = await db.from("on_demand_agents").insert({ company_id: ctx.companyId, created_by: ctx.userId, name: body.name, instruction: body.instruction, reference_name: body.reference?.name ?? null, reference_text: body.reference?.text ?? null }).select("id").single();
   if (error || !data) {
     if (error?.code === "42501") return NextResponse.json({ error: "Only a manager or admin can make on-demand agents." }, { status: 403 });

@@ -164,6 +164,19 @@ describe("engage enrolments", () => {
     expect((await post({ action: "step", enrolmentId: U, kind: "skip_step", days: 1 })).status).toBe(400);
     expect(st.inserts).toHaveLength(1);
   });
+  it("after 500 pauses, resumes and snoozes the flow refuses another, but a step can still be finished (review 2026-12-20)", async () => {
+    // 250 pause/resume pairs leave the enrolment active, with 500 toggles on record.
+    st.acts = Array.from({ length: 500 }, (_, i) => ({ step_index: 0, action: i % 2 === 0 ? "pause" : "resume", created_at: "2026-11-24T11:00:00Z" }));
+    const r = await post({ action: "step", enrolmentId: U, kind: "snooze", days: 1 });
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toContain("too many times");
+    expect((await post({ action: "step", enrolmentId: U, kind: "pause" })).status).toBe(409);
+    expect(st.inserts).toEqual([]);
+    expect((await post({ action: "step", enrolmentId: U, kind: "skip_step" })).status).toBe(200);
+    st.acts = st.acts.slice(0, 498);
+    st.inserts = [];
+    expect((await post({ action: "step", enrolmentId: U, kind: "snooze", days: 1 })).status).toBe(200);
+  });
   it("a paused enrolment can't be snoozed (409)", async () => {
     st.acts = [{ step_index: 0, action: "pause", created_at: "2026-11-24T11:00:00Z" }];
     expect((await post({ action: "step", enrolmentId: U, kind: "snooze", days: 1 })).status).toBe(409);

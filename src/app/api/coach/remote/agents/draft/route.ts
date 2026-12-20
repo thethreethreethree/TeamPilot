@@ -7,6 +7,7 @@ import { agentDraftCoach } from "@/lib/claude";
 import { canUseFlow } from "@/lib/coach/remote/engage/agents";
 import { AGENT_DRAFT_SYSTEM, DESCRIPTION_MAX, DESCRIPTION_MIN, agentDraftPrompt, parseAgentDraft, type DraftRefs } from "@/lib/coach/remote/engage/agentDraft";
 import { readJsonObject } from "@/lib/api/readJsonObject";
+import { fetchAllPagedResult } from "@/lib/supabase/paginate";
 
 /**
  * POST /api/coach/remote/agents/draft { description } (managers and admins, who make agents) — natural-language agent
@@ -33,7 +34,12 @@ export async function POST(req: NextRequest) {
   const db = callerScopedDb(req) ?? (await createClient());
   const [tr, fl, pr] = await Promise.all([
     db.from("keyword_trackers").select("id, name").eq("active", true).order("name").limit(200),
-    db.from("engage_flows").select("id, name, company_id, owner_id, is_company, retired_at").is("retired_at", null).order("created_at", { ascending: false }).limit(200),
+    // Filtered in the query and paged (review 2026-12-20): the newest 200 visible flows included reps' own flows a
+    // manager sees through enrolments (0437), which the filter below then dropped, pushing older company flows out.
+    fetchAllPagedResult<{ id: string; name: string; company_id: string; owner_id: string; is_company: boolean; retired_at: string | null }>(
+      (f, t) => db.from("engage_flows").select("id, name, company_id, owner_id, is_company, retired_at").eq("company_id", mgr.companyId).is("retired_at", null).or(`is_company.eq.true,owner_id.eq.${mgr.userId}`).order("created_at", { ascending: false }).order("id", { ascending: false }).range(f, t),
+      { label: "agent draft flows", maxRows: 2_000 },
+    ),
     db.from("profiles").select("id, full_name").eq("company_id", mgr.companyId).eq("status", "active").order("full_name").limit(300),
   ]);
   if (tr.error || fl.error || pr.error) {

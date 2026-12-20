@@ -42,6 +42,9 @@ const Body = z.discriminatedUnion("action", [
     .refine((b) => (b.kind === "snooze") === (b.days !== undefined), { message: "A snooze needs a length (1, 3 or 7 days), and only a snooze has one." }),
 ]);
 
+const TOGGLES = new Set<EnrolAction>(["pause", "resume", "snooze"]);
+const MAX_TOGGLES = 500;
+
 export async function GET(req: NextRequest) {
   const limited = rateLimit(req, { id: "engage-read", windowMs: 60_000, max: 120 });
   if (limited) return limited;
@@ -134,6 +137,11 @@ export async function POST(req: NextRequest) {
     if (tErr) return NextResponse.json({ error: "Couldn't check that template." }, { status: 500 });
     if (!tpl || tpl.kind !== "template") return NextResponse.json({ error: "That template isn't one you can use." }, { status: 400 });
     templateId = body.templateId;
+  }
+  // A ceiling on pause, resume and snooze per enrolment (review 2026-12-20): each is a real change, but repeated without
+  // end they grew one enrolment past the 50,000-row activity read, which then failed every step and the Team view.
+  if (TOGGLES.has(kind) && history.filter((a) => TOGGLES.has(a.action)).length >= MAX_TOGGLES) {
+    return NextResponse.json({ error: "This person's flow has been paused, resumed or snoozed too many times. Finish, skip or remove the step instead." }, { status: 409 });
   }
   try {
     applyAction(now.state, now.stepIndex, steps.length, kind);

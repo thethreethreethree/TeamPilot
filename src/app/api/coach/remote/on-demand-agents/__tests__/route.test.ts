@@ -6,7 +6,7 @@ import { NextRequest } from "next/server";
  * run asks the SAVED instruction (never text from the request) of the given calls as the asker, with save: false; a
  * retired or unknown agent is 404; a non-manager's write is 403 (RLS 42501).
  */
-const st = vi.hoisted(() => ({ eqs: [] as Array<[string, string, unknown]>, selects: [] as string[], agent: null as Record<string, unknown> | null, list: [] as unknown[], inserted: [] as unknown[], insertErr: null as { code: string; message: string } | null, asked: [] as unknown[], updated: [] as unknown[] }));
+const st = vi.hoisted(() => ({ eqs: [] as Array<[string, string, unknown]>, selects: [] as string[], agent: null as Record<string, unknown> | null, list: [] as unknown[], inserted: [] as unknown[], insertErr: null as { code: string; message: string } | null, asked: [] as unknown[], updated: [] as unknown[], live: 0 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => ({ userId: "u1", companyId: "co1", isAdmin: false })) }));
@@ -16,11 +16,11 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
-      for (const m of ["order", "is", "limit"]) q[m] = () => q;
+      for (const m of ["order", "is", "limit", "range"]) q[m] = () => q;
       q.select = (cols: string) => (st.selects.push(String(cols)), q);
       q.eq = (c: string, v: unknown) => (st.eqs.push([table, c, v]), q);
       q.maybeSingle = async () => ({ data: st.agent, error: null });
-      q.then = (r: (v: unknown) => unknown) => r({ data: q.__update ? st.updated : st.list, error: null });
+      q.then = (r: (v: unknown) => unknown) => r({ data: q.__update ? st.updated : st.list, error: null, count: st.live });
       q.update = () => ((q.__update = true), q);
       q.insert = (row: unknown) => (st.inserted.push(row), { select: () => ({ single: async () => (st.insertErr ? { data: null, error: st.insertErr } : { data: { id: "n1" }, error: null }) }) });
       return q;
@@ -40,6 +40,7 @@ beforeEach(() => {
   st.updated = [{ id: A1 }];
   st.list = [];
   st.inserted = [];
+  st.live = 0;
 });
 
 describe("on-demand agents route", () => {
@@ -95,5 +96,19 @@ describe("on-demand agents route", () => {
     st.agent = { id: A1, instruction: "List every risk the customer raised.", reference_name: null, reference_text: null };
     await post({ run: A1, sessionIds: [S1] });
     expect(st.asked.at(-1)).not.toHaveProperty("reference");
+  });
+  it("a company at the live-agent ceiling is told to retire one, and nothing is saved (review 2026-12-20)", async () => {
+    st.live = 200;
+    const r = await post({ name: "Risks", instruction: "List every risk the customer raised, with the line." });
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toContain("Retire one");
+    expect(st.inserted).toEqual([]);
+    st.live = 199;
+    expect((await post({ name: "Risks", instruction: "List every risk the customer raised, with the line." })).status).toBe(200);
+  });
+  it("lists every live agent past the old 50, read in pages", async () => {
+    st.list = Array.from({ length: 60 }, (_, i) => ({ id: `a${i}`, name: `A${i}`, instruction: "x", created_at: "2026-12-01", reference_name: null, reference_text: null }));
+    const j = await (await GET(new NextRequest("http://x/api/coach/remote/on-demand-agents"))).json();
+    expect(j.agents).toHaveLength(60);
   });
 });
