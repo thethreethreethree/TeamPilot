@@ -4,6 +4,9 @@ import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { searchTrend } from "@/lib/coach/remote/searchTrend";
+import { getScheduleSettings } from "@/lib/schedule/settings";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { dayInZone } from "@/lib/datetime/dayOf";
 
 /**
  * GET /api/coach/remote/search/trend?q=&saidBy=rep|customer&weeks=4..26 — how often a phrase was said on phone and video
@@ -24,11 +27,15 @@ export async function GET(req: NextRequest) {
   const weeks = sp.get("weeks") ? Number(sp.get("weeks")) : 12;
   if (!Number.isInteger(weeks) || weeks < 4 || weeks > 26) return NextResponse.json({ error: "Pick 4 to 26 weeks." }, { status: 400 });
   try {
+    // The company's weeks: its time zone and first day of the week (as Team stats and adoption read them).
+    const { timezone: timeZone, workweekStart: weekStart } = await getScheduleSettings(createAdminClient(), ctx.companyId);
     const out = await searchTrend(callerScopedDb(req) ?? (await createClient()), {
       q,
       saidBy: said === "rep" || said === "customer" ? said : undefined,
       weeks,
-      today: new Date().toISOString().slice(0, 10),
+      today: dayInZone(new Date().toISOString(), timeZone),
+      timeZone,
+      weekStart,
     });
     return NextResponse.json({ weeks: out });
   } catch (e) {

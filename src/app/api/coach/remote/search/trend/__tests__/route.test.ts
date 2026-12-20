@@ -5,6 +5,8 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: vi.fn(() => null) }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn() }));
 vi.mock("@/lib/coach/remote/searchTrend", () => ({ searchTrend: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
+vi.mock("@/lib/schedule/settings", () => ({ getScheduleSettings: vi.fn(async () => ({ timezone: "Asia/Manila", workweekStart: 0 })) }));
 
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { searchTrend } from "@/lib/coach/remote/searchTrend";
@@ -25,7 +27,7 @@ describe("GET /api/coach/remote/search/trend (C-CI-90)", () => {
     const res = await get("q=price&saidBy=rep&weeks=8");
     expect(res.status).toBe(200);
     expect((await res.json()).weeks).toHaveLength(1);
-    expect(asMock(searchTrend).mock.calls[0]?.[1]).toMatchObject({ q: "price", saidBy: "rep", weeks: 8 });
+    expect(asMock(searchTrend).mock.calls[0]?.[1]).toMatchObject({ q: "price", saidBy: "rep", weeks: 8, timeZone: "Asia/Manila", weekStart: 0 });
   });
   it("refuses no words, a bad speaker or window, and a signed-out caller", async () => {
     expect((await get("q=")).status).toBe(400);

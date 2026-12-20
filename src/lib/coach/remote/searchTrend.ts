@@ -4,6 +4,7 @@ import { REMOTE_CONTEXTS } from "@/lib/coach/sessionContext";
 import { fetchAllPaged, fetchAllPagedIn } from "@/lib/supabase/paginate";
 import { wordMatch } from "./search";
 import { weekOf } from "./teamStats";
+import { dayStartInZone } from "@/lib/datetime/dayOf";
 
 /**
  * Words-said trend (Gong "Trends: explore calls by words said, speaker and time"; gap C-CI-90): for a phrase, each week's
@@ -16,12 +17,15 @@ import { weekOf } from "./teamStats";
 export type TrendWeek = { week: string; calls: number; matched: number; share: number | null };
 export const MAX_CALLS = 20_000;
 
-/** Pure: bucket the window's calls by week (Monday, UTC), oldest first, every week present even with no calls. */
-export function bucketTrend(calls: Array<{ id: string; startedAt: string }>, matched: ReadonlySet<string>, firstWeek: string, weeks: number): TrendWeek[] {
+/**
+ * Pure: bucket the window's calls by the company's week (its time zone and first day of the week, the same weekOf as
+ * Team stats and adoption — 2026-12-20; it was UTC Mondays), oldest first, every week present even with no calls.
+ */
+export function bucketTrend(calls: Array<{ id: string; startedAt: string }>, matched: ReadonlySet<string>, firstWeek: string, weeks: number, timeZone = "UTC", weekStart = 1): TrendWeek[] {
   const out: TrendWeek[] = Array.from({ length: weeks }, (_, i) => ({ week: new Date(Date.parse(`${firstWeek}T00:00:00Z`) + i * 7 * 86_400_000).toISOString().slice(0, 10), calls: 0, matched: 0, share: null }));
   const at = new Map(out.map((w) => [w.week, w]));
   for (const c of calls) {
-    const w = at.get(weekOf(c.startedAt));
+    const w = at.get(weekOf(c.startedAt, timeZone, weekStart));
     if (!w) continue;
     w.calls += 1;
     if (matched.has(c.id)) w.matched += 1;
@@ -32,9 +36,12 @@ export function bucketTrend(calls: Array<{ id: string; startedAt: string }>, mat
 
 export async function searchTrend(
   db: SupabaseClient,
-  a: { q: string; saidBy?: "rep" | "customer"; weeks: number; today: string },
+  a: { q: string; saidBy?: "rep" | "customer"; weeks: number; today: string; timeZone?: string | null; weekStart?: number | null },
 ): Promise<TrendWeek[]> {
-  const firstWeek = new Date(Date.parse(`${weekOf(`${a.today}T12:00:00Z`)}T00:00:00Z`) - (a.weeks - 1) * 7 * 86_400_000).toISOString().slice(0, 10);
+  // `today` is the company's calendar day; its week starts on the company's first day of the week.
+  const tz = a.timeZone || "UTC";
+  const ws = a.weekStart ?? 1;
+  const firstWeek = new Date(Date.parse(`${weekOf(`${a.today}T12:00:00Z`, "UTC", ws)}T00:00:00Z`) - (a.weeks - 1) * 7 * 86_400_000).toISOString().slice(0, 10);
   const calls = await fetchAllPaged<{ id: string; started_at: string }>(
     (f, t) =>
       db
@@ -42,7 +49,7 @@ export async function searchTrend(
         .select("id, started_at")
         .in("context", [...REMOTE_CONTEXTS])
         .not("session_kind", "in", `(${NON_SALES_KINDS.join(",")})`)
-        .gte("started_at", `${firstWeek}T00:00:00Z`)
+        .gte("started_at", dayStartInZone(firstWeek, tz))
         .order("started_at", { ascending: true })
         .order("id", { ascending: true })
         .range(f, t),
@@ -66,5 +73,5 @@ export async function searchTrend(
       )
     : [];
   const matched = new Set(hits.map((h) => String(h.session_id)));
-  return bucketTrend(calls.filter((c) => readable.has(String(c.id))).map((c) => ({ id: String(c.id), startedAt: String(c.started_at) })), matched, firstWeek, a.weeks);
+  return bucketTrend(calls.filter((c) => readable.has(String(c.id))).map((c) => ({ id: String(c.id), startedAt: String(c.started_at) })), matched, firstWeek, a.weeks, tz, ws);
 }
