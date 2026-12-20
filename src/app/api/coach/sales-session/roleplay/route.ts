@@ -18,7 +18,7 @@ import { readBody } from "@/lib/api/validate";
 import { rateLimit } from "@/lib/api/rateLimit";
 import { llmErrorResponse } from "@/lib/coach/extension/llmErrorResponse";
 import { corpusForPrompt } from "@/lib/coach/v5/corpusForPrompt";
-import { sealReply, unsealedReason } from "@/lib/coach/roleplaySeal";
+import { practiceFingerprint, sealReply, unsealedReason } from "@/lib/coach/roleplaySeal";
 
 /**
  * Sales Coach → Roleplay Practice (founder 2026-07-05; text-first per the
@@ -356,9 +356,21 @@ async function handleRoleplay(req: NextRequest) {
   // An assigned attempt counts toward the assignment (attempted / passed) and tells the manager, so it must be a real
   // practice played here: an exchange from each side, every prospect line sealed (review 2026-12-20). Checked before the
   // billed grading call.
+  // 0557: one practice is graded once per assignment — the AI grader varies, so resending a finished practice until it
+  // passed would record a pass without practicing again. Checked before the billed call; before 0557 is applied the
+  // column is missing and the check stands down rather than blocking every attempt.
+  let fingerprint: string | null = null;
   if (assignment) {
     const why = unsealedReason({ assignmentId: assignment.id, repId: auth.user.id }, body.messages);
     if (why) return NextResponse.json({ error: why }, { status: 409 });
+    fingerprint = practiceFingerprint(body.messages);
+    const { data: seen, error: seenErr } = await createAdminClient().from("training_attempts").select("id").eq("company_id", companyId).eq("assignment_id", assignment.id).eq("transcript_sha", fingerprint).limit(1);
+    if (seenErr && !isMissingColumnError(seenErr, "transcript_sha")) {
+      console.error(`[roleplay] attempt check failed assignment=${assignment.id}: ${seenErr.message}`);
+      return NextResponse.json({ error: "Couldn't check this practice. Try again." }, { status: 500 });
+    }
+    if (seenErr) fingerprint = null;
+    else if ((seen ?? []).length > 0) return NextResponse.json({ error: "This practice was already scored. Start it again for a new attempt.", already: true }, { status: 409 });
   }
   const criteriaScenarioId = assignment ? assignment.scenario.id : isTestRun && body.scenarioId ? body.scenarioId : null;
   let criteria: Criterion[] = [];
@@ -413,11 +425,18 @@ async function handleRoleplay(req: NextRequest) {
         // 0549: the attempt keeps its item grades (grade only). Until 0549 is applied the column is missing, and the
         // attempt is still recorded without them rather than lost.
         const items = criteriaToStore(sc.criteria);
-        let { error } = await admin.from("training_attempts").insert(items ? { ...row, company_id: companyId, criteria: items } : { ...row, company_id: companyId });
-        if (error && items && isMissingColumnError(error, "criteria")) {
-          ({ error } = await admin.from("training_attempts").insert({ ...row, company_id: companyId }));
+        // 0557: and the practice's fingerprint. A column not yet applied is dropped and the insert retried, never lost.
+        const full: Record<string, unknown> = { ...row, ...(items ? { criteria: items } : {}), ...(fingerprint ? { transcript_sha: fingerprint } : {}) };
+        let { error } = await admin.from("training_attempts").insert({ ...full, company_id: companyId });
+        for (const col of ["transcript_sha", "criteria"]) {
+          if (error && col in full && isMissingColumnError(error, col)) {
+            delete full[col];
+            ({ error } = await admin.from("training_attempts").insert({ ...full, company_id: companyId }));
+          }
         }
-        if (error) console.error(`[roleplay] training attempt not recorded assignment=${assignment.id}: ${error.message}`);
+        // Two sends of one practice that raced past the check: the second is refused by 0557's index and not recorded.
+        if (error?.code === "23505") console.warn(`[roleplay] practice already recorded assignment=${assignment.id}`);
+        else if (error) console.error(`[roleplay] training attempt not recorded assignment=${assignment.id}: ${error.message}`);
         else
           await notifyTrainingAttempted({
             companyId,

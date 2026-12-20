@@ -21,6 +21,12 @@ function key(): Buffer {
 const historyHash = (before: Array<{ role: string; text: string }>) =>
   createHash("sha256").update(JSON.stringify(before.map((m) => [m.role, m.text]))).digest("hex");
 
+/**
+ * The fingerprint of a whole practice (each line's side and text, in order; seals left out): an assignment grades one
+ * conversation once (0557), since the AI grader can score the same practice differently each time it is sent.
+ */
+export const practiceFingerprint = (lines: Array<{ role: string; text: string }>): string => historyHash(lines);
+
 /** The seal of the prospect line that follows `before`. */
 export function sealReply(a: { assignmentId: string; repId: string }, before: Array<{ role: string; text: string }>, reply: string): string {
   return createHmac("sha256", key()).update(`${a.assignmentId}|${a.repId}|${historyHash(before)}|${reply}`).digest("base64url");

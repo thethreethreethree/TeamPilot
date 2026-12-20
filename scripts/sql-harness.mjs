@@ -2890,6 +2890,41 @@ async function run() {
     })
   );
 
+  // ── CLAIM — one assigned practice is graded once (0557) ────────────────────────────────────────────────────────
+  results.push(
+    await claim(c, "0557: a second attempt with the same practice fingerprint on one assignment is refused; no fingerprint, another practice or another assignment is kept", async () => {
+      const id = (n) => `fa000000-0000-4000-8000-0000000557${n}`;
+      const [C, U, A1, A2] = ["c1", "a1", "d1", "d2"].map(id);
+      const sha = (ch) => ch.repeat(64);
+      await c.query(`set local session_replication_role = replica`);
+      await c.query(`insert into companies (id, name) values ('${C}','Claim 0557 Co')`);
+      await c.query(`insert into auth.users (id) values ('${U}')`);
+      await c.query(`insert into profiles (id, company_id, role, status) values ('${U}','${C}','CEO','active')`);
+      // Two scenarios: an open assignment is once per scenario and rep (training_assignments_once).
+      for (const [a, sc] of [[A1, "e1"], [A2, "e2"]]) await c.query(`insert into training_assignments (id, company_id, scenario_id, rep_id, assigned_by, due_at) values ('${a}','${C}','${id(sc)}','${U}','${U}', now())`);
+      const att = (a, s) => c.query(`insert into training_attempts (company_id, assignment_id, rep_id, score, applied, transcript_sha) values ('${C}','${a}','${U}',70,true,${s ? `'${s}'` : "null"})`);
+      await att(A1, sha("a"));
+      await att(A1, sha("b")); // another practice
+      await att(A2, sha("a")); // another assignment
+      await att(A1, null); // recorded before 0557
+      await att(A1, null);
+      for (const [s, want] of [[sha("a"), /training_attempts_once/], ["not-a-hash", /training_attempts_transcript_sha/]]) {
+        await c.query("savepoint s0557");
+        let refused = false;
+        try {
+          await att(A1, s);
+        } catch (e) {
+          refused = want.test(String(e.message));
+        }
+        await c.query("rollback to savepoint s0557");
+        must(refused, `the attempt with ${s.slice(0, 10)} was stored`);
+      }
+      await c.query(`set local session_replication_role = origin`);
+      const n = Number((await c.query(`select count(*) n from training_attempts where company_id = '${C}'`)).rows[0].n);
+      must(n === 5, `expected the 5 kept attempts, found ${n}`);
+    })
+  );
+
   // ── CLAIM — a step of a flow is finished once (0556) ───────────────────────────────────────────────────────────
   results.push(
     await claim(c, "0556: a second done, skip, booked or opted-out at the same step of one enrolment is refused; pauses and other steps are not", async () => {

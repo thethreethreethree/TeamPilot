@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   inserts: [] as Array<Record<string, unknown>>,
   insertErrors: [] as Array<{ code?: string; message: string } | null>,
   afters: [] as Array<() => unknown>,
+  seen: [] as unknown[],
+  seenErr: null as null | { code?: string; message: string },
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -26,6 +28,8 @@ vi.mock("@/lib/supabase/admin", () => ({
       const q: Record<string, unknown> = {};
       q.select = () => q;
       q.eq = () => q;
+      // 0557: the read of an earlier attempt with this practice's fingerprint.
+      q.limit = async () => (h.seenErr ? { data: null, error: h.seenErr } : { data: h.seen, error: null });
       q.insert = (row: Record<string, unknown>) => {
         h.inserts.push(row);
         return Promise.resolve({ error: h.insertErrors.shift() ?? null });
@@ -46,7 +50,8 @@ import { createClient } from "@/lib/supabase/server";
 import { dissectCoachV5 } from "@/lib/claude";
 import { assignmentForRep } from "@/lib/coach/remote/training";
 import { POST } from "../route";
-import { sealReply } from "@/lib/coach/roleplaySeal";
+import { practiceFingerprint, sealReply } from "@/lib/coach/roleplaySeal";
+import { notifyTrainingAttempted } from "@/lib/coach/gamification/notify";
 
 const mock = (f: unknown) => f as ReturnType<typeof vi.fn>;
 const req = (body: unknown) => ({ json: async () => body }) as unknown as Parameters<typeof POST>[0];
@@ -70,6 +75,8 @@ beforeEach(() => {
   h.inserts = [];
   h.insertErrors = [];
   h.afters = [];
+  h.seen = [];
+  h.seenErr = null;
   mock(createClient).mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: { id: "rep1" } } }) },
     from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { company_id: "co1" } }) }) }) }),
@@ -183,6 +190,59 @@ describe("assigned practice — the attempt keeps its item grades (0549)", () =>
     await POST(req(review));
     await runAfters();
     expect(h.inserts.filter((r) => "assignment_id" in r)).toHaveLength(1);
+  });
+
+  it("0557: the attempt keeps the practice's fingerprint", async () => {
+    graded();
+    await POST(req(review));
+    await runAfters();
+    const attempt = h.inserts.find((r) => "assignment_id" in r)!;
+    expect(attempt.transcript_sha).toBe(practiceFingerprint(review.messages));
+    expect(String(attempt.transcript_sha)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("0557: a practice already scored for this assignment is 409 before any AI spend; a failed check is a 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    graded();
+    h.seen = [{ id: 1 }];
+    const r = await POST(req(review));
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({ already: true });
+    h.seen = [];
+    h.seenErr = { code: "XX000", message: "boom" };
+    expect((await POST(req(review))).status).toBe(500);
+    expect(dissectCoachV5).not.toHaveBeenCalled();
+    expect(h.afters).toHaveLength(0);
+  });
+
+  it("0557: before the column exists the check stands down and the attempt is recorded without a fingerprint", async () => {
+    graded();
+    h.seenErr = { code: "42703", message: 'column training_attempts.transcript_sha does not exist' };
+    expect((await POST(req(review))).status).toBe(200);
+    await runAfters();
+    const attempts = h.inserts.filter((r) => "assignment_id" in r);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).not.toHaveProperty("transcript_sha");
+    h.inserts = [];
+    h.afters = [];
+    h.seenErr = null;
+    h.insertErrors = [{ code: "PGRST204", message: "Could not find the 'transcript_sha' column of 'training_attempts' in the schema cache" }];
+    await POST(req(review));
+    await runAfters();
+    const retried = h.inserts.filter((r) => "assignment_id" in r);
+    expect(retried).toHaveLength(2);
+    expect(retried[1]).not.toHaveProperty("transcript_sha");
+    expect(retried[1]).toHaveProperty("criteria");
+  });
+
+  it("0557: two sends that raced past the check: the second is refused by the index and tells no one", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    graded();
+    h.insertErrors = [{ code: "23505", message: "duplicate key value violates unique constraint \"training_attempts_once\"" }];
+    await POST(req(review));
+    await runAfters();
+    expect(h.inserts.filter((r) => "assignment_id" in r)).toHaveLength(1);
+    expect(notifyTrainingAttempted).not.toHaveBeenCalled();
   });
 
   it("a scenario with no items records no criteria", async () => {
