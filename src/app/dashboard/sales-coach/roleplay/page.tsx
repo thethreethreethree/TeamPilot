@@ -642,6 +642,7 @@ export default function SalesCoachRoleplayPage() {
                 <div className="grid grid-cols-3 gap-2 mt-2">
                   <DeckGhostButton
                     active={context === "in_person"}
+                    disabled={!!assignment}
                     onClick={() => setContext("in_person")}
                   >
                     <DoorOpen className="w-3.5 h-3.5" aria-hidden />
@@ -649,6 +650,7 @@ export default function SalesCoachRoleplayPage() {
                   </DeckGhostButton>
                   <DeckGhostButton
                     active={context === "video"}
+                    disabled={!!assignment}
                     onClick={() => setContext("video")}
                   >
                     <Video className="w-3.5 h-3.5" aria-hidden />
@@ -656,6 +658,7 @@ export default function SalesCoachRoleplayPage() {
                   </DeckGhostButton>
                   <DeckGhostButton
                     active={context === "phone"}
+                    disabled={!!assignment}
                     onClick={() => setContext("phone")}
                   >
                     <Phone className="w-3.5 h-3.5" aria-hidden />
@@ -707,6 +710,7 @@ export default function SalesCoachRoleplayPage() {
                   type="text"
                   value={custom}
                   onChange={(e) => setCustom(e.target.value)}
+                  readOnly={!!assignment}
                   aria-label="Describe the situation (optional)"
                   placeholder="Optional: describe the situation (e.g. 'renewing homeowner, burned by last vendor')"
                   className="w-full text-xs bg-surface border border-default rounded-xl px-3 py-2.5 text-primary placeholder:text-muted focus:outline-none focus:border-ember-400/50 mt-2.5"

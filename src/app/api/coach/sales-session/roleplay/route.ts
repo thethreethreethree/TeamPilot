@@ -301,6 +301,25 @@ async function handleRoleplay(req: NextRequest) {
     return NextResponse.json({ error: "No company context." }, { status: 403 });
   }
 
+  // An assigned scenario: verify it is THIS rep's, on every turn and at the review, and play and grade it AS THE
+  // MANAGER WROTE IT (2026-12-20). The page seeds persona, situation, channel and difficulty from the scenario, but they
+  // arrived from the browser and were used as sent — only the focus was taken from the scenario, at the review — so a
+  // rep could practice an assigned, pass-marked scenario against an easier buyer than the one assigned.
+  const assignment = body.assignmentId
+    ? await assignmentForRep(createAdminClient(), companyId, auth.user.id, body.assignmentId)
+    : null;
+  if (body.assignmentId && !assignment) {
+    return NextResponse.json({ error: "That practice isn't assigned to you." }, { status: 404 });
+  }
+  if (assignment) {
+    const sc = assignment.scenario;
+    body.focus = sc.focus;
+    if (sc.persona?.trim()) body.persona = sc.persona.trim().slice(0, 200);
+    body.customPrompt = sc.situation?.trim() ? sc.situation.trim().slice(0, 600) : undefined;
+    if ((DIFFICULTIES as readonly string[]).includes(sc.difficulty)) body.difficulty = sc.difficulty as (typeof DIFFICULTIES)[number];
+    if (sc.channel === "in_person" || sc.channel === "video" || sc.channel === "phone") body.context = sc.channel;
+  }
+
   const corpus = await corpusForPrompt("app/api/coach/sales-session/roleplay", companyId);
   const transcript = transcriptOf(body.messages);
 
@@ -323,14 +342,7 @@ async function handleRoleplay(req: NextRequest) {
 
   // phase === "review". A focus-seeded practice gets the scored, focus-anchored review; a plain roleplay gets the
   // original qualitative review (unchanged) — single branch, so the default path is untouched.
-  // An assigned scenario: verify it is THIS rep's, and score against the scenario's skill.
-  const assignment = body.assignmentId
-    ? await assignmentForRep(createAdminClient(), companyId, auth.user.id, body.assignmentId)
-    : null;
-  if (body.assignmentId && !assignment) {
-    return NextResponse.json({ error: "That practice isn't assigned to you." }, { status: 404 });
-  }
-  if (assignment) body.focus = assignment.scenario.focus;
+  // An assigned scenario was verified above (THIS rep's) and is scored against the scenario's skill.
   // C-ENAB-17: an assigned scenario is also graded item by item on the rubric items it was tagged with (0326). A failed
   // read is a failed review (500), never a review that quietly skips the items.
   // A test run (F17.4) is honoured for MANAGERS only; decided once and used for both the grading and the recording.

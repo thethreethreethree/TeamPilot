@@ -186,3 +186,35 @@ describe("assigned practice — the attempt keeps its item grades (0549)", () =>
     expect(h.inserts.find((r) => "assignment_id" in r)).not.toHaveProperty("criteria");
   });
 });
+
+describe("an assigned practice is played as the manager wrote it (2026-12-20)", () => {
+  const scenario = { id: "sc1", title: "Price pushback", persona: "A skeptical CFO who was burned before", situation: "Renewal is in two weeks.", focus: "Handle price", channel: "video", difficulty: "advanced", pass_score: 70 };
+
+  it("each turn uses the scenario's persona, situation, channel and difficulty, whatever the page sent", async () => {
+    mock(assignmentForRep).mockResolvedValue({ id: "a1", assignedBy: "mgr1", scenario });
+    mock(dissectCoachV5).mockResolvedValue({ text: JSON.stringify({ reply: "Why should I trust you?" }) });
+    const res = await POST(req({ ...review, phase: "turn", persona: "Friendly but non-committal", customPrompt: "They love us already", difficulty: "easy", context: "phone" }));
+    expect(res.status).toBe(200);
+    const sent = mock(dissectCoachV5).mock.calls[0]![0] as { systemPrompt: string };
+    expect(sent.systemPrompt).toContain("A skeptical CFO who was burned before");
+    expect(sent.systemPrompt).toContain("Renewal is in two weeks.");
+    expect(sent.systemPrompt).not.toContain("Friendly but non-committal");
+    expect(sent.systemPrompt).not.toContain("They love us already");
+    expect(sent.systemPrompt).not.toContain("a phone call");
+  });
+
+  it("a turn on someone else's assignment is a 404 with no AI call", async () => {
+    mock(assignmentForRep).mockResolvedValue(null);
+    expect((await POST(req({ ...review, phase: "turn" }))).status).toBe(404);
+    expect(dissectCoachV5).not.toHaveBeenCalled();
+  });
+
+  it("a plain practice still plays what the page sent", async () => {
+    mock(dissectCoachV5).mockResolvedValue({ text: JSON.stringify({ reply: "Hi." }) });
+    const { assignmentId: _drop, ...plain } = review;
+    void _drop;
+    await POST(req({ ...plain, phase: "turn", persona: "Friendly but non-committal" }));
+    expect(assignmentForRep).not.toHaveBeenCalled();
+    expect((mock(dissectCoachV5).mock.calls[0]![0] as { systemPrompt: string }).systemPrompt).toContain("Friendly but non-committal");
+  });
+});
