@@ -4,7 +4,7 @@ import { rateLimit } from "@/lib/api/rateLimit";
 import { resolveApiAuth } from "@/lib/api/resolveApiAuth";
 import { recordAudit } from "@/lib/audit/recordAudit";
 import { fetchAllPagedInResult } from "@/lib/supabase/paginate";
-import { hiddenInCompanyFrom } from "@/lib/coach/remote/hidePhrases";
+import { hiddenFrom } from "@/lib/coach/remote/hidePhrases";
 import { activeTrims, type TrimRow } from "@/lib/coach/remote/trim";
 import { assetUrlToStoragePath, signAssetUrls } from "@/lib/storage/assets";
 import { EXPORT_PAGE, LINK_HOURS, exportCursorOf, parseExportCursor, transcriptFileText, type ExportedCall, type ExportLine } from "@/lib/coach/remote/companyExport";
@@ -38,13 +38,6 @@ export async function GET(req: NextRequest) {
 
   const admin = createAdminClient();
   const companyId = ctx.companyId;
-  let hidden: Set<string>;
-  try {
-    hidden = await hiddenInCompanyFrom(admin, companyId, ctx.userId);
-  } catch {
-    return fail("Couldn't check which calls are hidden, so nothing was exported.");
-  }
-
   // Newest first, id breaking ties; the next page starts strictly after the last call of this one. Hidden calls are
   // read and dropped, so a page may hold fewer than EXPORT_PAGE calls while more remain (`next` says so).
   let q = admin
@@ -58,6 +51,14 @@ export async function GET(req: NextRequest) {
   const page = (rows ?? []) as Session[];
   const last = page.at(-1);
   const next = page.length === EXPORT_PAGE && last ? exportCursorOf({ startedAt: last.started_at, id: last.id }) : null;
+  // Hidden from this admin: judged for this page's calls only (hiddenFrom asks the same SQL authority as the company-wide
+  // list, rss_call_hidden_for), not the company's whole hide list again on every page (review 2026-12-20).
+  let hidden: Set<string>;
+  try {
+    hidden = await hiddenFrom(admin, page.map((s) => String(s.id)), ctx.userId);
+  } catch {
+    return fail("Couldn't check which calls are hidden, so nothing was exported.");
+  }
   const sessions = page.filter((s) => !hidden.has(String(s.id)));
   const ids = sessions.map((s) => String(s.id));
   if (ids.length === 0) return NextResponse.json({ calls: [], next, skippedHidden: page.length });

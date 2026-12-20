@@ -23,7 +23,7 @@ vi.mock("@/lib/api/rateLimit", () => ({ rateLimit: () => null }));
 vi.mock("@/lib/api/resolveApiAuth", () => ({ resolveApiAuth: vi.fn(async () => st.auth) }));
 vi.mock("@/lib/audit/recordAudit", () => ({ recordAudit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/coach/remote/hidePhrases", () => ({
-  hiddenInCompanyFrom: vi.fn(async () => {
+  hiddenFrom: vi.fn(async () => {
     if (st.hiddenFails) throw new Error("boom");
     return st.hidden;
   }),
@@ -116,8 +116,9 @@ describe("company export page", () => {
     const j = await (await get()).json();
     expect(j.calls.map((c: { id: string }) => c.id)).toEqual([A, B]);
     expect(j.skippedHidden).toBe(1);
-    const { hiddenInCompanyFrom } = await import("@/lib/coach/remote/hidePhrases");
-    expect(vi.mocked(hiddenInCompanyFrom).mock.calls.at(-1)!.slice(1)).toEqual(["co1", "admin1"]);
+    // Judged for this page's calls only, as this admin.
+    const { hiddenFrom } = await import("@/lib/coach/remote/hidePhrases");
+    expect(vi.mocked(hiddenFrom).mock.calls.at(-1)!.slice(1)).toEqual([[A, B, C], "admin1"]);
   });
 
   it("gives no link for a recording with an active trim, and a link again once the trim is restored", async () => {
