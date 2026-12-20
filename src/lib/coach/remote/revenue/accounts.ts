@@ -95,14 +95,50 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
   const repId = scope === "team" ? undefined : scope === "mine" ? me : scope;
   // A rep scope needs that rep's deals first, to know which accounts are theirs; the team scope reads deals after the list.
   let deals = repId ? await prospectsFor(db, { repId }) : [];
-  let aq = db.from("accounts_current").select("id, name, created_at, created_by").order("created_at", { ascending: false }).order("id", { ascending: false }).limit(CAP);
-  if (search?.trim()) aq = aq.ilike("name", `%${search.trim().replace(/[%_\\]/g, (c) => `\\${c}`)}%`);
-  const { data: accs, error } = await aq;
-  if (error) throw new AccountReadError(`accounts: ${error.message}`);
-  const onDeals = new Set(deals.map((d) => d.account_id as string));
-  const rows = ((accs ?? []) as Array<{ id: string; name: string | null; created_at: string; created_by: string }>).filter(
-    (a) => scope === "team" || onDeals.has(a.id) || (scope === "mine" && a.created_by === me),
-  );
+  type Acc = { id: string; name: string | null; created_at: string; created_by: string };
+  const like = search?.trim() ? `%${search.trim().replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null;
+  const newest = () => {
+    let q = db.from("accounts_current").select("id, name, created_at, created_by").order("created_at", { ascending: false }).order("id", { ascending: false });
+    if (like) q = q.ilike("name", like);
+    return q;
+  };
+  let accs: Acc[];
+  let capped: boolean;
+  if (!repId) {
+    const { data, error } = await newest().limit(CAP);
+    if (error) throw new AccountReadError(`accounts: ${error.message}`);
+    accs = (data ?? []) as Acc[];
+    capped = accs.length >= CAP;
+  } else {
+    // Pipeline review 2026-12-20 (finding 4): a rep scope read the company's newest CAP accounts and then kept the rep's,
+    // so a rep's account older than those dropped off and "capped" counted the company's accounts. Now it reads the
+    // rep's accounts by id (every account on one of their deals), plus for "mine" the accounts they made, newest CAP.
+    const onDealIds = [...new Set(deals.map((d) => d.account_id as string))];
+    let byDeal: Acc[];
+    try {
+      byDeal = await fetchAllPagedIn<Acc>(
+        onDealIds,
+        (chunk, from, to) => {
+          let q = db.from("accounts_current").select("id, name, created_at, created_by").in("id", chunk);
+          if (like) q = q.ilike("name", like);
+          return q.order("id").range(from, to);
+        },
+        { label: "rep accounts" },
+      );
+    } catch (e) {
+      throw new AccountReadError(`accounts: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    let made: Acc[] = [];
+    if (scope === "mine") {
+      const { data, error } = await newest().eq("created_by", me).limit(CAP);
+      if (error) throw new AccountReadError(`accounts: ${error.message}`);
+      made = (data ?? []) as Acc[];
+    }
+    const all = [...new Map([...byDeal, ...made].map((a) => [a.id, a])).values()].sort((x, y) => (x.created_at < y.created_at ? 1 : x.created_at > y.created_at ? -1 : x.id < y.id ? 1 : -1));
+    capped = all.length > CAP || made.length >= CAP;
+    accs = all.slice(0, CAP);
+  }
+  const rows = accs;
   const ids = rows.map((a) => a.id);
   if (!repId && ids.length) deals = await prospectsFor(db, { accountIds: ids });
   const contactCount = new Map<string, number>();
@@ -176,7 +212,7 @@ export async function listAccounts(db: SupabaseClient, me: string, scope: "mine"
   const contact = (a: AccountRow) => lastContactAt({ lastCallAt: a.lastCallAt, lastReplyAt: a.lastReplyAt }) ?? a.createdAt;
   accounts.sort((x, y) => Date.parse(contact(y)) - Date.parse(contact(x)));
   // Only the account list is capped now; every listed account's figures come from all of its deals.
-  return { accounts, capped: (accs ?? []).length >= CAP };
+  return { accounts, capped };
 }
 
 export type TimelineItem =

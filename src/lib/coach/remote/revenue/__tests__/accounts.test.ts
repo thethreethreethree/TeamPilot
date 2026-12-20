@@ -109,3 +109,41 @@ describe("accountSegments (C-ACCT-02)", () => {
     await expect(listAccounts(db({ ...base, fail: "remote_prospect_events_now" }), "me", "mine")).rejects.toBeInstanceOf(AccountReadError);
   });
 });
+
+describe("listAccounts — a rep's accounts are read by id, not from the company's newest 1,000 (pipeline review 2026-12-20)", () => {
+  // A mock that applies the filters the read uses: in("id"), eq("created_by"), limit and range.
+  const filtered = (accounts: Array<{ id: string; name: string; created_at: string; created_by: string }>, deals: unknown[]) => {
+    const from = (table: string) => {
+      let rows: Array<Record<string, unknown>> = table === "accounts_current" ? [...accounts].sort((x, y) => (x.created_at < y.created_at ? 1 : -1)) : table === "remote_prospects_current" ? (deals as Array<Record<string, unknown>>) : [];
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "not", "order", "ilike"]) q[m] = () => q;
+      q.eq = (c: string, v: unknown) => ((rows = rows.filter((r) => r[c] === v)), q);
+      q.in = (c: string, vs: unknown[]) => ((rows = rows.filter((r) => vs.includes(r[c]))), q);
+      q.limit = (n: number) => ((rows = rows.slice(0, n)), q);
+      q.then = (r: (v: unknown) => unknown) => Promise.resolve(r({ data: rows, error: null }));
+      q.range = (f: number, t: number) => Promise.resolve({ data: rows.slice(f, t + 1), error: null });
+      return q;
+    };
+    return { from, rpc: async () => ({ data: [], error: null }) } as never;
+  };
+  const newer = Array.from({ length: 1000 }, (_, n) => ({ id: `n${n}`, name: `New ${n}`, created_at: `2026-12-${String(1 + (n % 19)).padStart(2, "0")}T00:00:00Z`, created_by: "other" }));
+  const old = { id: "old", name: "Old Co", created_at: "2025-01-01T00:00:00Z", created_by: "other" };
+  const deal = { id: "d1", rep_id: "r1", account_id: "old", status: "open", amount: 300, last_call_at: null, created_at: "2025-01-02T00:00:00Z" };
+  it("one rep's view lists their old account and is not called capped", async () => {
+    const r = await listAccounts(filtered([...newer, old], [deal]), "me", "r1");
+    expect(r.accounts.map((a) => a.id)).toEqual(["old"]);
+    expect(r.accounts[0]).toMatchObject({ openDeals: 1, openAmount: 300 });
+    expect(r.capped).toBe(false);
+  });
+  it("mine adds the accounts I made with no deal yet, past the company's newest 1,000", async () => {
+    const mineOld = { id: "made", name: "Made by me", created_at: "2025-02-01T00:00:00Z", created_by: "me" };
+    const r = await listAccounts(filtered([...newer, old, mineOld], [{ ...deal, rep_id: "me" }]), "me", "mine");
+    expect(r.accounts.map((a) => a.id).sort()).toEqual(["made", "old"]);
+    expect(r.capped).toBe(false);
+  });
+  it("the team view is still the company's newest 1,000 and says so", async () => {
+    const r = await listAccounts(filtered([...newer, old], [deal]), "me", "team");
+    expect(r.accounts).toHaveLength(1000);
+    expect(r.capped).toBe(true);
+  });
+});
