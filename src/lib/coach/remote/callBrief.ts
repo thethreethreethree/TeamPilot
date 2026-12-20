@@ -1,4 +1,5 @@
 import "server-only";
+import { dayInZone } from "@/lib/datetime/dayOf";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { callBriefCoach } from "@/lib/claude";
@@ -161,10 +162,15 @@ export async function runCallBrief(sessionId: string, client?: SupabaseClient): 
     if (existing) return String(existing.id);
 
     const callDate = new Date(session.started_at);
+    // The call's day in the company's zone (review 2026-12-20): the model dates "tomorrow" against it, and the UTC date
+    // of an evening call in the US is the next day, so a due date came back a day late. A failed zone read is UTC.
+    const { data: co, error: coErr } = await admin.from("companies").select("timezone").eq("id", session.company_id).maybeSingle();
+    if (coErr) console.error(`[call date] company timezone read failed company=${session.company_id}: ${coErr.message}`);
+    const callDay = dayInZone(callDate.toISOString(), (co as { timezone?: string | null } | null)?.timezone ?? null);
     const r = await callBriefCoach({
       companyId: session.company_id,
       systemPrompt: CALL_BRIEF_SYSTEM + CONVERSATION_IS_DATA,
-      userMessage: `Call date: ${callDate.toISOString().slice(0, 10)}\n\nTranscript:\n${numberedTranscript(loaded.lines)}`,
+      userMessage: `Call date: ${callDay}\n\nTranscript:\n${numberedTranscript(loaded.lines)}`,
       sessionId,
     });
     if (r.suppressed || !r.text.trim()) return null;

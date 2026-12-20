@@ -4,7 +4,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/claude", () => ({ followThroughCoach: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
-import { numberedTranscript, parseFollowThrough, type Line } from "../followThrough";
+import { numberedTranscript, parseFollowThrough, runFollowThrough, type Line } from "../followThrough";
+import { followThroughCoach } from "@/lib/claude";
 
 const lines: Line[] = [
   { seq: 1, speaker: "rep", text: "Thanks for taking the call.", atMs: 0 },
@@ -56,5 +57,30 @@ describe("parseFollowThrough — the transcript decides what survives", () => {
   it("caps callbacks at 5", () => {
     const many = Array.from({ length: 8 }, () => ({ what: "x", due: null, quote: "quote tonight", seq: 3 }));
     expect(parseFollowThrough(json({ callbacks: many }), lines, callDate).callbacks).toHaveLength(5);
+  });
+});
+
+describe("runFollowThrough tells the AI the call's day in the company zone (review 2026-12-20)", () => {
+  const db = (zone: string | null) => ({
+    from: (t: string) => {
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "order"]) b[m] = () => b;
+      b.maybeSingle = async () =>
+        t === "coaching_sessions"
+          ? { data: { id: "s1", company_id: "co1", agent_id: "r", context: "phone", session_kind: "sales", started_at: "2026-12-08T02:00:00Z", audio_started_at: null }, error: null }
+          : t === "companies"
+            ? { data: { timezone: zone }, error: null }
+            : { data: null, error: null };
+      b.range = async (a: number) => ({ data: a > 0 ? [] : [{ seq: 1, speaker: "agent", text: "Hi", spoken_at: null, version: 1 }, { seq: 2, speaker: "customer", text: "Call me tomorrow", spoken_at: null, version: 1 }], error: null });
+      return b;
+    },
+  });
+  it("an evening Pacific call is dated its own day, not the UTC next day", async () => {
+    const coach = followThroughCoach as unknown as ReturnType<typeof vi.fn>;
+    coach.mockResolvedValue({ suppressed: true, text: "" });
+    await runFollowThrough("s1", db("America/Los_Angeles") as never);
+    expect((coach.mock.calls.at(-1)![0] as { userMessage: string }).userMessage).toMatch(/^Call date: 2026-12-07\n/);
+    await runFollowThrough("s1", db(null) as never);
+    expect((coach.mock.calls.at(-1)![0] as { userMessage: string }).userMessage).toMatch(/^Call date: 2026-12-08\n/);
   });
 });
